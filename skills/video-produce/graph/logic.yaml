@@ -1,0 +1,290 @@
+schema_version: 1
+skill: video-produce
+source_digest: "sha256:f5e8ac4ac5a1978b0810eec2899a12ecc32dc986bc3388d3bca6861ee847fb47"
+kind: workflow
+intent: >-
+  Run the production around 1 video request without making any scene, audio
+  or render: pick the format and workflow, write PRODUCTION.md, gate the
+  script and claims.md before wave 1, load and harvest taste notes, record
+  the direction pick, run the blind A/B rank, write the share kit and the
+  batch summary. Deep branches cover the 91 s to 179 s length gap, project
+  scripts that resolve skill scripts with horch skills path, the caption
+  claims ledger, and a new master version that must win a blind rank.
+triggers:
+  - phrase: "video request that needs a production run"
+    when: "a launch film, app demo, explainer or devlog request arrives and no producer has picked a workflow"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "A/B on 1 brief"
+    when: "the request says A/B, 2 versions, which works better or compare"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "batch of films"
+    when: "the request lists 2 or more films, says weekly or batch"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "share kit for X and LinkedIn"
+    when: "a critic loop ended with VERDICT: PASS and post text is needed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "short or long format from the operator's words"
+    when: "the request names Shorts, TikTok, episode or a length and the format is not set"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Pick the workflow}
+  - phrase: "length between 91 s and 179 s"
+    when: "the requested length fits neither short nor long"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Pick the workflow}
+  - phrase: "load or harvest taste notes"
+    when: "a film starts or its critic loop ends and .video/NOTES.md must change"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Taste notes}
+  - phrase: "pick the direction from DIRECTION.md"
+    when: "wave 1 gave 3 directions and no direction is chosen"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Direction pick}
+  - phrase: "new version of a film replaces the old master"
+    when: "a re-cut or new version competes with the shipped master"
+    depth: 1
+    source: {file: SKILL.md, section: 5. A/B on 1 brief}
+  - phrase: "promo script and claims.md gate"
+    when: "a product promo, trailer or devlog script must be approved before production"
+    depth: 1
+    source: {file: references/promo-brief.md, section: Verify every caption claim}
+  - phrase: "caption claim with a false or unverified verdict"
+    when: "scripts/check_claims.py exits 1"
+    depth: 2
+    source: {file: scripts/check_claims.py}
+  - phrase: "fork the project folder per direction"
+    when: "an A/B run finished wave 3 and each direction needs its own folder"
+    depth: 2
+    source: {file: references/ab-and-batch.md, section: A/B on 1 brief}
+  - phrase: "ranker plan names a direction"
+    when: "scripts/ab_blind.py lint-plan exits 1"
+    depth: 2
+    source: {file: references/ab-and-batch.md, section: A/B on 1 brief}
+  - phrase: "check-rank fails on the ranker report"
+    when: "scripts/ab_blind.py check-rank exits 1 on qa/ab-rank.md"
+    depth: 2
+    source: {file: scripts/ab_blind.py}
+  - phrase: "batch manifest validation"
+    when: "a batch.json must be checked or a batch summary table written"
+    depth: 2
+    source: {file: references/ab-and-batch.md, section: Batch factory}
+  - phrase: "weekly batch start from a scheduler"
+    when: "cron, launchd or a scheduled agent starts the orchestrator with a manifest"
+    depth: 2
+    source: {file: references/ab-and-batch.md, section: Weekly start}
+  - phrase: "taste note entry kinds and harvest rules"
+    when: "an entry must be added, promoted from observed to verified, or lint_notes.py rejects it"
+    depth: 2
+    source: {file: references/taste-notes.md, section: "Harvest, after the critic loop"}
+  - phrase: "project script calls a skill script"
+    when: "a project build script runs a gate script that a skill supplies"
+    depth: 2
+    source: {file: references/project-tools.md}
+  - phrase: "share.md fails check_share.py"
+    when: "scripts/check_share.py exits 1 on the X or LinkedIn post"
+    depth: 2
+    source: {file: scripts/check_share.py}
+skill_links:
+  - type: depends_on
+    target: video-qa
+    reason: "the critic loop and the ranking mode of its rubric give the verdicts that the harvest and the share kit wait for."
+  - type: composes_with
+    target: video-direction
+    reason: "video-direction writes DIRECTION.md with the 3 directions that the producer picks from."
+  - type: composes_with
+    target: video-storyboard
+    reason: "the A/B ranker reads STORYBOARD.md, which video-storyboard writes."
+  - type: composes_with
+    target: video-audio
+    reason: "a batch gives shared.voice to video-audio."
+  - type: composes_with
+    target: video-render
+    reason: "render/master.mp4 comes from video-render, and the producer copies it under neutral A/B labels."
+  - type: composes_with
+    target: video-capture
+    reason: "the app-explainer workflow needs captures that video-capture makes."
+  - type: composes_with
+    target: brand-identity
+    when: ["a batch manifest names shared.brand"]
+    reason: "brand-identity supplies the BRAND.md that a batch shares."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Fix the format and workflow, and write PRODUCTION.md."
+    entry_conditions: ["a video request exists"]
+    exit_conditions: ["PRODUCTION.md names Format, Workflow and Reading"]
+    steps:
+      - id: set-format
+        when: "the request arrives"
+        do: "Write Format short or long in PRODUCTION.md from the operator's words; ask the operator for a length from 91 s to 179 s or an unclear request."
+        check: "PRODUCTION.md holds a Format line before any other step"
+        source: {file: SKILL.md, section: 1. Pick the workflow}
+      - id: pick-workflow
+        when: "the format is set"
+        do: "Pick the first matching row of the workflow table and record the row under Reading."
+        check: "PRODUCTION.md holds Workflow and Reading lines"
+        needs: [set-format]
+        source: {file: SKILL.md, section: 1. Pick the workflow}
+      - id: write-production
+        when: "the workflow is picked"
+        do: "Write PRODUCTION.md with the request, plan values, notes line and a Rounds table."
+        check: "PRODUCTION.md exists with every header field filled"
+        needs: [pick-workflow]
+        source: {file: SKILL.md, section: 2. PRODUCTION.md}
+      - id: load-notes
+        when: "PRODUCTION.md is written"
+        do: "Copy matching fleet notes into .video/NOTES.md and lint both copies."
+        check: "python3 scripts/lint_notes.py .video/NOTES.md exits 0"
+        needs: [write-production]
+        source: {file: SKILL.md, section: 3. Taste notes}
+  - id: gate-script
+    type: VERIFY
+    goal: "Approve the viewer-facing script and every caption claim before wave 1."
+    entry_conditions: ["the film is a promo, trailer or devlog"]
+    exit_conditions: ["check_claims.py exits 0 and the operator approved the script"]
+    steps:
+      - id: write-claims
+        when: "the script has captions that make a factual claim"
+        do: "Write claims.md with 1 row per claim: verdict true, partly true or false, and evidence."
+        check: "claims.md has a row for every factual caption"
+        needs: [write-production]
+        source: {file: references/promo-brief.md, section: Verify every caption claim}
+      - id: run-claims-gate
+        when: "claims.md is written"
+        do: "Run check_claims.py on claims.md and fix each false or unverified claim."
+        check: "python3 scripts/check_claims.py claims.md exits 0"
+        needs: [write-claims]
+        source: {file: scripts/check_claims.py}
+      - id: approve-script
+        when: "the claims gate passes"
+        do: "Give the script and claims.md to the operator and wait for approval."
+        check: "the operator approved the script before any production unit starts"
+        needs: [run-claims-gate]
+        source: {file: references/promo-brief.md, section: Write for the viewer}
+  - id: hand-off
+    type: ACT
+    goal: "Give the orchestrator the plan and record the direction pick."
+    entry_conditions: ["the script gate passed"]
+    exit_conditions: ["the orchestrator holds the plan values and the direction pick"]
+    steps:
+      - id: hand-plan
+        when: "the notes are loaded and the script is approved"
+        do: "Hand the plan values to the orchestrator for wave 1."
+        check: "an orchestrator message holds format, length, aspects and channel"
+        needs: [load-notes, approve-script]
+        source: {file: SKILL.md, section: Steps}
+      - id: pick-direction
+        when: "wave 1 gave DIRECTION.md with 3 directions"
+        do: "Pick 1 direction, or 2 that differ most for ab, write 1 sentence of reason and send the pick to the orchestrator."
+        check: "PRODUCTION.md names the direction id and the reason"
+        needs: [hand-plan]
+        source: {file: SKILL.md, section: 4. Direction pick}
+  - id: ab-rank
+    type: VERIFY
+    goal: "Rank 2 masters blind and keep the preferred one."
+    entry_conditions: ["the workflow is ab, or a new version competes with the current master"]
+    exit_conditions: ["check-rank exits 0 and the preferred direction is recorded"]
+    steps:
+      - id: fork-folders
+        when: "wave 3 ended on an ab run"
+        do: "Copy the project folder per direction without .video/ and ask the orchestrator to set each chosen line."
+        check: "each fork folder exists and passes its own wave 4 and 5 gates"
+        needs: [pick-direction]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/ab-and-batch.md, section: A/B on 1 brief}
+      - id: assign-labels
+        when: "both forks have a master"
+        do: "Run ab_blind.py assign with a seed to copy the masters to render/ab/A.mp4 and B.mp4."
+        check: ".video/ab-labels.json and both render/ab files exist"
+        needs: [fork-folders]
+        optional: true
+        source: {file: scripts/ab_blind.py}
+      - id: lint-ranker-plan
+        when: "the ranker plan is written"
+        do: "Run ab_blind.py lint-plan on the plan and remove each direction name or source path."
+        check: "ab_blind.py lint-plan exits 0"
+        needs: [assign-labels]
+        optional: true
+        source: {file: references/ab-and-batch.md, section: A/B on 1 brief}
+      - id: check-rank
+        when: "a fresh critic wrote qa/ab-rank.md"
+        do: "Run ab_blind.py check-rank with the map and write the preferred direction and margin per axis in PRODUCTION.md."
+        check: "ab_blind.py check-rank exits 0 and prints preferred <label> = <direction id>"
+        needs: [lint-ranker-plan]
+        optional: true
+        source: {file: SKILL.md, section: 5. A/B on 1 brief}
+  - id: recover-notes
+    type: RECOVER
+    goal: "Fix a taste notes file that the lint rejects."
+    entry_conditions: ["lint_notes.py exited 1"]
+    exit_conditions: ["lint_notes.py exits 0 on both copies"]
+    steps:
+      - id: fix-note-entry
+        when: "lint_notes.py rejects an entry"
+        do: "Add the missing kind, topics, evidence or quote, or delete the entry, then lint again."
+        check: "lint_notes.py exits 0 on the project and fleet copies"
+        needs: [load-notes]
+        optional: true
+        source: {file: references/taste-notes.md, section: Entry format}
+  - id: finalize
+    type: FINALIZE
+    goal: "Harvest notes, write the share kit and the batch summary."
+    entry_conditions: ["the critic loop ended with VERDICT: PASS or round 3"]
+    exit_conditions: ["notes are linted, the share kit passes, and a batch has its summary"]
+    steps:
+      - id: harvest-notes
+        when: "the critic loop ended"
+        do: "Fix contradicted entries first, add only entries that pass the 3 tests, and lint both copies."
+        check: "lint_notes.py exits 0 on .video/NOTES.md and the fleet copy"
+        needs: [pick-direction]
+        source: {file: references/taste-notes.md, section: "Harvest, after the critic loop"}
+      - id: write-share-kit
+        when: "the critic loop ended with VERDICT: PASS"
+        do: "Write render/share.md with an X post of at most 280 characters and a LinkedIn post, each holding the core takeaway word for word."
+        check: "python3 scripts/check_share.py render/share.md --brief BRIEF.md exits 0"
+        needs: [harvest-notes]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Harvest and share kit}
+      - id: validate-batch
+        when: "the workflow is batch"
+        do: "Run validate_batch.py on the manifest before the first film."
+        check: "python3 scripts/validate_batch.py <batch>.json exits 0"
+        needs: [write-production]
+        optional: true
+        source: {file: SKILL.md, section: 7. Batch}
+      - id: write-batch-summary
+        when: "a film of a batch finished its share kit"
+        do: "Run validate_batch.py with --summary to write the table again."
+        check: "<batch>-summary.md has 1 row per film"
+        needs: [validate-batch, write-share-kit]
+        optional: true
+        source: {file: references/ab-and-batch.md, section: Run}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The Self-tests section tells the producer to run 4 script self-tests after a script change, but no step or Done means line names that event."
+    target: SKILL.md
+  - code: missing_verify
+    severity: medium
+    detail: "The Done means list has no line for check_claims.py or the operator's script approval, although the body says production starts only after both pass."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: medium
+    detail: "The promo brief and claims gate runs before wave 1 but is absent from the numbered Steps list and from the description."
+    target: run-claims-gate
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the project-tools rule that a script must resolve skill scripts with horch skills path and fail when resolution fails."
+    target: SKILL.md
+  - code: conflict
+    severity: low
+    detail: "The Steps list says to write the share kit after the critic loop, while section 6 says to write it only after a VERDICT: PASS, so a round 3 end has no defined share kit rule."
+    target: write-share-kit
+  - code: other
+    severity: low
+    detail: "The ab-and-batch.md manifest example uses an absolute notes path, while validate_batch.py documents a relative example; the body does not say which form the validator accepts."
+    target: validate-batch
