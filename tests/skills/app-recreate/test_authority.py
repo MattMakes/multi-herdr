@@ -30,6 +30,15 @@ class AuthorityCase(PipelineCase):
         self.a = state.authority_root(self.task)
         self.o = state.operator_root(self.task)
 
+    def must(self, command: str, *args: str) -> dict:
+        out = super().must(command, *args)
+        if command == "graph":
+            graph = read(self.c / "graph.json")
+            listing = (self.c / "capabilities.json").read_bytes()
+            graph["capability_list_sha256"] = hashlib.sha256(listing).hexdigest()
+            authority.record(self.task, self.c / "graph.json", graph)
+        return out
+
     def tamper(self, path: Path, change) -> None:
         data = read(path)
         change(data)
@@ -136,7 +145,7 @@ class TestGateRefusals(AuthorityCase):
         self.select()
         self.hand_off()
         self.tamper(self.k / "contract.json", lambda c: c["commands"].update(test=[["true"]]))
-        self.refused(self.cli("brief", "writer", "--unit", "cart"), "K/contract.json")
+        self.refused(self.cli("brief", "writer", "--unit", "scaffold"), "K/contract.json")
 
     def test_a_changed_verify_record_is_refused_by_export(self) -> None:
         self.ready({"cart": "failed"})
