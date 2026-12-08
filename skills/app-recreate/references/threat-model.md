@@ -69,6 +69,20 @@ keys, common tokens and declared secrets (plain, URI, JSON, hex, UTF-16 and
 base64 forms). The marker is `[REDACTED:<kind>]`. Input and output are inside
 `C`. The run logs are not redacted until this command runs.
 
+## Role domains
+
+`recreate spawn` records the files of the task before a role starts.
+`recreate role-result` compares them after it ends. A change outside the write
+paths of the role is a domain incident. A unit with an open incident cannot
+pass GATE 2.
+
+## GATE 2 sandbox
+
+`recreate verify` runs the test commands of the internal app, not of the
+outside app. They run with no network, without `C`, `D` or the credential
+folders, and with a temporary `HOME`. With no OS sandbox nothing runs, and
+the unit is `unverified`.
+
 ## Chrome
 
 Chrome is the only third-party program permitted during web observation.

@@ -8,10 +8,13 @@
   `intake-observer`, for a clean-room rebuild of an outside app. Its
   `recreate` tool quarantines a source repository, lists its capabilities,
   dependencies, licences and assets, and stops for the operator to choose what
-  to build. It also has a sandboxed runner with secret redaction, its own
-  Chrome DevTools client, a leakage wall between the source and the writers,
-  a 4-layer copied-text check and `recreate compare`. The run is not complete
-  yet: it cannot spawn its roles, export the internal app or capture a web app.
+  to build. Role workers then rebuild each chosen capability from behavior
+  specs, behind a leakage wall between the source and the writers. It has
+  sandboxed observation with secret redaction, its own Chrome DevTools client
+  for web capture, a stand-in backend made from recorded traffic, and a
+  per-capability gate with a multi-layer copied-text check. Passed
+  capabilities go to a standalone git repository that you own, and
+  `recreate compare` shows what the outside app added since.
 
 ## v0.7.3 - 2026-12-07
 
