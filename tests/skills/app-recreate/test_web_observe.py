@@ -216,6 +216,9 @@ class WebCase(RecreateTestCase):
         super().setUp()
         self.t = t = state.create(self.state / "app-recreate")
         self.c, self.d, self.k = t.c, t.d, t.k
+        manifest = t.c / "task.json"
+        self.manifest = json.loads(manifest.read_text())
+        authority.record(t, manifest, {**self.manifest, "web": {"origin": ALLOWED, "allowed_origins": [ALLOWED]}})
         self.chrome_marker = self.tmp / "chrome-ran"
         fake = self.tmp / "fake-chrome"
         fake.write_text(f"#!/bin/sh\ntouch {self.chrome_marker}\n")
@@ -809,9 +812,6 @@ class LiveCaptureTest(WebCase):
         self.assertEqual(self.capture_of(json.loads(r.stdout))["dom"], [])
 
     def test_a_web_task_refuses_origins_outside_its_allowed_origins(self):
-        manifest = self.c / "task.json"
-        doc = json.loads(manifest.read_text())
-        authority.record(self.t, manifest, {**doc, "web": {"origin": ALLOWED, "allowed_origins": [ALLOWED]}})
         mock = WebMock(self)
         r = self.web("capture", "--task", str(self.c), "--endpoint", mock.server.ws_url, "--allow-origin", ALLOWED,
                      "--allow-origin", "http://other.test", "--url", ALLOWED + "/")
@@ -819,6 +819,23 @@ class LiveCaptureTest(WebCase):
         self.assertIn("origin_refused", r.stderr)
         self.assertEqual(mock.server.upgrades, 0)
         self.assertEqual(self.capture(mock).returncode, 0)
+
+    def test_the_origin_check_fails_closed(self):
+        manifest = self.c / "task.json"
+        cases = {
+            "no record": lambda: authority.record(self.t, manifest, None) or manifest.write_text(json.dumps(self.manifest)),
+            "changed file": lambda: manifest.write_text(json.dumps({**self.manifest, "web": {"allowed_origins": [ALLOWED]}})),
+            "no web key": lambda: authority.record(self.t, manifest, self.manifest),
+        }
+        for label, prepare in cases.items():
+            with self.subTest(label):
+                prepare()
+                mock = WebMock(self)
+                r = self.capture(mock)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("task_refused", r.stderr)
+                self.assertIn("task.json", r.stderr)
+                self.assertEqual(mock.server.upgrades, 0)
 
     def test_an_ipv6_origin_keeps_its_brackets(self):
         self.assertEqual(web_observe.origin_of("http://[::1]:8080"), "http://[::1]:8080")

@@ -126,25 +126,26 @@ def _output(args) -> web_observe.Output:
     return web_observe.Output(state.load(args.task), redact.load_secrets_file(args.secrets_file))
 
 
-def _task_origins(t) -> list[str] | None:
-    if f"C/{task.MANIFEST}" not in authority.recorded(t):
-        return None
+def _task_doc(t) -> dict:
     try:
         doc = json.loads(authority.check(t, t.c / task.MANIFEST))
     except authority.AuthorityRefused as e:
         raise web_observe.WebError("task_refused", str(e)) from None
-    web = doc.get("web") if isinstance(doc, dict) else None
+    return doc if isinstance(doc, dict) else {}
+
+
+def _task_allowlist(t) -> cdp.Allowlist:
+    web = _task_doc(t).get("web")
     origins = web.get("allowed_origins") if isinstance(web, dict) else None
-    return [o for o in origins if isinstance(o, str)] if isinstance(origins, list) else None
+    if not isinstance(origins, list) or not origins:
+        raise web_observe.WebError("task_refused", f"{t.c / task.MANIFEST} has no web.allowed_origins list")
+    return cdp.Allowlist(origins)
 
 
 def _check_task_origins(t, urls: list[str]) -> None:
-    origins = _task_origins(t)
-    if origins is None:
-        return
-    allowed = cdp.Allowlist(origins) if origins else None
+    allowed = _task_allowlist(t)
     for url in urls:
-        if allowed is None or not allowed.allows(url):
+        if not allowed.allows(url):
             raise web_observe.WebError("origin_refused", f"{url!r} is not in web.allowed_origins of the task")
 
 
