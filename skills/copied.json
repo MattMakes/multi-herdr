@@ -520,6 +520,18 @@
       "verbatim": false
     },
     {
+      "name": "ddd-connect",
+      "copied_files": [
+        "SKILL.md",
+        "references/coupling-smells.md",
+        "references/integration-decisions.md",
+        "references/message-flow-method.md",
+        "references/message-flows-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
       "name": "ddd-decompose",
       "copied_files": [
         "SKILL.md",
@@ -629,6 +641,17 @@
       ],
       "verbatim": false,
       "budget_exempt": "bundles adapted upstream ddd CLI runtime, schemas and vendored elkjs"
+    },
+    {
+      "name": "ddd-organise",
+      "copied_files": [
+        "SKILL.md",
+        "references/deployable-split-decisions.md",
+        "references/team-topologies-primer.md",
+        "references/team-topology-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
     },
     {
       "name": "ddd-strategize",

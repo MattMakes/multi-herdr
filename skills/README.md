@@ -172,13 +172,15 @@ These 3 skills are own text. They belong to no phase. `database-dojo` carries al
 
 ## DDD skills
 
-`ddd-orchestrate` belongs to no phase. The orchestrator loads it for a DDD run: 10 steps over 1 `ddd/` workspace, 2 operator gates, and a context fan-out for steps 08 to 10. It is combined: own-text `SKILL.md` plus the `ddd` CLI, schemas, references and vendored `elkjs` adapted from `MattMakes/skill-marketplace` (`plugins/software`, commit `17be4c648d4d`), renumbered for the `balance` step at 07. All runtime JavaScript lives in its `scripts/`, so workers run it with `horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs`. Its tests are in `tests/skills/ddd/` and run in the gate. The step skills `ddd-understand`, `ddd-discover`, `ddd-decompose` and `ddd-strategize` (steps 01 to 04) are adapted text-only copies from the same commit: they run the `ddd` CLI of `ddd-orchestrate`, read its references with `horch skills read`, and never ask the operator.
+`ddd-orchestrate` belongs to no phase. The orchestrator loads it for a DDD run: 10 steps over 1 `ddd/` workspace, 2 operator gates, and a context fan-out for steps 08 to 10. It is combined: own-text `SKILL.md` plus the `ddd` CLI, schemas, references and vendored `elkjs` adapted from `MattMakes/skill-marketplace` (`plugins/software`, commit `17be4c648d4d`), renumbered for the `balance` step at 07. All runtime JavaScript lives in its `scripts/`, so workers run it with `horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs`. Its tests are in `tests/skills/ddd/` and run in the gate. The step skills `ddd-understand`, `ddd-discover`, `ddd-decompose`, `ddd-strategize`, `ddd-connect` and `ddd-organise` (steps 01 to 06) are adapted text-only copies from the same commit: they run the `ddd` CLI of `ddd-orchestrate`, read its references with `horch skills read`, and never ask the operator.
 
 | Skill | Kind |
 | --- | --- |
+| [ddd-connect](ddd-connect/SKILL.md) | adapted |
 | [ddd-decompose](ddd-decompose/SKILL.md) | adapted |
 | [ddd-discover](ddd-discover/SKILL.md) | adapted |
 | [ddd-orchestrate](ddd-orchestrate/SKILL.md) | combined |
+| [ddd-organise](ddd-organise/SKILL.md) | adapted |
 | [ddd-strategize](ddd-strategize/SKILL.md) | adapted |
 | [ddd-understand](ddd-understand/SKILL.md) | adapted |
 
