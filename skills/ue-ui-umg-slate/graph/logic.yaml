@@ -1,0 +1,215 @@
+schema_version: 1
+skill: ue-ui-umg-slate
+source_digest: "sha256:d7723865beeb9501ab14734d8200045db3384bee37bb48e6afe4e886ab96c8b3"
+kind: reference
+intent: >-
+  Reference for Unreal Engine 5.8 C++ UI: UMG widget lifecycle, BindWidget,
+  creation and visibility, UListView entries, widget animation, input mode and
+  focus, Common UI activatable screens and stacks, MVVM view models, world-space
+  WidgetComponent and custom Slate widgets. Deep branches in the references
+  cover Common UI plugin setup and Enhanced Input integration, the UI layer
+  architecture, gamepad focus, per-widget method tables and a full
+  SCompoundWidget example.
+triggers:
+  - phrase: "write or fix UMG, Slate or Common UI in Unreal C++"
+    when: "the task touches a UUserWidget, SWidget, activatable screen or view model in a UE project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "NativeConstruct binds a delegate twice"
+    when: "a widget handler fires more than once after the widget is re-added"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "BindWidget member is null or fails to compile"
+    when: "a designer widget does not match the C++ member name or type"
+    depth: 1
+    source: {file: SKILL.md, section: BindWidget}
+  - phrase: "UListView entry widget"
+    when: "the task fills a list, tile or tree view with item objects"
+    depth: 2
+    source: {file: references/widget-types.md, section: IUserObjectListEntry (entry widget interface)}
+  - phrase: "enable the CommonUI plugin"
+    when: "a project must start using Common UI and has no viewport client or input settings yet"
+    depth: 2
+    source: {file: references/common-ui-setup.md, section: Plugin Setup}
+  - phrase: "gamepad focus does not land on the first button"
+    when: "a Common UI screen opens with no focused widget on a gamepad"
+    depth: 2
+    source: {file: references/common-ui-setup.md, section: Common UI Gamepad Navigation}
+  - phrase: "Enhanced Input action bound through a Common UI widget"
+    when: "a screen needs a back or confirm action through FBindUIActionArgs or InputMapping"
+    depth: 2
+    source: {file: references/common-ui-setup.md, section: Enhanced Input Integration}
+  - phrase: "root UI widget with game, menu and modal layers"
+    when: "the task sets up the stack layers that screens are pushed onto"
+    depth: 2
+    source: {file: references/common-ui-setup.md, section: UI Layer Architecture Pattern}
+  - phrase: "custom SCompoundWidget with SLATE_ATTRIBUTE"
+    when: "the task writes a new Slate widget with attribute, argument and event arguments"
+    depth: 1
+    source: {file: references/slate-patterns.md}
+  - phrase: "UButton or UTextBlock setter and delegate"
+    when: "the task needs the exact setter, enum or delegate of a stock UMG widget"
+    depth: 1
+    source: {file: references/widget-types.md}
+  - phrase: "deprecated UMG or Common UI API warning"
+    when: "a build warns about UE_DEPRECATED on a widget, router or MVVM call"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+skill_links:
+  - type: depends_on
+    target: ue-input-system
+    when: ["the screen sets input modes, Enhanced Input or input priority"]
+    reason: "ue-input-system owns input modes and Enhanced Input that Common UI input config builds on."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "HUD and PlayerController create and own the widgets this skill writes."
+  - type: composes_with
+    target: ue-cpp-foundations
+    reason: "UPROPERTY, UFUNCTION, TObjectPtr and GC rules apply to every widget class."
+  - type: specializes
+    target: ue-editor-tools
+    when: ["the Slate widget is for editor tooling"]
+    reason: "ue-editor-tools covers Slate in detail customisations, editor utility widgets and UToolMenus."
+  - type: composes_with
+    target: ue-materials-rendering
+    reason: "UI materials and UMaterialInstanceDynamic parameters are driven from widgets."
+  - type: composes_with
+    target: ue-data-assets-tables
+    reason: "data assets and tables back list items and icon sets."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    reason: "attribute change delegates drive health and resource bars."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    reason: "exposing widget C++ to Blueprint uses its UFUNCTION and UPROPERTY meta keys."
+  - type: similar_to
+    target: ue-gameplay-cameras
+    reason: "SKILL.md lists it as related, but it covers cameras and view targets, not UI."
+topics:
+  - id: widget-lifecycle
+    title: "Widget lifecycle overrides"
+    triggers: ["NativeOnInitialized", "NativeConstruct", "NativeDestruct", "NativeTick"]
+    summary: "Bind once-per-instance delegates in NativeOnInitialized, pair each NativeConstruct bind with an unbind in NativeDestruct, and return FReply from input handlers."
+    source: {file: SKILL.md, section: Widget Lifecycle}
+  - id: creation-visibility
+    title: "Creation, viewport and visibility"
+    triggers: ["CreateWidget", "AddToViewport", "RemoveFromParent", "ESlateVisibility"]
+    summary: "Create with the owning PlayerController, set an explicit Z-order, and hold a UPROPERTY to keep a removed widget; Collapsed takes no space and Hidden does."
+    source: {file: SKILL.md, section: "Creation, viewport, visibility"}
+  - id: bind-widget
+    title: "BindWidget wiring"
+    triggers: ["meta=(BindWidget)", "BindWidgetOptional", "BindWidgetAnim"]
+    summary: "The member name must match the designer widget exactly; bound members are valid in NativeOnInitialized; optional members need a null check."
+    source: {file: SKILL.md, section: BindWidget}
+  - id: widget-interaction
+    title: "Widget interaction and lists"
+    triggers: ["AddDynamic", "SetText", "UListView", "IUserObjectListEntry"]
+    summary: "UMG delegates use AddDynamic with a UFUNCTION; lists are virtualised over UObject items and the entry widget implements IUserObjectListEntry."
+    source: {file: SKILL.md, section: Widget Interaction}
+  - id: widget-animation
+    title: "Widget animation"
+    triggers: ["PlayAnimation", "FWidgetAnimationHandle", "StopAnimation"]
+    summary: "Keep the FWidgetAnimationHandle that PlayAnimation returns and check IsValid, because the state can vanish once the animation ends."
+    source: {file: SKILL.md, section: Widget Animation}
+  - id: input-mode-focus
+    title: "Input mode and focus"
+    triggers: ["SetInputMode", "FInputModeUIOnly", "SetShowMouseCursor"]
+    summary: "Set the input mode from the code that adds the widget; with Common UI enabled return an FUIInputConfig instead of calling SetInputMode."
+    source: {file: SKILL.md, section: Input Mode and Focus}
+  - id: common-ui
+    title: "Common UI screens and containers"
+    triggers: ["UCommonActivatableWidget", "UCommonActivatableWidgetStack", "NativeOnHandleBackAction"]
+    summary: "Enable CommonUI, set UCommonGameViewportClient, derive screens from UCommonActivatableWidget and push them with AddWidget on a stack container."
+    source: {file: SKILL.md, section: Common UI}
+  - id: common-ui-buttons-routing
+    title: "Common buttons and action routing"
+    triggers: ["UCommonButtonBase OnClicked", "UCommonInputSubsystem", "FBindUIActionArgs"]
+    summary: "OnClicked is a native event, so use AddUObject and RemoveAll; the input subsystem reports the current input type and the router the active mode."
+    source: {file: SKILL.md, section: "Buttons, input type, action routing"}
+  - id: mvvm
+    title: "MVVM view models"
+    triggers: ["UMVVMViewModelBase", "FieldNotify", "UE_MVVM_SET_PROPERTY_VALUE"]
+    summary: "Mark view model properties FieldNotify and set them with UE_MVVM_SET_PROPERTY_VALUE; attach the model with UMVVMView::SetViewModel. MVVM is Beta in 5.8."
+    source: {file: SKILL.md, section: MVVM}
+  - id: world-space-ui
+    title: "World-space UI"
+    triggers: ["UWidgetComponent", "EWidgetSpace", "UWidgetInteractionComponent"]
+    summary: "UWidgetComponent renders a widget on a plane or cylinder; enable bReceiveHardwareInput only for real mouse input, else use a widget interaction component."
+    source: {file: SKILL.md, section: World-Space UI}
+  - id: widget-tree-helpers
+    title: "Widget tree and helper libraries"
+    triggers: ["ForEachWidget", "FindWidget", "UWidgetBlueprintLibrary"]
+    summary: "WidgetTree iterates, finds and constructs widgets; the two Blueprint libraries hold brush, drag-drop and space-conversion helpers."
+    source: {file: SKILL.md, section: Widget Tree and Helper Libraries}
+  - id: slate
+    title: "Slate widgets"
+    triggers: ["SNew", "SLATE_BEGIN_ARGS", "SCompoundWidget", "CreateSP"]
+    summary: "Declare arguments with SLATE_ATTRIBUTE, SLATE_ARGUMENT and SLATE_EVENT, build children in Construct, bind delegates with CreateSP, and use setters for privatised TAttribute members."
+    source: {file: SKILL.md, section: Slate}
+  - id: build-cs
+    title: "Build.cs modules"
+    triggers: ["UMG Slate SlateCore", "CommonUI CommonInput", "ModelViewViewModel"]
+    summary: "Add UMG, Slate and SlateCore publicly and the Common UI, input, MVVM and FieldNotification modules privately as needed."
+    source: {file: SKILL.md, section: Build.cs}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["RemoveFromViewport", "UUMGSequencePlayer", "UCommonUIActionRouter"]
+    summary: "A 15-row table maps each deprecated UMG, Common UI and MVVM call to its 5.8 replacement."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["double bind in NativeConstruct", "Hidden to close a menu", "SetInputMode under Common UI"]
+    summary: "Seven pitfalls: unpaired binds, Hidden as close, world-owned CreateWidget, AddDynamic on Common buttons, skipped Super activation calls, unrooted widgets and ambiguous Z-order."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: common-ui-plugin-setup
+    title: "Common UI plugin setup"
+    triggers: ["enable CommonUI plugin", "UCommonGameViewportClient", "CommonInputSettings"]
+    summary: "Four steps: enable the plugin, add Build.cs modules, set the game viewport client class and configure the Common Input settings."
+    source: {file: references/common-ui-setup.md, section: Plugin Setup}
+  - id: common-ui-enhanced-input
+    title: "Enhanced Input integration"
+    triggers: ["bEnableEnhancedInputSupport", "InputMapping", "UInputAction in FBindUIActionArgs"]
+    summary: "With enhanced input support on, UI action bindings take a UInputAction and an activatable widget pushes its InputMapping on activation."
+    source: {file: references/common-ui-setup.md, section: Enhanced Input Integration}
+  - id: ui-layer-architecture
+    title: "UI layer architecture"
+    triggers: ["root UI widget", "game menu modal layers", "layer stacks"]
+    summary: "A root UUserWidget holds one activatable stack per layer so that screens are pushed to the right layer."
+    source: {file: references/common-ui-setup.md, section: UI Layer Architecture Pattern}
+  - id: gamepad-navigation
+    title: "Gamepad focus navigation"
+    triggers: ["NativeGetDesiredFocusTarget", "RequestRefreshFocus", "InitIsFocusable"]
+    summary: "Activation focuses the desired target, RequestRefreshFocus handles late targets, and a plain UButton needs InitIsFocusable in a subclass."
+    source: {file: references/common-ui-setup.md, section: Common UI Gamepad Navigation}
+  - id: new-screen-checklist
+    title: "Checklist: adding a new screen"
+    triggers: ["new Common UI screen", "screen review"]
+    summary: "8 steps from subclassing UCommonActivatableWidget to checking gamepad focus and the returned ECommonInputMode."
+    source: {file: references/common-ui-setup.md, section: "Checklist: Adding a New Screen"}
+  - id: slate-compound-example
+    title: "Complete SCompoundWidget example"
+    triggers: ["SMyLabelButton", "LabelText_Lambda", "SAssignNew"]
+    summary: "A button widget with a bindable label, an initial enabled state and a press event, built with slot syntax and a CreateSP click binding."
+    source: {file: references/slate-patterns.md}
+  - id: widget-method-tables
+    title: "Per-widget method tables"
+    triggers: ["UButton methods", "UProgressBar fill type", "UComboBoxString", "USlateBlueprintLibrary"]
+    summary: "Setter, delegate and enum tables for 11 stock widgets, the visibility reference, UWidgetTree and the two Blueprint libraries."
+    source: {file: references/widget-types.md}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the references: Common UI plugin setup, UI layer architecture, Enhanced Input integration and the per-widget method tables."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list names ue-gameplay-cameras, which covers cameras and view targets and has no UI link to this skill."
+    target: ue-gameplay-cameras
+  - code: other
+    severity: low
+    detail: "The Common Mistakes section gives the Z-order ranges only as an example, and no UMG section defines a standard layer plan; the layer plan sits in common-ui-setup.md."
+    target: references/common-ui-setup.md
+  - code: missing_verify
+    severity: low
+    detail: "SKILL.md has no verification step or checklist for a UMG or Slate change; only the Common UI screen checklist in common-ui-setup.md verifies."
+    target: SKILL.md
