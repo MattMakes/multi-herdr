@@ -11,7 +11,7 @@ import time
 import unittest
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase
+from base import RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
 
 TASK_ID = "20261206-101500-a1b2c3"
@@ -230,10 +230,20 @@ class HandoffLeakageTest(RecreateTestCase):
             sub.mkdir(parents=True)
 
     def write_c_files(self) -> None:
-        files = {"task.json": TASK_MANIFEST, "inventory.json": INVENTORY, "fingerprints.json": FINGERPRINTS,
-                 "asset-manifest.json": ASSETS, "gate1-decision.json": DECISION}
+        write(self.c / "task.json", TASK_MANIFEST)
+        files = {"inventory.json": INVENTORY, "fingerprints.json": FINGERPRINTS, "asset-manifest.json": ASSETS}
         for name, data in files.items():
-            write(self.c / name, data)
+            bind(self.c, self.c / name, data)
+        self.decide(DECISION)
+
+    def decide(self, decision: dict) -> None:
+        caps = [{"capability_id": cid} for cid in DECISIONS]
+        listing = bind(self.c, self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
+        packet = bind(self.c, self.c / "gate1-packet.json", {
+            "status": "awaiting-operator", "capabilities": caps,
+            "capability_list": {"sha256": hashlib.sha256(listing.read_bytes()).hexdigest()}})
+        operator_decision(self.c, {**decision, "task_id": TASK_ID, "decided": "2026-12-06T10:15:00+00:00",
+                                   "packet_sha256": hashlib.sha256(packet.read_bytes()).hexdigest()})
 
     def variables(self) -> dict[str, str]:
         c = str(self.c)
@@ -358,15 +368,15 @@ class HandoffLeakageTest(RecreateTestCase):
         self.assertFalse(self.handed_off("cart-totals").exists())
 
     def test_gate1_refuses_proceed_false(self) -> None:
-        write(self.c / "gate1-decision.json", {**DECISION, "proceed": False})
+        self.decide({**DECISION, "proceed": False})
         self.assert_gate_refused()
 
     def test_gate1_refuses_no_build_capability(self) -> None:
-        write(self.c / "gate1-decision.json", {**DECISION, "capabilities": {k: "later" for k in DECISIONS}})
+        self.decide({**DECISION, "capabilities": {k: "later" for k in DECISIONS}})
         self.assert_gate_refused()
 
     def test_gate1_refuses_a_missing_decision(self) -> None:
-        (self.c / "gate1-decision.json").unlink()
+        decision_file(self.c).unlink()
         self.assert_gate_refused()
 
     def test_only_build_capabilities_cross(self) -> None:
@@ -493,7 +503,7 @@ class HandoffLeakageTest(RecreateTestCase):
         spec.write_text(spec.read_text().replace("zero", "one"))
         r = self.cli("contract")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("changed after handoff", r.stderr)
+        self.assertIn("K/handoff/cart-totals/spec.json changed after the recreate step that recorded it", r.stderr)
 
 
 if __name__ == "__main__":

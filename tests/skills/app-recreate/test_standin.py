@@ -8,7 +8,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase
+from base import RECREATE, RecreateTestCase, bind
 from intakelib import index
 
 TASK_ID = "20261207-090000-c4d5e6"
@@ -181,9 +181,9 @@ class StandinTestCase(RecreateTestCase):
         self.k = base / "clean" / TASK_ID
         for sub in (self.c / "runs", base / "drafts" / TASK_ID / "drafts", self.k / "handoff"):
             sub.mkdir(parents=True)
-        for name, data in (("task.json", TASK_MANIFEST), ("inventory.json", INVENTORY),
-                           ("fingerprints.json", FINGERPRINTS)):
-            write(self.c / name, data)
+        write(self.c / "task.json", TASK_MANIFEST)
+        for name, data in (("inventory.json", INVENTORY), ("fingerprints.json", FINGERPRINTS)):
+            bind(self.c, self.c / name, data)
         self.bundle_path = self.k / "standin" / "bundle.json"
 
     def build(self, data: dict | None = None, *extra: str) -> subprocess.CompletedProcess:

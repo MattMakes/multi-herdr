@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from base import bind
 from test_gate2_isolation import BLOCKED, BUILD, EXIT_NOT_PASSED, FAILED, NEEDS_FIX, NO_SANDBOX, RATES_JS, Gate2Case
 from test_parallel_roles import (CART, DECISIONS, RECEIPT, SCAFFOLD, SCAFFOLD_FILES, STOCK, WAVE, ParallelRolesTest,
                                  write)
@@ -125,7 +126,7 @@ class ScaffoldWriterTest(ScaffoldRolesTest):
 
     def test_capability_fix_list_with_an_out_path_is_refused(self) -> None:
         self.ready_for_writers()
-        write(self.k / "units" / CART / "fixes.json", {"unit": CART, "fixes": [
+        bind(self.c, self.k / "units" / CART / "fixes.json", {"unit": CART, "fixes": [
             {"file": "out/src/app.py", "lines": [1, 2], "check_kind": "line-run", "rule_id": "CT-LINE-RUN"}]})
         calls = len(self.spawn_calls())
         r = self.cli("spawn", "writer", "--unit", CART, "--fix", "--task", self.c)
@@ -137,12 +138,12 @@ class ScaffoldWriterTest(ScaffoldRolesTest):
         self.ready_for_writers()
         self.write_scaffold()
         fixes = self.k / "units" / SCAFFOLD / "fixes.json"
-        write(fixes, {"unit": SCAFFOLD, "fixes": [
+        bind(self.c, fixes, {"unit": SCAFFOLD, "fixes": [
             {"file": f"units/{CART}/out/src/main.py", "lines": [1, 2], "check_kind": "line-run",
              "rule_id": "CT-LINE-RUN"}]})
         r = self.cli("spawn", "writer", "--unit", SCAFFOLD, "--fix", "--task", self.c)
         self.assertEqual(r.returncode, 2, r.stderr)
-        write(fixes, {"unit": SCAFFOLD, "fixes": [
+        bind(self.c, fixes, {"unit": SCAFFOLD, "fixes": [
             {"file": "out/src/app.py", "lines": [1, 2], "check_kind": "line-run", "rule_id": "CT-LINE-RUN"}]})
         start = self.spawn("writer", "--unit", SCAFFOLD, "--fix")
         reads, _ = self.brief_sections(start)

@@ -8,9 +8,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from base import APP_SKILL, RECREATE, RecreateTestCase
+from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
-from intakelib.recreate import state
+from intakelib.recreate import app_roles, state
 
 SOURCE_URL = "https://github.com/acmeworks/widgetforge"
 SOURCE_TEXT = (
@@ -103,16 +103,17 @@ class ParallelRolesTest(RecreateTestCase):
                         "identifiers": sorted({n for n in index.IDENT_RE.findall(SOURCE_TEXT)
                                                if index.is_distinctive(n)}),
                         "shingles": sorted(index.shingles(SOURCE_TEXT))}
-        write(self.c / "inventory.json", inventory)
-        write(self.c / "fingerprints.json", fingerprints)
-        write(self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
+        bind(self.c, self.c / "inventory.json", inventory)
+        bind(self.c, self.c / "fingerprints.json", fingerprints)
+        bind(self.c, self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
 
     def approve(self, decisions: dict[str, str]) -> None:
         caps = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, []), "wave": WAVE.get(cid, 1)}
                 for cid in sorted(decisions)]
-        write(self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
-        packet = write(self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps})
-        write(self.c / "gate1-decision.json", {
+        listing = bind(self.c, self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
+        packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
+                                                             "capability_list": {"sha256": sha256(listing)}})
+        operator_decision(self.c, {
             "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
             "packet_sha256": sha256(packet), "target_language": "python", "target_language_source": "operator",
             "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
@@ -157,7 +158,7 @@ class ParallelRolesTest(RecreateTestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def starts(self) -> list[dict]:
-        return [ln for ln in jsonl(self.c / "roles.jsonl") if ln["kind"] == "start"]
+        return [ln for ln in jsonl(app_roles.log_path(self.task)) if ln["kind"] == "start"]
 
     def spawn_calls(self) -> list[str]:
         return self.horch_log.read_text(encoding="utf-8").splitlines() if self.horch_log.is_file() else []
@@ -308,7 +309,7 @@ class ConcurrencyTest(ParallelRolesTest):
         self.settle_ok(stock, stock_files)
         self.settle_ok(cart, cart_files)
         self.assertEqual(self.unit_incidents(CART) + self.unit_incidents(STOCK) + self.task_incidents(), [])
-        ends = [ln for ln in jsonl(self.c / "roles.jsonl") if ln["kind"] == "end"]
+        ends = [ln for ln in jsonl(app_roles.log_path(self.task)) if ln["kind"] == "end"]
         self.assertEqual({e["id"]: e["state"] for e in ends if e["id"] in (cart["id"], stock["id"])},
                          {cart["id"]: "done", stock["id"]: "done"})
 
@@ -334,7 +335,7 @@ class ConcurrencyTest(ParallelRolesTest):
     def test_spawn_failure_records_an_abort_and_frees_the_claim(self) -> None:
         r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c, FAKE_HORCH_FAIL="1")
         self.assertEqual(r.returncode, 11, r.stderr)
-        lines = jsonl(self.c / "roles.jsonl")
+        lines = jsonl(app_roles.log_path(self.task))
         self.assertEqual([ln["kind"] for ln in lines], ["abort"])
         self.spawn("analyst", "--unit", CART)
 
@@ -375,7 +376,7 @@ class BriefTest(ParallelRolesTest):
     def test_analyst_brief_maps_each_asset_slot_to_its_clean_id(self) -> None:
         assets = [{"slot_id": SLOT, "kind": "image", "path": "assets/logo.png", "bytes": 10, "sha256": None,
                    "constraints": {"format": "png", "width": 64, "height": 64}}]
-        write(self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": assets})
+        bind(self.c, self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": assets})
         start = self.spawn("analyst", "--unit", CART)
         text = Path(start["brief"]).read_text(encoding="utf-8")
         self.assertIn(f'- "{SLOT}" -> {SLOT_CLEAN}\n', text)
@@ -556,7 +557,7 @@ class StatusTest(ParallelRolesTest):
         self.assertNotIn(step, self.next_actions())
 
     def test_gate1_not_approved_has_no_unit_steps(self) -> None:
-        (self.c / "gate1-decision.json").unlink()
+        decision_file(self.c).unlink()
         status = self.status()
         self.assertEqual(status["gate1"], "not-approved")
         self.assertEqual(status["next"], [])

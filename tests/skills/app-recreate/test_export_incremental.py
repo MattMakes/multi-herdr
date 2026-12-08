@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from base import RecreateTestCase, git, git_repo, write_files
+from base import RecreateTestCase, bind, git, git_repo, write_files
 
 OUTSIDE = {
     "app/cart/totals.py": "def sum_basket_lines(rows):\n    return sum(price * qty for price, qty in rows)\n",
@@ -135,7 +135,7 @@ class IncrementalCase(RecreateTestCase):
         for unit in units:
             write_files(k / "units" / unit / "out", files[unit])
             paths = [f"units/{unit}/out/{rel}" for rel in files[unit]] + [f"out/{rel}" for rel in SCAFFOLD]
-            write(c / "units" / unit / "verify.json", {
+            bind(c, c / "units" / unit / "verify.json", {
                 "unit_id": unit, "status": (status or {}).get(unit, "passed"),
                 "files": [{"path": p, "sha256": sha((k / p).read_bytes())} for p in paths]})
         return c

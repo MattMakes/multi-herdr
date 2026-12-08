@@ -53,6 +53,28 @@ def scrubbed(key: str) -> bool:
     return key.startswith(("SKILL_INTAKE_", "APP_RECREATE_")) or key.endswith("_API_KEY") or key in FLEET_ENV
 
 
+def bind(c: Path, path: Path, data) -> Path:
+    from intakelib.recreate import authority, state
+
+    authority.record(state.load(str(c)), path, data)
+    return path
+
+
+def decision_file(c: Path) -> Path:
+    from intakelib.recreate import gate1, state
+
+    return gate1.decision_path(state.load(str(c)))
+
+
+def operator_decision(c: Path, decision: dict) -> Path:
+    from intakelib.recreate import state
+
+    path = decision_file(c)
+    state.private_root(path.parent)
+    path.write_text(json.dumps(decision, indent=2), encoding="utf-8")
+    return path
+
+
 def load_schema(name: str) -> dict:
     return json.loads((APP_SKILL / "schemas" / f"{name}.schema.json").read_text(encoding="utf-8"))
 

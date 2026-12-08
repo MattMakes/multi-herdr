@@ -10,7 +10,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase
+from base import RECREATE, RecreateTestCase, bind, operator_decision
 from intakelib import index
 from intakelib.recreate import state
 
@@ -234,17 +234,19 @@ class Gate2Case(RecreateTestCase):
         fingerprints = {"shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
                         "identifiers": sorted({n for n in index.IDENT_RE.findall(every) if index.is_distinctive(n)}),
                         "shingles": sorted(index.shingles(every))}
-        write(self.c / "inventory.json", inventory)
-        write(self.c / "fingerprints.json", fingerprints)
-        write(self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
+        bind(self.c, self.c / "inventory.json", inventory)
+        bind(self.c, self.c / "fingerprints.json", fingerprints)
+        bind(self.c, self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
 
     def approve(self) -> None:
         caps = [{"capability_id": cid, "depends_on": DEPENDS[cid], "wave": WAVE[cid],
                  "unknowns": [UNKNOWN_NOTE] if cid == CHECKOUT else []} for cid in sorted(DECISIONS)]
-        write(self.c / "capabilities.json", {"schema_version": 1, "target": {"kind": "repo"},
-                                             "unknowns": ["The admin pages need a login."], "capabilities": caps})
-        packet = write(self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps})
-        write(self.c / "gate1-decision.json", {
+        listing = bind(self.c, self.c / "capabilities.json", {
+            "schema_version": 1, "target": {"kind": "repo"}, "unknowns": ["The admin pages need a login."],
+            "capabilities": caps})
+        packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
+                                                             "capability_list": {"sha256": sha256(listing)}})
+        operator_decision(self.c, {
             "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
             "packet_sha256": sha256(packet), "target_language": "python", "target_language_source": "operator",
             "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
@@ -259,7 +261,7 @@ class Gate2Case(RecreateTestCase):
         nodes = [{"capability_id": c, "depends_on": DEPENDS[c], "wave": WAVE[c], "files": []} for c in ids]
         edges = [{"from": c, "to": d, "kinds": ["declared"], "via": []} for c in ids for d in DEPENDS[c]]
         waves = [sorted(c for c in ids if WAVE[c] == w) for w in sorted(set(WAVE.values()))]
-        write(self.c / "graph.json", {
+        bind(self.c, self.c / "graph.json", {
             "schema_version": 1, "task_id": self.task.id,
             "summary": {"files": 0, "edges": 0, "unresolved": 0, "unread": 0, "file_cycles": 0, "unit_cycles": 0,
                         "waves": len(waves)},

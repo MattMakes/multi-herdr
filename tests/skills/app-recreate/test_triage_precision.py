@@ -4,7 +4,7 @@ import json
 import time
 from pathlib import Path
 
-from base import write_files
+from base import bind, write_files
 from test_triage_gate1 import MIT, TriageGate1Case, capability, read
 
 ZWNJ, ZWJ, ZWSP = chr(0x200C), chr(0x200D), chr(0x200B)
@@ -234,7 +234,7 @@ class TestCapabilityKind(TriageGate1Case):
             {**capability("build-tools"), "kind": "tooling", "decision_source": "default"},
             capability("export-csv"),
         ]
-        (c / "capabilities.json").write_text(json.dumps(caps), encoding="utf-8")
+        bind(c, c / "capabilities.json", caps)
         self.triage(c, 0)
         got = {x["capability_id"]: (x.get("kind"), x.get("decision_source")) for x in self.packet(c)["capabilities"]}
         self.assertEqual(got, {"fetch-data": ("feature", "operator"), "build-tools": ("tooling", "default"),
@@ -245,7 +245,7 @@ class TestCapabilityKind(TriageGate1Case):
         c = self.make_task({"app/main.py": "print('hi')\n", "LICENSE": MIT})
         caps = read(c / "capabilities.json")
         caps["capabilities"] = [{**capability("fetch-data"), "kind": "plugin"}]
-        (c / "capabilities.json").write_text(json.dumps(caps), encoding="utf-8")
+        bind(c, c / "capabilities.json", caps)
         r = self.run_recreate("triage", "--task", str(c))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("malformed", r.stderr)

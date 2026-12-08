@@ -25,7 +25,10 @@ class Rejected(Exception):
 
 
 def require_gate1_approved(task: Task) -> dict:
-    return gate1.require_gate1_approved(task)
+    try:
+        return gate1.require_gate1_approved(task)
+    except TaskError as e:
+        raise TaskError(f"GATE 1 is not approved: {e}") from None
 
 
 def clean_slot_id(kind: str, slot_id: str) -> str:

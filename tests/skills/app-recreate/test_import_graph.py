@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from base import RecreateTestCase, write_files
+from base import RecreateTestCase, bind, write_files
 
 CASES = {
     "python": (
@@ -158,7 +158,7 @@ class ImportGraphTest(RecreateTestCase):
         self.ok("capabilities", "--task", str(c))
         listing = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
         listing["capabilities"] = capabilities
-        (c / "capabilities.json").write_text(json.dumps(listing), encoding="utf-8")
+        bind(c, c / "capabilities.json", listing)
         return c
 
     def graph(self, c: Path) -> tuple[dict, str]:

@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from base import bind
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 from test_standin import StandinTestCase
 from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case
@@ -38,7 +39,7 @@ class Gate2NextCase(ParallelRolesTest):
                "verified": verified, "fix_iterations": fix_iterations, "max_fix_iterations": 3,
                "blocked_by": [], "reasons": [], "checks": []}
         self.assertEqual(self.schema_errors(doc, "unit-verify"), [])
-        return write(self.c / "units" / unit / "verify.json", doc)
+        return bind(self.c, self.c / "units" / unit / "verify.json", doc)
 
     def file_rows(self, unit: str) -> list[dict]:
         roots = [(self.k / "out", "out/")]
@@ -51,7 +52,7 @@ class Gate2NextCase(ParallelRolesTest):
     def fixes(self, unit: str) -> Path:
         entry = {"file": f"units/{unit}/out/src/main.py", "lines": [1, 2], "check_kind": "line-run",
                  "rule_id": "CT-LINE-RUN"}
-        return write(self.k / "units" / unit / "fixes.json", {"unit": unit, "fixes": [entry]})
+        return bind(self.c, self.k / "units" / unit / "fixes.json", {"unit": unit, "fixes": [entry]})
 
     def fix_action(self, unit: str) -> dict:
         return {"actor": "controller", "step": "spawn-writer-fix", "unit": unit, "wave": WAVE[unit],
