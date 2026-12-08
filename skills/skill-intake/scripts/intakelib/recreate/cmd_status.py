@@ -107,7 +107,9 @@ def _redraft(board: Board, unit: str) -> tuple[str, str | None]:
 
 
 def _drafted(board: Board, unit: str) -> tuple[str, str | None]:
-    return ("drafted", "sanitizer") if _draft(board.t, unit) is not None else ("pending", "analyst")
+    if _draft(board.t, unit) is None:
+        return "pending", "analyst"
+    return ("drafted", "sanitizer") if app_scan.draft_scan_passed(board.t, unit) else ("drafted", "scan")
 
 
 def _sanitize_again(board: Board, unit: str) -> tuple[str, str | None]:
@@ -228,6 +230,11 @@ def _handoff_action(t: Task, unit: str, wave: int) -> dict:
     return action("handoff", unit, wave, ["handoff", "--task", str(t.c), str(draft)])
 
 
+def _scan_action(t: Task, unit: str, wave: int) -> dict:
+    drafts = sorted(str(p) for p in (t.d / "drafts" / unit).iterdir())
+    return action("scan", unit, wave, ["scan", "--task", str(t.c), *drafts])
+
+
 def _verify_action(t: Task, unit: str, wave: int) -> dict:
     return action("verify", unit, wave, ["verify", "--task", str(t.c), "--unit", unit], "operator")
 
@@ -236,7 +243,7 @@ def _fix_action(t: Task, unit: str, wave: int) -> dict:
     return action("spawn-writer-fix", unit, wave, ["spawn", "writer", "--task", str(t.c), "--unit", unit, "--fix"])
 
 
-UNIT_ACTIONS = {"handoff": _handoff_action, "verify": _verify_action, "fix": _fix_action}
+UNIT_ACTIONS = {"handoff": _handoff_action, "scan": _scan_action, "verify": _verify_action, "fix": _fix_action}
 
 
 def unit_action(board: Board, unit: str, step: str) -> dict:

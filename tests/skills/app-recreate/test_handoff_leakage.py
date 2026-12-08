@@ -13,7 +13,7 @@ from pathlib import Path
 
 from base import REPO, RECREATE, RecreateTestCase, bind, decision_file, load_schema, operator_decision
 from intakelib import index
-from intakelib.recreate import app_handoff, app_scan, state
+from intakelib.recreate import app_handoff, app_roles, app_scan, state
 
 TASK_ID = "20261206-101500-a1b2c3"
 COMMIT = "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e"
@@ -599,6 +599,15 @@ class HandoffLeakageTest(HandoffCase):
         self.handoff_ok(spec)
         self.assertNotEqual(record["generation"], app_handoff.generation(self.task()))
 
+    def test_contract_of_an_older_handoff_generation_is_not_recorded(self) -> None:
+        self.ready_for_contract(["cart-totals"])
+        self.assertEqual(self.cli("contract").returncode, 0)
+        self.assertEqual(app_roles.contract_state(self.task(), ["cart-totals"]), "recorded")
+        spec = make_spec("cart-totals")
+        spec["title"] = "Order totals with tax"
+        self.handoff_ok(spec)
+        self.assertEqual(app_roles.contract_state(self.task(), ["cart-totals"]), "written")
+
     def test_contract_refuses_a_spec_and_package_changed_together(self) -> None:
         self.ready_for_contract(["cart-totals"])
         spec = self.handed_off("cart-totals")
@@ -878,6 +887,22 @@ class FleetHandoffTest(HandoffCase):
         draft = self.draft(make_spec("cart-totals"))
         self.roles_log(*self.sanitized("cart-totals", draft), *self.role_lines("analyst", "cart-totals", None))
         self.assert_fleet_rejected(draft, "still runs")
+
+    def cart_steps(self) -> list[tuple[str, list[str]]]:
+        r = self.cli("next")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return [(a["step"], a["argv"]) for a in json.loads(r.stdout)["next"] if a["unit"] == "cart-totals"]
+
+    def test_next_scans_a_draft_before_the_sanitizer(self) -> None:
+        draft = self.draft(make_spec("cart-totals"))
+        self.roles_log(*self.role_lines("analyst", "cart-totals", {"state": "done"}))
+        scan = ("scan", ["recreate", "scan", "--task", str(self.c), str(draft)])
+        self.assertEqual(self.cart_steps(), [scan])
+        self.assertEqual(self.cli("scan", draft).returncode, 0)
+        sanitizer = ["recreate", "spawn", "sanitizer", "--task", str(self.c), "--unit", "cart-totals"]
+        self.assertEqual(self.cart_steps(), [("spawn-sanitizer", sanitizer)])
+        draft.write_text(draft.read_text().replace("zero", "nothing"))
+        self.assertEqual(self.cart_steps(), [scan])
 
     def test_failed_sanitizer_is_rejected(self) -> None:
         draft = self.draft(make_spec("cart-totals"))

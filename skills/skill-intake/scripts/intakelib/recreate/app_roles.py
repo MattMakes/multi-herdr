@@ -340,10 +340,11 @@ def handed_off(t: Task) -> set[str]:
     return {i["unit_id"] for i in items if _item_intact(t, i)} if isinstance(items, list) else set()
 
 
-def _recorded(record, raw: bytes, units: list[str]) -> bool:
+def _recorded(record, raw: bytes, units: list[str], generation: dict) -> bool:
     if not isinstance(record, dict) or not isinstance(record.get("units"), list):
         return False
-    return record.get("sha256") == sha256(raw) and sorted(map(str, record["units"])) == sorted(units)
+    same = record.get("sha256") == sha256(raw) and record.get("generation") == generation
+    return same and sorted(map(str, record["units"])) == sorted(units)
 
 
 def contract_state(t: Task, units: list[str]) -> str:
@@ -352,7 +353,7 @@ def contract_state(t: Task, units: list[str]) -> str:
     except app_scan.ArtifactError:
         return "missing"
     record = trusted_doc(t, t.k / "contract-record.json")
-    return "recorded" if _recorded(record, raw, units) else "written"
+    return "recorded" if _recorded(record, raw, units, app_handoff.generation(t)) else "written"
 
 
 def _folder(t: Task, side: str, c: Claim, kind: str) -> Path:
