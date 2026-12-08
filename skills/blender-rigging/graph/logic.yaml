@@ -1,0 +1,284 @@
+schema_version: 1
+skill: blender-rigging
+source_digest: "sha256:92606cd40bb791557602d2f27a7a086e74d1d3c65047de1a82de60fcad19bcfc"
+kind: workflow
+intent: >-
+  Build a game-ready skeletal mesh in Blender for Unreal: prepare transforms and
+  joint loops, build an Armature object with an unweighted root bone and
+  consistent rolls, skin with automatic weights, clean, limit and normalize
+  weights, pose-test deformation in world space, author shape keys and AS_
+  actions with fake users, export the mesh and each animation separately, and
+  verify in a new process. It also covers matching an existing UE skeleton via
+  the UE teammate, recovering from heat-weighting failure, preserving shape keys
+  with bmesh.ops.triangulate and use_mesh_modifiers=False, loop duplicate-frame
+  exclusion, root motion on root, and the rig-helpers.md pitfalls.
+triggers:
+  - phrase: "rig and skin a Blender mesh for a game engine"
+    when: "a Blender mesh needs a skeleton and skin weights"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "fix bad rig deformation: candy-wrapper twists, collapsing joints, vertices left behind"
+    when: "a skinned mesh collapses at joints, twists like a candy wrapper or leaves vertices behind"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "fix Unreal skeleton import problems: extra root bone, unweighted vertices, too many influences"
+    when: "Unreal reports extra root bones, unweighted vertices, too many influences or a skeleton mismatch"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "author shape keys for morph targets and export separate AS_ actions"
+    when: "a skeletal mesh needs morph targets or separate per-animation FBX exports"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "match an existing Unreal skeleton or UE Mannequin bone hierarchy"
+    when: "the brief requires matching an existing Unreal skeleton so Unreal does not create a second skeleton"
+    depth: 1
+    source: {file: SKILL.md, section: Inputs}
+  - phrase: "automatic heat weighting fails or leaves unweighted vertices"
+    when: "skin_auto logs a heat-weighting error or leaves vertices with no weight"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "non-deform helper bone exported or parented above a deform bone"
+    when: "IK targets, poles or control bones must stay out of export without breaking deform bone parenting"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "shape keys silently dropped on FBX export with Apply Modifiers"
+    when: "a mesh with shape keys must be triangulated and exported to FBX without losing morph targets"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "looping animation duplicate last frame or root motion on root bone"
+    when: "an action loops seamlessly or carries root motion for Unreal"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "actions deleted on save without fake user"
+    when: "unassigned actions must survive saving the .blend file"
+    depth: 1
+    source: {file: SKILL.md, section: Common mistakes}
+  - phrase: "armature object not named Armature creates extra root bone"
+    when: "Unreal adds the Blender armature object as an extra root bone on import"
+    depth: 1
+    source: {file: SKILL.md, section: Common mistakes}
+  - phrase: "pose_test changes rotation mode and needs try/finally restore"
+    when: "a deformation test script rotates a pose bone and may raise an assertion"
+    depth: 2
+    source: {file: references/rig-helpers.md, section: Notes}
+  - phrase: "measure deformation in world space with matrix_world"
+    when: "an object's location was not applied and local coordinates read offset"
+    depth: 2
+    source: {file: references/rig-helpers.md, section: Notes}
+  - phrase: "FBX re-imported action frame range shifted by one frame"
+    when: "verifying an exported AS_*.fbx action against its authored frame range"
+    depth: 2
+    source: {file: references/rig-helpers.md, section: Notes}
+  - phrase: "clean_weights order: clean, limit, then normalize last"
+    when: "dropping tiny weights or capping influences leaves vertex weight sums below 1"
+    depth: 2
+    source: {file: references/rig-helpers.md, section: Notes}
+skill_links:
+  - type: depends_on
+    target: blender-ue-pipeline
+    class: gating
+    reason: "blender-ue-pipeline owns the Armature/root rules, SK_/SKEL_/AS_ names, FBX export settings and hand-off structure this skill relies on."
+  - type: composes_with
+    target: blender-modeling
+    class: informational
+    when: ["the mesh lacks joint edge loops", "heat weighting fails from non-manifold or overlapping geometry"]
+    reason: "blender-modeling owns mesh topology and step 3 fixes non-manifold geometry that breaks heat weighting."
+  - type: composes_with
+    target: blender-baking
+    class: informational
+    when: ["the skeletal mesh also needs baked texture maps"]
+    reason: "blender-baking owns texture bakes, which this skill explicitly excludes."
+  - type: composes_with
+    target: blender-facial-shapekeys
+    class: informational
+    when: ["the asset needs ARKit 52 blendshapes, visemes or driven corrective facial shapes"]
+    reason: "blender-facial-shapekeys expands step 6 with ARKit/viseme creation, mirroring and combination drivers."
+  - type: composes_with
+    target: ue-animation-system
+    class: informational
+    when: ["Unreal needs retargeting, Animation Blueprints, morph target curves or root motion setup"]
+    reason: "ue-animation-system owns Unreal-side retargeting, AnimInstance, morph curves and root motion consumption."
+  - type: composes_with
+    target: ue-editor-scripting
+    class: informational
+    when: ["a UE teammate imports the exported SK_ and AS_ FBX files into Unreal"]
+    reason: "ue-editor-scripting imports the skeletal mesh and animation FBX files described in the hand-off."
+  - type: similar_to
+    target: blender-character-rigging
+    class: informational
+    reason: "both rig, skin, weight-clean and pose-test Blender game skeletons; blender-character-rigging uses Rigify and blender-core for Unity, Unreal and Roblox."
+  - type: similar_to
+    target: blender-animation
+    class: informational
+    reason: "both author looping actions, root motion, fake users and per-clip exports; blender-animation adds Blender 5.x channelbags, mocap retargeting and control-rig baking."
+  - type: similar_to
+    target: blender-export-pipelines
+    class: informational
+    reason: "both verify Unreal skeletal FBX exports; blender-export-pipelines provides multi-engine CLI export presets."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Confirm the rigging brief, target skeleton hierarchy and mesh readiness."
+    entry_conditions: ["a mesh needs a skeleton, skin weights, morph targets or exported animations"]
+    exit_conditions: ["target bone names and limits are confirmed and the mesh is ready at the world origin"]
+    steps:
+      - id: gather-brief-and-skeleton
+        when: "the rigging task starts"
+        do: "Read the brief for target skeleton, bone list, influence limit, animations and frame rate; if matching an existing Unreal skeleton, get its exact bone names and hierarchy from the UE teammate through the orchestrator."
+        check: "bone names, hierarchy, influence limit, animations and frame rate are recorded without guessing"
+        source: {file: SKILL.md, section: Inputs}
+      - id: prepare-mesh
+        when: "the brief and target skeleton are known"
+        do: "Apply rotation and scale on the mesh, place its origin at the world origin, and check for at least 3 edge loops around bending joints such as elbows and knees; report missing loops instead of compensating with weights."
+        check: "mesh rotation is 0, scale is 1, origin is at the world origin and joint loops exist or are reported"
+        needs: [gather-brief-and-skeleton]
+        source: {file: SKILL.md, section: Workflow}
+  - id: rig-and-skin
+    type: ACT
+    goal: "Build the deform-only armature, skin the mesh and clean skin weights."
+    entry_conditions: ["the mesh is prepared and references/rig-helpers.md is loaded"]
+    exit_conditions: ["the Armature has 1 unweighted root, consistent rolls, Armature modifier and zero weight_problems"]
+    steps:
+      - id: build-armature
+        when: "the mesh is prepared"
+        do: "Load references/rig-helpers.md and call build_armature(name, bones) to create an Armature object with an unweighted root bone pointing +Y at the origin; descend every bone from root, never parent a deform bone under a non-deform helper bone, place pivots at joint centers, align chain rolls with bpy.ops.armature.calculate_roll, and use ASCII names with _l/_r or .L/.R suffixes matching any target skeleton."
+        check: "1 root bone at origin with use_deform=False, hierarchy matches the brief, armature object is named Armature and scale is 1"
+        needs: [prepare-mesh]
+        source: {file: SKILL.md, section: Workflow}
+      - id: skin-mesh
+        when: "the armature is built"
+        do: "Call skin_auto(mesh_ob, arm) to bind with automatic heat weights; weight separate rigid accessories 100 % to 1 bone."
+        check: "the mesh has an Armature modifier pointing at arm and vertices are weighted"
+        needs: [build-armature]
+        source: {file: SKILL.md, section: Workflow}
+      - id: clean-weights
+        when: "the mesh is skinned"
+        do: "Call clean_weights(mesh_ob, max_influences, threshold) using the brief's influence limit (or 4 and state it), then call weight_problems(mesh_ob, arm, max_influences) and fix every reported category to 0."
+        check: "weight_problems reports 0 for unweighted_verts, not_normalized, over_influence, groups_without_bone, deform_bones_without_group and weights_on_root, and armature_modifier is True"
+        needs: [skin-mesh]
+        source: {file: SKILL.md, section: Workflow}
+  - id: test-deformation
+    type: VERIFY
+    goal: "Check joint deformation across the range of motion and restore the rest pose."
+    entry_conditions: ["weight_problems reports all zeros"]
+    exit_conditions: ["major joints deform cleanly and the rest pose is restored"]
+    steps:
+      - id: test-joint-poses
+        when: "weights are clean and normalized"
+        do: "Rotate each major joint 45 to 90 degrees on its main axis using pose_test inside a try/finally calling restore(), inspect by render, screenshot or world-space volume measurement (matrix_world @ co), and restore the rest pose."
+        check: "no visible collapse at the brief's range of motion and the rest pose is restored"
+        needs: [clean-weights]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Fix heat-weighting failures or deformation defects in script."
+    entry_conditions: ["heat weighting failed or pose testing revealed joint collapse, twist or left-behind vertices"]
+    exit_conditions: ["topology or scripted weights are fixed, weights are clean and rest pose is restored"]
+    steps:
+      - id: recover-heat-failure
+        when: "skin_auto logs a heat-weighting error or leaves vertices unweighted"
+        do: "Fix non-manifold or overlapping geometry with blender-modeling step 3, or temporarily merge doubles and retry skin_auto."
+        check: "skin_auto succeeds and weight_problems reports 0 unweighted_verts"
+        needs: [skin-mesh]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: fix-deformation-defects
+        when: "pose testing shows collapsing shoulders or hips, pinching elbows or knees, candy-wrapper forearm twists or left-behind vertices"
+        do: "Fix vertex group assignments by region in the script rather than by hand in Weight Paint mode, add a shared-rotation twist bone for candy-wrapper forearms, re-run clean_weights and restore the rest pose."
+        check: "re-posing shows no visible collapse and weight_problems reports all zeros"
+        needs: [test-joint-poses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: morphs-and-actions
+    type: ACT
+    goal: "Author shape keys, actions and separate FBX exports."
+    entry_conditions: ["deformation checks pass and rest pose is restored"]
+    exit_conditions: ["shape keys, SK_<Name>.fbx and each AS_<Name>_<Action>.fbx are authored and exported"]
+    steps:
+      - id: author-shape-keys
+        when: "the asset needs morph targets"
+        do: "Name shape keys for their purpose on top of the Basis rest mesh, triangulate mesh data with bmesh.ops.triangulate, remove any Triangulate modifier, and export with use_mesh_modifiers=False so shape keys are not dropped."
+        check: "re-importing the exported FBX into an empty scene yields the expected shape key count"
+        needs: [test-joint-poses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: author-actions
+        when: "the brief includes animations"
+        do: "Set scene.render.fps before keying; create 1 action per animation named AS_<Name>_<Action> keying deform bones (and root bone for root motion, never the armature object); for loops match last frame to first and plan to exclude the duplicate frame on export; enable action.use_fake_user = True on every action."
+        check: "actions_for_export(arm) lists every action with named_ok True, fake_user True and the expected frame range"
+        needs: [test-joint-poses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: export-mesh-and-animations
+        when: "shape keys and actions are ready"
+        do: "Export the mesh once without animation (bake_anim=False) as SK_<Name>.fbx; then for each action assign arm.animation_data.action, set scene.frame_start and scene.frame_end (excluding duplicate loop end frame), and export per blender-ue-pipeline with bake_anim=True, bake_anim_use_all_actions=False, bake_anim_use_nla_strips=False (and bake_anim_simplify_factor=0.0 when exact keys matter)."
+        check: "SK_<Name>.fbx and each AS_*.fbx exist, and re-importing each action gives the expected frame count (comparing frame count, not start frame)"
+        needs: [author-shape-keys, author-actions]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Verify the saved file in a new process and complete the review checklist."
+    entry_conditions: ["the .blend is saved and FBX files are exported"]
+    exit_conditions: ["fresh-process assertions pass and all 7 checklist items are confirmed"]
+    steps:
+      - id: verify-in-new-process
+        when: "the .blend and FBX exports are saved"
+        do: "Re-open the saved .blend in a new Blender process and assert the armature name, 1 root bone, deform-bone count, weight_problems all zeros, shape key names, and actions with their ranges."
+        check: "every assertion in the new process passes"
+        needs: [export-mesh-and-animations]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-review-checklist
+        when: "the fresh-process check passes"
+        do: "Check all 7 items in the Review checklist: Armature and unweighted root, deform-only flags and target names, zero weight_problems and influence limit, posed joints restored to rest, shape keys re-imported, AS_ actions with fake users and per-file exports, and hand-off details."
+        check: "all 7 checklist items pass or carry an explicit skip reason"
+        needs: [verify-in-new-process]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review checklist}
+  - id: finalize
+    type: FINALIZE
+    goal: "Deliver the skeleton, morph target and animation hand-off."
+    entry_conditions: ["verification and review checklist passed"]
+    exit_conditions: ["the hand-off records every skeleton, morph target and animation field"]
+    steps:
+      - id: write-handoff
+        when: "the review checklist is complete"
+        do: "Write in the hand-off: skeleton bone count, root bone and whether it matches an existing UE skeleton; influence limit; morph targets; and each animation file with frame count, frame rate, loop flag and root motion flag."
+        check: "the hand-off lists all required skeleton, morph target and animation fields"
+        needs: [run-review-checklist]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: near_duplicate
+    severity: medium
+    detail: "blender-character-rigging and blender-animation exist in the same catalog with overlapping rigging, weight-cleaning, pose-testing and per-clip export workflows; SKILL.md does not name them or state when to pick each."
+    target: blender-character-rigging
+  - code: other
+    severity: medium
+    detail: "In references/rig-helpers.md, weight_problems filters vertex weights to deform bones only before checking for weights on root, while build_armature sets root.use_deform = False; weights_on_root therefore always reports 0 when root is non-deform, even if vertices carry weights in a root vertex group."
+    target: references/rig-helpers.md
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md tells the reader to confirm calls with get_python_api_docs, which is not a horch command or catalog skill and has no stated MCP server or fallback."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits key deep branches: matching an existing UE skeleton through the UE teammate, heat-weighting recovery via blender-modeling step 3, bmesh.ops.triangulate with use_mesh_modifiers=False for shape keys, loop duplicate-frame exclusion, root motion on root, and rig-helpers.md Notes on try/finally pose restore, world-space checks and 1-frame FBX re-import shifts."
+    target: author-shape-keys
+  - code: conflict
+    severity: low
+    detail: "Step 6 requires removing the Triangulate modifier and exporting with use_mesh_modifiers=False for meshes with shape keys, overriding blender-ue-pipeline rule 7's Triangulate modifier with use_mesh_modifiers=True without a cross-note in blender-ue-pipeline."
+    target: author-shape-keys
+  - code: other
+    severity: low
+    detail: "In references/rig-helpers.md, actions_for_export(arm) ignores its arm argument and lists every action in bpy.data.actions globally."
+    target: references/rig-helpers.md
+  - code: other
+    severity: low
+    detail: "SKILL.md references docs/live-checks/blender.md (a repository path outside the skill folder) and cites blender-modeling step 3 by step number, which breaks silently if renumbered."
+    target: SKILL.md
