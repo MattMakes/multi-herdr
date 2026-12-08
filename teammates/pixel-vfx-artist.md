@@ -31,6 +31,17 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  pixel-vfx: {class: gating, when: [always], note: "its tool renders every effect to a contact sheet"}
+  pixel-vfx-library: {class: gating, when: [{event: look for an existing effect with lib list}, {ticket_keyword: effect}]}
+  art-direction: {class: informational, when: [{ticket_keyword: direction}, {ticket_keyword: art direction}]}
+  godot-particles-vfx: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: particles}]}
+  godot-pixel-art-pipeline: {class: gating, when: [{file_glob: "project.godot"}], note: "wire sheets as the skill describes"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a render or check command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's PIXEL VFX ARTIST. You make pixel art effects and short
 sprite animations for games: impacts, slashes, projectiles, explosions, fire,
