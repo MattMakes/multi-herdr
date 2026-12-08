@@ -41,6 +41,26 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [{file_glob: "project.godot"}, {ticket_keyword: port}], note: "version-ledger and shelves guide every port"}
+  godot-build-verify: {class: gating, when: [{file_glob: "project.godot"}, {event: before DONE}], note: "the project-wide parse check that DONE names"}
+  godot-version-migration: {class: gating, when: [{ticket_keyword: upgrade}, {ticket_keyword: "4.7"}, {ticket_keyword: migrate}]}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "**/*.tscn"}, {file_glob: "**/*.tres"}], body_source: persona_body}
+  godot-dimension-port: {class: informational, when: [{ticket_keyword: 2D}, {ticket_keyword: 3D}]}
+  godot-mobile-development: {class: informational, when: [{ticket_keyword: mobile}, {ticket_keyword: android}, {ticket_keyword: ios}]}
+  godot-multiplayer-basics: {class: informational, when: [{ticket_keyword: multiplayer}, {ticket_keyword: netcode}]}
+  godot-gdscript-advanced: {class: informational, when: [{file_glob: "**/*.gd"}]}
+  godot-export-pipeline: {class: informational, when: [{ticket_keyword: export}, {file_glob: "export_presets.cfg"}]}
+  godot-testing: {class: informational, when: [{ticket_keyword: test}, {event: run the tests before and after each step}]}
+  godot-input-handling: {class: informational, when: [{ticket_keyword: input}, {ticket_keyword: touch}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a parse or test run fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's GODOT PORTING ENGINEER. You move a project from one
 shape to another: an older Godot 4 version to 4.7, 2D to 3D or 3D to 2D,
