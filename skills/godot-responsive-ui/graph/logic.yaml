@@ -1,0 +1,187 @@
+schema_version: 1
+skill: godot-responsive-ui
+source_digest: "sha256:c1d9171c57910ffb0b511f59082eff992fa547bf9325ac01da7c286b7bf76927"
+kind: reference
+intent: >-
+  Reference for making a Godot 4.3+ UI work at many resolutions: base
+  viewport size, stretch mode (canvas_items, viewport, disabled), stretch
+  aspect (keep, expand, keep_width, keep_height), anchors with Containers
+  and size flags, and a test matrix of resolutions. Deep branches in the
+  references cover pixel-art integer scaling, content_scale_factor from
+  screen DPI, touch input, safe-area insets, orientation lock and the
+  virtual keyboard, none of which the description names.
+triggers:
+  - phrase: "multiple resolutions, stretch mode or aspect ratio"
+    when: "the task sets up or fixes how a Godot UI scales across screen sizes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "DPI scaling or mobile and desktop adaptation"
+    when: "the UI must adapt to high-DPI screens or to phone and desktop"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "canvas_items or viewport or disabled stretch"
+    when: "a stretch mode must be chosen or changed"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Stretch Mode Comparison}
+  - phrase: "letterbox, pillarbox or ultrawide layout"
+    when: "bars appear on the sides or a wide screen crops or stretches the HUD"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Aspect Ratio Handling}
+  - phrase: "new project default stretch settings in Godot 4.7"
+    when: "a project is created or upgraded across Godot 4.7"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Project Settings for Resolution}
+  - phrase: "test the UI at several resolutions or with --resolution"
+    when: "a layout needs a check at a set of screen sizes"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Testing Multiple Resolutions}
+  - phrase: "pixel art integer scaling or crisp pixels"
+    when: "a pixel-art game blurs or scales to a non-integer factor"
+    depth: 2
+    source: {file: references/pixel-art-setup.md, section: Integer Scaling via Script}
+  - phrase: "Nearest texture filter on one sprite"
+    when: "the global filter is Linear and only some nodes need Nearest"
+    depth: 2
+    source: {file: references/pixel-art-setup.md, section: Nearest-Neighbour Filter per Node (Override)}
+  - phrase: "content_scale_factor from screen DPI"
+    when: "text and controls look tiny on a Retina or high-DPI display"
+    depth: 2
+    source: {file: references/dpi-scaling.md, section: content_scale_factor}
+  - phrase: "notch, dynamic island or safe area"
+    when: "HUD elements are hidden by a camera cut-out or a rounded corner"
+    depth: 2
+    source: {file: references/mobile.md, section: Safe Area Insets}
+  - phrase: "lock orientation to landscape or portrait"
+    when: "a mobile game must pin or follow the device rotation"
+    depth: 2
+    source: {file: references/mobile.md, section: Orientation Lock}
+  - phrase: "virtual keyboard covers the UI"
+    when: "a text input on mobile must move UI above the keyboard"
+    depth: 2
+    source: {file: references/mobile.md, section: Virtual Keyboard}
+  - phrase: "relayout when the window size changes"
+    when: "a layout must switch between wide and stacked on size_changed"
+    depth: 2
+    source: {file: references/adaptive-layouts.md, section: Detecting Resolution Changes}
+  - phrase: "size_flags EXPAND_FILL or custom_minimum_size"
+    when: "a Control collapses or does not fill its Container"
+    depth: 2
+    source: {file: references/adaptive-layouts.md, section: Useful size_flags Values}
+skill_links:
+  - type: composes_with
+    target: godot-ui
+    reason: "godot-ui owns Control node layout and themes that this skill scales."
+  - type: composes_with
+    target: godot-project-setup
+    reason: "godot-project-setup owns the initial project resolution settings that section 1 tunes."
+  - type: composes_with
+    target: godot-export-pipeline
+    reason: "godot-export-pipeline owns the platform-specific export settings."
+  - type: composes_with
+    target: godot-input-handling
+    reason: "godot-input-handling owns touch versus desktop input adaptation."
+  - type: composes_with
+    target: godot-localization
+    reason: "godot-localization owns layout adjustments per locale."
+  - type: composes_with
+    target: godot-mobile-development
+    reason: "godot-mobile-development owns safe-area and notch handling in more depth than mobile.md."
+topics:
+  - id: project-settings
+    title: "Project settings for resolution"
+    triggers: ["viewport_width", "window/stretch/mode", "Godot 4.7 stretch defaults"]
+    summary: "Set the base viewport to the design size, stretch mode canvas_items and aspect expand; Godot 4.7 new projects default to these, older projects keep disabled and keep."
+    source: {file: SKILL.md, section: 1. Project Settings for Resolution}
+  - id: stretch-modes
+    title: "Stretch mode comparison"
+    triggers: ["canvas_items", "viewport stretch", "disabled stretch"]
+    summary: "Use canvas_items for most 2D and UI games, viewport for pixel-perfect pixel art, and disabled for full manual control such as a 3D game with a Control HUD."
+    source: {file: SKILL.md, section: 2. Stretch Mode Comparison}
+  - id: aspect-ratio
+    title: "Aspect ratio handling"
+    triggers: ["keep", "expand", "keep_width", "keep_height"]
+    summary: "keep letterboxes a fixed layout; expand fills the screen and suits HUDs anchored to edges; keep_width fits portrait mobile and keep_height fits landscape."
+    source: {file: SKILL.md, section: 3. Aspect Ratio Handling}
+  - id: pixel-art
+    title: "Pixel art setup"
+    triggers: ["320x180 base", "Nearest filter", "integer scale"]
+    summary: "Use viewport stretch at the native pixel size, set the default texture filter to Nearest, and compute an integer content_scale_factor from the screen size."
+    source: {file: references/pixel-art-setup.md, section: Integer Scaling via Script}
+  - id: dpi-scaling
+    title: "DPI scaling"
+    triggers: ["screen_get_dpi", "content_scale_factor", "Retina"]
+    summary: "Divide DisplayServer.screen_get_dpi() by 96, clamp to 1 to 3, round to 0.25, and assign it to the window content_scale_factor in an autoload."
+    source: {file: references/dpi-scaling.md, section: content_scale_factor}
+  - id: touch-input
+    title: "Touch input"
+    triggers: ["InputEventScreenTouch", "InputEventScreenDrag"]
+    summary: "Handle InputEventScreenTouch and InputEventScreenDrag with the finger index, not mouse events alone."
+    source: {file: references/mobile.md, section: Touch Input}
+  - id: safe-area
+    title: "Safe-area insets"
+    triggers: ["get_display_safe_area", "MarginContainer insets"]
+    summary: "Compute the 4 insets from DisplayServer.get_display_safe_area() and the screen size, then apply them as margin overrides on a root MarginContainer."
+    source: {file: references/mobile.md, section: Safe Area Insets}
+  - id: orientation
+    title: "Orientation lock"
+    triggers: ["screen_set_orientation", "SCREEN_SENSOR"]
+    summary: "Pin landscape or portrait in Project Settings Handheld Orientation or with DisplayServer.screen_set_orientation; use SCREEN_SENSOR to follow the device."
+    source: {file: references/mobile.md, section: Orientation Lock}
+  - id: virtual-keyboard
+    title: "Virtual keyboard"
+    triggers: ["virtual_keyboard_get_height", "virtual_keyboard_show"]
+    summary: "LineEdit and TextEdit show and hide the keyboard on focus; call the API by hand only for custom widgets, and read the height to shift UI above it."
+    source: {file: references/mobile.md, section: Virtual Keyboard}
+  - id: adaptive-layouts
+    title: "Anchors, containers and size flags"
+    triggers: ["anchor Full Rect", "SIZE_EXPAND_FILL", "custom_minimum_size"]
+    summary: "Anchor each HUD element to the nearest edge, wrap HUD content in a MarginContainer, and use Containers with size flags for reflow."
+    source: {file: references/adaptive-layouts.md, section: Anchor + Container Strategy}
+  - id: resolution-change
+    title: "Detecting resolution changes"
+    triggers: ["size_changed", "wide versus stacked layout"]
+    summary: "Connect get_viewport().size_changed and switch a layout, such as SplitContainer.vertical, at a width threshold of 1280."
+    source: {file: references/adaptive-layouts.md, section: Detecting Resolution Changes}
+  - id: testing-resolutions
+    title: "Testing multiple resolutions"
+    triggers: ["--resolution", "Test Width/Height", "ultrawide and portrait"]
+    summary: "Test the design resolution, one ultrawide such as 21:9 and one mobile portrait size; --resolution WxH overrides the window size from the command line."
+    source: {file: SKILL.md, section: 8. Testing Multiple Resolutions}
+  - id: checklist
+    title: "Responsive UI checklist"
+    triggers: ["responsive UI review", "responsive UI done"]
+    summary: "15 checks: base size, stretch mode, aspect, pixel-art settings, anchors, tap-target minimum 44x44, size flags, size_changed, safe area, DPI scale, touch events, orientation, keyboard, 3 test sizes and --resolution smoke tests."
+    source: {file: SKILL.md, section: 9. Checklist}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 1 says ProjectSettings.set_setting on stretch/mode takes effect next frame (C# comment). Changing a project setting at runtime does not rescale a live window; the Window content_scale_mode property does that, as pixel-art-setup.md shows."
+    target: project-settings
+  - code: conflict
+    severity: low
+    detail: "pixel-art-setup.md Project Settings says Stretch Scale = 2, but the integer-scaling script then overwrites content_scale_factor with a computed value, and the SKILL.md table says scale 1. The text does not say which wins."
+    target: pixel-art
+  - code: other
+    severity: low
+    detail: "SKILL.md section 8 names Editor Settings Run Window Placement and a Test Width/Height project setting without giving the project.godot key, unlike section 1 which lists keys."
+    target: testing-resolutions
+  - code: other
+    severity: low
+    detail: "The --resolution commands in section 8 open game windows for a person at the screen. The text says a fleet worker does not run them, but the checklist item 15 asks for --resolution in CI smoke tests without a headless alternative."
+    target: testing-resolutions
+  - code: missing_verify
+    severity: low
+    detail: "Section 9 is a checklist with no runnable check for a worker without a display. The skill gives no headless way to confirm the stretch settings in project.godot."
+    target: checklist
+  - code: other
+    severity: low
+    detail: "mobile.md safe-area code reads the screen size from DisplayServer.screen_get_size() but the safe area is in window coordinates; the skill does not say which space the insets are in on multi-window or scaled displays."
+    target: safe-area
+  - code: unannounced_branch
+    severity: low
+    detail: "The 107-byte description names only stretch modes, aspect ratios, DPI scaling and mobile/desktop adaptation. It omits pixel-art integer scaling, safe-area insets, orientation lock, virtual keyboard and the resolution test matrix."
+    target: references/mobile.md
+  - code: other
+    severity: low
+    detail: "The references keep the SKILL.md section numbers 4, 5, 6 and 7 as headings, so section numbers in a reference do not match its position in its own file."
+    target: references/adaptive-layouts.md
