@@ -197,15 +197,20 @@ def _allowed(origin: str, given: list[str] | None) -> list[str]:
     return sorted({web_observe.origin_of(o) for o in given})
 
 
+def _web_task(given_base: str | None, origin: str, allowed: list[str]) -> task.Task:
+    t = state.create(state.base_for(given_base))
+    t.manifest["web"] = {"origin": origin, "allowed_origins": allowed}
+    record_task(t)
+    _quarantine(t).mkdir()
+    return t
+
+
 def _web(args) -> int:
     if args.ref:
         raise TaskError("--ref applies to a git URL only")
     allowed = _allowed(args.source, args.allow_origin)
     origin = web_observe.origin_of(args.source)
-    t = state.create(state.base_for(args.base))
-    t.manifest["web"] = {"origin": origin, "allowed_origins": allowed}
-    record_task(t)
-    _quarantine(t).mkdir()
+    t = _web_task(args.base, origin, allowed)
     source = {"kind": "web", "input": origin, "url": origin, "ref": None, "commit": None, "archive_sha256": None}
     return _complete(t, source, Skipped(), args.max_read_bytes)
 
