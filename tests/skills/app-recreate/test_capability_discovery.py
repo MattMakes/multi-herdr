@@ -187,6 +187,21 @@ class CapabilityIdentityTest(RecreateTestCase):
             self.assertEqual(len(cap["placements"]), 1, cap["capability_id"])
             self.assertTrue(cap["capability_id"].startswith("foo-bar-"), cap["capability_id"])
 
+    def test_a_new_folder_that_collides_changes_the_id_and_the_list_says_so(self):
+        old = {"src/foo_bar/a.py": "def a():\n    return 1\n"}
+        self.assertEqual(sorted(self.ids(old, "one")), ["foo-bar"])
+        app = write_files(self.tmp / "two", {**old, "src/foo-bar/b.py": "def b():\n    return 2\n"})
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        r = self.run_recreate("capabilities", "--task", str(c), "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertNotIn("foo-bar", by_id(doc))
+        named = [u for u in doc["unknowns"] if "foo_bar" in u and "foo-bar" in u]
+        self.assertEqual(len(named), 1, doc["unknowns"])
+        for cid in by_id(doc):
+            self.assertIn(cid, named[0])
+        self.assertIn("--map", named[0])
+
     def test_reserved_ids_are_never_generated(self):
         from intakelib.recreate import capabilities
         self.assertEqual(capabilities.RESERVED_IDS, {"scaffold", "standin"})

@@ -1003,10 +1003,14 @@ def _holds_file(folder: str, paths: list[str]) -> bool:
     return any(p == folder or p.startswith(folder + "/") for p in paths)
 
 
-def _empty_submodules(root: Path, files: list[dict], read_cap: int, linked: set[str]) -> list[str]:
-    paths = [f["path"] for f in files]
-    text = read_text(root / ".gitmodules", read_cap) if ".gitmodules" in paths else None
-    named = {_module_path(m) for m in GITMODULE_PATH.findall(text or "")} | linked
+def _named_modules(root: Path, scan: TreeScan, paths: list[str], gitlinks: tuple[tuple[str, str], ...]) -> set:
+    text = read_text(root / ".gitmodules", scan.read_cap) if ".gitmodules" in paths else None
+    return {_module_path(m) for m in GITMODULE_PATH.findall(text or "")} | {rel for rel, _ in gitlinks}
+
+
+def _empty_submodules(root: Path, scan: TreeScan, gitlinks: tuple[tuple[str, str], ...]) -> list[str]:
+    paths = [f["path"] for f in scan.files]
+    named = _named_modules(root, scan, paths, gitlinks)
     return sorted(evidence.escape(m) for m in named if m and not _holds_file(m, paths))
 
 
@@ -1017,8 +1021,8 @@ def _tree_sha(scan: TreeScan, skipped: Skipped, gitlinks: tuple[tuple[str, str],
 
 
 def _tree_coverage(root: Path, scan: TreeScan, skipped: Skipped, gitlinks: tuple[tuple[str, str], ...]) -> dict:
-    empty = _empty_submodules(root, scan.files, scan.read_cap, {rel for rel, _ in gitlinks})
-    return coverage(scan.unread(), skipped, empty, manifest_errors(root, scan.files, scan.read_cap))
+    return coverage(scan.unread(), skipped, _empty_submodules(root, scan, gitlinks),
+                    manifest_errors(root, scan.files, scan.read_cap))
 
 
 def scan_tree(root: Path, skipped: Skipped, read_cap: int, gitlinks: tuple[tuple[str, str], ...] = ()) -> dict:

@@ -76,12 +76,16 @@ def _raw_digest(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:6]
 
 
-def id_map(raws: set[str]) -> dict[str, str]:
+def _groups(raws: set[str]) -> dict[str, list[str]]:
     groups: dict[str, list[str]] = defaultdict(list)
     for raw in sorted(raws):
         groups[unreserved(slug(raw))].append(raw)
+    return groups
+
+
+def id_map(raws: set[str]) -> dict[str, str]:
     return {raw: base if len(members) == 1 else _tagged(base, _raw_digest(raw))
-            for base, members in groups.items() for raw in members}
+            for base, members in _groups(raws).items() for raw in members}
 
 
 def _scoped(part: str, scope: frozenset[str]) -> bool:
@@ -132,8 +136,25 @@ def _shape(sources: list[str], scope: frozenset[str]) -> _Shape:
                   _ids(tops, subs))
 
 
+def _raws(tops: dict[str, str], subs: dict[str, str | None]) -> set[str]:
+    return set(tops.values()) | {s for s in subs.values() if s}
+
+
 def _ids(tops: dict[str, str], subs: dict[str, str | None]) -> dict[str, str]:
-    return id_map(set(tops.values()) | {s for s in subs.values() if s})
+    return id_map(_raws(tops, subs))
+
+
+COLLISION = ("The folder names {names} give the same id {base}, so their capabilities take the ids {ids}. "
+             "A new folder whose name gives an existing id changes that id: the comparison then shows 1 removal "
+             "and 1 addition. Pair them with --map or a curate rename.")
+
+
+def collision_unknowns(sources: list[str], scope: frozenset[str]) -> list[str]:
+    shape = _shape(sources, scope)
+    groups = _groups(_raws(shape.tops, shape.subs))
+    return [COLLISION.format(names=", ".join(f"`{m}`" for m in members), base=base,
+                             ids=", ".join(shape.ids[m] for m in members))
+            for base, members in sorted(groups.items()) if len(members) > 1]
 
 
 def _home(shape: _Shape, rel: str) -> Placement:
@@ -511,7 +532,8 @@ def _document(task_id: str, inv: dict, ctx: dict) -> dict:
         "schema_version": SCHEMA_VERSION, "task_id": task_id, "target": _target(inv),
         "licence": inv["licence"], "asset_manifest": ASSET_MANIFEST,
         "unknowns": (global_unknowns(inv, _paths(inv["files"], "source")) + _broken_unknowns(broken)
-                     + unplaced(found, {f["path"]: f["role"] for f in inv["files"]})),
+                     + unplaced(found, {f["path"]: f["role"] for f in inv["files"]})
+                     + collision_unknowns(_paths(inv["files"], "source"), ctx["scope"])),
         "capabilities": _capabilities(inv["files"], found, ctx),
     }
 
