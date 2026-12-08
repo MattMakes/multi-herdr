@@ -1,0 +1,261 @@
+schema_version: 1
+skill: widgets
+source_digest: "sha256:784c56634f2e5b4349701d47977311d39ccf9294e350ae9ef0c41167977339a4"
+kind: reference
+intent: >-
+  Write and review SwiftUI WidgetKit code for Home Screen, Lock Screen,
+  StandBy, watch, Control Center, Live Activity and Dynamic Island surfaces.
+  SKILL.md holds a 17-step review order, task routing, 5 decision trees and
+  the core never-rules; 19 reference files hold the deep branches: the
+  extension process boundary, reload budget, accent-group tinting and the
+  luminance-to-alpha trick, intent execution targets in the 27 releases,
+  Live Activity push and the APNs wire format, the landscape Dynamic Island,
+  push-updated widgets, RelevanceConfiguration, ClockKit and SiriKit
+  migration, and visionOS, CarPlay and macOS surfaces.
+triggers:
+  - phrase: "widget extension, timeline provider or WidgetKit view code"
+    when: "a Swift file adds or reviews a Widget, TimelineProvider or widget view"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Lock Screen widget, watch complication or Control Center control"
+    when: "the task builds an accessory widget, a complication or a ControlWidget"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Live Activity or Dynamic Island"
+    when: "the task builds or reviews an ActivityConfiguration or DynamicIsland"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "widget won't update, shows stale data or never appears"
+    when: "a widget does not reload or does not show in the gallery"
+    depth: 1
+    source: {file: SKILL.md, section: Task-based routing}
+  - phrase: "widget looks wrong in tinted, dark or accented mode"
+    when: "a widget renders flat or unreadable under a tint or accent group"
+    depth: 1
+    source: {file: SKILL.md, section: Task-based routing}
+  - phrase: "which configuration, provider or reload policy"
+    when: "the task knows the goal but not the WidgetKit type or policy"
+    depth: 1
+    source: {file: SKILL.md, section: Decision trees}
+  - phrase: "IntentConfiguration, .intentdefinition, ClockKit or PreviewProvider in the code"
+    when: "the code uses a legacy widget, complication or preview API"
+    depth: 1
+    source: {file: SKILL.md, section: Task-based routing}
+  - phrase: "multicolor image flattens into a silhouette in tinted mode"
+    when: "an icon or image loses its detail under the accent group"
+    depth: 2
+    source: {file: references/rendering-modes-and-tinting.md, section: The luminance-to-alpha trick (multicolor glyph in tint mode)}
+  - phrase: "transparent accessory background"
+    when: "a Lock Screen widget or complication must let the wallpaper or watch face show through"
+    depth: 2
+    source: {file: references/lock-screen-and-watch.md, section: The transparent-container trick (let the wallpaper/face show through)}
+  - phrase: "widget button write intent runs on the wrong process"
+    when: "a button intent cannot write the shared store in the 27 releases"
+    depth: 2
+    source: {file: references/interactive-widgets.md, section: "The 27-releases gotcha: write intents must run on `.main`"}
+  - phrase: "toggle flickers or reverts after the tap"
+    when: "a Toggle(intent:) uses a custom ToggleStyle that ignores isOn"
+    depth: 2
+    source: {file: references/interactive-widgets.md, section: "`Toggle` is optimistic - and your `ToggleStyle` must cooperate"}
+  - phrase: "Live Activity push updates and the APNs wire format"
+    when: "a Live Activity updates from a push token, a broadcast channel or push-to-start"
+    depth: 2
+    source: {file: references/live-activities.md, section: The APNs wire format (token/channel updates)}
+  - phrase: "landscape Dynamic Island or supplemental activity families"
+    when: "a Live Activity must fit the small family, StandBy or the landscape Dynamic Island"
+    depth: 2
+    source: {file: references/live-activities.md, section: "StandBy, the small family, and the landscape Dynamic Island"}
+  - phrase: "push-updated widget with WidgetPushHandler"
+    when: "a widget must refresh from a server push without the app running"
+    depth: 2
+    source: {file: references/relevance-and-smart-stacks.md, section: "Push-updated widgets: `WidgetPushHandler` (iOS 26+)"}
+  - phrase: "RelevanceConfiguration for watchOS Smart Stack"
+    when: "a watch widget must appear in the Smart Stack only at a relevant time"
+    depth: 2
+    source: {file: references/relevance-and-smart-stacks.md, section: "Relevance widgets: `RelevanceConfiguration` (watchOS 26+)"}
+  - phrase: "migrate a pre-iOS 17 configurable widget without losing saved configs"
+    when: "an existing IntentConfiguration widget moves to App Intents"
+    depth: 2
+    source: {file: references/migration-and-deprecations.md, section: "Configurable widget: before → after"}
+  - phrase: "ClockKit complication migration"
+    when: "a ClockKit complication must become a WidgetKit widget"
+    depth: 2
+    source: {file: references/migration-and-deprecations.md, section: ClockKit → WidgetKit (watch complications)}
+  - phrase: "visionOS spatial widget, CarPlay widget or macOS menu bar widget"
+    when: "the widget targets visionOS, CarPlay or macOS"
+    depth: 2
+    source: {file: references/platforms.md, section: visionOS spatial widgets (visionOS 26 / the 26 releases)}
+  - phrase: "animate a value or entry change in a widget"
+    when: "numbers must roll or content must transition between timeline entries"
+    depth: 2
+    source: {file: references/animations-and-transitions.md, section: "Animating changing values: `contentTransition`"}
+  - phrase: "fetch data or images for a widget with a background URLSession"
+    when: "the provider downloads data or images and must stay inside the reload budget"
+    depth: 2
+    source: {file: references/data-and-networking.md, section: Background URLSession in the widget extension}
+  - phrase: "widget needs location or SwiftData in the extension"
+    when: "a provider or intent reads location, SwiftData or Core Data"
+    depth: 2
+    source: {file: references/data-and-networking.md, section: SwiftData / Core Data in widgets}
+skill_links:
+  - type: composes_with
+    target: app-intents
+    when: ["the widget uses a WidgetConfigurationIntent, Button(intent:), Toggle(intent:) or a control intent"]
+    reason: "configuration and button intents are App Intents types that app-intents owns."
+  - type: composes_with
+    target: swiftui-pro
+    reason: "widget views are SwiftUI views and follow the SwiftUI review rules."
+  - type: composes_with
+    target: swiftdata-pro
+    when: ["the widget or its intents read a shared SwiftData store"]
+    reason: "the shared ModelContainer and the no-@Query rule meet the SwiftData model rules."
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["the provider or intent uses async fetching or actors"]
+    reason: "async timeline and snapshot methods follow Swift concurrency rules."
+  - type: composes_with
+    target: swiftui-accessibility-auditor
+    when: ["the task audits widget accessibility"]
+    reason: "widget and Live Activity views need the accessibility checks that this skill gives."
+  - type: composes_with
+    target: swiftui-performance-audit
+    when: ["a widget view is slow to render"]
+    reason: "the performance audit covers the SwiftUI view cost inside a widget."
+  - type: composes_with
+    target: background-execution
+    when: ["a widget or Live Activity relies on background pushes or background URLSession"]
+    reason: "background pushes and sessions follow the background execution rules."
+topics:
+  - id: review-order
+    title: "Review process"
+    triggers: ["review a widget", "17 review steps", "load only the relevant reference files"]
+    summary: "17 ordered review steps, each tied to 1 reference file, from the execution model to anti-patterns."
+    source: {file: SKILL.md, section: Review process}
+  - id: task-routing
+    title: "Task-based routing"
+    triggers: ["first widget", "configurable widget", "widget won't update", "which reference to read"]
+    summary: "Maps 17 user goals to an ordered list of reference files."
+    source: {file: SKILL.md, section: Task-based routing}
+  - id: decision-trees
+    title: "Decision trees"
+    triggers: ["which configuration", "which timeline provider", "which reload policy", "which interactive element", "widget vs Live Activity vs Control"]
+    summary: "5 trees pick the configuration, timeline provider, reload policy, interactive element and surface."
+    source: {file: SKILL.md, section: Decision trees}
+  - id: core-rules
+    title: "Core instructions and never-rules"
+    triggers: ["UserDefaults.standard in widget", "onTapGesture in widget", "containerBackground", "placeholder async work", "the 27 releases"]
+    summary: "Extension-process, interactivity, background, placeholder, reload-budget, rendering-mode, control and Live Activity rules with OS minimums."
+    source: {file: SKILL.md, section: Core Instructions}
+  - id: output-format
+    title: "Review output format"
+    triggers: ["review findings by file", "before/after fix", "prioritized summary"]
+    summary: "Findings grouped by file with line, anti-pattern and before/after code; write mode edits the code directly."
+    source: {file: SKILL.md, section: Output Format}
+  - id: fundamentals
+    title: "Widget execution model"
+    triggers: ["extension process", "App Group", "WidgetBundle", "kind string", "which surface am I building"]
+    summary: "Process boundary, App Group sharing, the Widget protocol, timeline lifecycle, mandatory containerBackground and the surface map."
+    source: {file: references/fundamentals.md, section: "The process boundary, and the App Group"}
+  - id: timeline-provider
+    title: "Timeline provider and reloads"
+    triggers: ["TimelineProvider", "AppIntentTimelineProvider", "reload policy", "reload budget", "WidgetCenter reload"]
+    summary: "Both provider protocols, Timeline policies, the 40-70 reloads per day budget, WidgetCenter reloads and entry relevance."
+    source: {file: references/timeline-provider.md, section: The reload budget (why widgets "stop updating")}
+  - id: configuration-and-intents
+    title: "Configuration and intents"
+    triggers: ["StaticConfiguration", "AppIntentConfiguration", "WidgetConfigurationIntent", "recommendations()", "parameter defaults"]
+    summary: "Static and user-configurable widgets, dynamic options, reacting to configuration changes, preconfigured widgets and legacy SiriKit configuration."
+    source: {file: references/configuration-and-intents.md, section: "`AppIntentConfiguration` - user-configurable (iOS 17+)"}
+  - id: migration
+    title: "Migration and deprecations"
+    triggers: ["IntentConfiguration", "CustomIntentMigratedAppIntent", "CLKComplicationWidgetMigrator", "PreviewProvider", "deprecated vs legacy"]
+    summary: "Old to new API map, configurable widget before and after, ClockKit migration, previews and what is deprecated versus legacy-but-supported."
+    source: {file: references/migration-and-deprecations.md, section: The migration table}
+  - id: data-and-networking
+    title: "Data, networking and images"
+    triggers: ["App Group snapshot", "async fetch in provider", "image downsampling", "NSWidgetUsesLocation", "Lock Screen privacy"]
+    summary: "Prefer app-written data, fetch in the provider, background sessions, images in the entry, SwiftData, location and privacy."
+    source: {file: references/data-and-networking.md, section: "The golden rule: prefer data the app already wrote"}
+  - id: families-and-layout
+    title: "Families and layout"
+    triggers: ["WidgetFamily", "supportedFamilies", "ViewThatFits", "content margins", "ContainerRelativeShape"]
+    summary: "Family cases and OS minimums, the per-family switch, sizing without hardcoded dimensions, content margins and accessory layout."
+    source: {file: references/families-and-layout.md, section: "`WidgetFamily` cases and where they live"}
+  - id: lock-screen-and-watch
+    title: "Lock Screen and watch"
+    triggers: ["accessoryCircular", "widgetLabel", "AccessoryWidgetBackground", "gauge", "Always On"]
+    summary: "Accessory families, transparent container trick, widgetLabel, gauges, watch rendering, Always On privacy and ClockKit migration."
+    source: {file: references/lock-screen-and-watch.md, section: The accessory families}
+  - id: rendering-modes
+    title: "Rendering modes and tinting"
+    triggers: ["widgetRenderingMode", "widgetAccentable", "widgetAccentedRenderingMode", "luminanceToAlpha", "tinted Home Screen"]
+    summary: "Full-color, accented and vibrant modes, accent groups, image flattening, the luminance-to-alpha trick and mode-aware backgrounds."
+    source: {file: references/rendering-modes-and-tinting.md, section: The three rendering modes}
+  - id: interactive-widgets
+    title: "Interactive widgets"
+    triggers: ["Button(intent:)", "Toggle(intent:)", "invalidatableContent", "isDiscoverable", "allowedExecutionTargets"]
+    summary: "Intent buttons and toggles, the app-process boundary, shared store writes, reloads, optimistic toggles and Live Activity buttons."
+    source: {file: references/interactive-widgets.md, section: The process boundary (the part people get wrong)}
+  - id: deep-linking
+    title: "Deep links and navigation"
+    triggers: ["widgetURL", "Link", "onOpenURL", "OpenIntent", "URL scheme design"]
+    summary: "widgetURL versus Link, per-family tap rules, URL scheme design, app-side handling, Live Activity and control links."
+    source: {file: references/deep-linking-and-navigation.md, section: "`widgetURL` vs `Link`"}
+  - id: animations
+    title: "Animations and transitions"
+    triggers: ["contentTransition numericText", "transition with id", "entry diffing", "symbolEffect no-op", "what doesn't animate"]
+    summary: "Entry-diffing model, numeric and identity transitions, optimistic toggles, Live Activity transitions and what does not animate."
+    source: {file: references/animations-and-transitions.md, section: "The model: SwiftUI diffs entries"}
+  - id: controls
+    title: "Control Center controls"
+    triggers: ["ControlWidget", "ControlWidgetToggle", "SetValueIntent", "value provider", "ControlCenter reloadControls"]
+    summary: "Control anatomy, toggle versus button and their intent types, value providers, refinement modifiers, reloads and platform availability."
+    source: {file: references/controls.md, section: Toggle vs button - and the intent types}
+  - id: live-activities
+    title: "Live Activities and the Dynamic Island"
+    triggers: ["ActivityAttributes", "ContentState 4 KB", "ActivityConfiguration", "DynamicIsland", "pushToStartToken", "NSSupportsLiveActivities"]
+    summary: "Attributes versus content state, widget-side layout, request, update and end, push, entitlements, StandBy, interactive activities and design rules."
+    source: {file: references/live-activities.md, section: "The data model: attributes vs content state"}
+  - id: relevance-smart-stacks
+    title: "Relevance and Smart Stacks"
+    triggers: ["TimelineEntryRelevance", "WidgetRelevance", "RelevanceConfiguration", "WidgetPushHandler", "freshness mechanism"]
+    summary: "Entry relevance, relevance(), watchOS relevance widgets, recommendations, push-updated widgets and how to choose a freshness mechanism."
+    source: {file: references/relevance-and-smart-stacks.md, section: "Smart Stack rotation: entry relevance"}
+  - id: design-and-gallery
+    title: "Design and gallery"
+    triggers: ["glanceable widget", "configurationDisplayName", "placeholder shape", "widget don'ts", "removable background"]
+    summary: "Glanceable, relevant and personal design rules, per-size design, explicit don'ts, gallery metadata, placeholders and Smart Stack etiquette."
+    source: {file: references/design-and-gallery.md, section: The three qualities}
+  - id: previews-and-testing
+    title: "Previews and debugging"
+    triggers: ["#Preview(as:)", "WidgetPreviewContext", "WidgetKit developer mode", "stale data debugging", "Live Activity debugging"]
+    summary: "Preview macro variants, what to preview, the reload budget, a debugging checklist and running the extension."
+    source: {file: references/previews-and-testing.md, section: 'The reload budget (the #1 "won''t update" cause)'}
+  - id: platforms
+    title: "Platforms and availability"
+    triggers: ["supportedMountingStyles", "widgetTexture", "levelOfDetail", "CarPlay widget", "systemExtraLargePortrait", "availability map"]
+    summary: "visionOS spatial widgets, CarPlay, macOS, watchOS, tvOS exclusion, the new family and the cross-platform availability map."
+    source: {file: references/platforms.md, section: Availability map (gate on these)}
+  - id: worked-example
+    title: "Worked example"
+    triggers: ["complete widget end to end", "systemMedium Quick Actions widget", "MeshGradient entry animation"]
+    summary: "1 systemMedium widget from entry and provider to links, tinting, animation and preview, with pointers to the deeper reference per step."
+    source: {file: references/worked-example.md, section: 1. The entry}
+  - id: anti-patterns
+    title: "Anti-patterns"
+    triggers: ["controlWidgetStatusText", "ContainerBackgroundPlacement", "pushToStartToken", "iOS 19", "struct vs enum rendering mode"]
+    summary: "Smell-to-fix checklist grouped by process model, interactivity, reloads, rendering, configuration, controls, Live Activities, data, migration and availability."
+    source: {file: references/anti-patterns.md, section: Quick API-name corrections}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the Live Activity APNs wire format, the landscape Dynamic Island, the luminance-to-alpha trick or the 27-releases write-intent rule; each sits only in a reference file."
+    target: core-rules
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md routes worked-example.md only from the first-widget task and not from the 17 review steps, so a review never loads it."
+    target: worked-example
+  - code: other
+    severity: low
+    detail: "The anti-patterns reference holds the time-bound entry 'Assuming controls are on macOS/watchOS in 2024'; the date makes the entry stale for later reviews."
+    target: anti-patterns
