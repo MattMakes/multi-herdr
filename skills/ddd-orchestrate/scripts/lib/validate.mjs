@@ -472,54 +472,93 @@ function checkContracts(rep, A, dddDir) {
   }
 }
 
+const DOMAIN_MODELS = ["domain-model", "event-sourced-domain-model"];
+const contextOf = (c) => get(c, "context");
+const patternOf = (c) => get(c, "implementation_pattern");
+const isCore = (c) => get(c, "type") === "core";
+const subdomainEntry = (x) => [get(x, "subdomain"), x];
+const knownIds = (A, step, key) => (step in A ? ids(get(A[step], key)) : []);
+
+function checkKnownRefs(rep, step, label, values, allowed) {
+  checkRefs(rep, step, label, allowed.length ? values : [], allowed);
+}
+
+function contextClasses(subCls, b) {
+  return list(b, "subdomains").filter(subCls.has.bind(subCls)).map(subCls.get.bind(subCls));
+}
+
+function undesignedCore(subCls, designedSet, b) {
+  return contextClasses(subCls, b).some(isCore) && !designedSet.has(get(b, "id"));
+}
+
+function errUndesignedCore(rep, b) {
+  rep.err("code", `core context '${pyStr(get(b, "id"))}' has no tactical design`);
+}
+
+function singlePattern(subCls, b) {
+  const pats = new PySet(contextClasses(subCls, b).map(patternOf));
+  return pats.size === 1 ? [[get(b, "id"), pats.items[0]]] : [];
+}
+
+function checkCodeStrategy(rep, A, designed) {
+  const both = "strategize" in A && "decompose" in A;
+  const subCls = new Map(list(both ? A.strategize : null, "classifications").map(subdomainEntry));
+  const contexts = both ? list(A.decompose, "bounded_contexts") : [];
+  contexts.filter(undesignedCore.bind(undefined, subCls, new PySet(designed))).forEach(errUndesignedCore.bind(undefined, rep));
+  return new Map(contexts.flatMap(singlePattern.bind(undefined, subCls)));
+}
+
+function contextPatternWarnings(patternByCtx, c) {
+  const cid = pyStr(contextOf(c));
+  const exp = patternByCtx.has(contextOf(c)) ? patternByCtx.get(contextOf(c)) : null;
+  const drift = truthy(exp) && !pyEq(patternOf(c), exp) ? [`contexts[${cid}] uses ${pyStr(patternOf(c))} but strategize chose ${pyStr(exp)}`] : [];
+  const bare = DOMAIN_MODELS.includes(patternOf(c)) && !truthy(get(c, "aggregates")) ? [`contexts[${cid}] is a domain model but has no aggregates designed`] : [];
+  return [...drift, ...bare];
+}
+
+function aggregateWarnings(dddDir, manifest, a) {
+  const p = get(a, "canvas_path");
+  const loose = truthy(get(a, "invariants")) ? [] : [`aggregate '${pyStr(get(a, "id"))}' has no invariants — if nothing must be protected, it may not need to be an aggregate`];
+  const lost = pathExists(p, dddDir, manifest) ? [] : [`canvas_path '${pyStr(p)}' not found on disk`];
+  return [...loose, ...lost];
+}
+
+function checkAggregate(rep, A, dddDir, cid, a) {
+  const label = `contexts[${pyStr(cid)}].aggregates[${pyStr(get(a, "id"))}]`;
+  checkKnownRefs(rep, "code", `${label}.commands`, list(a, "commands"), knownIds(A, "discover", "commands"));
+  checkKnownRefs(rep, "code", `${label}.events`, list(a, "events"), knownIds(A, "discover", "events"));
+  aggregateWarnings(dddDir, A.__manifest__, a).forEach(warnStep.bind(undefined, rep, "code"));
+}
+
+function checkCodeContext(rep, A, dddDir, patternByCtx, c) {
+  const cid = contextOf(c);
+  checkKnownRefs(rep, "code", `contexts[${pyStr(cid)}].deployable`, [get(c, "deployable")], knownIds(A, "organise", "deployables"));
+  contextPatternWarnings(patternByCtx, c).forEach(warnStep.bind(undefined, rep, "code"));
+  list(c, "aggregates").forEach(checkAggregate.bind(undefined, rep, A, dddDir, cid));
+}
+
+function designMissing(dddDir, manifest, c) {
+  return !pathExists(get(c, "design_path"), dddDir, manifest);
+}
+
+function designWarning(c) {
+  return `contexts[${pyStr(contextOf(c))}].design_path '${pyStr(get(c, "design_path"))}' not found on disk`;
+}
+
+function codePathWarnings(cd, dddDir, manifest) {
+  const hp = get(dict(cd, "handoff"), "plan_path");
+  const plan = pathExists(hp, dddDir, manifest) ? [] : [`handoff.plan_path '${pyStr(hp)}' not found on disk`];
+  const designs = list(cd, "contexts").filter(designMissing.bind(undefined, dddDir, manifest)).map(designWarning);
+  return [...plan, ...designs];
+}
+
 function checkCode(rep, A, dddDir) {
   const cd = A.code;
-  const designed = list(cd, "contexts").map((c) => get(c, "context"));
+  const designed = list(cd, "contexts").map(contextOf);
   checkDupes(rep, "code", "contexts", designed);
-  const contexts = "decompose" in A ? ids(get(A.decompose, "bounded_contexts")) : [];
-  if (contexts.length) checkRefs(rep, "code", "contexts[].context", designed, contexts);
-  const patternByCtx = new Map();
-  if ("strategize" in A && "decompose" in A) {
-    const subCls = new Map();
-    for (const x of list(A.strategize, "classifications")) subCls.set(get(x, "subdomain"), x);
-    const designedSet = new PySet(designed);
-    for (const b of list(A.decompose, "bounded_contexts")) {
-      const cls = list(b, "subdomains").filter((s) => subCls.has(s)).map((s) => subCls.get(s));
-      if (cls.some((c) => get(c, "type") === "core") && !designedSet.has(get(b, "id"))) {
-        rep.err("code", `core context '${pyStr(get(b, "id"))}' has no tactical design`);
-      }
-      const pats = new PySet(cls.map((c) => get(c, "implementation_pattern")));
-      if (pats.size === 1) patternByCtx.set(get(b, "id"), pats.items[0]);
-    }
-  }
-  const ev = new PySet("discover" in A ? ids(get(A.discover, "events")) : []);
-  const cmd = new PySet("discover" in A ? ids(get(A.discover, "commands")) : []);
-  const deps = "organise" in A ? ids(get(A.organise, "deployables")) : [];
-  for (const c of list(cd, "contexts")) {
-    const cid = get(c, "context");
-    if (deps.length) checkRefs(rep, "code", `contexts[${pyStr(cid)}].deployable`, [get(c, "deployable")], deps);
-    const exp = patternByCtx.has(cid) ? patternByCtx.get(cid) : null;
-    if (truthy(exp) && !pyEq(get(c, "implementation_pattern"), exp)) {
-      rep.warn("code", `contexts[${pyStr(cid)}] uses ${pyStr(get(c, "implementation_pattern"))} but strategize chose ${pyStr(exp)}`);
-    }
-    if (["domain-model", "event-sourced-domain-model"].includes(get(c, "implementation_pattern")) && !truthy(get(c, "aggregates"))) {
-      rep.warn("code", `contexts[${pyStr(cid)}] is a domain model but has no aggregates designed`);
-    }
-    for (const a of list(c, "aggregates")) {
-      if (cmd.size) checkRefs(rep, "code", `contexts[${pyStr(cid)}].aggregates[${pyStr(get(a, "id"))}].commands`, list(a, "commands"), cmd);
-      if (ev.size) checkRefs(rep, "code", `contexts[${pyStr(cid)}].aggregates[${pyStr(get(a, "id"))}].events`, list(a, "events"), ev);
-      if (!truthy(get(a, "invariants"))) rep.warn("code", `aggregate '${pyStr(get(a, "id"))}' has no invariants — if nothing must be protected, it may not need to be an aggregate`);
-      const p = get(a, "canvas_path");
-      if (!pathExists(p, dddDir, A.__manifest__)) rep.warn("code", `canvas_path '${pyStr(p)}' not found on disk`);
-    }
-  }
-  const hp = get(dict(cd, "handoff"), "plan_path");
-  if (!pathExists(hp, dddDir, A.__manifest__)) rep.warn("code", `handoff.plan_path '${pyStr(hp)}' not found on disk`);
-  for (const c of list(cd, "contexts")) {
-    if (!pathExists(get(c, "design_path"), dddDir, A.__manifest__)) {
-      rep.warn("code", `contexts[${pyStr(get(c, "context"))}].design_path '${pyStr(get(c, "design_path"))}' not found on disk`);
-    }
-  }
+  checkKnownRefs(rep, "code", "contexts[].context", designed, knownIds(A, "decompose", "bounded_contexts"));
+  list(cd, "contexts").forEach(checkCodeContext.bind(undefined, rep, A, dddDir, checkCodeStrategy(rep, A, designed)));
+  codePathWarnings(cd, dddDir, A.__manifest__).forEach(warnStep.bind(undefined, rep, "code"));
 }
 
 function checkDecisions(rep, s, A, dddDir) {
