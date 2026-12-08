@@ -426,9 +426,7 @@ const BALANCE_UNRATED = "integrations[] missing — run ddd balance draft, then 
 
 const balanceProblems = (balance) => (Array.isArray(get(balance, "integrations")) ? [] : [BALANCE_UNRATED]);
 
-function checkBalance(rep, A) {
-  for (const problem of balanceProblems(A.balance)) rep.err("balance", problem);
-}
+const checkBalance = (rep, A) => balanceProblems(A.balance).forEach((problem) => rep.err("balance", problem));
 
 // Light chain check; `ddd contracts check` is the deep gate (schemas, examples, TODOs).
 function checkContracts(rep, A, dddDir) {
