@@ -175,7 +175,8 @@ class TestFullPipeline(PipelineCase):
                     **{rel: body.encode() for rel, body in SCAFFOLD.items()}}
         got = self.tree(self.dest)
         self.assertEqual({k: v for k, v in got.items() if k in expected}, expected)
-        self.assertEqual(set(got) - set(expected), {"capabilities.json", "assets-needed.json"})
+        self.assertEqual(set(got) - set(expected),
+                         {"capabilities.json", "assets-needed.json", ".recreate/export-record.json"})
 
     def test_internal_capability_list_names_only_passed_build_capabilities(self) -> None:
         self.ready()
@@ -351,7 +352,7 @@ class TestDestination(PipelineCase):
         self.assertEqual(git(self.dest, "rev-parse", "main"), old)
         self.assertEqual(git(self.dest, "rev-parse", "HEAD~1"), old)
         self.assertEqual(git(self.dest, "rev-parse", "--abbrev-ref", "HEAD"), out["branch"])
-        self.assertNotIn("old.py", self.tree(self.dest))
+        self.assertEqual(self.tree(self.dest)["old.py"], b"old = 1\n")
         self.assertEqual(git(self.dest, "status", "--porcelain"), "")
 
     def test_dirty_internal_repo_refuses(self) -> None:
@@ -522,7 +523,8 @@ class TestRolePipeline(PipelineCase):
         self.assertEqual((out["status"], out["units"]), ("exported", list(BUILD)))
         self.assertEqual(git(self.dest, "rev-list", "--count", "HEAD"), "1")
         expected = {rel for files in ROLE_CODE.values() for rel in files} | set(SCAFFOLD)
-        self.assertEqual(set(self.tree(self.dest)), expected | {"capabilities.json", "assets-needed.json"})
+        self.assertEqual(set(self.tree(self.dest)),
+                         expected | {"capabilities.json", "assets-needed.json", ".recreate/export-record.json"})
         blob = b"\n".join(self.tree(self.dest).values()).decode("utf-8")
         self.assertEqual([m for m in (*SOURCE_MARKERS, str(self.c), str(self.d), "Permission is hereby")
                           if m in blob], [])

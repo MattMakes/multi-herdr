@@ -16,20 +16,27 @@ Before it writes, it checks:
 - 2 units do not write different bytes to 1 path.
 
 `K/units/<unit>/out/<path>` becomes `<path>` in the repository. The export
-adds 2 files:
+adds 3 files:
 
-- `capabilities.json`: the internal capability list;
+- `capabilities.json`: the internal capability list. It keeps the
+  capabilities of earlier exports and replaces those of this export;
 - `assets-needed.json`: the asset checklist. Each slot has the status
-  `needed` and the capabilities that use it. The operator supplies the assets.
+  `needed` and the capabilities that use it. The operator supplies the assets;
+- `.recreate/export-record.json`: each exported file with its SHA-256 and its
+  owner, a unit id, `@scaffold` or `@generated`. Commit it with the app.
 
 The destination must be empty or a git repository, outside every multi-herdr
 checkout and the state base:
 
 - **New**: it starts a repository on `main` and commits.
 - **With commits**: the tree must be clean. It commits on the new branch
-  `recreate/<task id>`. That branch holds only the files of this export: files
-  of the old branch that are not in it are removed there. When nothing
-  differs, it makes no branch.
+  `recreate/<task id>`. When nothing differs, it makes no branch.
+
+Each export adds to the repository. It removes a file only when the owner of
+the file is exported again without it. A unit that did not pass keeps its
+files and its capability. A file that no record owns stays. The export stops
+with exit 2 and names each file that a person changed or added, when the
+export would overwrite or remove it.
 
 A verified copy of the tree and `export-manifest.json` stay in
 `K/export-stage/`.
@@ -38,7 +45,7 @@ A verified copy of the tree and `export-manifest.json` stay in
 | --- | --- |
 | 0 | exported |
 | 1 | git failed |
-| 2 | refused: no unit passed, a bad destination, uncommitted changes, or the branch exists |
+| 2 | refused: no unit passed, a bad destination, uncommitted changes, the branch exists, or a person changed a file that the export writes or removes |
 | 3 | staged: this pane cannot write the destination |
 | 5 | integrity failure |
 
@@ -78,6 +85,5 @@ Exit 0 done, 2 caller mistake.
 2. Run `compare` with the new list, the internal list and `--out-selection`.
 3. Show the operator the 3 groups. The operator marks `build`, `later` or
    `never` at the GATE 1 of the new task.
-4. Export to a destination with no commits, or to a copy of the internal app.
-   Merge by hand. Do not replace the internal app with the new branch: that
-   branch lacks the capabilities of earlier exports.
+4. Export to the internal app. The new branch holds the earlier capabilities
+   and the new ones. The operator merges the branch.
