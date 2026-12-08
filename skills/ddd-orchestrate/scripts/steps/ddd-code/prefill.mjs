@@ -2031,72 +2031,112 @@ const SPEC = {
   positional: { dest: "ddd_dir", default: "ddd" },
 };
 
-export async function main(argv) {
-  const out = (s) => process.stdout.write(s);
-  const err = (s) => process.stderr.write(s);
-  let a;
+function rethrow(e) {
+  throw e;
+}
+
+function refuse(message) {
+  process.stderr.write(message);
+  return 2;
+}
+
+function usageError(spec, e) {
+  return refuse(`usage: ${spec.usage}\nddd code prefill: error: ${e.message}\n`);
+}
+
+function parseCli(spec, argv) {
+  let parsed;
   try {
-    a = parseArgs(SPEC, argv);
+    parsed = { args: parseArgs(spec, argv) };
   } catch (e) {
-    if (e instanceof ArgError) {
-      err(`usage: ${SPEC.usage}\nddd code prefill: error: ${e.message}\n`);
-      return 2;
-    }
-    throw e;
+    parsed = e instanceof ArgError ? { code: usageError(spec, e) } : rethrow(e);
   }
-  if (a.help) {
-    out(helpText(SPEC));
-    return 0;
-  }
-  if (!isDir(a.ddd_dir)) {
-    err(`error: ${a.ddd_dir} is not a directory\n`);
-    return 2;
-  }
+  return parsed;
+}
+
+function printText(text) {
+  process.stdout.write(text);
+  return 0;
+}
+
+function writeOut(out, text) {
+  const abs = path.resolve(out);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(out, text);
+  return printText(`wrote ${abs}\n`);
+}
+
+function deliver(a, text) {
+  return truthy(a.out) ? writeOut(a.out, text) : printText(text);
+}
+
+function jsonText(value) {
+  return pyDumps(value, { indent: 2 }) + "\n";
+}
+
+function skeletonText(ws, repo, a, briefs) {
+  return jsonText(buildSkeleton(ws, briefs, repo, a));
+}
+
+function factsText(ws, repo, a, briefs) {
+  const [notes, qas] = systemFacts(ws, briefs);
+  return jsonText({
+    workspace: ws.ddd_dir, manifest: ws.manifest, missing_upstream: ws.missing,
+    repo, system_notes_for_code: notes, system_quality_attributes: qas, contexts: briefs,
+  });
+}
+
+function wroteLine([p, size]) {
+  return `wrote ${p} (${pyFixed(size / 1000, 1)} KB)\n`;
+}
+
+function readBrief([p]) {
+  return fs.readFileSync(p, "utf8");
+}
+
+function briefFilesText(ws, repo, a, briefs) {
+  const paths = writeBriefs(ws, briefs, repo, a.context);
+  const head = truthy(a.context) ? wroteLine(paths.get(a.context)) : renderIndex(ws, briefs, repo, paths);
+  return a.print ? head + [...paths.values()].map(readBrief).join("") : head;
+}
+
+const OUTPUTS = { skeleton: skeletonText, json: factsText, briefs: briefFilesText };
+
+function outputKind(a) {
+  return a.skeleton ? "skeleton" : a.format === "json" ? "json" : "briefs";
+}
+
+function briefsResult(ws, repo, a) {
+  const briefs = buildBriefs(ws, a.context);
+  return truthy(a.context) && !briefs.length
+    ? { code: refuse(`error: no bounded context '${a.context}' in decompose.json\n`) }
+    : { text: OUTPUTS[outputKind(a)](ws, repo, a, briefs) };
+}
+
+function lacksStep(A, step) {
+  return !(step in A);
+}
+
+function prefillResult(ws, repo, a) {
+  const needed = ["discover", "decompose"].filter(lacksStep.bind(undefined, ws.A));
+  return needed.length
+    ? { code: refuse(`error: cannot pre-fill without ${needed.join(", ")}.json — run those steps first (modes.md §0)\n`) }
+    : briefsResult(ws, repo, a);
+}
+
+function runPrefill(a) {
   const ws = loadWorkspace(a.ddd_dir);
   const repo = detectRepo(ws.project_root);
   repo.hint = hintStack(ws);
-  let text;
-  if (a.detect) {
-    text = pyDumps(repo, { indent: 2 }) + "\n";
-  } else {
-    const needed = ["discover", "decompose"].filter((s) => !(s in ws.A));
-    if (needed.length) {
-      err(`error: cannot pre-fill without ${needed.join(", ")}.json — run those steps first (modes.md §0)\n`);
-      return 2;
-    }
-    const briefs = buildBriefs(ws, a.context);
-    if (truthy(a.context) && !briefs.length) {
-      err(`error: no bounded context '${a.context}' in decompose.json\n`);
-      return 2;
-    }
-    if (a.skeleton) {
-      text = pyDumps(buildSkeleton(ws, briefs, repo, a), { indent: 2 }) + "\n";
-    } else if (a.format === "json") {
-      const [notes, qas] = systemFacts(ws, briefs);
-      text = pyDumps({
-        workspace: ws.ddd_dir, manifest: ws.manifest, missing_upstream: ws.missing,
-        repo, system_notes_for_code: notes, system_quality_attributes: qas, contexts: briefs,
-      }, { indent: 2 }) + "\n";
-    } else {
-      const paths = writeBriefs(ws, briefs, repo, a.context);
-      if (truthy(a.context)) {
-        const [p, size] = paths.get(a.context);
-        text = `wrote ${p} (${pyFixed(size / 1000, 1)} KB)\n`;
-      } else {
-        text = renderIndex(ws, briefs, repo, paths);
-      }
-      if (a.print) {
-        for (const [p] of paths.values()) text += fs.readFileSync(p, "utf8");
-      }
-    }
-  }
-  if (truthy(a.out)) {
-    const abs = path.resolve(a.out);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(a.out, text);
-    out(`wrote ${abs}\n`);
-  } else {
-    out(text);
-  }
-  return 0;
+  const result = a.detect ? { text: jsonText(repo) } : prefillResult(ws, repo, a);
+  return "code" in result ? result.code : deliver(a, result.text);
+}
+
+function runParsed(spec, a) {
+  return a.help ? printText(helpText(spec)) : isDir(a.ddd_dir) ? runPrefill(a) : refuse(`error: ${a.ddd_dir} is not a directory\n`);
+}
+
+export async function main(argv) {
+  const parsed = parseCli(SPEC, argv);
+  return "code" in parsed ? parsed.code : runParsed(SPEC, parsed.args);
 }
