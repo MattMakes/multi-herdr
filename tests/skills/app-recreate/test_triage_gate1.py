@@ -269,6 +269,45 @@ class TestApplicationTriage(TriageGate1Case):
         with self.assertRaises(authority.AuthorityRefused):
             authority.check(t, detail)
 
+    def test_task_json_keeps_its_authority_record_after_triage_and_gate1(self) -> None:
+        from intakelib.recreate import authority, state
+
+        for decision, code in ((self.approval(), 0), ({"proceed": False}, 4)):
+            with self.subTest(proceed=decision["proceed"]):
+                c, _ = self.ready()
+                manifest = c / "task.json"
+                self.assertEqual(json.loads(authority.check(state.load(str(c)), manifest))["gate1"],
+                                 "awaiting-operator")
+                self.assertEqual(self.decide(c, decision).returncode, code)
+                recorded = json.loads(authority.check(state.load(str(c)), manifest))
+                self.assertEqual(recorded["gate1"], "approved" if code == 0 else "stopped")
+
+    def test_a_changed_acquire_log_is_a_task_incident(self) -> None:
+        from intakelib import domain
+        from intakelib.recreate import app_domain, authority, state
+
+        c = self.make_task(NORMAL_APP)
+        t = state.load(str(c))
+        log = c / "sweep" / "acquire.jsonl"
+        self.assertEqual(authority.check(t, log), log.read_bytes())
+        log.write_text(log.read_text(encoding="utf-8") + "{}\n", encoding="utf-8")
+        auditor = {"id": "auditor-1", "role": "auditor", "unit": None, "run_id": None,
+                   "status_file": str(c / "status" / "auditor-1.json")}
+        found = app_domain.check(t, auditor, [], domain.take(t), domain.take(t))
+        self.assertEqual(len(found), 1)
+        self.assertIn("C/sweep/acquire.jsonl", found[0]["notes"])
+
+    def test_a_refused_acquire_records_its_log(self) -> None:
+        from intakelib.recreate import authority, state
+
+        src = write_files(self.tmp / "refused-src", {"app/main.py": "print('hi')\n", "app/b.py": "x = 1\n"})
+        r = self.run_recreate("acquire", str(src), "--max-files", "1")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        c = Path(json.loads(r.stdout)["task_dir"])
+        log = c / "sweep" / "acquire.jsonl"
+        self.assertEqual(authority.check(state.load(str(c)), log), log.read_bytes())
+        self.assertNotEqual(log.read_bytes(), b"")
+
     def test_a_changed_scan_detail_is_a_task_incident(self) -> None:
         from intakelib import domain
         from intakelib.recreate import app_domain, state
@@ -570,6 +609,16 @@ class TestGate1Decision(TriageGate1Case):
                     self.assertEqual(r.returncode, 2, r.stderr)
                     self.assertIn(f"capability id {reserved} is reserved", r.stderr)
                     self.assertFalse(decision_file(c).exists())
+
+    def test_the_entry_points_capability_is_not_reserved(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        caps = read(c / "capabilities.json")
+        caps["capabilities"] = [*CAPABILITIES, capability("entry-points")]
+        bind(c, c / "capabilities.json", caps)
+        self.triage(c, 0)
+        r = self.decide(c, self.approval(capabilities={"fetch-data": "build", "show-list": "later",
+                                                       "export-csv": "never", "entry-points": "build"}))
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def graph_with_units(self, c: Path, nodes: list[dict]) -> None:
         bind(c, c / "graph.json", {"files": {"cycles": [], "breaks": []},

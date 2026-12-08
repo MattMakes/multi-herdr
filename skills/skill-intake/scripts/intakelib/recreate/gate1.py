@@ -7,10 +7,9 @@ import stat
 from pathlib import Path
 
 from .. import task
-from . import app_audit, app_triage, authority, cmd_acquire, state
+from . import app_audit, app_triage, authority, capabilities, cmd_acquire, state
 
 APPROVED, STOPPED = "approved", "stopped"
-RESERVED_IDS = ("scaffold", "standin")
 NOT_BUILT = ("later", "never")
 GRAPH = "graph.json"
 DECISION = app_triage.DECISION
@@ -200,7 +199,7 @@ def _coverage(caps: dict, ids: list[str]) -> None:
 
 
 def _not_reserved(ids: list[str]) -> None:
-    reserved = next((i for i in ids if i in RESERVED_IDS), None)
+    reserved = next((i for i in ids if i in capabilities.RESERVED_IDS), None)
     if reserved:
         raise Gate1Refused(f"the capability id {reserved} is reserved for a unit that recreate makes; "
                            "rename the capability with recreate curate, then run recreate triage again")

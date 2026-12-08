@@ -6,7 +6,7 @@ import sys
 from .. import acquire, evidence, task
 from ..acquire import BadSource, Caps, Refused, Skipped
 from ..task import TaskError
-from ..cmd_acquire import finding, write_findings
+from ..cmd_acquire import FINDINGS, finding, write_findings
 from . import acquire_app, authority, cdp, state, web_observe
 
 HELP = "fetch an application source into a read-only quarantine and write its inventory and asset manifest"
@@ -45,9 +45,15 @@ def set_phase(t: task.Task, phase: str) -> None:
     record_task(t)
 
 
+def _recorded_findings(t: task.Task, rows: list[dict]) -> None:
+    write_findings(t, rows)
+    path = t.c / FINDINGS
+    authority.record(t, path, path.read_bytes())
+
+
 def _refused(t: task.Task, e: Refused) -> int:
     acquire.clear(t.c / "quarantine")
-    write_findings(t, [finding(1, e.rule, e.file, e.reason)])
+    _recorded_findings(t, [finding(1, e.rule, e.file, e.reason)])
     set_phase(t, "refused")
     where = f" ({evidence.escape(e.file)})" if e.file else ""
     print(f"recreate acquire: refused, {e.rule}: {e.reason}{where}", file=sys.stderr)
@@ -157,7 +163,7 @@ def _fetch(t: task.Task, src: acquire.Source, caps: Caps):
 
 
 def _write_skipped(t: task.Task, skipped) -> None:
-    write_findings(t, [finding(i, r, f, d) for i, (r, f, d) in enumerate(skipped.items, 1)])
+    _recorded_findings(t, [finding(i, r, f, d) for i, (r, f, d) in enumerate(skipped.items, 1)])
 
 
 def _record(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
