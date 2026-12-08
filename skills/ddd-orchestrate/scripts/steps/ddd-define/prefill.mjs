@@ -1617,49 +1617,108 @@ function mergeList(oldList, newList) {
   return [...oldList, ...newList.filter((s) => !have.has(tag(s)))];
 }
 
+const LIST_KEYS = ["assumptions", "open_questions"];
+const CLASSIFICATION_KEYS = ["business_model", "evolution"];
+const CANVAS_SIDES = ["inbound", "outbound"];
+const REPLACEABLE_RELATIONSHIPS = ["unspecified", "conformist", "anticorruption-layer", "user-interaction"];
+
+function keepList(oldC, newC, k) {
+  return truthy(get(oldC, k)) ? Object.assign(newC, { [k]: mergeList(oldC[k], get(newC, k, [])) }) : null;
+}
+
+function keepAnswer(oldC, newC, k) {
+  return k in oldC && !isTodo(oldC[k]) && !EMPTY(oldC[k]) ? Object.assign(newC, { [k]: oldC[k] }) : null;
+}
+
+function keepJudgement(oldC, newC, k) {
+  return LIST_KEYS.includes(k) ? keepList(oldC, newC, k) : keepAnswer(oldC, newC, k);
+}
+
+function keepClassification(oldC, newC, k) {
+  return truthy(get(get(oldC, "strategic_classification", {}), k))
+    ? Object.assign(newC.strategic_classification, { [k]: oldC.strategic_classification[k] }) : null;
+}
+
+function termPair(t) {
+  return [t.term, t];
+}
+
+function keptTerm(old, t) {
+  const o = old.get(t.term) ?? null;
+  old.delete(t.term);
+  return truthy(o) && !isTodo(get(o, "definition", "")) ? o : t;
+}
+
+function mergeTerms(oldTerms, newTerms) {
+  const old = new Map(oldTerms.map(termPair));
+  const merged = newTerms.map(keptTerm.bind(undefined, old));
+  return [...merged, ...old.values()];
+}
+
+function hasCollaborator(e) {
+  return truthy(get(e, "collaborator"));
+}
+
+function collaboratorPair(e) {
+  return [e.collaborator, e];
+}
+
+function isNewMessage(have, m) {
+  return !have.has(get(m, "id")) && get(m, "kind") !== "response";
+}
+
+function messageId(m) {
+  return get(m, "id");
+}
+
+function absorbEntry(e, o) {
+  Object.assign(e, truthy(get(o, "relationship")) && REPLACEABLE_RELATIONSHIPS.includes(e.relationship) ? { relationship: o.relationship } : {});
+  e.messages.push(...get(o, "messages", []).filter(isNewMessage.bind(undefined, new Set(e.messages.map(messageId)))));
+}
+
+function mergeEntry(old, e) {
+  const o = old.get(e.collaborator) ?? null;
+  old.delete(e.collaborator);
+  return truthy(o) ? absorbEntry(e, o) : null;
+}
+
+function isNotResponse(m) {
+  return get(m, "kind") !== "response";
+}
+
+function dropResponses(o) {
+  o.messages = get(o, "messages", []).filter(isNotResponse);
+  return o;
+}
+
+function hasMessages(o) {
+  return o.messages.length > 0;
+}
+
+function mergeSide(oldC, newC, side) {
+  const old = new Map(get(oldC, side, []).filter(hasCollaborator).map(collaboratorPair));
+  newC[side].forEach(mergeEntry.bind(undefined, old));
+  newC[side].push(...[...old.values()].map(dropResponses).filter(hasMessages));
+}
+
+function isMissingFrom(target, [k]) {
+  return !(k in target);
+}
+
+function keepAnswers(oldC, newC) {
+  JUDGEMENT_KEYS.forEach(keepJudgement.bind(undefined, oldC, newC));
+  CLASSIFICATION_KEYS.forEach(keepClassification.bind(undefined, oldC, newC));
+}
+
+function mergeInto(oldC, newC) {
+  keepAnswers(oldC, newC);
+  newC.ubiquitous_language = mergeTerms(get(oldC, "ubiquitous_language", []), newC.ubiquitous_language);
+  CANVAS_SIDES.forEach(mergeSide.bind(undefined, oldC, newC));
+  return Object.assign(newC, Object.fromEntries(Object.entries(oldC).filter(isMissingFrom.bind(undefined, newC))));
+}
+
 function mergeCanvas(oldC, newC) {
-  if (!truthy(oldC)) return newC;
-  for (const k of JUDGEMENT_KEYS) {
-    if (k === "assumptions" || k === "open_questions") {
-      if (truthy(get(oldC, k))) newC[k] = mergeList(oldC[k], get(newC, k, []));
-      continue;
-    }
-    if (k in oldC && !isTodo(oldC[k]) && !EMPTY(oldC[k])) newC[k] = oldC[k];
-  }
-  for (const k of ["business_model", "evolution"]) {
-    if (truthy(get(get(oldC, "strategic_classification", {}), k))) newC.strategic_classification[k] = oldC.strategic_classification[k];
-  }
-  const oldTerms = new Map();
-  for (const t of get(oldC, "ubiquitous_language", [])) oldTerms.set(t.term, t);
-  const merged = [];
-  for (const t of newC.ubiquitous_language) {
-    const o = oldTerms.get(t.term) ?? null;
-    oldTerms.delete(t.term);
-    if (truthy(o) && !isTodo(get(o, "definition", ""))) merged.push(o);
-    else merged.push(t);
-  }
-  merged.push(...oldTerms.values());
-  newC.ubiquitous_language = merged;
-  for (const side of ["inbound", "outbound"]) {
-    const oldEntries = new Map();
-    for (const e of get(oldC, side, [])) if (truthy(get(e, "collaborator"))) oldEntries.set(e.collaborator, e);
-    for (const e of newC[side]) {
-      const o = oldEntries.get(e.collaborator) ?? null;
-      oldEntries.delete(e.collaborator);
-      if (!truthy(o)) continue;
-      if (truthy(get(o, "relationship")) && ["unspecified", "conformist", "anticorruption-layer", "user-interaction"].includes(e.relationship)) e.relationship = o.relationship;
-      const have = new Set(e.messages.map((m) => get(m, "id")));
-      for (const m of get(o, "messages", [])) {
-        if (!have.has(get(m, "id")) && get(m, "kind") !== "response") e.messages.push(m);
-      }
-    }
-    for (const o of oldEntries.values()) {
-      o.messages = get(o, "messages", []).filter((m) => get(m, "kind") !== "response");
-      if (o.messages.length) newC[side].push(o);
-    }
-  }
-  for (const [k, v] of Object.entries(oldC)) if (!(k in newC)) newC[k] = v;
-  return newC;
+  return truthy(oldC) ? mergeInto(oldC, newC) : newC;
 }
 
 function draftDefine(ws, facts, system, mode, depth, only = null) {
