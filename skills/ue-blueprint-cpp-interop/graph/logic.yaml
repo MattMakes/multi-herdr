@@ -1,0 +1,254 @@
+schema_version: 1
+skill: ue-blueprint-cpp-interop
+source_digest: "sha256:c7d4a4f6de52d97ccc6eef22749da42678875fdd7e265011e19d2c68010ca9c4"
+kind: reference
+intent: >-
+  Reference for the Blueprint and C++ boundary in Unreal Engine 5.8: which
+  UFUNCTION, UPROPERTY and meta= specifiers give which node shape, function
+  libraries with WorldContext, latent nodes, async action nodes, Blueprint
+  interfaces, enums and structs, dynamic delegates, and calling Blueprint
+  from native code. Deep branches cover subsystem and UDeveloperSettings
+  exposure, Exec commands, the deprecated forms to avoid, the full
+  FLatentActionManager API and retriggerable delay, cancellable async
+  actions, and the meta= key tables in the 2 reference files.
+triggers:
+  - phrase: "expose C++ to Blueprint or call Blueprint from C++"
+    when: "the task makes native code callable, overridable or observable from a Blueprint graph"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "custom Blueprint node or async Blueprint node"
+    when: "the task adds a new node shape such as a function library entry, a latent node or an async node"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "BlueprintImplementableEvent or BlueprintNativeEvent with _Implementation"
+    when: "a C++ hook must be filled in or overridden by a Blueprint"
+    depth: 1
+    source: {file: SKILL.md, section: UFUNCTION Exposure}
+  - phrase: "by-reference parameter that becomes an output pin"
+    when: "a FVector& style parameter shows as an output and must stay an input"
+    depth: 1
+    source: {file: SKILL.md, section: Parameters and pins}
+  - phrase: "BlueprintReadWrite on a private member fails in UHT"
+    when: "a UPROPERTY on a private member must be visible to Blueprint"
+    depth: 1
+    source: {file: SKILL.md, section: UPROPERTY Exposure}
+  - phrase: "WorldContext or DefaultToSelf on a static library function"
+    when: "a UBlueprintFunctionLibrary function needs the world or a self-wired pin"
+    depth: 1
+    source: {file: SKILL.md, section: Function Libraries}
+  - phrase: "ExpandEnumAsExecs, ExpandBoolAsExecs or DeterminesOutputType"
+    when: "a node needs one output exec pin per enumerator or an output pin typed from an input class"
+    depth: 1
+    source: {file: SKILL.md, section: Function Libraries}
+  - phrase: "latent node fires its exec pin more than once"
+    when: "an FPendingLatentAction node stacks duplicate actions on re-entry"
+    depth: 1
+    source: {file: SKILL.md, section: Latent Nodes}
+  - phrase: "async action collected before its delegate fires"
+    when: "a UBlueprintAsyncActionBase delegate never reaches the action"
+    depth: 1
+    source: {file: SKILL.md, section: Async Action Nodes}
+  - phrase: "Cast to a C++ interface returns null on a Blueprint implementer"
+    when: "an interface call is skipped because the object implements it only in Blueprint"
+    depth: 1
+    source: {file: SKILL.md, section: Blueprint Interfaces}
+  - phrase: "TArray of TArray or enum base type rejected by UHT"
+    when: "a nested container or a non-uint8 BlueprintType enum fails to compile"
+    depth: 1
+    source: {file: SKILL.md, section: Enums and Structs in Blueprint}
+  - phrase: "AddDynamic handler never runs"
+    when: "a C++ handler bound to a dynamic delegate is not a UFUNCTION"
+    depth: 1
+    source: {file: SKILL.md, section: Delegates and Events}
+  - phrase: "call a Blueprint-only function with FindFunction and ProcessEvent"
+    when: "native code must call a function that exists only in a Blueprint asset"
+    depth: 1
+    source: {file: SKILL.md, section: Calling Blueprint from Native Code}
+  - phrase: "Project Settings page or console command from C++"
+    when: "the task adds a UDeveloperSettings class, a UFUNCTION(Exec) command or a subsystem Get node"
+    depth: 1
+    source: {file: SKILL.md, section: Subsystems and Settings in Blueprint}
+  - phrase: "button in the Details panel"
+    when: "a function must run from the editor with CallInEditor"
+    depth: 1
+    source: {file: SKILL.md, section: Editor-Callable Functions}
+  - phrase: "deprecated HideAssetPicker, ProcessMulticastDelegate or ClassDefaultObject"
+    when: "generated code uses a form that UE 5.8 deprecates"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "which meta= key shapes the node or pin"
+    when: "the task needs a node-shaping or property meta key such as ClampMin, EditCondition or AutoCreateRefTerm"
+    depth: 2
+    source: {file: references/blueprint-meta-specifiers.md, section: UFUNCTION `meta=` Keys}
+  - phrase: "UPARAM ref, Const, DisplayName or NotReplicated"
+    when: "a single parameter needs its own annotation"
+    depth: 2
+    source: {file: references/blueprint-meta-specifiers.md, section: UPARAM}
+  - phrase: "UINTERFACE with CannotImplementInterfaceInBlueprint"
+    when: "an interface must be blocked from Blueprint or its Message nodes hidden"
+    depth: 2
+    source: {file: references/blueprint-meta-specifiers.md, section: UINTERFACE Specifiers}
+  - phrase: "retriggerable delay that resets instead of stacking"
+    when: "a latent node must reset its timer when re-entered"
+    depth: 2
+    source: {file: references/blueprint-node-patterns.md, section: Retriggerable variant}
+  - phrase: "latent node rejected outside the event graph"
+    when: "the Blueprint compiler reports a latent call in a function graph"
+    depth: 2
+    source: {file: references/blueprint-node-patterns.md, section: Choosing a node shape}
+  - phrase: "cancel an async node from Blueprint"
+    when: "an async node must hand back an object that Blueprint can cancel"
+    depth: 2
+    source: {file: references/blueprint-node-patterns.md, section: Cancellable Async Actions}
+skill_links:
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "ue-cpp-foundations owns UCLASS, UPROPERTY, container, delegate-macro and subsystem-lifetime basics that this skill builds on."
+  - type: composes_with
+    target: ue-editor-tools
+    when: ["the task needs a details customization, editor utility widget or asset action"]
+    reason: "ue-editor-tools owns the editor features that this skill points to after CallInEditor."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "ue-actor-component-architecture owns actor and component lifecycle and BlueprintSpawnableComponent."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "ue-gameplay-framework owns the GameMode, PlayerController and damage classes that Blueprint most often extends."
+  - type: composes_with
+    target: ue-async-threading
+    when: ["an async node runs work on another thread or a timer"]
+    reason: "ue-async-threading owns AsyncTask, UE::Tasks and thread safety behind an async node."
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["the task loads soft references or reads data table rows"]
+    reason: "ue-data-assets-tables owns DataTable rows, soft references and Asset Manager loading."
+  - type: composes_with
+    target: ue-ui-umg-slate
+    when: ["the task exposes widget data to Blueprint"]
+    reason: "ue-ui-umg-slate owns UUserWidget C++ bases and BindWidget."
+  - type: composes_with
+    target: ue-project-context
+    reason: "ue-project-context writes the .agents/ue-project-context.md file that this skill reads first."
+topics:
+  - id: request-routing
+    title: "Context and request routing"
+    triggers: ["expose to Blueprint", "ue-project-context.md", "which section applies"]
+    summary: "Read .agents/ue-project-context.md if it exists, then route the request to a section; ask only when 2 readings give different code."
+    source: {file: SKILL.md, section: Context}
+  - id: ufunction-exposure
+    title: "UFUNCTION exposure and node shapes"
+    triggers: ["BlueprintCallable", "BlueprintPure", "BlueprintImplementableEvent", "BlueprintNativeEvent", "_Implementation", "BlueprintAuthorityOnly", "BlueprintCosmetic"]
+    summary: "Each specifier gives a node shape; an implementable event has no C++ body, a native event needs Name_Implementation, and C++ raises either by its plain name."
+    source: {file: SKILL.md, section: UFUNCTION Exposure}
+  - id: parameters-and-pins
+    title: "Parameters and pins"
+    triggers: ["UPARAM(ref)", "output pin from T&", "AutoCreateRefTerm"]
+    summary: "A bare T& becomes an output pin, UPARAM(ref) keeps it an input that is also written back, and const T& is a plain input."
+    source: {file: SKILL.md, section: Parameters and pins}
+  - id: uproperty-exposure
+    title: "UPROPERTY exposure"
+    triggers: ["BlueprintReadWrite", "BlueprintGetter", "AllowPrivateAccess", "TSubclassOf pin", "double versus float"]
+    summary: "Specifiers give Get, Set and event nodes; a private member needs AllowPrivateAccess; float and double both show as a Real pin, so declare double for Blueprint math."
+    source: {file: SKILL.md, section: UPROPERTY Exposure}
+  - id: function-libraries
+    title: "Function libraries"
+    triggers: ["UBlueprintFunctionLibrary", "WorldContext", "DefaultToSelf", "DeterminesOutputType", "ExpandEnumAsExecs", "ArrayParm"]
+    summary: "Library members are static and its CDO has no world, so take a WorldContextObject; ExpandEnumAsExecs accepts exactly 1 input parameter."
+    source: {file: SKILL.md, section: Function Libraries}
+  - id: latent-nodes
+    title: "Latent nodes"
+    triggers: ["FPendingLatentAction", "FLatentActionInfo", "FLatentActionManager", "FindExistingAction", "UpdateOperation"]
+    summary: "A latent node needs the Latent and LatentInfo meta keys, a trailing FLatentActionInfo and a UUID guard before AddNewAction; the action finishes with FinishAndTriggerIf."
+    source: {file: SKILL.md, section: Latent Nodes}
+  - id: async-action-nodes
+    title: "Async action nodes"
+    triggers: ["UBlueprintAsyncActionBase", "RegisterWithGameInstance", "SetReadyToDestroy", "UCancellableAsyncAction", "bp.MaxAsyncActionCount"]
+    summary: "The factory carries BlueprintInternalUseOnly and registers the action; each completion path broadcasts once and calls SetReadyToDestroy; a cancellable action guards broadcasts."
+    source: {file: SKILL.md, section: Async Action Nodes}
+  - id: blueprint-interfaces
+    title: "Blueprint interfaces"
+    triggers: ["UINTERFACE", "Execute_", "Implements<>", "TScriptInterface", "Cast<IMyInterface>"]
+    summary: "Dispatch through Execute_ and test with Implements; a cast to the C++ interface returns null for a Blueprint implementer."
+    source: {file: SKILL.md, section: Blueprint Interfaces}
+  - id: enums-and-structs
+    title: "Enums and structs in Blueprint"
+    triggers: ["UENUM(BlueprintType)", "USTRUCT(BlueprintType)", "nested containers", "FTableRowBase", "FInstancedStruct"]
+    summary: "A BlueprintType enum is uint8-based, structs cannot hold UFUNCTIONs, and a container cannot nest, so wrap the inner container in a USTRUCT."
+    source: {file: SKILL.md, section: Enums and Structs in Blueprint}
+  - id: delegates-and-events
+    title: "Delegates and events"
+    triggers: ["BlueprintAssignable", "AddDynamic", "DECLARE_DYNAMIC_MULTICAST_DELEGATE", "native delegate"]
+    summary: "Only dynamic delegates cross the boundary; an AddDynamic handler must be a UFUNCTION, and a native delegate needs a dynamic wrapper or an async action."
+    source: {file: SKILL.md, section: Delegates and Events}
+  - id: calling-blueprint
+    title: "Calling Blueprint from native code"
+    triggers: ["FindFunction", "ProcessEvent", "GetDefaultObject", "UBlueprintGeneratedClass", "LoadSynchronous"]
+    summary: "Prefer an implementable event; use FindFunction with a matching params struct only for a function that exists in a Blueprint asset, and branch on a null result."
+    source: {file: SKILL.md, section: Calling Blueprint from Native Code}
+  - id: subsystems-and-settings
+    title: "Subsystems, developer settings and Exec"
+    triggers: ["UGameInstanceSubsystem Get node", "UDeveloperSettings", "UFUNCTION(Exec)", "DevelopmentOnly"]
+    summary: "Subsystems get a Get node with no extra specifier; a UDeveloperSettings class registers a Project Settings page and needs a BlueprintPure accessor for GetDefault."
+    source: {file: SKILL.md, section: Subsystems and Settings in Blueprint}
+  - id: editor-callable
+    title: "Editor-callable functions"
+    triggers: ["CallInEditor", "Details panel button"]
+    summary: "CallInEditor is a UFUNCTION specifier for a no-parameter function that runs against the editor world, so guard PIE assumptions."
+    source: {file: SKILL.md, section: Editor-Callable Functions}
+  - id: deprecated-forms
+    title: "Deprecated forms for UE 5.8"
+    triggers: ["HideAssetPicker", "ProcessMulticastDelegate", "ClassDefaultObject", "GENERATED_UCLASS_BODY"]
+    summary: "A 13-row table lists each form not to emit, its UE 5.8 replacement and the header that proves it."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["BlueprintPure with side effects", "missing WorldContext", "missing UUID guard", "async action collected"]
+    summary: "9 recurring errors with the fix for each, from a missing _Implementation to a static async factory without BlueprintInternalUseOnly."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: meta-specifier-tables
+    title: "Specifier and meta key tables"
+    triggers: ["UFUNCTION meta keys", "UPROPERTY meta keys", "UCLASS specifiers", "USTRUCT and UENUM specifiers", "ObjectMacros.h line"]
+    summary: "Every Blueprint-facing key is tabled with its ObjectMacros.h line; a key not in the UC, UI, UF, UP, US or UM enumerations is not a specifier."
+    source: {file: references/blueprint-meta-specifiers.md, section: UFUNCTION Specifiers}
+  - id: worked-property-example
+    title: "Worked property component"
+    triggers: ["ExposeOnSpawn", "EditConditionHides", "InlineEditConditionToggle", "MustImplement"]
+    summary: "A UActorComponent example combines ExposeOnSpawn, EditCondition, InlineEditConditionToggle, MustImplement and a getter and setter pair."
+    source: {file: references/blueprint-meta-specifiers.md, section: A Worked Property Example}
+  - id: node-shape-choice
+    title: "Choosing a node shape"
+    triggers: ["latent versus async", "event graph only", "cancellable node"]
+    summary: "Return at once with a function, hold 1 pin with a latent action, fire several pins with an async action; a latent node works only in an event graph."
+    source: {file: references/blueprint-node-patterns.md, section: Choosing a node shape}
+  - id: library-implementation
+    title: "Function library implementation"
+    triggers: ["library .cpp", "GetWorldFromContextObject", "ExpandEnumAsExecs body"]
+    summary: "The .cpp for the library in the skill body resolves the world from the context object and sets the expanded enum result."
+    source: {file: references/blueprint-node-patterns.md, section: Function Library Implementation}
+  - id: latent-action-class
+    title: "Complete latent action"
+    triggers: ["FPendingLatentAction subclass", "NotifyObjectDestroyed", "NotifyActionAborted", "retriggerable", "GetActiveUUIDs"]
+    summary: "A full action class, its registration, a retriggerable variant and the other FLatentActionManager members."
+    source: {file: references/blueprint-node-patterns.md, section: Latent Actions}
+  - id: async-action-class
+    title: "Complete async and cancellable actions"
+    triggers: ["Activate implementation", "Cancel implementation", "ShouldBroadcastDelegates", "timer-driven action"]
+    summary: "A full async action with Activate and a timer-driven cancellable action with Cancel, IsActive and guarded broadcasts."
+    source: {file: references/blueprint-node-patterns.md, section: Async Actions}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names no trigger for the Subsystems and Settings section: UDeveloperSettings, UFUNCTION(Exec) and the subsystem Get node. A user who asks for a Project Settings page does not match the description."
+    target: subsystems-and-settings
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name UCancellableAsyncAction, FLatentActionManager members or the retriggerable delay, which only the references file covers."
+    target: async-action-class
+  - code: other
+    severity: low
+    detail: "The Context section reads .agents/ue-project-context.md but the skill does not name the ue-project-context skill that writes it, and Related Skills omits it."
+    target: request-routing
+  - code: other
+    severity: low
+    detail: "The body repeats the same advice in the Deprecated table and in Common Mistakes (private BlueprintReadWrite, nested containers, UUID guard, Cast on interface); a change must be made in 2 places."
+    target: common-mistakes
