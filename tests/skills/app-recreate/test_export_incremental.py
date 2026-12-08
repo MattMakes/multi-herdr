@@ -270,7 +270,7 @@ class TestPersonChanges(IncrementalCase):
 HOOK = "#!/bin/sh\ntouch \"$0.ran\"\n"
 HOOKS = ("pre-commit", "post-commit", "reference-transaction", "post-checkout", "post-index-change")
 REPORTS_ONLY = {"cart": "later", "receipts": "later", "reports": "build", "admin": "never"}
-RECEIPTS_ONLY = {"cart": "later", "receipts": "build", "reports": "later", "admin": "never"}
+CART_ONLY = {"cart": "build", "receipts": "later", "reports": "later", "admin": "never"}
 SHARED = "tests/__init__.py"
 
 
@@ -388,9 +388,9 @@ class TestOwnership(IncrementalCase):
 
     def test_shared_file_stays_while_an_owner_remains(self) -> None:
         self.export(self.build(FIRST, self.shared()))
-        self.export(self.build(RECEIPTS_ONLY))
+        self.export(self.build(CART_ONLY))
         self.assertIn(SHARED, self.tree())
-        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], ["cart"])
+        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], ["receipts"])
 
     def test_replacing_a_file_of_another_owner_refuses(self) -> None:
         self.first()
