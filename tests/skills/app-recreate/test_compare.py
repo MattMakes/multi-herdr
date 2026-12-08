@@ -70,16 +70,16 @@ class CompareTest(RecreateTestCase):
         self.assertEqual([c["capability_id"] for c in doc["only_inside"]], ["audit-log"])
         self.assertEqual([(c["outside_id"], c["inside_id"], c["status"]) for c in doc["in_both"]], [
             ("login", "login", "unchanged"),
-            ("search", "search", "changed"),
+            ("search", "search", "unknown_coverage"),
             ("sync", "sync", "unknown_coverage"),
             ("themes", "themes", "unchanged"),
         ])
         self.assertEqual(doc["counts"], {"only_outside": 1, "only_inside": 1, "in_both": 4,
-                                         "unchanged": 2, "changed": 1, "unknown_coverage": 1})
+                                         "unchanged": 2, "changed": 0, "unknown_coverage": 2})
         self.assertEqual(doc["outside"], {"kind": "repo", "name": "outside-app", "commit": "a" * 40})
         self.assertEqual(doc["inside"], {"kind": "internal", "name": "inside-app", "commit": None})
 
-    def test_changed_item_names_the_rules_that_differ(self) -> None:
+    def test_matched_item_names_the_rules_that_differ(self) -> None:
         doc = json.loads(self.compare().stdout)
         search = next(c for c in doc["in_both"] if c["outside_id"] == "search")
         self.assertEqual(search["behaviors_added"], ["Matches titles case-insensitively."])
@@ -91,9 +91,10 @@ class CompareTest(RecreateTestCase):
         shuffled = dict(OUTSIDE, capabilities=list(reversed(OUTSIDE["capabilities"])))
         first = self.compare()
         second = self.compare(outside=shuffled)
+        self.assertEqual((first.returncode, second.returncode), (0, 0))
         self.assertEqual(first.stdout, second.stdout)
         self.assertIn("1 only outside, 1 only inside, 4 in both", first.stderr)
-        self.assertIn("2 unchanged, 1 changed, 1 unknown coverage", first.stderr)
+        self.assertIn("2 unchanged, 0 changed, 2 unknown coverage", first.stderr)
 
     def test_empty_behaviors_on_one_side_is_unknown_coverage(self) -> None:
         inside = capability_list("internal", "inside-app", [capability("search", [])])
@@ -144,33 +145,91 @@ class CompareTest(RecreateTestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("absent.json", r.stderr)
 
-    def test_out_selection_writes_a_pending_gate1_packet(self) -> None:
+    def test_out_selection_is_not_an_option(self) -> None:
         packet_path = self.tmp / "gate1" / "selection.json"
         r = self.compare("--out-selection", str(packet_path))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        packet = json.loads(packet_path.read_text(encoding="utf-8"))
-        self.assertEqual(self.schema_errors(packet, "capability-list"), [])
-        self.assertEqual([c["capability_id"] for c in packet["capabilities"]], ["export-csv", "search"])
-        self.assertEqual({c["decision"] for c in packet["capabilities"]}, {"pending"})
-        search = next(c for c in packet["capabilities"] if c["capability_id"] == "search")
-        self.assertEqual(search["behaviors"], ["Matches titles case-insensitively."])
-        self.assertEqual(packet["target"], OUTSIDE["target"])
-        self.assertIn("2 pending", r.stderr)
-        self.assertIn(str(packet_path), r.stderr)
-
-    def test_out_selection_rerun_is_idempotent_and_never_overwrites_an_edited_packet(self) -> None:
-        packet_path = self.tmp / "selection.json"
-        self.assertEqual(self.compare("--out-selection", str(packet_path)).returncode, 0)
-        first = packet_path.read_text(encoding="utf-8")
-        self.assertEqual(self.compare("--out-selection", str(packet_path)).returncode, 0)
-        self.assertEqual(packet_path.read_text(encoding="utf-8"), first)
-        edited = first.replace('"pending"', '"build"', 1)
-        packet_path.write_text(edited, encoding="utf-8")
-        r = self.compare("--out-selection", str(packet_path))
         self.assertEqual(r.returncode, 2)
-        self.assertIn("selection.json", r.stderr)
-        self.assertEqual(packet_path.read_text(encoding="utf-8"), edited)
+        self.assertIn("--out-selection", r.stderr)
+        self.assertEqual(r.stdout, "")
+        self.assertFalse(packet_path.exists())
+        self.assertFalse(packet_path.parent.exists())
 
+    def test_summary_names_the_capabilities_that_are_only_outside(self) -> None:
+        r = self.compare()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("only outside: export-csv", r.stderr)
+
+    def test_revisions_of_the_outside_app_report_changed_rules(self) -> None:
+        old = capability_list("repo", "outside-app", [capability("search", ["Matches titles exactly."])], "b" * 40)
+        new = capability_list("repo", "outside-app", [capability("search", ["Matches titles case-insensitively."])],
+                              "a" * 40)
+        r = self.compare(outside=new, inside=old)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        search = json.loads(r.stdout)["in_both"][0]
+        self.assertEqual(search["status"], "changed")
+        self.assertEqual(search["behaviors_added"], ["Matches titles case-insensitively."])
+
+    def test_outside_and_exported_behaviors_that_differ_are_unknown_coverage(self) -> None:
+        outside = capability_list("repo", "outside-app", [
+            capability("cart", ["`src/cart.py` defines Cart, add_item."])], "a" * 40)
+        exported = capability_list("internal", "inside-app", [
+            capability("cart", ["Given an empty cart, when the user adds 1 item, then the cart holds 1 item."])])
+        r = self.compare(outside=outside, inside=exported)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual(doc["in_both"][0]["status"], "unknown_coverage")
+        self.assertEqual(doc["counts"]["changed"], 0)
+
+    def test_quoted_values_keep_their_case_and_spaces(self) -> None:
+        for old_text, new_text, status in (
+            ('Writes "YES".', 'Writes "yes".', "changed"),
+            ("Prints `a  b`.", "Prints `a b`.", "changed"),
+            ('WRITES   "YES".', 'writes "YES".', "unchanged"),
+        ):
+            with self.subTest(old=old_text, new=new_text):
+                old = capability_list("repo", "outside-app", [capability("reply", [old_text])], "b" * 40)
+                new = capability_list("repo", "outside-app", [capability("reply", [new_text])], "a" * 40)
+                r = self.compare(outside=new, inside=old)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["in_both"][0]["status"], status)
+
+    def test_map_to_a_missing_internal_id_is_refused(self) -> None:
+        inside = capability_list("internal", "inside-app", [capability("mode", ["Offers a dark mode."])])
+        outside = capability_list("repo", "outside-app", [capability("mode", ["Offers a dark mode."])], "a" * 40)
+        mapping = self.write("map.json", {"mode": "retired"})
+        r = self.compare("--map", str(mapping), outside=outside, inside=inside)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("retired", r.stderr)
+        self.assertEqual(r.stdout, "")
+
+    def test_malformed_json_input_is_refused_with_exit_2(self) -> None:
+        good = json.dumps(OUTSIDE)
+        cases = {
+            "big-number": good[:-1] + ', "extra": ' + "9" * 5000 + "}",
+            "duplicate-key": good[:-1] + ', "unknowns": []}',
+            "lone-surrogate": good.replace('"outside-app"', '"\\ud800"', 1),
+            "deep": "[" * 100000 + "]" * 100000,
+            "version-true": good.replace('"schema_version": 1', '"schema_version": true', 1),
+        }
+        for name, text in cases.items():
+            for side in ("outside", "map"):
+                with self.subTest(case=name, side=side):
+                    if side == "outside":
+                        r = self.compare(outside=text)
+                    else:
+                        r = self.compare("--map", str(self.write("map.json", text)))
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertNotIn("Traceback", r.stderr)
+                    self.assertEqual(r.stdout, "")
+
+    def test_input_over_the_read_cap_is_refused(self) -> None:
+        from intakelib.recreate import compare
+
+        big = json.dumps(dict(OUTSIDE, padding="x" * compare.MAX_INPUT_BYTES))
+        r = self.compare(outside=big)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("outside.json", r.stderr)
+        self.assertIn(str(compare.MAX_INPUT_BYTES), r.stderr)
 
 if __name__ == "__main__":
     unittest.main()

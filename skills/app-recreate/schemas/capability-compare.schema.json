@@ -7,7 +7,7 @@
                "unused_mappings"],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"type": "integer", "const": 1},
     "outside": {"$ref": "#/$defs/side"},
     "inside": {"$ref": "#/$defs/side"},
     "counts": {
