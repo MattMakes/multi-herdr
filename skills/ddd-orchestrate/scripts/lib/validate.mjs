@@ -410,66 +410,125 @@ function checkBalance(rep, A) {
   for (const w of found.warnings) rep.warn("balance", w);
 }
 
+const idOf = (x) => get(x, "id");
+const idEntry = (x) => [idOf(x), x];
+const isExternalParty = (p) => get(p, "kind") === "external-system";
+const isActorParty = (p) => !isExternalParty(p);
+
+function errStep(rep, step, msg) {
+  rep.err(step, msg);
+}
+
+function checkEntryParties(rep, pts, label, e) {
+  const domain = pts.size ? [get(e, "domain")] : [];
+  const consumers = pts.size ? list(e, "consumers") : [];
+  checkRefs(rep, "contracts", `${label}.domain`, domain, pts, "warn");
+  checkRefs(rep, "contracts", `${label}.consumers`, consumers, pts);
+}
+
+function entryFileMissing(dddDir, manifest, e, key) {
+  return !pathExists(get(e, key), dddDir, manifest);
+}
+
+function entryFileError(e, key) {
+  return `entries[${pyStr(idOf(e))}].${key} '${pyStr(get(e, key))}' not found on disk`;
+}
+
+function entryFileErrors(dddDir, manifest, e) {
+  return ["schema", "example"].filter(entryFileMissing.bind(undefined, dddDir, manifest, e)).map(entryFileError.bind(undefined, e));
+}
+
+function strayEntryWarnings(msgs, label, e) {
+  return msgs.size && !msgs.has(idOf(e)) ? [`${label} is not a connect message — new contract or renamed id?`] : [];
+}
+
+function semanticsWarnings(label, e) {
+  return truthy(get(e, "semantics")) ? [] : [`${label} has no semantics — which business rule constrains this message?`];
+}
+
+function checkContractEntry(rep, A, dddDir, msgs, e) {
+  const label = `entries[${pyStr(idOf(e))}]`;
+  strayEntryWarnings(msgs, label, e).forEach(warnStep.bind(undefined, rep, "contracts"));
+  checkEntryParties(rep, parties(A), label, e);
+  entryFileErrors(dddDir, A.__manifest__, e).forEach(errStep.bind(undefined, rep, "contracts"));
+  semanticsWarnings(label, e).forEach(warnStep.bind(undefined, rep, "contracts"));
+}
+
+function actorIds(A) {
+  const fromParties = list(A.connect, "parties").filter(isActorParty).map(idOf);
+  return new PySet([...knownIds(A, "discover", "actors"), ...knownIds(A, "understand", "actors"), ...fromParties]);
+}
+
+function externalIds(A) {
+  const fromParties = list(A.connect, "parties").filter(isExternalParty).map(idOf);
+  return new PySet([...knownIds(A, "discover", "external_systems"), ...fromParties]);
+}
+
+function addPlacement(placed, deployable, ctx) {
+  placed.set(ctx, (placed.get(ctx) || new PySet()).add(deployable));
+}
+
+function placeDeployable(placed, d) {
+  list(d, "contexts").filter(truthy).forEach(addPlacement.bind(undefined, placed, idOf(d)));
+}
+
+function placementsOf(organise) {
+  const placed = new Map();
+  list(organise, "deployables").forEach(placeDeployable.bind(undefined, placed));
+  return placed;
+}
+
+const isPartyEnd = (actors, externals, x) => !truthy(x) || actors.has(x) || externals.has(x);
+const unitOf = (placed, x) => placed.get(x) || new PySet();
+const isSingle = (u) => u.size === 1;
+
+function sameUnit(units) {
+  return units.every(isSingle) && units.every(units[0].equals.bind(units[0]));
+}
+
+function inOneDeployable(placed, actors, externals, m) {
+  const ends = [get(m, "producer"), ...list(m, "consumers")];
+  const internal = placed.size > 0 && !ends.some(isPartyEnd.bind(undefined, actors, externals));
+  return internal && sameUnit(ends.map(unitOf.bind(undefined, placed)));
+}
+
+function needsContract(actors, m) {
+  const consumers = list(m, "consumers");
+  const exempt = !consumers.length || get(m, "kind") === "response" || new PySet(consumers).has(get(m, "producer"));
+  return !exempt && !(actors.has(get(m, "producer")) && consumers.every(actors.has.bind(actors)));
+}
+
+const isRemote = (isLocal, m) => !isLocal(m);
+const isUncovered = (covered, mid) => !covered.has(mid);
+const uncoveredError = (mid) => `connect message '${pyStr(mid)}' crosses a party boundary but has no contract entry`;
+const inProcessWarning = (mid) => `entries[${pyStr(mid)}] is an in-process call (organise co-locates its ` +
+  "parties in one deployable) — a wire contract invents a seam the " +
+  "build does not have; cover it with a code-level test instead";
+
+function warnInProcess(rep, open, isLocal, covered) {
+  const contracted = open.filter(isLocal).map(idOf).filter(covered.has.bind(covered));
+  contracted.map(inProcessWarning).forEach(warnStep.bind(undefined, rep, "contracts"));
+}
+
+function errUncovered(rep, open, isLocal, covered) {
+  const missing = open.filter(isRemote.bind(undefined, isLocal)).map(idOf).filter(isUncovered.bind(undefined, covered));
+  missing.map(uncoveredError).forEach(errStep.bind(undefined, rep, "contracts"));
+}
+
+function checkMessageCoverage(rep, A, msgs, covered) {
+  const actors = actorIds(A);
+  const isLocal = inOneDeployable.bind(undefined, placementsOf(A.organise), actors, externalIds(A));
+  const open = [...msgs.values()].filter(needsContract.bind(undefined, actors));
+  warnInProcess(rep, open, isLocal, covered);
+  errUncovered(rep, open, isLocal, covered);
+}
+
 function checkContracts(rep, A, dddDir) {
-  const ct = A.contracts;
-  const entries = list(ct, "entries");
+  const entries = list(A.contracts, "entries");
+  const msgs = new Map(list(A.connect, "messages").map(idEntry));
   checkDupes(rep, "contracts", "entries", ids(entries));
-  const pts = parties(A);
-  const msgs = new Map();
-  if ("connect" in A) for (const m of list(A.connect, "messages")) msgs.set(get(m, "id"), m);
-  const covered = new PySet();
-  for (const e of entries) {
-    const eid = get(e, "id");
-    covered.add(eid);
-    if (msgs.size && !msgs.has(eid)) rep.warn("contracts", `entries[${pyStr(eid)}] is not a connect message — new contract or renamed id?`);
-    if (pts.size) {
-      checkRefs(rep, "contracts", `entries[${pyStr(eid)}].domain`, [get(e, "domain")], pts, "warn");
-      checkRefs(rep, "contracts", `entries[${pyStr(eid)}].consumers`, list(e, "consumers"), pts);
-    }
-    for (const key of ["schema", "example"]) {
-      if (!pathExists(get(e, key), dddDir, A.__manifest__)) rep.err("contracts", `entries[${pyStr(eid)}].${key} '${pyStr(get(e, key))}' not found on disk`);
-    }
-    if (!truthy(get(e, "semantics"))) rep.warn("contracts", `entries[${pyStr(eid)}] has no semantics — which business rule constrains this message?`);
-  }
-  if (msgs.size) {
-    const actors = new PySet("discover" in A ? ids(get(A.discover, "actors")) : []);
-    if ("understand" in A) for (const x of ids(get(A.understand, "actors"))) actors.add(x);
-    const externals = new PySet("discover" in A ? ids(get(A.discover, "external_systems")) : []);
-    for (const party of list(A.connect, "parties")) {
-      (get(party, "kind") === "external-system" ? externals : actors).add(get(party, "id"));
-    }
-    const placed = new Map();
-    for (const d of list(A.organise, "deployables")) {
-      for (const ctx of list(d, "contexts")) {
-        if (truthy(ctx)) {
-          if (!placed.has(ctx)) placed.set(ctx, new PySet());
-          placed.get(ctx).add(get(d, "id"));
-        }
-      }
-    }
-    const inOneDeployable = (m) => {
-      if (!placed.size) return false;
-      const ends = [get(m, "producer"), ...list(m, "consumers")];
-      if (ends.some((x) => !truthy(x) || actors.has(x) || externals.has(x))) return false;
-      const units = ends.map((x) => placed.get(x) || new PySet());
-      return units.every((u) => u.size === 1) && units.every((u) => u.equals(units[0]));
-    };
-    for (const [mid, m] of msgs) {
-      const consumers = list(m, "consumers");
-      if (!consumers.length || get(m, "kind") === "response") continue;
-      if (new PySet(consumers).has(get(m, "producer"))) continue;
-      if (actors.has(get(m, "producer")) && consumers.every((c) => actors.has(c))) continue;
-      if (inOneDeployable(m)) {
-        if (covered.has(mid)) {
-          rep.warn("contracts", `entries[${pyStr(mid)}] is an in-process call (organise co-locates its ` +
-            "parties in one deployable) — a wire contract invents a seam the " +
-            "build does not have; cover it with a code-level test instead");
-        }
-        continue;
-      }
-      if (!covered.has(mid)) rep.err("contracts", `connect message '${pyStr(mid)}' crosses a party boundary but has no contract entry`);
-    }
-  }
+  entries.forEach(checkContractEntry.bind(undefined, rep, A, dddDir, msgs));
+  checkMessageCoverage(rep, A, msgs, new PySet(entries.map(idOf)));
 }
 
 const DOMAIN_MODELS = ["domain-model", "event-sourced-domain-model"];
