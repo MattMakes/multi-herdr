@@ -286,6 +286,10 @@ def _ruby_percent(lexer: _Lexer, m: re.Match) -> int | None:
     spaced = m.start() > 0 and lexer.text[m.start() - 1].isspace()
     if lexer.after_value() and not spaced:
         return None
+    return _percent_body(lexer, m)
+
+
+def _percent_body(lexer: _Lexer, m: re.Match) -> int:
     opener = m.group(1)
     close = RUBY_PAIRS.get(opener)
     if close is None:
@@ -583,10 +587,16 @@ def _rust_group(toks: list[Token], i: int, segs: list[str], depth: int) -> tuple
         raise ScanLimit(f"a Rust use tree nests more than {MAX_NESTING} groups")
     paths: list[str] = []
     while i < len(toks) and _val(toks, i) != "}":
-        sub, j = _rust_tree(toks, i, segs, depth) if _val(toks, i) not in (",", "\n") else ([], i + 1)
+        sub, i = _rust_item(toks, i, segs, depth)
         paths += sub
-        i = max(j, i + 1)
     return paths, i + 1
+
+
+def _rust_item(toks: list[Token], i: int, segs: list[str], depth: int) -> tuple[list[str], int]:
+    if _val(toks, i) in (",", "\n"):
+        return [], i + 1
+    sub, j = _rust_tree(toks, i, segs, depth)
+    return sub, max(j, i + 1)
 
 
 def _rust_tree(toks: list[Token], i: int, prefix: list[str], depth: int) -> tuple[list[str], int]:

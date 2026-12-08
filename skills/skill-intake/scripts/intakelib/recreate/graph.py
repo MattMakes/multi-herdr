@@ -191,14 +191,19 @@ def _py_target(module: str, src: str) -> tuple[list[str | None], str]:
     return bases, module[level:].replace(".", "/")
 
 
+def _py_names(ix: _Index, bases: list[str | None], path: str, names: str) -> list[list[str]]:
+    return [_py_module(ix, bases, _plus(path, name)) for name in names.split(",") if name]
+
+
+def _py_from(ix: _Index, bases: list[str | None], path: str, names: str) -> list[str]:
+    named = _py_names(ix, bases, path, names)
+    package = [] if named and all(named) else _py_module(ix, bases, path)
+    return [p for hit in named for p in hit] + package
+
+
 def _r_py(ix: _Index, spec: str, src: str) -> list[str]:
-    module, _, names = spec.partition(":")
-    bases, path = _py_target(module, src)
-    named = [_py_module(ix, bases, _plus(path, name)) for name in names.split(",") if name]
-    found = [p for hit in named for p in hit]
-    if named and all(named):
-        return found
-    return found + _py_module(ix, bases, path)
+    module, names = spec.split(":", 1)
+    return _py_from(ix, *_py_target(module, src), names)
 
 
 def _rs_self_dir(src: str) -> str:

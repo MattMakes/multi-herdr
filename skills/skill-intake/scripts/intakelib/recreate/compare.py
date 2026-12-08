@@ -99,12 +99,18 @@ def _rules(cap: dict) -> dict[str, str]:
     return out
 
 
-def _status(outside: dict, inside: dict, differs: bool, comparable: bool) -> str:
-    if not (outside["behaviors"] and inside["behaviors"]) or outside["unknowns"] or inside["unknowns"]:
-        return UNKNOWN
-    if differs:
-        return CHANGED if comparable else UNKNOWN
-    return UNCHANGED
+def _covered(cap: dict) -> bool:
+    return bool(cap["behaviors"]) and not cap["unknowns"]
+
+
+def _difference(differs: bool, comparable: bool) -> str:
+    if not differs:
+        return UNCHANGED
+    return CHANGED if comparable else UNKNOWN
+
+
+def _status(outside: dict, inside: dict, difference: str) -> str:
+    return difference if _covered(outside) and _covered(inside) else UNKNOWN
 
 
 def _diff(outside: dict, inside: dict) -> tuple[list[str], list[str]]:
@@ -120,7 +126,7 @@ def _match(outside: dict, inside: dict, comparable: bool) -> dict:
         "outside_id": outside["capability_id"],
         "inside_id": inside["capability_id"],
         "title": outside["title"],
-        "status": _status(outside, inside, bool(added or removed), comparable),
+        "status": _status(outside, inside, _difference(bool(added or removed), comparable)),
         "behaviors_added": added,
         "behaviors_removed": removed,
     }
@@ -183,8 +189,12 @@ def _comparable(outside_doc: dict, inside_doc: dict) -> bool:
     return (outside_doc["target"]["kind"] == EXPORTED) == (inside_doc["target"]["kind"] == EXPORTED)
 
 
-def _groups(outside: list[dict], inside: dict[str, dict], targets: list[str], comparable: bool) -> dict:
-    pairs = [(o, inside.get(t)) for o, t in zip(outside, targets)]
+def _pairs(outside_doc: dict, inside: dict[str, dict], mapping: dict[str, str]) -> list[tuple[dict, dict | None]]:
+    outside = sorted(outside_doc["capabilities"], key=lambda c: c["capability_id"])
+    return [(o, inside.get(t)) for o, t in zip(outside, _targets(outside, mapping, inside))]
+
+
+def _groups(pairs: list[tuple[dict, dict | None]], inside: dict[str, dict], comparable: bool) -> dict:
     in_both = [_match(o, i, comparable) for o, i in pairs if i is not None]
     return {
         "only_outside": [_single(o) for o, i in pairs if i is None],
@@ -194,12 +204,10 @@ def _groups(outside: list[dict], inside: dict[str, dict], targets: list[str], co
 
 
 def compare(outside_doc: dict, inside_doc: dict, mapping: dict[str, str]) -> dict:
-    outside = sorted(outside_doc["capabilities"], key=lambda c: c["capability_id"])
     inside = {c["capability_id"]: c for c in inside_doc["capabilities"]}
     report = {"schema_version": 1, "outside": _side(outside_doc), "inside": _side(inside_doc)}
-    targets = _targets(outside, mapping, inside)
-    report.update(_groups(outside, inside, targets, _comparable(outside_doc, inside_doc)))
-    report["unused_mappings"] = _unused(mapping, outside)
+    report.update(_groups(_pairs(outside_doc, inside, mapping), inside, _comparable(outside_doc, inside_doc)))
+    report["unused_mappings"] = _unused(mapping, outside_doc["capabilities"])
     report["counts"] = _counts(report)
     return _checked(report)
 

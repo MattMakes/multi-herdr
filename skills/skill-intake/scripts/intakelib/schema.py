@@ -52,16 +52,6 @@ def validate(instance, schema: dict) -> list[str]:
     return errors
 
 
-def _json_equal(a, b) -> bool:
-    if isinstance(a, bool) or isinstance(b, bool):
-        return type(a) is type(b) and a == b
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_json_equal(a[k], b[k]) for k in a)
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_json_equal(x, y) for x, y in zip(a, b))
-    return a == b
-
-
 def _check(value, schema: dict, root: dict, at: str, errors: list[str]) -> None:
     unknown = set(schema) - KNOWN
     if unknown:
@@ -80,7 +70,7 @@ def _check(value, schema: dict, root: dict, at: str, errors: list[str]) -> None:
             errors.append(f"{at}: expected {'/'.join(allowed)}, got {type(value).__name__}")
             return
 
-    if "const" in schema and not _json_equal(value, schema["const"]):
+    if "const" in schema and value != schema["const"]:
         errors.append(f"{at}: must equal {schema['const']!r}")
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{at}: {value!r} not one of {schema['enum']}")
