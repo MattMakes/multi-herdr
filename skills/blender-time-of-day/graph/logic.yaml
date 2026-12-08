@@ -1,0 +1,255 @@
+schema_version: 1
+skill: blender-time-of-day
+source_digest: "sha256:cc82c16095d102b4dc0b4017144a8841d3b16ba7fa4512cbf9d21fb6d1f3183a"
+kind: procedure
+intent: >-
+  Set time of day and atmosphere in a Blender 5.2 scene with 1 call of
+  scripts/scene_mood.py: a measured sky and matching sun or moon lamp, exposure
+  balance, Koschmieder height fog, god rays and a compositor grade, then verify
+  the look with a render. Deep branches cover the night recipe (contrast,
+  color split, practicals), blue hour and golden hour, the 4 stylized moods
+  (cyberpunk, horror, underwater, desert) with their finishing steps, Cycles
+  versus EEVEE volume settings, the mist-pass and fog-card fallbacks, and the
+  lamp and color-temperature tables for practical lights.
+triggers:
+  - phrase: "time of day, sunset or golden hour lighting in Blender"
+    when: "the task sets sun, sky or time of day in a Blender scene"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "foggy or mood lighting scene"
+    when: "the task adds fog, haze or a stylized mood to a Blender scene"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "night or moonlight scene with stars and city glow"
+    when: "the scene is lit at night or moonless"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "sun elevation and heading override"
+    when: "the user names a sun angle or a light direction"
+    depth: 1
+    source: {file: SKILL.md, section: One call}
+  - phrase: "fog density from visibility in meters"
+    when: "the user gives a visibility distance or asks for dense fog"
+    depth: 1
+    source: {file: SKILL.md, section: Fog and volumetrics}
+  - phrase: "god rays through windows or trees"
+    when: "the scene needs light shafts"
+    depth: 1
+    source: {file: SKILL.md, section: Fog and volumetrics}
+  - phrase: "exposure via view_settings instead of scaling lights"
+    when: "the user wants physical exposure and keeps their practical lamp wattages"
+    depth: 1
+    source: {file: SKILL.md, section: How it stays physically right}
+  - phrase: "dark ground below the horizon"
+    when: "the sky texture shows a dark ground in frame"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "night that reads as night, not a blue tint"
+    when: "a night render looks like underexposed day"
+    depth: 2
+    source: {file: references/night-and-moods.md, section: Night that reads as night}
+  - phrase: "blue hour with practicals balanced against the sky"
+    when: "the sun is 4 to 6 degrees below the horizon"
+    depth: 2
+    source: {file: references/night-and-moods.md, section: Blue hour (sun 4–6° below the horizon)}
+  - phrase: "cyberpunk, horror, underwater or desert mood finishing"
+    when: "a stylized mood needs wet streets, caustics, heat shimmer or a flickering bulb"
+    depth: 2
+    source: {file: references/night-and-moods.md, section: Finishing each mood}
+  - phrase: "compositor grade order with Glare and Color Balance"
+    when: "the task builds or edits the post-process grade"
+    depth: 2
+    source: {file: references/night-and-moods.md, section: "Grade order (compositor, 5.x API: options are input sockets)"}
+  - phrase: "noisy volumes in Cycles or banding in EEVEE"
+    when: "fog renders with noise, bands or too slowly"
+    depth: 2
+    source: {file: references/fog-volumetrics.md, section: Cycles}
+  - phrase: "volume phase function such as MIE or Rayleigh"
+    when: "the task sets fog scattering for a file that must render in both engines"
+    depth: 2
+    source: {file: references/fog-volumetrics.md, section: Phase function (forward scattering = glow around lights and god rays)}
+  - phrase: "cheap fog with the mist pass or fog cards"
+    when: "volumes cost too much or the shot is a distant background"
+    depth: 2
+    source: {file: references/fog-volumetrics.md, section: Cheap alternatives}
+  - phrase: "sun color and strength measured by elevation"
+    when: "the task needs the sun lamp color or W/m2 at a given elevation"
+    depth: 2
+    source: {file: references/light-values.md, section: "Sun by elevation (Multiple Scattering sky, altitude 100 m, default air/aerosol/ozone)"}
+  - phrase: "real color temperature and wattage of practical lights"
+    when: "the task adds street lamps, windows, neon or headlights"
+    depth: 2
+    source: {file: references/light-values.md, section: Color temperature of real sources}
+  - phrase: "hazy or crisp sky with aerosol and altitude settings"
+    when: "the sky texture parameters need tuning by hand"
+    depth: 3
+    source: {file: references/light-values.md, section: Sky texture parameters}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md names blender-core as the owner of the execution model that runs scene_mood.py."
+  - type: composes_with
+    target: blender-lighting-lookdev
+    reason: "blender-lighting-lookdev owns studio and product lighting, and its light groups and light linking balance night lights."
+  - type: composes_with
+    target: blender-rendering
+    reason: "blender-rendering render_batch.py --preset preview renders the check that SKILL.md requires for every mood."
+  - type: composes_with
+    target: blender-weather-fx
+    reason: "blender-weather-fx adds rain, snow, wetness, precipitation dust and lightning that finish the cyberpunk and underwater moods."
+  - type: similar_to
+    target: blender-scene-setup
+    reason: "both set up a scene before shot work; this skill owns sky, sun and fog."
+  - type: composes_with
+    target: blender-stylized-npr
+    when: ["the look is stylized or non-photoreal"]
+    reason: "blender-stylized-npr owns non-photoreal shading that can follow the mood grade."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the light direction, the time or mood and the fog before the call."
+    entry_conditions: ["the scene has objects and a camera"]
+    exit_conditions: ["a time or mood, a heading rule and a fog visibility are chosen"]
+    steps:
+      - id: pick-time-and-mood
+        when: "the task sets time of day or atmosphere"
+        do: "Choose side or back light first, then 1 time from noon, morning, afternoon, golden, sunrise, sunset, blue_hour, night or moonless, or 1 mood from cyberpunk, horror, underwater or desert."
+        check: "the notes name 1 time or mood and the heading rule: explicit --heading, or the default 135 degrees from the camera view"
+        source: {file: SKILL.md, section: Rules}
+      - id: pick-fog
+        when: "the scene needs haze, fog or god rays"
+        do: "Pick --fog-visibility in meters from the table, add --fog-height for ground fog and --fog-anisotropy 0.6 to 0.85 for god rays."
+        check: "the notes list a visibility in meters, and an anisotropy when god rays are wanted"
+        needs: [pick-time-and-mood]
+        optional: true
+        source: {file: SKILL.md, section: Fog and volumetrics}
+      - id: plan-practicals
+        when: "the scene is night, blue hour or moonless, or has street lamps, windows or neon"
+        do: "List each practical with its real color temperature and wattage, and plan 3 lights before 10."
+        check: "each practical has a Kelvin value and a Blender light type and wattage"
+        needs: [pick-time-and-mood]
+        optional: true
+        source: {file: references/light-values.md, section: "Practical wattages (exposure 0, the scene_mood balance)"}
+  - id: act
+    type: ACT
+    goal: "Build the environment with 1 scene_mood.py call."
+    entry_conditions: ["a time or mood is chosen"]
+    exit_conditions: ["ENV_World and ENV_Mood exist, and ENV_Grade exists for a mood"]
+    steps:
+      - id: run-scene-mood
+        when: "the time, mood and fog are chosen"
+        do: "Run scripts/scene_mood.py -- with the chosen --time or --mood plus any --elevation, --heading, --overcast, --fog-visibility, --fog-height, --use-exposure or --keep-view flags."
+        check: "the JSON result lists the key light strength, color and elevation, the exposure and a warnings list, and the scene holds ENV_World and ENV_Mood"
+        needs: [pick-time-and-mood]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: One call}
+      - id: add-practicals
+        when: "the plan lists practical lights"
+        do: "Add each practical with light.use_temperature=True and its Kelvin value, and neon as emissive tubes; multiply wattages by practical_scale when --use-exposure was used."
+        check: "each practical light shows use_temperature True and a temperature in Kelvin"
+        needs: [run-scene-mood, plan-practicals]
+        optional: true
+        source: {file: SKILL.md, section: Rules}
+      - id: extend-ground
+        when: "the horizon is in frame and the sky texture shows a dark ground"
+        do: "Extend the ground plane or terrain to the horizon, or keep the horizon out of frame."
+        check: "no dark ground band shows below the horizon in the render"
+        needs: [run-scene-mood]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: finish-mood
+        when: "the mood is cyberpunk, horror, underwater or desert"
+        do: "Add the finishing elements of the mood: wet streets and neon for cyberpunk, a flickering motivated bulb for horror, caustics and particles for underwater, heat shimmer and dust for desert."
+        check: "each finishing element named for the mood exists in the scene or the report says why it was left out"
+        needs: [run-scene-mood]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/night-and-moods.md, section: Finishing each mood}
+  - id: reason
+    type: REASON
+    goal: "Choose the volume and engine settings that match the fog."
+    entry_conditions: ["the scene holds fog"]
+    exit_conditions: ["the engine and volume settings fit the fog density and the render budget"]
+    steps:
+      - id: tune-volumes
+        when: "fog renders noisy, banded or slowly"
+        do: "In Cycles raise samples, use the OIDN denoiser and render fog in a separate view layer; in EEVEE lower volumetric_tile_size and widen volumetric_end; prefer Cycles for dense fog near the camera."
+        check: "a test render shows no fog noise or banding, or the report names the remaining artifact"
+        needs: [run-scene-mood]
+        optional: true
+        source: {file: references/fog-volumetrics.md, section: EEVEE (5.x)}
+      - id: use-mist-fallback
+        when: "volumes cost too much or the fog only fills a distant background"
+        do: "Enable view_layer.use_pass_mist, set world.mist_settings start and depth, and mix the fog color in the compositor, or use camera-facing fog cards."
+        check: "the mist pass or the fog cards produce the haze with no volume object in the render"
+        needs: [run-scene-mood]
+        optional: true
+        source: {file: references/fog-volumetrics.md, section: Cheap alternatives}
+  - id: verify
+    type: VERIFY
+    goal: "Check the look in a rendered image."
+    entry_conditions: ["the environment is built"]
+    exit_conditions: ["a render shows the intended light, fog, stars and bloom"]
+    steps:
+      - id: render-preview
+        when: "the environment and practicals are in place"
+        do: "Render a preview with blender-rendering render_batch.py --preset preview, because fog, stars and bloom do not show in the viewport."
+        check: "the preview image shows the intended key light, fog, stars and bloom and no blown or black exposure"
+        needs: [run-scene-mood]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+      - id: check-night-contrast
+        when: "the scene is night or moonless"
+        do: "Check for hard moon shadows, warm pools of practical light, a cool and warm color split and silhouettes; remove lights one at a time if the image reads as underexposed day."
+        check: "the render shows hard shadow contrast and a warm and cool split, not a uniform blue tint"
+        needs: [render-preview]
+        optional: true
+        source: {file: references/night-and-moods.md, section: Night that reads as night}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a refused grade or a look that does not match."
+    entry_conditions: ["the result warns, or the render does not match the plan"]
+    exit_conditions: ["the warning is resolved or reported"]
+    steps:
+      - id: resolve-grade-conflict
+        when: "the result says the compositor tree is not ENV_Grade"
+        do: "Rename or remove the foreign compositor tree, or pass --no-grade, then run scene_mood.py again; the script re-run replaces what it made."
+        check: "the result has no compositor warning, or the report says the grade was skipped on purpose"
+        needs: [run-scene-mood]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the settings the user needs to keep the look."
+    entry_conditions: ["the preview render matches the plan"]
+    exit_conditions: ["the report names the time or mood, the flags, the render path and practical_scale when used"]
+    steps:
+      - id: report-look
+        when: "the preview render is accepted"
+        do: "Report the time or mood, every flag used, the key light values from the result, the render path and, when --use-exposure was used, practical_scale."
+        check: "the final message holds the flags, the key light values and the render path"
+        needs: [render-preview]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: One call}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md gives the night moon at 35 degrees, but night-and-moods.md tells the reader to use a moon at a high sun lamp angle of about 0.5 degrees; the second text means the lamp angular size and does not say so."
+    target: night-and-moods
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references: the mist-pass and fog-card fallbacks, the Mie and Rayleigh phase functions, caustics and heat-shimmer finishing, and the practical lamp wattage table."
+    target: references/fog-volumetrics.md
+  - code: missing_verify
+    severity: low
+    detail: "The body requires a render check for every mood, but gives no pass criteria for the render beyond the rule that fog, stars and bloom show only in a render."
+    target: render-preview
+  - code: untriggered_step
+    severity: low
+    detail: "The mood finishing steps for wet streets, caustics and heat shimmer have no flag in scene_mood.py and no trigger in SKILL.md; only night-and-moods.md describes them."
+    target: finish-mood
+  - code: other
+    severity: low
+    detail: "SKILL.md says the script reports a foreign compositor tree but does not say how to proceed; the recover step is inferred from the --no-grade flag."
+    target: resolve-grade-conflict
