@@ -1,0 +1,224 @@
+schema_version: 1
+skill: ue-niagara-effects
+source_digest: "sha256:064363e66c76e661125adeb654f470acbcded226829e44e6e49681e31a220feb"
+kind: reference
+intent: >-
+  Reference for driving Niagara VFX from C++ in UE 5.8: spawning and owning
+  UNiagaraComponent, overriding User parameters, binding data interfaces,
+  Niagara Data Channels, OnSystemFinished handlers, sim caches, lightweight
+  emitters, component pooling and scalability. Deep branches in
+  references/niagara-data-interfaces.md cover the built-in DI catalogue, the
+  Export DI particle receiver and a custom DI class template. Branches in
+  references/niagara-parameter-types.md cover the C++ to Niagara type map,
+  the array DI function library and ENCPoolMethod values.
+triggers:
+  - phrase: "spawn or drive a Niagara system from C++"
+    when: "the task spawns, attaches, activates or overrides a Niagara effect"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "muzzle flash or impact effect"
+    when: "gameplay code fires a one-shot VFX at a hit or socket"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "SetVariableFloat does nothing"
+    when: "a User parameter setter has no visible effect"
+    depth: 1
+    source: {file: SKILL.md, section: Setting User Parameters}
+  - phrase: "OnSystemFinished handler"
+    when: "code must react when an effect completes or release a pooled component"
+    depth: 1
+    source: {file: SKILL.md, section: Completion Callbacks}
+  - phrase: "send gameplay events into Niagara"
+    when: "game code must publish or read elements through a Niagara Data Channel"
+    depth: 1
+    source: {file: SKILL.md, section: Niagara Data Channels}
+  - phrase: "prime or release the Niagara component pool"
+    when: "spawn cost or pool reuse is a concern"
+    depth: 1
+    source: {file: SKILL.md, section: Component Pooling}
+  - phrase: "record and replay a simulation with a sim cache"
+    when: "a cinematic, hero effect or test needs deterministic playback"
+    depth: 1
+    source: {file: SKILL.md, section: Simulation Caches}
+  - phrase: "write a custom UNiagaraDataInterface"
+    when: "game-specific data must be exposed to Niagara scripts"
+    depth: 2
+    source: {file: references/niagara-data-interfaces.md, section: Writing a Custom Data Interface}
+  - phrase: "read particle data back into game code with the Export DI"
+    when: "a game object must receive particle positions or events from a simulation"
+    depth: 2
+    source: {file: references/niagara-data-interfaces.md, section: UNiagaraDataInterfaceExport}
+  - phrase: "which data interface should I use"
+    when: "the DI for a mesh, curve, array, texture, collision or audio source is not chosen"
+    depth: 2
+    source: {file: references/niagara-data-interfaces.md, section: Choosing a DI}
+  - phrase: "C++ type to Niagara parameter type mapping"
+    when: "a setter must match an authored User parameter type"
+    depth: 2
+    source: {file: references/niagara-parameter-types.md, section: Scalar Types}
+  - phrase: "SetNiagaraVariable FString setter is deprecated"
+    when: "legacy code calls the SetNiagaraVariable* setters"
+    depth: 2
+    source: {file: references/niagara-parameter-types.md, section: Deprecated FString Setters}
+  - phrase: "push an array of gameplay data into an array DI"
+    when: "per-frame gameplay data feeds a Niagara array parameter"
+    depth: 2
+    source: {file: references/niagara-parameter-types.md, section: Array DI Function Library}
+skill_links:
+  - type: composes_with
+    target: ue-materials-rendering
+    reason: "particle materials, dynamic material instances and render targets fed to DIs belong to ue-materials-rendering."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "component creation, attachment and activation rules apply to a UNiagaraComponent that an actor owns."
+  - type: composes_with
+    target: ue-animation-system
+    when: ["a DI samples a skeletal mesh, bones or sockets"]
+    reason: "ue-animation-system owns the sockets, notifies and bone data that drive mesh-sampling DIs."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    when: ["a GameplayCue spawns the effect"]
+    reason: "ue-gameplay-abilities owns GameplayCue-driven effect spawning and ability-scoped VFX ownership."
+  - type: composes_with
+    target: ue-audio-system
+    when: ["the effect reacts to audio through the audio spectrum or oscilloscope DI"]
+    reason: "ue-audio-system owns the sound submixes behind the audio data interfaces."
+  - type: composes_with
+    target: ue-async-threading
+    when: ["a background task feeds a data interface"]
+    reason: "ue-async-threading owns the render-thread and task-graph rules for DI feeds."
+  - type: composes_with
+    target: ue-procedural-generation
+    when: ["the effect consumes generated point or spline data"]
+    reason: "ue-procedural-generation produces the point and spline data that array and spline DIs consume."
+  - type: composes_with
+    target: ue-sequencer-cinematics
+    when: ["the effect plays inside a Level Sequence"]
+    reason: "ue-sequencer-cinematics owns Level Sequences, playback and Movie Render Graph."
+  - type: depends_on
+    target: ue-module-build-system
+    when: ["the Niagara or NiagaraCore module is not in Build.cs"]
+    reason: "ue-module-build-system owns the Build.cs dependency lists that the Build Setup section edits."
+topics:
+  - id: system-component-model
+    title: "System and component model"
+    triggers: ["UNiagaraSystem", "FNiagaraEmitterHandle", "GetAllUserParameters"]
+    summary: "A system asset holds emitter handles, a UNiagaraComponent is the runtime instance, and only User.* parameters are overridable; GetAllUserParameters and GetAllEmitters list what an asset exposes."
+    source: {file: SKILL.md, section: System and Component Model}
+  - id: spawning
+    title: "Spawning systems"
+    triggers: ["SpawnSystemAtLocation", "SpawnSystemAttached", "ENCPoolMethod"]
+    summary: "The spawn calls return nullptr on dedicated servers or a failed pre-cull check, the two attached overloads order bAutoDestroy and bAutoActivate differently, and a repeating effect belongs in an owned component."
+    source: {file: SKILL.md, section: Spawning Systems}
+  - id: lifecycle
+    title: "Lifecycle control"
+    triggers: ["Activate", "DeactivateImmediate", "SeekToDesiredAge", "AdvanceSimulation"]
+    summary: "Activate, Deactivate, ResetSystem and ReinitializeSystem control playback; SetDesiredAge warms up an effect and AdvanceSimulation steps it deterministically."
+    source: {file: SKILL.md, section: Lifecycle Control}
+  - id: user-parameters
+    title: "Setting User parameters"
+    triggers: ["SetVariableFloat", "SetVariablePosition", "User. namespace"]
+    summary: "Setters take an FName with the User. prefix and silently do nothing on a name or type mismatch; positions use SetVariablePosition for LWC."
+    source: {file: SKILL.md, section: Setting User Parameters}
+  - id: data-interfaces
+    title: "Binding data interfaces"
+    triggers: ["OverrideSystemUserVariableSkeletalMeshComponent", "SetNiagaraArrayVector", "GetDataInterface"]
+    summary: "Typed UNiagaraFunctionLibrary helpers bind mesh and texture DIs, the array function library pushes per-frame data, and GetDataInterface fetches a DI to mutate."
+    source: {file: SKILL.md, section: Data Interfaces}
+  - id: custom-data-interfaces
+    title: "Custom data interfaces"
+    triggers: ["UNiagaraDataInterface subclass", "GetFunctionsInternal", "GetVMExternalFunction"]
+    summary: "Override GetFunctionsInternal inside WITH_EDITORONLY_DATA, bind CPU functions with GetVMExternalFunction, implement Equals and CopyToInternal, and add NiagaraCore to Build.cs."
+    source: {file: SKILL.md, section: Custom Data Interfaces}
+  - id: data-channels
+    title: "Niagara Data Channels"
+    triggers: ["WriteToNiagaraDataChannel", "ReadFromNiagaraDataChannel", "SubscribeToNiagaraDataChannel"]
+    summary: "Data Channels carry gameplay events into Niagara and between systems; pair every subscription with an unsubscribe and prefer the _WithContext variants for new channels."
+    source: {file: SKILL.md, section: Niagara Data Channels}
+  - id: completion-callbacks
+    title: "Completion callbacks"
+    triggers: ["OnSystemFinished", "AddDynamic", "ReleaseToPool"]
+    summary: "OnSystemFinished is a dynamic delegate, so the handler is a UFUNCTION declared in a class body; remove the binding and release a ManualRelease component in the handler and in EndPlay."
+    source: {file: SKILL.md, section: Completion Callbacks}
+  - id: sim-caches
+    title: "Simulation caches"
+    triggers: ["UNiagaraSimCache", "CaptureNiagaraSimCacheImmediate", "SetSimCache"]
+    summary: "A sim cache records frames and plays them back deterministically on any component that runs the same system; ClearSimCache returns control to the live simulation."
+    source: {file: SKILL.md, section: Simulation Caches}
+  - id: lightweight-emitters
+    title: "Lightweight emitters"
+    triggers: ["ENiagaraEmitterMode::Stateless", "bIsLightweight"]
+    summary: "Stateless emitters are fixed-cost and cheap for ambient high-count effects; game modules cannot include their header, so drive them through the component and read bIsLightweight from GetAllEmitters."
+    source: {file: SKILL.md, section: Lightweight Emitters}
+  - id: component-pooling
+    title: "Component pooling"
+    triggers: ["PrimePool", "PoolPrimeSize", "FX.NiagaraComponentPool"]
+    summary: "AutoRelease returns the component on completion, ManualRelease needs ReleaseToPool, and priming is a no-op until PoolPrimeSize is set on the asset."
+    source: {file: SKILL.md, section: Component Pooling}
+  - id: scalability-tick
+    title: "Scalability and tick behavior"
+    triggers: ["SetTickBehavior", "UNiagaraEffectType", "bFixedTickDelta", "SetOcclusionQueryMode"]
+    summary: "UNiagaraEffectType holds data-driven scalability, ENiagaraTickBehavior orders ticks, fixed tick plus CPU sim gives determinism, and cosmetic spawns are guarded with IsRunningDedicatedServer."
+    source: {file: SKILL.md, section: Scalability and Tick Behavior}
+  - id: build-setup
+    title: "Build setup"
+    triggers: ["Niagara module dependency", "NiagaraCore", "Internal headers"]
+    summary: "Add Niagara to PublicDependencyModuleNames and NiagaraCore only when deriving a DI; headers under Internal/ are not includable from game modules."
+    source: {file: SKILL.md, section: Build Setup}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["SetNiagaraVariableFloat", "GetFunctions", "GetSystemInstance"]
+    summary: "9 forms are listed with their 5.8 replacements, such as SetVariable* FName setters, GetFunctionsInternal and GetSystemInstanceController."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["spawning every tick", "AutoRelease pointer", "UFUNCTION out of line"]
+    summary: "7 mistakes: ignoring Data Channels, spawning per tick, wrong namespace or type, unchecked spawn return, misplaced UFUNCTION, holding an AutoRelease pointer and treating a DI like a component."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: di-catalogue
+    title: "Built-in data interface catalogue"
+    triggers: ["mesh DI", "curve DI", "collision query DI", "audio DI", "scene and actor DI"]
+    summary: "Lists each built-in DI by group with header, properties and CPU or GPU support, and ends with a Choosing a DI table."
+    source: {file: references/niagara-data-interfaces.md, section: Mesh DIs}
+  - id: export-di
+    title: "Export DI particle receiver"
+    triggers: ["UNiagaraDataInterfaceExport", "INiagaraParticleCallbackHandler", "MyParticleReceiver"]
+    summary: "The Export DI sends particle data to a game UObject that implements INiagaraParticleCallbackHandler; override ReceiveParticleData_Implementation, or the callback never fires."
+    source: {file: references/niagara-data-interfaces.md, section: UNiagaraDataInterfaceExport}
+  - id: custom-di-template
+    title: "Custom DI class template"
+    triggers: ["MyTerrainDataInterface", "ProvidePerInstanceDataForRenderThread"]
+    summary: "A full header and source template for a custom DI with CPU function binding and optional GPU support."
+    source: {file: references/niagara-data-interfaces.md, section: Writing a Custom Data Interface}
+  - id: parameter-type-map
+    title: "C++ to Niagara parameter type map"
+    triggers: ["scalar types", "vector types", "object reference types", "getters"]
+    summary: "Tables map each Niagara parameter type to its setter and C++ type, including object types and the bIsValid getters."
+    source: {file: references/niagara-parameter-types.md, section: Scalar Types}
+  - id: array-di-library
+    title: "Array DI function library matrix"
+    triggers: ["SetNiagaraArrayFloat", "SetNiagaraArrayPosition", "bSizeToFit"]
+    summary: "A matrix of the array setters by element type, with whole-array and single-index forms."
+    source: {file: references/niagara-parameter-types.md, section: Array DI Function Library}
+  - id: pool-method-values
+    title: "ENCPoolMethod values"
+    triggers: ["ManualRelease_OnComplete", "FreeInPool"]
+    summary: "Lists every ENCPoolMethod value and marks the hidden internal ones that a spawn call must not take."
+    source: {file: references/niagara-parameter-types.md, section: ENCPoolMethod Values}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/niagara-data-interfaces.md: the built-in DI catalogue, the Export DI particle receiver and the custom DI class template."
+    target: references/niagara-data-interfaces.md
+  - code: other
+    severity: low
+    detail: "The Context section reads .agents/ue-project-context.md, but the Related Skills list does not name the ue-project-context skill that creates it."
+    target: ue-project-context
+  - code: other
+    severity: low
+    detail: "The Related Skills list does not name ue-module-build-system, but the Build Setup section edits Build.cs dependency lists that this skill owns."
+    target: ue-module-build-system
+  - code: untriggered_step
+    severity: low
+    detail: "The Deprecated and Common Mistakes sections have no entry in the Context routing table, so a reader who routes by that table skips them."
+    target: SKILL.md
