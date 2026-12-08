@@ -10,6 +10,9 @@ fallbacks: [opus]
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
 # nobody watches, and terminal commands stay in agy's OS sandbox.
 permission_mode: auto
+skill_links:
+  complexity-sweep: {class: informational, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
 # No phase and no skills: agy has no flag that points it at a skills
 # directory. The whole process is in this file.
 ---
