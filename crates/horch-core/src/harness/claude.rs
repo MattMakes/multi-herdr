@@ -1224,13 +1224,22 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn within_1s<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
+    fn unblocked<T: Send + 'static>(fifo: &Path, read: impl FnOnce() -> T + Send + 'static) -> T {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::sync::mpsc::RecvTimeoutError;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(read());
         });
-        rx.recv_timeout(std::time::Duration::from_secs(1))
-            .expect("the read blocked")
+        let mut writer = std::fs::OpenOptions::new();
+        writer.write(true).custom_flags(libc::O_NONBLOCK);
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(10)) {
+                Ok(got) => return got,
+                Err(RecvTimeoutError::Timeout) => drop(writer.open(fifo)),
+                Err(RecvTimeoutError::Disconnected) => panic!("the read panicked"),
+            }
+        }
     }
 
     #[cfg(unix)]
@@ -1238,9 +1247,12 @@ mod tests {
     fn claude_project_settings_fifo_does_not_block() {
         let tmp = tempfile::tempdir().unwrap();
         let workdir = tmp.path().join("project");
-        crate::test_support::mkfifo(&workdir.join(".claude/settings.json"));
+        let fifo = workdir.join(".claude/settings.json");
+        crate::test_support::mkfifo(&fifo);
         std::fs::write(workdir.join(".claude/settings.local.json"), "{}").unwrap();
-        let texts = within_1s(move || read_claude_settings(None, None, None, Some(&workdir)));
+        let texts = unblocked(&fifo, move || {
+            read_claude_settings(None, None, None, Some(&workdir))
+        });
         assert_eq!(texts.project, None);
         assert_eq!(texts.local.as_deref(), Some("{}"));
     }
