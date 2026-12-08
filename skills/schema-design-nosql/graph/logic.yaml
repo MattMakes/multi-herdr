@@ -1,0 +1,245 @@
+schema_version: 1
+skill: schema-design-nosql
+source_digest: "sha256:d8f7fe34be85276804766acb586b63c9db07ad97883c3d984c0b04529490c812"
+kind: workflow
+intent: >-
+  Interview an engineer about the requirements of an application, then give the
+  options for each NoSQL design choice (document, key-value, wide-column or
+  event log) with benefit and cost, and write a data model record that fits
+  today's scale and can be extended and contracted later. It runs in 2 modes: a
+  person in the session, or a fleet worker that answers from the brief and sends
+  open questions to the orchestrator. Deep branches cover the fit check that can
+  send the work to a relational or graph store, per-store layout idioms,
+  migration timing, serialized-record compatibility, event-log immutability and
+  privacy deletion, change plans for add and remove, and warning signs in a
+  running system.
+triggers:
+  - phrase: "new data model or schema for a NoSQL database"
+    when: "the task designs a model for a document, key-value or wide-column store, or an event log"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "grill me on the data model"
+    when: "the engineer asks to be interviewed about a data model"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "redesign or review of an existing data model"
+    when: "a model no longer fits, or a model needs review before or after a release"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "relational or graph store may fit better than NoSQL"
+    when: "queries are ad hoc or unknown, reads follow relations to variable depth, or many independent entities change in 1 atomic step"
+    depth: 1
+    source: {file: references/fit.md, section: "When this database type fits, and when it does not"}
+  - phrase: "session, cache or rate-limit data with expiry"
+    when: "the data is a lookup by key with a time to live"
+    depth: 1
+    source: {file: references/fit.md, section: "When this database type fits, and when it does not"}
+  - phrase: "event log with replay or audit of history"
+    when: "the business replays or audits the full history of changes"
+    depth: 1
+    source: {file: references/fit.md, section: "When this database type fits, and when it does not"}
+  - phrase: "one hot key, global counter or time-ordered writes"
+    when: "1 key, tenant or timestamp-leading key takes most writes"
+    depth: 2
+    source: {file: references/decisions.md, section: TH2. Keys}
+  - phrase: "embed, reference or copy a related record"
+    when: "children are bounded or unbounded, copied fields change rarely or often, or a copy records a fact at a point in time"
+    depth: 2
+    source: {file: references/decisions.md, section: "TH3. Embed, reference and copy"}
+  - phrase: "DynamoDB single-table, Cassandra table per query or Bigtable column families"
+    when: "the chosen store sets the layout idiom"
+    depth: 2
+    source: {file: references/decisions.md, section: TH4. Layout idioms per store}
+  - phrase: "eager, lazy or hybrid migration after a schema change"
+    when: "stored records must change shape and latency, billing or access skew limit the options"
+    depth: 2
+    source: {file: references/decisions.md, section: TH6. Migration timing}
+  - phrase: "rename, split, merge or remove a stored field"
+    when: "a change needs expand, migrate and contract over 2 or more releases"
+    depth: 2
+    source: {file: references/decisions.md, section: "TH7. Expand, migrate, contract"}
+  - phrase: "Avro or Protocol Buffers compatibility and schema registry"
+    when: "serialized records or events are read by services that deploy on their own schedule"
+    depth: 2
+    source: {file: references/decisions.md, section: TH8. Serialized records and event logs}
+  - phrase: "GDPR deletion in an immutable event log"
+    when: "personal data sits in events or in copied fields and must be deleted on request"
+    depth: 2
+    source: {file: references/decisions.md, section: TH8. Serialized records and event logs}
+  - phrase: "validator rejects updates to old documents"
+    when: "a validator or a required field must be added to a store that already holds data"
+    depth: 2
+    source: {file: references/decisions.md, section: TH9. Staged enforcement and inference}
+  - phrase: "2 sources disagree on a design choice"
+    when: "a decision has an open choice such as 1 table or many, eager or lazy migration, or immutable or editable events"
+    depth: 2
+    source: {file: references/open-choices.md, section: Open choices}
+  - phrase: "plan how to add and remove the 3 likeliest future changes"
+    when: "the model needs a change plan with steps to add and to remove"
+    depth: 2
+    source: {file: references/today-and-tomorrow.md, section: Design for tomorrow}
+  - phrase: "running system no longer fits its model"
+    when: "a node takes most writes, documents keep growing, old versions never fall, or a consumer breaks after a deploy"
+    depth: 1
+    source: {file: references/warning-signs.md, section: Warning signs}
+skill_links:
+  - type: similar_to
+    target: schema-design-relational
+    when: ["the fit check sends the work to a relational store"]
+    reason: "schema-design-relational covers a relational model when fit.md statements D1, D2 or D5 apply."
+  - type: similar_to
+    target: schema-design-graph
+    when: ["reads follow relations to a variable depth"]
+    reason: "schema-design-graph covers a graph model when fit.md statement D3 applies."
+  - type: composes_with
+    target: data-migrations
+    when: ["a decided model needs the steps of a migration"]
+    reason: "SKILL.md sends the steps of 1 migration on a decided model to the repository's migration practice, which data-migrations covers."
+  - type: similar_to
+    target: grill
+    reason: "both interview the user 1 question at a time; schema-design-nosql adds options with benefit and cost and writes a data model record."
+scenes:
+  - id: fit-check
+    type: PREPARE
+    goal: "Decide whether NoSQL fits, or name the database type that fits better."
+    entry_conditions: ["the engineer needs a new, redesigned or reviewed NoSQL data model"]
+    exit_conditions: ["NoSQL fits (D4), or the better type and the statement that sends the engineer there are named and the work stops"]
+    steps:
+      - id: pick-mode
+        when: "the session starts"
+        do: "Ask the person 1 question at a time; with no person, answer from the brief, spec and code and send all open questions to the orchestrator in 1 message."
+        check: "the mode is stated and each question with no answer is recorded as an assumption"
+        source: {file: SKILL.md, section: Two modes}
+      - id: check-fit
+        when: "the mode is set"
+        do: "Read references/fit.md (D1 to D7); ask Q1 and Q2 of references/questions.md if the brief does not answer them; if another type fits, name the type and the statement and stop."
+        check: "the chosen type is NoSQL by D4, or the answer names the other type and the statement id"
+        needs: [pick-mode]
+        source: {file: SKILL.md, section: "Step 1: fit check"}
+  - id: read-existing
+    type: ACQUIRE
+    goal: "Collect what the repository already answers."
+    entry_conditions: ["NoSQL fits"]
+    exit_conditions: ["each question in references/questions.md is marked answered, with the file, or open"]
+    steps:
+      - id: read-sources
+        when: "NoSQL fits"
+        do: "Read the brief, spec, code and current schema (validators, mappers, key patterns, table definitions, serialized schemas)."
+        check: "each of Q1 to Q15 is marked answered with a file and place, or open"
+        needs: [check-fit]
+        source: {file: SKILL.md, section: "Step 2: read what exists"}
+  - id: interview
+    type: ACQUIRE
+    goal: "Get the requirements that can change the model."
+    entry_conditions: ["the existing answers are noted"]
+    exit_conditions: ["no open question can change the model"]
+    steps:
+      - id: ask-questions
+        when: "a question is open"
+        do: "Ask Q1 to Q15 in order with a recommended answer, use the follow-up for a vague answer, and ask 'It depends on what?' for 'it depends'; show a Step 2 answer for confirmation."
+        check: "each answer names the decision statements to read in the decide scene"
+        needs: [read-sources]
+        source: {file: SKILL.md, section: "Step 3: interview"}
+      - id: explain-theme
+        when: "the engineer asks why a question matters"
+        do: "Read references/themes.md and explain the theme (TH1 to TH9) behind the question."
+        check: "the explanation cites the theme id"
+        needs: [ask-questions]
+        optional: true
+        source: {file: references/themes.md, section: Themes}
+  - id: decide
+    type: REASON
+    goal: "Choose 1 option for each triggered decision statement."
+    entry_conditions: ["the interview is complete"]
+    exit_conditions: ["each triggered statement has a recommended option, its reason and the rejected options"]
+    steps:
+      - id: weigh-options
+        when: "an answer triggers decision statements"
+        do: "Read the statements in references/decisions.md (D8 to D60); show the options with benefit and cost, recommend 1 with the supporting answer, mark an (inference) option as a proposal and record each rejected option with its reason."
+        check: "each triggered D id has a recommendation, a reason and the rejected options"
+        needs: [ask-questions]
+        source: {file: SKILL.md, section: "Step 4: decide"}
+      - id: resolve-open-choice
+        when: "2 sources disagree on a decision"
+        do: "Read references/open-choices.md (OC1 to OC10), show both sides and the condition that decides."
+        check: "the decision names the OC id, both sides and the deciding condition"
+        needs: [weigh-options]
+        optional: true
+        source: {file: references/open-choices.md, section: Open choices}
+  - id: draft
+    type: ACT
+    goal: "Write the model for today."
+    entry_conditions: ["the decisions are made"]
+    exit_conditions: ["entities, keys, relations, indexes, constraints, version field and access patterns are written"]
+    steps:
+      - id: draft-model
+        when: "the decisions are made"
+        do: "Write entities and aggregates, keys, embedded, referenced or copied relations, indexes, constraints and the version field; list each access pattern with its traffic share and the table, index or key that serves it; check correctness, performance and scale with D61 to D66."
+        check: "each access pattern names its table, index or key and a traffic share"
+        needs: [weigh-options]
+        source: {file: SKILL.md, section: "Step 5: draft the model"}
+  - id: test-change
+    type: VERIFY
+    goal: "Show that the model can add and remove the likeliest future changes."
+    entry_conditions: ["the draft model exists"]
+    exit_conditions: ["each of 3 likely changes has add and remove steps and no change needs downtime or a rewrite of all data"]
+    steps:
+      - id: plan-changes
+        when: "the draft model exists"
+        do: "Ask for the 3 likeliest future changes (suggest from Q1, Q7 and Q12 if none); write the steps to add and to remove each, using D67 to D75."
+        check: "3 changes each have add steps, remove steps and a downtime answer"
+        needs: [draft-model]
+        source: {file: SKILL.md, section: "Step 6: test the model against change"}
+      - id: fix-model-for-change
+        when: "a change step needs downtime or a rewrite of all data"
+        do: "Change the model now and record the change and the reason."
+        check: "the changed model no longer needs downtime or a full rewrite for that change"
+        needs: [plan-changes]
+        optional: true
+        source: {file: SKILL.md, section: "Step 6: test the model against change"}
+  - id: write-record
+    type: FINALIZE
+    goal: "Write the data model record."
+    entry_conditions: ["the change plan is done"]
+    exit_conditions: ["the record is saved in the place the repository or brief names and cites D, Q and OC ids"]
+    steps:
+      - id: write-data-model-record
+        when: "the change plan is done"
+        do: "Copy the template of references/data-model-record.md, fill every section (write 'none' for an empty one), cite D, Q and OC ids, and save it where the repository keeps design documents or the brief says."
+        check: "the record holds all template sections and cites ids from references/sources.md, decisions.md, questions.md and open-choices.md"
+        needs: [plan-changes]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 7: write the record"}
+  - id: later-review
+    type: RECOVER
+    goal: "Find which decisions to reopen when a running system no longer fits."
+    entry_conditions: ["a running system shows a warning sign"]
+    exit_conditions: ["the statements named by the signal are re-read and the decide scene is repeated for them"]
+    steps:
+      - id: read-warning-signs
+        when: "a running system no longer fits its model"
+        do: "Read references/warning-signs.md, find the signal, re-read the statements it names and return to the decide scene for them."
+        check: "the signal and the re-read D ids are named in the review"
+        optional: true
+        source: {file: references/warning-signs.md, section: Warning signs}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the Later branch: references/warning-signs.md for a running system that no longer fits its model."
+    target: read-warning-signs
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the fleet-worker mode, where the skill answers from the brief and sends open questions to the orchestrator."
+    target: pick-mode
+  - code: missing_verify
+    severity: low
+    detail: "No step checks the finished record against the template or checks that each cited D, Q and OC id exists; Step 7 only says to write and cite."
+    target: write-data-model-record
+  - code: other
+    severity: low
+    detail: "In fleet-worker mode the body says to record unanswered questions as assumptions and continue, but gives no step for reading the orchestrator's reply and revising the model."
+    target: pick-mode
+  - code: other
+    severity: low
+    detail: "Step 1 says the sibling skills are available 'when they are available' but does not say what to do when schema-design-relational or schema-design-graph is missing."
+    target: check-fit
