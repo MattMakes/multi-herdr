@@ -170,74 +170,158 @@ export function placement(A) {
   return out;
 }
 
+function softwareParty(actors, party) {
+  return truthy(party) && !actors.has(party);
+}
+
+function catalogueRecord(message, consumers) {
+  const record = blankMessage(message.id, get(message, "kind"), get(message, "producer"), "messages");
+  return Object.assign(record, cataloguePayload(message), catalogueNotes(message), {
+    consumers: uniq(consumers),
+    channels: asList(get(message, "channels")).filter(isDict),
+  });
+}
+
+function cataloguePayload(message) {
+  return {
+    pattern: get(message, "contract"),
+    payload: [...asList(get(message, "payload"))],
+    response_payload: [...asList(get(message, "response_payload"))],
+    delivery: get(message, "delivery"),
+  };
+}
+
+function catalogueNotes(message) {
+  return {
+    idempotency: strip(pyStr(or(get(message, "idempotency"), ""))),
+    description: strip(pyStr(or(get(message, "description"), ""))),
+    name: strip(pyStr(or(get(message, "name"), ""))),
+  };
+}
+
+function addCatalogueMessage(out, software, message) {
+  const consumers = asList(get(message, "consumers")).filter(truthy);
+  const producer = get(message, "producer");
+  if (!truthy(get(message, "id")) || !consumers.length || get(message, "kind") === "response") {
+    return;
+  }
+  if (setEq(new Set(consumers), new Set([producer]))) {
+    return;
+  }
+  if (software(producer) || consumers.some(software)) {
+    out.set(message.id, catalogueRecord(message, consumers));
+  }
+}
+
+function createFlowRecord(step, software) {
+  const from = get(step, "from");
+  const to = get(step, "to");
+  if (!truthy(from) || !truthy(to) || from === to || !(software(from) || software(to))) return null;
+  return blankMessage(step.message, get(step, "kind"), from, "flow");
+}
+
+function appendFlow(record, step, flowId) {
+  appendFlowConsumer(record, get(step, "to"));
+  appendUnique(record.flows, flowId);
+  const via = get(step, "via");
+  if (truthy(via)) {
+    record.vias.push(via);
+  }
+  record.syncs.push(truthy(get(step, "sync")));
+}
+
+function appendFlowConsumer(record, to) {
+  const { consumers, producer, source } = record;
+  if (source === "flow" && to !== producer) {
+    appendUnique(consumers, to);
+  }
+}
+
+function appendUnique(list, value) {
+  const isNew = truthy(value) && !list.includes(value);
+  if (isNew) {
+    list.push(value);
+  }
+}
+
+function addFlowStep(out, software, flowId, step) {
+  const mid = get(step, "message");
+  if (!truthy(mid) || get(step, "kind") === "response") {
+    return;
+  }
+  const record = out.get(mid) ?? createFlowRecord(step, software);
+  if (record === null) {
+    return;
+  }
+  out.set(mid, record);
+  appendFlow(record, step, flowId);
+}
+
+function addFlowMessages(out, connect, software) {
+  asList(get(connect, "flows")).filter(isDict).forEach(addFlow.bind(undefined, out, software));
+}
+
+function addFlow(out, software, flow) {
+  const id = get(flow, "id");
+  asList(get(flow, "steps")).filter(isDict).forEach(addFlowStep.bind(undefined, out, software, id));
+}
+
+function inferFlowDelivery(record) {
+  const isSynchronous = record.syncs.length && record.syncs.every(Boolean);
+  if (record.source === "flow" && !truthy(record.delivery) && isSynchronous) {
+    record.delivery = "sync";
+  }
+}
+
+function internalParty(actors, externals, party) {
+  return truthy(party) && !actors.has(party) && !externals.has(party);
+}
+
+function oneDeployable(placed, actors, externals, record) {
+  if (!placed.size) {
+    return null;
+  }
+  const parties = [record.producer, ...record.consumers];
+  if (!parties.every(internalParty.bind(undefined, actors, externals))) {
+    return null;
+  }
+  return sharedUnit(parties.map(unitOf.bind(undefined, placed)));
+}
+
+function unitOf(placed, party) {
+  return placed.get(party) || new Set();
+}
+
+function sharedUnit(units) {
+  const first = units[0];
+  return first.size === 1 && units.every(setEq.bind(undefined, first)) ? [...first][0] : null;
+}
+
+function moveInProcess(out, inproc, unitFor, record, mid) {
+  const unit = unitFor(record);
+  if (!truthy(unit)) {
+    return;
+  }
+  record.deployable = unit;
+  inproc.set(mid, record);
+  out.delete(mid);
+}
+
+function takeInProcess(out, placed, actors, externals) {
+  const inproc = new Map();
+  const unitFor = oneDeployable.bind(undefined, placed, actors, externals);
+  out.forEach(moveInProcess.bind(undefined, out, inproc, unitFor));
+  return inproc;
+}
 export function crossParty(A) {
   const cn = asDict(get(A, "connect"));
   const { externals, actors } = partySets(A);
-  const software = (p) => truthy(p) && !actors.has(p);
+  const software = softwareParty.bind(undefined, actors);
   const out = new Map();
-  for (const m of asList(get(cn, "messages"))) {
-    if (!isDict(m)) continue;
-    const mid = get(m, "id");
-    const cons = asList(get(m, "consumers")).filter(truthy);
-    const producer = get(m, "producer");
-    if (!truthy(mid) || !cons.length || setEq(new Set(cons), new Set([producer])) || get(m, "kind") === "response") continue;
-    if (!software(producer) && !cons.some(software)) continue;
-    const e = blankMessage(mid, get(m, "kind"), producer, "messages");
-    Object.assign(e, {
-      consumers: uniq(cons),
-      pattern: get(m, "contract"),
-      payload: [...asList(get(m, "payload"))],
-      response_payload: [...asList(get(m, "response_payload"))],
-      delivery: get(m, "delivery"),
-      idempotency: strip(pyStr(or(get(m, "idempotency"), ""))),
-      description: strip(pyStr(or(get(m, "description"), ""))),
-      name: strip(pyStr(or(get(m, "name"), ""))),
-      channels: asList(get(m, "channels")).filter(isDict),
-    });
-    out.set(mid, e);
-  }
-  for (const f of asList(get(cn, "flows"))) {
-    if (!isDict(f)) continue;
-    for (const s of asList(get(f, "steps"))) {
-      if (!isDict(s)) continue;
-      const mid = get(s, "message");
-      const frm = get(s, "from");
-      const to = get(s, "to");
-      if (!truthy(mid) || get(s, "kind") === "response") continue;
-      let e = out.get(mid);
-      if (e === undefined) {
-        if (!truthy(frm) || !truthy(to) || frm === to || !(software(frm) || software(to))) continue;
-        e = blankMessage(mid, get(s, "kind"), frm, "flow");
-        out.set(mid, e);
-      }
-      if (e.source === "flow" && truthy(to) && to !== e.producer && !e.consumers.includes(to)) e.consumers.push(to);
-      const fid = get(f, "id");
-      if (truthy(fid) && !e.flows.includes(fid)) e.flows.push(fid);
-      if (truthy(get(s, "via"))) e.vias.push(s.via);
-      e.syncs.push(truthy(get(s, "sync")));
-    }
-  }
-  for (const e of out.values()) {
-    if (e.source === "flow" && !truthy(e.delivery) && e.syncs.length && e.syncs.every(Boolean)) e.delivery = "sync";
-  }
-  const placed = placement(A);
-  const oneDeployable = (e) => {
-    if (!placed.size) return null;
-    const parties = [e.producer, ...e.consumers];
-    if (parties.some((p) => !truthy(p) || actors.has(p) || externals.has(p))) return null;
-    const units = parties.map((p) => placed.get(p) || new Set());
-    if (units.some((u) => u.size !== 1)) return null;
-    return units.every((u) => setEq(u, units[0])) ? [...units[0]][0] : null;
-  };
-  const inproc = new Map();
-  for (const mid of [...out.keys()]) {
-    const unit = oneDeployable(out.get(mid));
-    if (truthy(unit)) {
-      out.get(mid).deployable = unit;
-      inproc.set(mid, out.get(mid));
-      out.delete(mid);
-    }
-  }
+  asList(get(cn, "messages")).filter(isDict).forEach(addCatalogueMessage.bind(undefined, out, software));
+  addFlowMessages(out, cn, software);
+  out.forEach(inferFlowDelivery);
+  const inproc = takeInProcess(out, placement(A), actors, externals);
   return { xp: out, inproc };
 }
 
