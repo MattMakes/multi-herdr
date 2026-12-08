@@ -635,6 +635,14 @@ class BundleImportTest(WebCase):
             web_observe.import_bundle(self.out(), str(root))
         self.assertEqual(list((self.c / "runs").glob("*/capture.json")), [])
 
+    def test_a_stored_capture_is_recorded_in_the_authority_root(self):
+        capture = web_observe.import_bundle(self.out(), str(write_files(self.tmp / "rec", {"a.js": "var a;\n"})))
+        path = self.c / "runs" / capture["capture_id"] / "capture.json"
+        self.assertEqual(authority.trusted(self.t, path).doc, capture)
+        path.write_text(path.read_text().replace('"bundle"', '"live"'))
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.trusted(self.t, path)
+
     def test_a_changed_fingerprint_file_is_refused(self):
         authority.record(self.t, self.c / "fingerprints.json", {"identifiers": [], "shingles": []})
         (self.c / "fingerprints.json").write_text('{"identifiers": [], "shingles": [], "x": 1}')

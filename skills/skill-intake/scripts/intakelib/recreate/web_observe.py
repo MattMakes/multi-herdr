@@ -455,8 +455,7 @@ class Scripts:
     def fingerprints(self, t: Task, recorder: Recorder) -> None:
         self._gaps(recorder)
         path = t.c / FINGERPRINTS
-        with state.transition(t):
-            authority.record(t, path, self._merged(_trusted_prints(t, path)))
+        authority.record(t, path, self._merged(_trusted_prints(t, path)))
 
     def _merged(self, doc: dict) -> dict:
         for key, found in (("identifiers", self.prints.identifiers), ("shingles", self.prints.shingles),
@@ -512,9 +511,9 @@ def write_capture(out: Output, recorder: Recorder, store: Scripts) -> dict:
     capture = redacted(data, out.declared, recorder.text.kinds, recorder.text.echo)
     rel = f"runs/{recorder.capture_id}/capture.json"
     body = checked_artifact(rel, capture, "web-capture")
-    store.fingerprints(out.task, recorder)
-    (out.c / "runs" / recorder.capture_id).mkdir(parents=True, exist_ok=True)
-    runner.write_under(out.c, rel, body)
+    with state.transition(out.task):
+        store.fingerprints(out.task, recorder)
+        authority.record(out.task, out.c / rel, body)
     return capture
 
 
