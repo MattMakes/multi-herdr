@@ -27,135 +27,377 @@ function firstSentence(s, n = 160) {
   return plen(s) <= n ? s : pyslice(s, n - 1) + "…";
 }
 
-function lint(ws, define, facts, parties, only = null) {
-  const errors = [], warnings = [];
-  const E = (s) => errors.push(s), W = (s) => warnings.push(s);
-  for (const k of ["schema_version", "step", "produced_by", "produced_at", "mode", "depth", "inputs", "assumptions", "open_questions", "canvases", "quality_attributes"]) {
-    if (!(k in define)) E(`envelope: missing '${k}'`);
-  }
-  if (get(define, "step") !== "define") E("envelope: step must be 'define'");
-  if (!pystr(get(define, "system_context_c4_mermaid", "")).replace(/^\s+/, "").startsWith("C4Context")) E("system_context_c4_mermaid must start with 'C4Context'");
-  if (get(define, "mode") === "auto" && !truthy(get(define, "assumptions"))) W("auto mode with zero envelope assumptions — every guess must be logged (modes.md §3)");
-  const knownMsgs = new Set();
-  let knownCmds = new Set();
-  const S = ws.steps;
-  if ("connect" in S) for (const m of get(S.connect, "messages", [])) knownMsgs.add(get(m, "id"));
-  if ("discover" in S) {
-    knownCmds = new Set(get(S.discover, "commands", []).map((c) => get(c, "id")));
-    for (const e of get(S.discover, "events", [])) knownMsgs.add(get(e, "id"));
-    for (const c of knownCmds) knownMsgs.add(c);
-  }
+const ENVELOPE_KEYS = ["schema_version", "step", "produced_by", "produced_at", "mode", "depth", "inputs", "assumptions", "open_questions", "canvases", "quality_attributes"];
+const CANVAS_KEYS = ["context", "purpose", "strategic_classification", "domain_roles", "inbound", "outbound", "ubiquitous_language", "business_decisions", "canvas_path"];
+const QA_KEYS = ["context", "attribute", "requirement", "priority"];
+const PRIORITIES = ["high", "medium", "low"];
+const EVOLUTIONS = ["genesis", "custom", "product", "commodity"];
+const ROW_KINDS = ["command", "event", "query"];
+const SIDES = ["inbound", "outbound"];
+const PARTNER_KINDS = ["external", "system-actor"];
+const C4_PARTY_KINDS = ["actor", "external", "system-actor"];
+const PLAIN_RELATIONSHIPS = ["user-interaction", "external-system"];
+
+function idField(item) {
+  return get(item, "id");
+}
+
+function contextOf(item) {
+  return get(item, "context");
+}
+
+function lacksKey(item, key) {
+  return !(key in item);
+}
+
+function isBlankField(item, key) {
+  return !truthy(get(item, key));
+}
+
+function missingText(prefix, key) {
+  return `${prefix} '${key}'`;
+}
+
+function todoText(prefix, item) {
+  return `${prefix}${pyslice(item, 80)}`;
+}
+
+function todoErrors(list, prefix) {
+  return [...list].filter(isTodo).map(todoText.bind(undefined, prefix));
+}
+
+function startsC4(block) {
+  return pystr(block).replace(/^\s+/, "").startsWith("C4Context");
+}
+
+function envelopeErrors(define) {
+  return [...ENVELOPE_KEYS.filter(lacksKey.bind(undefined, define)).map(missingText.bind(undefined, "envelope: missing")),
+    ...(get(define, "step") !== "define" ? ["envelope: step must be 'define'"] : []),
+    ...(startsC4(get(define, "system_context_c4_mermaid", "")) ? [] : ["system_context_c4_mermaid must start with 'C4Context'"])];
+}
+
+function envelopeWarnings(define) {
+  return get(define, "mode") === "auto" && !truthy(get(define, "assumptions"))
+    ? ["auto mode with zero envelope assumptions — every guess must be logged (modes.md §3)"] : [];
+}
+
+function knownCommands(steps) {
+  return new Set("discover" in steps ? get(steps.discover, "commands", []).map(idField) : []);
+}
+
+function knownMessages(steps) {
+  const connect = "connect" in steps ? get(steps.connect, "messages", []).map(idField) : [];
+  const discover = "discover" in steps ? [...get(steps.discover, "events", []).map(idField), ...knownCommands(steps)] : [];
+  return new Set([...connect, ...discover]);
+}
+
+function isCore(facts, X) {
+  return facts.get(X).classification.domain === "core";
+}
+
+function lintScope(ws, define, facts) {
   const contexts = [...facts.keys()];
-  const seen = new Set();
-  const coreCtx = new Set(contexts.filter((X) => facts.get(X).classification.domain === "core"));
-  const qaByCtx = new Map();
-  for (const q of get(define, "quality_attributes", [])) {
-    const ctx = get(q, "context");
-    if (!qaByCtx.has(ctx)) qaByCtx.set(ctx, []);
-    qaByCtx.get(ctx).push(q);
-    const qtag = `quality_attributes[${pystr(ctx)}/${pystr(get(q, "attribute"))}]`;
-    for (const k of ["context", "attribute", "requirement", "priority"]) {
-      if (!truthy(get(q, k))) E(`${qtag}: missing '${k}'`);
-    }
-    if (!["high", "medium", "low"].includes(get(q, "priority"))) E(`${qtag}: priority must be high|medium|low`);
-    if (!contexts.includes(ctx) && ctx !== "system") W(`quality_attributes: unknown context '${pystr(ctx)}'`);
-    if (!truthy(get(q, "scenario"))) W(`${qtag}: no scenario — a quality attribute without a concrete scenario is a wish, not a requirement`);
-  }
-  for (const c of get(define, "canvases", [])) {
-    const X = get(c, "context");
-    const tag = `canvas[${pystr(X)}]`;
-    if (seen.has(X)) E(`${tag}: duplicate canvas`);
-    seen.add(X);
-    if (!contexts.includes(X)) {
-      E(`${tag}: not a bounded context in decompose.json (known: ${pyrepr(contexts)})`);
-      continue;
-    }
-    if (only && !only.has(X)) continue;
-    for (const k of ["context", "purpose", "strategic_classification", "domain_roles", "inbound", "outbound", "ubiquitous_language", "business_decisions", "canvas_path"]) {
-      if (!(k in c)) E(`${tag}: missing required key '${k}'`);
-    }
-    const p = pystr(get(c, "purpose", ""));
-    if (isTodo(p)) E(`${tag}: purpose still a TODO/draft`);
-    else if (plen(p) < 40) E(`${tag}: purpose is too short (${plen(p)} chars) — 2–4 sentences in business language`);
-    else if (plen(p) > 1200) W(`${tag}: purpose is long (${plen(p)} chars) — a purpose is not a feature list`);
-    const sc = or(get(c, "strategic_classification"), {});
-    const fdom = facts.get(X).classification.domain;
-    if (!DOMAINS.has(get(sc, "domain"))) E(`${tag}: strategic_classification.domain must be core|supporting|generic`);
-    else if (truthy(fdom) && get(sc, "domain") !== fdom) W(`${tag}: domain '${pystr(get(sc, "domain"))}' differs from strategize (${fdom}) — ddd validate will warn`);
-    if (!BUSINESS_MODELS.has(get(sc, "business_model"))) E(`${tag}: strategic_classification.business_model must be one of ${pyrepr(sortedUnique(BUSINESS_MODELS))}`);
-    if (truthy(get(sc, "evolution")) && !["genesis", "custom", "product", "commodity"].includes(get(sc, "evolution"))) E(`${tag}: strategic_classification.evolution must be genesis|custom|product|commodity`);
-    const roles = or(get(c, "domain_roles"), []);
-    if (!truthy(roles)) E(`${tag}: domain_roles is empty — pick 1–2 from references/domain-roles.md`);
-    for (const r of roles) {
-      if (!DOMAIN_ROLES.has(r)) E(`${tag}: domain role '${pystr(r)}' is not in the contract enum ${pyrepr(sortedUnique(DOMAIN_ROLES))}`);
-    }
-    if (roles.length > 3) W(`${tag}: ${roles.length} domain roles — more than two usually means the context has several responsibilities`);
-    if (!truthy(get(c, "domain_roles_rationale")) || isTodo(get(c, "domain_roles_rationale"))) E(`${tag}: domain_roles_rationale missing or TODO — say why the role fits (one or two sentences)`);
-    const bd = or(get(c, "business_decisions"), []);
-    if (!truthy(bd)) E(`${tag}: business_decisions is empty — every context decides something; write the rules/invariants`);
-    for (const d of bd) if (isTodo(d)) E(`${tag}: business decision still a TODO/draft: ${pyslice(d, 80)}`);
-    const vm = or(get(c, "verification_metrics"), []);
-    if (!truthy(vm)) E(`${tag}: verification_metrics is empty — how would you know this context is healthy and its boundary right?`);
-    for (const m of vm) if (isTodo(m)) E(`${tag}: verification metric still a TODO: ${pyslice(m, 80)}`);
-    const keys = new Map();
-    for (const t of or(get(c, "ubiquitous_language"), [])) {
-      const d = pystr(or(get(t, "definition"), ""));
-      if (isTodo(d) || !d) E(`${tag}: term '${pystr(get(t, "term"))}' has no definition`);
-      else if (d.toLowerCase().includes("aggregate candidate")) E(`${tag}: term '${pystr(get(t, "term"))}' is described as an aggregate candidate, not defined — say what it IS in this context`);
-      const k = termKey(get(t, "term"));
-      if (keys.has(k)) E(`${tag}: terms '${pystr(keys.get(k))}' and '${pystr(get(t, "term"))}' are the same word — one meaning per term per context: merge or rename`);
-      else keys.set(k, get(t, "term"));
-    }
-    for (const r of or(get(c, "read_models"), [])) {
-      if (!isDict(r) || !truthy(get(r, "name"))) E(`${tag}: read_models entries are objects {name, informs, note} — '${pystr(r)}' has no name`);
-      else if (truthy(get(r, "informs")) && knownCmds.size && !knownCmds.has(r.informs)) W(`${tag}: read model '${pystr(r.name)}' informs '${pystr(r.informs)}', which is not a discover command id`);
-    }
-    for (const a of or(get(c, "assumptions"), [])) if (isTodo(a)) E(`${tag}: assumption still a TODO: ${pyslice(a, 80)}`);
-    for (const q of or(get(c, "open_questions"), [])) if (isTodo(q)) E(`${tag}: open question still a TODO: ${pyslice(q, 80)}`);
-    for (const side of ["inbound", "outbound"]) {
-      for (const coll of or(get(c, side), [])) {
-        const collab = get(coll, "collaborator");
-        if (!truthy(collab)) E(`${tag}.${side}: collaborator missing`);
-        const rel = get(coll, "relationship");
-        if (rel === "unspecified") W(`${tag}.${side}[${pystr(collab)}]: relationship unspecified — name the context-map pattern`);
-        else if (truthy(rel) && !PATTERNS.has(rel) && rel !== "user-interaction" && rel !== "external-system") W(`${tag}.${side}[${pystr(collab)}]: relationship '${pystr(rel)}' is not a context-mapping pattern`);
-        for (const m of or(get(coll, "messages"), [])) {
-          if (get(m, "kind") === "response") E(`${tag}.${side}[${pystr(collab)}]: '${pystr(get(m, "id"))}' has kind 'response' — a response is not a row; put it on its request message as \`response: {id, payload}\``);
-          else if (!["command", "event", "query"].includes(get(m, "kind"))) E(`${tag}.${side}[${pystr(collab)}]: message '${pystr(get(m, "id"))}' kind must be command|event|query`);
-          if (knownMsgs.size && !knownMsgs.has(get(m, "id"))) E(`${tag}.${side}[${pystr(collab)}]: message id '${pystr(get(m, "id"))}' is not in connect.json or discover.json`);
-        }
-      }
-    }
-    const expected = `${ws.rel}/08-define/${X}/bounded-context-canvas.md`;
-    if (get(c, "canvas_path") !== expected) E(`${tag}: canvas_path must be exactly '${expected}' (got '${pystr(get(c, "canvas_path"))}')`);
-    if (coreCtx.has(X) && !truthy(qaByCtx.get(X))) E(`${tag}: core context has no quality attribute — run the light quality storming (references/quality-storming.md)`);
-    if (get(define, "depth") === "deep" && !truthy(qaByCtx.get(X))) W(`${tag}: depth=deep but no quality attributes for this context`);
-    else if (get(define, "depth") === "standard" && !coreCtx.has(X) && !truthy(qaByCtx.get(X))) {
-      const f = facts.get(X);
-      const ext = sortedUnique([...f.inbound, ...f.outbound].filter((e) => ["external", "system-actor"].includes(get(e, "collaborator_kind"))).map((e) => e.collaborator));
-      if (ext.length) W(`${tag}: ${pystr(get(sc, "domain"))} context with external partner(s) ${pyrepr(ext)} and no quality attribute — one row (availability/idempotency/timeout) when the partner is on the critical path`);
-    }
-  }
-  for (const X of contexts) if (!seen.has(X)) E(`no canvas for bounded context '${X}' — one canvas per context is required`);
-  const c4 = pystr(get(define, "system_context_c4_mermaid", ""));
-  const [c4e, c4w] = lintC4(c4);
-  for (const e of c4e) E(`system_context_c4_mermaid: ${e}`);
-  for (const w of c4w) W(`system_context_c4_mermaid: ${w}`);
-  for (const c of get(define, "canvases", [])) {
-    const f = facts.get(get(c, "context"));
-    if (!truthy(f)) continue;
-    for (const side of ["inbound", "outbound"]) {
-      for (const coll of or(get(c, side), [])) {
-        const pid = get(coll, "collaborator");
-        const kind = or([...f.inbound, ...f.outbound].find((e) => e.collaborator === pid)?.collaborator_kind ?? null, get(or(parties.get(pid), {}), "kind"));
-        if (kind === null) W(`canvas[${pystr(get(c, "context"))}].${side}: collaborator '${pystr(pid)}' is not a known context, actor or external system`);
-        if (["actor", "external", "system-actor"].includes(kind) && !c4.includes(pystr(pid).replace(/[^A-Za-z0-9_]/g, "_"))) {
-          W(`canvas[${pystr(get(c, "context"))}].${side}: collaborator '${pystr(pid)}' is not in system_context_c4_mermaid — add a Person/System_Ext + Rel line`);
-        }
-      }
-    }
-  }
-  return [errors, warnings];
+  return { ws, define, facts, contexts, errors: [], warnings: [], knownMsgs: knownMessages(ws.steps), knownCmds: knownCommands(ws.steps),
+    coreCtx: new Set(contexts.filter(isCore.bind(undefined, facts))), qaContexts: new Set(get(define, "quality_attributes", []).map(contextOf)),
+    canvases: get(define, "canvases", []), c4: pystr(get(define, "system_context_c4_mermaid", "")) };
+}
+
+function qualityTag(q) {
+  return `quality_attributes[${pystr(get(q, "context"))}/${pystr(get(q, "attribute"))}]`;
+}
+
+function qualityErrors(q) {
+  return [...QA_KEYS.filter(isBlankField.bind(undefined, q)).map(missingText.bind(undefined, `${qualityTag(q)}: missing`)),
+    ...(PRIORITIES.includes(get(q, "priority")) ? [] : [`${qualityTag(q)}: priority must be high|medium|low`])];
+}
+
+function qualityWarnings(contexts, q) {
+  return [...(contexts.includes(get(q, "context")) || get(q, "context") === "system" ? [] : [`quality_attributes: unknown context '${pystr(get(q, "context"))}'`]),
+    ...(truthy(get(q, "scenario")) ? [] : [`${qualityTag(q)}: no scenario — a quality attribute without a concrete scenario is a wish, not a requirement`])];
+}
+
+function lintQuality(scope, q) {
+  scope.errors.push(...qualityErrors(q));
+  scope.warnings.push(...qualityWarnings(scope.contexts, q));
+}
+
+function canvasTag(c) {
+  return `canvas[${pystr(get(c, "context"))}]`;
+}
+
+function purposeOf(c) {
+  return pystr(get(c, "purpose", ""));
+}
+
+function purposeErrors(c, tag) {
+  const p = purposeOf(c);
+  return isTodo(p) ? [`${tag}: purpose still a TODO/draft`]
+    : plen(p) < 40 ? [`${tag}: purpose is too short (${plen(p)} chars) — 2–4 sentences in business language`] : [];
+}
+
+function purposeWarnings(c, tag) {
+  const p = purposeOf(c);
+  return !isTodo(p) && plen(p) > 1200 ? [`${tag}: purpose is long (${plen(p)} chars) — a purpose is not a feature list`] : [];
+}
+
+function classificationOf(c) {
+  return or(get(c, "strategic_classification"), {});
+}
+
+function domainErrors(sc, tag) {
+  return DOMAINS.has(get(sc, "domain")) ? [] : [`${tag}: strategic_classification.domain must be core|supporting|generic`];
+}
+
+function businessModelErrors(sc, tag) {
+  return BUSINESS_MODELS.has(get(sc, "business_model")) ? []
+    : [`${tag}: strategic_classification.business_model must be one of ${pyrepr(sortedUnique(BUSINESS_MODELS))}`];
+}
+
+function evolutionErrors(sc, tag) {
+  return truthy(get(sc, "evolution")) && !EVOLUTIONS.includes(get(sc, "evolution"))
+    ? [`${tag}: strategic_classification.evolution must be genesis|custom|product|commodity`] : [];
+}
+
+function domainWarnings(facts, c, tag) {
+  const sc = classificationOf(c), fdom = facts.get(get(c, "context")).classification.domain;
+  return DOMAINS.has(get(sc, "domain")) && truthy(fdom) && get(sc, "domain") !== fdom
+    ? [`${tag}: domain '${pystr(get(sc, "domain"))}' differs from strategize (${fdom}) — ddd validate will warn`] : [];
+}
+
+function classificationErrors(c, tag) {
+  const sc = classificationOf(c);
+  return [...domainErrors(sc, tag), ...businessModelErrors(sc, tag), ...evolutionErrors(sc, tag)];
+}
+
+function rolesOf(c) {
+  return or(get(c, "domain_roles"), []);
+}
+
+function isUnknownRole(r) {
+  return !DOMAIN_ROLES.has(r);
+}
+
+function unknownRoleText(tag, r) {
+  return `${tag}: domain role '${pystr(r)}' is not in the contract enum ${pyrepr(sortedUnique(DOMAIN_ROLES))}`;
+}
+
+function roleErrors(c, tag) {
+  const roles = rolesOf(c), rationale = get(c, "domain_roles_rationale");
+  return [...(truthy(roles) ? [] : [`${tag}: domain_roles is empty — pick 1–2 from references/domain-roles.md`]),
+    ...[...roles].filter(isUnknownRole).map(unknownRoleText.bind(undefined, tag)),
+    ...(truthy(rationale) && !isTodo(rationale) ? [] : [`${tag}: domain_roles_rationale missing or TODO — say why the role fits (one or two sentences)`])];
+}
+
+function roleWarnings(c, tag) {
+  const roles = rolesOf(c);
+  return roles.length > 3 ? [`${tag}: ${roles.length} domain roles — more than two usually means the context has several responsibilities`] : [];
+}
+
+function decisionErrors(c, tag) {
+  const decisions = or(get(c, "business_decisions"), []);
+  return [...(truthy(decisions) ? [] : [`${tag}: business_decisions is empty — every context decides something; write the rules/invariants`]),
+    ...todoErrors(decisions, `${tag}: business decision still a TODO/draft: `)];
+}
+
+function metricErrors(c, tag) {
+  const metrics = or(get(c, "verification_metrics"), []);
+  return [...(truthy(metrics) ? [] : [`${tag}: verification_metrics is empty — how would you know this context is healthy and its boundary right?`]),
+    ...todoErrors(metrics, `${tag}: verification metric still a TODO: `)];
+}
+
+function definitionErrors(tag, t) {
+  const d = pystr(or(get(t, "definition"), ""));
+  return isTodo(d) || !d ? [`${tag}: term '${pystr(get(t, "term"))}' has no definition`]
+    : d.toLowerCase().includes("aggregate candidate")
+      ? [`${tag}: term '${pystr(get(t, "term"))}' is described as an aggregate candidate, not defined — say what it IS in this context`] : [];
+}
+
+function termKeyOf(t) {
+  return termKey(get(t, "term"));
+}
+
+function termIssues(tag, keys, t, index, terms) {
+  const first = keys.indexOf(keys[index]);
+  return [...definitionErrors(tag, t), ...(first < index
+    ? [`${tag}: terms '${pystr(get(terms[first], "term"))}' and '${pystr(get(t, "term"))}' are the same word — one meaning per term per context: merge or rename`] : [])];
+}
+
+function termErrors(c, tag) {
+  const terms = [...or(get(c, "ubiquitous_language"), [])];
+  return terms.flatMap(termIssues.bind(undefined, tag, terms.map(termKeyOf)));
+}
+
+function isNameless(r) {
+  return !isDict(r) || !truthy(get(r, "name"));
+}
+
+function namelessText(tag, r) {
+  return `${tag}: read_models entries are objects {name, informs, note} — '${pystr(r)}' has no name`;
+}
+
+function readModelErrors(c, tag) {
+  return [...or(get(c, "read_models"), [])].filter(isNameless).map(namelessText.bind(undefined, tag));
+}
+
+function informsUnknown(knownCmds, r) {
+  return !isNameless(r) && truthy(get(r, "informs")) && knownCmds.size && !knownCmds.has(r.informs);
+}
+
+function unknownInformsText(tag, r) {
+  return `${tag}: read model '${pystr(r.name)}' informs '${pystr(r.informs)}', which is not a discover command id`;
+}
+
+function readModelWarnings(knownCmds, c, tag) {
+  return [...or(get(c, "read_models"), [])].filter(informsUnknown.bind(undefined, knownCmds)).map(unknownInformsText.bind(undefined, tag));
+}
+
+function canvasTodoErrors(c, tag) {
+  return [...todoErrors(or(get(c, "assumptions"), []), `${tag}: assumption still a TODO: `),
+    ...todoErrors(or(get(c, "open_questions"), []), `${tag}: open question still a TODO: `)];
+}
+
+function kindErrors(at, m) {
+  return get(m, "kind") === "response"
+    ? [`${at}: '${pystr(get(m, "id"))}' has kind 'response' — a response is not a row; put it on its request message as \`response: {id, payload}\``]
+    : ROW_KINDS.includes(get(m, "kind")) ? [] : [`${at}: message '${pystr(get(m, "id"))}' kind must be command|event|query`];
+}
+
+function messageErrors(knownMsgs, at, m) {
+  return [...kindErrors(at, m), ...(knownMsgs.size && !knownMsgs.has(get(m, "id"))
+    ? [`${at}: message id '${pystr(get(m, "id"))}' is not in connect.json or discover.json`] : [])];
+}
+
+function relationshipWarnings(rel, at) {
+  return rel === "unspecified" ? [`${at}: relationship unspecified — name the context-map pattern`]
+    : truthy(rel) && !PATTERNS.has(rel) && !PLAIN_RELATIONSHIPS.includes(rel) ? [`${at}: relationship '${pystr(rel)}' is not a context-mapping pattern`] : [];
+}
+
+function lintCollaboration(scope, where, coll) {
+  const collab = get(coll, "collaborator"), at = `${where}[${pystr(collab)}]`;
+  scope.errors.push(...(truthy(collab) ? [] : [`${where}: collaborator missing`]),
+    ...[...or(get(coll, "messages"), [])].flatMap(messageErrors.bind(undefined, scope.knownMsgs, at)));
+  scope.warnings.push(...relationshipWarnings(get(coll, "relationship"), at));
+}
+
+function lintSide(scope, c, tag, side) {
+  [...or(get(c, side), [])].forEach(lintCollaboration.bind(undefined, scope, `${tag}.${side}`));
+}
+
+function pathErrors(ws, c, tag) {
+  const expected = `${ws.rel}/08-define/${get(c, "context")}/bounded-context-canvas.md`;
+  return get(c, "canvas_path") !== expected ? [`${tag}: canvas_path must be exactly '${expected}' (got '${pystr(get(c, "canvas_path"))}')`] : [];
+}
+
+function coverageErrors(scope, c, tag) {
+  return scope.coreCtx.has(get(c, "context")) && !scope.qaContexts.has(get(c, "context"))
+    ? [`${tag}: core context has no quality attribute — run the light quality storming (references/quality-storming.md)`] : [];
+}
+
+function isPartner(e) {
+  return PARTNER_KINDS.includes(get(e, "collaborator_kind"));
+}
+
+function collaboratorOf(e) {
+  return e.collaborator;
+}
+
+function partnerWarnings(facts, c, tag) {
+  const f = facts.get(get(c, "context"));
+  const ext = sortedUnique([...f.inbound, ...f.outbound].filter(isPartner).map(collaboratorOf));
+  return ext.length ? [`${tag}: ${pystr(get(classificationOf(c), "domain"))} context with external partner(s) ${pyrepr(ext)} and no quality attribute — one row (availability/idempotency/timeout) when the partner is on the critical path`] : [];
+}
+
+function coverageWarnings(scope, c, tag) {
+  const X = get(c, "context"), depth = get(scope.define, "depth");
+  return depth === "deep" && !scope.qaContexts.has(X) ? [`${tag}: depth=deep but no quality attributes for this context`]
+    : depth === "standard" && !scope.coreCtx.has(X) && !scope.qaContexts.has(X) ? partnerWarnings(scope.facts, c, tag) : [];
+}
+
+function canvasErrors(c, tag) {
+  return [...CANVAS_KEYS.filter(lacksKey.bind(undefined, c)).map(missingText.bind(undefined, `${tag}: missing required key`)),
+    ...purposeErrors(c, tag), ...classificationErrors(c, tag), ...roleErrors(c, tag), ...decisionErrors(c, tag), ...metricErrors(c, tag),
+    ...termErrors(c, tag), ...readModelErrors(c, tag), ...canvasTodoErrors(c, tag)];
+}
+
+function canvasWarnings(scope, c, tag) {
+  return [...purposeWarnings(c, tag), ...domainWarnings(scope.facts, c, tag), ...roleWarnings(c, tag), ...readModelWarnings(scope.knownCmds, c, tag)];
+}
+
+function lintCanvasBody(scope, c, tag) {
+  scope.errors.push(...canvasErrors(c, tag));
+  scope.warnings.push(...canvasWarnings(scope, c, tag));
+  SIDES.forEach(lintSide.bind(undefined, scope, c, tag));
+  scope.errors.push(...pathErrors(scope.ws, c, tag), ...coverageErrors(scope, c, tag));
+  scope.warnings.push(...coverageWarnings(scope, c, tag));
+}
+
+function lintKnownCanvas(scope, only, c) {
+  return only && !only.has(get(c, "context")) ? null : lintCanvasBody(scope, c, canvasTag(c));
+}
+
+function lintCanvas(scope, only, c, index) {
+  const X = get(c, "context");
+  scope.errors.push(...(scope.canvases.map(contextOf).indexOf(X) < index ? [`${canvasTag(c)}: duplicate canvas`] : []));
+  return scope.contexts.includes(X) ? lintKnownCanvas(scope, only, c)
+    : scope.errors.push(`${canvasTag(c)}: not a bounded context in decompose.json (known: ${pyrepr(scope.contexts)})`);
+}
+
+function isUnseen(seen, X) {
+  return !seen.has(X);
+}
+
+function noCanvasText(X) {
+  return `no canvas for bounded context '${X}' — one canvas per context is required`;
+}
+
+function c4Text(issue) {
+  return `system_context_c4_mermaid: ${issue}`;
+}
+
+function lintSystem(scope) {
+  const [c4e, c4w] = lintC4(scope.c4);
+  scope.errors.push(...scope.contexts.filter(isUnseen.bind(undefined, new Set(scope.canvases.map(contextOf)))).map(noCanvasText), ...c4e.map(c4Text));
+  scope.warnings.push(...c4w.map(c4Text));
+}
+
+function isCollaborator(pid, e) {
+  return e.collaborator === pid;
+}
+
+function partyKindIn(f, parties, pid) {
+  return or([...f.inbound, ...f.outbound].find(isCollaborator.bind(undefined, pid))?.collaborator_kind ?? null, get(or(parties.get(pid), {}), "kind"));
+}
+
+function partyWarnings(c4, where, f, parties, pid) {
+  const kind = partyKindIn(f, parties, pid);
+  return [...(kind === null ? [`${where}: collaborator '${pystr(pid)}' is not a known context, actor or external system`] : []),
+    ...(C4_PARTY_KINDS.includes(kind) && !c4.includes(pystr(pid).replace(/[^A-Za-z0-9_]/g, "_"))
+      ? [`${where}: collaborator '${pystr(pid)}' is not in system_context_c4_mermaid — add a Person/System_Ext + Rel line`] : [])];
+}
+
+function collaboratorField(coll) {
+  return get(coll, "collaborator");
+}
+
+function sideWarnings(c4, parties, f, c, side) {
+  const where = `canvas[${pystr(get(c, "context"))}].${side}`;
+  return [...or(get(c, side), [])].map(collaboratorField).flatMap(partyWarnings.bind(undefined, c4, where, f, parties));
+}
+
+function collaboratorWarnings(scope, parties, c) {
+  const f = scope.facts.get(get(c, "context"));
+  return truthy(f) ? SIDES.flatMap(sideWarnings.bind(undefined, scope.c4, parties, f, c)) : [];
+}
+
+function lint(ws, define, facts, parties, only = null) {
+  const scope = lintScope(ws, define, facts);
+  scope.errors.push(...envelopeErrors(define));
+  scope.warnings.push(...envelopeWarnings(define));
+  get(define, "quality_attributes", []).forEach(lintQuality.bind(undefined, scope));
+  scope.canvases.forEach(lintCanvas.bind(undefined, scope, only));
+  lintSystem(scope);
+  scope.warnings.push(...scope.canvases.flatMap(collaboratorWarnings.bind(undefined, scope, parties)));
+  return [scope.errors, scope.warnings];
 }
 
 const KIND_LABEL = { context: "bounded context", external: "external system", actor: "person", "system-actor": "external system" };
