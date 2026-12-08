@@ -209,283 +209,489 @@ function parseArgs(argv) {
 
 class UsageError extends Error {}
 
-export function main(argv) {
-  let a;
-  try {
-    a = parseArgs(argv);
-  } catch (e) {
-    if (!(e instanceof UsageError)) throw e;
-    err(`${USAGE}\nddd decompose check: error: ${e.message}`);
-    return 2;
-  }
-  if (a.help) {
-    process.stdout.write(HELP);
-    return 0;
-  }
-  const ddd = path.resolve(a.dir);
+function fail(message) {
+  err(message);
+  return { rc: 2 };
+}
+
+const rethrow = (e) => { throw e; };
+
+function attempt(run, onError) { try { return run(); } catch (e) { return onError(e); } }
+
+const usageFailure = (e) => (e instanceof UsageError ? fail(`${USAGE}\nddd decompose check: error: ${e.message}`) : rethrow(e));
+const parseCli = (argv) => attempt(() => ({ args: parseArgs(argv) }), usageFailure);
+
+function parseDraft(file) {
+  const text = fs.readFileSync(file, "utf8");
+  return { text, dc: JSON.parse(text) };
+}
+
+const invalidDraft = (file) => (e) => fail(`error: invalid JSON in ${file}: ${e.message}`);
+const missingDraft = (file) => fail(`error: ${file} not found`);
+const readDecompose = (file) => (fs.existsSync(file) ? attempt(() => parseDraft(file), invalidDraft(file)) : missingDraft(file));
+const loadIfExists = (file, fallback) => (fs.existsSync(file) ? load(file) : fallback);
+
+function loadUpstream(ddd) {
+  return {
+    d: loadIfExists(path.join(ddd, "02-discover", "discover.json"), null),
+    u: loadIfExists(path.join(ddd, "01-understand", "understand.json"), {}),
+    m: loadIfExists(path.join(ddd, "manifest.json"), {}),
+  };
+}
+
+const readUpstream = (ddd) => attempt(() => loadUpstream(ddd), (e) => fail(`error: ${e.message}`));
+const withUpstream = (base, upstream) => (upstream.rc === undefined ? { ...base, ...upstream } : upstream);
+
+function readWorkspace(dir) {
+  const ddd = path.resolve(dir);
   const file = path.join(ddd, "03-decompose", "decompose.json");
-  if (!fs.existsSync(file)) {
-    err(`error: ${file} not found`);
-    return 2;
-  }
-  let text;
-  let dc;
-  try {
-    text = fs.readFileSync(file, "utf8");
-    dc = JSON.parse(text);
-  } catch (e) {
-    err(`error: invalid JSON in ${file}: ${e.message}`);
-    return 2;
-  }
-  let d;
-  let u;
-  let m;
-  try {
-    const dpath = path.join(ddd, "02-discover", "discover.json");
-    d = fs.existsSync(dpath) ? load(dpath) : null;
-    const upath = path.join(ddd, "01-understand", "understand.json");
-    u = fs.existsSync(upath) ? load(upath) : {};
-    const mpath = path.join(ddd, "manifest.json");
-    m = fs.existsSync(mpath) ? load(mpath) : {};
-  } catch (e) {
-    err(`error: ${e.message}`);
-    return 2;
-  }
+  const draft = readDecompose(file);
+  return draft.rc === undefined ? withUpstream({ ddd, file, ...draft }, readUpstream(ddd)) : draft;
+}
 
-  const patches = {};
-  if (a.stamp) patches.produced_at = now();
-  if (a.writeMap) patches.context_map_mermaid = renderMap(dc);
-  Object.assign(dc, patches);
+const issue = (cond, level, text) => (cond ? [[level, text]] : []);
+const contextsOf = (dc) => list(get(dc, "bounded_contexts", []));
+const subdomainsOf = (dc) => list(get(dc, "subdomains", []));
+const contextVerdict = (b) => get(or(get(b, "independent_service_check"), {}), "verdict");
+const eqTo = (v) => (x) => pyEq(x, v);
+const hasDuplicates = (xs) => new Set(xs).size !== xs.length;
+const hasName = (s) => truthy(get(s, "name"));
+const nameSlug = (s) => slug(get(s, "name"));
 
-  const errors = [];
-  const warnings = [];
-  const notes = [];
-  const subs = list(get(dc, "subdomains", []));
-  const ctxs = list(get(dc, "bounded_contexts", []));
-  const rels = list(get(dc, "relationships", []));
-  const subIds = ids(subs);
-  const ctxIds = ids(ctxs);
+function knownExternals(d, u) {
+  const discovered = ids(get(d || {}, "external_systems")).map(slug);
+  const existing = list(get(u, "existing_systems", [])).filter(hasName).map(nameSlug);
+  return new Set([...discovered, ...existing]);
+}
 
-  for (const cid of [...subIds, ...ctxIds]) {
-    if (!KEBAB.test(pyStr(cid))) warnings.push(`id '${pyStr(cid)}' is not kebab-case`);
-  }
-  if (new Set(ctxIds).size !== ctxIds.length) errors.push("duplicate bounded context ids");
-  if (new Set(subIds).size !== subIds.length) errors.push("duplicate subdomain ids");
+const kebabIssues = (cid) => issue(!KEBAB.test(pyStr(cid)), "warnings", `id '${pyStr(cid)}' is not kebab-case`);
 
+const idIssues = (subIds, ctxIds) => [
+  ...[...subIds, ...ctxIds].flatMap(kebabIssues),
+  ...issue(hasDuplicates(ctxIds), "errors", "duplicate bounded context ids"),
+  ...issue(hasDuplicates(subIds), "errors", "duplicate subdomain ids"),
+];
+
+function emptyContextIssues(b, cid) {
+  const empty = !list(get(b, "owns_events", [])).length && !list(get(b, "owns_commands", [])).length;
+  return issue(empty, "warnings", `context '${cid}' owns no events and no commands — is it a context or a note?`);
+}
+
+const mergeNote = (cid) => `context '${cid}' verdict=merge and no terms of its own — consider merging it into its neighbour (fewer, coarser contexts)`;
+
+const verdictIssues = (b, cid, verdict) => (truthy(verdict)
+  ? issue(verdict === "merge" && !truthy(get(b, "terms")), "notes", mergeNote(cid))
+  : [["errors", `context '${cid}' has no independent_service_check.verdict`]]);
+
+const subdomainRefIssues = (cid, subIds) => (s) =>
+  issue(!subIds.some(eqTo(s)), "errors", `context '${cid}' references unknown subdomain '${pyStr(s)}'`);
+
+const wrapIssues = (cid, extKnown) => (w) => issue(extKnown.size > 0 && !extKnown.has(slug(w)), "warnings",
+  `context '${cid}' wraps '${pyStr(w)}' — not a discover external system id or an understand existing system name`);
+
+function contextIssues(subIds, extKnown, b) {
+  const cid = pyStr(get(b, "id"));
+  return [
+    ...emptyContextIssues(b, cid),
+    ...verdictIssues(b, cid, contextVerdict(b)),
+    ...list(get(b, "subdomains", [])).flatMap(subdomainRefIssues(cid, subIds)),
+    ...list(or(get(b, "wraps", []), [])).flatMap(wrapIssues(cid, extKnown)),
+  ];
+}
+
+const matrixRow = (b) => ({
+  context: get(b, "id"),
+  events: list(get(b, "owns_events", [])).length,
+  commands: list(get(b, "owns_commands", [])).length,
+  aggregates: list(get(b, "owns_aggregates", [])).length,
+  subdomains: get(b, "subdomains", []),
+  verdict: contextVerdict(b),
+  wraps: get(b, "wraps", []),
+});
+
+const KINDS = ["events", "commands", "aggregates"];
+const OWNS_KEY = { events: "owns_events", commands: "owns_commands", aggregates: "owns_aggregates" };
+const DISCOVER_KEY = { events: "events", commands: "commands", aggregates: "aggregate_candidates" };
+const byKind = (fn) => Object.fromEntries(KINDS.map(fn));
+
+function addOwner(owners, cid, x) {
+  owners.set(x, [...(owners.get(x) ?? []), cid]);
+}
+
+const addContextOwners = (owners, kind) => (b) => list(get(b, OWNS_KEY[kind], [])).forEach(addOwner.bind(null, owners, get(b, "id")));
+
+function ownersOf(ctxs, kind) {
+  const owners = new Map();
+  ctxs.forEach(addContextOwners(owners, kind));
+  return owners;
+}
+
+const ownership = (ctxs) => byKind((k) => [k, ownersOf(ctxs, k)]);
+const discoveredIds = (d, hasD) => byKind((k) => [k, new Set(hasD ? ids(get(d, DISCOVER_KEY[k])) : [])]);
+const ownedTwice = ([, o]) => o.length > 1;
+const sharedOf = (owners) => Object.fromEntries([...owners].filter(ownedTwice));
+const orphansOf = (all, owners) => sorted(setMinus(all, new Set(owners.keys())));
+const unknownOf = (all, owners) => sorted(setMinus(new Set(owners.keys()), all));
+
+function ownershipGaps(own, discovered, hasD) {
+  return {
+    orphans: byKind((k) => [k, orphansOf(discovered[k], own[k])]),
+    dupes: byKind((k) => [k, sharedOf(own[k])]),
+    unknown: hasD ? byKind((k) => [k, unknownOf(discovered[k], own[k])]) : {},
+  };
+}
+
+const orphanIssue = (one) => (x) => ["warnings", `${one} '${pyStr(x)}' is not owned by any context`];
+const sharedIssue = (one) => ([x, o]) => ["warnings", `${one} '${x}' owned by several contexts: ${pyRepr(o)}`];
+const unknownStepIssue = (one) => (x) => ["errors", `${one} '${pyStr(x)}' is not in discover.json`];
+const unknownAggregateIssue = (x) => ["warnings", `aggregate '${pyStr(x)}' is not in discover.json aggregate_candidates`];
+
+const stepGapIssues = (gaps, kind, one) => [
+  ...gaps.orphans[kind].map(orphanIssue(one)),
+  ...Object.entries(gaps.dupes[kind]).map(sharedIssue(one)),
+  ...(gaps.unknown[kind] ?? []).map(unknownStepIssue(one)),
+];
+
+const aggregateGapIssues = (gaps) => [
+  ...gaps.orphans.aggregates.map(orphanIssue("aggregate candidate")),
+  ...Object.entries(gaps.dupes.aggregates).map(sharedIssue("aggregate")),
+  ...(gaps.unknown.aggregates ?? []).map(unknownAggregateIssue),
+];
+
+const homeOf = (where, x) => (o) => (where[o] ??= []).push(x);
+const addHome = (where, owners, x) => (owners.get(x) ?? []).forEach(homeOf(where, x));
+
+function aggregateHomes(own, ag) {
+  const where = {};
+  list(get(ag, "handles", [])).forEach(addHome.bind(null, where, own.commands));
+  list(get(ag, "emits", [])).forEach(addHome.bind(null, where, own.events));
+  return { ag, where, homes: Object.keys(where) };
+}
+
+const straddles = (placed) => placed.homes.length > 1;
+
+const straddleNote = (ag, where) => `aggregate candidate '${pyStr(get(ag, "id"))}' straddles contexts ${pyRepr(where)} — deliberate split (language/data ownership win)? ` +
+  "log an assumption and a kind:boundary note for code; otherwise move the boundary";
+
+const listedNote = (ag, homes, listed) => `aggregate '${pyStr(get(ag, "id"))}' is listed under ${pyRepr(listed)} but its commands/events are owned by ${pyRepr(homes)}`;
+
+function aggregateIssues(own, placed) {
+  const listed = own.aggregates.get(get(placed.ag, "id")) ?? [];
+  const misplaced = placed.homes.length === 1 && listed.length > 0 && !pyEq(listed, placed.homes);
+  return [
+    ...issue(straddles(placed), "notes", straddleNote(placed.ag, placed.where)),
+    ...issue(misplaced, "notes", listedNote(placed.ag, placed.homes, listed)),
+  ];
+}
+
+const ownershipIssues = (own, gaps, placed) => [
+  ...stepGapIssues(gaps, "events", "event"),
+  ...stepGapIssues(gaps, "commands", "command"),
+  ...aggregateGapIssues(gaps),
+  ...placed.flatMap(aggregateIssues.bind(null, own)),
+];
+
+function checkOwnership(dc, d) {
   const hasD = truthy(d);
-  const evAll = new Set(hasD ? ids(get(d, "events")) : []);
-  const cmdAll = new Set(hasD ? ids(get(d, "commands")) : []);
-  const aggAll = new Set(hasD ? ids(get(d, "aggregate_candidates")) : []);
-  const extKnown = new Set([
-    ...ids(get(d || {}, "external_systems")).map(slug),
-    ...list(get(u, "existing_systems", [])).filter((s) => truthy(get(s, "name"))).map((s) => slug(get(s, "name"))),
-  ]);
-  const own = { events: new Map(), commands: new Map(), aggregates: new Map() };
-  const addOwner = (kind, x, cid) => { if (!own[kind].has(x)) own[kind].set(x, []); own[kind].get(x).push(cid); };
-  const matrix = [];
-  for (const b of ctxs) {
-    const e = list(get(b, "owns_events", []));
-    const c = list(get(b, "owns_commands", []));
-    const g = list(get(b, "owns_aggregates", []));
-    const verdict = get(or(get(b, "independent_service_check"), {}), "verdict");
-    matrix.push({ context: get(b, "id"), events: e.length, commands: c.length, aggregates: g.length,
-      subdomains: get(b, "subdomains", []), verdict, wraps: get(b, "wraps", []) });
-    for (const x of e) addOwner("events", x, get(b, "id"));
-    for (const x of c) addOwner("commands", x, get(b, "id"));
-    for (const x of g) addOwner("aggregates", x, get(b, "id"));
-    if (!e.length && !c.length) warnings.push(`context '${pyStr(get(b, "id"))}' owns no events and no commands — is it a context or a note?`);
-    if (!truthy(verdict)) errors.push(`context '${pyStr(get(b, "id"))}' has no independent_service_check.verdict`);
-    else if (verdict === "merge" && !truthy(get(b, "terms"))) {
-      notes.push(`context '${pyStr(get(b, "id"))}' verdict=merge and no terms of its own — consider merging it into its neighbour (fewer, coarser contexts)`);
-    }
-    for (const s of list(get(b, "subdomains", []))) {
-      if (!subIds.some((x) => pyEq(x, s))) errors.push(`context '${pyStr(get(b, "id"))}' references unknown subdomain '${pyStr(s)}'`);
-    }
-    for (const w of list(or(get(b, "wraps", []), []))) {
-      if (extKnown.size && !extKnown.has(slug(w))) {
-        warnings.push(`context '${pyStr(get(b, "id"))}' wraps '${pyStr(w)}' — not a discover external system id or an understand existing system name`);
-      }
-    }
-  }
-  const kinds = [["events", evAll], ["commands", cmdAll], ["aggregates", aggAll]];
-  const orphans = Object.fromEntries(kinds.map(([k, v]) => [k, sorted(setMinus(v, new Set(own[k].keys())))]));
-  const dupes = Object.fromEntries(Object.keys(own).map((k) => [k, Object.fromEntries([...own[k]].filter(([, o]) => o.length > 1))]));
-  const unknown = hasD ? Object.fromEntries(kinds.map(([k, v]) => [k, sorted(setMinus(new Set(own[k].keys()), v))])) : {};
-  for (const k of ["events", "commands"]) {
-    const one = k.slice(0, -1);
-    for (const x of orphans[k]) warnings.push(`${one} '${pyStr(x)}' is not owned by any context`);
-    for (const [x, o] of Object.entries(dupes[k])) warnings.push(`${one} '${x}' owned by several contexts: ${pyRepr(o)}`);
-    for (const x of unknown[k] ?? []) errors.push(`${one} '${pyStr(x)}' is not in discover.json`);
-  }
-  for (const x of orphans.aggregates) warnings.push(`aggregate candidate '${pyStr(x)}' is not owned by any context`);
-  for (const [x, o] of Object.entries(dupes.aggregates)) warnings.push(`aggregate '${x}' owned by several contexts: ${pyRepr(o)}`);
-  for (const x of unknown.aggregates ?? []) warnings.push(`aggregate '${pyStr(x)}' is not in discover.json aggregate_candidates`);
+  const own = ownership(contextsOf(dc));
+  const gaps = ownershipGaps(own, discoveredIds(d, hasD), hasD);
+  const placed = list(get(d || {}, "aggregate_candidates", [])).map(aggregateHomes.bind(null, own));
+  return { gaps, straddling: placed.filter(straddles).map((p) => get(p.ag, "id")), issues: ownershipIssues(own, gaps, placed) };
+}
 
-  const straddling = [];
-  for (const ag of list(get(d || {}, "aggregate_candidates", []))) {
-    const where = {};
-    for (const x of list(get(ag, "handles", []))) for (const o of own.commands.get(x) ?? []) (where[o] ??= []).push(x);
-    for (const x of list(get(ag, "emits", []))) for (const o of own.events.get(x) ?? []) (where[o] ??= []).push(x);
-    const whereKeys = Object.keys(where);
-    if (whereKeys.length > 1) {
-      straddling.push(get(ag, "id"));
-      notes.push(`aggregate candidate '${pyStr(get(ag, "id"))}' straddles contexts ${pyRepr(where)} — deliberate split (language/data ownership win)? ` +
-        "log an assumption and a kind:boundary note for code; otherwise move the boundary");
-    }
-    const listed = own.aggregates.get(get(ag, "id")) ?? [];
-    if (whereKeys.length === 1 && listed.length && !pyEq(listed, whereKeys)) {
-      notes.push(`aggregate '${pyStr(get(ag, "id"))}' is listed under ${pyRepr(listed)} but its commands/events are owned by ${pyRepr(whereKeys)}`);
-    }
-  }
+const hostsSubdomain = (sid) => (b) => list(get(b, "subdomains", [])).some(eqTo(sid));
+const ownedBy = (owners, key) => new Set(owners.flatMap((b) => list(get(b, key, []))));
+const isSecondary = (h) => SECONDARY.includes(h);
+const isKnownHeuristic = (h) => PRIMARY.includes(h) || isSecondary(h);
 
+const unownedIssues = (sid, what, owned) => (x) =>
+  issue(!owned.has(x), "warnings", `subdomain '${pyStr(sid)}' lists ${what} '${pyStr(x)}' but none of its contexts owns it`);
+
+const unknownHeuristicIssues = (sid) => (h) => issue(!isKnownHeuristic(h), "warnings",
+  `subdomain '${pyStr(sid)}' heuristics_applied has unknown slug '${pyStr(h)}' — use one of ${pyRepr([...PRIMARY, ...SECONDARY])}`);
+
+const secondaryNote = (sid, hs) => `subdomain '${pyStr(sid)}' lists only secondary lenses ${pyRepr(hs)} — they confirm a boundary; name the primary heuristic that decided it`;
+
+const heuristicIssues = (sid, hs) => (hs.length
+  ? [...hs.flatMap(unknownHeuristicIssues(sid)), ...issue(hs.every(isSecondary), "notes", secondaryNote(sid, hs))]
+  : [["warnings", `subdomain '${pyStr(sid)}' has no heuristics_applied — which heuristic decided this boundary?`]]);
+
+const spreadNote = (sid, owners) => `subdomain '${pyStr(sid)}' spans ${owners.length} contexts ${pyRepr(owners.map((b) => get(b, "id")))} — deliberate? log an assumption`;
+
+const listedItemIssues = (s, sid, owners) => [
+  ...list(get(s, "events", [])).flatMap(unownedIssues(sid, "event", ownedBy(owners, "owns_events"))),
+  ...list(get(s, "commands", [])).flatMap(unownedIssues(sid, "command", ownedBy(owners, "owns_commands"))),
+];
+
+function subdomainIssues(ctxs, covered, s) {
+  const sid = get(s, "id");
+  const owners = ctxs.filter(hostsSubdomain(sid));
+  return [
+    ...issue(!covered.has(sid), "errors", `subdomain '${pyStr(sid)}' is not covered by any bounded context`),
+    ...listedItemIssues(s, sid, owners),
+    ...issue(owners.length > 1, "notes", spreadNote(sid, owners)),
+    ...heuristicIssues(sid, list(or(get(s, "heuristics_applied"), []))),
+  ];
+}
+
+function allSubdomainIssues(dc) {
+  const ctxs = contextsOf(dc);
   const covered = new Set(ctxs.flatMap((b) => list(get(b, "subdomains", []))));
-  for (const s of subs) {
-    const sid = get(s, "id");
-    if (!covered.has(sid)) errors.push(`subdomain '${pyStr(sid)}' is not covered by any bounded context`);
-    const owners = ctxs.filter((b) => list(get(b, "subdomains", [])).some((x) => pyEq(x, sid)));
-    const ownedE = new Set(owners.flatMap((b) => list(get(b, "owns_events", []))));
-    const ownedC = new Set(owners.flatMap((b) => list(get(b, "owns_commands", []))));
-    for (const x of list(get(s, "events", []))) {
-      if (!ownedE.has(x)) warnings.push(`subdomain '${pyStr(sid)}' lists event '${pyStr(x)}' but none of its contexts owns it`);
-    }
-    for (const x of list(get(s, "commands", []))) {
-      if (!ownedC.has(x)) warnings.push(`subdomain '${pyStr(sid)}' lists command '${pyStr(x)}' but none of its contexts owns it`);
-    }
-    if (owners.length > 1) notes.push(`subdomain '${pyStr(sid)}' spans ${owners.length} contexts ${pyRepr(owners.map((b) => get(b, "id")))} — deliberate? log an assumption`);
-    const hs = list(or(get(s, "heuristics_applied"), []));
-    if (!hs.length) {
-      warnings.push(`subdomain '${pyStr(sid)}' has no heuristics_applied — which heuristic decided this boundary?`);
-    } else {
-      for (const h of hs) {
-        if (!PRIMARY.includes(h) && !SECONDARY.includes(h)) {
-          warnings.push(`subdomain '${pyStr(sid)}' heuristics_applied has unknown slug '${pyStr(h)}' — use one of ${pyRepr([...PRIMARY, ...SECONDARY])}`);
-        }
-      }
-      if (hs.every((h) => SECONDARY.includes(h))) {
-        notes.push(`subdomain '${pyStr(sid)}' lists only secondary lenses ${pyRepr(hs)} — they confirm a boundary; name the primary heuristic that decided it`);
-      }
-    }
-  }
+  return subdomainsOf(dc).flatMap(subdomainIssues.bind(null, ctxs, covered));
+}
 
-  const seenPairs = new Set();
-  const seenIds = new Set();
-  const connected = new Set();
-  for (const r of rels) {
-    const rid = get(r, "id");
-    const up = get(r, "upstream");
-    const down = get(r, "downstream");
-    if (seenIds.has(rid)) errors.push(`duplicate relationship id '${pyStr(rid)}'`);
-    seenIds.add(rid);
-    if (!/^R\d+$/.test(pyStr(rid))) warnings.push(`relationship id '${pyStr(rid)}' should look like R1, R2, …`);
-    for (const end of [up, down]) {
-      if (!ctxIds.some((x) => pyEq(x, end))) {
-        const hint = extKnown.has(slug(end)) ? " (an external system is never an endpoint — the context that wraps or adapts it is)" : "";
-        errors.push(`relationship '${pyStr(rid)}': '${pyStr(end)}' is not a bounded context id${hint}`);
-      }
-    }
-    if (pyEq(up, down)) errors.push(`relationship '${pyStr(rid)}' is a self-loop`);
-    const pattern = get(r, "pattern");
-    const key = !MUTUAL.has(pattern) && pattern !== "separate-ways"
-      ? JSON.stringify([up, down])
-      : JSON.stringify(sorted([pyStr(up), pyStr(down)]));
-    if (seenPairs.has(key)) warnings.push(`relationship '${pyStr(rid)}' duplicates an earlier one between ${pyStr(up)} and ${pyStr(down)}`);
-    seenPairs.add(key);
-    if (!truthy(get(r, "description"))) warnings.push(`relationship '${pyStr(rid)}' has no description — say what crosses and why this direction/pattern`);
-    connected.add(up);
-    connected.add(down);
-  }
-  if (ctxIds.length > 1) {
-    for (const cid of ctxIds) {
-      if (!connected.has(cid)) warnings.push(`context '${pyStr(cid)}' has no relationship — add one or an explicit separate-ways`);
-    }
-  }
+const EXTERNAL_HINT = " (an external system is never an endpoint — the context that wraps or adapts it is)";
 
-  const noteFor = new Set();
-  for (const n of list(or(get(dc, "notes_for_downstream", []), []))) {
-    const nid = get(n, "id");
-    const fr = list(or(get(n, "for"), []));
-    if (!/^N\d+$/.test(pyStr(nid))) warnings.push(`note '${pyStr(nid)}': id should look like N1, N2, …`);
-    if (!fr.length) warnings.push(`note '${pyStr(nid)}': 'for' is empty — name the later step(s) it is addressed to`);
-    for (const s of fr) {
-      if (get(n, "from") !== "balance" && !LATER_STEPS.includes(s)) warnings.push(`note '${pyStr(nid)}': 'for' entry '${pyStr(s)}' is not a later step name ${pyRepr(LATER_STEPS)} (bare names, no 'ddd-' prefix)`);
-      noteFor.add(s);
-    }
-    if (!NOTE_KINDS.includes(get(n, "kind"))) warnings.push(`note '${pyStr(nid)}': kind '${pyStr(get(n, "kind"))}' is not one of ${pyRepr(sorted(NOTE_KINDS))}`);
-    if (!truthy(get(n, "text"))) warnings.push(`note '${pyStr(nid)}' has no text`);
-  }
-  for (const b of ctxs) {
-    const v = get(or(get(b, "independent_service_check"), {}), "verdict");
-    if ((v === "unsure" || v === "merge") && !noteFor.has("organise")) {
-      notes.push(`context '${pyStr(get(b, "id"))}' ISH verdict=${v} (a module, not a deployable) — no notes_for_downstream entry addressed to organise carries that decision`);
-      break;
-    }
-  }
-  for (const x of list(or(get(dc, "deprecated", []), []))) {
-    if (!has(x, "collection") || has(x, "kind")) {
-      warnings.push(`deprecated '${pyStr(get(x, "id"))}': use the contract shape {id, collection, reason, since} — collection names the list it left (open_questions, assumptions, relationships, …)`);
-    }
-  }
+const endpointIssues = (known, rid, end) => issue(!known.ctxIds.some(eqTo(end)), "errors",
+  `relationship '${pyStr(rid)}': '${pyStr(end)}' is not a bounded context id${known.extKnown.has(slug(end)) ? EXTERNAL_HINT : ""}`);
 
+const isUndirected = (pattern) => MUTUAL.has(pattern) || pattern === "separate-ways";
+
+function pairKey(r) {
+  const ends = [get(r, "upstream"), get(r, "downstream")];
+  return isUndirected(get(r, "pattern")) ? JSON.stringify(sorted(ends.map(pyStr))) : JSON.stringify(ends);
+}
+
+const relationshipIdIssues = (seen, rid) => [
+  ...issue(seen.ids.has(rid), "errors", `duplicate relationship id '${pyStr(rid)}'`),
+  ...issue(!/^R\d+$/.test(pyStr(rid)), "warnings", `relationship id '${pyStr(rid)}' should look like R1, R2, …`),
+];
+
+function relationshipLinkIssues(known, seen, r) {
+  const rid = get(r, "id");
+  const up = get(r, "upstream");
+  const down = get(r, "downstream");
+  return [
+    ...endpointIssues(known, rid, up),
+    ...endpointIssues(known, rid, down),
+    ...issue(pyEq(up, down), "errors", `relationship '${pyStr(rid)}' is a self-loop`),
+    ...issue(seen.pairs.has(pairKey(r)), "warnings", `relationship '${pyStr(rid)}' duplicates an earlier one between ${pyStr(up)} and ${pyStr(down)}`),
+    ...issue(!truthy(get(r, "description")), "warnings", `relationship '${pyStr(rid)}' has no description — say what crosses and why this direction/pattern`),
+  ];
+}
+
+function remember(seen, r) {
+  seen.ids.add(get(r, "id"));
+  seen.pairs.add(pairKey(r));
+  seen.connected.add(get(r, "upstream"));
+  seen.connected.add(get(r, "downstream"));
+}
+
+function relationshipIssues(known, seen, r) {
+  const issues = [...relationshipIdIssues(seen, get(r, "id")), ...relationshipLinkIssues(known, seen, r)];
+  remember(seen, r);
+  return issues;
+}
+
+const unconnectedIssues = (ctxIds, connected) => (ctxIds.length > 1
+  ? ctxIds.flatMap((cid) => issue(!connected.has(cid), "warnings", `context '${pyStr(cid)}' has no relationship — add one or an explicit separate-ways`))
+  : []);
+
+function allRelationshipIssues(dc, extKnown) {
+  const known = { ctxIds: ids(contextsOf(dc)), extKnown };
+  const seen = { pairs: new Set(), ids: new Set(), connected: new Set() };
+  const issues = list(get(dc, "relationships", [])).flatMap(relationshipIssues.bind(null, known, seen));
+  return [...issues, ...unconnectedIssues(known.ctxIds, seen.connected)];
+}
+
+const noteTargets = (n) => list(or(get(n, "for"), []));
+
+const noteTargetIssues = (n, nid) => (s) => issue(get(n, "from") !== "balance" && !LATER_STEPS.includes(s), "warnings",
+  `note '${nid}': 'for' entry '${pyStr(s)}' is not a later step name ${pyRepr(LATER_STEPS)} (bare names, no 'ddd-' prefix)`);
+
+function noteIssues(n) {
+  const nid = pyStr(get(n, "id"));
+  return [
+    ...issue(!/^N\d+$/.test(nid), "warnings", `note '${nid}': id should look like N1, N2, …`),
+    ...issue(!noteTargets(n).length, "warnings", `note '${nid}': 'for' is empty — name the later step(s) it is addressed to`),
+    ...noteTargets(n).flatMap(noteTargetIssues(n, nid)),
+    ...issue(!NOTE_KINDS.includes(get(n, "kind")), "warnings", `note '${nid}': kind '${pyStr(get(n, "kind"))}' is not one of ${pyRepr(sorted(NOTE_KINDS))}`),
+    ...issue(!truthy(get(n, "text")), "warnings", `note '${nid}' has no text`),
+  ];
+}
+
+const isModuleVerdict = (b) => ["unsure", "merge"].includes(contextVerdict(b));
+
+const verdictNote = (b) => `context '${pyStr(get(b, "id"))}' ISH verdict=${contextVerdict(b)} (a module, not a deployable) — no notes_for_downstream entry addressed to organise carries that decision`;
+
+function unhandedVerdictIssues(ctxs, notes) {
+  const b = ctxs.find(isModuleVerdict);
+  const forOrganise = notes.flatMap(noteTargets).includes("organise");
+  return issue(b !== undefined && !forOrganise, "notes", verdictNote(b));
+}
+
+const DEPRECATED_SHAPE = "use the contract shape {id, collection, reason, since} — collection names the list it left (open_questions, assumptions, relationships, …)";
+
+const deprecatedIssues = (x) => issue(!has(x, "collection") || has(x, "kind"), "warnings", `deprecated '${pyStr(get(x, "id"))}': ${DEPRECATED_SHAPE}`);
+
+function allNoteIssues(dc) {
+  const notes = list(or(get(dc, "notes_for_downstream", []), []));
+  return [
+    ...notes.flatMap(noteIssues),
+    ...unhandedVerdictIssues(contextsOf(dc), notes),
+    ...list(or(get(dc, "deprecated", []), [])).flatMap(deprecatedIssues),
+  ];
+}
+
+const capabilityIssue = (c) => ["warnings", `capability '${pyStr(c)}' (understand) is not assigned to any subdomain`];
+
+function capabilityIssues(dc, u) {
   const caps = new Set(ids(get(u, "capabilities")));
-  const used = new Set(subs.flatMap((s) => list(get(s, "capabilities", []))));
-  for (const c of sorted(setMinus(caps, used))) warnings.push(`capability '${pyStr(c)}' (understand) is not assigned to any subdomain`);
+  const used = new Set(subdomainsOf(dc).flatMap((s) => list(get(s, "capabilities", []))));
+  return sorted(setMinus(caps, used)).map(capabilityIssue);
+}
 
-  const [floor, aimLo, aimHi, label] = scaleBand(or(get(m, "scale_target"), get(u, "scale_target")));
-  const n = ctxIds.length;
-  if (n < floor) {
-    warnings.push(`${n} contexts but the scale target needs at least ${pyStr(floor)} deployables — a deployable cannot be half a context`);
-  } else if (!(aimLo <= n && n <= aimHi)) {
-    notes.push(`${n} contexts; band for ${label} is ${aimLo}–${aimHi} — fine if deliberate, say why in subdomains.md §1`);
-  }
+const floorWarning = (n, floor) => `${n} contexts but the scale target needs at least ${pyStr(floor)} deployables — a deployable cannot be half a context`;
+const bandNote = (n, [, aimLo, aimHi, label]) => `${n} contexts; band for ${label} is ${aimLo}–${aimHi} — fine if deliberate, say why in subdomains.md §1`;
+const inBand = (n, [, aimLo, aimHi]) => aimLo <= n && n <= aimHi;
 
-  if (hasD) {
-    const td = parseTs(get(d, "produced_at"));
-    const tc = parseTs(get(dc, "produced_at"));
-    if (td !== null && tc !== null && tc <= td) {
-      warnings.push(`produced_at ${pyStr(get(dc, "produced_at"))} is not later than discover's ${pyStr(get(d, "produced_at"))} — run with --stamp (ddd validate will mark decompose stale)`);
-    }
-  }
+const scaleIssues = (n, band) => (n < band[0]
+  ? [["warnings", floorWarning(n, band[0])]]
+  : issue(!inBand(n, band), "notes", bandNote(n, band)));
 
-  const written = {};
-  if (Object.keys(patches).length) {
-    written.write_mode = writeBack(file, text, dc, patches);
-    Object.assign(written, patches);
-  }
-  if (a.syncGlossary) written.glossary_added = syncGlossary(path.join(ddd, "glossary.md"), dc);
+const staleWarning = (dc, d) => `produced_at ${pyStr(get(dc, "produced_at"))} is not later than discover's ${pyStr(get(d, "produced_at"))} — run with --stamp (ddd validate will mark decompose stale)`;
 
-  const ok = errors.length === 0;
-  if (a.json) {
-    out(pyDumps({ ok, errors, warnings, notes, matrix, orphans, duplicates: dupes, straddling_aggregates: straddling, written }, { indent: 2, ensureAscii: false }));
-    return ok ? 0 : 1;
-  }
+function timestampIssues(dc, d) {
+  const td = parseTs(get(d, "produced_at"));
+  const tc = parseTs(get(dc, "produced_at"));
+  return issue(truthy(d) && td !== null && tc !== null && tc <= td, "warnings", staleWarning(dc, d));
+}
 
-  out(`DECOMPOSE CHECK — ${file}`);
-  out(`contexts=${n} subdomains=${subIds.length} relationships=${rels.length}   band for ${label}: ${aimLo}–${aimHi} (floor ${pyStr(floor)})`);
-  out(`${"context".padEnd(24)}${"events".padEnd(8)}${"commands".padEnd(10)}${"aggregates".padEnd(12)}${"verdict".padEnd(11)}${"wraps".padEnd(18)}subdomains`);
-  for (const row of matrix) {
-    out(`${padR(row.context, 24)}${padR(row.events, 8)}${padR(row.commands, 10)}${padR(row.aggregates, 12)}${padR(row.verdict, 11)}${padR(or(list(row.wraps).map(pyStr).join(","), "-"), 18)}${list(row.subdomains).map(pyStr).join(", ")}`);
-  }
-  if (hasD) out(`orphans: events=${pyRepr(orphans.events)} commands=${pyRepr(orphans.commands)} aggregates=${pyRepr(orphans.aggregates)}`);
-  if (Object.keys(patches).length) {
-    out(`\nwrote ${Object.keys(patches).join(", ")} (${written.write_mode})`);
-    if (has(patches, "produced_at")) out(`produced_at = ${patches.produced_at}`);
-    if (has(patches, "context_map_mermaid")) out("context_map_mermaid:\n" + patches.context_map_mermaid);
-  }
-  if (has(written, "glossary_added")) {
-    out(`\nglossary: ${written.glossary_added.length ? `added ${written.glossary_added.length} line(s)` : "nothing to add"}`);
-    for (const l of written.glossary_added) out(`  + ${l}`);
-  }
-  if (errors.length) {
-    out(`\n${errors.length} error(s):`);
-    for (const e of errors) out(`  [error] ${e}`);
-  }
-  if (warnings.length) {
-    out(`\n${warnings.length} warning(s):`);
-    for (const w of warnings) out(`  [warn] ${w}`);
-  }
-  for (const x of notes) out(`  (note) ${x}`);
-  out("\nRESULT: " + (ok ? "OK" : "FAIL"));
-  return ok ? 0 : 1;
+function shapeIssues(ws) {
+  const subIds = ids(subdomainsOf(ws.dc));
+  const extKnown = knownExternals(ws.d, ws.u);
+  return [
+    ...idIssues(subIds, ids(contextsOf(ws.dc))),
+    ...contextsOf(ws.dc).flatMap(contextIssues.bind(null, subIds, extKnown)),
+  ];
+}
+
+const coverageIssues = (ws, band) => [
+  ...allNoteIssues(ws.dc),
+  ...capabilityIssues(ws.dc, ws.u),
+  ...scaleIssues(ids(contextsOf(ws.dc)).length, band),
+  ...timestampIssues(ws.dc, ws.d),
+];
+
+const decomposeIssues = (ws, owned, band) => [
+  ...shapeIssues(ws),
+  ...owned.issues,
+  ...allSubdomainIssues(ws.dc),
+  ...allRelationshipIssues(ws.dc, knownExternals(ws.d, ws.u)),
+  ...coverageIssues(ws, band),
+];
+
+const LEVELS = ["errors", "warnings", "notes"];
+const textsAt = (issues, level) => issues.filter((i) => i[0] === level).map((i) => i[1]);
+const toReport = (issues) => Object.fromEntries(LEVELS.map((level) => [level, textsAt(issues, level)]));
+
+const stampPatch = (a) => (a.stamp ? { produced_at: now() } : {});
+const mapPatch = (a, dc) => (a.writeMap ? { context_map_mermaid: renderMap(dc) } : {});
+const writerPatches = (a, dc) => ({ ...stampPatch(a), ...mapPatch(a, dc) });
+const patchWrite = (ws, patches) => (Object.keys(patches).length ? { write_mode: writeBack(ws.file, ws.text, ws.dc, patches), ...patches } : {});
+const glossaryWrite = (a, ws) => (a.syncGlossary ? { glossary_added: syncGlossary(path.join(ws.ddd, "glossary.md"), ws.dc) } : {});
+const applyWriters = (a, ws, patches) => ({ ...patchWrite(ws, patches), ...glossaryWrite(a, ws) });
+
+function jsonLines(report, owned, ws, written) {
+  const result = {
+    ok: report.errors.length === 0, ...report, matrix: contextsOf(ws.dc).map(matrixRow), orphans: owned.gaps.orphans,
+    duplicates: owned.gaps.dupes, straddling_aggregates: owned.straddling, written,
+  };
+  return [pyDumps(result, { indent: 2, ensureAscii: false })];
+}
+
+const MATRIX_COLUMNS = [["context", 24], ["events", 8], ["commands", 10], ["aggregates", 12], ["verdict", 11], ["wraps", 18]];
+const padColumn = (v, i) => padR(v, MATRIX_COLUMNS[i][1]);
+
+function matrixLine(row) {
+  const wraps = or(list(row.wraps).map(pyStr).join(","), "-");
+  const cells = [row.context, row.events, row.commands, row.aggregates, row.verdict, wraps];
+  return cells.map(padColumn).join("") + list(row.subdomains).map(pyStr).join(", ");
+}
+
+function countsLine(dc, band) {
+  const [floor, aimLo, aimHi, label] = band;
+  const counts = `contexts=${contextsOf(dc).length} subdomains=${ids(subdomainsOf(dc)).length} relationships=${list(get(dc, "relationships", [])).length}`;
+  return `${counts}   band for ${label}: ${aimLo}–${aimHi} (floor ${pyStr(floor)})`;
+}
+
+function matrixLines(ws, band) {
+  const matrix = contextsOf(ws.dc).map(matrixRow);
+  return [
+    `DECOMPOSE CHECK — ${ws.file}`,
+    countsLine(ws.dc, band),
+    MATRIX_COLUMNS.map(([name, width]) => name.padEnd(width)).join("") + "subdomains",
+    ...matrix.map(matrixLine),
+  ];
+}
+
+const orphanLines = (d, orphans) => (truthy(d)
+  ? [`orphans: events=${pyRepr(orphans.events)} commands=${pyRepr(orphans.commands)} aggregates=${pyRepr(orphans.aggregates)}`]
+  : []);
+
+const patchLines = (patches, written) => (Object.keys(patches).length
+  ? [`\nwrote ${Object.keys(patches).join(", ")} (${written.write_mode})`,
+    ...(has(patches, "produced_at") ? [`produced_at = ${patches.produced_at}`] : []),
+    ...(has(patches, "context_map_mermaid") ? ["context_map_mermaid:\n" + patches.context_map_mermaid] : [])]
+  : []);
+
+const addedLine = (l) => `  + ${l}`;
+const glossaryHeading = (added) => `\nglossary: ${added.length ? `added ${added.length} line(s)` : "nothing to add"}`;
+const glossaryLines = (written) => (has(written, "glossary_added")
+  ? [glossaryHeading(written.glossary_added), ...written.glossary_added.map(addedLine)]
+  : []);
+
+const findingLines = (items, noun, tag) => (items.length
+  ? [`\n${items.length} ${noun}(s):`, ...items.map((x) => `  [${tag}] ${x}`)]
+  : []);
+
+const reportLines = (report) => [
+  ...findingLines(report.errors, "error", "error"),
+  ...findingLines(report.warnings, "warning", "warn"),
+  ...report.notes.map((x) => `  (note) ${x}`),
+  "\nRESULT: " + (report.errors.length === 0 ? "OK" : "FAIL"),
+];
+
+const textLines = (ws, owned, band, writes, report) => [
+  ...matrixLines(ws, band),
+  ...orphanLines(ws.d, owned.gaps.orphans),
+  ...patchLines(writes.patches, writes.written),
+  ...glossaryLines(writes.written),
+  ...reportLines(report),
+];
+
+function evaluate(ws) {
+  const owned = checkOwnership(ws.dc, ws.d);
+  const band = scaleBand(or(get(ws.m, "scale_target"), get(ws.u, "scale_target")));
+  return { owned, band, report: toReport(decomposeIssues(ws, owned, band)) };
+}
+
+const resultLines = (a, ws, result, writes) => (a.json
+  ? jsonLines(result.report, result.owned, ws, writes.written)
+  : textLines(ws, result.owned, result.band, writes, result.report));
+
+function runCheck(a, ws) {
+  const patches = writerPatches(a, ws.dc);
+  Object.assign(ws.dc, patches);
+  const result = evaluate(ws);
+  const written = applyWriters(a, ws, patches);
+  resultLines(a, ws, result, { patches, written }).forEach(out);
+  return result.report.errors.length === 0 ? 0 : 1;
+}
+
+function printHelp() {
+  process.stdout.write(HELP);
+  return 0;
+}
+
+function checkWorkspace(a) {
+  const ws = readWorkspace(a.dir);
+  return ws.rc ?? runCheck(a, ws);
+}
+
+export function main(argv) {
+  const cli = parseCli(argv);
+  return cli.rc ?? (cli.args.help ? printHelp() : checkWorkspace(cli.args));
 }
 
 export default main;
