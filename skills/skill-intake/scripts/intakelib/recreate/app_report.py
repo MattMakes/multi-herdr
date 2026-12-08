@@ -7,12 +7,14 @@ from pathlib import Path
 
 from .. import evidence
 from ..task import Task, TaskError, now
-from . import app_roles, gate1, gate2, state
+from . import app_roles, cmd_status, gate1, gate2, state
 
-FINAL = frozenset({gate2.PASSED, gate2.FAILED, gate2.BLOCKED})
-PENDING, ERROR = "pending", "error"
+PENDING, ERROR, INCIDENT = "pending", "error", "incident"
+FINAL = frozenset({gate2.PASSED, gate2.FAILED, gate2.BLOCKED, INCIDENT})
 JSON_NAME, MARKDOWN_NAME = "report.json", "report.md"
 NOT_VERIFIED = "GATE 2 did not verify this unit yet"
+STOPPED = {gate2.FAILED: "the unit stopped before GATE 2: the reviewer did not pass it in 3 reviews",
+           INCIDENT: "an incident stops this unit: recreate status shows its state as incident"}
 
 
 def _strings(value) -> list[str]:
@@ -67,7 +69,7 @@ def _record_row(cid: str, rec: dict, unknowns: list[str]) -> dict:
             "security": _counts(rec, gate2.SECURITY), "unknowns": unknowns}
 
 
-def _unit_row(t: Task, cid: str, unknowns: list[str]) -> dict:
+def _gate2_row(t: Task, cid: str, unknowns: list[str]) -> dict:
     try:
         rec = gate2.stored_record(t, cid)
     except TaskError as e:
@@ -75,22 +77,39 @@ def _unit_row(t: Task, cid: str, unknowns: list[str]) -> dict:
     return _record_row(cid, rec, unknowns) if rec else _reason_row(cid, PENDING, unknowns, NOT_VERIFIED)
 
 
-def _row(t: Task, cid: str, decision: str, unknowns: list[str]) -> dict:
+def _stopped(row: dict, state_: str | None) -> dict:
+    reason = STOPPED.get(state_)
+    if reason is None or row["outcome"] == state_:
+        return row
+    kept = [] if row["outcome"] == PENDING else row["reasons"]
+    return {**row, "outcome": state_, "reasons": kept + [reason]}
+
+
+def _unit_row(t: Task, cid: str, unknowns: list[str], states: dict[str, str]) -> dict:
+    return _stopped(_gate2_row(t, cid, unknowns), states.get(cid))
+
+
+def unit_states(t: Task) -> dict[str, str]:
+    return {r["unit"]: r["state"] for r in cmd_status.report(t)["units"]}
+
+
+def _row(t: Task, cid: str, decision: str, unknowns: list[str], states: dict[str, str]) -> dict:
     if decision == "build":
-        return _unit_row(t, cid, unknowns)
+        return _unit_row(t, cid, unknowns, states)
     return _empty_row(cid, decision, decision, unknowns)
 
 
-def scaffold_rows(t: Task) -> list[dict]:
+def scaffold_rows(t: Task, states: dict[str, str]) -> list[dict]:
     recorded = os.path.lexists(t.c / "units" / gate2.SCAFFOLD / gate2.RECORD)
-    return [_unit_row(t, gate2.SCAFFOLD, [])] if recorded or gate2.scaffold_written(t) else []
+    return [_unit_row(t, gate2.SCAFFOLD, [], states)] if recorded or gate2.scaffold_written(t) else []
 
 
 def build(t: Task) -> dict:
     decisions = gate1.require_gate1_approved(t)["capabilities"]
     per, task_unknowns = merged_unknowns(t)
-    rows = [_row(t, cid, decisions[cid], per.get(cid, [])) for cid in sorted(decisions)]
-    scaffold = scaffold_rows(t)
+    states = unit_states(t)
+    rows = [_row(t, cid, decisions[cid], per.get(cid, []), states) for cid in sorted(decisions)]
+    scaffold = scaffold_rows(t, states)
     final = all(r["outcome"] in FINAL for r in rows + scaffold if r["decision"] == "build")
     return {"schema_version": 1, "task_id": t.id, "created": now(), "final": final,
             "counts": dict(sorted(Counter(r["outcome"] for r in rows).items())), "capabilities": rows,

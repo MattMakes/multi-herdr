@@ -16,7 +16,7 @@ from unittest import mock
 
 from base import RECREATE, RecreateTestCase, bind, operator_decision
 from intakelib import index
-from intakelib.recreate import state
+from intakelib.recreate import app_roles, state
 
 PASSED, FAILED, BLOCKED, NEEDS_FIX, UNVERIFIED = "passed", "failed", "blocked", "needs-fix", "unverified"
 EXIT_NOT_PASSED, EXIT_UNVERIFIED = 5, 13
@@ -34,6 +34,8 @@ DECISIONS = {LEDGER: "build", PRICING: "build", CHECKOUT: "build", RECEIPTS: "bu
 BUILD = sorted(u for u, d in DECISIONS.items() if d == "build")
 UNKNOWN_NOTE = "The retry schedule of the payment step is not observed."
 HANDOFF_NOTE = "No run reached the refund screen."
+UNBOUND_REVIEW = ("review.json is not the report of the last done reviewer of this unit, "
+                  "or the clean files changed after that review")
 
 RATES_JS = """export const quarterlyTariffMatrix = [
   [1101, 2203, 3307, 4409, 5501, 6607],
@@ -316,7 +318,19 @@ class Gate2Case(RecreateTestCase):
                 "verdicts": [{"item": i, "result": "pass"} for i in items]}
 
     def write_review(self, unit: str, **kwargs) -> None:
-        write(self.k / "units" / unit / "review.json", self.review_doc(unit, **kwargs))
+        path = write(self.k / "units" / unit / "review.json", self.review_doc(unit, **kwargs))
+        self.log_reviewer(unit, sha256(path))
+
+    def log_reviewer(self, unit: str, report: str) -> None:
+        log = app_roles.log_path(self.task)
+        state.private_root(log.parent)
+        wid = f"reviewer-{time.time_ns()}@{unit}"
+        start = {"kind": "start", "id": wid, "role": "reviewer", "unit": unit,
+                 "status_file": str(self.c / "status" / f"{wid}.json")}
+        end = {"kind": "end", "id": wid, "state": "done", "report_sha256": report,
+               "tree_sha256": app_roles.clean_tree(self.task, unit)}
+        with log.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(start) + "\n" + json.dumps(end) + "\n")
 
     def cli(self, *args, env: dict | None = None) -> subprocess.CompletedProcess:
         return self.run_recreate(*map(str, args), env=env)
@@ -365,6 +379,7 @@ class Gate2Case(RecreateTestCase):
 
     def new_revision(self, n: int) -> None:
         write(self.out(PRICING) / "web" / "tariff.js", RATES_JS + "\n" * n)
+        self.write_review(PRICING)
 
     def fail_pricing_out(self, env: dict | None = None, first: int = 1) -> None:
         for n in range(first, MAX_FIXES + 1):
@@ -731,12 +746,27 @@ class RefusalTest(Gate2Case):
     def test_review_without_scenario_results_sends_the_unit_back(self) -> None:
         doc = self.review_doc(LEDGER)
         del doc["scenarios"]
-        write(self.k / "units" / LEDGER / "review.json", doc)
+        self.log_reviewer(LEDGER, sha256(write(self.k / "units" / LEDGER / "review.json", doc)))
         self.verify(LEDGER, env=NO_SANDBOX)
         coverage = self.check(LEDGER, "reviewer-coverage")
         self.assertEqual(coverage["status"], "fail")
         self.assertEqual(coverage["notes"], ["no reviewer pass result for s1 in verdicts and scenarios"])
         self.assertEqual(self.record(LEDGER)["status"], NEEDS_FIX)
+
+    def test_review_that_no_reviewer_run_wrote_sends_the_unit_back(self) -> None:
+        write(self.k / "units" / LEDGER / "review.json", self.review_doc(LEDGER, items=["b2", "b1", "s1"]))
+        self.verify(LEDGER, env=NO_SANDBOX)
+        coverage = self.check(LEDGER, "reviewer-coverage")
+        self.assertEqual(coverage["status"], "fail")
+        self.assertEqual(coverage["notes"], [UNBOUND_REVIEW])
+        self.assertEqual(self.record(LEDGER)["status"], NEEDS_FIX)
+
+    def test_review_of_older_clean_files_sends_the_unit_back(self) -> None:
+        write(self.out(LEDGER) / "ledger_balance" / "extra.py", "VALUE = 1\n")
+        self.verify(LEDGER, env=NO_SANDBOX)
+        coverage = self.check(LEDGER, "reviewer-coverage")
+        self.assertEqual(coverage["status"], "fail")
+        self.assertEqual(coverage["notes"], [UNBOUND_REVIEW])
 
     def test_test_program_outside_the_clean_files_is_refused(self) -> None:
         program = write(self.tmp / "checkout" / "run_tests.py", "print('ok')\n")
@@ -859,6 +889,23 @@ class ReportTest(Gate2Case):
         self.assertFalse(report["final"])
         self.assertIn("| scaffold | build | needs-fix |", (self.c / "report.md").read_text(encoding="utf-8"))
         self.assert_source_blind((self.k / "units" / "scaffold" / "fixes.json").read_text(encoding="utf-8"))
+
+    def test_report_shows_a_unit_incident_that_gate2_did_not_verify(self) -> None:
+        write(self.c / "units" / LEDGER / "incidents" / "inc-0badf00d.json",
+              {"incident_id": "inc-0badf00d", "detected": "2026-12-07T10:00:00+00:00", "artifact": "role writer",
+               "checks": ["domain-snapshot"], "action": "escalated-to-user", "notes": "1 write outside the set"})
+        report = self.report()
+        self.assertEqual(self.outcomes(report)[LEDGER], "incident")
+        self.assertEqual(self.outcomes(report)[PRICING], "pending")
+
+    def test_report_shows_a_unit_that_failed_its_reviews(self) -> None:
+        from intakelib.recreate import app_report, cmd_status
+
+        units = [{"unit": LEDGER, "state": "failed"}, {"unit": PRICING, "state": "written"}]
+        with mock.patch.object(cmd_status, "report", return_value={"units": units}):
+            report = app_report.build(self.task)
+        self.assertEqual(self.schema_errors(report, "app-report"), [])
+        self.assertEqual((self.outcomes(report)[LEDGER], self.outcomes(report)[PRICING]), (FAILED, "pending"))
 
     def test_report_waits_for_the_task_lock(self) -> None:
         from intakelib.recreate import gate2

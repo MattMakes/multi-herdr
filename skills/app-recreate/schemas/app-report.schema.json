@@ -28,9 +28,9 @@
       "properties": {
         "capability_id": {"$ref": "#/$defs/id"},
         "decision": {"enum": ["build", "later", "never"]},
-        "outcome": {"description": "error means the GATE 2 record exists but cannot be read.",
-                    "enum": ["passed", "failed", "blocked", "needs-fix", "unverified", "pending", "error", "later",
-                             "never"]},
+        "outcome": {"description": "error means the GATE 2 record exists but cannot be read. incident means an incident stops the unit.",
+                    "enum": ["passed", "failed", "blocked", "needs-fix", "unverified", "pending", "error", "incident",
+                             "later", "never"]},
         "reasons": {"type": "array", "items": {"$ref": "#/$defs/line"}},
         "blocked_by": {"type": "array", "items": {"$ref": "#/$defs/id"}},
         "fix_iterations": {"type": "integer", "minimum": 0, "maximum": 3},

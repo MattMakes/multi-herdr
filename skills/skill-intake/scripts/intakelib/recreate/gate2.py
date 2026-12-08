@@ -407,6 +407,9 @@ def _not_passed(unit: Unit, review: dict) -> bool:
     return review.get("verdict") != "pass"
 
 
+REVIEW = "review.json"
+UNBOUND_REVIEW = ("review.json is not the report of the last done reviewer of this unit, "
+                  "or the clean files changed after that review")
 REVIEW_RULES = (
     (_bad_shape, "K/units/<unit>/review.json is missing or fails unit-report.schema.json"),
     (_other_unit, "review.json is not the reviewer report of this unit"),
@@ -435,10 +438,42 @@ def missing_items(spec: dict, review: dict) -> list[str]:
     return behaviors + [s for s in _ids(spec.get("scenarios"), "scenario_id") if not {s} <= verdicts & scenarios]
 
 
+def review_bytes(t: Task, unit_id: str) -> bytes | None:
+    try:
+        return app_roles.read_plain(t.k / "units" / unit_id / REVIEW, t.k)
+    except app_scan.ArtifactError:
+        return None
+
+
+def parsed_review(data: bytes | None):
+    try:
+        return None if data is None else app_scan.parse_json(data, REVIEW)
+    except app_scan.ArtifactError:
+        return None
+
+
+def last_review(t: Task, unit_id: str) -> dict | None:
+    done = [w for w in app_roles.workers(t) if w.get("unit") == unit_id and w["role"] == "reviewer"]
+    return max((w for w in done if w["state"] == "done"), key=lambda w: w["ended_at"], default=None)
+
+
+def review_bound(t: Task, unit_id: str, data: bytes) -> bool:
+    last = last_review(t, unit_id)
+    if last is None or last.get("report_sha256") != app_roles.sha256(data):
+        return False
+    return last.get("tree_sha256") == app_roles.clean_tree(t, unit_id)
+
+
+def read_review(t: Task, unit: Unit) -> tuple[object, str | None]:
+    data = review_bytes(t, unit.unit_id)
+    review = parsed_review(data)
+    problem = _review_problem(unit, review)
+    return review, problem or (None if review_bound(t, unit.unit_id, data) else UNBOUND_REVIEW)
+
+
 def check_coverage(t: Task, unit: Unit) -> Check:
     check = Check(COVERAGE)
-    review = app_roles.read_doc(t.k / "units" / unit.unit_id / "review.json", t.k)
-    problem = _review_problem(unit, review)
+    review, problem = read_review(t, unit)
     if problem:
         check.fail(problem)
         return check
