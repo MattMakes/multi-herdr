@@ -1,0 +1,259 @@
+schema_version: 1
+skill: video-motion-match
+source_digest: "sha256:89fb485749b152f89af6d5afa12b6a61a8eaf51c75483719b18cb9522ca8a1ac"
+kind: workflow
+intent: >-
+  Rebuild the movement of a reference clip, GIF or frame folder as a
+  deterministic scene. Measure the reference into keyframes, a contact sheet
+  and a motion-spec.json, build the scene on the seek contract, then loop
+  scripts/compare_frames.py until mean SSIM and mean box IoU reach 0.85 or 6
+  rounds pass. It also covers the motion-faithful level for a rebuild in the
+  project's own brand: a motion table, easing fit, spring fit, activity curve
+  and pass numbers that compare timing without pixels.
+triggers:
+  - phrase: "rebuild the movement of a reference clip or GIF"
+    when: "the operator gives a reference video, GIF or frame folder and asks for motion like this"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "storyboard beat names a reference clip"
+    when: "a storyboard beat points at a reference clip for its motion"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "contact sheet without ffmpeg drawtext"
+    when: "keyframe tiles need frame number, timestamp and tau labels and ffmpeg has no drawtext filter"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Decompose the reference}
+  - phrase: "compare_frames.py fails the gate"
+    when: "compare_frames.py exits 1 because mean SSIM or mean IoU is below 0.85"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Compare and iterate}
+  - phrase: "rebuild in own brand cannot match pixels"
+    when: "the rebuild uses the project's own brand, copy or characters and must match timing and easing, not the picture"
+    depth: 1
+    source: {file: SKILL.md, section: "Timing and easing, apart from pixels"}
+  - phrase: "choose fidelity level before measuring"
+    when: "a spec.md with target, destination and fidelity must be written before measurement"
+    depth: 2
+    source: {file: references/motion-fidelity.md, section: Choose the fidelity first}
+  - phrase: "fit the easing curve to measured progress"
+    when: "the progress at 1/4, 1/2 and 3/4 of a move is measured and an easing family must be chosen"
+    depth: 2
+    source: {file: references/motion-fidelity.md, section: Fit the easing}
+  - phrase: "overshoot means spring"
+    when: "a move passes its end value by more than 2 percent of the travel"
+    depth: 2
+    source: {file: references/motion-fidelity.md, section: Fit the easing}
+  - phrase: "activity curve of reference and render"
+    when: "timing must be compared without colour, copy or art"
+    depth: 2
+    source: {file: references/motion-fidelity.md, section: The activity curve}
+  - phrase: "pass numbers for a motion-faithful rebuild"
+    when: "the report needs timing error, easing match and travel limits"
+    depth: 2
+    source: {file: references/motion-fidelity.md, section: "Pass numbers, motion-faithful"}
+  - phrase: "follower that lags a target is stateful"
+    when: "an element follows a target frame by frame and the scene must stay seek-safe"
+    depth: 2
+    source: {file: references/motion-fidelity.md, section: Details that decide a match}
+  - phrase: "compare_frames.py --self-test"
+    when: "the script itself or the size budgets of the 3 video motion skills must be checked"
+    depth: 2
+    source: {file: scripts/compare_frames.py, section: self_test}
+  - phrase: "compare_frames.py exit 2 bad input"
+    when: "the script exits 2 because an input is missing, has no frames or a spec is malformed"
+    depth: 2
+    source: {file: scripts/compare_frames.py, section: main}
+skill_links:
+  - type: depends_on
+    target: video-motion
+    reason: "the rebuilt scene follows the seek contract (window.__seekToFrame and a paused GSAP timeline) that video-motion defines."
+  - type: composes_with
+    target: video-character
+    when: ["the reference clip shows a character"]
+    reason: "a character in the reference is rebuilt with the video-character skill."
+  - type: composes_with
+    target: video-motion-craft
+    when: ["the fitted spring needs the closed-form spring formula"]
+    reason: "motion-fidelity.md names timing-and-easing.md of video-motion-craft for the closed-form spring."
+  - type: composes_with
+    target: video-storyboard
+    when: ["a storyboard beat names a reference clip"]
+    reason: "the storyboard beat is one entry trigger; the beat supplies the scene id and the clip."
+  - type: composes_with
+    target: video-render
+    reason: "step 4.1 renders the candidate at each keyframe tau with the render step of the pipeline."
+  - type: similar_to
+    target: video-qa
+    reason: "both gate a video scene with measured checks; video-qa covers the finished video, this skill covers reference motion."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the reference, the target size and the fidelity level."
+    entry_conditions: ["a reference clip, GIF or frame folder exists"]
+    exit_conditions: ["fps, width, height, MOTION.md and BRAND.md tokens are read and the fidelity is written down"]
+    steps:
+      - id: read-inputs
+        when: "the task starts"
+        do: "Read the reference path, the target fps, width and height from timeline.json, and the MOTION.md and BRAND.md tokens. Work from the video project folder."
+        check: "the reference, fps, width, height and tokens are all known"
+        source: {file: SKILL.md, section: Inputs}
+      - id: write-fidelity
+        when: "the rebuild uses the project's own brand, copy or characters, or the operator wants a close recreation"
+        do: "Write target, destination and fidelity (motion-faithful or pixel-faithful) at the top of motion-match/<scene-id>/spec.md before measuring."
+        check: "spec.md holds 3 lines: target, destination and fidelity level"
+        needs: [read-inputs]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/motion-fidelity.md, section: Choose the fidelity first}
+  - id: decompose
+    type: ACQUIRE
+    goal: "Measure the reference into frames, keyframes, a contact sheet and a spec."
+    entry_conditions: ["the inputs are read"]
+    exit_conditions: ["ref/keyframes, contact-sheet.png and motion-spec.json exist"]
+    steps:
+      - id: probe-reference
+        when: "the reference is a video file"
+        do: "Run ffprobe to read width, height, r_frame_rate and duration."
+        check: "ffprobe prints the JSON of the stream and the duration"
+        needs: [read-inputs]
+        source: {file: SKILL.md, section: 1. Decompose the reference}
+      - id: extract-frames
+        when: "the reference is probed"
+        do: "Extract all frames at the target fps and size into motion-match/<scene-id>/ref/all/ with ffmpeg."
+        check: "ref/all/ holds f%05d.png files"
+        needs: [probe-reference]
+        source: {file: SKILL.md, section: 1. Decompose the reference}
+      - id: find-keyframes
+        when: "the frames are extracted"
+        do: "Run the ffmpeg scene filter to list pts_time of each change. Add the first frame, the last frame and the start and end of each visible move. Keep 6 to 16 keyframes."
+        check: "6 to 16 keyframes exist in ref/keyframes/ as k<NN>.png in time order"
+        needs: [extract-frames]
+        source: {file: SKILL.md, section: 1. Decompose the reference}
+      - id: make-contact-sheet
+        when: "the keyframes are copied"
+        do: "Write contact-sheet.html with a CSS grid of img tiles and HTML captions (frame, seconds, tau). Capture it with headless Chrome through horch browser run-exclusive. Do not use ffmpeg drawtext."
+        check: "contact-sheet.png exists and each tile shows frame number, timestamp and tau"
+        needs: [find-keyframes]
+        source: {file: SKILL.md, section: 1. Decompose the reference}
+      - id: write-motion-spec
+        when: "the keyframes are measured"
+        do: "Write motion-spec.json with schema_version, source, keyframes (tau, frame, t_sec, foreground_bbox) and layers with tracks of normalized boxes, opacity, transform and easing. Measure boxes on the extracted frames."
+        check: "motion-spec.json lists every keyframe tau in [0, 1] and every box as [x, y, w, h] fractions"
+        needs: [find-keyframes]
+        source: {file: SKILL.md, section: 2. motion-spec.json}
+      - id: write-motion-table
+        when: "the fidelity is motion-faithful"
+        do: "Write a table with 1 row per element per property: from and to, start, duration, easing and stagger, from the source animation, a tracked fit or frames read by eye."
+        check: "the table has no cell with a question mark"
+        needs: [write-motion-spec]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/motion-fidelity.md, section: The motion table}
+  - id: reason
+    type: REASON
+    goal: "Fit easing and springs to the measured progress."
+    entry_conditions: ["progress of each move is measured at 1/4, 1/2 and 3/4"]
+    exit_conditions: ["each move has an easing family and a curve, or a spring"]
+    steps:
+      - id: fit-easing
+        when: "a move has measured progress at 25, 50 and 75 percent of its time"
+        do: "Pick the easing family from the share of travel done at 1/3 of the time. Compute each candidate bezier at the measured times and keep the one with the smallest RMS error."
+        check: "the chosen curve has an error of 0.05 or less"
+        needs: [write-motion-spec]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/motion-fidelity.md, section: Fit the easing}
+      - id: fit-spring
+        when: "a move overshoots its end by more than 2 percent of the travel"
+        do: "Take the damping ratio from the overshoot and omega = 4 / (zeta * settle_sec) from the settle time. Use the closed-form spring of video-motion-craft."
+        check: "the spring has a damping ratio and a frequency, and no stateful follower remains"
+        needs: [fit-easing]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/motion-fidelity.md, section: Fit the easing}
+  - id: rebuild
+    type: ACT
+    goal: "Build the scene so each tween sits at tau times scene duration."
+    entry_conditions: ["motion-spec.json exists"]
+    exit_conditions: ["scenes/<scene-id>/index.html seeks to any frame"]
+    steps:
+      - id: build-scene
+        when: "motion-spec.json is written"
+        do: "Build scenes/<scene-id>/index.html with window.__seekToFrame and a paused GSAP timeline. Place every tween at tau * duration_sec. Use the spec boxes, opacity, transforms and easing, and the project's tokens for colour and type."
+        check: "the scene seeks to any frame and frame 0 matches frame 0 of the reference"
+        needs: [write-motion-spec]
+        source: {file: SKILL.md, section: 3. Rebuild}
+  - id: compare
+    type: VERIFY
+    goal: "Pass the numeric gate against the reference."
+    entry_conditions: ["the scene is built"]
+    exit_conditions: ["compare_frames.py exits 0 and the report is saved"]
+    steps:
+      - id: render-keyframes
+        when: "the scene is built or changed"
+        do: "Render the candidate at each keyframe tau into motion-match/<scene-id>/rendered/ with the render step of the pipeline. The frame index is round(tau * (frame_count - 1))."
+        check: "rendered/ holds 1 frame per keyframe tau"
+        needs: [build-scene]
+        source: {file: SKILL.md, section: 4. Compare and iterate}
+      - id: run-compare
+        when: "the keyframes are rendered"
+        do: "Run python3 <skill-dir>/scripts/compare_frames.py with --ref, --rendered, --spec, --out qa/motion-match-check.json and --diff-strip."
+        check: "exit 0 pass, 1 gate fail, 2 bad input; mean SSIM and mean IoU are both 0.85 or more"
+        needs: [render-keyframes]
+        source: {file: SKILL.md, section: The script}
+      - id: compare-motion
+        when: "the fidelity is motion-faithful"
+        do: "Make the activity curve of the reference and of the render with ffmpeg signalstats. Compare the motion window, the peak and the curve shape after a shift of up to 15 frames. Check the pass numbers: timing 0.08 s, stagger 0.04 s, travel 10 percent, stillness."
+        check: "every pass number is within its limit"
+        needs: [render-keyframes]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/motion-fidelity.md, section: "Pass numbers, motion-faithful"}
+  - id: iterate
+    type: RECOVER
+    goal: "Fix the worst frame, one cause at a time."
+    entry_conditions: ["compare_frames.py exits 1"]
+    exit_conditions: ["the gate passes, or 6 rounds are used"]
+    steps:
+      - id: fix-worst-frame
+        when: "the gate fails"
+        do: "Read qa/motion-match-check.json and fix the frame at worst_tau first. Low IoU is a wrong box or transform. Good IoU with low SSIM is a wrong shape, colour, blur or lagging easing. Read the diff strip. Change 1 cause per round and run the check again."
+        check: "the next run shows a better mean SSIM or mean IoU for the frame at worst_tau"
+        needs: [run-compare]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 4. Compare and iterate}
+  - id: report
+    type: FINALIZE
+    goal: "Deliver the files and the numbers."
+    entry_conditions: ["the gate passes, or 6 rounds are used"]
+    exit_conditions: ["the output files exist and the report holds the numbers and the remaining defect"]
+    steps:
+      - id: report-result
+        when: "the gate passes or the rounds run out"
+        do: "Keep ref/keyframes/, contact-sheet.png, motion-spec.json, scenes/<scene-id>/index.html, qa/motion-match-check.json and qa/motion-match-diff-strip.png. Report the numbers of the last round and any remaining defect. Never loosen a limit quietly."
+        check: "the report holds mean SSIM, mean IoU, mismatch ratios and the remaining defect"
+        needs: [run-compare]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "After 6 rounds without a pass, SKILL.md says to report the numbers, but gives no check that a failed gate is not shipped as a pass."
+    target: fix-worst-frame
+  - code: other
+    severity: low
+    detail: "The motion-faithful gate (pass numbers in motion-fidelity.md) is not linked from the verify steps of SKILL.md; compare_frames.py enforces only SSIM and IoU. The body says 5 rounds in motion-fidelity.md and 6 rounds in SKILL.md."
+    target: compare-motion
+  - code: untriggered_step
+    severity: low
+    detail: "The step that writes spec.md and the 2 fidelity levels are in the reference only; SKILL.md body does not tell when to choose the level."
+    target: write-fidelity
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md and the script rely on horch browser run-exclusive and horch browser binary, and CHROME_PATH or a fixed macOS Chrome path; no check says what to do on Linux."
+    target: make-contact-sheet
+  - code: other
+    severity: low
+    detail: "compare_frames.py --self-test also checks the size budgets (12288 bytes) of video-motion, video-character and video-motion-match by name; a failed budget of a sibling skill fails the self-test of this skill."
+    target: run-compare
