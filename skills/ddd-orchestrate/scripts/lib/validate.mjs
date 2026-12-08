@@ -422,10 +422,11 @@ function checkDefine(rep, A, dddDir) {
   }
 }
 
+const BALANCE_UNRATED = "integrations[] missing — run ddd balance draft, then rate every integration";
+
 function checkBalance(rep, A) {
-  if (!Array.isArray(get(A.balance, "integrations"))) {
-    rep.err("balance", "integrations[] missing — run ddd balance draft, then rate every integration");
-  }
+  const rated = Array.isArray(get(A.balance, "integrations"));
+  if (!rated) rep.err("balance", BALANCE_UNRATED);
 }
 
 // Light chain check; `ddd contracts check` is the deep gate (schemas, examples, TODOs).

@@ -20,12 +20,9 @@ function workspaceCopy(t) {
   return dir;
 }
 
-function statusRowSteps(stdout) {
-  return stdout
-    .split('\n')
-    .map(line => line.split(/\s+/)[0])
-    .filter(word => STEPS.includes(word));
-}
+const firstWord = line => line.split(/\s+/)[0];
+const isStep = word => STEPS.includes(word);
+const statusRowSteps = stdout => stdout.split('\n').map(firstWord).filter(isStep);
 
 test('validate --status lists the 10 steps in order and names the next step', t => {
   const dir = workspaceCopy(t);
