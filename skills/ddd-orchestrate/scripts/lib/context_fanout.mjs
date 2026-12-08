@@ -147,14 +147,17 @@ const SPECS = {
   contracts: { slice: (p) => list(p, "entries"), target: "entries", refs: contractsErrors, unique: "id" },
 };
 
-function readPartial(file, rel) {
-  if (!fs.existsSync(file)) return { errors: [`${rel}: file not found`] };
+function parsePartial(file, rel) {
+  let read;
   try {
-    return { partial: JSON.parse(fs.readFileSync(file, "utf8")), errors: [] };
+    read = { partial: JSON.parse(fs.readFileSync(file, "utf8")), errors: [] };
   } catch (e) {
-    return { errors: [`${rel}: invalid JSON: ${e.message}`] };
+    read = { errors: [`${rel}: invalid JSON: ${e.message}`] };
   }
+  return read;
 }
+
+const readPartial = (file, rel) => (fs.existsSync(file) ? parsePartial(file, rel) : { errors: [`${rel}: file not found`] });
 
 function schemaErrors(step, partial) {
   const probs = [];
@@ -162,16 +165,27 @@ function schemaErrors(step, partial) {
   return probs;
 }
 
-function checkPartial(dddDir, step, ctx, up) {
-  const rel = partialRel(step, ctx);
-  if (!contextIds(up).includes(ctx)) return { errors: [`${DECOMPOSE_FILE}: bounded_contexts[] has no context '${ctx}'`] };
+function contentErrors(step, partial, ctx, up) {
+  const own = partial.context === ctx ? [] : [`context: '${partial.context}' is not '${ctx}'`];
+  return [...own, ...SPECS[step].refs(partial, ctx, up)];
+}
+
+function partialErrors(step, partial, ctx, up) {
+  const shape = schemaErrors(step, partial);
+  return shape.length ? shape : contentErrors(step, partial, ctx, up);
+}
+
+const inFile = (rel) => (error) => `${rel}: ${error}`;
+
+function checkFile(dddDir, rel, step, ctx, up) {
   const read = readPartial(path.join(dddDir, rel), rel);
-  if (read.errors.length) return read;
-  const shape = schemaErrors(step, read.partial);
-  if (shape.length) return { errors: shape.map((p) => `${rel}: ${p}`) };
-  const own = read.partial.context === ctx ? [] : [`context: '${read.partial.context}' is not '${ctx}'`];
-  const errors = [...own, ...SPECS[step].refs(read.partial, ctx, up)].map((e) => `${rel}: ${e}`);
+  const errors = read.errors.length ? read.errors : partialErrors(step, read.partial, ctx, up).map(inFile(rel));
   return { partial: read.partial, errors };
+}
+
+function checkPartial(dddDir, step, ctx, up) {
+  const unknown = { errors: [`${DECOMPOSE_FILE}: bounded_contexts[] has no context '${ctx}'`] };
+  return contextIds(up).includes(ctx) ? checkFile(dddDir, partialRel(step, ctx), step, ctx, up) : unknown;
 }
 
 function mergeKeyed(name, key, partials) {
