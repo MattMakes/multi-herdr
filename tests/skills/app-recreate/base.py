@@ -109,7 +109,7 @@ class RecreateTestCase(unittest.TestCase):
 
     @staticmethod
     def child_env() -> dict[str, str]:
-        return {k: os.environ[k] for k in [k for k in os.environ if not scrubbed(k)]}
+        return allowed_values()
 
     def _enter_work_dir(self) -> None:
         self.addCleanup(os.chdir, os.getcwd())
