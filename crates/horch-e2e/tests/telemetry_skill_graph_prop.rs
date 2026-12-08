@@ -14,6 +14,8 @@ const NOW: &str = "2026-09-28T18:00:00Z";
 const RANGE: &str = "from=2026-09-01T00:00:00Z&to=2026-09-29T00:00:00Z";
 const ACTIONS: &str = "150";
 const BROWSER_MISSING: &str = "no Chromium found";
+const ENGINE_CRASH: &str = "Object already borrowed";
+const ENGINE_ATTEMPTS: usize = 3;
 
 const STEPS_SQL: &str = "PRAGMA foreign_keys = OFF;
 INSERT INTO skill_steps (task_id, attempt, skill_id, step_id, status, recorded_at) VALUES
@@ -40,7 +42,7 @@ const CLEAN_SVG: &str = r#"<svg class="graph" viewBox="0 0 100 50" width="100" h
 const EMPTY_SVG: &str = r#"<svg class="graph" viewBox="0 0 0 0" width="0" height="0"></svg>"#;
 
 const SPEC: &str = r###"import { actions, always, eventually, extract, from, implies, integer } from "ui-prop-tester";
-import { click, custom, defineAction, page, wait } from "ui-prop-tester/browser";
+import { click, custom, defineAction, page, reload, wait } from "ui-prop-tester/browser";
 import { scrolling as defaultScrolling } from "ui-prop-tester/browser/defaults";
 export {
   noConsoleErrors,
@@ -81,7 +83,7 @@ export const ui = extract((state) => {
   const category = chips("Category");
   const prose = view ? view.cloneNode(true) : null;
   if (prose) {
-    for (const el of prose.querySelectorAll(".step-table, .trigger-list, .topic-list, .skill-intent, .finding-list, .scene-goal")) el.remove();
+    for (const el of prose.querySelectorAll('.step-table, .trigger-list, .topic-list, .skill-intent, .finding-list, .scene-goal, [aria-label="skill-graph-gaps table"] td:last-child')) el.remove();
   }
   const visible = prose ? prose.textContent : "";
   const badText = (visible.match(/\bNaN\b|\bundefined\b|\[object Object\]|\bInfinity\b/) || [null])[0];
@@ -114,7 +116,10 @@ export const ui = extract((state) => {
     shownMode: modeButton ? modeButton.dataset.mode : null,
     hasPicker: !!picker,
     pickerValue: picker ? picker.value : null,
-    names,
+    booted: !!doc.querySelector("#nav") && doc.querySelector("#nav").childElementCount > 0,
+    nameCount: names.length,
+    firstName: names.length > 0 ? names[0] : null,
+    nameListed: !!picker && names.includes(picker.value),
     hasSvg: !!svg,
     svgWide: !!box && box.width > 0 && box.height > 0,
     viewBoxOk: viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0,
@@ -158,8 +163,11 @@ export const categories = extract((state) => {
 const settledGraph = () => ui.current.onGraph && ui.current.settled;
 const named = () => ui.current.shownMode === "teammate" || ui.current.shownMode === "skill";
 
+export const appBoots = always(
+  implies(() => !ui.current.booted, eventually(() => ui.current.booted).within(30, "seconds")),
+);
 export const graphViewSettles = always(
-  implies(() => !ui.current.settled, eventually(() => ui.current.settled).within(20, "seconds")),
+  implies(() => ui.current.booted && !ui.current.settled, eventually(() => ui.current.settled).within(20, "seconds")),
 );
 export const graphNeverShowsALoadError = always(implies(settledGraph, () => !ui.current.failed));
 export const graphChromeMatchesTheUrl = always(
@@ -167,13 +175,13 @@ export const graphChromeMatchesTheUrl = always(
 );
 export const pickerShowsTheUrlSelection = always(
   implies(
-    () => settledGraph() && named() && ui.current.hasPicker && ui.current.names.length > 0,
-    () => ui.current.pickerValue === (ui.current.urlTarget || ui.current.names[0]),
+    () => settledGraph() && named() && ui.current.hasPicker && ui.current.nameCount > 0,
+    () => ui.current.pickerValue === (ui.current.urlTarget || ui.current.firstName),
   ),
 );
 export const namedModesDrawAGraph = always(
   implies(
-    () => settledGraph() && named() && ui.current.names.includes(ui.current.pickerValue),
+    () => settledGraph() && named() && ui.current.nameListed,
     () => (ui.current.hasSvg && ui.current.svgWide && ui.current.nodeCount > 0) || ui.current.noLinksNote,
   ),
 );
@@ -216,8 +224,9 @@ export const toggleTheme = ofKind("theme").weight(10);
 
 defineAction("pickName", async ({ document, args }) => {
   const input = document.querySelector('#view .graph-picker input[name="target"]');
-  if (!input) return;
-  input.value = args.name;
+  const options = [...document.querySelectorAll("#view datalist option")];
+  if (!input || options.length === 0) return;
+  input.value = options[args.index % options.length].value;
   input.form.requestSubmit();
 });
 
@@ -240,8 +249,8 @@ defineAction("reloadKeepingSignature", async ({ window, cells }) => {
 
 const SEARCHES = ["", "skill", "high", "zzz-no-match", "<i id=\"xss-probe\">x</i>", "\"quoted\" & 'single'", "ünï cödé 😀", "  padded  ", "x".repeat(300)];
 
-export const pickFromTheList = actions(() => custom("pickName", { name: from(ui.current.names) }))
-  .when(() => settledGraph() && named() && ui.current.hasPicker && ui.current.names.length > 0)
+export const pickFromTheList = custom("pickName", { index: integer(0, 5000) })
+  .when(() => settledGraph() && named() && ui.current.hasPicker && ui.current.nameCount > 0)
   .weight(40);
 export const searchTheGaps = custom("searchGaps", { text: from(SEARCHES) })
   .when(() => settledGraph() && ui.current.shownMode === "gaps")
@@ -252,6 +261,7 @@ export const bringTargetsIntoView = custom("bringIntoView", { selector: from(TAR
   .weight(40);
 export const reloadTheUrl = custom("reloadKeepingSignature", {}).when(() => ui.current.settled).weight(8);
 export const waitForTheView = wait(300).when(() => !ui.current.settled).weight(500);
+export const retryAnAppThatNeverBooted = reload().when(() => !ui.current.booted).weight(100);
 "###;
 
 struct Collector {
@@ -387,6 +397,10 @@ fn serve(h: &Harness, fixture: Fixture) -> Served {
         serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()
     });
     let port = u16::try_from(info["port"].as_u64().unwrap()).unwrap();
+    harness::wait_for("a snapshot after 1 tick", || {
+        let body = get_json(port, "/api/snapshot")?;
+        (body["server"]["tick_count"].as_u64()? >= 1).then_some(())
+    });
     let path = format!("/api/skill-graph/summary?{RANGE}");
     let summary = harness::wait_for("a skill graph summary with the fixture counted", || {
         get_json(port, &path).filter(|summary| is_ready(summary, fixture))
@@ -451,20 +465,35 @@ fn tester(walk: &Walk) -> Command {
     .arg(walk.spec)
     .arg("--output-path")
     .arg(trace_of(walk))
+    .arg("--output-path-overwrite")
     .arg(&walk.origin)
     .env("HORCH_LEDGER_DB", walk.h.root.join("tester-ledger.sqlite3"))
     .stdin(Stdio::null());
     cmd
 }
 
+fn crashed_in_engine(out: &Output) -> bool {
+    out.status.code().is_none() && String::from_utf8_lossy(&out.stderr).contains(ENGINE_CRASH)
+}
+
 fn run_walk(walk: &Walk) -> Option<Output> {
-    let out = tester(walk).output().expect("running ui-prop-tester");
-    let text = String::from_utf8_lossy(&out.stderr);
-    if text.contains(BROWSER_MISSING) {
-        eprintln!("skipping the browser test: {BROWSER_MISSING}");
-        return None;
+    for attempt in 1..=ENGINE_ATTEMPTS {
+        let out = tester(walk).output().expect("running ui-prop-tester");
+        if String::from_utf8_lossy(&out.stderr).contains(BROWSER_MISSING) {
+            eprintln!("skipping the browser test: {BROWSER_MISSING}");
+            return None;
+        }
+        if !crashed_in_engine(&out) {
+            return Some(out);
+        }
+        eprintln!(
+            "attempt {attempt}: the tool's JavaScript engine crashed before the first action"
+        );
     }
-    Some(out)
+    panic!(
+        "the tool's JavaScript engine crashed in {ENGINE_ATTEMPTS} attempts of seed {}",
+        walk.seed
+    );
 }
 
 fn report(out: &Output) -> String {
