@@ -18,7 +18,7 @@ from pathlib import Path
 from .. import evidence, sandbox, schema, sweep
 from ..scan import strings_of
 from ..task import Task, TaskError, is_within, now
-from . import app_roles, app_scan, app_triage, cmd_standin, cmd_status, copied_text, gate1
+from . import app_domain, app_roles, app_scan, app_triage, cmd_standin, cmd_status, copied_text, gate1
 from . import runner, standin, state
 
 MAX_FIX_ITERATIONS = 3
@@ -27,6 +27,7 @@ PASS, FAIL, NOT_RUN = "pass", "fail", "unverified"
 HANDOFF, COVERAGE, EXECUTION = "handoff-integrity", "reviewer-coverage", "sandbox-execution"
 SECURITY, COPIED, DOMAIN = "security-resweep", "copied-text", "domain-snapshot"
 RECORD = "verify.json"
+SCAFFOLD = app_domain.SCAFFOLD
 FIXES = "fixes.json"
 FILE_LIMIT = 1_000_000
 REFERENCE_LIMIT = 8 << 20
@@ -141,10 +142,6 @@ def read_tree(k: Path, rel: str) -> Tree:
     return tree
 
 
-def unit_prefix(unit: str) -> str:
-    return f"units/{unit}/out/"
-
-
 def fix_entry(rel: str, lines: tuple[int, int], kind: str, rule: str) -> dict:
     return {"file": rel, "lines": [max(lines[0], 1), max(lines[1], lines[0], 1)], "check_kind": kind,
             "rule_id": rule}
@@ -159,7 +156,7 @@ class Unit:
     review: dict | None = None
 
     def owns(self, rel: str) -> bool:
-        return rel.startswith(unit_prefix(self.unit_id))
+        return rel.startswith(app_domain.out_prefix(self.unit_id))
 
 
 def _place(check: Check, unit: Unit, entry: dict, what: str) -> None:
@@ -249,6 +246,8 @@ def _handoff_problem(unit_id: str, item: dict, body: bytes | None) -> str | None
 
 def check_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
     check = Check(HANDOFF)
+    if unit.unit_id == SCAFFOLD:
+        return check
     item = items.get(unit.unit_id) or {}
     body = _spec_bytes(t, item)
     problem = _handoff_problem(unit.unit_id, item, body)
@@ -658,7 +657,7 @@ def read_graph(t: Task) -> Graph:
     if not isinstance(nodes, list):
         raise TaskError("no readable C/graph.json with unit nodes; run recreate graph first")
     pairs = [p for p in map(_node_deps, nodes) if p]
-    return Graph(dict(pairs))
+    return Graph({cap: [*deps, SCAFFOLD] for cap, deps in pairs if cap != SCAFFOLD})
 
 
 def read_record(t: Task, unit: str) -> dict | None:
@@ -762,6 +761,8 @@ class Run:
 
 
 def load_unit(t: Task, unit: str) -> Unit:
+    if unit == SCAFFOLD:
+        return Unit(unit, read_tree(t.k, "out"), Tree(t.k / "out", "out/"))
     return Unit(unit, read_tree(t.k, f"units/{unit}/out"), read_tree(t.k, "out"))
 
 
@@ -830,17 +831,28 @@ def task_lock(t: Task):
         os.close(fd)
 
 
-def choose(build: list[str], items: dict[str, dict], asked: list[str] | None) -> list[str]:
+def scaffold_written(t: Task) -> bool:
+    out = t.k / "out"
+    if out.is_symlink() or (out.exists() and not out.is_dir()):
+        return True
+    return out.is_dir() and any(out.iterdir())
+
+
+def ready_units(t: Task, items: dict[str, dict]) -> set[str]:
+    return set(items) | ({SCAFFOLD} if scaffold_written(t) else set())
+
+
+def choose(build: list[str], ready: set[str], asked: list[str] | None) -> list[str]:
     if not asked:
-        return [u for u in build if u in items]
+        return [u for u in build if u in ready]
     unknown = sorted(set(asked) - set(build))
     if unknown:
         raise TaskError(f"not a unit marked build at GATE 1: {', '.join(unknown)}")
-    return sorted(set(asked))
+    return [u for u in build if u in asked]
 
 
 def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout: float) -> dict[str, dict]:
-    build = gate1.groups(gate1.require_gate1_approved(t))["build"]
+    build = [SCAFFOLD, *app_roles.build_units(gate1.require_gate1_approved(t))]
     with task_lock(t):
         run = Run(t, build, read_graph(t), References(t, limits), timeout)
         verify_chosen(run, asked)
@@ -850,7 +862,7 @@ def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout
 
 def verify_chosen(run: Run, asked: list[str] | None) -> None:
     items = package_items(run.t)
-    for unit_id in choose(run.build, items, asked):
+    for unit_id in choose(run.build, ready_units(run.t, items), asked):
         run.results[unit_id] = verify_unit(run, unit_id, items)
         save(run.t, run.results[unit_id])
 

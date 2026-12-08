@@ -144,13 +144,23 @@ def _has_incident(t: Task, unit: str) -> bool:
     return folder.exists() and (folder.is_symlink() or any(folder.iterdir()))
 
 
+def scaffold_stage(board: Board, unit: str) -> tuple[str, str | None]:
+    return clean_stage(board, unit) if board.contract == "recorded" else ("pending", None)
+
+
+def _stage_of(board: Board, unit: str):
+    if unit == app_roles.SCAFFOLD:
+        return scaffold_stage
+    return clean_stage if unit in board.handed else draft_stage
+
+
 def unit_stage(board: Board, unit: str) -> tuple[str, str | None]:
     if _has_incident(board.t, unit):
         return "incident", None
     running = board.running(unit)
     if running:
         return f"{running[-1]['role']}-running", None
-    return clean_stage(board, unit) if unit in board.handed else draft_stage(board, unit)
+    return _stage_of(board, unit)(board, unit)
 
 
 def unit_action(board: Board, unit: str, step: str) -> dict:

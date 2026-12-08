@@ -9,6 +9,7 @@ from ..task import Task, TaskError, is_within, now, write_json
 
 CHECK = "domain-snapshot"
 SHOWN = 50
+SCAFFOLD = "scaffold"
 LETTERS = {"contaminated": "C", "drafts": "D", "clean": "K"}
 WRITE_SETS = {
     "observer": ("C/runs/{run}.json", "C/runs/{run}/**"),
@@ -16,9 +17,12 @@ WRITE_SETS = {
     "analyst": ("D/drafts/{unit}/**",),
     "sanitizer": ("D/drafts/{unit}/**",),
     "contract": ("K/contract.json",),
+    "scaffold": ("K/out/**", "K/units/{unit}/report.json"),
+    "scaffold-review": ("K/units/{unit}/review.json",),
     "writer": ("K/units/{unit}/out/**", "K/units/{unit}/report.json"),
     "reviewer": ("K/units/{unit}/out/**", "K/units/{unit}/review.json"),
 }
+SET_KEYS = {("writer", None): "contract", ("writer", SCAFFOLD): "scaffold", ("reviewer", SCAFFOLD): "scaffold-review"}
 CONTROLLER_FILES = ("task.json", "roles.jsonl", "roles.lock", "inventory.json", "fingerprints.json",
                     "asset-manifest.json", "asset-slots.json", "capabilities.json", "graph.json",
                     "gate1-packet.json", "gate1-decision.json", "report.md", "report.json")
@@ -46,7 +50,11 @@ def matches_any(path: str, patterns) -> bool:
 
 
 def set_key(role: str, unit: str | None) -> str:
-    return "contract" if role == "writer" and unit is None else role
+    return SET_KEYS.get((role, unit), role)
+
+
+def out_prefix(unit: str) -> str:
+    return "out/" if unit == SCAFFOLD else f"units/{unit}/out/"
 
 
 def relative(task: Task, path: Path) -> str | None:

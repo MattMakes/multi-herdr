@@ -38,6 +38,8 @@ ERROR_MAX = 200
 REPORTS = {"writer": "report.json", "reviewer": "review.json"}
 EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 PLACEHOLDER = "unit"
+SCAFFOLD = app_domain.SCAFFOLD
+CLEAN_ROLES = ("writer", "reviewer")
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
 
 
@@ -113,9 +115,14 @@ def _fix_unused(c: Claim) -> bool:
     return c.fix and not (c.role == "writer" and c.unit)
 
 
+def _scaffold_drafted(c: Claim) -> bool:
+    return c.unit == SCAFFOLD and c.role not in CLEAN_ROLES
+
+
 CLAIM_RULES = (
     (_unit_missing, "the analyst, sanitizer and reviewer need --unit"),
     (_unit_unused, "--unit is for the analyst, sanitizer, writer and reviewer"),
+    (_scaffold_drafted, f"unit {SCAFFOLD} has no draft: only the writer and the reviewer take it"),
     (_run_missing, "the observer needs --run-id"),
     (_run_unused, "--run-id is for the observer only"),
     (_run_reserved, "--run-id r-<16 hex> is the name of an observe-run folder"),
@@ -145,13 +152,27 @@ def _capability_deps(t: Task) -> dict[str, list[str]]:
     return {str(c.get("capability_id")): [d for d in c.get("depends_on") or [] if isinstance(d, str)] for c in rows}
 
 
-def plan(t: Task, decision: dict) -> dict:
+def build_units(decision: dict) -> list[str]:
     build = gate1.groups(decision)["build"]
+    if SCAFFOLD in build:
+        raise TaskError(f"the capability id {SCAFFOLD} is reserved for the shared clean scaffold in K/out; "
+                        "rename the capability with recreate curate, then decide GATE 1 again")
+    return build
+
+
+def _with_scaffold(build: list[str], layer: dict) -> dict:
+    deps = {u: [SCAFFOLD, *sorted(layer["deps"][u])] for u in build}
+    return {"units": build, "deps": {SCAFFOLD: [], **deps}, "wave": {SCAFFOLD: 0, **layer["wave"]},
+            "waves": [[SCAFFOLD], *layer["waves"]]}
+
+
+def plan(t: Task, decision: dict) -> dict:
+    build = build_units(decision)
     known = _capability_deps(t)
     edges = {u: {d for d in known.get(u, []) if d in build and d != u} for u in build}
-    layer = graph.layers(build, edges)
-    return {"units": build, "deps": {u: sorted(layer["deps"][u]) for u in build}, "wave": layer["wave"],
-            "waves": layer["waves"]}
+    if not build:
+        return {"units": [], "deps": {}, "wave": {}, "waves": []}
+    return _with_scaffold(build, graph.layers(build, edges))
 
 
 def _item_intact(t: Task, item) -> bool:
@@ -221,8 +242,23 @@ def _sanitizer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], li
 
 
 def _clean_reads(t: Task, c: Claim, deps: list[str]) -> list[Path]:
-    upstream = [t.k / "units" / d / "out" for d in deps]
-    return [t.k / "handoff" / c.unit, t.k / "context.json", t.k / "contract.json", *upstream]
+    upstream = [t.k / "units" / d / "out" for d in deps if d != SCAFFOLD]
+    return [t.k / "handoff" / c.unit, t.k / "context.json", t.k / "contract.json", t.k / "out", *upstream]
+
+
+def _scaffold_reads(t: Task) -> list[Path]:
+    return [t.k / "context.json", t.k / "contract.json"]
+
+
+def _scaffold_writer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
+    unit = t.k / "units" / SCAFFOLD
+    fixes = [unit / "fixes.json"] if c.fix else []
+    return _scaffold_reads(t) + fixes, [t.k / "out", unit / "report.json"]
+
+
+def _scaffold_reviewer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
+    unit = t.k / "units" / SCAFFOLD
+    return _scaffold_reads(t) + [t.k / "out", unit / "report.json"], [unit / "review.json"]
 
 
 def _writer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
@@ -240,6 +276,11 @@ def _reviewer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], lis
 
 PATHS = {"observer": _observer_paths, "auditor": _auditor_paths, "analyst": _analyst_paths,
          "sanitizer": _sanitizer_paths, "writer": _writer_paths, "reviewer": _reviewer_paths}
+SCAFFOLD_PATHS = {"writer": _scaffold_writer_paths, "reviewer": _scaffold_reviewer_paths}
+
+
+def _paths_of(c: Claim):
+    return SCAFFOLD_PATHS[c.role] if c.unit == SCAFFOLD else PATHS[c.role]
 
 
 def _observer_section(t: Task, c: Claim) -> list[str]:
@@ -263,7 +304,8 @@ def _report_section(t: Task, c: Claim) -> list[str]:
     report = t.k / "units" / c.unit / REPORTS[c.role]
     lines = ["## Report", "", f"Write {report} as JSON that fits unit-report.schema.json of app-recreate.",
              f'Set "role" to "{c.role}" and "unit" to "{c.unit}".',
-             f"List each file you changed in changed_files, relative to the clean side, as units/{c.unit}/out/<file>."]
+             "List each file you changed in changed_files, relative to the clean side, as "
+             f"{app_domain.out_prefix(c.unit)}<file>."]
     if c.role == "reviewer":
         lines.append('Set "verdict" to "pass" only when every item in "verdicts" is "pass".')
     return lines + [""]
@@ -282,8 +324,17 @@ def _contract_section(t: Task, c: Claim) -> list[str]:
             "It names every handed-off unit in exactly 1 module, in fresh internal names.", ""]
 
 
+def _scaffold_section(t: Task, c: Claim) -> list[str]:
+    if c.unit != SCAFFOLD:
+        return []
+    return ["## Scaffold", "", f"Unit {SCAFFOLD} is the shared clean scaffold in {t.k / 'out'}.",
+            "It holds the project manifest and the entry file of the internal app that the contract names.",
+            "Only the scaffold writer writes it. Each other unit reads it and does not change it.",
+            f'Set "spec_id" in the report to "spec-{SCAFFOLD}".', ""]
+
+
 def _unit_clean_section(t: Task, c: Claim) -> list[str]:
-    return _report_section(t, c) + _fix_section(t, c)
+    return _scaffold_section(t, c) + _report_section(t, c) + _fix_section(t, c)
 
 
 def _clean_section(t: Task, c: Claim) -> list[str]:
@@ -307,7 +358,7 @@ def _header(t: Task, c: Claim, stem: str, controller: str | None) -> list[str]:
 
 
 def _path_lines(t: Task, c: Claim, deps: list[str], status: Path) -> list[str]:
-    reads, writes = PATHS[c.role](t, c, deps)
+    reads, writes = _paths_of(c)(t, c, deps)
     lines = ["", "## Read only these paths", ""] + [f"- {p}" for p in reads]
     return lines + ["", "## Write only these paths", ""] + [f"- {p}" for p in writes] + [f"- {status}", ""]
 
@@ -362,7 +413,7 @@ def _next_number(folder: Path, role: str) -> int:
 
 def _approved_unit(t: Task, c: Claim) -> dict:
     decision = gate1.require_gate1_approved(t)
-    if c.unit and decision["capabilities"].get(c.unit) != "build":
+    if c.unit not in (None, SCAFFOLD) and decision["capabilities"].get(c.unit) != "build":
         raise TaskError(f"unit {c.unit} is not a capability marked build at GATE 1")
     return decision
 
@@ -374,7 +425,7 @@ def _fixes_doc(t: Task, unit: str) -> dict | None:
 
 
 def _bad_fix(entry: dict, unit: str) -> bool:
-    return not entry["file"].startswith(f"units/{unit}/out/") or entry["lines"][0] > entry["lines"][-1]
+    return not entry["file"].startswith(app_domain.out_prefix(unit)) or entry["lines"][0] > entry["lines"][-1]
 
 
 def _unit_fixes(t: Task, c: Claim) -> None:
@@ -391,7 +442,7 @@ def _ready_contract(t: Task, c: Claim, units: list[str]) -> None:
 
 
 def _ready_unit(t: Task, c: Claim, units: list[str]) -> None:
-    if c.unit not in handed_off(t):
+    if c.unit != SCAFFOLD and c.unit not in handed_off(t):
         raise TaskError(f"unit {c.unit} is not handed off; run recreate handoff first")
     if contract_state(t, units) != "recorded":
         raise TaskError("the shared contract is not recorded for every build unit; run recreate contract first")
@@ -437,7 +488,7 @@ def _guard_clean(t: Task, b: Brief, controller: str | None) -> None:
     c = b.claim
     if BRIEF_SIDE[c.role] != "clean":
         return
-    neutral = Claim(c.role, PLACEHOLDER if c.unit else None, None, c.fix)
+    neutral = Claim(c.role, c.unit if c.unit in (None, SCAFFOLD) else PLACEHOLDER, None, c.fix)
     problems = leaks(t, b.text, render(t, neutral, b.number, [], controller), c.role)
     if problems:
         raise RoleError(BRIEF_LEAK, "the clean brief failed the leakage checks: " + "; ".join(problems))
@@ -543,8 +594,24 @@ def _same_scope(w: dict, c: Claim) -> bool:
     return w["role"] == c.role and w.get("run_id") == c.run_id
 
 
+def _scaffold_writer(role: str, unit: str | None) -> bool:
+    return role == "writer" and unit == SCAFFOLD
+
+
+def _capability_clean(role: str, unit: str | None) -> bool:
+    return role in CLEAN_ROLES and unit not in (None, SCAFFOLD)
+
+
+def _scaffold_clash(w: dict, c: Claim) -> bool:
+    a, b = (w["role"], w.get("unit")), (c.role, c.unit)
+    return (_scaffold_writer(*a) and _capability_clean(*b)) or (_scaffold_writer(*b) and _capability_clean(*a))
+
+
+CLASHES = (_contract_clash, _scaffold_clash, _same_scope)
+
+
 def _conflicts(w: dict, c: Claim) -> bool:
-    return w["state"] == "running" and (_contract_clash(w, c) or _same_scope(w, c))
+    return w["state"] == "running" and any(clash(w, c) for clash in CLASHES)
 
 
 def require_free(t: Task, c: Claim) -> None:
@@ -697,7 +764,7 @@ def _read_report(t: Task, w: dict) -> tuple[dict | None, str]:
 
 
 def _scope_problems(report: dict, w: dict) -> list[str]:
-    prefix = f"units/{w['unit']}/out/"
+    prefix = app_domain.out_prefix(w["unit"])
     stray = [f for f in report["changed_files"] if not f.startswith(prefix)]
     checks = [
         (report["role"] != w["role"], f"the report role is not {w['role']}"),
@@ -718,7 +785,8 @@ def contract_problems(t: Task, w: dict) -> list[str]:
     return [] if read_doc(t.k / "contract.json", t.k) is not None else ["the contract writer wrote no K/contract.json"]
 
 
-ARTIFACT_CHECKS = {"writer": report_problems, "reviewer": report_problems, "contract": contract_problems}
+ARTIFACT_CHECKS = {"writer": report_problems, "reviewer": report_problems, "scaffold": report_problems,
+                   "scaffold-review": report_problems, "contract": contract_problems}
 
 
 def _result_problems(t: Task, w: dict, doc) -> list[str]:

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "app-recreate unit report (K/units/<unit>/report.json from the writer, K/units/<unit>/review.json from the reviewer)",
-  "description": "Clean side. The writer report has no verdict. The reviewer report has a verdict, and a pass verdict needs a pass result for every item. Each changed file is relative to K and inside units/<unit>/out/ of its own unit.",
+  "description": "Clean side. The writer report has no verdict. The reviewer report has a verdict, and a pass verdict needs a pass result for every item. Each changed file is relative to K and inside units/<unit>/out/ of its own unit, or inside out/ for unit scaffold, the shared clean scaffold.",
   "type": "object",
   "required": ["role", "unit", "spec_id", "status", "changed_files", "verification"],
   "additionalProperties": false,
@@ -13,7 +13,7 @@
     "changed_files": {
       "type": "array",
       "items": {"type": "string", "maxLength": 1024,
-                "pattern": "^units/[a-z0-9][a-z0-9-]{0,63}/out/(?!.*(^|/)\\.\\.?(/|$))[^/].*$"}
+                "pattern": "^(units/[a-z0-9][a-z0-9-]{0,63}/)?out/(?!.*(^|/)\\.\\.?(/|$))[^/].*$"}
     },
     "verification": {
       "type": "array",
