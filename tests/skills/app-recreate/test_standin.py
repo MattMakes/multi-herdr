@@ -486,12 +486,12 @@ class RefusalTest(StandinTestCase):
         data = capture([*clean_transactions(), tx(16, "GET", "/api/cart", 200, response={PRIVATE: 5})])
         self.assertIn("identifiers", {f["check"] for f in self.report(data, 1)["findings"]})
 
-    def test_a_damaged_public_names_file_is_a_refusal(self) -> None:
+    def test_a_damaged_public_names_file_is_a_finding(self) -> None:
         self.hand_off([PRIVATE], ("GET /api/cart",))
         self.public_names({"public_names": PRIVATE})
-        r = self.build(capture([*clean_transactions(), tx(16, "GET", "/api/cart", 200, response={PRIVATE: 5})]))
-        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("public-names.json", r.stderr)
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/cart", 200, response={PRIVATE: 5})])
+        report = self.report(data, 1)
+        self.assertLessEqual({"public-names", "identifiers"}, checks(report))
 
     def test_a_public_name_does_not_clear_the_same_name_in_a_value(self) -> None:
         self.hand_off([PRIVATE], ("GET /api/cart",))

@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property, partial
+from itertools import chain
 from operator import attrgetter, itemgetter
 from urllib.parse import urlsplit
 
@@ -24,7 +25,6 @@ BUNDLE_LIMIT = app_scan.MAX_ARTIFACT_BYTES
 BUNDLE_REL = "standin/bundle.json"
 REJECTED_REL = "standin/rejected-bundle.json"
 BUILD_RECORD = "standin-build.json"
-PUBLIC_NAMES = "public-names.json"
 DRAFT_KEY = f"D/{BUNDLE_REL}"
 SANITIZER_UNIT = "standin"
 CONTROL = "/__standin/"
@@ -1343,37 +1343,34 @@ def _routes(spec) -> tuple:
     return tuple(r for r in found if r)
 
 
-def _approval(operator: frozenset[str], spec) -> Approval:
-    return Approval(_routes(spec), frozenset(n.casefold() for n in app_scan.public_names(spec)) & operator)
-
-
-def operator_names(t: Task) -> frozenset[str]:
-    path = state.operator_root(t) / PUBLIC_NAMES
-    if not os.path.lexists(path):
-        return frozenset()
-    names = authority.trusted(t, path).doc.get("public_names")
-    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-        raise TaskError(f"refused: O/{PUBLIC_NAMES} has no public_names list of strings; the operator must fix it")
-    return frozenset(n.casefold() for n in names)
+def _approval(spec) -> Approval:
+    return Approval(_routes(spec), frozenset(app_scan.public_names(spec)))
 
 
 def approvals(t: Task) -> list[Approval]:
-    operator = operator_names(t)
     items = app_handoff.read_package(t).get("items") or []
-    return [_approval(operator, authority.trusted(t, t.k / "handoff" / item["file"]).doc) for item in items]
+    return [_approval(authority.trusted(t, t.k / "handoff" / item["file"]).doc) for item in items]
 
 
-def approved_for(found: list[Approval], scope: frozenset) -> frozenset[str]:
+def declared_for(found: list[Approval], scope: frozenset) -> frozenset[str]:
     return frozenset().union(*(a.names for a in found if a.covers(scope)))
 
 
+def _scope_findings(wall, declared: frozenset[str], approved: frozenset[str], texts: list[str]) -> list[Finding]:
+    scan = app_scan.Scan(wall, frozenset(), declared & approved, declared - approved)
+    scan.text("\n".join(sorted(set(texts))), app_scan.DATA_RULES, True)
+    return scan.findings()
+
+
+def _scoped_findings(wall, found: list[Approval], approved: frozenset[str], groups: dict) -> list[Finding]:
+    return list(chain.from_iterable(_scope_findings(wall, declared_for(found, scope), approved, texts)
+                                    for scope, texts in groups.items()))
+
+
 def _name_findings(t: Task, wall, expanded: dict) -> list[Finding]:
-    found, out = approvals(t), []
-    for scope, texts in name_scopes(expanded).groups.items():
-        scan = app_scan.Scan(wall, approved_for(found, scope))
-        scan.text("\n".join(sorted(set(texts))), app_scan.DATA_RULES, True)
-        out += scan.findings()
-    return out
+    approved, problem = app_scan.approved_public_names(t)
+    out = [Finding("public-names", problem, "block")] if problem else []
+    return out + _scoped_findings(wall, approvals(t), approved, name_scopes(expanded).groups)
 
 
 def _value_findings(wall, expanded: dict) -> list[Finding]:
