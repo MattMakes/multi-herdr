@@ -252,13 +252,13 @@ topics:
     summary: "5 checks: queue order, a mid-round death, timeline preview counts, failed spend, a path around a wall."
     source: {file: references/turn-based.md, section: Checks}
 findings:
-  - code: dead_skill_ref
+  - code: unannounced_branch
     severity: low
-    detail: "The Other skills table maps godot-economy-system and godot-gameplay-loops, which exist, but the description names only godot-component-system and godot-ability-system as owners; the other 10 owners appear only in the body."
+    detail: "The description names only godot-component-system and godot-ability-system as owners; the other 10 owner skills appear only in the body table."
     target: SKILL.md
   - code: unannounced_branch
     severity: low
-    detail: "The description omits the deep branches for undo of a turn-based move and the debug collision overlay."
+    detail: "The description omits the deep branches for turn-based undo with UndoRedo and the debug collision overlay in real-time.md."
     target: references/turn-based.md
   - code: other
     severity: low
