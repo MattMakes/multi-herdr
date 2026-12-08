@@ -4,12 +4,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use horch_core::runtime::{MapEnv, RuntimeContext};
+use horch_core::taskledger::model::SkillStepReport;
 use horch_core::telemetry::collect::{Collector, Probing};
+use horch_core::telemetry::query::skill_graph::{LoadSource, MeasuredLoad, SkillTelemetry};
 use horch_core::usage::Locations;
 use serde_json::Value;
 
 use super::*;
-use crate::cmd::telemetry::collector::Live;
+use crate::cmd::telemetry::collector::{Live, SkillUsage};
 
 pub fn info(port: u16) -> ServerInfo {
     ServerInfo {
@@ -29,6 +31,7 @@ struct Fixture {
     state: PathBuf,
     server: Option<Server>,
     info: ServerInfo,
+    live: Live,
 }
 
 fn locations(home: PathBuf) -> Locations {
@@ -56,13 +59,14 @@ fn serve() -> Fixture {
         shared: collector.shared(),
         wake: Arc::default(),
     };
-    let server = start(&ctx, live).expect("the server starts");
+    let server = start(&ctx, live.clone()).expect("the server starts");
     let text = std::fs::read_to_string(server_file(&state)).unwrap();
     Fixture {
         info: serde_json::from_str(&text).unwrap(),
         _tmp: tmp,
         state,
         server: Some(server),
+        live,
     }
 }
 
@@ -90,17 +94,43 @@ fn call(port: u16, raw: &str) -> Got {
     stream.write_all(raw.as_bytes()).unwrap();
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).unwrap();
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
-    Got {
+    let end = find(&bytes, b"\r\n\r\n").unwrap_or(bytes.len());
+    let head = String::from_utf8_lossy(&bytes[..end]).into_owned();
+    let body = bytes.get(end + 4..).unwrap_or_default();
+    let mut got = Got {
         status: head
             .split(' ')
             .nth(1)
             .and_then(|s| s.parse().ok())
             .unwrap_or(0),
-        head: head.to_string(),
-        body: body.to_string(),
+        head,
+        body: String::new(),
+    };
+    let body = match got.header("Transfer-Encoding") {
+        Some("chunked") => unchunk(body),
+        _ => body.to_vec(),
+    };
+    got.body = String::from_utf8_lossy(&body).into_owned();
+    got
+}
+
+fn find(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes.windows(needle.len()).position(|w| w == needle)
+}
+
+fn unchunk(mut rest: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(line) = find(rest, b"\r\n") {
+        let size = std::str::from_utf8(&rest[..line]).unwrap();
+        let size = usize::from_str_radix(size.trim(), 16).unwrap();
+        if size == 0 {
+            break;
+        }
+        let start = line + 2;
+        out.extend_from_slice(&rest[start..start + size]);
+        rest = &rest[start + size + 2..];
     }
+    out
 }
 
 fn get_as(port: u16, path: &str, host: &str) -> Got {
@@ -321,4 +351,262 @@ fn the_token_compare_checks_every_byte() {
     assert!(security::same_bytes(b"abc", b"abc"));
     assert!(!security::same_bytes(b"abc", b"abd"));
     assert!(!security::same_bytes(b"abc", b"ab"));
+}
+
+const RANGE: &str = "from=2026-11-30T00:00:00Z&to=2026-12-01T00:00:00Z";
+
+fn skill_record() -> horch_core::execution::legacy::Record {
+    horch_core::execution::legacy::Record {
+        record_id: "r1".into(),
+        tier: "rust-developer".into(),
+        role: "rust-developer-1".into(),
+        task_id: Some("T-1".into()),
+        created_at: "2026-11-30T10:00:00Z".into(),
+        updated_at: "2026-11-30T11:00:00Z".into(),
+        finished_at: Some("2026-11-30T11:00:00Z".into()),
+        ..Default::default()
+    }
+}
+
+fn tdd_load() -> MeasuredLoad {
+    MeasuredLoad {
+        id: "load-1".into(),
+        ts: "2026-11-30T10:30:00Z".into(),
+        skill: "tdd".into(),
+        source: LoadSource::SkillsRead,
+        role: Some("rust-developer-1".into()),
+        task_id: Some("T-1".into()),
+        record_id: Some("r1".into()),
+    }
+}
+
+fn write_test_done() -> SkillStepReport {
+    SkillStepReport {
+        task_id: "T-1".into(),
+        attempt: 1,
+        worker_id: None,
+        persona: None,
+        skill_id: "tdd".into(),
+        step_id: "write-test".into(),
+        status: "done".into(),
+        note: None,
+        recorded_at: "2026-11-30T10:40:00Z".into(),
+    }
+}
+
+fn serve_skill_usage() -> Fixture {
+    let f = serve();
+    let sources = [LoadSource::SkillsRead];
+    f.live.wake.skill_graph.set_usage(SkillUsage {
+        telemetry: SkillTelemetry::new(&[skill_record()], [tdd_load()], &sources),
+        steps: vec![write_test_done()],
+    });
+    f
+}
+
+fn ok_json(f: &Fixture, path: &str) -> Value {
+    let got = get(f, path);
+    assert_eq!(got.status, 200, "{path}: {}", got.body);
+    assert_eq!(got.header("Content-Type"), Some("application/json"));
+    got.json()
+}
+
+fn names(value: &Value) -> Vec<&str> {
+    value
+        .as_array()
+        .unwrap_or_else(|| panic!("not a list: {value}"))
+        .iter()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+#[test]
+fn the_skill_graph_summary_answers_counts_and_pickers_with_0_sessions() {
+    let f = serve();
+    for path in [
+        "/api/skill-graph/summary".to_string(),
+        format!("/api/skill-graph/summary?{RANGE}"),
+    ] {
+        let body = ok_json(&f, &path);
+        for key in ["teammates", "skills", "links", "stale", "missing", "loads"] {
+            assert!(body[key].is_u64(), "{path}: {key} in {body}");
+        }
+        assert_eq!(body["sessions"], 0, "{path}");
+        for severity in ["high", "medium", "low"] {
+            assert!(body["gaps"][severity].is_u64(), "{path}: {severity}");
+        }
+        assert!(names(&body["teammate_names"]).contains(&"rust-developer"));
+        assert!(names(&body["skill_ids"]).contains(&"tdd"));
+        assert!(body["from"].is_string() && body["to"].is_string(), "{body}");
+    }
+    let body = ok_json(&f, &format!("/api/skill-graph/summary?{RANGE}"));
+    assert_eq!(body["from"], "2026-11-30T00:00:00Z");
+}
+
+#[test]
+fn the_skill_graph_teammate_route_answers_links_with_load_rates() {
+    let f = serve_skill_usage();
+    let body = ok_json(
+        &f,
+        &format!("/api/skill-graph/teammate/rust%2Ddeveloper?{RANGE}"),
+    );
+    assert_eq!(body["name"], "rust-developer");
+    assert_eq!(body["sessions"], 1);
+    let links = body["links"].as_array().unwrap();
+    let tdd = links
+        .iter()
+        .find(|l| l["skill"] == "tdd")
+        .expect("a tdd link");
+    for key in ["link_type", "strength", "class", "when"] {
+        assert!(!tdd[key].is_null(), "{key} in {tdd}");
+    }
+    assert_eq!(
+        (
+            &tdd["load_count"],
+            &tdd["eligible_sessions"],
+            &tdd["load_rate"]
+        ),
+        (&1.into(), &1.into(), &1.0.into())
+    );
+    assert!(body["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["id"] == "tdd"));
+    assert!(body["findings"].is_array());
+}
+
+#[test]
+fn the_skill_graph_skill_route_answers_steps_with_report_rates() {
+    let f = serve_skill_usage();
+    let body = ok_json(&f, &format!("/api/skill-graph/skill/tdd?{RANGE}"));
+    assert_eq!(body["id"], "tdd");
+    for key in ["intent", "kind", "digest"] {
+        assert!(body[key].is_string(), "{key} in {body}");
+    }
+    for key in [
+        "triggers",
+        "teammates",
+        "incoming",
+        "outgoing",
+        "scenes",
+        "topics",
+        "findings",
+    ] {
+        assert!(body[key].is_array(), "{key} in {body}");
+    }
+    let teammates = body["teammates"].as_array().unwrap();
+    let rust = teammates
+        .iter()
+        .find(|t| t["teammate"] == "rust-developer")
+        .unwrap();
+    assert_eq!(rust["load_rate"], 1.0);
+    let steps = body["scenes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["steps"].as_array().unwrap());
+    let write = steps
+        .into_iter()
+        .find(|s| s["id"] == "write-test")
+        .expect("step write-test");
+    assert_eq!(
+        (&write["reports"]["tasks"], &write["reports"]["done"]),
+        (&1.into(), &1.into())
+    );
+}
+
+#[test]
+fn an_unknown_teammate_or_skill_gives_404_and_an_empty_name_gives_400() {
+    let f = serve();
+    for (path, name) in [
+        ("/api/skill-graph/teammate/nobody", "nobody"),
+        ("/api/skill-graph/skill/no-such-skill", "no-such-skill"),
+    ] {
+        let got = get(&f, path);
+        assert_eq!(got.status, 404, "{path}: {}", got.body);
+        assert!(
+            got.json()["error"].as_str().unwrap().contains(name),
+            "{path}: {}",
+            got.body
+        );
+    }
+    for path in [
+        "/api/skill-graph/teammate/",
+        "/api/skill-graph/skill/",
+        "/api/skill-graph/skill/%zz",
+    ] {
+        assert_eq!(get(&f, path).status, 400, "{path}");
+    }
+    assert_eq!(get(&f, "/api/skill-graph/nothing").status, 404);
+}
+
+#[test]
+fn the_skill_graph_gaps_route_ranks_and_filters_gaps() {
+    let f = serve();
+    let all = ok_json(&f, "/api/skill-graph/gaps");
+    let rows = all["gaps"].as_array().unwrap();
+    assert!(!rows.is_empty(), "{all}");
+    let rank = |s: &Value| {
+        ["high", "medium", "low"]
+            .iter()
+            .position(|x| s == x)
+            .unwrap()
+    };
+    let ranks: Vec<usize> = rows.iter().map(|g| rank(&g["severity"])).collect();
+    assert!(ranks.windows(2).all(|w| w[0] <= w[1]), "{ranks:?}");
+    assert_eq!(ok_json(&f, "/api/skill-graph/gaps"), all);
+    let path = format!("/api/skill-graph/gaps?severity=medium&{RANGE}");
+    let medium = ok_json(&f, &path);
+    assert!(medium["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|g| g["severity"] == "medium"));
+    let kind = rows[0]["kind"].as_str().unwrap();
+    let kinds = ok_json(
+        &f,
+        &format!("/api/skill-graph/gaps?kind={kind}&teammate=rust-developer&skill=tdd"),
+    );
+    assert!(kinds["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|g| g["kind"] == kind));
+}
+
+#[test]
+fn a_bad_skill_graph_filter_gives_400_that_names_it() {
+    let f = serve();
+    let cases = [
+        ("/api/skill-graph/gaps?severity=urgent", "urgent"),
+        ("/api/skill-graph/gaps?from=yesterday", "yesterday"),
+        ("/api/skill-graph/summary?to=soon", "soon"),
+        (
+            "/api/skill-graph/gaps?from=2026-12-01T00:00:00Z&to=2026-11-01T00:00:00Z",
+            "from",
+        ),
+    ];
+    for (path, named) in cases {
+        let got = get(&f, path);
+        assert_eq!(got.status, 400, "{path}: {}", got.body);
+        let message = got.json()["error"].as_str().unwrap().to_string();
+        assert!(message.contains(named), "{path}: {message}");
+    }
+}
+
+#[test]
+fn a_foreign_host_is_refused_on_the_skill_graph_routes() {
+    let f = serve();
+    let port = f.info.port;
+    for path in [
+        "/api/skill-graph/summary",
+        "/api/skill-graph/teammate/rust-developer",
+        "/api/skill-graph/skill/tdd",
+        "/api/skill-graph/gaps",
+    ] {
+        let got = get_as(port, path, "evil.example");
+        assert_eq!(got.status, 403, "{path}");
+        assert_eq!(got.json()["error"], "invalid Host header");
+    }
 }
