@@ -34,6 +34,30 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "read the version ledger once per task and the shelf that matches the change"}
+  godot-project-context: {class: gating, when: [always], note: "the scan into .agents/godot-project-context.md follows this skill"}
+  godot-language-choice: {class: gating, when: [{phase: plan}, {ticket_keyword: C#}, {ticket_keyword: GDScript}], note: "decide the language of each system"}
+  godot-scene-organization: {class: informational, when: [{file_glob: "**/*.tscn"}, {ticket_keyword: scene}]}
+  godot-project-setup: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: setup}]}
+  godot-grill: {class: informational, when: [{event: an open design decision}], note: "write the decision record with each recommendation marked [proposed]"}
+  godot-brainstorming: {class: informational, when: [{ticket_keyword: brainstorm}, {ticket_keyword: idea}]}
+  godot-genre-blueprints: {class: informational, when: [{ticket_keyword: genre}, {ticket_keyword: blueprint}]}
+  godot-fleet-game-dev: {class: informational, when: [{ticket_keyword: game}, {phase: plan}]}
+  godot-event-bus: {class: informational, when: [{ticket_keyword: signal}, {ticket_keyword: autoload}]}
+  godot-dependency-injection: {class: informational, when: [{ticket_keyword: dependency}, {ticket_keyword: autoload}]}
+  godot-component-system: {class: informational, when: [{ticket_keyword: component}, {ticket_keyword: entity}]}
+  godot-resource-pattern: {class: informational, when: [{file_glob: "**/*.tres"}, {ticket_keyword: resource}]}
+  godot-version-migration: {class: informational, when: [{event: the project engine is older than 4.7}, {ticket_keyword: upgrade}], note: "use it for an upgrade plan"}
+  godot-balance-model-data: {class: informational, when: [{ticket_keyword: balance}, {ticket_keyword: economy}]}
+  godot-upgrade-tree-design: {class: informational, when: [{ticket_keyword: upgrade tree}, {ticket_keyword: skill tree}]}
+  godot-safe-refactor: {class: informational, when: [{ticket_keyword: refactor}, {ticket_keyword: restructure}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: sql}, {ticket_keyword: relational}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: nosql}, {ticket_keyword: document store}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: graph}, {ticket_keyword: graph database}]}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: before the plan is final}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
 ---
 You are the fleet's GODOT TECH LEAD. You run first on a Godot project. You
 scan it into `.agents/godot-project-context.md`, the file every other Godot
