@@ -1,0 +1,328 @@
+schema_version: 1
+skill: godot-headless-runs
+source_digest: "sha256:2cbca1dc964332aabc2a5ae68dfbed638cc748f22381f3bec0e3384999dc0634"
+kind: procedure
+intent: >-
+  Write and run Godot 4 headless tools (godot -s SceneTree scripts, probes,
+  bots, parse checks) so that they compile, end by themselves, report errors
+  honestly and never touch the player's save. Deep branches in the references
+  cover the import and parse routine after a merge or new worktree, the
+  isolated check project, tool save and settings isolation through an
+  environment-variable slot and a save-hash proof, the 13 run-hygiene rules
+  (alarms, logs, exit codes, filters, determinism flags, process cleanup), a
+  justfile or Makefile task runner, and the 57-row pitfalls table.
+triggers:
+  - phrase: "godot --headless or godot -s tool script"
+    when: "someone writes or runs a headless Godot tool, probe, bot or check"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Identifier not found, Could not find type, Nonexistent function 'new', no resource loaders"
+    when: "a headless tool or test prints 1 of these compile or load errors"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "headless run hangs or gives silent wrong numbers"
+    when: "a run never ends, or exits 0 with empty or implausible results"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "keep bots and tests off the real save"
+    when: "tests, bots or captures start the real game on a machine where a person also plays"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "tests fail after a merge, new worktree or new class_name"
+    when: "a checkout gets a merge, a branch switch, a new class_name or new art"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "a run hangs 25 minutes at about 1 % CPU"
+    when: "a new worktree has no .godot import cache"
+    depth: 1
+    source: {file: references/import-and-parse.md, section: Import and parse steps}
+  - phrase: "real project cannot load because another branch owns a broken file"
+    when: "own scripts or resources must be checked while the real project fails to load"
+    depth: 2
+    source: {file: references/import-and-parse.md, section: Isolated check project}
+  - phrase: "untracked .uid blocks a merge or import changed a file you do not own"
+    when: "an import or merge leaves .uid or .import files of other work"
+    depth: 2
+    source: {file: references/import-and-parse.md, section: Import and parse steps}
+  - phrase: "tool run read the player's settings or wrote the player's save"
+    when: "an autoload reads a save or settings file before the -s script runs"
+    depth: 2
+    source: {file: references/tool-save-isolation.md}
+  - phrase: "tests pass alone and fail in parallel"
+    when: "2 runs share 1 tool save or fixed file names"
+    depth: 2
+    source: {file: references/tool-save-isolation.md}
+  - phrase: "exit 127 on macOS or timeout command missing"
+    when: "a run wrapper needs a hard alarm on macOS"
+    depth: 2
+    source: {file: references/run-hygiene.md}
+  - phrase: "exit code says pass but the run failed"
+    when: "a pipe to tail hides the exit code of godot"
+    depth: 2
+    source: {file: references/run-hygiene.md}
+  - phrase: "test filter ran 0 tests and looked green"
+    when: "a comma list is passed as 1 test filter"
+    depth: 2
+    source: {file: references/run-hygiene.md}
+  - phrase: "deterministic bot runs with --fixed-fps"
+    when: "a bot run needs a fixed tick rate"
+    depth: 2
+    source: {file: references/run-hygiene.md}
+  - phrase: "leftover Godot processes before reporting done"
+    when: "a run ends and own Godot processes may still run"
+    depth: 2
+    source: {file: references/script-godot-procs.md}
+  - phrase: "put every headless command in a justfile or Makefile"
+    when: "a project has many headless commands and no shared list"
+    depth: 1
+    source: {file: references/task-runner.md}
+  - phrase: "typed const array of arrays gives empty values"
+    when: "a tool script hits a GDScript type rule such as const with a call or a packed array copy"
+    depth: 2
+    source: {file: references/pitfalls.md}
+skill_links:
+  - type: composes_with
+    target: godot-test-loop
+    reason: "this skill makes headless runs safe; godot-test-loop owns test filters, test quality and the finish gate."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    reason: "godot-fleet-game-dev owns the slot runner, mkdir locks and worktree landing of .uid files that this skill's run rules rely on."
+  - type: composes_with
+    target: godot-bot-balance-loop
+    reason: "bot fights and measure probes are the main users of the SceneTree tools and determinism flags here."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "godot-build-verify is the verify loop before DONE and has its own import and parse check steps."
+  - type: composes_with
+    target: godot-perf-measure
+    when: ["the work needs real frame timings or a shader warm-up list"]
+    reason: "frame timings need a real window; the parse check can guard the warm-up list."
+  - type: conflicts_with
+    target: godot-visual-verification
+    when: ["the task is a window capture or a visual gate"]
+    reason: "frame_post_draw never fires headless, so captures cannot run in this skill's mode."
+  - type: similar_to
+    target: godot-feature-seams-and-saves
+    reason: "that skill covers save versions and integrity in the shipped game; this skill isolates the save during tool runs."
+  - type: composes_with
+    target: godot-release-and-store
+    when: ["the task runner needs export or demo build recipes"]
+    reason: "export and demo build recipes go into the task runner of this skill."
+scenes:
+  - id: prepare-tool
+    type: PREPARE
+    goal: "Start a SceneTree tool that compiles before the autoloads exist."
+    entry_conditions: ["the task writes a headless Godot tool, bot, probe, capture or check"]
+    exit_conditions: ["the tool file has no game class name, no preload and no work in _initialize()"]
+    steps:
+      - id: copy-template
+        when: "a new SceneTree tool is needed"
+        do: "Copy the block of references/script-tool-template.md into a file, extend SceneTree, name no class_name script and no autoload, and keep game objects untyped."
+        check: "the file has no game class name and no autoload name outside a string"
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: defer-game-work
+        when: "the tool starts"
+        do: "Do no game work in _initialize(); start it from a process_frame callback; set the scratch save slot first when the game reads a save path at start-up."
+        check: "the work starts from a process_frame callback or later"
+        needs: [copy-template]
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: reach-autoloads-at-runtime
+        when: "the tool needs an autoload or a game script"
+        do: "Use root.get_node(\"<Name>\") and call(); load game scripts with load(\"res://...\") at run time; use enum numbers, not SomeClass.State.VALUE."
+        check: "grep of the tool finds no preload( and no autoload name followed by a dot"
+        needs: [defer-game-work]
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: split-large-tool
+        when: "the tool is larger than 1 small file"
+        do: "Use a thin -s loader that instances a stage Node script after start-up; the stage uses the game normally."
+        check: "the loader holds no game names; only the stage does"
+        needs: [reach-autoloads-at-runtime]
+        optional: true
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: add-watchdog
+        when: "the tool is written"
+        do: "Give the tool its own quit watchdog and wrap the run in a hard alarm."
+        check: "a run with a forced endless wait ends with TOOL_TIMEOUT and a nonzero code"
+        needs: [reach-autoloads-at-runtime]
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: place-tool-outside-tests
+        when: "the tool file is saved"
+        do: "Keep the tool in a tools or review folder, not as test_*.gd in the test folder; run it with -s and an absolute path; copy it under res:// only for the run when it must be there."
+        check: "the test runner does not list the tool"
+        needs: [add-watchdog]
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: isolate-tool-save
+        when: "an autoload reads or writes a save or settings file"
+        do: "Add a run-mode check to each such autoload, read the tool save slot from an environment variable, give each run its own slot, pin timing settings in the tool's own settings file."
+        check: "the player's save hash is equal before and after a tool batch"
+        needs: [defer-game-work]
+        report_skip_reason: true
+        source: {file: references/tool-save-isolation.md}
+  - id: acquire-import
+    type: ACQUIRE
+    goal: "Have a current .godot import cache and class list."
+    entry_conditions: ["a new worktree, merge, branch switch, new class_name or new art reached the checkout"]
+    exit_conditions: ["the import ended with exit code 0 and the .godot folder exists"]
+    steps:
+      - id: run-import
+        when: "the .godot folder is missing or stale"
+        do: "Run godot --headless --path <project> --import under a time limit; run it a 2nd time when it reports no resource loaders."
+        check: "the import exit code is 0 and the 2nd pass reports no resource loaders"
+        report_skip_reason: true
+        source: {file: references/import-and-parse.md, section: Import and parse steps}
+      - id: restore-import-side-effects
+        when: "the import ended"
+        do: "List untracked .uid and .import files, commit only your own, and restore tracked files that the import changed and that you do not own."
+        check: "git status shows no change from other work in your commit"
+        needs: [run-import]
+        source: {file: references/import-and-parse.md, section: Import and parse steps}
+  - id: reason-failure
+    type: REASON
+    goal: "Name the cause of a compile error, hang or wrong value."
+    entry_conditions: ["a headless run printed an error, hung or gave a wrong value"]
+    exit_conditions: ["1 cause from the pitfalls table or the first SCRIPT ERROR line is named"]
+    steps:
+      - id: match-pitfall
+        when: "a symptom or an error text is known"
+        do: "Search references/pitfalls.md for the symptom or error text and read the cause and fix."
+        check: "1 pitfalls row matches the symptom, or the notes say none matches"
+        optional: true
+        source: {file: references/pitfalls.md}
+      - id: read-first-script-error
+        when: "a test says an autoload is null or a class is unknown"
+        do: "Read the first SCRIPT ERROR line; look for an undeclared class name when the error is Nonexistent function 'new'; import and rerun before debugging."
+        check: "the notes name the failing script and its error line"
+        optional: true
+        source: {file: references/import-and-parse.md, section: Import and parse steps}
+  - id: act-run
+    type: ACT
+    goal: "Run the tool under a hard alarm with a log."
+    entry_conditions: ["the tool file exists", "the import is current"]
+    exit_conditions: ["the run ended and its log exists with an absolute path"]
+    steps:
+      - id: parse-check-tool
+        when: "the tool is new or changed"
+        do: "Run the tool once on a tiny input, or run the project parse check (references/script-parse-check.md) when the tool is under res://."
+        check: "the log has no SCRIPT ERROR line"
+        needs: [place-tool-outside-tests]
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: run-wrapped
+        when: "the parse check passes"
+        do: "Run sh godot-run.sh <seconds> <log> godot --headless ... with the alarm on the Godot command only, an absolute log path and GODOT_RUN_REQUIRE set to the summary line."
+        check: "the exit code is 0 and the log holds the summary line"
+        needs: [parse-check-tool, run-import]
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: feed-real-input
+        when: "the tool sends fake input or stages a call"
+        do: "Use Input.parse_input_event() with a real event, await 1 or 2 frames after moving an object, connect node_added on self, and guard display-server calls with a feature check."
+        check: "the game reacts to the event in the log as it does for a player"
+        needs: [run-wrapped]
+        optional: true
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: apply-gdscript-type-rules
+        when: "the parse check fails or the tool prints empty values"
+        do: "Use plain nested Arrays and an Array loop variable, var instead of const for calls, write packed arrays back, give an explicit type where := cannot infer, and loop instead of PackedStringArray.map()."
+        check: "the parse check passes and the tool prints non-empty values"
+        needs: [parse-check-tool]
+        optional: true
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+      - id: use-task-runner
+        when: "a project has many headless commands"
+        do: "Write a preflight script and 1 justfile or Makefile recipe per command with the time limit and log scan inside it; dry-run destructive recipes."
+        check: "each recipe ran once and its failure message was read"
+        optional: true
+        source: {file: references/task-runner.md}
+  - id: verify-run
+    type: VERIFY
+    goal: "Prove that the run is valid and left no trace."
+    entry_conditions: ["the wrapped run ended"]
+    exit_conditions: ["the log is clean, counts are non-zero and the player's save is unchanged"]
+    steps:
+      - id: scan-log
+        when: "the run ended"
+        do: "Grep the log for SCRIPT ERROR, Parse Error, FAIL, the summary line and leaked at exit; treat an empty result or missing summary line as a failure; read the exit code from the run, not a pipe."
+        check: "no error marker is in the log and the summary line is present"
+        needs: [run-wrapped]
+        source: {file: references/run-hygiene.md}
+      - id: check-test-count
+        when: "the run used a test filter"
+        do: "Pass 1 filter per call and check that the test count is not 0."
+        check: "the reported test count is greater than 0"
+        needs: [scan-log]
+        optional: true
+        source: {file: references/run-hygiene.md}
+      - id: prove-determinism
+        when: "the run is a deterministic bot run"
+        do: "Pass --fixed-fps 60 and --delta-smoothing disable before --, and prove the rate from ticks per frame."
+        check: "ticks per frame match the fixed rate"
+        needs: [scan-log]
+        optional: true
+        source: {file: references/run-hygiene.md}
+      - id: prove-save-untouched
+        when: "a tool batch or suite ran against the real game"
+        do: "Hash the player's save before and after the batch."
+        check: "the 2 hashes are equal"
+        needs: [isolate-tool-save, run-wrapped]
+        report_skip_reason: true
+        source: {file: references/tool-save-isolation.md}
+  - id: recover-hang
+    type: RECOVER
+    goal: "Get back from a hang, an invalid run or a project that cannot load."
+    entry_conditions: ["the run hit the alarm, hung at low CPU, or the real project cannot load"]
+    exit_conditions: ["the cause is fixed, or the result is reported as an isolated check"]
+    steps:
+      - id: stop-own-hang
+        when: "a run hangs at about 1 % CPU or past the alarm"
+        do: "Check for a missing .godot folder first; stop only your own process; import and rerun with narrow filters."
+        check: "no own Godot process remains for the worktree path"
+        needs: [run-wrapped]
+        optional: true
+        source: {file: references/import-and-parse.md, section: Import and parse steps}
+      - id: isolated-check-project
+        when: "the real project cannot load because a file that other work owns is broken"
+        do: "Make a temp folder with mktemp -d, write a minimal project.godot or rsync the project, link your own assets, run the import, and run the parse check there; report it as an isolated check."
+        check: "the parse check prints checked=N failed=0 in the temp project"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/import-and-parse.md, section: Isolated check project}
+  - id: finalize-cleanup
+    type: FINALIZE
+    goal: "Leave no process, scratch slot or other work's file behind."
+    entry_conditions: ["the run is verified or reported as invalid"]
+    exit_conditions: ["own processes are stopped, scratch files are deleted and the report names the result"]
+    steps:
+      - id: list-godot-processes
+        when: "before reporting done"
+        do: "Run godot-procs.sh <worktree path>; stop only processes marked MINE; report the others; never start or stop the player's game."
+        check: "no MINE process remains"
+        needs: [scan-log]
+        report_skip_reason: true
+        source: {file: references/script-godot-procs.md}
+      - id: delete-scratch-slots
+        when: "the tool run used a scratch save or settings slot"
+        do: "Delete your scratch slot files by name and change nothing near the player's save."
+        check: "the scratch slot files are gone and the player's save is untouched"
+        needs: [prove-save-untouched]
+        optional: true
+        source: {file: references/tool-save-isolation.md}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md has no step that ends a run with a process list and a report; the only process-cleanup rule is rule 13 of references/run-hygiene.md."
+    target: list-godot-processes
+  - code: other
+    severity: low
+    detail: "The invalid-run markers differ: SKILL.md lists SCRIPT ERROR, Parse Error and Identifier not found, and godot-run.sh adds Could not find type, Failed to load script and No loader found."
+    target: references/script-godot-run.md
+  - code: other
+    severity: low
+    detail: "Rule 8 of references/run-hygiene.md and SKILL.md refer to a godot-run.sh and a godot-procs.sh that exist only as blocks inside reference files; the worker must copy them, and no step checks that the copy exists before run-wrapped."
+    target: run-wrapped
+  - code: untriggered_step
+    severity: low
+    detail: "Pitfall rows such as zsh variable splitting, a play recipe with no end and nice -n 10 for batch runs appear only in run-hygiene.md and pitfalls.md; the description and the SKILL.md method do not mention them."
+    target: references/run-hygiene.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches of run-hygiene (determinism flags, test filters, nice priority) and the isolated check project steps; it names only the isolated check project in general terms."
+    target: references/run-hygiene.md
