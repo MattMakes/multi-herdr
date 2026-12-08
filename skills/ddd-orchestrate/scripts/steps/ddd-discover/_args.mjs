@@ -4,55 +4,116 @@ import { pyRepr, pyStr } from "../../lib/jsonschema.mjs";
 
 export class UsageError extends Error {}
 
-export function parseArgs(spec, argv) {
-  const res = {};
-  const byName = new Map();
-  for (const [name, o] of Object.entries(spec.options)) {
-    res[o.dest] = o.action === "store_true" ? false : (o.default ?? null);
-    byName.set(name, o);
-    for (const a of o.aliases ?? []) byName.set(a, o);
-  }
-  const longNames = Object.keys(spec.options);
-  const positional = [];
-  let onlyPositional = false;
-  const isOpt = (a) => !onlyPositional && a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
-  let i = 0;
-  while (i < argv.length) {
-    const a = argv[i];
-    if (!onlyPositional && a === "--") { onlyPositional = true; i++; continue; }
-    if (!isOpt(a)) { positional.push(a); i++; continue; }
-    let [name, inline] = a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
-    if (name === "-h" || name === "--help") return { help: true };
-    if (!byName.has(name)) {
-      const matches = longNames.filter((n) => n.startsWith(name));
-      if (matches.length === 1) name = matches[0];
-      else if (matches.length > 1) throw new UsageError(`ambiguous option: ${name} could match ${matches.join(", ")}`);
-      else throw new UsageError(`unrecognized arguments: ${a}`);
-    }
-    const o = byName.get(name);
-    i++;
-    if (o.action === "store_true") {
-      if (inline !== undefined) throw new UsageError(`argument ${name}: ignored explicit argument '${inline}'`);
-      res[o.dest] = true;
-      continue;
-    }
-    let value = inline;
-    if (value === undefined) {
-      if (i >= argv.length || (isOpt(argv[i]) && argv[i] !== "--")) throw new UsageError(`argument ${name}: expected one argument`);
-      value = argv[i++];
-    }
-    if (o.choices && !o.choices.includes(value)) {
-      throw new UsageError(`argument ${name}: invalid choice: '${value}' (choose from ${o.choices.map((c) => `'${c}'`).join(", ")})`);
-    }
-    res[o.dest] = value;
-  }
-  let p = 0;
-  for (const ps of spec.positionals ?? []) {
-    if (p >= positional.length) throw new UsageError(`the following arguments are required: ${ps.dest}`);
-    res[ps.dest] = positional[p++];
-  }
-  if (p < positional.length) throw new UsageError(`unrecognized arguments: ${positional.slice(p).join(" ")}`);
+const HELP_NAMES = new Set(["-h", "--help"]);
+
+function raise(message) {
+  throw new UsageError(message);
+}
+
+const expect = (ok, message) => ok || raise(message);
+const looksLikeOption = (a) => a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
+const quoted = (choice) => `'${choice}'`;
+const startsWith = (prefix) => (name) => name.startsWith(prefix);
+const defaultOf = (o) => (o.action === "store_true" ? false : (o.default ?? null));
+const destDefault = (o) => [o.dest, defaultOf(o)];
+const aliasOf = (o) => (alias) => [alias, o];
+const optionNames = ([name, o]) => [[name, o], ...(o.aliases ?? []).map(aliasOf(o))];
+const assignTo = (res, values) => (ps, i) => { res[ps.dest] = values[i]; };
+
+function argKind(arg, onlyPositional) {
+  return onlyPositional ? "onPositional"
+    : arg === "--" ? "onSeparator"
+      : looksLikeOption(arg) ? "onOption" : "onPositional";
+}
+
+function splitInline(arg) {
+  const at = arg.indexOf("=");
+  return at === -1 ? [arg, undefined] : [arg.slice(0, at), arg.slice(at + 1)];
+}
+
+function resolveName(byName, longNames, given, arg) {
+  const matches = byName.has(given) ? [given] : longNames.filter(startsWith(given));
+  expect(matches.length < 2, `ambiguous option: ${given} could match ${matches.join(", ")}`);
+  expect(matches.length > 0, `unrecognized arguments: ${arg}`);
+  return matches[0];
+}
+
+function checkChoice(name, choices, value) {
+  const allowed = choices ?? [value];
+  expect(allowed.includes(value), `argument ${name}: invalid choice: '${value}' (choose from ${allowed.map(quoted).join(", ")})`);
+}
+
+function assignPositionals(spec, values, res) {
+  const specs = spec.positionals ?? [];
+  expect(values.length >= specs.length, `the following arguments are required: ${specs[values.length]?.dest}`);
+  expect(values.length <= specs.length, `unrecognized arguments: ${values.slice(specs.length).join(" ")}`);
+  specs.forEach(assignTo(res, values));
   return res;
+}
+
+class ArgvParser {
+  constructor(spec, argv) {
+    this.spec = spec;
+    this.argv = argv;
+    this.res = Object.fromEntries(Object.values(spec.options).map(destDefault));
+    this.byName = new Map(Object.entries(spec.options).flatMap(optionNames));
+    this.longNames = Object.keys(spec.options);
+    this.values = [];
+    this.onlyPositional = false;
+    this.i = 0;
+  }
+
+  parse() {
+    const argv = this.argv;
+    let help = false;
+    while (!help && this.i < argv.length) help = this.step(argv[this.i++]);
+    return help ? { help: true } : assignPositionals(this.spec, this.values, this.res);
+  }
+
+  step(arg) {
+    return this[argKind(arg, this.onlyPositional)](arg);
+  }
+
+  onSeparator() {
+    this.onlyPositional = true;
+    return false;
+  }
+
+  onPositional(arg) {
+    this.values.push(arg);
+    return false;
+  }
+
+  onOption(arg) {
+    const [given, inline] = splitInline(arg);
+    if (HELP_NAMES.has(given)) return true;
+    const name = resolveName(this.byName, this.longNames, given, arg);
+    const o = this.byName.get(name);
+    this[o.action === "store_true" ? "flag" : "value"](name, o, inline);
+    return false;
+  }
+
+  flag(name, o, inline) {
+    expect(inline === undefined, `argument ${name}: ignored explicit argument '${inline}'`);
+    this.res[o.dest] = true;
+  }
+
+  value(name, o, inline) {
+    const value = inline ?? this.nextValue(name);
+    checkChoice(name, o.choices, value);
+    this.res[o.dest] = value;
+  }
+
+  nextValue(name) {
+    const next = this.argv[this.i];
+    expect(this.i < this.argv.length && !(looksLikeOption(next) && next !== "--"), `argument ${name}: expected one argument`);
+    this.i++;
+    return next;
+  }
+}
+
+export function parseArgs(spec, argv) {
+  return new ArgvParser(spec, argv).parse();
 }
 
 export async function runCommand({ prog, usage, doc, spec }, argv, body) {
