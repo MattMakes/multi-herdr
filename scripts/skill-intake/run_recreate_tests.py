@@ -23,6 +23,7 @@ MODULE_NAME = re.compile(r"[_a-z]\w*\.py$", re.IGNORECASE)
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 SIGNALS = {-s.value: s.name for s in signal.Signals}
 SLOWEST = 15
+LOG = "output.log"
 
 
 @dataclass
@@ -34,17 +35,22 @@ class Outcome:
     output: str
 
 
-class Groups:
-    def __init__(self) -> None:
+class Children:
+    def __init__(self, timeout: float) -> None:
+        self.timeout = timeout
         self.live: set[int] = set()
         self.stopped = threading.Event()
 
-    def add(self, pid: int) -> bool:
-        self.live.add(pid)
-        return self.stopped.is_set()
-
-    def remove(self, pid: int) -> None:
-        self.live.discard(pid)
+    def run(self, argv: list[str], work: Path) -> int:
+        proc = start_child(argv, work)
+        self.live.add(proc.pid)
+        timer = threading.Timer(0 if self.stopped.is_set() else self.timeout, kill_group, (proc.pid,))
+        timer.start()
+        code = proc.wait()
+        timer.cancel()
+        kill_group(proc.pid)
+        self.live.discard(proc.pid)
+        return code
 
     def stop(self) -> None:
         self.stopped.set()
@@ -90,20 +96,8 @@ def start_child(argv: list[str], work: Path) -> subprocess.Popen[bytes]:
     tmp = work / "tmp"
     tmp.mkdir(parents=True)
     env = dict(os.environ, TMPDIR=str(tmp))
-    with (work / "output.log").open("wb") as out:
+    with (work / LOG).open("wb") as out:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
-
-
-def run_child(argv: list[str], work: Path, timeout: float, groups: Groups) -> int:
-    proc = start_child(argv, work)
-    limit = 0 if groups.add(proc.pid) else timeout
-    timer = threading.Timer(limit, kill_group, (proc.pid,))
-    timer.start()
-    code = proc.wait()
-    timer.cancel()
-    kill_group(proc.pid)
-    groups.remove(proc.pid)
-    return code
 
 
 def count_tests(output: str) -> int:
@@ -116,12 +110,14 @@ def judge(name: str, code: int, seconds: float, output: str, timeout: float) -> 
     return Outcome(name, seconds, tests, verdict(code, tests, seconds, timeout), output)
 
 
-def run_file(name: str, start: Path, base: Path, timeout: float, groups: Groups) -> Outcome:
-    work = base / name
+def read_log(work: Path) -> str:
+    return (work / LOG).read_text(errors="replace")
+
+
+def run_file(name: str, start: Path, base: Path, children: Children) -> Outcome:
     began = time.monotonic()
-    code = run_child(unittest_argv(start, name), work, timeout, groups)
-    output = (work / "output.log").read_text(errors="replace")
-    return judge(name, code, time.monotonic() - began, output, timeout)
+    code = children.run(unittest_argv(start, name), base / name)
+    return judge(name, code, time.monotonic() - began, read_log(base / name), children.timeout)
 
 
 def announce(outcome: Outcome) -> Outcome:
@@ -130,19 +126,19 @@ def announce(outcome: Outcome) -> Outcome:
     return outcome
 
 
-def close(pool: ThreadPoolExecutor, groups: Groups) -> None:
+def close(pool: ThreadPoolExecutor, children: Children) -> None:
     pool.shutdown(wait=False, cancel_futures=True)
-    groups.stop()
+    children.stop()
     pool.shutdown(wait=True)
 
 
-def run_all(names: list[str], jobs: int, job: functools.partial[Outcome], groups: Groups) -> list[Outcome]:
+def run_all(names: list[str], jobs: int, job: functools.partial[Outcome], children: Children) -> list[Outcome]:
     pool = ThreadPoolExecutor(max_workers=jobs)
     try:
         futures = [pool.submit(job, name) for name in names]
         return [announce(future.result()) for future in as_completed(futures)]
     finally:
-        close(pool, groups)
+        close(pool, children)
 
 
 def print_failures(outcomes: list[Outcome]) -> None:
@@ -182,16 +178,14 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def run_suite(names: list[str], args: argparse.Namespace) -> bool:
-    began = time.monotonic()
+def run_suite(names: list[str], args: argparse.Namespace) -> list[Outcome]:
     base = Path(tempfile.mkdtemp(prefix="recreate-tests-"))
-    groups = Groups()
-    job = functools.partial(run_file, start=args.start.resolve(), base=base, timeout=args.timeout, groups=groups)
+    children = Children(args.timeout)
+    job = functools.partial(run_file, start=args.start.resolve(), base=base, children=children)
     try:
-        outcomes = run_all(names, args.jobs, job, groups)
+        return run_all(names, args.jobs, job, children)
     finally:
         shutil.rmtree(base, ignore_errors=True)
-    return report(outcomes, args.jobs, time.monotonic() - began)
 
 
 def main() -> int:
@@ -200,7 +194,9 @@ def main() -> int:
     if not names:
         print(f"RESULT: FAIL no file in {args.start} matches {args.pattern}")
         return 1
-    return 0 if run_suite(names, args) else 1
+    began = time.monotonic()
+    outcomes = run_suite(names, args)
+    return 0 if report(outcomes, args.jobs, time.monotonic() - began) else 1
 
 
 if __name__ == "__main__":
