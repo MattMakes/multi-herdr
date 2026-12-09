@@ -133,8 +133,8 @@ def _remove(place: Place) -> None:
 
 
 def _forget(place: Place, entry: Place) -> None:
-    _remove(place)
     _remove(entry)
+    _remove(place)
 
 
 def _write_entry(entry: Place, rel: str, digest: str, previous: str | None) -> None:

@@ -163,6 +163,29 @@ class TestLayout(AuthorityCase):
                 self.assertIn("interrupted", str(caught.exception))
                 self.assertIn("run again the recreate step that writes it", str(caught.exception))
 
+    def test_a_stop_between_the_removals_of_a_withdrawal_leaves_no_trusted_old_bytes(self) -> None:
+        path = self.k / "standin" / "bundle.json"
+        authority.record(self.task, path, {"schema": "old"})
+        body = path.read_bytes()
+        real, calls = os.unlink, []
+
+        def unlink(*args, **kwargs) -> None:
+            calls.append(args)
+            if len(calls) == 2:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            real(*args, **kwargs)
+
+        with mock.patch.object(authority.os, "unlink", unlink):
+            with self.assertRaises(OSError):
+                authority.record(self.task, path, None)
+        path.write_bytes(body)
+        for reader in (authority.check, authority.trusted):
+            with self.subTest(reader.__name__):
+                with self.assertRaises(authority.AuthorityRefused) as caught:
+                    reader(self.task, path)
+                self.assertIn("has no record in the authority root", str(caught.exception))
+        self.assertNotIn("K/standin/bundle.json", authority.recorded(self.task))
+
     def test_a_record_larger_than_the_reader_limit_keeps_the_last_trusted_file(self) -> None:
         path = self.c / "units" / UNIT / "verify.json"
         authority.record(self.task, path, {"unit_id": UNIT, "pad": "x" * 512})
