@@ -1069,10 +1069,13 @@ def _review_deps(t: Task, unit: str) -> list[str]:
         return []
 
 
+def _standin_sha(t: Task, unit: str) -> str | None:
+    from . import standin
+    return trusted_sha(t, standin.publish_path(t)) if unit != SCAFFOLD and _http_unit(t, unit) else None
+
+
 def _read_trees(t: Task, unit: str) -> dict:
-    trees = {d: clean_tree(t, d) for d in _review_deps(t, unit)}
-    standin = trusted_sha(t, t.k / STANDIN_BUNDLE) if unit != SCAFFOLD and _http_unit(t, unit) else None
-    return {"trees": trees, "standin_sha256": standin}
+    return {"trees": {d: clean_tree(t, d) for d in _review_deps(t, unit)}, "standin_sha256": _standin_sha(t, unit)}
 
 
 def review_inputs(t: Task, unit: str) -> dict:
