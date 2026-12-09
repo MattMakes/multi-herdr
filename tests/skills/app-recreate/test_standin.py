@@ -16,7 +16,7 @@ from unittest import mock
 
 from base import INTAKE_SCRIPTS, RECREATE, RecreateTestCase, bind, operator_decision
 from intakelib import index, sandbox
-from intakelib.recreate import app_roles, authority, cmd_standin, standin, state
+from intakelib.recreate import app_domain, app_roles, authority, cmd_standin, standin, state
 from intakelib.task import TaskError
 
 TASK_ID = "20261207-090000-c4d5e6"
@@ -601,7 +601,8 @@ class PublishTest(StandinTestCase):
 
     def test_publish_refuses_after_a_task_incident(self) -> None:
         self.built()
-        write(self.c / "contaminated" / "incidents" / "incident-1.json", {"checks": ["domain-snapshot"]})
+        folder = app_domain.incident_folders(self.task(), None)[0]
+        write(folder / "incident-1.json", {"checks": ["domain-snapshot"]})
         r = self.publish()
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("task-level domain incident", r.stderr)
