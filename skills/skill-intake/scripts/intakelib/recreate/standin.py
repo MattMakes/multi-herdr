@@ -1573,8 +1573,22 @@ def _build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | Non
     return (1 if report["findings"] else 0), report
 
 
+def active_roles(workers: list[dict]) -> list[dict]:
+    return [w for w in workers if w["state"] == "running"]
+
+
+def _require_idle(t: Task) -> None:
+    active = active_roles(app_roles.workers(t))
+    if active:
+        names = ", ".join(f"{w['role']} {w['id']}" for w in active)
+        raise TaskError(f"refused: task {t.id} has {len(active)} active role(s): {names}; a build changes "
+                        f"{DRAFT_KEY}, which a role result checks; wait until recreate status shows no active role, "
+                        "then build again")
+
+
 def build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | None, misses) -> tuple[int, dict]:
     with state.transition(t), app_handoff.package_lock(t):
+        _require_idle(t)
         return _build(t, inputs, secrets_file, misses)
 
 

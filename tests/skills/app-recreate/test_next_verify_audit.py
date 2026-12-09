@@ -915,11 +915,27 @@ class StandinAdmissionTest(StandinNextTest):
     def test_a_publication_while_an_independent_writer_runs_is_no_incident(self) -> None:
         path = self.capture_file()
         self.ready_for_units()
-        stock = self.spawn("writer", "--unit", STOCK)
         self.build(path)
         self.sanitize()
+        stock = self.spawn("writer", "--unit", STOCK)
         r = self.cli("standin", "publish", "--task", self.c)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.settle(stock, [self.out(STOCK), self.report(STOCK, "writer")])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.unit_incidents(STOCK), self.task_incidents()), ([], []))
+
+    def test_a_manual_build_while_an_independent_writer_runs_is_refused_and_no_incident(self) -> None:
+        path = self.capture_file()
+        self.ready_for_units()
+        self.publish()
+        bundle = self.k / "standin" / "bundle.json"
+        published = bundle.read_bytes()
+        other = self.capture_file("w-fedcba9876543210", clean_transactions())
+        stock = self.spawn("writer", "--unit", STOCK)
+        r = self.cli("standin", "build", "--task", self.c, "--capture", path, "--capture", other)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("1 active role", r.stderr)
+        self.assertEqual(bundle.read_bytes(), published)
         r = self.settle(stock, [self.out(STOCK), self.report(STOCK, "writer")])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.unit_incidents(STOCK), self.task_incidents()), ([], []))

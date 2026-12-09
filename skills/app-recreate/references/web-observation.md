@@ -130,9 +130,11 @@ network.
   exchange, a 2xx answer with no body (not 204 or 205) and a path under
   `/__standin/` are excluded. Exit 0, 1 when a leak blocks the draft, 2.
   After a bundle is published, `next` lists no new build, also after a new
-  scenario. After you record a scenario for a unit, run `recreate standin
-  build` yourself with every input. `next` then lists the sanitizer and the
-  publish step.
+  scenario. After you record a scenario for a unit, wait until the active
+  roles settle and `recreate status` shows no active role. Then run
+  `recreate standin build` yourself with every input. `next` then lists the
+  sanitizer and the publish step. While a role is active, the build refuses
+  with exit 2 and changes no bundle.
 - A sanitizer checks the draft bundle as the reserved unit `standin`. It may
   change wire data only.
 - `recreate standin publish --task C [--secrets-file FILE]` copies the draft
@@ -143,8 +145,9 @@ network.
   when the last build did not end `built`, when `--secrets-file` is not the
   file of that build, when no done sanitizer claim on unit `standin` holds
   the `draft_sha256` of the draft, or when the draft changes the units, the
-  capture losses, the checks or the steps of a scenario that the build
-  recorded. Exit 0 published, 1 a leak finding, 2 a
+  capture losses, the checks, or the origin, method, status or endpoint
+  template of a step of a scenario that the build recorded. A route rename
+  needs a new capture. Exit 0 published, 1 a leak finding, 2 a
   refusal. A refusal or a leak removes the earlier `K/standin/bundle.json` and
   its record in `A`.
 - `recreate standin serve --bundle FILE` serves on `127.0.0.1` at a free port

@@ -376,7 +376,7 @@ def standin_actions(board: Board) -> list[dict]:
     t = board.t
     draft, published = _file_sha(standin.draft_path(t), t.d), _published(t)
     if draft is None:
-        idle = not any(w["state"] == "running" for w in board.workers)
+        idle = not standin.active_roles(board.workers)
         return _standin_build(t) if idle and not published else []
     return [] if draft == published else _standin_review(t, draft, board.workers)
 

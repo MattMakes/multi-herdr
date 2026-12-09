@@ -1319,6 +1319,23 @@ class RebuildTest(StandinTestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assert_withdrawn()
 
+    def test_a_build_while_a_role_runs_is_refused_and_changes_nothing(self) -> None:
+        self.built()
+        self.capabilities()
+        log = app_roles.log_path(self.task())
+        log.write_text(log.read_text(encoding="utf-8") + json.dumps({
+            "kind": "start", "id": "r-writer", "role": "writer", "unit": CLEAN_ID, "run_id": None, "fix": None,
+            "worker": "w", "brief": "b", "status_file": str(self.tmp / "writer.json"), "snapshot": "s",
+            "started": "2026-12-07T10:10:00+00:00", "mode": "fleet"}) + "\n", encoding="utf-8")
+        record = standin.build_record(self.task())
+        before = (self.bundle_path.read_bytes(), self.draft_path.read_bytes())
+        r = self.build(capture(clean_transactions()))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("1 active role", r.stderr)
+        self.assertEqual((self.bundle_path.read_bytes(), self.draft_path.read_bytes()), before)
+        self.assertEqual(standin.build_record(self.task()), record)
+        self.assertIsNotNone(authority.trusted(self.task(), self.bundle_path))
+
     def test_a_failed_withdrawal_step_still_revokes_the_publication(self) -> None:
         self.built()
         self.draft_path.unlink()
