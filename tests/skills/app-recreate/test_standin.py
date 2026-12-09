@@ -12,10 +12,12 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from base import INTAKE_SCRIPTS, RECREATE, RecreateTestCase, bind, operator_decision
 from intakelib import index, sandbox
 from intakelib.recreate import app_roles, authority, cmd_standin, standin, state
+from intakelib.task import TaskError
 
 TASK_ID = "20261207-090000-c4d5e6"
 ORIGIN = "https://app.example.test"
@@ -41,6 +43,7 @@ FINGERPRINTS = {
 TASK_MANIFEST = {"task_id": TASK_ID, "skill": "app-recreate", "created": "2026-12-07T09:00:00+00:00", "phase": "gate1"}
 CAPTURE_REL = "runs/w-0123456789abcdef/capture.json"
 SECOND_REL = "runs/w-fedcba9876543210/capture.json"
+SCENARIO_REL = "runs/w-1111111111111111/scenario.json"
 DRAFT_KEY = "D/standin/bundle.json"
 CAPABILITY = "todos"
 CLEAN_ID = "u-0123456789ab"
@@ -261,7 +264,7 @@ class StandinTestCase(RecreateTestCase):
         return state.load(str(self.c))
 
     def build(self, data: dict | None = None, *extra: str) -> subprocess.CompletedProcess:
-        write(self.c / CAPTURE_REL, capture() if data is None else data)
+        bind(self.c, self.c / CAPTURE_REL, capture() if data is None else data)
         return self.run_recreate("standin", "build", "--task", str(self.c), "--capture",
                                  str(self.c / CAPTURE_REL), *extra)
 
@@ -344,9 +347,9 @@ class StandinTestCase(RecreateTestCase):
 
     def build_scenario(self, steps: list[dict], data: dict | None = None, name: str = CAPABILITY) -> dict:
         self.capabilities()
-        write(self.c / CAPTURE_REL, data or capture(clean_transactions()))
+        bind(self.c, self.c / CAPTURE_REL, data or capture(clean_transactions()))
         record = {**scenario_record(name=name), "steps": steps}
-        path = write(self.c / "runs" / "w-1111111111111111" / "scenario.json", record)
+        path = bind(self.c, self.c / SCENARIO_REL, record)
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return json.loads(self.draft_path.read_text(encoding="utf-8"))
@@ -415,10 +418,10 @@ class RefusalTest(StandinTestCase):
         self.assertFalse(self.draft_path.exists())
 
     def test_build_refuses_a_scenario_that_is_not_redacted(self) -> None:
-        write(self.c / CAPTURE_REL, capture())
+        bind(self.c, self.c / CAPTURE_REL, capture())
         record = scenario_record()
         record["redaction"]["redacted"] = False
-        path = write(self.c / "runs" / "w-1111111111111111" / "scenario.json", record)
+        path = bind(self.c, self.c / SCENARIO_REL, record)
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("redact", r.stderr)
@@ -672,8 +675,8 @@ class CoverageTest(StandinTestCase):
         self.assertEqual(fields["createdAt"]["observed"][0]["values"], [CREATED_AT])
 
     def test_build_reads_the_capture_that_a_scenario_names(self) -> None:
-        write(self.c / CAPTURE_REL, capture())
-        path = write(self.c / "runs" / "w-1111111111111111" / "scenario.json", scenario_record())
+        bind(self.c, self.c / CAPTURE_REL, capture())
+        path = bind(self.c, self.c / SCENARIO_REL, scenario_record())
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(modes(json.loads(r.stdout)), EXPECTED_MODES)
@@ -711,17 +714,35 @@ class CoverageTest(StandinTestCase):
     def test_contradictory_step_and_screenshot_records_are_refused(self) -> None:
         good = {"index": 0, "action": "navigate", "target": "/", "status": "passed", "error": None,
                 "evidence": {"seq": [1]}}
-        cases = {
-            "passed-with-error": {"steps": [{**good, "error": {"code": "x"}}]},
-            "cancelled-with-evidence": {"steps": [{**good, "status": "cancelled"}]},
-            "screenshot-file-and-error": {"screenshots": [{"seq": 1, "step": 0, "path": "runs/w-1/shots/1.png",
-                                                           "error": "screenshot_invalid"}]},
+        failed_shot = {"seq": 1, "step": 0, "path": None, "sha256": None, "width": None, "height": None,
+                       "error": "screenshot_invalid"}
+        steps = {
+            "passed-with-error": {**good, "error": {"code": "x"}},
+            "cancelled-with-evidence": {**good, "status": "cancelled"},
+            "cancelled-with-error": {**good, "status": "cancelled", "error": {"code": "x"}, "evidence": None},
+            "failed-without-error": {**good, "status": "failed"},
         }
-        for name, data in cases.items():
+        shots = {
+            "screenshot-file-and-error": {**failed_shot, "path": "runs/w-1/shots/1.png"},
+            "screenshot-file-without-digest": {**failed_shot, "path": "runs/w-1/shots/1.png", "error": None},
+        }
+        for name, step in steps.items():
             with self.subTest(name):
-                self.assertIsNotNone(standin.record_problem(data))
-        self.assertIsNone(standin.record_problem({"steps": [good], "screenshots": [
-            {"seq": 1, "step": 0, "path": None, "error": "screenshot_invalid"}]}))
+                self.assertIsNotNone(standin.record_problem({"steps": [step]}, "scenario"))
+        for name, shot in shots.items():
+            with self.subTest(name):
+                self.assertIsNotNone(standin.record_problem({"screenshots": [shot]}, "web-capture"))
+        self.assertIsNone(standin.record_problem({"steps": [good]}, "scenario"))
+        self.assertIsNone(standin.record_problem({"screenshots": [failed_shot]}, "web-capture"))
+
+    def test_build_refuses_a_schema_valid_scenario_that_the_emitter_refuses(self) -> None:
+        bind(self.c, self.c / CAPTURE_REL, capture())
+        cancelled = {**scenario_record()["steps"][0], "status": "cancelled", "error": {"code": "x", "message": "x"},
+                     "evidence": None}
+        path = bind(self.c, self.c / SCENARIO_REL, {**scenario_record(), "steps": [cancelled]})
+        r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("wrong error or evidence", r.stderr)
 
     def test_the_control_namespace_is_reserved(self) -> None:
         rows = [*clean_transactions(), tx(16, "GET", "/__standin/coverage", 200, response={"app": 1})]
@@ -918,7 +939,7 @@ class ReplayTest(StandinTestCase):
         code, result = self.replay()
         self.assertEqual(code, 1, result)
         self.assertEqual(result["scenarios"][0]["status"], "incomplete")
-        self.assertEqual(result["scenarios"][0]["steps"], [])
+        self.assertEqual((result["scenarios"][0]["steps"], result["scenarios"][0]["gaps"]), ([], CAPTURE_GAPS))
 
     def test_replay_fails_on_a_changed_status_or_mime(self) -> None:
         self.built(capture(clean_transactions()))
@@ -965,8 +986,8 @@ class ReplayTest(StandinTestCase):
         second["http"] = [tx(1, "GET", "/api/todos", 200, response=[MILK]),
                           tx(2, "POST", "/api/todos", 201, request={"title": "Nap", "done": False}, response=nap),
                           tx(3, "GET", "/api/todos", 200, response=[MILK, nap])]
-        write(self.c / SECOND_REL, second)
-        write(self.c / CAPTURE_REL, capture(clean_transactions()))
+        bind(self.c, self.c / SECOND_REL, second)
+        bind(self.c, self.c / CAPTURE_REL, capture(clean_transactions()))
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(self.c / CAPTURE_REL),
                               "--capture", str(self.c / SECOND_REL))
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1007,17 +1028,22 @@ class ScenarioCheckTest(StandinTestCase):
         source = standin.Source(capture(transactions or clean_transactions()), steps)
         return make([source])["scenarios"][0]["checks"]
 
-    def test_an_http_assert_is_checked_and_a_dom_assert_is_excluded(self) -> None:
+    def test_an_http_assert_is_checked_and_a_dom_assert_without_an_exchange_is_missing(self) -> None:
         bundle = self.build_scenario([scenario_step(0, HTTP_ASSERT), scenario_step(1, DOM_ASSERT)])
         self.assertEqual(bundle["scenarios"][0]["checks"], [
             {"index": 0, "action": "assert", "state": "checked", "reason": None, "check": {"step": 6, "status": 404}},
-            {"index": 1, "action": "assert", "state": "excluded", "reason": "browser-action", "check": None}])
-        self.assertEqual(standin.schema_errors(bundle), [])
+            {"index": 1, "action": "assert", "state": "missing", "reason": "not-recorded", "check": None}])
         code, result = self.replay(self.draft_path)
-        self.assertEqual(code, 0, result)
+        self.assertEqual(code, 1, result)
         scenario = result["scenarios"][0]
-        self.assertEqual((scenario["status"], scenario["missing"], scenario["excluded"]), ("passed", [], 1))
+        self.assertEqual((scenario["status"], scenario["missing"], scenario["excluded"]), ("incomplete", [1], 0))
         self.assertEqual(scenario["checks"], [{"index": 0, "step": 6, "status": 404, "match": True}])
+
+    def test_only_the_4_browser_actions_without_an_exchange_are_excluded(self) -> None:
+        actions = ("navigate", "click", "input", "wait")
+        steps = [scenario_step(n, {"selector": "#a"}, action=a) for n, a in enumerate(actions)]
+        self.assertEqual(rows_of(self.checks_of([*steps, scenario_step(4, DOM_ASSERT)])),
+                         [("excluded", "browser-action")] * 4 + [("missing", "not-recorded")])
 
     def test_a_scenario_with_no_checked_step_does_not_pass(self) -> None:
         self.build_scenario([scenario_step(0, {"url": ORIGIN + "/"}, action="navigate"),
@@ -1025,7 +1051,7 @@ class ScenarioCheckTest(StandinTestCase):
         code, result = self.replay(self.draft_path)
         self.assertEqual(code, 1, result)
         scenario = result["scenarios"][0]
-        self.assertEqual((scenario["status"], scenario["missing"], scenario["excluded"]), ("incomplete", [], 2))
+        self.assertEqual((scenario["status"], scenario["missing"], scenario["excluded"]), ("incomplete", [1], 1))
         self.assertEqual((scenario["checks"], scenario["gaps"]), ([], ["no-checked-step"]))
 
     def test_a_scenario_whose_every_step_is_checked_passes(self) -> None:
@@ -1103,15 +1129,19 @@ class ScenarioCheckTest(StandinTestCase):
     def test_only_a_passed_assert_with_a_recorded_request_and_status_is_a_check(self) -> None:
         slow = [*clean_transactions(), tx(11, "GET", "/api/slow", None, mime=None)]
         cases = {
-            "other status": ([scenario_step(0, {"request": "/api/todos/3", "status": 500})], None),
-            "no status": ([scenario_step(0, {"request": "/api/todos/3"})], None),
-            "failed step": ([scenario_step(0, HTTP_ASSERT, status="failed")], None),
-            "excluded exchange": ([scenario_step(0, {"request": "/api/slow", "status": 200})], slow),
-            "not an assert": ([scenario_step(0, {"url": ORIGIN + "/api/todos/3"}, action="navigate")], None),
+            "other status": ([scenario_step(0, {"request": "/api/todos/3", "status": 500})], None,
+                             ("missing", "not-recorded")),
+            "no status": ([scenario_step(0, {"request": "/api/todos/3"})], None, ("missing", "not-recorded")),
+            "failed step": ([scenario_step(0, HTTP_ASSERT, status="failed")], None, ("missing", "step-not-passed")),
+            "lost exchange": ([scenario_step(0, {"request": "/api/slow", "status": 200})], slow,
+                              ("missing", "not-recorded")),
+            "not an assert": ([scenario_step(0, {"url": ORIGIN + "/api/todos/3"}, action="navigate")], None,
+                              ("excluded", "browser-action")),
         }
-        for name, (steps, transactions) in cases.items():
+        for name, (steps, transactions, row) in cases.items():
             with self.subTest(name):
-                self.assertIsNone(self.checks_of(steps, transactions)[0]["check"])
+                found = self.checks_of(steps, transactions)[0]
+                self.assertEqual(((found["state"], found["reason"]), found["check"]), (row, None))
         self.assertEqual(self.checks_of([scenario_step(0, {"request": "/api/todos", "status": 201})])[0]["check"],
                          {"step": 1, "status": 201})
 
@@ -1209,6 +1239,53 @@ class WallTest(StandinTestCase):
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn("source-body", checks(json.loads(r.stdout)))
 
+    def test_the_form_exception_holds_only_for_a_form_encoded_request(self) -> None:
+        form = [{"name": "Content-Type", "value": "application/x-www-form-urlencoded"}]
+        rows = [*clean_transactions(),
+                tx(16, "GET", "/api/boot", 200, response="window.init=function(){return 1}", mime=standin.FORM_MIME),
+                tx(17, "POST", "/api/form", 200, request="a=(function(){})", response={})]
+        rows[-1]["request_headers"] = form
+        report = self.report(capture(rows))
+        self.assertTrue({(16, "unclassified-body"), (17, "unclassified-body")} <= exclusions(report))
+        self.assertFalse(standin.data_body("a=1&b=2", standin.FORM_MIME))
+        self.assertTrue(standin.data_body("a=1&b=2", standin.FORM_MIME, True))
+
+    def test_publish_refuses_a_response_text_that_claims_form_data(self) -> None:
+        self.report()
+        draft = json.loads(self.draft_path.read_text(encoding="utf-8"))
+        draft["static"][0]["responses"][0].update(mime=standin.FORM_MIME, body="window.init=1")
+        self.draft_path.write_text(json.dumps(draft), encoding="utf-8")
+        self.approve()
+        self.sanitize()
+        r = self.publish()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("source-body", checks(json.loads(r.stdout)))
+
+    def test_a_json_body_with_a_repeated_member_is_malformed(self) -> None:
+        text = '{"note": "' + PRIVATE + '", "note": "fine"}'
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/me", 200, response=text)])
+        report = self.report(data)
+        self.assertIn((16, "malformed"), exclusions(report))
+        self.assertNotIn(PRIVATE, self.draft_path.read_text(encoding="utf-8"))
+
+    def test_publish_and_the_authority_reader_agree_on_valid_json(self) -> None:
+        cases = {"repeated-member": lambda raw: raw.replace(b'{\n  "format"', b'{\n  "format": "x",\n  "format"', 1),
+                 "not-utf8": lambda raw: raw.replace(b'"created": "', b'"created": "\xff', 1)}
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.report()
+                raw = change(self.draft_path.read_bytes())
+                self.assertNotEqual(raw, self.draft_path.read_bytes())
+                self.draft_path.write_bytes(raw)
+                self.approve()
+                self.sanitize()
+                r = self.publish()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("repeated member", r.stderr)
+                self.assertFalse(self.bundle_path.exists())
+                with self.assertRaises(TaskError):
+                    authority._object("D/standin/bundle.json", raw)
+
     def test_a_response_with_no_recorded_body_is_excluded(self) -> None:
         rows = [*clean_transactions(), tx(16, "GET", "/api/feed", 200, response=None)]
         self.assertIn((16, "no-body"), exclusions(self.report(capture(rows))))
@@ -1240,6 +1317,15 @@ class RebuildTest(StandinTestCase):
         r = self.publish("--secrets-file", str(self.tmp / "none.json"))
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assert_withdrawn()
+
+    def test_a_failed_withdrawal_step_still_revokes_the_publication(self) -> None:
+        self.built()
+        self.draft_path.unlink()
+        self.draft_path.mkdir()
+        self.assertNotEqual(self.build().returncode, 0)
+        self.assert_withdrawn()
+        with self.assertRaises(TaskError):
+            authority.trusted(self.task(), self.bundle_path)
 
 
 class ModelTest(StandinTestCase):
@@ -1328,6 +1414,21 @@ class ContractTest(StandinTestCase):
         bundle["static"][0]["method"] = "DELETE"
         self.assertTrue(standin.schema_errors(bundle))
 
+    def test_the_validator_refuses_conflicting_references(self) -> None:
+        self.built()
+        cases = {
+            "static-path": lambda b: b["static"][0].update(target="/api/other"),
+            "scenario-id": lambda b: b["scenarios"].append(copy.deepcopy(b["scenarios"][0])),
+            "scenario-ref": lambda b: b["static"][0]["responses"][0].update(scenario="scenario-9"),
+            "origin-ref": lambda b: b["scenarios"][0]["steps"][0].update(origin="origin-9"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                bundle = self.bundle()
+                self.assertEqual(standin.schema_errors(bundle), [])
+                change(bundle)
+                self.assertTrue(standin.schema_errors(bundle))
+
     def test_an_endpoint_reason_is_a_known_code(self) -> None:
         self.built()
         bundle = self.bundle()
@@ -1347,7 +1448,8 @@ class ContractTest(StandinTestCase):
     def test_replay_refuses_a_bundle_with_no_scenario(self) -> None:
         self.built()
         bundle = self.bundle()
-        bundle["scenarios"] = []
+        bundle.update(scenarios=[], static=[], resources=[])
+        bundle["coverage"].update(endpoints=[], exclusions=[])
         code, result = self.replay(write(self.k / "standin" / "empty.json", bundle))
         self.assertEqual(code, 2, result)
         self.assertIn("no scenario", result["stderr"])
@@ -1360,8 +1462,76 @@ class ContractTest(StandinTestCase):
 
     def test_a_reader_refuses_records_that_the_emitter_refuses(self) -> None:
         self.assertIsNotNone(standin.record_problem({"steps": [{"status": "passed", "error": None,
-                                                                "evidence": None}]}))
-        self.assertIsNotNone(standin.record_problem({"screenshots": [{"path": None, "error": None}]}))
+                                                                "evidence": None}]}, "scenario"))
+        no_file = {"path": None, "sha256": None, "width": None, "height": None, "error": None}
+        self.assertIsNotNone(standin.record_problem({"screenshots": [no_file]}, "web-capture"))
+
+
+class EvidenceTest(StandinTestCase):
+    def build_from(self, *args: str) -> subprocess.CompletedProcess:
+        return self.run_recreate("standin", "build", "--task", str(self.c), *args)
+
+    def test_build_refuses_a_capture_or_scenario_without_its_authority_record(self) -> None:
+        bind(self.c, self.c / CAPTURE_REL, capture())
+        path = bind(self.c, self.c / SCENARIO_REL, scenario_record())
+        changed = {**scenario_record(), "steps": []}
+        cases = {"capture-changed": (self.c / CAPTURE_REL, capture(clean_transactions()), "--capture"),
+                 "scenario-changed": (path, changed, "--scenario")}
+        for name, (target, data, flag) in cases.items():
+            with self.subTest(name):
+                before = target.read_bytes()
+                write(target, data)
+                r = self.build_from(flag, str(target))
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("authority record", r.stderr)
+                self.assertFalse(self.draft_path.exists())
+                target.write_bytes(before)
+        unrecorded = write(self.c / "runs" / "w-2222222222222222" / "capture.json", capture())
+        r = self.build_from("--capture", str(unrecorded))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("no record in the authority root", r.stderr)
+
+    def test_a_scenario_capture_outside_the_contaminated_side_is_refused(self) -> None:
+        draft = bind(self.c, self.d / "standin" / "capture.json", capture())
+        path = bind(self.c, self.c / SCENARIO_REL, {**scenario_record(), "capture": str(draft)})
+        r = self.build_from("--scenario", str(path))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertFalse(self.draft_path.exists())
+
+    def test_publish_refuses_a_draft_that_changes_the_scenario_claims(self) -> None:
+        def drop_unit(bundle: dict) -> None:
+            bundle["scenarios"][0]["units"] = []
+
+        def hide_loss(bundle: dict) -> None:
+            bundle["scenarios"][0]["capture"]["dropped"] = 0
+
+        def check_a_missing_step(bundle: dict) -> None:
+            bundle["scenarios"][0]["checks"][1].update(state="checked", reason=None,
+                                                       check={"step": 0, "status": 200})
+
+        lossy = capture(clean_transactions())
+        lossy["dropped"] = 1
+        for change in (drop_unit, hide_loss, check_a_missing_step):
+            with self.subTest(change.__name__):
+                self.build_scenario([scenario_step(0, HTTP_ASSERT), scenario_step(1, DOM_ASSERT)], lossy)
+                draft = json.loads(self.draft_path.read_text(encoding="utf-8"))
+                change(draft)
+                self.assertEqual(standin.schema_errors(draft), [])
+                self.draft_path.write_text(json.dumps(draft), encoding="utf-8")
+                self.approve()
+                self.sanitize()
+                r = self.publish()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("standin build recorded", r.stderr)
+                self.assertFalse(self.bundle_path.exists())
+
+    def test_publish_accepts_a_sanitizer_change_of_wire_data(self) -> None:
+        self.build_scenario([scenario_step(0, HTTP_ASSERT)])
+        draft = json.loads(self.draft_path.read_text(encoding="utf-8"))
+        draft["static"][0]["responses"][0]["body"] = json.dumps({"theme": "light"})
+        self.draft_path.write_text(json.dumps(draft), encoding="utf-8")
+        self.published()
+        self.assertEqual(self.bundle()["static"][0]["responses"][0]["body"], '{"theme": "light"}')
 
 
 class IsolationTest(StandinTestCase):
@@ -1369,14 +1539,49 @@ class IsolationTest(StandinTestCase):
         self.built()
         hidden = cmd_standin.hidden_paths(str(self.bundle_path))
         base = self.state / "app-recreate"
-        for side in ("contaminated", "drafts"):
+        for side in ("contaminated", "drafts", "authority", "operator"):
             self.assertIn(os.path.realpath(base / side), hidden)
 
-    def test_a_caller_sandbox_must_hide_the_roots_and_deny_egress(self) -> None:
-        readable = str(self.c)
-        self.assertIn("can read", cmd_standin.caller_problem([readable], lambda: True))
-        self.assertEqual(cmd_standin.caller_problem([], lambda: False), "allows network egress")
-        self.assertIsNone(cmd_standin.caller_problem([str(self.tmp / "absent")], lambda: True))
+    def test_a_caller_sandbox_is_not_trusted_as_isolation(self) -> None:
+        with mock.patch.object(cmd_standin.sandbox, "kind", return_value=None):
+            with self.assertRaisesRegex(TaskError, "caller sandbox does not count"):
+                cmd_standin.allowed_isolation(False)
+            self.assertIsNone(cmd_standin.allowed_isolation(True))
+
+    def test_each_sandboxed_run_has_its_own_cleanup_marks(self) -> None:
+        seen = []
+        run = cmd_standin.TestRun([sys.executable, "-c", "pass"], "sandbox-exec", [str(self.c)], 10.0)
+        keep = seen.append
+        with mock.patch.object(cmd_standin, "_wrapped", side_effect=lambda argv, *rest: argv), \
+                mock.patch.object(cmd_standin.runner, "teardown", side_effect=lambda proc, marks: keep(marks)):
+            for _ in range(2):
+                cmd_standin._run_test(run, 1)
+        first, second = seen
+        self.assertNotEqual(first[0], second[0])
+        self.assertNotIn(str(self.c), first + second)
+        self.assertEqual(first, (cmd_standin.marker(first[1]), first[1]))
+        profile = cmd_standin._wrapped(["true"], "sandbox-exec", first[1], 1, [str(self.c)])[2]
+        self.assertIn(f'(deny file-read* (subpath "{cmd_standin.marker(first[1])}"))', profile)
+        self.assertEqual(cmd_standin.marks(None, first[1]), (first[1], first[1]))
+
+    def test_sigterm_to_standin_test_ends_the_test_command(self) -> None:
+        self.built()
+        pid_file = self.tmp / "child.pid"
+        script = f"import os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n"
+        env = {**self.child_env(), "SKILL_INTAKE_NO_SANDBOX": "1"}
+        cli = subprocess.Popen([sys.executable, "-I", "-B", str(RECREATE), "standin", "test", "--bundle",
+                                str(self.bundle_path), "--no-sandbox", "--", sys.executable, "-c", script],
+                               env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(cli.kill)
+        deadline = time.monotonic() + 20
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        pid = int(pid_file.read_text())
+        self.addCleanup(stop, pid)
+        cli.send_signal(signal.SIGTERM)
+        _, err = cli.communicate(timeout=20)
+        self.assertEqual(cli.returncode, 143, err)
+        self.assertFalse(alive(pid, 5.0))
 
     def test_a_timed_out_test_command_leaves_no_child(self) -> None:
         self.built()

@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from .. import schema, task
 from ..scan import Finding
 from ..task import Task, TaskError
-from . import app_domain, app_handoff, app_roles, app_scan, authority, redact, runner, state
+from . import app_domain, app_handoff, app_roles, app_scan, authority, redact, runner, state, web_observe
 
 FORMAT = "standin-bundle/1"
 SCHEMA = "standin-bundle"
@@ -58,15 +58,33 @@ EMPTY_STATUSES = (204, 205)
 SOURCE_MAP_KEYS = ("mappings", "sourcesContent")
 UNKNOWN_METHOD = "UNKNOWN"
 BROWSER_ACTION = "browser-action"
+BROWSER_ACTIONS = frozenset(("navigate", "click", "input", "wait"))
+FORM_RE = re.compile(r"[\w.~%+*\-]+(?:=[\w.~%+*\-]*)?(?:&[\w.~%+*\-]+(?:=[\w.~%+*\-]*)?)*", re.ASCII)
 WALL_REASONS = ("source-body", "unclassified-body")
 CHECKED, EXCLUDED, MISSING = "checked", "excluded", "missing"
 
 
+def _unique_members(pairs: list) -> dict:
+    out: dict = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("a repeated member")
+        out[key] = value
+    return out
+
+
 def parsed(text):
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=_unique_members)
     except (TypeError, ValueError, RecursionError):
         return UNPARSED
+
+
+def utf8(data: bytes) -> str | None:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _json(text):
@@ -83,12 +101,16 @@ def source_map(value) -> bool:
     return bool(keys & set(SOURCE_MAP_KEYS)) or {"version", "sources"} <= keys
 
 
-def data_body(text, mime) -> bool:
+def _form(text: str, mime) -> bool:
+    return media(mime) == FORM_MIME and FORM_RE.fullmatch(text) is not None
+
+
+def data_body(text, mime, request: bool = False) -> bool:
     if text is None or text == "":
         return True
     value = parsed(text)
     if value is UNPARSED:
-        return media(mime) == FORM_MIME
+        return request and _form(text, mime)
     return not source_map(value)
 
 
@@ -194,40 +216,35 @@ def unresolved_flag(capture) -> str | None:
     return next((message for check, message in FLAG_CHECKS if check(capture)), None)
 
 
-def _bad_step(step) -> bool:
-    status = step.get("status") if isinstance(step, dict) else None
-    if status == "passed":
-        return step.get("error") is not None or step.get("evidence") is None
-    return status == "cancelled" and step.get("evidence") is not None
+def record_problem(data: dict, kind: str) -> str | None:
+    problems = web_observe.INVARIANTS[kind](data)
+    return problems[0] if problems else None
 
 
-def _bad_shot(shot) -> bool:
-    return isinstance(shot, dict) and (shot.get("path") is None) == (shot.get("error") is None)
-
-
-def record_problem(data: dict) -> str | None:
-    if any(map(_bad_step, _list(data, "steps"))):
-        return "a passed step has an error or a cancelled step has evidence"
-    if any(map(_bad_shot, _list(data, "screenshots"))):
-        return "a screenshot has both a file and an error"
-    return None
+def _recorded(t: Task, rel: str) -> dict:
+    path = t.c / rel
+    runner.relative_to(t.c, str(path))
+    found = authority.trusted(t, path)
+    if len(found.body) > CAPTURE_LIMIT:
+        raise TaskError(f"refused: {rel} is larger than {CAPTURE_LIMIT} bytes")
+    return found.doc
 
 
 def _read_valid(t: Task, rel: str, kind: str, flag) -> dict:
-    data = _json(runner.read_under(t.c, rel, CAPTURE_LIMIT))
+    data = _recorded(t, rel)
     problem = flag(data)
     if problem:
         raise TaskError(f"refused {rel}: it is not redacted ({problem}); run recreate redact on it first")
     errors = schema.validate(data, state.load_schema(kind))
     if errors:
         raise TaskError(f"refused {rel}: it fails {kind}.schema.json: {'; '.join(errors[:5])}")
-    return _own(t, rel, data)
+    return _own(t, rel, data, kind)
 
 
-def _own(t: Task, rel: str, data: dict) -> dict:
+def _own(t: Task, rel: str, data: dict, kind: str) -> dict:
     if data.get("task_id") != t.id:
         raise TaskError(f"refused {rel}: it belongs to task {data.get('task_id')}, not to task {t.id}")
-    problem = record_problem(data)
+    problem = record_problem(data, kind)
     if problem:
         raise TaskError(f"refused {rel}: {problem}")
     return data
@@ -405,7 +422,7 @@ def _unparsed(row: dict, method: str, url: Url) -> bool:
 
 def _unclassified(row: dict, method: str, url: Url) -> bool:
     return not (data_body(_body_text(row.get("response_body")), row.get("mime"))
-                and data_body(_body_text(row.get("request_body")), _request_mime(row)))
+                and data_body(_body_text(row.get("request_body")), _request_mime(row), True))
 
 
 HEAD_CHECKS = ((_unsupported, "unsupported-method"), (_reserved, "reserved-path"), (_no_response, "no-response"),
@@ -1040,7 +1057,8 @@ def _classified(step: dict, fates: list[Fate]) -> dict:
     inputs = _http_inputs(step)
     if inputs is not None:
         return _http_row(step, inputs, fates)
-    return _judged(step, _step_fates(step, fates), (EXCLUDED, BROWSER_ACTION))
+    empty = (EXCLUDED, BROWSER_ACTION) if step["action"] in BROWSER_ACTIONS else (MISSING, "not-recorded")
+    return _judged(step, _step_fates(step, fates), empty)
 
 
 def classify(step: dict, fates: list[Fate]) -> dict:
@@ -1155,11 +1173,17 @@ def _resource_errors(resource: dict) -> list[str]:
                      if spec["respond"] not in RESPONDS[name]]
 
 
+def _serves(endpoint: dict | None, entry: dict) -> bool:
+    if endpoint is None or (endpoint["origin"], endpoint["method"]) != (entry["origin"], entry["method"]):
+        return False
+    return _template_re(endpoint["template"]).fullmatch(_path(entry["target"])) is not None
+
+
 def _static_error(endpoints: dict, entry: dict) -> str | None:
-    found = endpoints.get(entry["endpoint"])
-    if found is not None and (found["origin"], found["method"]) == (entry["origin"], entry["method"]):
+    if _serves(endpoints.get(entry["endpoint"]), entry):
         return None
-    return f"the static entry of {entry['method']} {entry['target']} names no endpoint of its origin and method"
+    where = f"{entry['method']} {entry['target']}"
+    return f"the static entry of {where} names no endpoint of its origin, method and path"
 
 
 def _static_errors(bundle: dict) -> list[str]:
@@ -1167,9 +1191,36 @@ def _static_errors(bundle: dict) -> list[str]:
     return [e for e in (_static_error(endpoints, s) for s in bundle["static"]) if e]
 
 
+def _repeated(kind: str, values) -> list[str]:
+    return [f"the bundle repeats the {kind} {v}" for v, n in sorted(Counter(values).items()) if n > 1]
+
+
+def _scenario_refs(bundle: dict) -> set:
+    found = {r["scenario"] for s in bundle["static"] for r in s["responses"]}
+    found |= {x["scenario"] for x in bundle["coverage"]["exclusions"]}
+    found |= {i["scenario"] for r in bundle["resources"] for i in r["initial"]}
+    return found | {o["scenario"] for r in bundle["resources"] for g in r["generated"] for o in g["observed"]}
+
+
+def _origin_refs(bundle: dict) -> set:
+    parts = (bundle["coverage"]["endpoints"], bundle["static"], bundle["resources"],
+             [x for s in bundle["scenarios"] for x in s["steps"]])
+    return {item["origin"] for part in parts for item in part}
+
+
+def _identity_errors(bundle: dict) -> list[str]:
+    ids = [s["scenario_id"] for s in bundle["scenarios"]]
+    errors = _repeated("scenario id", ids) + _repeated("endpoint id", (e["endpoint_id"] for e in
+                                                                       bundle["coverage"]["endpoints"]))
+    errors += [f"the bundle names the unknown scenario {s}" for s in sorted(_scenario_refs(bundle) - set(ids))]
+    return errors + [f"the bundle names the unknown origin {o}" for o in sorted(_origin_refs(bundle) -
+                                                                                 set(bundle["origins"]))]
+
+
 def reference_errors(bundle: dict) -> list[str]:
     errors = [e for e in map(partial(_route_error, route_map(bundle)), bundle["coverage"]["endpoints"]) if e]
     errors += [e for r in bundle["resources"] for e in _resource_errors(r)] + _static_errors(bundle)
+    errors += _identity_errors(bundle)
     return errors + [e for s in bundle["scenarios"] for e in _check_errors(s) + _row_errors(s)]
 
 
@@ -1384,7 +1435,7 @@ def _value_findings(wall, expanded: dict) -> list[Finding]:
 def _carries_source(node) -> bool:
     if not (isinstance(node, dict) and "mime" in node and isinstance(node.get("body"), str)):
         return False
-    return source_body(node["mime"], "", node["body"]) or not data_body(node["body"], node["mime"])
+    return source_body(node["mime"], "", node["body"]) or not data_body(node["body"], node["mime"], "method" in node)
 
 
 def _source_findings(bundle: dict) -> list[Finding]:
@@ -1458,9 +1509,22 @@ def declared_sha256(declared: list[str]) -> str:
     return hashlib.sha256(json.dumps(sorted(set(declared))).encode("utf-8")).hexdigest()
 
 
-def _record_build(t: Task, status: str, declared: list[str] | None) -> None:
-    task.write_json(_build_record_path(t), {"state": status, "recorded": task.now(),
-                                            "declared_sha256": None if declared is None else declared_sha256(declared)})
+def _claim(scenario: dict) -> dict:
+    steps = [[x["origin"], x["method"], x["expect"]["status"]] for x in scenario["steps"]]
+    return {"scenario_id": scenario["scenario_id"], "units": scenario["units"], "capture": scenario["capture"],
+            "checks": scenario["checks"], "steps": steps}
+
+
+def claims_sha256(bundle: dict) -> str:
+    claims = [_claim(s) for s in bundle["scenarios"]]
+    return hashlib.sha256(json.dumps(claims, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _record_build(t: Task, status: str, declared: list[str] | None, bundle: dict | None = None) -> None:
+    task.write_json(_build_record_path(t), {
+        "state": status, "recorded": task.now(),
+        "declared_sha256": None if declared is None else declared_sha256(declared),
+        "claims_sha256": None if bundle is None else claims_sha256(bundle)})
 
 
 def build_record(t: Task) -> dict:
@@ -1470,10 +1534,10 @@ def build_record(t: Task) -> dict:
 
 
 def withdraw(t: Task) -> None:
+    authority.record(t, publish_path(t), None)
     _record_build(t, "pending", None)
     draft_path(t).unlink(missing_ok=True)
     rejected_path(t).unlink(missing_ok=True)
-    authority.record(t, publish_path(t), None)
 
 
 def _write(t: Task, root, rel: str, data: bytes) -> None:
@@ -1481,12 +1545,12 @@ def _write(t: Task, root, rel: str, data: bytes) -> None:
     runner.write_under(root, rel, data)
 
 
-def _keep(t: Task, data: bytes, findings: list[Finding], declared: list[str]) -> None:
+def _keep(t: Task, data: bytes, findings: list[Finding], declared: list[str], bundle: dict) -> None:
     if findings:
         _write(t, t.c, REJECTED_REL, data)
     else:
         _write(t, t.d, BUNDLE_REL, data)
-    _record_build(t, "rejected" if findings else "built", declared)
+    _record_build(t, "rejected" if findings else "built", declared, bundle)
 
 
 def _build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | None, misses) -> tuple[int, dict]:
@@ -1495,7 +1559,7 @@ def _build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | Non
     bundle = _valid(make_bundle(load_captures(t, *inputs), task.now(), misses))
     data = _sized(serialize(bundle))
     report = _report(t, data, bundle, leak_findings(t, bundle, declared))
-    _keep(t, data, report["findings"], declared)
+    _keep(t, data, report["findings"], declared, bundle)
     return (1 if report["findings"] else 0), report
 
 
@@ -1513,10 +1577,17 @@ def sanitized_digest(t: Task) -> str | None:
 
 
 def _parsed(data: bytes) -> dict:
-    bundle = _json(data.decode("utf-8", "replace"))
+    bundle = _json(utf8(data))
     if not isinstance(bundle, dict):
-        raise TaskError(f"refused {DRAFT_KEY}: it is not a JSON object")
+        raise TaskError(f"refused {DRAFT_KEY}: it is not a JSON object in UTF-8 without a repeated member")
     return _valid(bundle)
+
+
+def _same_claims(t: Task, bundle: dict) -> dict:
+    if build_record(t).get("claims_sha256") != claims_sha256(bundle):
+        raise TaskError(f"refused {DRAFT_KEY}: it changes the units, capture losses, checks or steps of a scenario "
+                        "that standin build recorded; a sanitizer changes wire data only; run standin build again")
+    return bundle
 
 
 def _checked_draft(t: Task) -> bytes:
@@ -1552,7 +1623,7 @@ def _publish(t: Task, secrets_file: str | None) -> tuple[int, dict]:
                         "C/contaminated/incidents/; recreate status shows the halt")
     declared = _declared(t, secrets_file)
     data = _checked_draft(t)
-    bundle = _parsed(data)
+    bundle = _same_claims(t, _parsed(data))
     report = _report(t, data, bundle, leak_findings(t, bundle, declared))
     return _commit(t, data, {**report, "draft": str(draft_path(t)), "rejected": None})
 

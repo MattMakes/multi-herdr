@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -35,15 +34,13 @@ MODE_HEADER = "X-Standin-Mode"
 CLIENT_TIMEOUT = 10
 HANDLER_TIMEOUT = 30
 JSON_MIME = "application/json"
-UNPARSED = object()
+UNPARSED = standin.UNPARSED
 STANDIN_ENV = "RECREATE_STANDIN_URL"
 TEST_TIMEOUT = 300.0
 TEST_TIMEOUT_EXIT = 124
-NESTED_EXIT = 71
-NO_SANDBOX_ENV = "SKILL_INTAKE_NO_SANDBOX"
 HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
-EGRESS_PROBE = ("192.0.2.1", 9)
-EGRESS_TIMEOUT = 1.0
+MARKER = "run-marker"
+TERMINATED_EXIT = 143
 
 
 @dataclass
@@ -62,11 +59,7 @@ def _error(status: int, code: str, detail: str, mode: str = "error") -> Reply:
     return Reply(status, JSON_MIME, _encode({"error": code, "detail": detail}), mode)
 
 
-def _parsed(text):
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError, RecursionError):
-        return UNPARSED
+_parsed = standin.parsed
 
 
 def _copy(value):
@@ -244,7 +237,7 @@ class Operation:
         return next((i for i, r in enumerate(self.records) if _key(self.resource, r) == self.ident), None)
 
     def _object(self) -> dict | None:
-        value = _parsed(self.body.decode("utf-8", "replace"))
+        value = _parsed(standin.utf8(self.body))
         return value if isinstance(value, dict) else None
 
     def _generate(self, op: str, record: dict) -> None:
@@ -347,12 +340,14 @@ def _read_capped(path: str) -> bytes:
 
 
 def _bundle_errors(data) -> list[str]:
-    return [f"it is not JSON of at most {BUNDLE_LIMIT} bytes"] if data is UNPARSED else standin.schema_errors(data)
+    if data is UNPARSED:
+        return [f"it is not UTF-8 JSON of at most {BUNDLE_LIMIT} bytes without a repeated member"]
+    return standin.schema_errors(data)
 
 
 def load_bundle(path: str) -> dict:
     raw = _read_capped(path)
-    data = _parsed(raw.decode("utf-8", "replace")) if len(raw) <= BUNDLE_LIMIT else UNPARSED
+    data = _parsed(standin.utf8(raw)) if len(raw) <= BUNDLE_LIMIT else UNPARSED
     errors = _bundle_errors(data)
     if errors:
         raise TaskError(f"refused {path}: it fails {standin.SCHEMA}.schema.json: {'; '.join(errors[:5])}")
@@ -529,65 +524,12 @@ def _test_argv(args) -> list[str]:
     return argv
 
 
-def _inside_seatbelt() -> bool:
-    try:
-        probe = subprocess.run([sandbox.SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"],
-                               capture_output=True, timeout=sandbox.PROBE_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return probe.returncode == NESTED_EXIT and b"Operation not permitted" in probe.stderr
-
-
-def _isolation() -> str | None:
-    if os.environ.get(NO_SANDBOX_ENV) == "1":
-        return None
-    if sandbox.kind() == "sandbox-exec":
-        return "sandbox-exec"
-    return "caller-seatbelt" if sys.platform == "darwin" and _inside_seatbelt() else None
-
-
-def _readable(path: str) -> bool:
-    try:
-        if os.path.isdir(path):
-            os.listdir(path)
-        else:
-            with open(path, "rb"):
-                pass
-    except OSError:
-        return False
-    return True
-
-
-def _egress_denied() -> bool:
-    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    probe.settimeout(EGRESS_TIMEOUT)
-    try:
-        probe.connect(EGRESS_PROBE)
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    finally:
-        probe.close()
-    return False
-
-
-def caller_problem(hidden: list[str], egress_denied) -> str | None:
-    readable = [p for p in hidden if _readable(p)]
-    if readable:
-        return f"can read {readable[0]}"
-    return None if egress_denied() else "allows network egress"
-
-
-def _allowed_isolation(no_sandbox: bool, hidden: list[str]) -> str | None:
-    kind = _isolation()
+def allowed_isolation(no_sandbox: bool) -> str | None:
+    kind = "sandbox-exec" if sandbox.kind() == "sandbox-exec" else None
     if kind is None and not no_sandbox:
-        raise TaskError("refused: no OS sandbox can isolate the test command on this host; pass --no-sandbox to "
-                        "run it with only a scrubbed environment")
-    problem = caller_problem(hidden, _egress_denied) if kind == "caller-seatbelt" else None
-    if problem:
-        raise TaskError(f"refused: the caller sandbox {problem}, so it does not isolate the test command; run "
-                        "standin test outside it, or pass --no-sandbox with SKILL_INTAKE_NO_SANDBOX=1")
+        raise TaskError("refused: no OS sandbox can isolate the test command on this host; a caller sandbox does "
+                        "not count, because standin test cannot verify its read and network rules; run standin test "
+                        "where sandbox-exec starts, or pass --no-sandbox to run it with only a scrubbed environment")
     return kind
 
 
@@ -605,7 +547,7 @@ def hidden_paths(bundle: str) -> list[str]:
 def _wrapped(argv: list[str], kind: str | None, tmp: str, port: int, hidden: list[str]) -> list[str]:
     if kind != "sandbox-exec":
         return argv
-    profile = sandbox.profile(hidden, [tmp])
+    profile = sandbox.profile(hidden + [marker(tmp)], [tmp])
     profile += f'(allow network-outbound (remote ip "localhost:{int(port)}"))\n'
     return [sandbox.SANDBOX_EXEC, "-p", profile, *argv]
 
@@ -641,14 +583,23 @@ def _wait(proc: subprocess.Popen, timeout: float) -> int:
         return TEST_TIMEOUT_EXIT
 
 
+def marker(tmp: str) -> str:
+    return os.path.join(tmp, MARKER)
+
+
+def marks(kind: str | None, tmp: str) -> tuple[str, str]:
+    return (marker(tmp), tmp) if kind == "sandbox-exec" else (tmp, tmp)
+
+
 def _run_test(run: TestRun, port: int) -> int:
     with tempfile.TemporaryDirectory(prefix="standin-test-") as tmp:
         tmp = os.path.realpath(tmp)
+        os.mkdir(marker(tmp), 0o700)
         proc = _start(run, tmp, port)
         try:
             return _wait(proc, run.timeout)
         finally:
-            runner.teardown(proc, (run.hidden[0] if run.hidden else os.path.join(tmp, "none"), tmp))
+            runner.teardown(proc, marks(run.kind, tmp))
             proc.wait()
 
 
@@ -665,7 +616,7 @@ def _serve_for(bundle: dict, run: TestRun) -> tuple[str, int]:
 
 def _test_run(args) -> TestRun:
     argv, hidden = _test_argv(args), hidden_paths(args.bundle)
-    return TestRun(argv, _allowed_isolation(args.no_sandbox, hidden), hidden, args.timeout)
+    return TestRun(argv, allowed_isolation(args.no_sandbox), hidden, args.timeout)
 
 
 def _print_test(run: TestRun, url: str, code: int) -> None:
@@ -679,12 +630,22 @@ def _print_test(run: TestRun, url: str, code: int) -> None:
 def _test(args) -> int:
     bundle = load_bundle(args.bundle)
     run = _test_run(args)
-    url, code = _serve_for(bundle, run)
+    signal.signal(signal.SIGTERM, _interrupt_once)
+    try:
+        url, code = _serve_for(bundle, run)
+    except KeyboardInterrupt:
+        print("stand-in test: stopped; the test command and its process group are ended", file=sys.stderr)
+        return TERMINATED_EXIT
     _print_test(run, url, code)
     return code
 
 
 def _interrupt(signum, frame) -> None:
+    raise KeyboardInterrupt
+
+
+def _interrupt_once(signum, frame) -> None:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
