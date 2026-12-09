@@ -771,8 +771,10 @@ class ReplayTest(Gate2Case):
         self.assertEqual(len(check.scenarios), 200)
         self.assertEqual(check.counts, {"passed": 0, "failed": 0, "incomplete": 201, "listed": 200})
         self.assertEqual((len(check.scenarios[0]["missing"]), check.scenarios[0]["missing_count"]), (50, 51))
-        self.assertIn("the record lists 200 of 201 scenarios; counts holds the totals", check.notes)
-        self.assertIn("scenario-201 is incomplete", " ".join(check.notes))
+        saved = check.doc()
+        self.assertEqual(saved["notes"][0], "the record lists 200 of 201 scenarios; counts holds the totals")
+        self.assertEqual(len(saved["notes"]), gate2.NOTES_SHOWN)
+        self.assertEqual(saved["counts"]["incomplete"], 201)
         row = {"capability_id": "order-feed", "replay": check.scenarios, "replay_counts": check.counts}
         markdown = "\n".join(self.report_lines(row))
         self.assertIn("- order-feed: 1 more scenario(s) are not listed", markdown)
@@ -816,7 +818,7 @@ class ReplayTest(Gate2Case):
 
 
 class LinuxStandinTest(Gate2Case):
-    def test_bwrap_run_serves_the_stand_in_inside_its_network_namespace(self) -> None:
+    def test_bwrap_argv_wraps_the_stand_in_launcher_and_the_launcher_serves_the_bundle(self) -> None:
         from intakelib.recreate import gate2
 
         tmp = os.path.realpath(tempfile.mkdtemp(prefix="recreate-verify-"))
