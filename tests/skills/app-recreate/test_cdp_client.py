@@ -1250,7 +1250,7 @@ class NavigationTest(CdpTestCase):
         self.assertIsNone(signals.next(time.monotonic() + 0.05))
 
     def test_a_request_method_that_is_not_an_http_token_is_a_protocol_error(self):
-        for method in ("\ud800", "GE T", "", "GéT"):
+        for method in ("\ud800", "GE T", "", "G" + chr(0xE9) + "T"):
             with self.subTest(method=repr(method)):
                 server = self.mock()
                 server.nav_events = [net_event(ALLOWED + "/api", method=method)]
