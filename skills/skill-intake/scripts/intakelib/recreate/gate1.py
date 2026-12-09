@@ -127,8 +127,24 @@ def _starts() -> list[Path]:
     return starts
 
 
+def _tracks_markers(d: Path) -> bool:
+    from . import export
+
+    if not (d / ".git").exists():
+        return False
+    try:
+        listed = export.git(d, "ls-tree", "--name-only", "HEAD", "--", *MARKERS, check=False)
+    except export.GitFailed:
+        return True
+    return listed.returncode == 0 and bool(listed.stdout.strip())
+
+
+def _checkout(d: Path) -> bool:
+    return _markers(d) or _tracks_markers(d)
+
+
 def _roots_above(start: Path) -> set[Path]:
-    roots = {d for d in (start, *start.parents) if _markers(d)}
+    roots = {d for d in (start, *start.parents) if _checkout(d)}
     mains = {_main_checkout(d) for d in roots}
     return roots | {m for m in mains if m is not None}
 
