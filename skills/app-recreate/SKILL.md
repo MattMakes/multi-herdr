@@ -203,10 +203,8 @@ not count. Before `web scenario`, set `name` to the exact capability id. GATE
 `unverified`. A scenario with a step that the replay cannot check is
 `incomplete`, and `incomplete` is not a pass.
 
-After a bundle is published, `next` lists no new build, also after a new
-scenario. After you record a scenario for a unit, run `recreate standin
-build` yourself with every input. `next` then lists the sanitizer and the
-publish step.
+After a new scenario, rebuild the stand-in: see
+[web observation](references/web-observation.md).
 
 ## Acquire caps and file roles
 

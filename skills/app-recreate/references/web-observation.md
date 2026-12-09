@@ -129,6 +129,10 @@ network.
   body, a body that is not JSON, form data or empty, a redirect, a failed
   exchange, a 2xx answer with no body (not 204 or 205) and a path under
   `/__standin/` are excluded. Exit 0, 1 when a leak blocks the draft, 2.
+  After a bundle is published, `next` lists no new build, also after a new
+  scenario. After you record a scenario for a unit, run `recreate standin
+  build` yourself with every input. `next` then lists the sanitizer and the
+  publish step.
 - A sanitizer checks the draft bundle as the reserved unit `standin`. It may
   change wire data only.
 - `recreate standin publish --task C [--secrets-file FILE]` copies the draft
