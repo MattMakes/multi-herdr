@@ -8,10 +8,10 @@
                "coverage_unknowns", "redaction"],
   "additionalProperties": false,
   "properties": {
-    "scenario_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$"},
+    "scenario_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
     "task_id": {"type": "string", "minLength": 1},
-    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"},
-    "capture": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/capture\\.json$"},
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$(?!\\n)"},
+    "capture": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/capture\\.json$(?!\\n)"},
     "created": {"type": "string", "format": "date-time"},
     "status": {"enum": ["passed", "failed"]},
     "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}},

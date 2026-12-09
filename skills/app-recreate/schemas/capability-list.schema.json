@@ -27,7 +27,7 @@
             "archive_sha256": {"type": ["string", "null"]}
           }
         },
-        "tree_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "tree_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
         "primary_language": {"type": ["string", "null"]},
         "languages": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
       }
@@ -62,7 +62,7 @@
     "curation": {"type": "array", "items": {"$ref": "#/$defs/curation_entry"}}
   },
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
     "text": {"type": "string", "minLength": 1},
     "kind": {"enum": ["feature", "entry", "support", "tooling", "docs"]},
     "placement": {
@@ -95,7 +95,7 @@
       "additionalProperties": false,
       "properties": {
         "capability_id": {"$ref": "#/$defs/id"},
-        "clean_id": {"type": "string", "pattern": "^u-[0-9a-f]{12}$"},
+        "clean_id": {"type": "string", "pattern": "^u-[0-9a-f]{12}$(?!\\n)"},
         "title": {"$ref": "#/$defs/text"},
         "summary": {"$ref": "#/$defs/text"},
         "behaviors": {"type": "array", "items": {"$ref": "#/$defs/text"}},

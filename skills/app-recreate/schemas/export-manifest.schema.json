@@ -22,7 +22,7 @@
         "additionalProperties": false,
         "properties": {
           "path": {"type": "string", "minLength": 1},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
           "mode": {"enum": ["100644", "100755"]},
           "from": {"type": "string", "minLength": 1, "description": "a path relative to K, or generated"}
         }
@@ -37,7 +37,7 @@
         "additionalProperties": false,
         "properties": {
           "path": {"type": "string", "minLength": 1},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
           "mode": {"enum": ["100644", "100755"]},
           "owners": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
         }
@@ -84,10 +84,10 @@
         }
       }
     },
-    "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$"},
+    "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$(?!\\n)"},
     "branch": {"type": ["string", "null"]}
   },
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"}
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"}
   }
 }

@@ -13,11 +13,11 @@
         "required": ["slot_id", "kind", "path", "bytes", "sha256", "constraints"],
         "additionalProperties": false,
         "properties": {
-          "slot_id": {"type": "string", "pattern": "^(image|font|audio|video|copy)/.+$"},
+          "slot_id": {"type": "string", "pattern": "^(image|font|audio|video|copy)/.+$(?!\\n)"},
           "kind": {"enum": ["image", "font", "audio", "video", "copy"]},
           "path": {"type": "string", "minLength": 1},
           "bytes": {"type": "integer", "minimum": 0},
-          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
           "constraints": {
             "type": "object",
             "required": ["format"],

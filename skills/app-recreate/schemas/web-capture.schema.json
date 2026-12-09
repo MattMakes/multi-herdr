@@ -9,7 +9,7 @@
                "coverage_unknowns", "excluded", "dropped"],
   "additionalProperties": false,
   "properties": {
-    "capture_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$"},
+    "capture_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
     "task_id": {"type": "string", "minLength": 1},
     "created": {"type": "string", "format": "date-time"},
     "source": {"enum": ["live", "har", "bundle"]},
@@ -116,8 +116,8 @@
         "properties": {
           "seq": {"$ref": "#/$defs/seq"},
           "step": {"$ref": "#/$defs/step"},
-          "path": {"type": ["string", "null"], "pattern": "^runs/w-[0-9a-f]{16}/shots/[0-9]+\\.png$"},
-          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+          "path": {"type": ["string", "null"], "pattern": "^runs/w-[0-9a-f]{16}/shots/[0-9]+\\.png$(?!\\n)"},
+          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
           "width": {"type": ["integer", "null"], "minimum": 1},
           "height": {"type": ["integer", "null"], "minimum": 1, "maximum": 16384},
           "error": {"enum": [null, "screenshot_invalid", "screenshot_too_tall"]}
@@ -241,8 +241,8 @@
         "seq": {"$ref": "#/$defs/seq"},
         "step": {"$ref": "#/$defs/step"},
         "url": {"type": "string"},
-        "path": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/scripts/[0-9a-f]{64}\\.js$"},
-        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "path": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/scripts/[0-9a-f]{64}\\.js$(?!\\n)"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
         "bytes": {"type": "integer", "minimum": 0},
         "verified": {"type": "boolean"},
         "body_redacted": {"const": false},

@@ -11,7 +11,7 @@
   "properties": {
     "unit": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$(?!\\n)"
     },
     "fixes": {
       "type": "array",
@@ -28,7 +28,7 @@
           "file": {
             "description": "A path relative to K: units/<unit>/out/<file>, or out/<file> for the shared clean scaffold of unit scaffold.",
             "type": "string",
-            "pattern": "^(units/[A-Za-z0-9][A-Za-z0-9_-]*/)?out/(?!(.*/)?\\.\\.?(/|$))[^/].*$"
+            "pattern": "^(units/[A-Za-z0-9][A-Za-z0-9_-]*/)?out/(?!(.*/)?\\.\\.?(/|$))[^/\\n\\r].*$(?!\\n)"
           },
           "lines": {
             "description": "[start, end], 1-based and inclusive.",
@@ -51,7 +51,7 @@
           "rule_id": {
             "description": "CT-* for a copied-text check; the scanner rule id for a security rule.",
             "type": "string",
-            "pattern": "^(CT-[A-Z0-9-]+|[A-Z]{3}-[0-9]{2})$"
+            "pattern": "^(CT-[A-Z0-9-]+|[A-Z]{3}-[0-9]{2})$(?!\\n)"
           }
         }
       }

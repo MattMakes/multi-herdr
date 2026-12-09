@@ -9,7 +9,7 @@
     "task_id": {"type": "string", "minLength": 1},
     "created": {"type": "string", "format": "date-time"},
     "source": {"$ref": "#/$defs/source"},
-    "tree_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "tree_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
     "coverage": {
       "type": "object",
       "required": ["complete", "unread", "skipped"],
@@ -62,7 +62,7 @@
         "properties": {
           "path": {"type": "string", "minLength": 1},
           "bytes": {"type": "integer", "minimum": 0},
-          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
           "language": {"type": "string", "minLength": 1},
           "role": {"$ref": "#/$defs/role"}
         }
@@ -96,8 +96,8 @@
         "input": {"type": "string"},
         "url": {"type": ["string", "null"]},
         "ref": {"type": ["string", "null"]},
-        "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$"},
-        "archive_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+        "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$(?!\\n)"},
+        "archive_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"}
       }
     },
     "licence": {

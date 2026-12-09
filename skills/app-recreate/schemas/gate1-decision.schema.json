@@ -12,7 +12,7 @@
     "proceed": {"type": "boolean"},
     "target_language": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+#._ -]{0,39}$(?!\\n)"},
     "target_language_source": {"enum": ["operator", "default"]},
-    "destination_path": {"type": "string", "minLength": 2, "maxLength": 4096, "pattern": "^/[^\\u0000]*$"},
+    "destination_path": {"type": "string", "minLength": 2, "maxLength": 4096, "pattern": "^/[^\\u0000]*$(?!\\n)"},
     "dependency_policy": {"enum": ["stdlib-only", "approved-list", "any-vetted"]},
     "allowed_dependencies": {
       "type": "array",

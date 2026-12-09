@@ -8,12 +8,12 @@
   "properties": {
     "role": {"enum": ["writer", "reviewer"]},
     "unit": {"$ref": "#/$defs/id"},
-    "spec_id": {"type": "string", "pattern": "^spec-[a-z0-9][a-z0-9-]{0,63}$"},
+    "spec_id": {"type": "string", "pattern": "^spec-[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
     "status": {"enum": ["complete", "partial", "blocked"]},
     "changed_files": {
       "type": "array",
       "items": {"type": "string", "maxLength": 1024,
-                "pattern": "^(units/[a-z0-9][a-z0-9-]{0,63}/)?out(/(?!\\.\\.?(/|$))[^/]+)+$"}
+                "pattern": "^(units/[a-z0-9][a-z0-9-]{0,63}/)?out(/(?!\\.\\.?(/|$))[^/\\n\\r]+)+$(?!\\n)"}
     },
     "verification": {
       "type": "array",
@@ -50,7 +50,7 @@
     }
   },
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
-    "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$"}
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$(?!\\n)"}
   }
 }

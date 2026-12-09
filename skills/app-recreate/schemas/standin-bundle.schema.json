@@ -34,10 +34,10 @@
     "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}}
   },
   "$defs": {
-    "origin": {"type": "string", "pattern": "^origin-[1-9][0-9]*$"},
-    "scenario_id": {"type": "string", "pattern": "^scenario-[1-9][0-9]*$"},
-    "endpoint_id": {"type": "string", "pattern": "^e[1-9][0-9]*$"},
-    "method": {"type": "string", "pattern": "^[A-Z]{1,16}$"},
+    "origin": {"type": "string", "pattern": "^origin-[1-9][0-9]*$(?!\\n)"},
+    "scenario_id": {"type": "string", "pattern": "^scenario-[1-9][0-9]*$(?!\\n)"},
+    "endpoint_id": {"type": "string", "pattern": "^e[1-9][0-9]*$(?!\\n)"},
+    "method": {"type": "string", "pattern": "^[A-Z]{1,16}$(?!\\n)"},
     "template": {"type": "string", "pattern": "^/"},
     "status": {"type": "integer", "minimum": 100, "maximum": 599},
     "mime": {"type": ["string", "null"], "maxLength": 256},
@@ -68,7 +68,7 @@
                    "operations", "generated"],
       "additionalProperties": false,
       "properties": {
-        "resource_id": {"type": "string", "pattern": "^r[1-9][0-9]*$"},
+        "resource_id": {"type": "string", "pattern": "^r[1-9][0-9]*$(?!\\n)"},
         "origin": {"$ref": "#/$defs/origin"},
         "collection": {"$ref": "#/$defs/template"},
         "item": {"$ref": "#/$defs/template"},
@@ -181,7 +181,7 @@
       "properties": {
         "scenario": {"$ref": "#/$defs/scenario_id"},
         "seq": {"type": "integer", "minimum": 1},
-        "method": {"type": "string", "pattern": "^[A-Z]{0,16}$"},
+        "method": {"type": "string", "pattern": "^[A-Z]{0,16}$(?!\\n)"},
         "reason": {"$ref": "#/$defs/exclusion_reason"}
       }
     },
@@ -194,7 +194,7 @@
         "units": {
           "type": "array",
           "description": "The clean ids of the units that this scenario proves. standin build sets 1 when the name of the scenario.json is a capability id of C/capabilities.json. A scenario from --capture names no unit.",
-          "items": {"type": "string", "pattern": "^u-[0-9a-f]{12}$"}
+          "items": {"type": "string", "pattern": "^u-[0-9a-f]{12}$(?!\\n)"}
         },
         "capture": {
           "type": "object",
