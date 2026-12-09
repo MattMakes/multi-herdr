@@ -81,14 +81,18 @@ def _probe(args) -> dict:
     }
 
 
+def _final_recording(tab: cdp.Tab) -> dict:
+    if not tab.disposed:
+        raise cdp.CdpError("teardown", "Chrome did not confirm that it disposed the tab context; the recording is not final")
+    return tab.recording()
+
+
 def _visit(ws_url: str, allow: cdp.Allowlist, url: str, timeout: float) -> tuple[cdp.Tab, object, dict]:
     with cdp.open_tab(ws_url, allow, timeout) as tab:
         tab.refuse_open_popups()
         tab.navigate(url)
         landed = tab.evaluate("location.href")
-    if not tab.disposed:
-        raise cdp.CdpError("teardown", "Chrome did not confirm that it disposed the tab context; the recording is not final")
-    recording = tab.recording()
+    recording = _final_recording(tab)
     allow.check(landed)
     if recording["blocked"]:
         raise cdp.CdpError("origin_refused", f"the page tried {recording['blocked']} navigations outside the origin allowlist")

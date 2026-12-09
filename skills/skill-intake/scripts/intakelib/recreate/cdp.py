@@ -940,9 +940,9 @@ class _Pages:
             self.seen.add(target)
             return new
 
-    def destroyed(self, target: str) -> None:
+    def destroyed(self, target: object) -> None:
         with self._cond:
-            if target in self.seen:
+            if isinstance(target, str) and target in self.seen:
                 self.closed.add(target)
                 self._cond.notify_all()
 
@@ -1064,14 +1064,17 @@ class Tab:
 
     def _watch_pages(self, event: dict) -> bool:
         params = _dict(event.get("params"))
-        if event.get("method") == "Target.targetDestroyed" and isinstance(params.get("targetId"), str):
-            self._pages.destroyed(params["targetId"])
-        info = _dict(params.get("targetInfo"))
+        if event.get("method") == "Target.targetDestroyed":
+            self._pages.destroyed(params.get("targetId"))
+        else:
+            self._close_extra(_dict(params.get("targetInfo")))
+        return True
+
+    def _close_extra(self, info: dict) -> None:
         target = info.get("targetId")
         mine = info.get("browserContextId") == self.context_id and info.get("type") == "page"
         if mine and isinstance(target, str) and target != self.target_id and self._pages.opened(target):
             self._conn.post("Target.closeTarget", {"targetId": target}, done=functools.partial(self._pages.settle, target))
-        return True
 
     def _hold(self, event: dict) -> bool:
         self._signals.push(event)
