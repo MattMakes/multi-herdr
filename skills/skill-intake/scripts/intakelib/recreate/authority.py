@@ -68,7 +68,7 @@ def _operator(t: Task, path: Path) -> Place | None:
 def _entry(t: Task, rel: str) -> Place:
     *folders, name = rel.split("/")
     parts = (DIGESTS, *folders, f"{name}{SUFFIX}")
-    return Place(t.base, (state.AUTHORITY, t.id), parts, f"A/{'/'.join(parts)}")
+    return Place(t.base, (), (state.AUTHORITY, t.id, *parts), f"A/{'/'.join(parts)}")
 
 
 def _encode(data) -> bytes:

@@ -462,10 +462,8 @@ def _approval(t: task.Task) -> dict:
     return decision
 
 
-def _graph_bound(t: task.Task, decision: dict, packet: dict) -> None:
-    bound = decision["graph_sha256"]
-    judged = (packet.get("cycles") or {}).get("sha256")
-    if bound != judged or authority.trusted(t, t.c / app_triage.GRAPH).sha256 != bound:
+def _graph_bound(t: task.Task, decision: dict) -> None:
+    if authority.trusted(t, t.c / app_triage.GRAPH).sha256 != decision["graph_sha256"]:
         raise Gate1Refused(f"task {t.id}: C/{app_triage.GRAPH} changed after the GATE 1 decision")
 
 
@@ -476,7 +474,7 @@ def require_gate1_approved(t: task.Task) -> dict:
         raise Gate1Refused(f"task {t.id}: C/{app_triage.PACKET} changed after the GATE 1 decision")
     check_destination(decision["destination_path"], t)
     _dispositions(decision["capabilities"], _current(t, packet.doc, AFTER_DECISION))
-    _graph_bound(t, decision, packet.doc)
+    _graph_bound(t, decision)
     return decision
 
 
