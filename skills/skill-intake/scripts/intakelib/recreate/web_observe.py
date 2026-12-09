@@ -479,7 +479,10 @@ class Scripts:
             return self.prints.omit(rel, "file_unreadable")
         for reason in _capture_gaps(capture):
             self.prints.omit(rel, reason)
-        for row in capture["scripts"]:
+        self._reread_scripts(t, capture["scripts"])
+
+    def _reread_scripts(self, t: Task, rows: list[dict]) -> None:
+        for row in rows:
             self._reread(t, row["url"], row)
             self._remember(row["url"], row["source_map"])
             for original in row["originals"]:
