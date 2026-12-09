@@ -426,8 +426,10 @@ class Scripts:
         return {**self._stored(raw, ".js"), "body_redacted": False,
                 "cdp_hash": cdp_hash if isinstance(cdp_hash, str) else None}
 
-    def _originals(self, contents: list[tuple[str, str]]) -> list[dict]:
-        return [{"name": name, **self._stored(content.encode("utf-8"), ".src")} for name, content in contents]
+    def _originals(self, url: str, contents: list[tuple[str, str]]) -> list[dict]:
+        encoded = ((name, content, content.encode("utf-8")) for name, content in contents)
+        return [{"name": name, **self._stored(raw, ".src")} for name, content, raw in encoded
+                if self.prints.add(f"{url}#{name}", content, len(raw))]
 
     def add(self, recorder: Recorder, script: LoadedScript, fetch) -> dict:
         refused = _script_refusal(recorder, script)
@@ -442,14 +444,12 @@ class Scripts:
         url = clean_url(script.url)
         text = script.raw.decode("utf-8", "replace")
         found, contents = _analysis(url, text, script.ref, fetch)
-        self._remember(url, text, found["source_map"], contents)
+        self.prints.add(url, text, len(script.raw))
+        self._remember(url, found["source_map"])
         return {"url": url, **self._provenance(script.raw, script.cdp_hash), "anonymous": script.anonymous, **found,
-                "originals": self._originals(contents)}
+                "originals": self._originals(url, contents)}
 
-    def _remember(self, url: str, text: str, source_map: dict, contents: list[tuple[str, str]]) -> None:
-        self.prints.add(url, text)
-        for name, content in contents:
-            self.prints.add(f"{url}#{name}", content)
+    def _remember(self, url: str, source_map: dict) -> None:
         rows = (source_map.get("summary") or {}).get("sources", [])
         self.paths.update(row["name"] for row in rows)
         self.paths.add(_script_path(url))
@@ -513,7 +513,7 @@ def _trusted_prints(t: Task, path: Path) -> dict:
     if f"C/{FINGERPRINTS}" not in authority.recorded(t):
         return acquire_app.Fingerprints().as_json()
     try:
-        return authority.trusted(t, path).doc
+        return authority.trusted(t, path, retry=True).doc
     except authority.AuthorityRefused as e:
         raise WebError("fingerprints_refused", str(e)) from None
 

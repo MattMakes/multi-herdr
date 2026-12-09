@@ -665,6 +665,33 @@ class BundleImportTest(WebCase):
         self.assertGreater(len(wanted), 0)
         self.assertEqual(wanted - references, set())
 
+    def test_a_text_over_the_gate2_read_limit_is_an_omission_and_gate2_reads_every_reference(self):
+        from intakelib.recreate import copied_text, gate2
+
+        self.record_prints()
+        big = "".join(f"export function walrusLarge{i}(alpha) {{ return alpha + {i}; }}\n" for i in range(40))
+        source_map = json.dumps({"version": 3, "sources": ["src/big.ts", "src/small.ts"], "names": [],
+                                 "mappings": "AAAA", "sourcesContent": [big, "var otterSmallOriginal = 1;\n"]})
+        root = write_files(self.tmp / "reference-limit", {
+            "dist/app.js": "var a;\n//# sourceMappingURL=app.js.map\n", "dist/app.js.map": source_map,
+            "dist/huge.js": big})
+        with patch.object(gate2, "REFERENCE_LIMIT", len(big) - 1):
+            capture = web_observe.import_bundle(self.out(), str(root))
+            references = gate2.References(self.t, copied_text.Limits())
+            references.index()
+        scripts = {s["url"]: s for s in capture["scripts"]}
+        self.assertEqual(sorted(scripts), ["dist/app.js", "dist/huge.js"])
+        self.assertEqual([o["name"] for o in scripts["dist/app.js"]["originals"]], ["src/small.ts"])
+        prints = self.prints()
+        self.assertFalse(prints["coverage"]["complete"])
+        self.assertEqual(prints["coverage"]["omitted"],
+                         [{"path": "dist/app.js#src/big.ts", "reason": "over_reference_limit"},
+                          {"path": "dist/huge.js", "reason": "over_reference_limit"}])
+        self.assertIsNotNone(app_scan.coverage_problem(prints))
+        self.assertIn("otterSmallOriginal", prints["identifiers"])
+        self.assertNotIn("walrusLarge0", prints["identifiers"])
+        self.assertEqual((references.kinds[gate2.GAP], references.unmatched), (1, 0))
+
     def test_an_invalid_map_url_leaves_the_coverage_incomplete(self):
         self.record_prints()
         root = write_files(self.tmp / "badurl", {"a.js": "var a;\n//# sourceMappingURL=http://[bad/a.js.map\n"})
@@ -710,6 +737,35 @@ class BundleImportTest(WebCase):
         with self.assertRaises(web_observe.WebError) as caught:
             web_observe.import_bundle(self.out(), str(root))
         self.assertEqual(caught.exception.code, "fingerprints_refused")
+
+    def interrupt_prints(self, doc: dict, stop: int) -> None:
+        real, calls = os.replace, []
+
+        def replace(*args, **kwargs) -> None:
+            calls.append(args)
+            if len(calls) == stop:
+                raise OSError("simulated I/O error")
+            real(*args, **kwargs)
+
+        with patch.object(authority.os, "replace", replace):
+            with self.assertRaises(OSError):
+                authority.record(self.t, self.c / "fingerprints.json", doc)
+
+    def test_a_web_import_after_an_interrupted_fingerprint_record_recovers_it(self):
+        for stop, label in ((2, "before the file replacement"), (3, "after the file replacement")):
+            with self.subTest(label):
+                self.record_prints()
+                pending = {**acquire_app.Fingerprints().as_json(), "identifiers": ["pendingOtterName"]}
+                self.interrupt_prints(pending, stop)
+                with self.assertRaises(authority.AuthorityRefused):
+                    authority.check(self.t, self.c / "fingerprints.json")
+                root = write_files(self.tmp / f"retry{stop}", {"a.js": f"var retriedHeron{stop} = 1;\n"})
+                r = self.web("bundle", "--task", str(self.c), "--bundle", str(root))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                prints = self.prints()
+                self.assertIn(f"retriedHeron{stop}", prints["identifiers"])
+                self.assertEqual("pendingOtterName" in prints["identifiers"], stop == 3)
+                self.assertTrue(prints["coverage"]["complete"])
 
     def test_a_missing_bundle_folder_is_a_caller_mistake(self):
         r = self.web("bundle", "--task", str(self.c), "--bundle", str(self.tmp / "nope"))

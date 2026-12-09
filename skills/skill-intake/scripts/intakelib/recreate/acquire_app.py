@@ -920,8 +920,15 @@ class Fingerprints:
         if self.text > MAX_TOKEN_TEXT:
             raise Refused("ACQ-04", f"the code to fingerprint is over {MAX_TOKEN_TEXT} bytes", rel)
 
-    def add(self, rel: str, text: str) -> None:
-        text = text.encode("utf-8", "replace").decode("utf-8")
+    def add(self, rel: str, text: str, size: int) -> bool:
+        from . import gate2
+        if size > gate2.REFERENCE_LIMIT:
+            self.omit(rel, "over_reference_limit")
+            return False
+        self._add(rel, text.encode("utf-8", "replace").decode("utf-8"))
+        return True
+
+    def _add(self, rel: str, text: str) -> None:
         self._admit_text(rel, text)
         self.fingerprinted.append(rel)
         names = (n for n in index.IDENT_RE.finditer(text) if index.is_distinctive(n.group()))
@@ -999,7 +1006,7 @@ class TreeScan:
         if text is None:
             self.prints.omit(rel, "unread")
         else:
-            self.prints.add(rel, text)
+            self.prints.add(rel, text, item["bytes"])
 
     def unread(self) -> list[str]:
         return sorted(f["path"] for f in self.files if f["sha256"] is None)

@@ -850,7 +850,7 @@ class InventoryTest(RecreateTestCase):
         from intakelib.recreate import acquire_app
 
         prints = acquire_app.Fingerprints()
-        prints.add("bundle.js#src/a.js", "function keepSurrogateNeighbour() { return '\ud800'; }\n")
+        prints.add("bundle.js#src/a.js", "function keepSurrogateNeighbour() { return '\ud800'; }\n", 52)
         doc = prints.as_json()
         self.assertIn("keepSurrogateNeighbour", doc["identifiers"])
         json.dumps(doc, ensure_ascii=False).encode("utf-8")
@@ -906,6 +906,19 @@ class InventoryTest(RecreateTestCase):
         self.assertGreater(used, 0)
         self.assertLessEqual(used, 200)
         self.assertTrue(prints["coverage"]["truncated"])
+
+    def test_code_over_the_gate2_read_limit_is_an_omission(self):
+        from intakelib.acquire import Skipped
+        from intakelib.recreate import acquire_app, gate2
+
+        big = LONG_ROUTINE.format(i=1)
+        folder = write_files(self.tmp / "limit", {"big.py": big, "small.py": "def smallRoutine():\n    return 2\n"})
+        with mock.patch.object(gate2, "REFERENCE_LIMIT", len(big.encode()) - 1):
+            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20, entry_targets)["fingerprints"]
+        self.assertEqual(prints["coverage"]["omitted"], [{"path": "big.py", "reason": "over_reference_limit"}])
+        self.assertEqual(prints["coverage"]["fingerprinted"], ["small.py"])
+        self.assertFalse(prints["coverage"]["complete"])
+        self.assertNotIn("distinctName1Routine", prints["identifiers"])
 
     def test_code_over_the_fingerprint_text_budget_is_refused_with_a_message(self):
         folder = write_files(self.tmp / "many", {f"m{i}.py": LONG_ROUTINE.format(i=i) for i in range(30)})
