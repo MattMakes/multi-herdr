@@ -1272,10 +1272,14 @@ def _blob_digests(dest: Path, oids: list[str]) -> dict[str, str]:
             return {oid: _hash_next(proc.stdout, oid) for oid in oids}
 
 
-def check_candidate(e: Export, tree: str) -> None:
+def _inherited(e: Export, tree: str) -> dict[str, tuple[str, str]]:
     kept = {p: row for p, row in _entries(e.dest, tree).items() if p not in e.files and row[0] in FILE_MODES}
     digests = _blob_digests(e.dest, sorted({row[1] for row in kept.values()}))
-    e.delivered = {p: (digests[row[1]], row[0]) for p, row in kept.items()}
+    return {p: (digests[row[1]], row[0]) for p, row in kept.items()}
+
+
+def check_candidate(e: Export, tree: str) -> None:
+    e.delivered = _inherited(e, tree)
     _copied(e, {p: held[0] for p, held in e.delivered.items()})
 
 
@@ -1564,8 +1568,9 @@ def _same_head(e: Export, repo: Repo) -> None:
                             "export again")
 
 
-def _same_index(e: Export, base: str | None) -> None:
-    args = ("diff-index", "--cached", "--name-only", "-z", base) if base else ("ls-files", "-z")
+def _same_index(e: Export, repo: Repo) -> None:
+    base = _ref(e.dest, f"{repo.commit}^")
+    args =("diff-index", "--cached", "--name-only", "-z", base) if base else ("ls-files", "-z")
     staged = git(e.dest, *args).stdout.split(b"\0")[0]
     if staged:
         raise ExportRefused(f"the index of {e.dest} changed while the export ran: a person or a program staged "
@@ -1621,7 +1626,7 @@ def _commit(e: Export, root: int, base: str | None, tree: str) -> dict:
         with _git_dir(e, root) as git_dir, _index_lock(e, git_dir) as lock:
             repo = Repo(root, git_dir, lock, *target)
             _same_head(e, repo)
-            _same_index(e, base)
+            _same_index(e, repo)
             _transaction(e, repo)
     return {"commit": repo.commit, "branch": repo.branch, "unchanged": False}
 
