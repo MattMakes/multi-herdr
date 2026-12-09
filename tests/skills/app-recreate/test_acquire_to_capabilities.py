@@ -445,6 +445,37 @@ class GitAcquisitionTest(RecreateTestCase):
             time.sleep(0.05)
         self.assertFalse(self.alive(child))
 
+    def test_a_git_temp_file_that_vanishes_during_the_size_poll_is_not_a_failure(self):
+        from intakelib.recreate import acquire_app
+
+        git = self.fake_git('touch "$1/tmp_obj_x"\ni=0\n'
+                            'while [ -e "$1/tmp_obj_x" ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done\n'
+                            '[ ! -e "$1/tmp_obj_x" ]\n')
+        real_lstat = Path.lstat
+
+        def renamed_after_listing(path, *args, **kwargs):
+            if path.name == "tmp_obj_x":
+                path.unlink(missing_ok=True)
+            return real_lstat(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "lstat", renamed_after_listing):
+            acquire_app._transfer(git, ["fetch"], None, 256 * 1024)
+        self.assertFalse((git.repo / "tmp_obj_x").exists())
+
+    def test_a_git_fetch_starts_no_detached_maintenance_in_the_staging_repo(self):
+        from intakelib.recreate import acquire_app
+
+        repo = self.tmp / "maintained"
+        first = git_repo(repo, {"main.py": "print(1)\n"})
+        src = acquire_app.parse(repo.as_uri(), first)
+        git = acquire_app._Git(src, self.tmp / "staging")
+        trace = self.tmp / "trace.txt"
+        git.env["GIT_TRACE2"] = str(trace)
+        self.assertEqual(acquire_app.clone(src, git, 10 ** 7), first)
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        self.assertTrue([line for line in lines if "cmd_name fetch" in line])
+        self.assertEqual([line for line in lines if "cmd_name maintenance" in line], [])
+
     @staticmethod
     def alive(pid: int) -> bool:
         try:
@@ -1082,6 +1113,25 @@ class TaskRecordTest(RecreateTestCase):
                     cmd_acquire._fetch(t, src, caps)
                 self.assertEqual(self.recorded_phase(t.c), "failed")
                 self.assertEqual(quarantine_files(t.c), [])
+
+    def test_a_fetch_error_names_the_full_path_of_the_missing_file(self):
+        from intakelib.acquire import Caps
+        from intakelib.recreate import acquire_app, cmd_acquire, state
+        from intakelib.task import TaskError
+
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})
+        src = acquire_app.parse(str(folder), None)
+        t = state.create(self.state / "app-recreate")
+        cmd_acquire.record_task(t)
+        caps = Caps(total_bytes=10 ** 6, files=10, file_bytes=10 ** 5, depth=8)
+        rel = "quarantine/.staging/repo/.git/objects/b9/" + "d" * 120 + "/tmp_obj_Kx9a2b"
+        missing = FileNotFoundError(2, "No such file or directory", str(t.c / rel))
+        with mock.patch.object(acquire_app, "fetch", side_effect=missing), self.assertRaises(TaskError) as caught:
+            cmd_acquire._fetch(t, src, caps)
+        message = str(caught.exception)
+        self.assertIn(rel, message)
+        self.assertIn(str(t.c), message)
+        self.assertNotIn("[cut]", message)
 
     def test_capabilities_records_the_task_file_again(self):
         folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})

@@ -136,7 +136,7 @@ MODE_LINK, MODE_GITLINK, FILE_MODES = "120000", "160000", ("100644", "100755")
 
 class _Git:
     def __init__(self, src: acquire.Source, work: Path) -> None:
-        self.cfg = acquire._git_config(src.url.startswith("file://"))
+        self.cfg = [*acquire._git_config(src.url.startswith("file://")), "-c", "maintenance.auto=false"]
         self.repo = work / "repo"
         home = work / "home"
         self.template = work / "template"
@@ -155,8 +155,15 @@ class _Git:
         return r.stdout
 
 
+def _size(path: Path) -> int:
+    try:
+        return path.lstat().st_size
+    except FileNotFoundError:
+        return 0
+
+
 def _used_bytes(root: Path) -> int:
-    return sum(p.lstat().st_size for p in root.rglob("*")) if root.exists() else 0
+    return sum(_size(p) for p in root.rglob("*")) if root.exists() else 0
 
 
 def _over(watch: Path, cap: int, deadline: float) -> bool:

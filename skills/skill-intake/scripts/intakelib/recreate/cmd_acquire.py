@@ -5,6 +5,7 @@ import lzma
 import subprocess
 import sys
 import zlib
+from pathlib import Path
 
 from .. import acquire, evidence, task
 from ..acquire import BadSource, Caps, Refused, Skipped
@@ -160,13 +161,26 @@ FETCH_ERRORS = (BadSource, OSError, ValueError, EOFError, RecursionError, subpro
                 lzma.LZMAError)
 
 
+def _where(t: task.Task, name: str) -> str:
+    path = Path(name)
+    if path.is_relative_to(t.c):
+        return f"{evidence.escape(path.relative_to(t.c).as_posix())} in the task folder {evidence.escape(str(t.c))}"
+    return evidence.escape(name)
+
+
+def _fetch_detail(t: task.Task, e: Exception) -> str:
+    if not isinstance(e, OSError) or e.filename is None or e.filename2 is not None:
+        return evidence.escape(str(e))
+    return f"{evidence.escape(e.strerror or '')}: {_where(t, str(e.filename))}"
+
+
 def _fetch(t: task.Task, src: acquire.Source, caps: Caps):
     try:
         return acquire_app.fetch(src, t.c / "quarantine", caps)
     except FETCH_ERRORS as e:
         acquire.clear(t.c / "quarantine")
         set_phase(t, "failed")
-        raise TaskError(f"the fetch failed ({type(e).__name__}): {evidence.escape(str(e))}") from None
+        raise TaskError(f"the fetch failed ({type(e).__name__}): {_fetch_detail(t, e)}") from None
 
 
 def _write_skipped(t: task.Task, skipped) -> None:
