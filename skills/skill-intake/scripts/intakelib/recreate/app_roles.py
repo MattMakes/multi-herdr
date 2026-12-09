@@ -165,37 +165,9 @@ def fresh_record(t: Task, unit: str, deps: list[str]) -> bool:
     return entry_ns(t, f"C/units/{unit}/{VERIFY}") > max(stamps + upstream + [_reviewed_ns(t, unit)])
 
 
-def unit_rows(t: Task, unit: str) -> list[dict] | None:
+def current_pass(t: Task, unit: str, layer: dict[str, list[str]]) -> bool:
     from . import gate2
-    loaded = gate2.load_unit(t, unit)
-    if loaded.tree.problems or loaded.scaffold.problems:
-        return None
-    return gate2.file_rows(loaded)
-
-
-def _review_current(t: Task, unit: str) -> bool:
-    try:
-        return review_bound(t, unit, read_plain(t.k / "units" / unit / REPORTS["reviewer"], t.k))
-    except app_scan.ArtifactError:
-        return False
-
-
-def upstream_passed(t: Task, unit: str, deps: list[str]) -> bool:
-    if app_domain.unit_incident(t, unit):
-        return False
-    record = trusted_doc(t, t.c / "units" / unit / VERIFY)
-    if not isinstance(record, dict) or record.get("status") != "passed":
-        return False
-    rows = unit_rows(t, unit)
-    return rows is not None and record.get("files") == rows and fresh_record(t, unit, deps) and _review_current(t, unit)
-
-
-def current_pass(t: Task, unit: str, layer: dict[str, list[str]], seen: dict[str, bool] | None = None) -> bool:
-    seen = {} if seen is None else seen
-    if unit not in seen:
-        deps = layer.get(unit, [])
-        seen[unit] = upstream_passed(t, unit, deps) and all(current_pass(t, d, layer, seen) for d in deps)
-    return seen[unit]
+    return gate2.Passes(t, layer).current(unit)
 
 
 def clean_tree(t: Task, unit: str) -> str:
@@ -746,8 +718,9 @@ def _ready_contract(t: Task, c: Claim, units: list[str], deps: list[str]) -> Non
 
 
 def _waiting(t: Task, deps: list[str]) -> list[str]:
-    layer, seen = plan(t, gate1.require_gate1_approved(t))["deps"], {}
-    return [d for d in deps if not current_pass(t, d, layer, seen)]
+    from . import gate2
+    passes = gate2.Passes(t, plan(t, gate1.require_gate1_approved(t))["deps"])
+    return [d for d in deps if not passes.current(d)]
 
 
 def _upstream(t: Task, unit: str, deps: list[str]) -> None:

@@ -174,7 +174,7 @@ def _upstream_reopened(board: Board, unit: str, record: dict) -> bool:
 def _stale(board: Board, unit: str, record: dict) -> bool:
     if not app_roles.fresh_record(board.t, unit, board.plan["deps"][unit]) or _upstream_reopened(board, unit, record):
         return True
-    return app_roles.unit_rows(board.t, unit) != record["files"]
+    return gate2.unit_rows(board.t, unit) != record["files"]
 
 
 def _gate2_stage(board: Board, unit: str) -> tuple[str, str | None]:

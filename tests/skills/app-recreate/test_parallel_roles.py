@@ -14,7 +14,7 @@ from unittest import mock
 
 from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
-from intakelib.recreate import app_domain, app_roles, app_scan, cmd_status, state
+from intakelib.recreate import app_domain, app_roles, app_scan, cmd_status, gate2, state
 
 SOURCE_URL = "https://github.com/acmeworks/widgetforge"
 SOURCE_TEXT = (
@@ -1107,8 +1107,9 @@ class PassMemoTest(unittest.TestCase):
             layer.update({f"a{n}": [last], f"b{n}": [last], f"j{n}": [f"a{n}", f"b{n}"]})
             last = f"j{n}"
         calls = []
-        with mock.patch.object(app_roles, "upstream_passed", lambda t, unit, deps: calls.append(unit) or True):
-            self.assertTrue(app_roles.current_pass(None, last, layer))
+        with mock.patch.object(gate2, "read_tree", lambda root, prefix: None), \
+                mock.patch.object(gate2.Passes, "own", lambda passes, unit: calls.append(unit) or True):
+            self.assertTrue(app_roles.current_pass(mock.Mock(), last, layer))
         self.assertEqual(sorted(calls), sorted(layer))
 
 

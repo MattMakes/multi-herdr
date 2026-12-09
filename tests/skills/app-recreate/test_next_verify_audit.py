@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from base import bind, write_files
-from intakelib.recreate import app_audit, app_domain, app_roles, authority, state
+from intakelib.recreate import app_audit, app_domain, app_roles, authority, gate2, state
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 from test_standin import ORIGIN, StandinTestCase, capture, clean_transactions, har, scenario_record
 from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case, capability
@@ -155,9 +155,9 @@ class FreshnessTest(Gate2NextCase):
         self.assertTrue(app_roles.current_pass(self.task, CART, layer))
         folder = app_domain.incident_folders(self.task, SCAFFOLD)[0]
         write(folder / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
-        self.assertTrue(app_roles.upstream_passed(self.task, CART, [SCAFFOLD]))
+        self.assertTrue(gate2.Passes(self.task, layer).own(CART))
         self.assertFalse(app_roles.current_pass(self.task, CART, layer))
-        self.assertFalse(app_roles.upstream_passed(self.task, SCAFFOLD, []))
+        self.assertFalse(gate2.Passes(self.task, layer).own(SCAFFOLD))
 
     def test_a_new_contract_record_makes_every_record_stale(self) -> None:
         self.passed_cart()
