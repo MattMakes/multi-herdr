@@ -1553,12 +1553,13 @@ class IsolationTest(StandinTestCase):
         seen = []
         run = cmd_standin.TestRun([sys.executable, "-c", "pass"], "sandbox-exec", [str(self.c)], 10.0)
         profiles = []
+        original = cmd_standin._wrapped
 
         def keep(proc, marks) -> None:
             seen.append((marks, [os.path.isfile(m) for m in marks]))
 
         def wrapped(run, tmp, port, marks) -> list[str]:
-            profiles.append(cmd_standin._wrapped(run, tmp, port, marks)[2])
+            profiles.append(original(run, tmp, port, marks)[2])
             return run.argv
 
         with mock.patch.object(cmd_standin, "_wrapped", side_effect=wrapped), \
