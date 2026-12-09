@@ -259,6 +259,8 @@ class CompareTest(RecreateTestCase):
                     self.assertEqual(r.returncode, 2, r.stderr)
                     self.assertNotIn("Traceback", r.stderr)
                     self.assertEqual(r.stdout, "")
+                    if name != "version-true":
+                        self.assertIn("is not valid JSON", r.stderr)
 
     def test_compare_schema_wants_an_integer_version(self) -> None:
         doc = json.loads(self.compare().stdout)

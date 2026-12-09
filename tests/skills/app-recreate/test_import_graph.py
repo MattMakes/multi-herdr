@@ -536,7 +536,7 @@ class TokenizerTest(unittest.TestCase):
         from intakelib.recreate import tokenizer
 
         start = time.monotonic()
-        tokenizer.scan("rust", "/*" * 200000)
+        tokenizer.scan("rust", "/*" * 200000 + "*/")
         self.assertLess(time.monotonic() - start, 5.0)
 
     def test_rust_use_trees_charge_the_parse_budget(self):
