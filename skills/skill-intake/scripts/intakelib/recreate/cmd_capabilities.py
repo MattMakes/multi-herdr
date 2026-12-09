@@ -54,8 +54,11 @@ def _publish(t: task.Task, result: dict, kept: bool, full: bool) -> int:
 def _curated(t: task.Task) -> dict | None:
     if t.manifest.get("phase") != "capabilities":
         return None
-    doc = authority.trusted(t, t.c / OUTPUT).doc
-    return doc if doc.get("curation") else None
+    doc = authority.trusted(t, t.c / OUTPUT, retry=True).doc
+    if not doc.get("curation"):
+        return None
+    authority.record(t, t.c / OUTPUT, doc)
+    return doc
 
 
 def _rebuilt(t: task.Task, read_cap: int) -> dict:

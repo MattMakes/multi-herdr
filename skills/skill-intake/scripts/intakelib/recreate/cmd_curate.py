@@ -52,7 +52,7 @@ def _curated(t: task.Task, edits: dict) -> dict:
     path = t.c / OUTPUT
     if not path.is_file():
         raise curate.CurateRefused(f"no {OUTPUT} in {t.c}; run recreate capabilities first")
-    return curate.apply(authority.trusted(t, path).doc, edits, task.now(), _context(t))
+    return curate.apply(authority.trusted(t, path, retry=True).doc, edits, task.now(), _context(t))
 
 
 def _next(c: Path) -> list[str]:

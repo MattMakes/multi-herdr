@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -438,6 +439,54 @@ class CurateTest(CurateCase):
         r = self.run_recreate("capabilities", "--task", str(c))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertFalse((c / "capabilities.json").exists())
+
+    def interrupted(self, c: Path) -> None:
+        from unittest import mock
+        from intakelib.recreate import authority, state
+
+        t = state.load(str(c))
+        path = c / "capabilities.json"
+        doc = authority.trusted(t, path).doc
+        doc["capabilities"][0]["title"] = "Interrupted title"
+        real = authority._replace
+        calls = []
+
+        def stop_second(place, body):
+            calls.append(place)
+            if len(calls) == 2:
+                raise OSError("interrupted")
+            real(place, body)
+
+        with mock.patch.object(authority, "_replace", stop_second), self.assertRaises(OSError):
+            authority.record(t, path, doc)
+        with self.assertRaises(authority.AuthorityRefused) as caught:
+            authority.check(t, path)
+        self.assertIn("interrupted", str(caught.exception))
+
+    def assert_recorded(self, c: Path) -> None:
+        from intakelib.recreate import authority, state
+
+        authority.check(state.load(str(c)), c / "capabilities.json")
+
+    def test_curate_and_capabilities_complete_an_interrupted_record(self):
+        rename = {"schema_version": 1, "author": "intake-analyst",
+                  "edits": [{"op": "rename", "capability_id": "kuna", "to": "wallet"}]}
+        for step in ("curate", "capabilities"):
+            with self.subTest(step=step):
+                c = self.listed_task()
+                code, err = self.curate(c, rename)
+                self.assertEqual(code, 0, err)
+                self.interrupted(c)
+                if step == "curate":
+                    code, err = self.curate(c, {**rename, "edits": [
+                        {"op": "set", "capability_id": "wallet", "title": "Wallet"}]})
+                    self.assertEqual(code, 0, err)
+                else:
+                    r = self.run_recreate("capabilities", "--task", str(c))
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                self.assert_recorded(c)
+                self.assertIn("wallet", by_id(self.caps(c)))
+                shutil.rmtree(self.tmp / "app")
 
     def test_capabilities_again_keeps_the_curated_list(self):
         c = self.listed_task()
