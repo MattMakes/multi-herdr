@@ -1519,3 +1519,194 @@ fn the_reviewer_playbook_gives_the_scaffold_review_its_own_write_set() {
         "the unit steps send the scaffold reviewer to its own section"
     );
 }
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn python_text(rel: &str) -> String {
+    bundled_text(&format!("skill-intake/scripts/intakelib/recreate/{rel}"))
+}
+
+fn python_string(source: &str, name: &str) -> String {
+    let line = source
+        .lines()
+        .find(|l| l.starts_with(&format!("{name} = \"")))
+        .unwrap_or_else(|| panic!("no string constant {name}"));
+    line.split('"').nth(1).unwrap().to_string()
+}
+
+fn recreate_docs() -> Vec<(&'static str, String)> {
+    BUNDLED_SKILL_FILES
+        .iter()
+        .filter(|(p, _)| p.starts_with("app-recreate/") && p.ends_with(".md"))
+        .map(|(p, b)| (*p, String::from_utf8(b.to_vec()).unwrap()))
+        .collect()
+}
+
+fn code_spans(text: &str) -> Vec<String> {
+    flat(text)
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+const TASK_COMMANDS: &[&str] = &[
+    "capabilities",
+    "curate",
+    "graph",
+    "triage",
+    "gate1",
+    "brief",
+    "spawn",
+    "status",
+    "next",
+    "scan",
+    "handoff",
+    "contract",
+    "copied-check",
+    "verify",
+    "report",
+    "export",
+    "observe-run",
+    "redact",
+    "web capture",
+    "web scenario",
+    "web har",
+    "web bundle",
+    "standin build",
+    "standin publish",
+];
+
+fn needs_task(span: &str) -> bool {
+    let Some(rest) = span.strip_prefix("recreate ") else {
+        return false;
+    };
+    let named = TASK_COMMANDS
+        .iter()
+        .any(|c| rest == *c || rest.starts_with(&format!("{c} ")));
+    named && rest.contains(" --")
+}
+
+#[test]
+fn each_recreate_command_with_flags_in_the_skill_text_names_its_task() {
+    let mut missing = Vec::new();
+    for (path, text) in recreate_docs() {
+        for span in code_spans(&text) {
+            if needs_task(&span) && !span.contains("--task") {
+                missing.push(format!("{path}: {span}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "commands without --task: {missing:#?}");
+}
+
+#[test]
+fn the_stand_in_steps_of_the_skill_give_the_parser_its_required_arguments() {
+    let text = bundled_text("app-recreate/SKILL.md");
+    let steps = flat(section(&text, "## Observation"));
+    for needle in [
+        "`recreate standin build --task C --scenario FILE...`",
+        "`recreate spawn sanitizer --task C --unit standin`",
+        "`recreate standin publish --task C`",
+        "1 or more `--scenario` or `--capture` inputs",
+        "`next` lists each step with its full arguments",
+    ] {
+        assert!(steps.contains(needle), "the stand-in steps name {needle}");
+    }
+}
+
+#[test]
+fn the_writer_finish_step_gives_each_job_the_changed_files_prefix_of_its_brief() {
+    let domain = python_text("app_domain.py");
+    assert!(
+        domain.contains("return \"out/\" if unit == SCAFFOLD else f\"units/{unit}/out/\""),
+        "the brief prefix of changed_files changed: update the writer and reviewer playbooks"
+    );
+    let text = bundled_text("app-recreate/roles/writer.md");
+    let finish = flat(section(&text, "## Finish"));
+    for needle in [
+        "of a unit as `units/<unit>/out/<file>`",
+        "of the scaffold as `out/<file>`",
+    ] {
+        assert!(
+            finish.contains(needle),
+            "the writer finish step names {needle}"
+        );
+    }
+    let scaffold = section(&text, "## Job 3: the scaffold");
+    assert!(!scaffold.contains("units/scaffold/out"));
+}
+
+#[test]
+fn the_clean_playbooks_give_the_results_protocol_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    let variable = python_string(&gate2, "RESULTS_ENV");
+    for role in ["writer", "reviewer"] {
+        let text = flat(&bundled_text(&format!("app-recreate/roles/{role}.md")));
+        for needle in [
+            format!("`{variable}`"),
+            "`{\"id\": \"<id>\", \"result\":".to_string(),
+            "`behavior_id` and each `scenario_id`".to_string(),
+            "with the id `scaffold`".to_string(),
+        ] {
+            assert!(text.contains(&needle), "{role}.md names {needle}");
+        }
+    }
+}
+
+fn paragraphs_naming<'a>(text: &'a str, needle: &str) -> Vec<&'a str> {
+    text.split("\n\n").filter(|p| p.contains(needle)).collect()
+}
+
+#[test]
+fn the_stand_in_test_instruction_applies_only_to_a_replayed_seam() {
+    let roles = python_text("app_roles.py");
+    assert!(
+        roles.contains("seam.get(\"replay\") != NO_REPLAY"),
+        "the replay predicate of the briefs changed: update the playbooks"
+    );
+    for path in [
+        "app-recreate/roles/writer.md",
+        "app-recreate/roles/reviewer.md",
+        "app-recreate/references/process.md",
+    ] {
+        let text = bundled_text(path);
+        let found = paragraphs_naming(&text, "RECREATE_STANDIN_URL");
+        assert!(!found.is_empty(), "{path} names RECREATE_STANDIN_URL");
+        for paragraph in found {
+            assert!(
+                paragraph.contains("\"replay\": \"none\""),
+                "{path}: a stand-in paragraph does not name the replay opt-out: {paragraph}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_fix_loop_tells_the_controller_to_run_the_writer_command_of_next() {
+    let skill = flat(&bundled_text("app-recreate/SKILL.md"));
+    assert!(skill.contains("gets the writer command that `next` lists"));
+    assert!(skill.contains("`spawn writer --unit U --fix` when `K/units/U/fixes.json` lists a fix, else `spawn writer --unit U`"));
+    let process = bundled_text("app-recreate/references/process.md");
+    assert!(process.contains(
+        "| `needs-fix` | `spawn-writer-fix`: `spawn writer --unit U --fix`; a plain writer when `K/units/<U>/fixes.json` is empty |"
+    ));
+}
+
+#[test]
+fn the_pipeline_runs_triage_before_the_auditor() {
+    let skill = bundled_text("app-recreate/SKILL.md");
+    let pipeline = section(&skill, "## Pipeline");
+    let triage = pipeline
+        .find("3. `recreate triage --task C`")
+        .expect("triage is step 3");
+    let auditor = pipeline
+        .find("4. Spawn an `auditor`")
+        .expect("the auditor is step 4");
+    assert!(triage < auditor);
+    let auditor_role = bundled_text("app-recreate/roles/auditor.md");
+    assert!(flat(&auditor_role).contains("`recreate triage` writes it before you start"));
+}

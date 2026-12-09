@@ -25,7 +25,7 @@ const CLEAN_TELL_DENIES: [&str; 2] = [
     "Bash(horch tell intake-writer*)",
     "Bash(horch tell intake-reviewer*)",
 ];
-const CREDENTIALS: [&str; 4] =["~/.ssh", "~/.aws", "~/.config", "~/Library/Keychains"];
+const CREDENTIALS: [&str; 4] = ["~/.ssh", "~/.aws", "~/.config", "~/Library/Keychains"];
 const COMMON_DENIES: [&str; 4] = ["Agent", "WebFetch", "WebSearch", "NotebookEdit"];
 const CLONE_HOSTS: [&str; 3] = [
     "github.com",
@@ -432,7 +432,8 @@ fn the_app_recreator_cannot_write_the_operator_root() {
         .expect("--disallowedTools");
     assert!(args[i + 1].contains(&rule), "{}", args[i + 1]);
     assert!(
-        t.persona.contains("recreate gate1 --task <T> --decision <file>"),
+        t.persona
+            .contains("recreate gate1 --task <T> --decision <file>"),
         "the operator runs it"
     );
 }

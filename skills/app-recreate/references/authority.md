@@ -14,7 +14,7 @@ Each root is a folder under the state base, 1 per task.
 | D | `<base>/drafts/<task>` | 0700 | `recreate`, the analyst, the sanitizer |
 | K | `<base>/clean/<task>` | 0700 | `recreate`, the writer, the reviewer |
 | A | `<base>/authority/<task>` | 0700 | `recreate` only |
-| O | `<base>/operator/<task>` | 0700 | `recreate gate1 --decision`, run by the operator |
+| O | `<base>/operator/<task>` | 0700 | `recreate gate1 --task <C> --decision <file>`, run by the operator |
 
 No role sandbox opens A or O. Each role teammate has `denyRead`, a `Read`
 deny and an `Edit` deny for both roots. The controller runs `recreate`, which
@@ -47,7 +47,8 @@ bytes that `recreate` wrote, and the time.
 
 Only the operator writes O. A file in O needs no record:
 
-- `O/gate1-decision.json`: `recreate gate1 --decision` writes it.
+- `O/gate1-decision.json`: `recreate gate1 --task <C> --decision <file>`
+  writes it.
 - `O/public-names.json`: `{"public_names": [...]}`, at most 500 names. A
   `public_contract` name passes the leakage scan only when this list holds
   the exact name. A damaged file fails every scan.
@@ -114,10 +115,9 @@ The next gate also refuses the file.
 
 ## GATE 1
 
-`recreate gate1 --decision` refuses when `HORCH_ROLE` or `HORCH_RECORD_ID`
-is set. It prints the exact command for the operator:
-`recreate gate1 --task <C> --decision <file>`. `recreate gate1 --check` runs
-in any pane.
+`recreate gate1 --task <C> --decision <file>` refuses when `HORCH_ROLE` or
+`HORCH_RECORD_ID` is set. It then prints that exact command for the operator.
+`recreate gate1 --task <C> --check` runs in any pane.
 
 An approval in `O/gate1-decision.json` is valid while these files keep the
 SHA-256 that it binds:
