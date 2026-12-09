@@ -1209,6 +1209,7 @@ class HandoffGenerationTest(HandoffCase):
         done, failures = self.handoff_with(full_disk)
         self.assertEqual(done, [])
         self.assertIn("the restore failed for K/handoff/", failures[0])
+        self.assertIn(f"hand off the draft of each of these units again: {CART}", failures[0])
         self.assert_lost_unit_leaves_the_package(CART)
 
     def test_the_next_handoff_repairs_an_interrupted_publication(self) -> None:
@@ -1223,6 +1224,30 @@ class HandoffGenerationTest(HandoffCase):
         with self.assertRaises(KeyboardInterrupt):
             self.handoff_with(killed)
         self.assert_lost_unit_leaves_the_package(CART)
+
+    def lost_in_status(self) -> dict:
+        r = self.cli("status")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout).get("handoff_lost", {})
+
+    def test_status_names_each_unit_that_an_interrupted_handoff_dropped(self) -> None:
+        self.handoff_ok(make_spec(CART), make_spec(STOCK))
+        self.assertEqual(self.lost_in_status(), {})
+        original = authority.record
+
+        def killed(t, path, data):
+            if path.name == "context.json":
+                raise KeyboardInterrupt
+            return original(t, path, data)
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.handoff_with(killed)
+        lost = self.lost_in_status()
+        self.assertEqual(list(lost), [CART])
+        self.assertIn(f"{CART}/spec.json changed after handoff", lost[CART])
+        self.assertIn("hand off its draft again", lost[CART])
+        self.assert_lost_unit_leaves_the_package(CART)
+        self.assertEqual(self.lost_in_status(), {})
 
     def test_a_restore_error_does_not_stop_the_restore_of_the_other_files(self) -> None:
         self.handoff_ok(make_spec(CART))
@@ -1524,6 +1549,41 @@ class FleetHandoffTest(HandoffCase):
         self.assertEqual(self.cart_steps(), [("spawn-sanitizer", sanitizer)])
         draft.write_text(draft.read_text().replace("zero", "nothing"))
         self.assertEqual(self.cart_steps(), [scan])
+
+    def approved_drafts(self, *specs: dict) -> dict[str, Path]:
+        drafts = {spec["unit"]["unit_id"]: self.draft(spec) for spec in specs}
+        lines = []
+        for unit, draft in drafts.items():
+            digest = hashlib.sha256(draft.read_bytes()).hexdigest()
+            lines += self.role_lines("analyst", unit, {"state": "done"})
+            lines += self.role_lines("sanitizer", unit, {"state": "done", "at": "2026-12-06T10:30:00+00:00",
+                                                         "draft_sha256": {f"D/drafts/{unit}/spec.json": digest}})
+        self.roles_log(*lines)
+        return drafts
+
+    def test_next_offers_the_handoff_again_for_each_unit_that_an_interruption_dropped(self) -> None:
+        first = self.approved_drafts(make_spec(CART), make_spec(STOCK))
+        for draft in first.values():
+            self.assertEqual(self.fleet_handoff(draft).returncode, 0)
+        drafts = self.approved_drafts(self.round_spec(CART, 1), make_spec(STOCK))
+        original = authority.record
+
+        def killed(t, path, data):
+            if path.name == "context.json":
+                raise KeyboardInterrupt
+            return original(t, path, data)
+
+        with mock.patch.object(authority, "record", killed), self.assertRaises(KeyboardInterrupt):
+            app_handoff.handoff(self.task(), [str(drafts[CART])])
+        r = self.cli("status", env=FLEET)
+        lost = json.loads(r.stdout)["handoff_lost"]
+        self.assertEqual(list(lost), [CART])
+        retry = self.fleet_handoff(drafts[STOCK])
+        self.assertEqual(retry.returncode, 1, retry.stdout + retry.stderr)
+        self.assertIn(f"{CART}: the unit left the package; hand off its draft again", retry.stderr)
+        r = self.cli("next", env=FLEET)
+        steps = [(a["step"], a["unit"]) for a in json.loads(r.stdout)["next"] if a["unit"] in lost]
+        self.assertEqual(steps, [("handoff", unit) for unit in lost])
 
     def test_failed_sanitizer_is_rejected(self) -> None:
         draft = self.draft(make_spec(CART))

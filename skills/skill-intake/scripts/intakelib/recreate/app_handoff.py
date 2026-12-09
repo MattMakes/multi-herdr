@@ -662,8 +662,10 @@ class HandoffRun:
     def rollback(self, previous: dict[Path, bytes | None], cause: Exception) -> None:
         errors = _restore(self.task, previous)
         if errors:
+            units = ", ".join(sorted(set(self.staged) | set(lost_units(self.task))))
             raise Rejected(f"the handoff could not publish ({cause}); run recreate handoff again; "
-                           f"the restore failed for {'; '.join(errors)}")
+                           f"the restore failed for {'; '.join(errors)}; "
+                           f"hand off the draft of each of these units again: {units}")
         raise Rejected(f"the handoff could not publish ({cause}); the previous handoff stays")
 
     def publish(self) -> None:
@@ -716,6 +718,12 @@ def _item_problem(task: Task, folder: Path, item: dict) -> str | None:
     except TaskError as e:
         return str(e)
     return None if hashlib.sha256(body).hexdigest() == item["sha256"] else f"{item['file']} changed after handoff"
+
+
+def lost_units(task: Task) -> dict[str, str]:
+    folder = task.k / "handoff"
+    problems = ((i["unit_id"], _item_problem(task, folder, i)) for i in _start_package(task)[0]["items"])
+    return {unit: problem for unit, problem in problems if problem}
 
 
 def verify_items(task: Task, package: dict) -> list[str]:

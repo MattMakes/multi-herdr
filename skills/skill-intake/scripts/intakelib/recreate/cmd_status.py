@@ -669,7 +669,13 @@ def _unit_report(t: Task, decision: dict | None, workers: list[dict]) -> tuple[d
     contract = app_roles.contract_state(t, plan["units"])
     board = Board(t, plan, workers, app_roles.handed_off(t), contract, _rejected(t))
     units, steps = _titled_report(board, app_roles.unit_titles(t))
-    return {**units, **app_handoff.plain_drafts(t, plan["units"])}, steps
+    return {**units, **app_handoff.plain_drafts(t, plan["units"]), **_handoff_lost(t)}, steps
+
+
+def _handoff_lost(t: Task) -> dict:
+    lost = {unit: f"{problem}; the next recreate handoff drops the unit from the package; hand off its draft again"
+            for unit, problem in app_handoff.lost_units(t).items()}
+    return {"handoff_lost": lost} if lost else {}
 
 
 def _titled_report(board: Board, titles: dict[str, str]) -> tuple[dict, list[dict]]:
