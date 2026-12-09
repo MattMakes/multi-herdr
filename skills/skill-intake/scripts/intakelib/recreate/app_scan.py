@@ -5,7 +5,6 @@ import binascii
 import fcntl
 import hashlib
 import html
-import itertools
 import json
 import math
 import os
@@ -362,7 +361,8 @@ def _tails(segment: str, most: int) -> set[str]:
 
 
 def _walk(segments: list[str], at: int, node: tuple, most: int) -> bool:
-    for segment in itertools.islice(segments, at, None):
+    for index in range(at, len(segments)):
+        segment = segments[index]
         if node[1] and not node[1].isdisjoint(_tails(segment, most)):
             return True
         node = node[0].get(segment)
