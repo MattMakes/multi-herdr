@@ -286,17 +286,24 @@ def _check_capabilities(decision: dict, packet: dict, graph: dict) -> None:
     _build_needs(graph, decision["capabilities"])
 
 
-def _roles_running(t: task.Task) -> None:
-    workers = app_roles.workers(t)
+def _auditor_running(t: task.Task, workers: list[dict]) -> None:
     running = [w["id"] for w in workers if w.get("role") == "auditor" and w.get("state") == "running"]
     if running:
         raise Gate1Refused(f"task {t.id}: the auditor {', '.join(running)} still runs; wait for its role-result, "
                            "run recreate triage again, then decide")
-    ended = [w for w in workers if w.get("role") == "auditor"]
-    last = max(ended, key=lambda w: w["ended_at"], default=None)
+
+
+def _audit_failed(t: task.Task, workers: list[dict]) -> None:
+    last = max((w for w in workers if w.get("role") == "auditor"), key=lambda w: w["ended_at"], default=None)
     if last is not None and last["state"] != "done":
         raise Gate1Refused(f"task {t.id}: the last auditor {last['id']} ended {last['state']}, so it is not an "
                            "audit; spawn an auditor again, run recreate triage again, then decide")
+
+
+def _roles_running(t: task.Task) -> None:
+    workers = app_roles.workers(t)
+    _auditor_running(t, workers)
+    _audit_failed(t, workers)
     built =[w["id"] for w in workers if w.get("role") not in GATE_ROLES]
     if built:
         raise Gate1Refused(f"task {t.id}: the build started with {built[0]}; GATE 1 now records only a stop")
