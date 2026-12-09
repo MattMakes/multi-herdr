@@ -5,6 +5,7 @@ import binascii
 import fcntl
 import hashlib
 import html
+import itertools
 import json
 import math
 import os
@@ -360,18 +361,19 @@ def _tails(segment: str, most: int) -> set[str]:
     return found
 
 
-def _walk(segments: list[str], at: int, node: tuple[dict, set] | None, most: int) -> bool:
-    while node is not None and at < len(segments):
-        if node[1] and not node[1].isdisjoint(_tails(segments[at], most)):
+def _walk(segments: list[str], at: int, node: tuple, most: int) -> bool:
+    for segment in itertools.islice(segments, at, None):
+        if node[1] and not node[1].isdisjoint(_tails(segment, most)):
             return True
-        node = node[0].get(segments[at])
-        at += 1
+        node = node[0].get(segment)
+        if node is None:
+            return False
     return False
 
 
 def _nested_hit(segments: list[str], source: SourcePaths) -> bool:
     for at in range(len(segments) - 1):
-        nodes = (source.trie[0].get(h) for h in _heads(segments[at], source.head))
+        nodes = filter(None, map(source.trie[0].get, _heads(segments[at], source.head)))
         if any(_walk(segments, at + 1, node, source.tail) for node in nodes):
             return True
     return False

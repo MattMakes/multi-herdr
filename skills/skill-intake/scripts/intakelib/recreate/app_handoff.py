@@ -541,8 +541,7 @@ def _restore(task: Task, previous: dict[Path, bytes | None]) -> list[str]:
 
 class HandoffRun:
     def __init__(self, task: Task, approved: authority.Trusted, slots: list[dict]) -> None:
-        self.task, self.decision, self.slots = task, approved.doc, slots
-        self.decision_sha256 = approved.sha256
+        self.task, self.decision, self.decision_sha256, self.slots = task, approved.doc, approved.sha256, slots
         self.plan = plan(task, self.decision)
         self.fleet, self.workers, self.approvals = _approval_evidence(task)
         self.package, self.reset = _start_package(task)
