@@ -46,7 +46,7 @@ FINGERPRINTS = {
 TASK_MANIFEST = {"task_id": TASK_ID, "skill": "app-recreate", "created": "2026-12-07T09:00:00+00:00", "phase": "gate1"}
 CAPTURE_REL = "runs/w-0123456789abcdef/capture.json"
 SECOND_REL = "runs/w-fedcba9876543210/capture.json"
-SCENARIO_REL = "runs/w-1111111111111111/scenario.json"
+SCENARIO_REL = "runs/w-0123456789abcdef/scenario.json"
 DRAFT_KEY = "D/standin/bundle.json"
 CAPABILITY = "todos"
 CLEAN_ID = "u-0123456789ab"
@@ -1199,6 +1199,10 @@ class FakeChild:
         return self.returncode
 
 
+def hangup_ends_the_command(signum, frame) -> None:
+    raise RuntimeError("standin test did not take SIGHUP; the default action ends the command and leaves the child")
+
+
 class StopProbe:
     def __init__(self, test: unittest.TestCase, point: str, sigs: tuple, fake: FakeChild | None = None,
                  status: str = "clean") -> None:
@@ -1249,7 +1253,7 @@ class StopProbe:
                 "error": None}
 
     def run(self, args) -> int:
-        for sig in (signal.SIGTERM, signal.SIGINT):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             self.test.addCleanup(signal.signal, sig, signal.getsignal(sig))
         with mock.patch.object(cmd_standin.sandbox, "kind", return_value=None), \
                 mock.patch.object(cmd_standin, "run_marks", side_effect=self.run_marks), \
@@ -1751,6 +1755,19 @@ class IsolationTest(StandinTestCase):
                 probe = StopProbe(self, point, sigs)
                 self.assert_stopped(probe, probe.run(self.stop_args(timeout)), children)
 
+    def test_sighup_while_the_test_command_starts_or_ends_leaves_no_child(self) -> None:
+        self.built()
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.getsignal(signal.SIGHUP))
+        signal.signal(signal.SIGHUP, hangup_ends_the_command)
+        hup = (signal.SIGHUP,)
+        cases = (("before-start", hup, 30.0, 0), ("while-start", hup, 30.0, 1), ("after-start", hup, 30.0, 1),
+                 ("running", hup, 30.0, 1), ("cleanup-entry", hup, 1.0, 1), ("inside-cleanup", hup, 1.0, 1),
+                 ("cleanup-entry", (signal.SIGHUP, signal.SIGTERM), 1.0, 1))
+        for point, sigs, timeout, children in cases:
+            with self.subTest(point=point, signals=len(sigs)):
+                probe = StopProbe(self, point, sigs)
+                self.assert_stopped(probe, probe.run(self.stop_args(timeout)), children)
+
     def test_a_stop_at_cleanup_entry_ends_and_reaps_the_child(self) -> None:
         self.built()
         for sigs in ((signal.SIGTERM,), (signal.SIGINT,), (signal.SIGTERM, signal.SIGTERM)):
@@ -1769,7 +1786,7 @@ class IsolationTest(StandinTestCase):
 
     def test_two_stops_while_serve_runs_and_closes_end_it_with_exit_zero(self) -> None:
         self.built()
-        for sig in (signal.SIGTERM, signal.SIGINT):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             self.addCleanup(signal.signal, sig, signal.getsignal(sig))
         made = cmd_standin.make_server
 

@@ -41,6 +41,7 @@ TEST_TIMEOUT = 300.0
 TEST_TIMEOUT_EXIT = 124
 HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
 TERMINATED_EXIT = 143
+STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, name))
 STOP_POLL = 0.05
 
 
@@ -573,7 +574,7 @@ class Stop:
         self.arrived = True
 
     def install(self) -> "Stop":
-        for sig in (signal.SIGTERM, signal.SIGINT):
+        for sig in STOP_SIGNALS:
             signal.signal(sig, self.handle)
         return self
 

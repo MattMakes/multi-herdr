@@ -92,10 +92,9 @@ not exist. A retry after a stop then leaves no fingerprint without its
 capture. A `capture.json` that you delete loses its record at the next
 capture, and GATE 2 then reports its fingerprints as unmatched.
 
-After an interrupted capture, GATE 1 and the handoff refuse. The reason names
-the capture or the script folder. Run any `web` command again: it merges the
-fingerprints of each recorded capture from its stored scripts. If the reason
-names `C/runs/<id>/scripts/` with no recorded capture, remove that folder.
+After an interrupted `web` command, GATE 1 and the handoff refuse until you
+run any `web` command again or remove the folder that the reason names. When
+in doubt, remove `C/runs/<id>/` of the interrupted capture and capture again.
 
 Exit 0 done, 1 a failed step or a browser failure, 2 caller mistake.
 
@@ -175,10 +174,10 @@ network.
   `RECREATE_STANDIN_URL` set, then stops the server. It reads only the bundle,
   so a writer or a reviewer runs it with `K/standin/bundle.json`. It exits
   with the exit code of the test command, 124 after `--timeout` (default 300
-  seconds), 143 when `standin test` itself gets SIGTERM or SIGINT, and 2 for
-  a bad bundle, a command that does not exist, a host where `sandbox-exec`
-  cannot start, or a cleanup that cannot confirm that the process group of
-  the test command is gone. The command gets a scrubbed environment. On macOS, `recreate` wraps
+  seconds), 143 when `standin test` itself gets SIGTERM, SIGINT or SIGHUP,
+  and 2 for a bad bundle, a command that does not exist, a host where
+  `sandbox-exec` cannot start, or a cleanup that cannot confirm that the
+  process group of the test command is gone. The command gets a scrubbed environment. On macOS, `recreate` wraps
   it in Seatbelt. A caller sandbox does not count. In a fleet pane, where
   Seatbelt does not nest, and on Linux, it exits 2 without `--no-sandbox`.
   `--no-sandbox` runs it with only the scrubbed environment, and in a pane

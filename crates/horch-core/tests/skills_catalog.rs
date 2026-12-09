@@ -1882,15 +1882,18 @@ fn the_export_reference_gives_the_committed_retained_digest_and_each_exit_2_chan
 }
 
 #[test]
-fn the_standin_test_exit_codes_name_sigint_and_an_unconfirmed_cleanup() {
+fn the_standin_test_exit_codes_name_sigint_sighup_and_an_unconfirmed_cleanup() {
     let standin = python_text("cmd_standin.py");
-    assert!(standin.contains("for sig in (signal.SIGTERM, signal.SIGINT):"));
+    assert!(standin.contains(
+        "STOP_SIGNALS = tuple(getattr(signal, name) for name in (\"SIGTERM\", \"SIGINT\", \"SIGHUP\") if hasattr(signal, name))"
+    ));
+    assert!(standin.contains("for sig in STOP_SIGNALS:"));
     assert!(
         standin.contains("could not confirm that the process group of the test command is gone")
     );
     let web = flat(&bundled_text("app-recreate/references/web-observation.md"));
     assert!(web.contains(
-        "143 when `standin test` itself gets SIGTERM or SIGINT, and 2 for a bad bundle, a \
+        "143 when `standin test` itself gets SIGTERM, SIGINT or SIGHUP, and 2 for a bad bundle, a \
          command that does not exist, a host where `sandbox-exec` cannot start, or a cleanup \
          that cannot confirm that the process group of the test command is gone."
     ));
