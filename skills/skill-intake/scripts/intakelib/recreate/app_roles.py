@@ -628,7 +628,7 @@ def _outside_k(t: Task, text: str, role: str) -> list[str]:
 
 def leaks(t: Task, text: str, template: str, role: str) -> list[str]:
     own = set(re.findall(r"[A-Za-z0-9_]+", template))
-    found = app_scan.scan_clean_text(text, t, own)
+    found = app_scan.scan_clean_text(text.replace(f"- Role file: {role_file(role)}\n", "\n", 1), t, own)
     return _outside_k(t, text, role) + [f"{f.check}: {evidence.escape(f.detail)}" for f in found
                                         if f.severity == "block"]
 

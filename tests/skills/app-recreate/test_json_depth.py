@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from base import RecreateTestCase
-from intakelib.recreate import (acquire_app, app_audit, capabilities, cdp, curate, export, gate1, sourcemap,
-                                standin, web_observe)
+from base import RecreateTestCase, write_files
+from intakelib import task
+from intakelib.recreate import (acquire_app, app_audit, app_roles, capabilities, cdp, curate, export, gate1,
+                                sourcemap, standin, web_observe)
 
 DEEP = "[" * 100000 + "]" * 100000
 DOC = '{"version": 3, "name": "pkg", "main": "index.js", "license": "MIT", "sources": [], "deep": ' + DEEP + "}"
@@ -65,6 +67,27 @@ class DeepJsonIsRefused(RecreateTestCase):
 
     def test_the_licence_of_a_package_manifest(self) -> None:
         self.assertIsNone(acquire_app._manifest_licence(self.manifest(), DOC))
+
+
+class BriefLeaksAndTheRoleFilePath(RecreateTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        source = write_files(self.tmp / "outside", {"app/main.py": "value = 1\n"})
+        self.task = task.load(self.ok("acquire", str(source))["task_dir"])
+        roles = self.tmp / "checkout" / "outside-tools" / "app-recreate" / "roles"
+        patcher = mock.patch.object(app_roles, "ROLE_FILES", roles)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def leaks(self, rest: str) -> list[str]:
+        text = f"- Role: writer\n- Role file: {app_roles.role_file('writer')}\n{rest}"
+        return app_roles.leaks(self.task, text, "- Role: writer\n- Role file: ROLE\n", "writer")
+
+    def test_a_source_name_in_the_role_file_path_is_not_a_leak(self) -> None:
+        self.assertEqual(self.leaks(""), [])
+
+    def test_a_source_name_in_another_line_of_the_brief_is_a_leak(self) -> None:
+        self.assertEqual([p.split(":")[0] for p in self.leaks("Build the outside app.\n")], ["source-name"])
 
 
 if __name__ == "__main__":
