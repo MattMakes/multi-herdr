@@ -1,0 +1,196 @@
+schema_version: 1
+skill: ddd-discover
+source_digest: "sha256:50796dd1192abcf9f35358c9510abb6d51d266986938f9d2ce4e4a237eede17f"
+kind: workflow
+intent: >-
+  Step 02 of the DDD chain: big-picture EventStorming from understand.json and
+  the project docs. Harvest past-tense domain events, enforce 1 timeline,
+  mark 3 to 7 pivotal events and cut phases, add actors, commands, policies,
+  read models and external systems, walk the flow both ways, record hotspots,
+  scenarios, aggregate candidates and the glossary seed, and pass language
+  conflicts to decompose as notes. Writes discover.json, renders
+  event-storm.md and glossary.md, validates and marks the step in auto mode.
+triggers:
+  - phrase: "event-storm a domain"
+    when: "a user wants EventStorming, domain events, a business process map or domain storytelling"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what happens in the domain"
+    when: "a user asks for a timeline of the domain, hotspots or to discover the domain"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continuing after ddd-understand"
+    when: "understand is done and step 02 of a DDD run is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "understand step skipped"
+    when: "understand.json is missing and discover must bootstrap from the docs"
+    depth: 1
+    source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth, predecessor (modes.md section 0)"}
+  - phrase: "time-triggered and external facts"
+    when: "an event fires on a deadline or is reported by an external system"
+    depth: 2
+    source: {file: references/method-guide.md}
+  - phrase: "a word means two things in two phases"
+    when: "a language conflict appears on the board"
+    depth: 1
+    source: {file: references/glossary-guide.md}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md, modes.md and pipeline.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-understand
+    reason: "discover reads understand.json and its notes for discover."
+  - type: composes_with
+    target: ddd-decompose
+    reason: "ddd-decompose cuts contexts along this timeline and reads the notes."
+  - type: composes_with
+    target: decision-options
+    when: ["an open decision goes to DDD Gate 1"]
+    reason: "the ddd-decision-strategist prepares each open decision with decision-options."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, mode, depth and predecessor."
+    entry_conditions: ["step 02 is assigned"]
+    exit_conditions: ["the ddd dir, depth and understand status are known"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 02 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read the contract, modes.md and pipeline.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md, section: Requirements}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the ddd dir, mode auto and depth, run ddd validate <ddd-dir> --status, and on a re-run load discover.json keeping every id."
+        check: "the absolute ddd dir is printed and the understand status is known"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth, predecessor (modes.md section 0)"}
+      - id: bootstrap-without-understand
+        when: "understand.json is missing"
+        do: "Bootstrap from the docs, record the low-confidence assumption understand step skipped, and add a non-blocking question asking to run ddd-understand."
+        check: "assumptions[] holds the skip and open_questions[] asks for ddd-understand"
+        needs: [resolve-workspace]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth, predecessor (modes.md section 0)"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Read understand.json, its notes and the docs."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["inputs[] lists what was read"]
+    steps:
+      - id: gather-inputs
+        when: "the workspace is resolved"
+        do: "Read understand.json notes for discover first, then glossary.md, sources, README, docs, ADRs, schemas and code names, and anything pasted."
+        check: "inputs[] names each file read"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: 1. Gather inputs before drafting}
+  - id: storm
+    type: REASON
+    goal: "Draft the storm with the 7 moves."
+    entry_conditions: ["inputs are gathered"]
+    exit_conditions: ["discover.json holds the draft and the step is marked draft"]
+    steps:
+      - id: harvest-events
+        when: "inputs are gathered"
+        do: "Harvest events from understand.json mechanically, then from the docs, 1 past-tense business fact per event."
+        check: "each event name is a past-tense business fact"
+        needs: [gather-inputs]
+        source: {file: references/method-guide.md}
+      - id: enforce-timeline
+        when: "events are harvested"
+        do: "Put events in 1 global order, merge true duplicates, keep near-duplicates as conflict hotspots, and number sequence by 10."
+        check: "sequences are unique and ascending along phase order"
+        needs: [harvest-events]
+        source: {file: references/method-guide.md}
+      - id: cut-phases
+        when: "the timeline is ordered"
+        do: "Mark 3 to 7 pivotal events and cut phases after them, with each event in exactly 1 phase."
+        check: "pivotal flags match pivotal_events[] and each event has 1 phase"
+        needs: [enforce-timeline]
+        source: {file: references/method-guide.md}
+      - id: add-people-and-systems
+        when: "phases are cut"
+        do: "Add an actor per command, policies as Whenever <event>, <do>, read models where a human decides, and the clock for time-triggered facts."
+        check: "every command produces an event and every event has a cause"
+        needs: [cut-phases]
+        source: {file: references/method-guide.md}
+      - id: walk-through
+        when: "people and systems are added"
+        do: "Narrate each phase forward and backward and fill the gaps at phase edges."
+        check: "no command lacks an event and no event lacks a cause"
+        needs: [add-people-and-systems]
+        source: {file: SKILL.md, section: 2. Draft the storm from the documents}
+      - id: problems-stories-words
+        when: "the walk-through is done"
+        do: "Add hotspots with kind and near, S1 happy path and alternative scenarios, glossary terms with avoid words, and aggregate candidates."
+        check: "at least 1 hotspot and S1 exist"
+        needs: [walk-through]
+        source: {file: references/glossary-guide.md}
+      - id: notes-for-downstream
+        when: "hotspots exist"
+        do: "Write a language note for each conflict hotspot naming its id, and notes for other boundary facts decompose needs."
+        check: "each conflict hotspot has a language note for decompose and define"
+        needs: [problems-stories-words]
+        source: {file: SKILL.md, section: Output rules}
+      - id: mark-draft
+        when: "the draft exists"
+        do: "Write discover.json with the Write tool or node, never a heredoc, run ddd mark --dir <ddd-dir> discover draft --mode auto, and Read diagrams/event-storm.png when it exists."
+        check: "the manifest shows discover as draft"
+        needs: [notes-for-downstream]
+        source: {file: SKILL.md, section: Pictures and hard decisions}
+      - id: record-auto-review
+        when: "the draft is marked"
+        do: "Record overturnable inferences as assumptions, unasked questions as open_questions with honest blocking, and disputable calls as open decisions."
+        check: "no question is sent to the operator"
+        needs: [mark-draft]
+        source: {file: SKILL.md, section: 3. Checkpoints}
+  - id: write
+    type: ACT
+    goal: "Stamp, lint and render."
+    entry_conditions: ["the review is recorded"]
+    exit_conditions: ["event-storm.md and glossary.md match the JSON"]
+    steps:
+      - id: stamp-lint-render
+        when: "the review is recorded"
+        do: "Write plain_words last, run ddd stamp, ddd discover lint, ddd discover render and ddd discover glossary."
+        check: "event-storm.md and the Shared section of glossary.md are rendered after the last JSON edit"
+        needs: [record-auto-review]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+  - id: check
+    type: VERIFY
+    goal: "Validate the step."
+    entry_conditions: ["the artifacts are rendered"]
+    exit_conditions: ["the validated discover line shows 0 errors"]
+    steps:
+      - id: validate
+        when: "the artifacts are rendered"
+        do: "Run ddd validate <ddd-dir> --step discover, fix errors in the JSON and re-render."
+        check: "the validated discover: line shows 0 errors"
+        needs: [stamp-lint-render]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and summarise."
+    entry_conditions: ["validation passes"]
+    exit_conditions: ["the step is marked and the summary names ddd-decompose"]
+    steps:
+      - id: mark-done
+        when: "validation passes"
+        do: "Run ddd mark --dir <ddd-dir> discover done --mode auto, or draft when a blocking question remains, then ddd validate --status."
+        check: "the manifest shows discover as done or draft"
+        needs: [validate]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+      - id: closing-summary
+        when: "the step is marked"
+        do: "Write the summary with paths, 3 to 6 findings, notes handed down, open questions, the validator result and the next step ddd-decompose."
+        check: "the summary names ddd-decompose"
+        needs: [mark-done]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+findings:
+  - code: other
+    severity: low
+    detail: "The skill references method-guide sections 7 to 12 only for standard or deep depth; the step graph cannot express a depth-conditional read."
+    target: harvest-events
