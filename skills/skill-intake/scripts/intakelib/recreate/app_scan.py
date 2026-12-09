@@ -22,7 +22,6 @@ from . import authority, state
 
 MAX_ARTIFACT_BYTES = 1_000_000
 MAX_DEPTH = 64
-MAX_PATH_WORDS = 8
 DECODE_ROUNDS = 3
 DECODE_BUDGET = 4 * MAX_ARTIFACT_BYTES
 PUBLIC_NAMES = "public-names.json"
@@ -40,6 +39,7 @@ ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".zip", ".skill", ".git")
 SOURCE_IDS = ("commit", "archive_sha256")
 REDACTION_KINDS = ("secret", "private-key", "header", "userinfo", "token", "suppressed")
 SCANS = "scans"
+SPEC_FILE = "spec.json"
 OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
 BASE64_RE = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
 SLASHES_RE = re.compile(r"/(?:\.?/)+")
@@ -77,10 +77,11 @@ class NotJson(ArtifactError):
 
 @dataclass(frozen=True)
 class SourcePaths:
-    nested: frozenset[str]
+    trie: tuple[dict, set]
     top: frozenset[str]
-    depth: int
-    words: int
+    firsts: dict[str, tuple[int, ...]]
+    head: int
+    tail: int
     runs: re.Pattern
 
 
@@ -190,9 +191,9 @@ def path_key(raw: str) -> str:
     return BLANKS_RE.sub(" ", SLASHES_RE.sub("/", text)).strip("/ ")
 
 
-def _listed_paths(inventory: dict, fp: dict) -> set[str]:
-    keys = (path_key(p) for p in [*_inventory_paths(inventory), *_field(fp, "paths", list)] if isinstance(p, str))
-    return {k for k in keys if k}
+def _listed_paths(inventory: dict, fp: dict) -> dict[str, str]:
+    raws = [p for p in [*_inventory_paths(inventory), *_field(fp, "paths", list)] if isinstance(p, str)]
+    return {raw: key for raw in raws if (key := path_key(raw))}
 
 
 def _extra_char(ch: str) -> bool:
@@ -205,16 +206,40 @@ def _run_pattern(keys: set[str]) -> re.Pattern:
     return re.compile(rf"{word}+(?:[ \t]+{word}+)*")
 
 
-def _top_name(key: str) -> bool:
-    return "/" not in key and ("." in key or code_shaped(key))
+def _top_name(raw: str, key: str) -> bool:
+    words = unicodedata.normalize("NFKC", raw).split()
+    return "/" not in key and ("." in key or any(map(code_shaped, words)))
+
+
+def _trie(keys) -> tuple[dict, set]:
+    root: tuple[dict, set] = ({}, set())
+    for key in keys:
+        *head, last = key.split("/")
+        node = root
+        for part in head:
+            node = node[0].setdefault(part, ({}, set()))
+        node[1].add(last)
+    return root
+
+
+def _first_words(names) -> dict[str, tuple[int, ...]]:
+    found: dict[str, set[int]] = {}
+    for name in names:
+        words = name.split(" ")
+        found.setdefault(words[0].strip(EDGE_CHARS), set()).add(len(words))
+    return {first: tuple(sorted(counts)) for first, counts in found.items()}
+
+
+def _most_words(parts) -> int:
+    return max((part.count(" ") + 1 for part in parts), default=1)
 
 
 def source_paths(inventory: dict, fp: dict) -> SourcePaths:
-    keys = _listed_paths(inventory, fp)
-    nested = frozenset(k for k in keys if "/" in k)
-    depth = max((k.count("/") + 1 for k in nested), default=0)
-    words = min(MAX_PATH_WORDS, 1 + max((k.count(" ") for k in keys), default=0))
-    return SourcePaths(nested, frozenset(filter(_top_name, keys)), depth, words, _run_pattern(keys))
+    listed = _listed_paths(inventory, fp)
+    nested = {k for k in listed.values() if "/" in k}
+    top = frozenset(k for raw, k in listed.items() if _top_name(raw, k))
+    head, tail = _most_words(k.split("/")[0] for k in nested), _most_words(k.rsplit("/", 1)[1] for k in nested)
+    return SourcePaths(_trie(nested), top, _first_words(top), head, tail, _run_pattern(set(listed.values())))
 
 
 def _inventory_ok(inventory: dict) -> bool:
@@ -270,7 +295,7 @@ def _base64_forms(text: str) -> list[str]:
         if budget < 0:
             break
         blobs.append(m.group(0))
-    return [normal(t) for t in map(_base64_text, blobs) if t is not None]
+    return [t for t in map(_base64_text, blobs) if t is not None]
 
 
 def _decoded_once(text: str) -> list[str]:
@@ -292,7 +317,8 @@ class Decoder:
         return True
 
     def next_round(self, frontier: list[str]) -> list[str]:
-        return [form for text in frontier for form in _decoded_once(text) if self.keep(form)]
+        raw = (form for text in frontier for form in _decoded_once(text) if len(form) <= self.budget)
+        return [form for form in map(normal, raw) if self.keep(form)]
 
 
 def decoded_forms(text: str) -> list[str]:
@@ -316,26 +342,56 @@ def public_names(spec) -> set[str]:
     return set(map(_contract_name, contract)) - {""} if isinstance(contract, list) else set()
 
 
-def _sub_paths(token: str, depth: int):
-    parts = token.strip("/").split("/")
-    for start in range(len(parts)):
-        for end in range(start + 2, min(len(parts), start + depth) + 1):
-            yield "/".join(parts[start:end])
+def _heads(segment: str, most: int) -> set[str]:
+    words = segment.rsplit(" ", most)[-most:]
+    found = set()
+    for n in range(1, len(words) + 1):
+        head = " ".join(words[-n:])
+        found.update((head, head.lstrip(EDGE_CHARS)))
+    return found
 
 
-def _windows(run: str, words: int):
-    parts = BLANKS_RE.split(run)
-    for start in range(len(parts)):
-        for end in range(start + 1, min(len(parts), start + words) + 1):
-            window = " ".join(parts[start:end])
-            yield window.rstrip(".")
-            yield window.strip(EDGE_CHARS)
+def _tails(segment: str, most: int) -> set[str]:
+    words = segment.split(" ", most)[:most]
+    found = set()
+    for n in range(1, len(words) + 1):
+        tail = " ".join(words[:n])
+        found.update((tail.rstrip("."), tail.rstrip(EDGE_CHARS)))
+    return found
 
 
-def _path_hit(window: str, source: SourcePaths) -> bool:
-    if "/" not in window:
-        return window in source.top
-    return any(s in source.nested for s in _sub_paths(window, source.depth))
+def _walk(segments: list[str], at: int, node: tuple[dict, set] | None, most: int) -> bool:
+    while node is not None and at < len(segments):
+        if node[1] and not node[1].isdisjoint(_tails(segments[at], most)):
+            return True
+        node = node[0].get(segments[at])
+        at += 1
+    return False
+
+
+def _nested_hit(segments: list[str], source: SourcePaths) -> bool:
+    for at in range(len(segments) - 1):
+        nodes = (source.trie[0].get(h) for h in _heads(segments[at], source.head))
+        if any(_walk(segments, at + 1, node, source.tail) for node in nodes):
+            return True
+    return False
+
+
+def _top_window(window: str, source: SourcePaths) -> bool:
+    return "/" not in window and not source.top.isdisjoint((window.rstrip("."), window.strip(EDGE_CHARS)))
+
+
+def _top_hit(words: list[str], source: SourcePaths) -> bool:
+    for at, word in enumerate(words):
+        counts = source.firsts.get(word.strip(EDGE_CHARS), ())
+        if any(_top_window(" ".join(words[at:at + n]), source) for n in counts):
+            return True
+    return False
+
+
+def _run_hit(run: str, source: SourcePaths) -> bool:
+    run = BLANKS_RE.sub(" ", run)
+    return _top_hit(run.split(" "), source) or _nested_hit(run.split("/"), source)
 
 
 def _sensitive(key: str) -> bool:
@@ -389,8 +445,7 @@ class Scan:
 
     def _rel_path_hit(self, lowered: str) -> bool:
         source = self.wall.source
-        windows = (w for run in source.runs.findall(lowered) for w in _windows(run, source.words))
-        return any(_path_hit(w, source) for w in windows)
+        return any(_run_hit(run, source) for run in source.runs.findall(lowered))
 
     def paths(self, text: str) -> None:
         lowered = SLASHES_RE.sub("/", text.lower().replace("\\", "/"))
@@ -681,15 +736,16 @@ def parse_json(raw: bytes, name: str):
     return _checked(data, name)
 
 
-def _invalid_spec(data) -> bool:
-    return is_unit_spec(data) and bool(schema.validate(data, state.load_schema("app-unit-spec")))
+def _draft_spec(task: Task, path: Path) -> bool:
+    return path.name == SPEC_FILE and _draft_rel(task, path) is not None
 
 
-def _scan_json(data, task: Task) -> list[Finding]:
-    invalid = _invalid_spec(data)
-    if is_unit_spec(data) and not invalid:
+def _scan_json(data, task: Task, spec: bool) -> list[Finding]:
+    spec = spec or is_unit_spec(data)
+    invalid = spec and bool(schema.validate(data, state.load_schema("app-unit-spec")))
+    if spec and not invalid:
         return scan_spec(data, task)
-    scan = Scan(load_wall(task), frozenset())
+    scan = _scan_for(task, set())
     if invalid:
         scan.add("schema", "the unit spec does not match app-unit-spec.schema.json; handoff refuses it")
     scan.text("\n".join(scan.data_strings(data)), PROSE_RULES, False)
@@ -698,7 +754,7 @@ def _scan_json(data, task: Task) -> list[Finding]:
 
 def _scan_raw(raw: bytes, path: Path, task: Task) -> list[Finding]:
     try:
-        return _scan_json(parse_json(raw, path.name), task)
+        return _scan_json(parse_json(raw, path.name), task, _draft_spec(task, path))
     except NotJson:
         return scan_clean_text(raw.decode("utf-8"), task)
     except ArtifactError as e:

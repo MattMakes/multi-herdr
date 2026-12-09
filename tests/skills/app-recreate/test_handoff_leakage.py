@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -680,19 +681,37 @@ class HandoffLeakageTest(HandoffCase):
                 small, large = self.scan_seconds(*shape(10_000)), self.scan_seconds(*shape(80_000))
                 self.assertLess(large, 16 * small + 0.5, (small, large))
 
-    def path_scan_seconds(self, depth: int) -> float:
+    def path_scan_seconds(self, depth: int, text: str) -> float:
         files = [*INVENTORY["files"], {**INVENTORY["files"][0], "path": "a/" * depth + "x.js"}]
         bind(self.c, self.c / "inventory.json", {**INVENTORY, "files": files})
-        task = self.task()
+        scan = app_scan.Scan(app_scan.load_wall(self.task()), frozenset())
         started = time.perf_counter()
-        findings = app_scan.scan_clean_text("a/" * 20_000, task)
+        scan.paths(text)
         elapsed = time.perf_counter() - started
-        self.assertNotIn("source-path", {f.check for f in findings})
+        self.assertNotIn("source-path", scan.found)
         return elapsed
 
+    def test_any_listed_path_in_prose_is_found(self) -> None:
+        letters = "abcdefghijklmnopqrstuvwxyz0123456789_-"
+        for seed in range(300):
+            with self.subTest(seed=seed):
+                rng = random.Random(seed)
+                word = lambda: "".join(rng.choice(letters) for _ in range(rng.randint(1, 6)))
+                part = lambda: " ".join(word() for _ in range(rng.randint(1, 3)))
+                path = "/".join([part() for _ in range(rng.randint(0, 5))] + [part() + ".js"])
+                source = app_scan.source_paths({"files": [{"path": path}]}, {})
+                scan = app_scan.Scan(app_scan.Wall((), None, source, True, None, frozenset(), frozenset()), frozenset())
+                text = f"{part()} {rng.choice(['', '(', '['])}{path}{rng.choice(['', '.', ',', ')', ';'])} {part()}"
+                scan.paths(text)
+                self.assertIn("source-path", scan.found, (seed, path, text))
+
+    def test_path_scan_time_of_other_text_does_not_grow_with_the_inventory_depth(self) -> None:
+        shallow, deep = self.path_scan_seconds(8, "b/" * 50_000), self.path_scan_seconds(64, "b/" * 50_000)
+        self.assertLess(deep, 3 * shallow + 0.1, (shallow, deep))
+
     def test_path_scan_time_grows_at_most_linearly_with_the_inventory_depth(self) -> None:
-        shallow, deep = self.path_scan_seconds(8), self.path_scan_seconds(64)
-        self.assertLess(deep, 16 * shallow + 0.5, (shallow, deep))
+        shallow, deep = self.path_scan_seconds(8, "a/" * 50_000), self.path_scan_seconds(64, "a/" * 50_000)
+        self.assertLess(deep, 16 * shallow + 0.25, (shallow, deep))
 
     def test_symlinked_handoff_folder_is_refused(self) -> None:
         elsewhere = self.tmp / "elsewhere"

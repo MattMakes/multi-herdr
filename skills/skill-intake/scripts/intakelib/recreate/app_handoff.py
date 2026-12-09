@@ -197,9 +197,21 @@ def package_bytes(task: Task) -> bytes | None:
     return authority.check(task, _package_path(task)) if _has_package(task) else None
 
 
+def _new_package(task: Task) -> dict:
+    return {"task_id": task.id, "created": now(), "items": []}
+
+
 def read_package(task: Task) -> dict:
     body = package_bytes(task)
-    return json.loads(body) if body is not None else {"task_id": task.id, "created": now(), "items": []}
+    return json.loads(body) if body is not None else _new_package(task)
+
+
+def _start_package(task: Task) -> tuple[dict, str | None]:
+    try:
+        return read_package(task), None
+    except TaskError:
+        return _new_package(task), (f"K/handoff/{PACKAGE} does not match its authority record; this handoff "
+                                    "starts a new package; hand off the draft of each earlier unit again")
 
 
 def _sha256(body: bytes | None) -> str | None:
@@ -514,9 +526,17 @@ def _prior(task: Task, path: Path) -> bytes | None:
         return None
 
 
-def _restore(task: Task, previous: dict[Path, bytes | None]) -> None:
-    for path, body in previous.items():
+def _restored(task: Task, path: Path, body: bytes | None) -> str | None:
+    try:
         authority.record(task, path, body)
+    except (OSError, TaskError) as e:
+        return f"{_k_rel(task, path)} ({e})"
+    return None
+
+
+def _restore(task: Task, previous: dict[Path, bytes | None]) -> list[str]:
+    errors = [_restored(task, path, body) for path, body in previous.items()]
+    return [e for e in errors if e]
 
 
 class HandoffRun:
@@ -525,7 +545,8 @@ class HandoffRun:
         self.decision_sha256 = approved.sha256
         self.plan = plan(task, self.decision)
         self.fleet, self.workers, self.approvals = _approval_evidence(task)
-        self.package = read_package(task)
+        self.package, self.reset = _start_package(task)
+        self.lost: dict[str, str] = {}
         self.dropped = self.carry()
         self.staged: dict[str, bytes] = {}
         self.done: list[str] = []
@@ -533,16 +554,30 @@ class HandoffRun:
 
     def fits(self, item: dict) -> bool:
         unit = item["unit_id"]
+        if self.package.get("decision_sha256") == self.decision_sha256:
+            return True
         if unit not in self.plan["units"]:
             return False
         return item["depends_on"] == self.plan["deps"][unit] and item["wave"] == self.plan["wave"][unit]
 
+    def intact(self, item: dict) -> bool:
+        problem = _item_problem(self.task, self.task.k / "handoff", item)
+        if problem:
+            self.lost[item["unit_id"]] = problem
+        return problem is None
+
     def carry(self) -> list[str]:
-        if self.package.get("decision_sha256") == self.decision_sha256:
-            return []
+        if self.reset:
+            return sorted(self.plan["units"])
         items = self.package["items"]
-        self.package["items"] = [i for i in items if self.fits(i)]
-        return sorted(i["unit_id"] for i in items if not self.fits(i))
+        self.package["items"] = [i for i in items if self.fits(i) and self.intact(i)]
+        kept = {i["unit_id"] for i in self.package["items"]}
+        return sorted(i["unit_id"] for i in items if i["unit_id"] not in kept)
+
+    def notices(self) -> list[str]:
+        lost = [f"{unit}: the unit left the package; hand off its draft again; {problem}"
+                for unit, problem in sorted(self.lost.items()) if unit not in self.staged]
+        return ([self.reset] if self.reset else []) + lost
 
     def check_selection(self, draft: Draft) -> None:
         problem = next((p for p in (check(self, draft) for check in SELECTION_CHECKS) if p), None)
@@ -626,10 +661,10 @@ class HandoffRun:
         authority.record(self.task, _package_path(self.task), self.package)
 
     def rollback(self, previous: dict[Path, bytes | None], cause: Exception) -> None:
-        try:
-            _restore(self.task, previous)
-        except (OSError, TaskError) as e:
-            raise Rejected(f"the handoff could not publish ({cause}), and the restore failed ({e})") from None
+        errors = _restore(self.task, previous)
+        if errors:
+            raise Rejected(f"the handoff could not publish ({cause}); run recreate handoff again; "
+                           f"the restore failed for {'; '.join(errors)}")
         raise Rejected(f"the handoff could not publish ({cause}); the previous handoff stays")
 
     def publish(self) -> None:
@@ -648,6 +683,8 @@ class HandoffRun:
         except Rejected as e:
             self.failures.append(str(e))
             self.done.clear()
+            return
+        self.failures.extend(self.notices())
 
 
 def _check_wall(task: Task) -> None:
