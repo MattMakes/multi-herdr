@@ -1880,3 +1880,65 @@ fn the_export_reference_gives_the_committed_retained_digest_and_each_exit_2_chan
     ));
     assert!(!text.contains("stays in the repository but is not in `tree/`"));
 }
+
+#[test]
+fn the_standin_test_exit_codes_name_sigint_and_an_unconfirmed_cleanup() {
+    let standin = python_text("cmd_standin.py");
+    assert!(standin.contains("for sig in (signal.SIGTERM, signal.SIGINT):"));
+    assert!(
+        standin.contains("could not confirm that the process group of the test command is gone")
+    );
+    let web = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(web.contains(
+        "143 when `standin test` itself gets SIGTERM or SIGINT, and 2 for a bad bundle, a \
+         command that does not exist, a host where `sandbox-exec` cannot start, or a cleanup \
+         that cannot confirm that the process group of the test command is gone."
+    ));
+    assert!(!web.contains("itself gets SIGTERM, and 2"));
+}
+
+#[test]
+fn the_export_reference_names_hard_links_the_spare_name_and_the_advice_line() {
+    let export = python_text("export.py");
+    assert!(export.contains(
+        "os.link(src, dst, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)"
+    ));
+    assert!(export.contains("return f\".recreate-{os.urandom(6).hex()}\""));
+    assert!(export.contains(
+        "print(f\"recreate export: keep exclusive access to {e.dest} while the export runs."
+    ));
+    let text = flat(&bundled_text(
+        "app-recreate/references/export-and-compare.md",
+    ));
+    assert!(text
+        .contains("The export prints this advice as 1 stderr line at the start of each delivery."));
+    assert!(text.contains("The destination file system must support hard links."));
+    assert!(text
+        .contains("stays in its folder under a `.recreate-<hex>` name, and the error names it."));
+}
+
+#[test]
+fn the_capture_record_comes_before_its_fingerprints_in_code_and_text() {
+    let web = python_text("web_observe.py");
+    assert!(web.contains(
+        "        _withdraw_lost_captures(t)\n        prints = store.fingerprints(t, recorder)\n        \
+         authority.record(t, t.c / rel, body)\n        authority.record(t, t.c / FINGERPRINTS, prints)\n"
+    ));
+    assert!(web.contains("return authority.trusted(t, path, retry=True).doc"));
+    let text = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(text.contains(
+        "records `capture.json` first and then `C/fingerprints.json`, under 1 task transition."
+    ));
+    assert!(text.contains(
+        "it withdraws the A record of each earlier capture whose `capture.json` does not exist."
+    ));
+    let authority = flat(&bundled_text("app-recreate/references/authority.md"));
+    assert!(authority.contains("and `web` for `C/fingerprints.json`)."));
+    assert!(python_text("acquire_app.py")
+        .contains("a raw commit ID is not supported for a remote with no commit on HEAD; "));
+    let process = flat(&bundled_text("app-recreate/references/process.md"));
+    assert!(process.contains(
+        "A raw commit ID (40 or 64 hex digits) as `--ref` of a SHA-256 remote with no commit on \
+         HEAD fails with exit 2: use a branch or tag name."
+    ));
+}

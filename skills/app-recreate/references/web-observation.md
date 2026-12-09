@@ -85,6 +85,13 @@ fingerprint coverage incomplete. Such a `sourcesContent` text is not stored
 and has no `originals` row. A capture whose merged fingerprints
 would be over 256 MiB stops with `fingerprints_too_large`.
 
+Each `web` command that records a capture records `capture.json` first and
+then `C/fingerprints.json`, under 1 task transition. Before it records them,
+it withdraws the A record of each earlier capture whose `capture.json` does
+not exist. A retry after a stop then leaves no fingerprint without its
+capture. A `capture.json` that you delete loses its record at the next
+capture, and GATE 2 then reports its fingerprints as unmatched.
+
 Exit 0 done, 1 a failed step or a browser failure, 2 caller mistake.
 
 ## Scenario file
@@ -163,9 +170,10 @@ network.
   `RECREATE_STANDIN_URL` set, then stops the server. It reads only the bundle,
   so a writer or a reviewer runs it with `K/standin/bundle.json`. It exits
   with the exit code of the test command, 124 after `--timeout` (default 300
-  seconds), 143 when `standin test` itself gets SIGTERM, and 2 for a bad
-  bundle, a command that does not exist or a host where `sandbox-exec` cannot
-  start. The command gets a scrubbed environment. On macOS, `recreate` wraps
+  seconds), 143 when `standin test` itself gets SIGTERM or SIGINT, and 2 for
+  a bad bundle, a command that does not exist, a host where `sandbox-exec`
+  cannot start, or a cleanup that cannot confirm that the process group of
+  the test command is gone. The command gets a scrubbed environment. On macOS, `recreate` wraps
   it in Seatbelt. A caller sandbox does not count. In a fleet pane, where
   Seatbelt does not nest, and on Linux, it exits 2 without `--no-sandbox`.
   `--no-sandbox` runs it with only the scrubbed environment, and in a pane

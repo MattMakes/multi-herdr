@@ -25,6 +25,8 @@ With `--web`, the source is a live web origin with no source code. The origin
 must be in the `--allow-origin` list. The task has `web.origin` and
 `web.allowed_origins` in `C/task.json`, an empty inventory and an empty
 capability list with a global unknown. `--ref` applies to a git URL only.
+A raw commit ID (40 or 64 hex digits) as `--ref` of a SHA-256 remote with no
+commit on HEAD fails with exit 2: use a branch or tag name.
 
 ### capabilities
 

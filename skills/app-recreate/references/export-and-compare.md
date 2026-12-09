@@ -80,7 +80,8 @@ and that each file that it writes or removes is unchanged. A file that it
 writes must still exist. A change stops it, and it restores the files. A
 staged change stays in the index. Keep exclusive access to the destination
 repository while an export runs: the export detects a concurrent edit and
-stops, except in a window of 2 system calls.
+stops, except in a window of 2 system calls. The export prints this advice
+as 1 stderr line at the start of each delivery.
 
 The export runs no git hook, filter or fsmonitor, and it reads no system or
 global git config. It refuses a repository whose config sets `filter.*`,
@@ -98,6 +99,13 @@ with exit 2 when it would replace a file of an owner that it does not export
 again with other bytes, or when it would overwrite or remove a file that a
 person changed or added. When a write fails, the export restores each file
 that it changed and stops with exit 2.
+
+A replacement links the present file under a spare name before it renames
+the new file over it, and a new file gets its path by a hard link. The
+destination file system must support hard links. On a file system without them, such as exFAT, the export restores
+the files and stops with exit 2 (`cannot write <file>`). When the export
+cannot put back a file that a person changed during the write, that file
+stays in its folder under a `.recreate-<hex>` name, and the error names it.
 
 Before it commits, the export runs the `build` and then the `test` commands of
 the contract in the verification sandbox, on a copy of the full tree that it

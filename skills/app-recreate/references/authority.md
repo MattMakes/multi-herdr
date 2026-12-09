@@ -103,7 +103,7 @@ The functions are in `intakelib/recreate/authority.py`.
   refuses the file and names the step to run again. Only a writer that reads
   the file before it writes it again accepts the previous digest
   (`retry=True`: `capabilities`, `curate` and `graph` for
-  `C/capabilities.json`).
+  `C/capabilities.json`, and `web` for `C/fingerprints.json`).
 - `authority.check(t, path, retry=False)` returns the bytes of `path`. It
   raises `AuthorityRefused` when the record is missing or holds `previous`,
   the file is missing or not a regular file, or the SHA-256 differs. The
