@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:d4e1d24d704e2701d78a57ff33ced1384cc0eee9a4e6d112e81339a4377e5d51"
+source_digest: "sha256:f59522373cb183420dd6dc7e8c8439d3cfcd1fecbfab426ed6fb337aaec1ee57"
 kind: workflow
 intent: >-
   Direct a herdr fleet through the task ledger: vet ideas, decompose work into
@@ -58,6 +58,10 @@ triggers:
     when: "a master video exists and needs scoring"
     depth: 2
     source: {file: references/video-pipeline.md, section: "Wave 6: Numeric QA + Fresh-Session Blind Critic Loop"}
+  - phrase: "a Domain-Driven Design run"
+    when: "the operator asks for a DDD run or the project has a ddd/ workspace in progress"
+    depth: 1
+    source: {file: SKILL.md, section: 12. DDD runs}
 skill_links:
   - type: composes_with
     target: creative-council
@@ -125,6 +129,10 @@ skill_links:
   - type: similar_to
     target: check
     reason: "both verify finished work against a plan; check runs inside 1 worker, orchestrate verifies the ledger evidence of a DONE."
+  - type: composes_with
+    target: ddd-orchestrate
+    when: ["a DDD run or a ddd/ workspace in progress"]
+    reason: "ddd-orchestrate holds the planning, tickets and gates of a DDD run."
 scenes:
   - id: prepare-run
     type: PREPARE
