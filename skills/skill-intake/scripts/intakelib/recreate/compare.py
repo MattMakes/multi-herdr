@@ -143,7 +143,7 @@ def _literals(text: str) -> list[str]:
     while i < len(text):
         close = _quote_end(text, i, unclosed)
         if close is None:
-            i += 1
+            i += 2 if text[i] == "\\" else 1
             continue
         parts += [text[start:i], text[i:close + 1]]
         start = i = close + 1
@@ -296,6 +296,15 @@ def no_clean_match_line(report: dict, mapping: dict[str, str]) -> str | None:
     if by_clean or not (n["only_outside"] + n["in_both"] and n["only_inside"] + n["in_both"]):
         return None
     return "0 rows matched by clean_id; the lists come from 2 different apps or 2 state bases: --map FILE gives the pairs"
+
+
+def unproven_lineage_line(outside_doc: dict, inside_doc: dict, report: dict, mapping: dict[str, str]) -> str | None:
+    by_clean = [m for m in report["in_both"] if m["outside_id"] not in mapping]
+    tasks = {outside_doc.get("task_id"), inside_doc.get("task_id")}
+    if not by_clean or (len(tasks) == 1 and None not in tasks):
+        return None
+    return (f"{len(by_clean)} rows matched by clean_id across 2 tasks; a clean_id names a capability id, "
+            "not an app: if the lists come from 2 different apps, --map FILE gives the pairs")
 
 
 def summary(report: dict) -> str:

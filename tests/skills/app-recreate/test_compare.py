@@ -310,6 +310,33 @@ class CompareTest(RecreateTestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["counts"]["in_both"], 1)
 
+    def test_2_unrelated_apps_with_1_capability_id_say_that_the_pair_is_not_proven(self) -> None:
+        shop = self.discovered("shop", {"api/shop.py": "def buy():\n    return 1\n"})
+        library = self.discovered("library", {"api/library.py": "def lend():\n    return 2\n"})
+        r = self.run_recreate("compare", str(shop), str(library))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([m["outside_id"] for m in json.loads(r.stdout)["in_both"]], ["api"])
+        self.assertIn("1 rows matched by clean_id across 2 tasks", r.stderr)
+        self.assertIn("--map FILE", r.stderr)
+
+    def test_a_list_and_its_own_export_pair_without_a_lineage_note(self) -> None:
+        cart = capability("cart", ["Adds 1 item."])
+        outside = dict(capability_list("repo", "outside-app", [cart]), task_id="t-1")
+        inside = dict(capability_list("internal", "inside-app", [dict(cart, capability_id=cart["clean_id"])]),
+                      task_id="t-1")
+        r = self.compare(outside=outside, inside=inside)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("across 2 tasks", r.stderr)
+
+    def test_an_escaped_quote_in_prose_does_not_open_a_literal(self) -> None:
+        old_text = 'Escapes a \\" in prose, then prints "YES".'
+        new_text = 'Escapes a \\" in prose, then prints "yes".'
+        old = capability_list("repo", "outside-app", [capability("reply", [old_text])], "b" * 40)
+        new = capability_list("repo", "outside-app", [capability("reply", [new_text])], "a" * 40)
+        r = self.compare(outside=new, inside=old)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["in_both"][0]["status"], "changed")
+
     def test_an_outside_list_matches_its_export_by_clean_id(self) -> None:
         cart = capability("cart", ["Adds 1 item."])
         exported = dict(cart, capability_id=cart["clean_id"], title="Cart")
