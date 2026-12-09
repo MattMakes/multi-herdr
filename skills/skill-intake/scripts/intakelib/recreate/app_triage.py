@@ -72,6 +72,7 @@ VALUE, ENV_ARG = "\x01", "\x02"
 ROUNDS, SPAWN_WINDOW, MAX_LINE = 64, 5, 10000
 QUOTES = frozenset("\"'`")
 PARENS = {"(": 1, ")": -1}
+SHELL_ENDS = frozenset("&|;")
 ENV_KEYWORD = re.compile(r"(^|[(,{])\s*env\s*(?:=(?!=)|:)\s*")
 SPAWN = re.compile(
     r"\bsubprocess\.\w+\s*\(|\bos\.(?:exec|spawn|posix_spawn)\w*\s*\(|\bcreate_subprocess_(?:exec|shell)\s*\("
@@ -209,22 +210,76 @@ def _long_line(line: str, names: re.Pattern | None) -> str:
     return UNKNOWN if held else CONTAINED
 
 
-def _call_args(text: str, m: re.Match) -> str:
-    if not m.group().endswith("("):
-        return text[m.start():]
-    depth = 1
-    for i in range(m.end(), len(text)):
-        depth += PARENS.get(text[i], 0)
+class _Quotes:
+    def __init__(self, quote: str | None = None) -> None:
+        self.quote = quote
+        self.escaped = False
+
+    def outside(self, ch: str) -> bool:
+        if self._literal(ch):
+            return self.quote is None
+        if self.quote:
+            self.quote = None if ch == self.quote else self.quote
+            return False
+        if ch in QUOTES:
+            self.quote = ch
+        return self.quote is None
+
+    def _literal(self, ch: str) -> bool:
+        was = self.escaped
+        self.escaped = not was and ch == "\\"
+        return was or self.escaped
+
+
+def _quote_at(text: str, end: int) -> str | None:
+    quotes = _Quotes()
+    for ch in text[:end]:
+        quotes.outside(ch)
+    return quotes.quote
+
+
+def _string_end(text: str, start: int, quote: str) -> int:
+    quotes = _Quotes(quote)
+    for i in range(start, len(text)):
+        quotes.outside(text[i])
+        if quotes.quote is None:
+            return i
+    return len(text)
+
+
+def _closed_args(text: str, start: int) -> str | None:
+    depth, quotes = 1, _Quotes()
+    for i in range(start, len(text)):
+        depth += PARENS.get(text[i], 0) if quotes.outside(text[i]) else 0
         if depth == 0:
-            return text[m.end():i]
-    return text[m.end():]
+            return text[start:i]
+    return None
+
+
+def _command_args(text: str, start: int) -> str | None:
+    quotes = _Quotes()
+    end = next((i for i in range(start, len(text)) if quotes.outside(text[i]) and text[i] in SHELL_ENDS), None)
+    if end is None and quotes.quote:
+        return None
+    return text[start:end]
+
+
+def _call_args(text: str, m: re.Match) -> str | None:
+    quote = _quote_at(text, m.start())
+    text = text[:_string_end(text, m.start(), quote)] if quote else text
+    if m.group().endswith("("):
+        return _closed_args(text, m.end())
+    return _command_args(text, m.start())
 
 
 def _direct(line: str, names: re.Pattern | None) -> str | None:
     marked = _mark(line, names)
     if VALUE not in marked:
         return CONTAINED
-    return FLOW if any(VALUE in _call_args(marked, m) for m in NETWORK_CALL.finditer(marked)) else None
+    args = [_call_args(marked, m) for m in NETWORK_CALL.finditer(marked)]
+    if any(VALUE in a for a in args if a is not None):
+        return FLOW
+    return UNKNOWN if None in args else None
 
 
 def _use(line: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
@@ -239,34 +294,12 @@ def _spawn_near(lines: list[tuple[int, str]]) -> list[bool]:
     return [any(hits[max(0, i - SPAWN_WINDOW):i + 1]) for i in range(len(lines))]
 
 
-class _Splitter:
-    def __init__(self) -> None:
-        self.quote: str | None = None
-        self.escaped = False
-
-    def ends_statement(self, ch: str) -> bool:
-        if self.quote:
-            self._in_quote(ch)
-            return False
-        if ch in QUOTES:
-            self.quote = ch
-        return ch == ";"
-
-    def _in_quote(self, ch: str) -> None:
-        if self.escaped:
-            self.escaped = False
-        elif ch == "\\":
-            self.escaped = True
-        elif ch == self.quote:
-            self.quote = None
-
-
 def _statements(line: str) -> list[str]:
     if len(line) > MAX_LINE:
         return [line]
-    splitter, parts, start = _Splitter(), [], 0
+    quotes, parts, start = _Quotes(), [], 0
     for i, ch in enumerate(line):
-        if splitter.ends_statement(ch):
+        if quotes.outside(ch) and ch == ";":
             parts.append(line[start:i])
             start = i + 1
     parts.append(line[start:])

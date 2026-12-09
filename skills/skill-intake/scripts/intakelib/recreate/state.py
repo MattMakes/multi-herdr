@@ -201,8 +201,20 @@ def record_clean_ids(t: Task, doc: dict) -> None:
     task.write_json(_id_map_path(t), {"secret": id_secret(t).hex(), "ids": dict(sorted(ids.items()))})
 
 
+def _outside_read_roots(base: Path) -> None:
+    from . import runner
+
+    real = Path(os.path.realpath(base))
+    roots = sorted({Path(os.path.realpath(r)) for r in (*runner.MAC_READ, *runner.LINUX_READ)})
+    inside = next((r for r in roots if task.is_within(real, r)), None)
+    if inside:
+        raise BaseRefused(f"refused --base {base}: it is inside {inside}, a read root of every observed program; "
+                          "put the state base outside it")
+
+
 def create(base: Path) -> Task:
     task.check_base(base)
+    _outside_read_roots(base)
     t = Task(base, {"task_id": task.new_id(), "skill": SKILL, "created": task.now(), "phase": "created"})
     for side, subdirs in SUBDIRS.items():
         _make_side(t.root(side), subdirs)
@@ -215,6 +227,14 @@ def load(task_dir: str) -> Task:
     t = task.load(task_dir)
     if t.manifest.get("skill") != SKILL:
         raise TaskError(f"not an {SKILL} task: {t.c}")
+    return t
+
+
+def locate(task_dir: str) -> Task:
+    c = task.resolve(task_dir)
+    t = Task(c.parent.parent, {"task_id": c.name, "skill": SKILL})
+    if c.parent.name != "contaminated" or not authority_root(t).is_dir():
+        raise TaskError(f"not an {SKILL} task: {c} is not a contaminated side root with an authority root")
     return t
 
 

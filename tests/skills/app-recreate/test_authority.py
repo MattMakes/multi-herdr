@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import os
 import shlex
 import stat
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_e2e_pipeline import PipelineCase, read, spec, write
 
 from intakelib import domain
+from intakelib.task import TaskError
 from intakelib.recreate import app_domain, app_roles, authority, state
 
 PANE = {"HORCH_ROLE": "app-recreator", "HORCH_RECORD_ID": "rec-1", "HERDR_PANE_ID": "p1"}
@@ -121,6 +125,87 @@ class TestLayout(AuthorityCase):
                 authority.record(self.task, path, body)
                 with self.assertRaises(authority.AuthorityRefused):
                     authority.trusted(self.task, path)
+
+    def interrupted(self, path: Path, data, stop: int) -> None:
+        real, calls = os.replace, []
+
+        def replace(*args, **kwargs) -> None:
+            calls.append(args)
+            if len(calls) == stop:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            real(*args, **kwargs)
+
+        with mock.patch.object(authority.os, "replace", replace):
+            with self.assertRaises(OSError):
+                authority.record(self.task, path, data)
+
+    def test_a_stop_between_the_writes_of_a_record_leaves_a_file_that_a_retry_reads(self) -> None:
+        path = self.c / "units" / UNIT / "verify.json"
+        old, new = {"unit_id": UNIT, "n": 1}, {"unit_id": UNIT, "n": 2}
+        for stop in (1, 2, 3):
+            with self.subTest(stop=stop):
+                authority.record(self.task, path, old)
+                self.interrupted(path, new, stop)
+                read_back = json.loads(authority.check(self.task, path, retry=True))
+                self.assertIn(read_back, (old, new))
+                self.assertEqual(authority.record(self.task, path, new),
+                                 hashlib.sha256(path.read_bytes()).hexdigest())
+                self.assertEqual(json.loads(authority.check(self.task, path)), new)
+
+    def test_a_gate_reader_refuses_an_interrupted_record_and_names_the_retry(self) -> None:
+        path = self.c / "units" / UNIT / "verify.json"
+        authority.record(self.task, path, {"unit_id": UNIT, "n": 1})
+        self.interrupted(path, {"unit_id": UNIT, "n": 2}, 2)
+        for reader in (authority.check, authority.trusted):
+            with self.subTest(reader.__name__):
+                with self.assertRaises(authority.AuthorityRefused) as caught:
+                    reader(self.task, path)
+                self.assertIn("interrupted", str(caught.exception))
+                self.assertIn("run again the recreate step that writes it", str(caught.exception))
+
+    def test_a_record_larger_than_the_reader_limit_keeps_the_last_trusted_file(self) -> None:
+        path = self.c / "units" / UNIT / "verify.json"
+        authority.record(self.task, path, {"unit_id": UNIT, "pad": "x" * 512})
+        body = path.read_bytes()
+        with mock.patch.object(authority, "MAX_BYTES", len(body) + 8):
+            with self.assertRaises(authority.AuthorityRefused) as caught:
+                authority.record(self.task, path, {"unit_id": UNIT, "pad": "x" * 576})
+            self.assertIn("larger than", str(caught.exception))
+            self.assertEqual(authority.check(self.task, path), body)
+
+    def test_a_redirected_ancestor_of_a_trust_root_is_refused(self) -> None:
+        state.private_root(self.o)
+        write(self.o / "gate1-decision.json", {"proceed": False})
+        path = self.c / "units" / UNIT / "verify.json"
+        authority.record(self.task, path, {"unit_id": UNIT})
+        base = self.task.base
+        for name in ("operator", "authority", "contaminated"):
+            with self.subTest(name):
+                moved = self.tmp / f"restored-{name}"
+                (base / name).rename(moved)
+                (base / name).symlink_to(moved)
+                self.addCleanup(self.restore, base / name, moved)
+                with self.assertRaises(authority.AuthorityRefused):
+                    authority.trusted(self.task, self.o / "gate1-decision.json" if name == "operator" else path)
+                self.restore(base / name, moved)
+
+    @staticmethod
+    def restore(link: Path, moved: Path) -> None:
+        if link.is_symlink():
+            link.unlink()
+            moved.rename(link)
+
+    def test_a_state_base_inside_a_static_read_root_of_the_runner_is_refused(self) -> None:
+        from intakelib.recreate import runner
+
+        static = self.tmp / "static-root"
+        static.mkdir()
+        for name in ("MAC_READ", "LINUX_READ"):
+            with self.subTest(name), mock.patch.object(runner, name, (str(static),)):
+                with self.assertRaises(TaskError) as caught:
+                    state.create(static / "state")
+                self.assertIn("read root", str(caught.exception))
+                self.assertFalse((static / "state").exists())
 
     def test_trusted_reads_the_operator_root_without_a_record_and_without_a_symlink(self) -> None:
         state.private_root(self.o)
