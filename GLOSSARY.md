@@ -90,6 +90,67 @@ _Avoid_: merge
 A fact the import found about past work that did not finish as intended,
 such as a worktree that never landed.
 
+## Application recreation
+
+A unit here is 1 selected capability in a recreation run. It is not a
+task-ledger **Task**. The sides `C` (contaminated), `D` (drafts) and `K`
+(clean) are the 3 separate data roots of a clean-room run. The spec is
+`docs/specs/recreate.md`.
+
+**Capability**:
+1 thing an application does for its end user, with a behavior rule and a
+test.
+
+**Capability list**:
+All capabilities the tool found in 1 application, with their dependencies,
+asset slots, and coverage unknowns.
+
+**Capability comparison**:
+The report of the difference between 2 capability lists (`only-outside`,
+`only-inside`, `in-both`).
+
+**Outside app**:
+The third-party git repository or web application that the tool reads and
+observes.
+
+**Internal app**:
+The clean-room rebuild in its own git repository that the operator owns and
+that never depends on the outside app.
+
+**Observer**:
+The contaminated-side clean-room role (`intake-observer`) that plans
+sandboxed runs of the outside app. The operator runs each plan.
+
+**Scenario**:
+A recorded, redacted series of inputs and observable results for 1
+capability. In the stand-in bundle, it names the units that it proves.
+
+**Stand-in backend**:
+A local offline HTTP server generated from recorded traffic so web
+scenarios replay without the outside server.
+
+**Unit**:
+1 selected capability as a piece of recreation work with its own per-unit
+record across `C`, `D`, and `K`. Its id is the clean id of the capability.
+The ids `scaffold` and `standin` are reserved.
+
+**Clean id**:
+The id of a capability on `D`, on `K` and in the internal app: `u-` and 12
+hex digits. It holds no name of the outside source.
+
+**Scaffold**:
+The reserved unit that holds the shared clean base of the internal app in
+`K/out/`. Each other unit depends on it.
+
+**Authority root**:
+The folder `A` of a recreation task. It holds the record of each file that a
+gate trusts and the domain incidents. No role can write it.
+
+**Operator root**:
+The folder `O` of a recreation task. It holds the GATE 1 decision, the
+approved public names and the approved toolchain folders. Only the operator
+writes it.
+
 ## Liveness
 
 **Checkin**:

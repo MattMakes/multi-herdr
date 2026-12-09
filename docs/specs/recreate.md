@@ -123,7 +123,7 @@ From the operator's perspective, the workflow has six stages:
 49. As an operator, I want `app-recreate` to export only GATE-2-passed units (verifying each file's SHA-256 against the unit's GATE 2 record) into my chosen destination directory, initialize a git repository there, and create a clean commit, so that I receive a ready-to-own internal app repository.
 50. As an operator, I want the exported internal app repository to include its generated internal capability list and an asset manifest listing every asset slot I need to supply, and to contain zero copied third-party assets, zero copied third-party licence or notice files, and zero runtime dependencies on the outside project, so that ownership boundaries stay clean.
 51. As an operator, I want one capability comparison command that reads two capability lists (an outside app's list and an internal app's list, or two revisions of an outside app) and reports three groups — `only-outside`, `only-inside`, and `in-both` (with changed/unchanged status) — so that I can track how the two apps compare.
-52. As an operator, when the outside project gets a new commit, I want to re-run capability extraction and capability comparison against my internal app and feed the new or changed `only-outside` capabilities into a new GATE 1 selection, so that I can grow my internal app incrementally over time.
+52. As an operator, when the outside project gets a new commit, I want to re-run capability extraction and capability comparison against my internal app and mark the new or changed `only-outside` capabilities at the GATE 1 of a new task, so that I can grow my internal app incrementally over time.
 
 ### Security, roster, and testability
 
@@ -154,10 +154,11 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
 - **Second skill on the shared library**: Create a new own-text bundled skill **`app-recreate`** with its own CLI entrypoint (`recreate`), role prompts for application recreation, and JSON schemas. Keep `skill-intake` and its `intake` CLI completely unchanged for skill harvests. Keep `intakelib` as one canonical package inside `skill-intake` (no duplication into `app-recreate` and no changes to `horch`'s Rust skill bundler): `app-recreator` and the role personas carry both skills (`[app-recreate, skill-intake]`), matching the repository's existing sibling-skill script pattern (`video-audio` + `video-storyboard`), so the `recreate` launcher resolves `intakelib` beside the sibling skill while setting `sys.dont_write_bytecode = True` (ADR 0169).
 - **Persona names** (following the `<domain>-<role>` and `intake-*` roster conventions):
   - **`app-recreator`** (offered everywhere; Claude Opus, high effort; `horch_access: full`; no fallback harness; no subagents; Read denied on quarantine paths; `spawn_only` limited to `intake-auditor`, `intake-observer`, `intake-analyst`, `intake-sanitizer`, `intake-writer`, `intake-reviewer`).
-  - **`intake-observer`** (`offered: false`; Claude Opus, medium effort; `horch_access: report`; no fallback harness; no subagents; no web-fetch/web-search/MCP tools; sandbox allows reading `C` and writing only `C/runs/` and `C/status/` under the `app-recreate` state base, denying `D`, `K`, and credential directories).
+  - **`intake-observer`** (`offered: false`; Claude Opus, medium effort; `horch_access: report`; no fallback harness; no subagents; no web-fetch/web-search/MCP tools; its static sandbox opens the contaminated side root of the `app-recreate` state base for read and write, because a teammate file cannot name a task, and it denies `D`, `K`, the authority root, the operator root and credential directories).
   - **`skill-importer`** keeps its existing role and explicitly lists only the 5 non-observer `intake-*` personas in `spawn_only` so a skill harvest can never spawn `intake-observer`.
   - The 5 existing `intake-*` personas expand their static sandbox allow/deny rules symmetrically to cover both the `skill-intake` state base and the `app-recreate` state base while keeping each side strictly isolated from the other two sides under both bases.
 - **Separate state base**: In fleet mode, `app-recreate` uses `~/.local/state/app-recreate/` (with side roots `contaminated/<task>`, `drafts/<task>`, `clean/<task>`, mode `0700`, opaque task IDs carrying no source name). In tests and standalone runs, the base is overridable and is refused inside agent config directories, synced folders, or the current git repository.
+- **Authority and operator roots**: Each task also has `authority/<task>` (A, the SHA-256 record of each file that a gate trusts, the role ledger and the clean id map) and `operator/<task>` (O, the GATE 1 decision). No role sandbox opens them. See ADR 0206.
 - **Strict repository constraints**: Standard-library Python 3.11+ only for the CLI and library, zero new Rust crate dependencies, zero code comments (ADR 0004), and zero reads, writes, or dependencies on prohibited API key environment variables (ADR 0008).
 
 ### 2. External-imports specification update
@@ -170,7 +171,7 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
 
 - **Target kinds (version 1)**:
   - `repo`: local directory, git repository URL (supporting any standard git host over HTTPS/SSH allowed by the controller's network policy, cloned shallowly with hooks, symlinks, submodules, and LFS smudge off, removing `.git/` after recording commit identity), or archive (`.zip`, `.tar`, `.tar.gz`, `.tgz` with transactional bounded extraction and path-traversal refusal).
-  - `web`: live HTTP/HTTPS origin observed via Chrome (with explicit origin allowlist) or offline web capture input (saved HAR archive or local bundle folder).
+  - `web`: live HTTP/HTTPS origin observed via Chrome (with explicit origin allowlist), made with `recreate acquire <origin> --web --allow-origin <origin>` (ADR 0208), or offline web capture input (saved HAR archive or local bundle folder).
 - **Canonical inventory and digests**:
   - Walk the quarantined tree without following symlinks (ADR 0187), recording a canonical directory tree digest (sorted by path bytes, encoding member type, relative path, and file SHA-256; omitting the digest and marking coverage partial if any read limit is hit).
   - Classify every file by language and role (`source`, `config`, `manifest`, `test`, `asset`, `vendor`, `generated`, `unknown`).
@@ -184,7 +185,7 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Implement a standard-library lexical tokenizer per language family that strips comments and distinguishes string literals from code before scanning import/include/use/require/mod statements across JavaScript, TypeScript, Python, Rust, Go, Java, Kotlin, Swift, C, C++, C#, Ruby, PHP, Lua, and Shell.
   - Resolve local/relative imports to quarantined files to produce a coarse file dependency graph, then project file edges onto discovered capabilities to form the unit dependency graph.
   - Compute dependency waves via topological sort. Detect strongly connected components (cycles), report them explicitly in the GATE 1 packet, and resolve cycles deterministically (grouping tightly coupled cycle files into one unit or extracting a shared contract edge) so wave ordering always succeeds.
-  - Remove the 20,000-identifier cap on source fingerprinting by using bounded streaming accumulation so large repositories retain full identifier and shingle coverage.
+  - Remove the 20,000-identifier cap on source fingerprinting. The identifier and shingle sets stop at 2,000,000 and 4,000,000 entries, the file records its coverage, and the wall refuses a handoff when the coverage is not complete.
 
 ### 4. Application-code security sweep and GATE 1 contract
 
@@ -194,11 +195,12 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Treat normal application constructs (network clients, app config environment reads, build scripts, source copyright headers, declared dependencies) as recorded facts and declared capabilities rather than automatic removal or opaque-abort findings.
 - **Capability list schema**:
   - Store the outside app's capability list on `C` as schema-validated JSON containing: target metadata (target kind, identity, revision/origin, tree digest, primary language), licence report, asset manifest reference, global coverage unknowns, and an ordered list of capabilities.
-  - Each capability carries: stable `capability_id`, `title`, `summary`, `behaviors` (given/when/then rules), `acceptance_criteria` (capability-level test conditions independent of exact layout/names), `depends_on` (other capability IDs), `evidence_files` (contaminated-only provenance, never handed off), `unknowns`, `asset_slots`, and `decision` (`pending`, `build`, `later`, `never`).
+  - Each capability carries: stable `capability_id`, `clean_id` (its unit id, ADR 0207), `title`, `summary`, `behaviors` (given/when/then rules), `acceptance_criteria` (capability-level test conditions independent of exact layout/names), `depends_on` (other capability IDs), `evidence_files` (contaminated-only provenance, never handed off), `unknowns`, `asset_slots`, and `decision` (`pending`, `build`, `later`, `never`).
 - **GATE 1 operator pause**:
   - Present the capability list, licence summary, asset manifest, security summary, detected primary language, and any dependency cycles to the operator and pause.
   - Accept the operator's GATE 1 decision artifact specifying: `proceed` (`true`/`false`), `target_language` (default: primary language of outside source), `destination_path` (absolute path outside `multi-herdr`), `dependency_policy` (`stdlib-only`, `approved-list`, or `any-vetted` with optional allowed list), and per-capability dispositions (`build`, `later`, `never`).
   - Refuse all clean-room build stages unless `proceed` is `true`, `destination_path` is valid and outside this repository, and at least one capability is marked `build`.
+  - Only the operator records the decision, in an own terminal. The ids `scaffold` and `standin` are reserved, so no capability uses them.
 
 ### 5. Sandboxed runner and secret redaction
 
@@ -209,8 +211,7 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Launch processes with no shell in a detached process group/session (ADR 0065), enforce wall-clock timeout and output-byte budgets, and guarantee process-group termination (`SIGTERM`, bounded grace wait, then `SIGKILL`) on exit, timeout, or abort. Record exit status, bounded output, and cleanup status separately so primary evidence survives cleanup errors.
   - Refuse execution with a typed exit code whenever no OS sandbox is available on the host.
 - **Execution ownership and nested macOS sandbox fallback**:
-  - `intake-observer` invokes the sandboxed runner directly by default.
-  - The first implementation ticket verifies whether macOS Seatbelt (`sandbox-exec`) allows nested sandboxing inside a Claude-sandboxed pane. If macOS refuses nesting, execution falls back to controller-brokered mode: `app-recreator` runs the sandboxed outside-app command from the observer's declarative observation plan while retaining its Read-deny on `quarantine/`.
+  - macOS Seatbelt (`sandbox-exec`) does not nest inside a sandboxed pane. So `intake-observer` writes a declarative observation plan, and the operator runs it with `recreate observe-run` in an own terminal. No agent runs it.
 - **Secret redaction engine**:
   - Apply deterministic redaction to every observation artifact (terminal output, HTTP requests/responses, URLs, DOM snapshots, storage snapshots, scenario files) before writing scenario artifacts.
   - Match credential headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`) case-insensitively, strip URL userinfo credentials, redact common token patterns, and replace any declared secret values across plain, URI-encoded, JSON-escaped, hex, UTF-16, and base64 spellings, merging overlapping spans and suppressing output if a concatenation would reconstruct a declared secret.
@@ -218,7 +219,7 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
 ### 6. Chrome DevTools Protocol client and web observation
 
 - **Own CDP client**:
-  - Implement a standard-library Python CDP client over loopback HTTP (`/json/version`, `/json/list`) and RFC 6455 WebSocket framing over standard `socket`.
+  - Implement a standard-library Python CDP client over loopback HTTP (`/json/version`) and RFC 6455 WebSocket framing over standard `socket`.
   - Resolve the single shared Chrome debugger endpoint from `horch browser endpoint` by default (inheriting `MacAppCodeSignClone` disabled per ADR 0005, bounded start/stop retries per ADR 0194, and the fleet's idle-stop supervisor), or use an explicit injected endpoint URL (test seam), or manage 1 shared headless Chrome behind a directory lock when `horch` is absent.
   - Enforce 1 isolated tab per worker: call `Target.createBrowserContext` with `disposeOnDetach: true`, call `Target.createTarget` scoped to that `browserContextId`, perform all navigation, network, DOM, storage, script, and screenshot calls inside that session, and call `Target.disposeBrowserContext` on teardown. Never use the default browser context and never send `Browser.close` to the shared browser.
   - Correlate replies strictly by command ID (supporting out-of-order responses, ignoring unknown IDs), fail cleanly on malformed wire JSON (notifying each subscriber once), honor per-command timeouts, and refuse sends after close.
@@ -236,7 +237,9 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Infer initial resource state and stateful create/update/delete behaviors from chronological write-followed-by-read sequences, preserving observed value spellings, status codes, and generated-field shapes.
   - Classify every recorded endpoint in a coverage manifest (`stateful`, `static-replay`, or `unmodeled`) so clean-side tests and reports know exactly what the stand-in backend covers.
 - **Local offline server**:
-  - Package the inferred contract and initial state into a self-contained stand-in bundle that passes secret redaction and leakage checks before crossing to clean-side verification.
+  - Package the inferred contract and initial state into a self-contained stand-in bundle. `standin build` writes it to `D`, a sanitizer checks it as the reserved unit `standin`, and `standin publish` copies it to `K` after secret redaction and leakage checks (ADR 0205).
+  - Replay checks each scenario step that maps to an HTTP exchange. A browser step (`navigate`, `click`, `input`, `wait`) without an exchange and a step whose exchange the wall removed are `excluded`. Any other step without a check, such as a DOM `assert`, is `missing`, and a scenario with a missing step is `incomplete`. Each scenario names the units that it proves in `units`: `standin build` sets them from the JSON `name` of the scenario record when that name is a capability id. A sanitizer changes wire data only; `standin publish` refuses a bundle whose units, capture losses, checks or steps differ from the build. GATE 2 replays only the scenarios of the unit, and it does not pass a unit with an `incomplete` scenario or with no scenario. A capture without a scenario record models the backend and proves no unit.
+  - `standin build` writes no draft when the leakage scan finds a leak. The rejected bytes stay in `C`.
   - Serve the stand-in bundle using Python's standard-library HTTP server on `127.0.0.1:0` (ephemeral loopback port) inside the offline verification sandbox, supporting state reset between scenarios so every scenario replays repeatably with zero external network access.
 
 ### 8. Per-unit clean-room wall, parallel roles, and shared clean-side contract
@@ -248,7 +251,8 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
 - **Extended behavior-spec schema and leakage wall**:
   - Add an application-unit variant to the behavior-spec schema (preserving the skill variant unchanged) supporting: `unit` metadata, `behaviors`, `state_model`, `ui_surface`, `test_seams`, `unknowns`, `asset_refs`, `public_contract`, typed `example_payloads`, and `scenarios` (machine-checkable capability assertions with redacted inputs/expected outcomes).
   - Extend the leakage scanner so typed `example_payloads` and `scenarios` are scanned for source identifier fingerprints, sampled token shingles, `C`/`D` paths, and secrets without false positives from prose code-line rules, while keeping strict bans on code fences, diffs, source paths, and leaked identifiers everywhere else.
-  - Keep one-way data flow (`C` -> `D` -> `K`, ADR 0185): only `recreate handoff` moves sanitizer-approved, leakage-clean unit specs and scenario vectors into `K` with SHA-256 manifests. Clean-side briefs take no free text and name only `K` paths.
+  - Keep one-way data flow (`C` -> `D` -> `K`, ADR 0185): exactly 2 commands write to `K` from the other sides. `recreate handoff` moves sanitizer-approved, leakage-clean unit specs and scenario vectors with SHA-256 manifests. `recreate standin publish` moves the sanitized stand-in bundle (ADR 0205). Clean-side briefs take no free text and name only `K` paths.
+  - A unit id is the clean id of its capability (ADR 0207), so no name of a source folder crosses the wall. Unit `scaffold` is the shared clean base that each other unit depends on.
 - **Clean-side shared contract**:
   - Before parallel unit writers start, run a clean-side contract step (a clean writer pass reading all handed-off unit specs and the dependency graph in `K`) that produces a shared clean-side architecture/contract document defining the internal app's project layout, module boundaries, shared types, test seams, asset-slot wiring, and build/test commands in fresh internal names.
   - Dispatch parallel unit writers wave by wave in topological order, each reading the shared contract plus its unit's handed-off spec and upstream units' clean interfaces, followed by a fresh reviewer worker per unit.
@@ -265,6 +269,8 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Emit failures to `K/units/<unit>/fixes.json` with only clean-side file path, line range, and check kind/rule ID — never source text, source paths, or similarity excerpts.
 - **Per-unit GATE 2 and failure isolation**:
   - Evaluate each unit independently on: handoff integrity, reviewer coverage (every capability behavior rule and acceptance test marked `pass`), sandboxed offline verification (running reviewer-recorded test commands and scenario replays — with the stand-in backend for web units — proving capability behavior rather than exact output equality), application security re-sweep, copied-text check, and domain snapshot integrity.
+  - A stand-in scenario with missing coverage has the status `incomplete`. It is not a pass, and the verify record and the report name its missing steps. An incomplete scenario of 1 unit does not change the result of another unit.
+  - The test commands report 1 result line for each behavior and scenario id through the file that `RECREATE_RESULTS` names. A missing id, an unknown id or a `fail` fails the unit.
   - Allow up to 3 clean-side fix iterations per failing unit.
   - If a unit still fails GATE 2, mark only that unit `failed` and mark all transitive dependents in the unit dependency graph `blocked` (recording the failed upstream unit ID). All independent units continue normally.
 
@@ -282,7 +288,7 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
     - `only_inside`: capabilities in the internal list absent from the outside list.
     - `in_both`: capabilities present in both lists, each tagged `unchanged`, `changed`, or `unknown_coverage` by comparing normalized behavior rules and coverage statements.
   - Support matching by stable `capability_id` plus an optional mapping table so internal capabilities keep full independence from outside naming.
-  - Support feeding the `only_outside` and `changed` items into an incremental GATE 1 selection packet when the outside project has a new commit.
+  - Write no selection file (ADR 0209). The summary names the `only_outside` capabilities, and the operator marks them at the GATE 1 of a new task.
 
 ## Testing Decisions
 

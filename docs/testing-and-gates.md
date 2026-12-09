@@ -63,6 +63,27 @@ further gain. `just test-linux` uses the same value in a 4-CPU container (see
 A test that needs a quiet machine to pass is a bug in the test. Do not lower
 the thread count to hide it.
 
+## The app-recreate suite
+
+`scripts/script-tests.sh` runs `tests/skills/app-recreate` with
+`python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate`.
+`--start` defaults to that folder. The runner finds the
+same `test_*.py` files as `python3 -m unittest discover`, and runs each file
+in its own `python3 -B -m unittest` process with its own `TMPDIR`. The pool
+has 1 process per core. `--jobs <n>` sets the pool size and `--timeout <s>`
+sets the limit for 1 file (default 900 s, at most 86400 s; a value that is
+not finite is refused). On SIGTERM the runner ends the process group of each
+test file and removes its temporary folders. On 18 cores the suite takes about
+4 minutes. The serial command takes about 20 minutes.
+
+The runner fails when a file fails, has an import error, runs 0 tests, ends by
+a signal, or passes its time limit. It prints the full output of each failed
+file, the 15 slowest files and the line `RESULT: PASS|FAIL <files> files,
+<tests> tests, <s> s, jobs <n>`. A file that passes in the serial command but
+fails in the runner depends on state from an earlier file, for example an
+import order that hides an import cycle. Correct the cause in the module, not
+in the test.
+
 ## Run the gate when many gates run
 
 Ten full gates at once (load 40 on 18 cores) made each gate slow and flaky.

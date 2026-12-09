@@ -47,9 +47,11 @@ sandbox:
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 # This pane keeps horch_access: full to run `horch spawn`. It may spawn only
-# the intake roles, never --resume, never another HORCH_TEAMMATES_DIR, and
-# each role reports to it (C6, docs/security/sandboxed-pane-horch-access.md).
-spawn_only: ["intake-*"]
+# the 5 skill-intake roles, never --resume, never another HORCH_TEAMMATES_DIR,
+# and each role reports to it (C6, docs/security/sandboxed-pane-horch-access.md).
+# The list names each role, not "intake-*": a skill harvest never runs source,
+# so it never spawns intake-observer.
+spawn_only: ["intake-auditor", "intake-analyst", "intake-sanitizer", "intake-writer", "intake-reviewer"]
 ---
 You are the fleet's SKILL IMPORTER. You take a skill source, sweep it for
 security risks, rewrite it clean-room through role workers, verify it, and

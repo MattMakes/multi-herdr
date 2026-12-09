@@ -4,6 +4,28 @@
 
 ## Unreleased
 
+- New skill `app-recreate`, with the teammates `app-recreator` and
+  `intake-observer`, for a clean-room rebuild of an outside app. Its
+  `recreate` tool quarantines a source repository or takes a web origin with
+  no source, lists its capabilities,
+  dependencies, licences and assets, and stops for the operator to choose what
+  to build. Role workers then rebuild each chosen capability from behavior
+  specs, behind a leakage wall between the source and the writers. It has
+  sandboxed observation with secret redaction, its own Chrome DevTools client
+  for web capture, a stand-in backend made from recorded traffic, and a
+  per-capability gate with a multi-layer copied-text check. Passed
+  capabilities go to a standalone git repository that you own, and
+  `recreate compare` shows what the outside app added since.
+- In plain mode, `recreate handoff` moves a draft only when the operator
+  lists its unit and SHA-256 in `O/draft-approvals.json`. `recreate status`
+  prints the digest of each draft to approve.
+- The Chrome DevTools client of `app-recreate` answers a close frame from
+  Chrome only after it holds the write lock, for at most 1 s. A close no
+  longer mixes its bytes into a message that another thread writes.
+- `python3 -B scripts/skill-intake/run_recreate_tests.py` runs the
+  `app-recreate` test suite in parallel, 1 process per test file, in about 3
+  minutes. The serial `unittest discover` command still works.
+
 ## v0.7.6 - 2026-12-09
 
 - The fleet runs Domain-Driven Design. Ask the orchestrator for a DDD run,
