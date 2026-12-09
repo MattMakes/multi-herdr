@@ -46,8 +46,9 @@ Data moves only from `C` to `D` to `K`.
    licences, decides to continue or stop, and marks each capability `build`,
    `later` or `never`.
 4. Per-unit clean-room rebuild: each `build` capability gets a behavior-only
-   spec with no source code, source paths or private identifiers. A leakage
-   scan checks the spec before it moves to `K`. The unit has a clean id, so
+   spec with no source code, source paths or private identifiers. A public
+   name crosses only when the operator lists it. A leakage scan checks the
+   spec before it moves to `K`. The unit has a clean id, so
    no source folder name moves with it. Only the handoff of a spec and the
    publication of a sanitized stand-in bundle write to `K`. A clean worker
    never reads the outside source.
@@ -65,7 +66,8 @@ The operator decided these 2 rules for application recreation:
 
 - Chrome is the only third-party tool. The fleet can use the Google Chrome
   that the operator already installed, for web observation and for the
-  Chrome-client tests. The fleet runs 1 shared instance with 1 isolated tab
+  Chrome-client tests. The tool runs only a Chrome at a Google Chrome install
+  path. The fleet runs 1 shared instance with 1 isolated tab
   per worker. Our own Chrome DevTools Protocol (CDP) client drives it
   ([ADR 0201](../adr/0201-google-chrome-is-the-only-permitted-third-party-program.md)).
 - A sandboxed stage on the contaminated side can run the outside app. The app

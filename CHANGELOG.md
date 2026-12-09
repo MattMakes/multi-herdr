@@ -16,6 +16,12 @@
   per-capability gate with a multi-layer copied-text check. Passed
   capabilities go to a standalone git repository that you own, and
   `recreate compare` shows what the outside app added since.
+- The Chrome DevTools client of `app-recreate` answers a close frame from
+  Chrome only after it holds the write lock, for at most 1 s. A close no
+  longer mixes its bytes into a message that another thread writes.
+- `python3 -B scripts/skill-intake/run_recreate_tests.py` runs the
+  `app-recreate` test suite in parallel, 1 process per test file, in about 3
+  minutes. The serial `unittest discover` command still works.
 
 ## v0.7.3 - 2026-12-07
 

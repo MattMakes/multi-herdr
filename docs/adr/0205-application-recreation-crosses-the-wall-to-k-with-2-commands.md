@@ -8,9 +8,11 @@ from the other sides:
 - `recreate standin publish` moves the sanitized stand-in bundle from
   `D/standin/bundle.json` to `K/standin/bundle.json`.
 
-`recreate standin build` writes the draft bundle to `D` only. A sanitizer
-checks it as the reserved unit `standin`. `standin publish` refuses when
-GATE 1 is not approved, when no done sanitizer claim on `standin` holds the
+`recreate standin build` writes the draft bundle to `D` only, and only when
+the leakage scan finds no leak. A rejected bundle stays in `C`. A sanitizer
+checks the draft as the reserved unit `standin`. `standin publish` refuses
+when GATE 1 is not approved, when the last build did not end `built` with the
+same declared secrets, when no done sanitizer claim on `standin` holds the
 `draft_sha256` of the draft, or when the leakage scan finds a leak. A refusal
 or a leak removes the earlier `K/standin/bundle.json` and its record in `A`.
 

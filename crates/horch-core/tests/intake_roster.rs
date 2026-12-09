@@ -432,8 +432,12 @@ fn the_app_recreator_cannot_write_the_operator_root() {
         .expect("--disallowedTools");
     assert!(args[i + 1].contains(&rule), "{}", args[i + 1]);
     assert!(
-        t.persona
-            .contains("recreate gate1 --task <T> --decision <file>"),
+        words(&t.persona).contains(
+            "GATE 1: only the operator records the GATE 1 decision. When the packet is ready, \
+             `recreate gate1 --decision` refuses in your pane and prints the exact command \
+             `recreate gate1 --task <T> --decision <file>`. Send that command to the operator \
+             the same way."
+        ),
         "the operator runs it"
     );
 }
@@ -498,11 +502,18 @@ fn the_app_recreator_is_the_offered_controller_of_the_app_base() {
     want.push(format!("Edit({APP_BASE}/operator/**)"));
     want.extend(CLEAN_TELL_DENIES.iter().map(|s| s.to_string()));
     assert_eq!(t.disallowed_tools, want);
-    assert!(t.persona.contains("observe-run"), "the operator runs it");
-    assert!(
-        t.persona.contains("recreate export"),
-        "the operator runs it"
-    );
+    let persona = words(&t.persona);
+    for rule in [
+        "`recreate observe-run --task <T> --plan <plan>`. Do not run that command. Send it to \
+         the operator with `horch tell orchestrator` as a BLOCKED line, then end your turn.",
+        "prints the exact command `recreate export --task <T> --dest <path>`. Send that command \
+         to the operator the same way.",
+        "`recreate next` lists each `verify` command for the operator, because the test \
+         commands need an OS sandbox that your pane cannot start. Do not run it.",
+        "Never decide that a name is public.",
+    ] {
+        assert!(persona.contains(rule), "the operator runs it: {rule}");
+    }
 }
 
 #[test]
@@ -559,6 +570,41 @@ fn each_shared_role_follows_the_role_file_that_its_brief_names() {
         let p = prompts::worker_prompt(&r, t, "w-1", &task, &SessionMode::Fresh(None)).unwrap();
         assert!(words(&p).contains(&want), "{name}");
     }
+}
+
+fn bundled_source(path: &str) -> String {
+    let (_, bytes) = BUNDLED_SKILL_FILES
+        .iter()
+        .find(|(p, _)| *p == path)
+        .unwrap_or_else(|| panic!("{path} is not bundled"));
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+#[test]
+fn only_the_app_brief_generator_writes_the_marker_that_selects_the_app_role_file() {
+    let marker = "Role file:";
+    for name in shared_roles() {
+        let role = name.strip_prefix("intake-").unwrap();
+        assert!(shared_role_persona(role).contains(&format!("`{marker}` line")));
+    }
+    let roles = bundled_source("skill-intake/scripts/intakelib/recreate/app_roles.py");
+    assert!(roles.contains(&format!("f\"- {marker} {{role_file(c.role)}}\"")));
+    assert!(roles.contains("ROLE_FILES = state.SKILLS_ROOT / state.SKILL / \"roles\""));
+    let state = bundled_source("skill-intake/scripts/intakelib/recreate/state.py");
+    assert!(state.lines().any(|l| l == "SKILL = \"app-recreate\""));
+    let harvest: Vec<&str> = BUNDLED_SKILL_FILES
+        .iter()
+        .filter(|(p, b)| {
+            p.starts_with("skill-intake/scripts/")
+                && !p.starts_with("skill-intake/scripts/intakelib/recreate/")
+                && String::from_utf8_lossy(b).contains(marker)
+        })
+        .map(|(p, _)| *p)
+        .collect();
+    assert!(
+        harvest.is_empty(),
+        "a harvest file writes {marker}: {harvest:?}"
+    );
 }
 
 #[test]

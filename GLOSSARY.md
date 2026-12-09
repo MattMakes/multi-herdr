@@ -123,7 +123,7 @@ sandboxed runs of the outside app. The operator runs each plan.
 
 **Scenario**:
 A recorded, redacted series of inputs and observable results for 1
-capability.
+capability. In the stand-in bundle, it names the units that it proves.
 
 **Stand-in backend**:
 A local offline HTTP server generated from recorded traffic so web
@@ -144,11 +144,12 @@ The reserved unit that holds the shared clean base of the internal app in
 
 **Authority root**:
 The folder `A` of a recreation task. It holds the record of each file that a
-gate trusts. No role can write it.
+gate trusts and the domain incidents. No role can write it.
 
 **Operator root**:
-The folder `O` of a recreation task. It holds the GATE 1 decision, which only
-the operator writes.
+The folder `O` of a recreation task. It holds the GATE 1 decision, the
+approved public names and the approved toolchain folders. Only the operator
+writes it.
 
 ## Liveness
 

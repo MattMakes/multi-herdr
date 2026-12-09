@@ -10,7 +10,10 @@ that rule would discard good work.
 ## Consequences
 
 - Each unit has its own reports, verify log, fix list and verdict.
+- A scenario of the stand-in bundle counts only for the units that its
+  `units` list names. An incomplete scenario of 1 unit does not stop another
+  unit.
 - Export takes only the units that passed. A run can export a part of the
   selected capabilities.
-- The final report names each unit as `passed`, `failed`, `blocked`, `later`
-  or `never`, with the reason.
+- The final report names each unit as `passed`, `failed`, `blocked`,
+  `incident`, `later` or `never`, with the reason.

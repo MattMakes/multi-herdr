@@ -338,7 +338,7 @@ The licences of the first 7 rows, `blender-skills`, `effectcraft` and the Remoti
 
 ## App recreate
 
-`app-recreate` is own text and belongs to no phase. It acquires an outside application (a local folder, a git URL or an archive) into a quarantine, inventories its files, dependencies, licences and assets, and builds a capability list for the operator. It ships its `recreate` launcher and JSON schemas, so it is exempt from the text-only rule. The launcher has no library of its own: it loads `intakelib` from the sibling `skill-intake` folder, which must sit beside it in the repository and in a skill bundle. Its state base, `~/.local/state/app-recreate/`, is separate from the `skill-intake` base. Its tests are in `tests/skills/app-recreate/` and run in the gate.
+`app-recreate` is own text and belongs to no phase. It acquires an outside application (a local folder, a git URL or an archive) into a quarantine, or takes a web origin with no source, inventories its files, dependencies, licences and assets, and builds a capability list for the operator. It ships its `recreate` launcher and JSON schemas, so it is exempt from the text-only rule. Its `copied.json` entry has `budget_exempt`: it ships a JSON schema for each record and the reference text of 7 roles, over the 160 KiB folder budget. The launcher has no library of its own: it loads `intakelib` from the sibling `skill-intake` folder, which must sit beside it in the repository and in a skill bundle. Its state base, `~/.local/state/app-recreate/`, is separate from the `skill-intake` base. Its tests are in `tests/skills/app-recreate/` and run in the gate.
 
 | Skill | Kind |
 | --- | --- |

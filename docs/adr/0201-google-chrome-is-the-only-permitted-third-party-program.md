@@ -21,3 +21,10 @@ only inside an OS sandbox (`docs/specs/recreate.md`, stories 13 to 17).
   requires.
 - Only the Chrome-client tests can start or attach to Chrome. All other
   tests use a loopback mock of the debugger endpoint or no browser.
+- `recreate` runs only an installed Google Chrome: a file whose resolved path
+  is 1 of the install paths in `cdp.TRUSTED_CHROMES`. A name check is not
+  enough, because any program can have the name `google-chrome`. Before it
+  reuses the Chrome of `horch browser`, it checks with `ps` that the pid runs
+  a trusted path with 1 profile and popup blocking on.
+- An explicit debugger endpoint is not checked. It stays the choice of the
+  operator and the seam of the tests.

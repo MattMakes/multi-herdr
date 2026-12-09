@@ -238,7 +238,8 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Classify every recorded endpoint in a coverage manifest (`stateful`, `static-replay`, or `unmodeled`) so clean-side tests and reports know exactly what the stand-in backend covers.
 - **Local offline server**:
   - Package the inferred contract and initial state into a self-contained stand-in bundle. `standin build` writes it to `D`, a sanitizer checks it as the reserved unit `standin`, and `standin publish` copies it to `K` after secret redaction and leakage checks (ADR 0205).
-  - Replay checks each scenario step that maps to an HTTP exchange. A scenario with an unchecked step is `incomplete`, and GATE 2 does not pass a unit with an `incomplete` scenario.
+  - Replay checks each scenario step that maps to an HTTP exchange. A browser step (`navigate`, `click`, `input`, `wait`) and a step whose exchange the wall removed are `excluded`. Any other step without a check is `missing`, and a scenario with a missing step is `incomplete`. Each scenario names the units that it proves in `units`. GATE 2 replays only the scenarios of the unit, and it does not pass a unit with an `incomplete` scenario or with no scenario. A capture without a scenario record models the backend and proves no unit.
+  - `standin build` writes no draft when the leakage scan finds a leak. The rejected bytes stay in `C`.
   - Serve the stand-in bundle using Python's standard-library HTTP server on `127.0.0.1:0` (ephemeral loopback port) inside the offline verification sandbox, supporting state reset between scenarios so every scenario replays repeatably with zero external network access.
 
 ### 8. Per-unit clean-room wall, parallel roles, and shared clean-side contract
@@ -268,7 +269,8 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Emit failures to `K/units/<unit>/fixes.json` with only clean-side file path, line range, and check kind/rule ID — never source text, source paths, or similarity excerpts.
 - **Per-unit GATE 2 and failure isolation**:
   - Evaluate each unit independently on: handoff integrity, reviewer coverage (every capability behavior rule and acceptance test marked `pass`), sandboxed offline verification (running reviewer-recorded test commands and scenario replays — with the stand-in backend for web units — proving capability behavior rather than exact output equality), application security re-sweep, copied-text check, and domain snapshot integrity.
-  - A stand-in scenario with missing coverage has the status `incomplete`. It is not a pass, and the verify record and the report name its missing steps.
+  - A stand-in scenario with missing coverage has the status `incomplete`. It is not a pass, and the verify record and the report name its missing steps. An incomplete scenario of 1 unit does not change the result of another unit.
+  - The test commands report 1 result line for each behavior and scenario id through the file that `RECREATE_RESULTS` names. A missing id, an unknown id or a `fail` fails the unit.
   - Allow up to 3 clean-side fix iterations per failing unit.
   - If a unit still fails GATE 2, mark only that unit `failed` and mark all transitive dependents in the unit dependency graph `blocked` (recording the failed upstream unit ID). All independent units continue normally.
 
