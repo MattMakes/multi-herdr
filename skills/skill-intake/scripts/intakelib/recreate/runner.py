@@ -773,7 +773,7 @@ class Sweep:
 
     def settled(self, found: list[int], unknown: int) -> bool:
         self.quiet = 0 if found or unknown else self.quiet + 1
-        return self.quiet >= QUIET_SCANS or time.monotonic() >= self.deadline
+        return self.quiet >= QUIET_SCANS or (not self.quiet and time.monotonic() >= self.deadline)
 
     def error(self, unknown: int) -> str | None:
         if unknown:

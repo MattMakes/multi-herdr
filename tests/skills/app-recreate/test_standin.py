@@ -1174,6 +1174,12 @@ def alive(pid: int, wait: float) -> bool:
     return True
 
 
+def publish_pid(pid_file: Path, expression: str) -> str:
+    part = f"{pid_file}.part"
+    return (f"with open({part!r}, 'w') as f:\n    f.write(str({expression}))\n"
+            f"os.replace({part!r}, {str(pid_file)!r})\n")
+
+
 def stop(pid: int) -> None:
     try:
         os.kill(pid, signal.SIGKILL)
@@ -1706,7 +1712,7 @@ class IsolationTest(StandinTestCase):
     def test_sigterm_to_standin_test_ends_the_test_command(self) -> None:
         self.built()
         pid_file = self.tmp / "child.pid"
-        script = f"import os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n"
+        script = f"import os, time\n{publish_pid(pid_file, 'os.getpid()')}time.sleep(60)\n"
         env = {**self.child_env(), "SKILL_INTAKE_NO_SANDBOX": "1"}
         cli = subprocess.Popen([sys.executable, "-I", "-B", str(RECREATE), "standin", "test", "--bundle",
                                 str(self.bundle_path), "--no-sandbox", "--", sys.executable, "-c", script],
@@ -1791,10 +1797,10 @@ class IsolationTest(StandinTestCase):
     def test_a_timed_out_test_command_leaves_no_child(self) -> None:
         self.built()
         pid_file = self.tmp / "child.pid"
-        script = ("import subprocess, sys, time\n"
+        script = ("import os, subprocess, sys, time\n"
                   "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
                   "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-                  f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
+                  f"{publish_pid(pid_file, 'child.pid')}"
                   "time.sleep(60)\n")
         r = self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--timeout", "2", "--no-sandbox",
                               "--", sys.executable, "-c", script, env={"SKILL_INTAKE_NO_SANDBOX": "1"})

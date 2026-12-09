@@ -63,6 +63,20 @@ NEEDS_SANDBOX = "the host has no usable OS sandbox for direct runs"
 NEEDS_SEATBELT = "the host has no usable Seatbelt for direct runs"
 HOST_PIDS = "a bwrap run has its own PID namespace, so the host cannot check a PID that the app wrote"
 FAKE_REFUSAL = "import sys\nsys.stderr.write('sandbox-exec: sandbox_apply: Operation not permitted\\n')\nsys.exit(71)\n"
+DAEMON = ("import os, sys, time\n"
+          "if os.fork() == 0:\n"
+          "    os.setsid()\n"
+          "    if os.fork() == 0:\n"
+          "        null = os.open('/dev/null', os.O_RDWR)\n"
+          "        for fd in (0, 1, 2):\n"
+          "            os.dup2(null, fd)\n"
+          "        with open('daemon.pid.tmp', 'w') as f:\n"
+          "            f.write(str(os.getpid()))\n"
+          "        os.replace('daemon.pid.tmp', 'daemon.pid')\n"
+          "        os.execve('/bin/sleep', ['sleep', '120'], {})\n"
+          "    os._exit(0)\n"
+          "while not os.path.exists('daemon.pid'):\n"
+          "    time.sleep(0.05)\n")
 
 
 def settle_observer(c: Path, plan: Path) -> str:
@@ -109,6 +123,26 @@ def gone_within(pid: int, seconds: float) -> bool:
             return True
         time.sleep(0.05)
     return not alive(pid)
+
+
+def first_stderr_line(text: str) -> str:
+    line = text.splitlines()[0] if text else ""
+    try:
+        result = redact.Redactor([]).text(line.encode("utf-8"))
+    except redact.RedactError:
+        return "[the redaction refused the line]"
+    return "[the redaction suppressed the line]" if result.suppressed else result.data.decode("utf-8", "replace")
+
+
+class LateSweep(runner.Sweep):
+    def settled(self, found: list[int], unknown: int) -> bool:
+        done = super().settled(found, unknown)
+        self.deadline = 0.0
+        return done
+
+
+def late_deadline():
+    return mock.patch.object(runner, "Sweep", LateSweep)
 
 
 def wait_for(path: Path, seconds: float) -> bool:
@@ -677,12 +711,35 @@ class SweepTests(RecreateCase):
         self.assertEqual(killed, [])
         self.assertIn("could not be checked", result["error"])
 
-    def test_a_deadline_before_3_quiet_scans_fails_cleanup(self) -> None:
+    def test_a_member_found_after_the_deadline_fails_cleanup(self) -> None:
         with mock.patch.object(runner, "GRACE", 0.0):
-            result, killed = self.sweep([[]], {})
+            result, killed = self.sweep([[], [300]], {300: "member"})
         self.assertEqual(killed, [])
-        self.assertEqual(result["survivors"], 0)
+        self.assertEqual(result["survivors"], 1)
         self.assertIn("quiet", result["error"])
+
+    def test_an_unknown_process_found_after_the_deadline_fails_cleanup(self) -> None:
+        with mock.patch.object(runner, "GRACE", 0.0):
+            result, killed = self.sweep([[], [301]], {301: "unknown"})
+        self.assertEqual(killed, [])
+        self.assertIn("could not be checked", result["error"])
+
+    def test_a_deadline_that_ends_during_quiet_scans_waits_for_3_quiet_scans(self) -> None:
+        listed = []
+
+        def pids() -> list:
+            listed.append(True)
+            return []
+        with mock.patch.object(runner, "GRACE", 0.0), mock.patch.object(runner, "_all_pids", pids):
+            result = runner._sweep_darwin(("mark-deny", "mark-allow"))
+        self.assertEqual(result, {"swept": 0, "survivors": 0, "error": None})
+        self.assertEqual(len(listed), runner.QUIET_SCANS)
+
+    def test_a_kill_before_the_deadline_and_quiet_scans_after_it_is_a_clean_sweep(self) -> None:
+        with late_deadline():
+            result, killed = self.sweep([[302], []], {302: "member"})
+        self.assertEqual(killed, [302])
+        self.assertEqual(result, {"swept": 1, "survivors": 0, "error": None})
 
     def test_the_sweep_needs_2_mark_files_of_1_run_folder(self) -> None:
         real = Path(os.path.realpath(self.tmp))
@@ -748,7 +805,7 @@ class RunnerTests(RecreateCase):
         r, record = self.observe(code, "--timeout", "2")
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(record["status"], "timeout")
-        self.assertEqual(record["cleanup"]["status"], "forced")
+        self.assertEqual(record["cleanup"]["status"], "forced", record["cleanup"])
         self.assertEqual(record["cleanup"]["signals"], ["SIGTERM", "SIGKILL"])
         pid = int((self.run_dir(record) / "cwd" / "grandchild.pid").read_text())
         self.assertTrue(gone_within(pid, 5), f"grandchild {pid} survived")
@@ -765,32 +822,36 @@ class RunnerTests(RecreateCase):
         self.assertEqual(record["status"], "exited")
         pid = int((self.run_dir(record) / "cwd" / "escaper.pid").read_text())
         self.assertTrue(gone_within(pid, 5), f"escaper {pid} survived")
-        self.assertEqual(record["cleanup"]["status"], "forced")
+        self.assertEqual(record["cleanup"]["status"], "forced", record["cleanup"])
         self.assertGreaterEqual(record["cleanup"]["swept"], 1)
         self.assert_valid_run(record)
 
     @unittest.skipUnless(SEATBELT, HOST_PIDS)
     def test_a_daemon_with_a_scrubbed_environment_is_swept(self) -> None:
-        code = ("import os, sys, time\n"
-                "if os.fork() == 0:\n"
-                "    os.setsid()\n"
-                "    if os.fork() == 0:\n"
-                "        null = os.open('/dev/null', os.O_RDWR)\n"
-                "        for fd in (0, 1, 2):\n"
-                "            os.dup2(null, fd)\n"
-                "        open('daemon.pid', 'w').write(str(os.getpid()))\n"
-                "        os.execve('/bin/sleep', ['sleep', '120'], {})\n"
-                "    os._exit(0)\n"
-                "while not os.path.exists('daemon.pid') or not open('daemon.pid').read():\n"
-                "    time.sleep(0.05)\n")
-        r, record = self.observe(code, "--timeout", "20")
+        r, record = self.observe(DAEMON, "--timeout", "20")
         pid_file = self.run_dir(record) / "cwd" / "daemon.pid"
         self.kill_later(pid_file)
         self.assertEqual(record["status"], "exited")
         pid = int(pid_file.read_text())
         self.assertTrue(gone_within(pid, 5), f"daemon {pid} survived")
-        self.assertEqual(record["cleanup"]["status"], "forced")
+        self.assertEqual(record["cleanup"]["status"], "forced", record["cleanup"])
         self.assert_valid_run(record)
+
+    @unittest.skipUnless(SEATBELT, HOST_PIDS)
+    def test_a_swept_daemon_is_forced_when_the_sweep_deadline_ends_after_the_kill(self) -> None:
+        with late_deadline():
+            code, record = self.in_process([*PY, DAEMON])
+        pid_file = self.run_dir(record) / "cwd" / "daemon.pid"
+        self.kill_later(pid_file)
+        self.assertEqual(code, 0, record["cleanup"])
+        self.assertEqual(record["cleanup"]["status"], "forced", record["cleanup"])
+        self.assertTrue(gone_within(int(pid_file.read_text()), 5))
+
+    def test_a_run_is_clean_when_the_sweep_deadline_ends_after_the_first_quiet_scan(self) -> None:
+        with late_deadline():
+            code, record = self.in_process(["/usr/bin/env"])
+        self.assertEqual(code, 0, record["cleanup"])
+        self.assertEqual(record["cleanup"]["status"], "clean", record["cleanup"])
 
     def test_cleanup_signals_no_process_outside_the_sandbox_that_carries_the_run_tag(self) -> None:
         run_id = "r-00000000000000aa"
@@ -1003,7 +1064,8 @@ class RunnerTests(RecreateCase):
         env = dict(self.env, ACME_API_KEY="k-123", HORCH_ROLE="opus", HERDR_PANE_ID="p1", HORCH_RECORD_ID="r1",
                    SECRET_TOKEN="zzz", GITHUB_TOKEN="g", AWS_SECRET_ACCESS_KEY="a", SSH_AUTH_SOCK="/s")
         r = self.recreate("observe-run", "--task", str(self.c), "--", "/usr/bin/env", env=env)
-        self.assertEqual(r.returncode, 0, "observe-run of /usr/bin/env failed")
+        self.assertEqual(r.returncode, 0, f"observe-run of /usr/bin/env exits {r.returncode}: "
+                                          f"{first_stderr_line(r.stderr)}")
         record = json.loads(r.stdout)
         lines = (self.run_dir(record) / "stdout.log").read_text().splitlines()
         child = dict(line.split("=", 1) for line in lines)
