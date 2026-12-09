@@ -503,6 +503,21 @@ class GitAcquisitionTest(RecreateTestCase):
         q = Path(out["task_dir"]) / "quarantine" / "src"
         self.assertIn("sha256RepositoryRoutine", (q / "main.py").read_text(encoding="utf-8"))
 
+    def test_a_sha256_git_repository_with_an_unborn_head_is_acquired_at_its_ref(self):
+        from base import git
+        repo = self.tmp / "sha256-unborn"
+        repo.mkdir()
+        git(repo, "init", "--quiet", "--object-format=sha256", "--initial-branch=release")
+        write_files(repo, {"main.py": "def unbornHeadRoutine():\n    return 1\n"})
+        git(repo, "add", "--all")
+        git(repo, "commit", "--quiet", "--message", "fixture")
+        commit = git(repo, "rev-parse", "HEAD")
+        git(repo, "symbolic-ref", "HEAD", "refs/heads/unborn")
+        out = self.ok("acquire", repo.as_uri(), "--ref", "release")
+        self.assertEqual(inventory(out)["source"]["commit"], commit)
+        q = Path(out["task_dir"]) / "quarantine" / "src"
+        self.assertIn("unbornHeadRoutine", (q / "main.py").read_text(encoding="utf-8"))
+
     def test_git_symlink_is_skipped_like_a_local_symlink(self):
         repo = self.tmp / "linked"
         git_repo(repo, {"main.py": "print(1)\n"})

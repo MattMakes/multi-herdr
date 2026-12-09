@@ -197,8 +197,9 @@ def _transfer(git: _Git, args: list[str], cwd: Path | None, cap: int) -> None:
 
 
 def _object_format(src: acquire.Source, git: _Git) -> str:
-    head = git.run(["ls-remote", "--", src.url, "HEAD"]).split(b"\t", 1)[0].strip()
-    return "sha256" if len(head) == 64 else "sha1"
+    lines = git.run(["ls-remote", "--", src.url, "HEAD", *([src.ref] if src.ref else [])]).splitlines()
+    ids = [line.split(b"\t", 1)[0].strip() for line in lines]
+    return "sha256" if any(len(i) == 64 for i in ids) else "sha1"
 
 
 def clone(src: acquire.Source, git: _Git, cap: int) -> str:
