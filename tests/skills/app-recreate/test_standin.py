@@ -1551,18 +1551,28 @@ class IsolationTest(StandinTestCase):
     def test_each_sandboxed_run_has_its_own_cleanup_marks(self) -> None:
         seen = []
         run = cmd_standin.TestRun([sys.executable, "-c", "pass"], "sandbox-exec", [str(self.c)], 10.0)
-        keep = seen.append
-        with mock.patch.object(cmd_standin, "_wrapped", side_effect=lambda argv, *rest: argv), \
-                mock.patch.object(cmd_standin.runner, "teardown", side_effect=lambda proc, marks: keep(marks)):
+        profiles = []
+
+        def keep(proc, marks) -> None:
+            seen.append((marks, [os.path.isfile(m) for m in marks]))
+
+        def wrapped(run, tmp, port, marks) -> list[str]:
+            profiles.append(cmd_standin._wrapped(run, tmp, port, marks)[2])
+            return run.argv
+
+        with mock.patch.object(cmd_standin, "_wrapped", side_effect=wrapped), \
+                mock.patch.object(cmd_standin.runner, "teardown", side_effect=keep):
             for _ in range(2):
                 cmd_standin._run_test(run, 1)
-        first, second = seen
-        self.assertNotEqual(first[0], second[0])
+        (first, made), (second, _) = seen
+        self.assertEqual(made, [True, True])
+        self.assertEqual([os.path.basename(m) for m in first], list(cmd_standin.runner.MARKS))
+        self.assertNotEqual(os.path.dirname(first[0]), os.path.dirname(second[0]))
+        self.assertEqual(os.path.dirname(first[0]), os.path.dirname(first[1]))
         self.assertNotIn(str(self.c), first + second)
-        self.assertEqual(first, (cmd_standin.marker(first[1]), first[1]))
-        profile = cmd_standin._wrapped(["true"], "sandbox-exec", first[1], 1, [str(self.c)])[2]
-        self.assertIn(f'(deny file-read* (subpath "{cmd_standin.marker(first[1])}"))', profile)
-        self.assertEqual(cmd_standin.marks(None, first[1]), (first[1], first[1]))
+        self.assertIn(f'(deny file-read-data (literal "{first[0]}"))', profiles[0])
+        self.assertIn(f'(allow file-read-data (literal "{first[1]}"))', profiles[0])
+        self.assertNotIn(first[0], profiles[1])
 
     def test_sigterm_to_standin_test_ends_the_test_command(self) -> None:
         self.built()

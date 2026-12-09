@@ -39,7 +39,6 @@ STANDIN_ENV = "RECREATE_STANDIN_URL"
 TEST_TIMEOUT = 300.0
 TEST_TIMEOUT_EXIT = 124
 HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
-MARKER = "run-marker"
 TERMINATED_EXIT = 143
 
 
@@ -544,12 +543,17 @@ def hidden_paths(bundle: str) -> list[str]:
     return sorted({os.path.realpath(p) for p in paths if p.exists()})
 
 
-def _wrapped(argv: list[str], kind: str | None, tmp: str, port: int, hidden: list[str]) -> list[str]:
-    if kind != "sandbox-exec":
-        return argv
-    profile = sandbox.profile(hidden + [marker(tmp)], [tmp])
+def _mark_rules(marks: tuple[str, str]) -> str:
+    deny, allow = (path.replace("\\", "\\\\").replace('"', '\\"') for path in marks)
+    return f'(deny file-read-data (literal "{deny}"))\n(allow file-read-data (literal "{allow}"))\n'
+
+
+def _wrapped(run: "TestRun", tmp: str, port: int, marks: tuple[str, str]) -> list[str]:
+    if run.kind != "sandbox-exec":
+        return run.argv
+    profile = sandbox.profile(run.hidden, [tmp]) + _mark_rules(marks)
     profile += f'(allow network-outbound (remote ip "localhost:{int(port)}"))\n'
-    return [sandbox.SANDBOX_EXEC, "-p", profile, *argv]
+    return [sandbox.SANDBOX_EXEC, "-p", profile, *run.argv]
 
 
 def _test_env(url: str, tmp: str) -> dict:
@@ -567,9 +571,9 @@ class TestRun:
     timeout: float
 
 
-def _start(run: TestRun, tmp: str, port: int) -> subprocess.Popen:
+def _start(run: TestRun, tmp: str, port: int, marks: tuple[str, str]) -> subprocess.Popen:
     try:
-        return subprocess.Popen(_wrapped(run.argv, run.kind, tmp, port, run.hidden),
+        return subprocess.Popen(_wrapped(run, tmp, port, marks),
                                 env=_test_env(f"http://{HOST}:{port}", tmp), stdin=subprocess.DEVNULL,
                                 start_new_session=True)
     except FileNotFoundError as e:
@@ -583,23 +587,23 @@ def _wait(proc: subprocess.Popen, timeout: float) -> int:
         return TEST_TIMEOUT_EXIT
 
 
-def marker(tmp: str) -> str:
-    return os.path.join(tmp, MARKER)
-
-
-def marks(kind: str | None, tmp: str) -> tuple[str, str]:
-    return (marker(tmp), tmp) if kind == "sandbox-exec" else (tmp, tmp)
+def run_marks(folder: str) -> tuple[str, str]:
+    real = os.path.realpath(folder)
+    deny, allow = (os.path.join(real, name) for name in runner.MARKS)
+    for mark in (deny, allow):
+        os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+    return deny, allow
 
 
 def _run_test(run: TestRun, port: int) -> int:
-    with tempfile.TemporaryDirectory(prefix="standin-test-") as tmp:
-        tmp = os.path.realpath(tmp)
-        os.mkdir(marker(tmp), 0o700)
-        proc = _start(run, tmp, port)
+    with tempfile.TemporaryDirectory(prefix="standin-test-") as tmp, \
+            tempfile.TemporaryDirectory(prefix="standin-marks-") as folder:
+        tmp, marks = os.path.realpath(tmp), run_marks(folder)
+        proc = _start(run, tmp, port, marks)
         try:
             return _wait(proc, run.timeout)
         finally:
-            runner.teardown(proc, marks(run.kind, tmp))
+            runner.teardown(proc, marks)
             proc.wait()
 
 
