@@ -165,17 +165,13 @@ def _require_regular(info: os.stat_result, limit: int, label: str, error: type[t
     _require_size(info.st_size, limit, label, error)
 
 
-def _git_mode(st_mode: int) -> str:
-    return EXECUTABLE if st_mode & 0o111 else REGULAR
-
-
 def _bounded(fd: int, limit: int, label: str, error: type[task.TaskError]) -> tuple[bytes, str]:
     with os.fdopen(fd, "rb") as f:
         info = os.fstat(f.fileno())
         _require_regular(info, limit, label, error)
         data = f.read(limit + 1)
     _require_size(len(data), limit, label, error)
-    return data, _git_mode(info.st_mode)
+    return data, gate2.git_mode(info.st_mode)
 
 
 def _k_file(k: Path, rel: str) -> tuple[bytes, str]:

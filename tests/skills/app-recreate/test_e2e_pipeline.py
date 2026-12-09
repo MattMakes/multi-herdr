@@ -69,7 +69,7 @@ def sha(path: Path) -> str:
 def file_row(k: Path, rel: str) -> dict:
     row = {"path": rel, "sha256": sha(k / rel)}
     if "mode" in ROW_FIELDS:
-        row["mode"] = "100755" if (k / rel).stat().st_mode & 0o111 else "100644"
+        row["mode"] = gate2.git_mode((k / rel).stat().st_mode)
     return row
 
 

@@ -1130,6 +1130,37 @@ class RefusalTest(Gate2Case):
         self.assertNotEqual(row["status"], "waiting", row["reasons"])
         self.assertTrue((self.c / "units" / LEDGER / "verify.json").is_file())
 
+    def test_mode_only_edit_of_the_scaffold_makes_a_dependent_wait(self) -> None:
+        self.write_scaffold()
+        self.verify(SCAFFOLD, env=NO_SANDBOX)
+        self.assertEqual(self.record(SCAFFOLD)["status"], UNVERIFIED)
+        (self.k / "out" / "tests" / "test_results.py").chmod(0o755)
+        code, out = self.verify(LEDGER, env=NO_SANDBOX)
+        [row] = out["units"]
+        self.assertEqual((row["status"], row["reasons"]), ("waiting", [
+            f"waits for unit {SCAFFOLD} to pass GATE 2 with the current files of K/out/"]))
+
+    def test_scaffold_with_an_unreadable_folder_makes_a_dependent_wait(self) -> None:
+        self.write_scaffold()
+        self.verify(SCAFFOLD, env=NO_SANDBOX)
+        locked = write(self.k / "out" / "locked" / "hidden.py", "VALUE = 1\n").parent
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        code, out = self.verify(LEDGER, env=NO_SANDBOX)
+        [row] = out["units"]
+        self.assertEqual(row["status"], "waiting")
+
+    def test_gate2_and_export_read_the_same_mode(self) -> None:
+        from intakelib.recreate import export, gate2
+
+        for given, mode in ((0o654, "100644"), (0o744, "100755"), (0o611, "100644"), (0o700, "100755")):
+            with self.subTest(given=oct(given)):
+                path = write(self.out(LEDGER) / "tool.sh", "echo 1\n")
+                path.chmod(given)
+                tree = gate2.read_tree(self.k, f"units/{LEDGER}/out")
+                self.assertEqual(tree.mode(f"units/{LEDGER}/out/tool.sh"), mode)
+                self.assertEqual(export._k_file(self.k, f"units/{LEDGER}/out/tool.sh")[1], mode)
+
     def test_unknown_unit_is_refused(self) -> None:
         r = self.cli("verify", "--task", self.c, "--unit", LATER, env=NO_SANDBOX)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)

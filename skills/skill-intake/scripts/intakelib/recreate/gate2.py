@@ -178,7 +178,11 @@ def _open_entry(fd: int) -> Entry | str:
         if info.st_size > FILE_LIMIT:
             return "larger than the check limit"
         data = f.read(FILE_LIMIT + 1)
-    return "larger than the check limit" if len(data) > FILE_LIMIT else Entry(data, bool(info.st_mode & 0o100))
+    return "larger than the check limit" if len(data) > FILE_LIMIT else Entry(data, git_mode(info.st_mode) == EXEC_MODE)
+
+
+def git_mode(st_mode: int) -> str:
+    return EXEC_MODE if st_mode & stat.S_IXUSR else PLAIN_MODE
 
 
 def _read_entry(path: Path) -> Entry | str:
@@ -1629,16 +1633,17 @@ def unsaved_row(unit_id: str, status: str, done: int, reason: str) -> dict:
             "reasons": [line(reason)]}
 
 
-def _scaffold_digests(doc: dict | None) -> dict[str, str] | None:
+def _scaffold_rows(doc: dict | None) -> list[dict] | None:
     if not doc or doc["status"] not in (PASSED, UNVERIFIED):
         return None
-    return {row["path"]: row["sha256"] for row in doc["files"]}
+    return doc["files"]
 
 
 def scaffold_ready(run: Run, unit: Unit) -> bool:
-    if unit.unit_id == SCAFFOLD or not (unit.scaffold.files or unit.scaffold.problems):
+    scaffold = unit.scaffold
+    if unit.unit_id == SCAFFOLD or not (scaffold.files or scaffold.problems):
         return True
-    return _scaffold_digests(run.record_of(SCAFFOLD)) == unit.scaffold.digests()
+    return not scaffold.problems and _scaffold_rows(run.record_of(SCAFFOLD)) == tree_rows(scaffold)
 
 
 def _pinned(run: Run, dep: str) -> Tree | None:
