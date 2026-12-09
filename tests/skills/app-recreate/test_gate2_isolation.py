@@ -369,6 +369,12 @@ class Gate2Case(RecreateTestCase):
             "units": {"nodes": nodes, "edges": edges, "test_only_edges": [], "cycles": [], "breaks": [],
                       "waves": waves}})
 
+    def record_incident(self, unit: str | None) -> None:
+        from intakelib.recreate import app_domain
+
+        recorded, _ = app_domain.incident_folders(self.task, unit)
+        write(recorded / f"{INCIDENT['incident_id']}.json", INCIDENT)
+
     def regraph(self, changes: dict[str, list[str]]) -> None:
         path = self.c / "graph.json"
         graph = json.loads(path.read_text(encoding="utf-8"))
@@ -972,9 +978,7 @@ class RefusalTest(Gate2Case):
         self.assertEqual(self.record(LEDGER)["status"], UNVERIFIED)
 
     def test_unit_incident_fails_the_unit(self) -> None:
-        write(self.c / "units" / LEDGER / "incidents" / "inc-0badf00d.json",
-              {"incident_id": "inc-0badf00d", "detected": "2026-12-07T10:00:00+00:00", "artifact": "role writer",
-               "checks": ["domain-snapshot"], "action": "escalated-to-user", "notes": "1 write outside the set"})
+        self.record_incident(LEDGER)
         self.verify(LEDGER, env=NO_SANDBOX)
         self.assertEqual(self.record(LEDGER)["status"], FAILED)
         self.assertEqual(self.check(LEDGER, "domain-snapshot")["status"], "fail")
@@ -986,9 +990,7 @@ class RefusalTest(Gate2Case):
         self.assertIn(cause, " ".join(execution["notes"]))
 
     def test_task_incident_skips_the_test_commands(self) -> None:
-        write(self.c / "contaminated" / "incidents" / "inc-0badf00e.json",
-              {"incident_id": "inc-0badf00e", "detected": "2026-12-07T10:00:00+00:00", "artifact": "role writer",
-               "checks": ["domain-snapshot"], "action": "escalated-to-user", "notes": "1 write outside the set"})
+        self.record_incident(None)
         self.verify(LEDGER, env=NO_SANDBOX)
         self.assertEqual(self.record(LEDGER)["status"], FAILED)
         self.assert_skipped(LEDGER, "domain-snapshot")
@@ -1202,9 +1204,7 @@ class ReportTest(Gate2Case):
         self.assert_source_blind((self.k / "units" / "scaffold" / "fixes.json").read_text(encoding="utf-8"))
 
     def test_report_shows_a_unit_incident_that_gate2_did_not_verify(self) -> None:
-        write(self.c / "units" / LEDGER / "incidents" / "inc-0badf00d.json",
-              {"incident_id": "inc-0badf00d", "detected": "2026-12-07T10:00:00+00:00", "artifact": "role writer",
-               "checks": ["domain-snapshot"], "action": "escalated-to-user", "notes": "1 write outside the set"})
+        self.record_incident(LEDGER)
         report = self.report()
         self.assertEqual(self.outcomes(report)[LEDGER], "incident")
         self.assertEqual(self.outcomes(report)[PRICING], "pending")
