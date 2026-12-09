@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ddd-orchestrate
-source_digest: "sha256:1b2434943bf6ed389f46ce89ba288e92cf6ec6d9c7d07ea3e569b6f93a76d1c4"
+source_digest: "sha256:e25d537a23a444c128df098a1ce822768466747030f3eeb0d32cb987203fe8e1"
 kind: workflow
 intent: >-
   The orchestrator's procedure for a DDD run: resolve the bundled ddd CLI and
