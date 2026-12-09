@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.5 - 2026-12-09
+
 - 4 bundled skills for safe refactoring: `change-impact-map`,
   `characterization-tests`, `seams-and-dependency-breaking` and `safe-swap`.
   The new teammate `refactor-guru` uses all 4.
