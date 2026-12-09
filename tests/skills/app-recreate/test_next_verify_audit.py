@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-from base import bind, write_files
+from base import APP_SKILL, bind, write_files
 from intakelib.recreate import app_audit, app_domain, app_roles, authority, gate2, state
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 from test_standin import ORIGIN, StandinTestCase, capture, clean_transactions, har, scenario_record
@@ -563,7 +563,10 @@ class HttpBriefTest(HttpCase):
 
     def test_a_unit_without_an_http_seam_gets_no_standin_section(self) -> None:
         self.ready_for_units()
-        self.assertNotIn("standin", self.brief("writer", STOCK))
+        text = self.brief("writer", STOCK)
+        role_line = f"- Role file: {APP_SKILL / 'roles' / 'writer.md'}\n"
+        self.assertEqual(text.count(role_line), 1)
+        self.assertNotIn("standin", text.replace(role_line, ""))
 
 
 class StandinNextTest(HttpCase):
@@ -981,7 +984,9 @@ class StandinAdmissionTest(StandinNextTest):
         self.ready_for_units()
         self.assertIn(self.spawn_action("writer", CART), self.next_actions())
         text = Path(self.spawn("writer", "--unit", CART)["brief"]).read_text(encoding="utf-8")
-        self.assertNotIn("standin", text)
+        role_line = f"- Role file: {APP_SKILL / 'roles' / 'writer.md'}\n"
+        self.assertEqual(text.count(role_line), 1)
+        self.assertNotIn("standin", text.replace(role_line, ""))
 
 
 class ApostropheTest(HttpCase):
