@@ -986,12 +986,13 @@ class RunnerTests(RecreateCase):
     def test_environment_is_scrubbed(self) -> None:
         env = dict(self.env, ACME_API_KEY="k-123", HORCH_ROLE="opus", HERDR_PANE_ID="p1", HORCH_RECORD_ID="r1",
                    SECRET_TOKEN="zzz", GITHUB_TOKEN="g", AWS_SECRET_ACCESS_KEY="a", SSH_AUTH_SOCK="/s")
-        code = "import json, os\nprint(json.dumps(dict(os.environ)))\n"
-        r, record = self.observe(code, env=env)
-        child = json.loads((self.run_dir(record) / "stdout.log").read_text())
-        self.assertLessEqual(set(child) - {"__CF_USER_TEXT_ENCODING"},
-                             {"PATH", "LANG", "LC_ALL", "TERM", "HOME", "TMPDIR", "PYTHONDONTWRITEBYTECODE",
-                              "APP_RECREATE_RUN_ID"})
+        r = self.recreate("observe-run", "--task", str(self.c), "--", "/usr/bin/env", env=env)
+        self.assertEqual(r.returncode, 0, "observe-run of /usr/bin/env failed")
+        record = json.loads(r.stdout)
+        lines = (self.run_dir(record) / "stdout.log").read_text().splitlines()
+        child = dict(line.split("=", 1) for line in lines)
+        self.assertLessEqual(set(child), {"PATH", "LANG", "LC_ALL", "TERM", "HOME", "TMPDIR", "PYTHONDONTWRITEBYTECODE",
+                                          "APP_RECREATE_RUN_ID"})
         self.assertEqual(child["APP_RECREATE_RUN_ID"], record["run_id"])
         tmp = os.path.realpath(self.run_dir(record) / "tmp")
         self.assertEqual(child["HOME"], tmp)
