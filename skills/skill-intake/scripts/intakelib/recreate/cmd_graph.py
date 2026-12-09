@@ -19,11 +19,11 @@ def add_arguments(p) -> None:
     p.add_argument("--json", action="store_true", help="print the full graph, not the summary")
 
 
-def _require(t: task.Task, name: str, hint: str) -> dict:
+def _require(t: task.Task, name: str, hint: str, retry: bool = False) -> dict:
     path = t.c / name
     if not path.is_file():
         raise TaskError(f"no {path.name} in {path.parent}; {hint}")
-    return json.loads(authority.check(t, path))
+    return json.loads(authority.check(t, path, retry=retry))
 
 
 class _Earlier(NamedTuple):
@@ -127,7 +127,7 @@ def _publish(t: task.Task, doc: dict, caps: dict, full: bool) -> int:
 def run(args) -> int:
     with state.transition(state.load(args.task)):
         t = curate.require_open(state.load(args.task))
-        caps = _require(t, "capabilities.json", "run recreate capabilities first")
+        caps = _require(t, "capabilities.json", "run recreate capabilities first", retry=True)
         doc = _graph(t, caps["capabilities"])
         _apply(caps, doc["units"]["nodes"])
         return _publish(t, doc, caps, args.json)

@@ -335,6 +335,20 @@ class ImportGraphTest(RecreateTestCase):
         self.assertEqual(doc["summary"]["edges"], 0)
         self.assertEqual(doc["files"]["unread"], sorted(n["path"] for n in doc["files"]["nodes"]))
 
+    def test_graph_runs_again_after_an_interrupted_capability_list_record(self):
+        from intakelib.recreate import state
+
+        c = self.acquired(DAG, [capability("core", ["core/"]), capability("store", ["store/"])])
+        first, _ = self.graph(c)
+        t = state.load(str(c))
+        entry = state.authority_root(t) / "digests" / "C" / "capabilities.json.json"
+        doc = json.loads(entry.read_text(encoding="utf-8"))
+        entry.write_text(json.dumps({**doc, "sha256": "f" * 64, "previous": doc["sha256"]}), encoding="utf-8")
+        again, _ = self.graph(c)
+        self.assertEqual(again["units"], first["units"])
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_graph_refuses_a_quarantine_file_that_changed_after_acquire(self):
         c = self.acquired(DAG, [capability("core", ["core/"])])
         target = c / "quarantine" / "src" / "core" / "models.py"
@@ -379,14 +393,14 @@ class ImportGraphTest(RecreateTestCase):
         listing = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
         listing["capabilities"][0]["title"] = "renamed"
         bind(c, c / "capabilities.json", listing)
-        held = authority.write_json
+        held = authority._write_entry
 
-        def stop_at_graph(path, data):
-            if path.name == "graph.json.json":
+        def stop_at_graph(entry, rel, digest, previous):
+            if rel == "C/graph.json" and previous is None:
                 raise OSError("disk full")
-            held(path, data)
+            held(entry, rel, digest, previous)
 
-        with mock.patch.object(authority, "write_json", stop_at_graph):
+        with mock.patch.object(authority, "_write_entry", stop_at_graph):
             with self.assertRaises(OSError):
                 cmd_graph.run(argparse.Namespace(task=str(c), json=False))
         again, _ = self.graph(c)
