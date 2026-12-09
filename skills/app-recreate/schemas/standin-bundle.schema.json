@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "standin-bundle.schema.json",
   "title": "One stand-in backend bundle: K/standin/bundle.json",
-  "description": "recreate standin build writes the draft to D/standin/bundle.json from redacted web captures. recreate standin publish copies it to K only after a done sanitizer of unit standin ended on the same bytes and the leakage scan passed, and records its digest in the authority root. Bodies of script, style and HTML types never enter the bundle. Origins are opaque labels. A request selects an origin other than origin-1 with the X-Standin-Origin header. A target with a query string replays only as a static entry. A stateful endpoint must have a resource route with a non-null operation.",
+  "description": "recreate standin build writes the draft to D/standin/bundle.json from redacted web captures. recreate standin publish copies it to K only after a done sanitizer of unit standin ended on the same bytes and the leakage scan passed, and records its digest in the authority root. Bodies of script, style and HTML types never enter the bundle. Origins are opaque labels. A target is an origin-form path and query that starts with 1 slash; build collapses a leading run of slashes, as the loopback server does. A request selects an origin other than origin-1 with the X-Standin-Origin header. A target with a query string replays only as a static entry. A stateful endpoint must have a resource route with a non-null operation.",
   "type": "object",
   "required": ["format", "created", "origins", "resources", "static", "coverage", "scenarios"],
   "additionalProperties": false,
@@ -138,7 +138,7 @@
         "endpoint": {"$ref": "#/$defs/endpoint_id"},
         "origin": {"$ref": "#/$defs/origin"},
         "method": {"$ref": "#/$defs/method"},
-        "target": {"type": "string", "pattern": "^/[^\\n\\r]*$(?!\\n)"},
+        "target": {"type": "string", "pattern": "^/(?!/)[^\\n\\r]*$(?!\\n)"},
         "responses": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/static_response"}}
       }
     },
@@ -216,7 +216,7 @@
             "properties": {
               "origin": {"$ref": "#/$defs/origin"},
               "method": {"$ref": "#/$defs/method"},
-              "target": {"type": "string", "pattern": "^/[^\\n\\r]*$(?!\\n)"},
+              "target": {"type": "string", "pattern": "^/(?!/)[^\\n\\r]*$(?!\\n)"},
               "mime": {"$ref": "#/$defs/mime"},
               "body": {"type": ["string", "null"]},
               "expect": {"$ref": "#/$defs/response"}

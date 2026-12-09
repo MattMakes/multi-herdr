@@ -114,6 +114,11 @@ def data_body(text, mime, request: bool = False) -> bool:
     return not source_map(value)
 
 
+def request_target(target: str) -> tuple[str, str]:
+    path, _, query = target.partition("?")
+    return "/" + path.lstrip("/"), query
+
+
 @dataclass(frozen=True)
 class Url:
     origin: str
@@ -142,7 +147,7 @@ class Exchange:
 
     @property
     def path(self) -> str:
-        return urlsplit(self.target).path
+        return request_target(self.target)[0]
 
     @property
     def queried(self) -> bool:
@@ -344,7 +349,7 @@ def split_url(url, schemes: frozenset[str]) -> Url | None:
     if parts is None or parts.scheme.lower() not in schemes or not parts.hostname:
         return None
     host = parts.netloc.rsplit("@", 1)[-1].lower()
-    return Url(f"{SCHEMES[parts.scheme.lower()]}://{host}", parts.path or "/", parts.query)
+    return Url(f"{SCHEMES[parts.scheme.lower()]}://{host}", request_target(parts.path)[0], parts.query)
 
 
 def _header(pairs, name: str) -> str | None:
@@ -1280,7 +1285,7 @@ def _leaves(node) -> list:
 
 
 def _query_only(entry: dict) -> dict:
-    return {**entry, "target": urlsplit(entry["target"]).query}
+    return {**entry, "target": request_target(entry["target"])[1]}
 
 
 def value_view(expanded: dict) -> dict:
@@ -1292,7 +1297,7 @@ def value_view(expanded: dict) -> dict:
 
 
 def _path(value: str) -> str:
-    return urlsplit(value).path
+    return request_target(value)[0]
 
 
 @dataclass

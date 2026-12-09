@@ -1446,6 +1446,15 @@ class ContractTest(StandinTestCase):
         self.assertEqual(modes(report)[("UNKNOWN", "/older")], "unmodeled")
         self.assertNotIn(("GET", "/submit"), modes(report))
 
+    def test_a_target_with_a_leading_double_slash_builds_and_replays(self) -> None:
+        report = self.assert_replays([tx(1, "GET", "//api/config", 200, response=CONFIG_TEXT)])
+        self.assertEqual(modes(report), {("GET", "/api/config"): "static-replay"})
+        self.assertEqual(self.bundle()["scenarios"][0]["steps"][0]["target"], "/api/config")
+        self.assertEqual(standin.request_target("//api//x?q=//y"), ("/api//x", "q=//y"))
+        bundle = self.bundle()
+        bundle["scenarios"][0]["steps"][0]["target"] = "//api/config"
+        self.assertTrue(standin.schema_errors(bundle))
+
     def test_replay_refuses_a_bundle_with_no_scenario(self) -> None:
         self.built()
         bundle = self.bundle()

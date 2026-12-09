@@ -17,7 +17,7 @@ from collections import deque
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 from .. import sandbox
 from ..task import SIDES, TaskError
@@ -163,12 +163,12 @@ class Store:
         return deque(r for r in entry["responses"] if scenario in (None, r["scenario"]))
 
     def control(self, method: str, target: str) -> Reply:
-        parts = urlsplit(target)
-        if (method, parts.path) == ("POST", CONTROL + "reset"):
-            return self._reset(parse_qs(parts.query).get("scenario", [None])[-1])
-        if (method, parts.path) == ("GET", CONTROL + "coverage"):
+        path, query = standin.request_target(target)
+        if (method, path) == ("POST", CONTROL + "reset"):
+            return self._reset(parse_qs(query).get("scenario", [None])[-1])
+        if (method, path) == ("GET", CONTROL + "coverage"):
             return Reply(200, JSON_MIME, _encode(self.bundle["coverage"]), "control")
-        return _error(404, "unknown_control", f"no control endpoint {method} {parts.path}", "control")
+        return _error(404, "unknown_control", f"no control endpoint {method} {path}", "control")
 
     def _reset(self, scenario: str | None) -> Reply:
         if scenario is not None and scenario not in self.scenarios:
@@ -183,10 +183,10 @@ class Store:
             return self._route(method, origin, target, body)
 
     def _route(self, method: str, origin: str, target: str, body: bytes) -> Reply:
-        parts = urlsplit(target)
-        endpoint = self.routes.find(origin, method, parts.path)
-        if endpoint and endpoint["mode"] == "stateful" and not parts.query:
-            return self._stateful(endpoint, parts.path, body)
+        path, query = standin.request_target(target)
+        endpoint = self.routes.find(origin, method, path)
+        if endpoint and endpoint["mode"] == "stateful" and not query:
+            return self._stateful(endpoint, path, body)
         return self._recorded((origin, method, target), endpoint)
 
     def _stateful(self, endpoint: dict, path: str, body: bytes) -> Reply:
@@ -286,8 +286,8 @@ class Handler(BaseHTTPRequestHandler):
             super().log_message(format, *args)
 
     def _target(self) -> str:
-        parts = urlsplit(self.path)
-        return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        path, query = standin.request_target(self.path)
+        return path + (f"?{query}" if query else "")
 
     def _body(self) -> bytes | Reply:
         raw = self.headers.get("Content-Length") or "0"
@@ -409,7 +409,7 @@ def _step_reply(store: Store, step: dict) -> Reply:
 
 
 def _resource_of(store: Store, step: dict) -> tuple[str, str]:
-    endpoint = store.routes.find(step["origin"], step["method"], urlsplit(step["target"]).path)
+    endpoint = store.routes.find(step["origin"], step["method"], standin.request_target(step["target"])[0])
     resource, _ = store.routes.stateful[(endpoint["origin"], endpoint["method"], endpoint["template"])]
     return resource["origin"], resource["collection"]
 
