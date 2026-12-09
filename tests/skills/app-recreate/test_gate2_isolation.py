@@ -1983,6 +1983,29 @@ class TeardownTest(Gate2Case):
         self.assertIn("O/toolchains.json", row["reasons"][0])
         self.assertIn("holds a credential file", row["reasons"][0])
 
+    def test_launch_with_a_bundle_serves_the_stand_in_to_the_seatbelt_run(self) -> None:
+        import http.client
+        from urllib.parse import urlsplit
+
+        from intakelib.recreate import gate2
+
+        seen: list[int] = []
+
+        def started(ex, argv, tmp, log):
+            url = urlsplit(ex.env(tmp)[gate2.STANDIN_ENV])
+            conn = http.client.HTTPConnection(url.hostname, url.port, timeout=10)
+            conn.request("GET", "/")
+            seen.append(conn.getresponse().status)
+            conn.close()
+            Path(log).write_bytes(b"")
+            return 0, True
+
+        t = state.load(str(self.c))
+        ex = gate2.Exec(t, "sandbox-exec", self.out(LEDGER), 30.0, self.k, BUNDLE)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gate2, "_started", started):
+            gate2._launch(ex, ["true"], tmp, Path(tmp) / "output.log")
+        self.assertEqual(len(seen), 1)
+
     def test_prepare_gives_each_run_a_new_empty_result_file(self) -> None:
         from intakelib.recreate import gate2
 

@@ -1047,7 +1047,9 @@ def _started(ex: Exec, argv: list[str], tmp: str, log: Path) -> tuple[int | None
 def _launch(ex: Exec, argv: list[str], tmp: str, log: Path) -> tuple[str, int | None, str]:
     ex.granted = toolchain_roots(ex.t)
     ex.prepare(tmp)
-    ended = _started(ex, argv, tmp, log)
+    with standin_server(ex.bundle if ex.kind == "sandbox-exec" else None) as port:
+        ex.port = port
+        ended = _started(ex, argv, tmp, log)
     if isinstance(ended, str):
         return FAIL, 127, ended
     tail = _tail(log)
@@ -1280,10 +1282,8 @@ def check_execution(run: Run, unit: Unit, need: tuple[bool, dict | None]) -> Che
     stop = _stop_early(run.t, unit, kind, need)
     if stop:
         return stop
-    with standin_server(need[1] if kind == "sandbox-exec" else None) as port:
-        ex = Exec(run.t, kind, unit.snap / unit.tree.prefix, run.timeout, unit.snap, need[1], port)
-        check = _run_all(ex, unit)
-    return _snapshot_kept(check, unit)
+    ex = Exec(run.t, kind, unit.snap / unit.tree.prefix, run.timeout, unit.snap, need[1])
+    return _snapshot_kept(_run_all(ex, unit), unit)
 
 
 def execution_after(run: Run, unit: Unit, checks: list[Check], need: tuple[bool, dict | None]) -> Check:
