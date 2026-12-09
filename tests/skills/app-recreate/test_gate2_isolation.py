@@ -1700,8 +1700,8 @@ class TeardownTest(Gate2Case):
         self.assertEqual([r["status"] for r in execution["runs"]], ["refused"])
         self.assertIn("GATE 2 grants no other runtime", execution["runs"][0]["output_tail"])
 
-    def toolchain(self) -> Path:
-        root = Path(os.path.realpath(self.tmp)) / "toolchain"
+    def toolchain(self, name: str = "toolchain") -> Path:
+        root = Path(os.path.realpath(self.tmp)) / name
         tool = write(root / "bin" / "rtool-7f3a", RUN_SCRIPT)
         tool.chmod(0o755)
         return root
@@ -1781,7 +1781,7 @@ class TeardownTest(Gate2Case):
 
     @unittest.skipUnless(SEATBELT, "the read grant needs Seatbelt")
     def test_credential_file_that_gets_content_refuses_the_next_run(self) -> None:
-        root = self.toolchain()
+        root = self.toolchain("toolchain-" + "x" * 150)
         empty = write(root / "etc" / ".npmrc", "")
         self.approve_toolchains(str(root))
         self.write_review(LEDGER, argv=["rtool-7f3a"])
@@ -1792,7 +1792,8 @@ class TeardownTest(Gate2Case):
         code, out = self.verify(LEDGER, env=env)
         [row] = out["units"]
         self.assertEqual(row["status"], "error")
-        self.assertIn("of O/toolchains.json", row["reasons"][0])
+        self.assertIn("O/toolchains.json", row["reasons"][0])
+        self.assertIn("holds a credential file", row["reasons"][0])
 
     def test_prepare_gives_each_run_a_new_empty_result_file(self) -> None:
         from intakelib.recreate import gate2

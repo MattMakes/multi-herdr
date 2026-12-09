@@ -764,8 +764,8 @@ def _toolchain_list(t: Task) -> list[str]:
 def _refuse_root(root: str, hidden: list[str]) -> None:
     problem = _root_problem(root, hidden)
     if problem:
-        raise TaskError(f"refused: the toolchain folder {line(root)} of O/{TOOLCHAINS} {problem}; "
-                        "the operator must fix it")
+        raise TaskError(f"refused: O/{TOOLCHAINS} names a folder that {problem}; the operator must fix it. "
+                        f"The folder: {line(root)}")
 
 
 def toolchain_roots(t: Task) -> list[str]:
