@@ -78,6 +78,20 @@ CAPTURED_JS = """window.__feedBoot = function feedBootstrapper(panelNode, feedRo
   return listNode.childElementCount;
 };
 """
+MAP_ORIGINAL = """interface FeedRowShape { label: string; quantityShipped: number; warehouseCode: string }
+
+export function renderShipmentPanel(panelTarget: HTMLElement, shipmentRows: FeedRowShape[]): number {
+  const orderedList: HTMLUListElement = document.createElement("ol");
+  for (const shipment of shipmentRows) {
+    const entry: HTMLLIElement = document.createElement("li");
+    entry.dataset.warehouse = shipment.warehouseCode;
+    entry.textContent = `${shipment.label} ships ${shipment.quantityShipped} from ${shipment.warehouseCode}`;
+    orderedList.appendChild(entry);
+  }
+  panelTarget.replaceChildren(orderedList);
+  return orderedList.childElementCount;
+}
+"""
 SOURCE_FILES = {"src/money/rates.js": RATES_JS, "src/books/ledger.js": LEDGER_JS}
 SOURCE_LINES = [ln.strip() for text in (RATES_JS, LEDGER_JS, CAPTURED_JS) for ln in text.splitlines()
                 if len(ln.strip()) > 12]
@@ -1461,6 +1475,44 @@ class InputTest(Gate2Case):
     def test_renamed_captured_script_leaves_the_copied_text_check_unverified(self) -> None:
         path = self.captured_script()
         path.rename(path.with_name("0" * 64 + ".js"))
+        self.assertIn("1 outside file(s) were not compared", " ".join(self.copied_notes()))
+
+    def bind_map_original(self, original: str | None) -> Path:
+        digest = hashlib.sha256(CAPTURED_JS.encode()).hexdigest()
+        kept = hashlib.sha256(MAP_ORIGINAL.encode()).hexdigest()
+        path = write(self.c / "runs" / "cap-1" / "scripts" / f"{kept}.src", MAP_ORIGINAL)
+        row = {"path": f"runs/cap-1/scripts/{digest}.js", "sha256": digest, "bytes": len(CAPTURED_JS),
+               "verified": True, "body_redacted": False, "url": "https://example.invalid/feed.js"}
+        if original is not None:
+            row["originals"] = [{"name": "src/feed/boot.ts", "path": f"runs/cap-1/scripts/{original}.src",
+                                 "sha256": kept, "bytes": len(MAP_ORIGINAL), "verified": True}]
+        bind(self.c, self.c / "runs" / "cap-1" / "capture.json",
+             {"capture_id": "cap-1", "task_id": self.task.id, "scripts": [row]})
+        prints = json.loads((self.c / "fingerprints.json").read_text(encoding="utf-8"))
+        prints["shingles"] = sorted(set(prints["shingles"]) | index.shingles(MAP_ORIGINAL))
+        bind(self.c, self.c / "fingerprints.json", prints)
+        return path
+
+    def test_source_map_original_kept_on_c_completes_the_copied_text_check(self) -> None:
+        self.bind_map_original(None)
+        self.assertIn("fingerprint(s) of the trusted C/fingerprints.json are in no outside file",
+                      " ".join(self.copied_notes()))
+        kept = hashlib.sha256(MAP_ORIGINAL.encode()).hexdigest()
+        self.bind_map_original(kept)
+        self.verify(LEDGER, env=NO_SANDBOX)
+        self.assertEqual(self.check(LEDGER, "copied-text")["status"], "pass")
+
+    def test_copy_of_a_source_map_original_is_caught(self) -> None:
+        self.bind_map_original(hashlib.sha256(MAP_ORIGINAL.encode()).hexdigest())
+        write(self.out(LEDGER) / "web" / "boot.ts", MAP_ORIGINAL)
+        self.verify(LEDGER, env=NO_SANDBOX)
+        copied = self.check(LEDGER, "copied-text")
+        self.assertEqual(copied["status"], "fail")
+        self.assertIn(f"units/{LEDGER}/out/web/boot.ts", " ".join(copied["notes"]))
+
+    def test_changed_source_map_original_leaves_the_copied_text_check_unverified(self) -> None:
+        path = self.bind_map_original(hashlib.sha256(MAP_ORIGINAL.encode()).hexdigest())
+        write(path, MAP_ORIGINAL.replace("panelTarget", "panelNode"))
         self.assertIn("1 outside file(s) were not compared", " ".join(self.copied_notes()))
 
     def test_unreadable_clean_folder_fails_the_copied_text_check(self) -> None:

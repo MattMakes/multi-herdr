@@ -18,7 +18,7 @@ import time
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from .. import evidence, index, sandbox, schema, sweep
@@ -364,6 +364,17 @@ def _script_row(c: Path, capture_id: str, row) -> Source | None:
     return Source(c, path, digest if isinstance(digest, str) else None, Path(path).suffix)
 
 
+def _original_row(c: Path, capture_id: str, row) -> Source | None:
+    found = _script_row(c, capture_id, row)
+    name = row.get("name") if found else None
+    return found._replace(suffix=PurePosixPath(name).suffix) if isinstance(name, str) else None
+
+
+def _originals(row) -> list:
+    kept = row.get("originals", []) if isinstance(row, dict) else []
+    return kept if isinstance(kept, list) else [None]
+
+
 def _capture_rows(t: Task, rel: str) -> list:
     try:
         doc = _trusted_doc(t, rel)
@@ -373,12 +384,17 @@ def _capture_rows(t: Task, rel: str) -> list:
     return rows if isinstance(rows, list) else [None]
 
 
+def _capture_sources(c: Path, capture_id: str, rows: list) -> list[Source | None]:
+    scripts = [_script_row(c, capture_id, row) for row in rows]
+    return scripts + [_original_row(c, capture_id, o) for row in rows for o in _originals(row)]
+
+
 def captured_scripts(t: Task) -> list[Source | None]:
     found: list[Source | None] = []
     for rel in authority.recorded(t):
         match = CAPTURE_RECORD.match(rel)
         if match:
-            found += [_script_row(t.c, match.group(1), row) for row in _capture_rows(t, rel)]
+            found += _capture_sources(t.c, match.group(1), _capture_rows(t, rel))
     return found
 
 
