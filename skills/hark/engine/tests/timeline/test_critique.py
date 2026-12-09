@@ -277,6 +277,26 @@ def test_realness_thresholds_fall_back(monkeypatch):
         real_thresholds.cache_clear()
 
 
+def test_critique_without_realness_never_loads_the_realness_model(wav, hark_home, monkeypatch):
+    import hark.listen.realness as realness
+    from hark.timeline.critique import critique, real_thresholds
+
+    loads = []
+
+    def recorded(path=None):
+        loads.append(path)
+        raise FileNotFoundError("no model")
+
+    monkeypatch.setattr(realness, "load_model", recorded)
+    real_thresholds.cache_clear()
+    try:
+        res = critique(wav(soundtrack(4, hits=(1, 2, 3)), "a.wav"), use_ast=False, use_realness=False)
+    finally:
+        real_thresholds.cache_clear()
+    assert loads == []
+    assert {r["metric"]: r for r in res["metrics"]}["p_real"]["status"] == "n.a."
+
+
 def test_p_real_format_avoids_false_threshold(thresholds):
     from hark.timeline.critique import fmt_p
 

@@ -195,7 +195,8 @@ def _r(val, d: int = 3):
 
 
 def metric_row(mkey: str, amount, ref_stats: dict, chance: dict | None, lossy: bool) -> dict:
-    low, high, basis = window(mkey, ref_stats, lossy)
+    unmeasured_realness = mkey == "p_real" and amount is None
+    low, high, basis = (None, None, "realness model") if unmeasured_realness else window(mkey, ref_stats, lossy)
     state = status_of(amount, low, high, basis, SPEC[mkey][0])
     w = final_weight(mkey, amount, state, low, high)
     info = metric_info(mkey)
@@ -683,8 +684,11 @@ def _cut_tip(film: Film, acted: set) -> str | None:
 
 
 def _realness_tip(film: Film, acted: set) -> str | None:
-    pv, line = film.values.get("p_real"), real_thresholds(True)["hi"]
-    if pv is None or "p_real" in acted or pv >= line or not quiet_miss(film, pv):
+    pv = film.values.get("p_real")
+    if pv is None or "p_real" in acted:
+        return None
+    line = real_thresholds(True)["hi"]
+    if pv >= line or not quiet_miss(film, pv):
         return None
     segs = _segments(film)
     low = f" (lowest window {min(sv['p_real'] for sv in segs):.2f})" if segs else ""

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- `hark critique --fast` no longer downloads the CLAP model. A critique
+  that does not measure realness no longer loads the realness model.
 - The telemetry page no longer stays blank on its first load. The telemetry
   web server now serves each connection on its own thread, so a page module
   no longer waits until the browser closes another connection. The server no
