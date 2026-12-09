@@ -1,0 +1,165 @@
+schema_version: 1
+skill: ddd-understand
+source_digest: "sha256:f9042f18f0738251ead5502d3031134a4e8f24691b537f4fdb8913953c1575a6"
+kind: workflow
+intent: >-
+  Step 01 of the DDD chain. Create the ddd/ workspace and manifest with ddd
+  init, then write understand.md and understand.json: system and lifecycle,
+  Business Model Canvas, outcome goals with metrics, actors with roles,
+  impacts, deliverables, capabilities with Wardley evolution, constraints,
+  non-goals, existing systems, alternatives with value proposition links,
+  and the scale target. Runs in auto mode with assumptions, open questions,
+  open decisions and downstream notes, then syncs the manifest, lints,
+  validates and marks the step. No solution design.
+triggers:
+  - phrase: "design this system properly"
+    when: "a user wants domain modelling or a DDD workflow to start"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "why the system exists and for whom"
+    when: "a user asks for a Business Model Canvas, Impact Map, goals with metrics, capabilities, constraints or a scale target"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a ddd run is beginning"
+    when: "the orchestrator queues step 01 of a DDD run"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "re-run understand"
+    when: "understand.json exists and the step runs again"
+    depth: 1
+    source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth and scale (modes.md §0)"}
+  - phrase: "an alternative wins outright on a capability"
+    when: "what people use today beats the planned capability"
+    depth: 1
+    source: {file: references/method-guide.md}
+  - phrase: "hard call two competent people could dispute"
+    when: "an architectural choice cannot be settled from the inputs"
+    depth: 1
+    source: {file: SKILL.md, section: Pictures and hard decisions}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md, modes.md and pipeline.md come from ddd-orchestrate."
+  - type: composes_with
+    target: ddd-discover
+    reason: "ddd-discover reads understand.json next: actors, goals, capabilities, existing systems and notes."
+  - type: composes_with
+    target: ddd-strategize
+    reason: "ddd-strategize scores differentiation against alternatives[] and the value proposition links."
+  - type: composes_with
+    target: decision-options
+    when: ["an open decision goes to DDD Gate 1"]
+    reason: "the ddd-decision-strategist prepares each open decision with decision-options."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, mode, depth and scale, and create the manifest."
+    entry_conditions: ["step 01 is assigned"]
+    exit_conditions: ["ddd/manifest.json exists with the resolved settings"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 01 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read artifact-contract.md, modes.md and pipeline.md of ddd-orchestrate."
+        check: "node <path> --help runs and the contract sections are read"
+        source: {file: SKILL.md, section: Requirements}
+      - id: resolve-settings
+        when: "the CLI resolves"
+        do: "Resolve the project root, ddd dir, mode auto, depth and scale target; on a re-run load understand.json and keep every id."
+        check: "the absolute ddd dir path, depth and scale target are printed and inferred values are assumptions"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth and scale (modes.md §0)"}
+      - id: init-manifest
+        when: "settings are resolved"
+        do: "Run cd <project-root> && ddd init --dir ddd with project, title, mode, depth, scale and sources."
+        check: "ddd/manifest.json exists and ddd_dir is not a ../ path"
+        needs: [resolve-settings]
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth and scale (modes.md §0)"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Read the project knowledge and decide the lifecycle."
+    entry_conditions: ["the manifest exists"]
+    exit_conditions: ["inputs[] lists what was read and the lifecycle is set"]
+    steps:
+      - id: gather-inputs
+        when: "the manifest exists"
+        do: "Read the existing understand.json, sources, README, CONTEXT.md, docs, ADRs and brownfield module names, and decide greenfield, brownfield or rewrite."
+        check: "inputs[] names each file read and system.lifecycle is set"
+        needs: [init-manifest]
+        source: {file: SKILL.md, section: 1. Gather inputs}
+  - id: draft
+    type: REASON
+    goal: "Draft the whole artifact in order before any review."
+    entry_conditions: ["inputs are gathered"]
+    exit_conditions: ["understand.json holds a full draft and the step is marked draft"]
+    steps:
+      - id: draft-artifact
+        when: "inputs are gathered"
+        do: "Draft system, canvas, goals, actors, impacts, deliverables, capabilities with evolution, constraints, non-goals, existing systems, alternatives, links, scale target, assumptions, questions and notes, sized to depth."
+        check: "every key of contract section 4.1 and the additive keys is present"
+        needs: [gather-inputs]
+        source: {file: references/method-guide.md}
+      - id: mark-draft
+        when: "the draft exists"
+        do: "Write understand.json and run ddd mark --dir <ddd-dir> understand draft --mode auto."
+        check: "the manifest shows understand as draft"
+        needs: [draft-artifact]
+        source: {file: SKILL.md, section: 2. Draft everything before showing anything}
+      - id: record-auto-review
+        when: "the draft is marked"
+        do: "Put each overturnable inference in assumptions[], each question in open_questions[], each disputable call in an open decisions[] entry, and keep conservative defaults."
+        check: "no question is sent to the operator and blocking is true only when the chain cannot proceed"
+        needs: [mark-draft]
+        source: {file: SKILL.md, section: 3. Review the draft}
+  - id: write
+    type: ACT
+    goal: "Write both artifacts and sync the manifest."
+    entry_conditions: ["the review is recorded"]
+    exit_conditions: ["understand.md and understand.json carry the same ids and the manifest is synced"]
+    steps:
+      - id: write-artifacts
+        when: "the review is recorded"
+        do: "Write plain_words last, run ddd stamp on understand.json, write understand.md from the template and understand.json per Output rules."
+        check: "both files carry the same ids and produced_at is stamped"
+        needs: [record-auto-review]
+        source: {file: SKILL.md, section: "4. Write, check, close"}
+      - id: sync-manifest
+        when: "the artifacts are written"
+        do: "Run cd <project-root> && ddd init --dir <ddd-dir> --from-understand <ddd-dir>/01-understand/understand.json."
+        check: "the manifest scale_target and title match understand.json"
+        needs: [write-artifacts]
+        source: {file: SKILL.md, section: "4. Write, check, close"}
+  - id: check
+    type: VERIFY
+    goal: "Lint and validate the step."
+    entry_conditions: ["the manifest is synced"]
+    exit_conditions: ["lint and validate report no error"]
+    steps:
+      - id: lint-and-validate
+        when: "the manifest is synced"
+        do: "Run ddd understand lint <ddd-dir> and ddd validate <ddd-dir> --step understand and fix every error."
+        check: "lint has 0 errors and validate does not print RESULT: FAIL"
+        needs: [sync-manifest]
+        source: {file: SKILL.md, section: "4. Write, check, close"}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and write the closing summary."
+    entry_conditions: ["lint and validate pass"]
+    exit_conditions: ["the step is marked and the summary names the next step"]
+    steps:
+      - id: mark-done
+        when: "lint and validate pass"
+        do: "Run ddd mark --dir <ddd-dir> understand done --mode auto, or draft when a blocking question remains."
+        check: "the manifest shows understand as done or draft"
+        needs: [lint-and-validate]
+        source: {file: SKILL.md, section: "4. Write, check, close"}
+      - id: closing-summary
+        when: "the step is marked"
+        do: "Write the closing summary with paths, the 3 checkpoint lines, 3 to 6 findings, open questions, downstream notes, lint and validate results and the next step ddd-discover."
+        check: "the summary names ddd-discover as the next step"
+        needs: [mark-done]
+        source: {file: SKILL.md, section: "4. Write, check, close"}
+findings:
+  - code: other
+    severity: low
+    detail: "The skill says auto mode always, yet keeps checkpoint wording for an interactive mode; a reader can expect checkpoint messages that auto mode folds into the summary."
+    target: record-auto-review
