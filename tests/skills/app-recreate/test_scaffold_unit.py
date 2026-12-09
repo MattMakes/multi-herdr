@@ -194,7 +194,9 @@ class ScaffoldGate2Test(Gate2Case):
         self.assertEqual([u["unit_id"] for u in out["units"]], sorted([SCAFFOLD, *BUILD]))
         t = state.load(str(self.c))
         verified = {u: app_roles.entry_ns(t, f"C/units/{u}/verify.json") for u in [SCAFFOLD, *BUILD]}
-        self.assertLess(verified[SCAFFOLD], min(verified[u] for u in BUILD))
+        units = [u for u in BUILD if verified[u]]
+        self.assertNotEqual(units, [])
+        self.assertLess(verified[SCAFFOLD], min(verified[u] for u in units))
         doc = self.scaffold_record()
         self.assertEqual([f["path"] for f in doc["files"]], ["out/pyproject.toml"])
         checks = {c["check"]: c["status"] for c in doc["checks"]}

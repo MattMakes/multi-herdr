@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from base import bind, write_files
-from intakelib.recreate import app_audit, app_domain, app_roles, state
+from intakelib.recreate import app_audit, app_domain, app_roles, authority, state
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 from test_standin import ORIGIN, StandinTestCase, capture, clean_transactions, har, scenario_record
 from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case, capability
@@ -372,6 +372,23 @@ class EndStepTest(Gate2NextCase):
         self.assertEqual(self.next_actions(), [self.report_action()])
         self.make_report()
         self.assertEqual(self.next_actions(), [self.export_action()])
+
+    def test_a_rewritten_final_report_does_not_open_the_export(self) -> None:
+        self.all_final()
+        doc = self.make_report()
+        (self.c / "report.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
+        self.assertEqual(self.next_actions(), [self.report_action()])
+
+    def test_a_report_pair_of_2_generations_does_not_open_the_export(self) -> None:
+        self.all_final()
+        self.make_report()
+        text = (self.c / "report.md").read_text(encoding="utf-8")
+        newer = text.replace("Generation: ", "Generation: 0", 1).encode("utf-8")
+        authority.record(state.load(str(self.c)), self.c / "report.md", newer)
+        self.assertEqual(self.next_actions(), [self.report_action()])
+        self.make_report()
+        (self.c / "report.md").unlink()
+        self.assertEqual(self.next_actions(), [self.report_action()])
 
     def export_action(self, actor: str = "controller", *dest: str) -> dict:
         return {"actor": actor, "step": "export", "unit": None, "wave": None,
@@ -882,8 +899,10 @@ class ReplayGapTest(Gate2NextCase):
         self.write_unit(CART)
         self.review_unit(CART, "pass")
         self.clock(T3)
-        self.unverified([{"scenario_id": "scenario-1", "status": "incomplete", "missing": [2, 4], "excluded": 3},
-                         {"scenario_id": "scenario-2", "status": "passed", "missing": [], "excluded": 1}])
+        self.unverified([{"scenario_id": "scenario-1", "status": "incomplete", "missing": [2, 4],
+                          "missing_count": 2, "excluded": 3, "gaps": []},
+                         {"scenario_id": "scenario-2", "status": "passed", "missing": [], "missing_count": 0,
+                          "excluded": 1, "gaps": []}])
         self.assertEqual(self.unit_states()[CART], "unverified")
         step = next(a for a in self.next_actions() if a["step"] == "verify" and a["unit"] == CART)
         self.assertEqual(step["missing"], [{"scenario_id": "scenario-1", "step": 2, "reason": None,

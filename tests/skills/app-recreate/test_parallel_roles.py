@@ -251,7 +251,8 @@ class ParallelRolesTest(RecreateTestCase):
         roots = [(self.k / "out", "out/")]
         if unit != SCAFFOLD:
             roots.append((self.k / "units" / unit / "out", f"units/{unit}/out/"))
-        rows = [{"path": prefix + p.relative_to(root).as_posix(), "sha256": sha256(p)}
+        rows = [{"path": prefix + p.relative_to(root).as_posix(), "sha256": sha256(p),
+                 "mode": "100755" if p.stat().st_mode & 0o111 else "100644"}
                 for root, prefix in roots for p in sorted(root.rglob("*")) if p.is_file()]
         return sorted(rows, key=lambda r: r["path"])
 

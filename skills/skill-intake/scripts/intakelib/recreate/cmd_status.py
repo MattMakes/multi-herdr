@@ -17,6 +17,7 @@ GATED_STEPS = ("writer", "fix", "reviewer", "verify")
 FINAL_STATES = ("passed", "failed", "blocked", "incident")
 VERIFIED_STAGES = {"passed": ("passed", None), "unverified": ("unverified", "verify")}
 REPORT = "report.json"
+REPORT_MARKDOWN = "report.md"
 GATE_STATES = {app_triage.AWAITING: "awaiting", gate1.STOPPED: "stopped"}
 NO_UNITS = {"contract": None, "waves": [], "units": []}
 CAPABILITIES = "capabilities.json"
@@ -377,9 +378,19 @@ def _report_rows(doc: dict) -> list[dict]:
     return [r for r in rows if isinstance(r, dict) and r.get("decision") == "build"]
 
 
+def _report_pair(t: Task) -> dict | None:
+    try:
+        doc = authority.trusted(t, t.c / REPORT).doc
+        text = authority.check(t, t.c / REPORT_MARKDOWN).decode("utf-8")
+    except (TaskError, UnicodeDecodeError):
+        return None
+    generation = doc.get("generation")
+    return doc if isinstance(generation, str) and f"Generation: {generation}." in text.splitlines() else None
+
+
 def _report_bound(board: Board) -> bool:
-    doc = app_roles.read_doc(board.t.c / REPORT, board.t.c)
-    if not isinstance(doc, dict) or doc.get("final") is not True:
+    doc = _report_pair(board.t)
+    if doc is None or doc.get("final") is not True:
         return False
     return {r.get("clean_id") or r.get("capability_id"): r.get("outcome") for r in _report_rows(doc)} == board.states
 
