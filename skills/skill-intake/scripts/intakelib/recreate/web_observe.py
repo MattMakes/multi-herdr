@@ -528,13 +528,16 @@ def write_capture(out: Output, recorder: Recorder, store: Scripts) -> dict:
             **recorder.cover.as_json()}
     capture = redacted(data, out.declared, recorder.text.kinds, recorder.text.echo)
     rel = f"runs/{recorder.capture_id}/capture.json"
-    body = checked_artifact(rel, capture, "web-capture")
-    with state.transition(out.task):
-        _withdraw_lost_captures(out.task)
-        prints = store.fingerprints(out.task, recorder)
-        authority.record(out.task, out.c / rel, body)
-        authority.record(out.task, out.c / FINGERPRINTS, prints)
+    _record_capture(out.task, rel, checked_artifact(rel, capture, "web-capture"), store, recorder)
     return capture
+
+
+def _record_capture(t: Task, rel: str, body: bytes, store: Scripts, recorder: Recorder) -> None:
+    with state.transition(t):
+        _withdraw_lost_captures(t)
+        prints = store.fingerprints(t, recorder)
+        authority.record(t, t.c / rel, body)
+        authority.record(t, t.c / FINGERPRINTS, prints)
 
 
 def _withdraw_lost_captures(t: Task) -> None:
