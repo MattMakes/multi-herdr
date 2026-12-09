@@ -9,7 +9,8 @@ The domain of horch: roster, harnesses, routing, executions, messaging, workspac
 - Every module that `src/lib.rs` lists. `docs/architecture.md` has 1 row per module with the file to open first
 - `build.rs`: compiles `teammates/` and `skills/` into the crate
 - The child docs own `src/taskledger/`, `src/harness/`, `src/workspace/`, `src/messaging/`, `src/telemetry/` and `tests/`
-- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`
+- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`, `memory`
+- `memory` is behind the `memory` cargo feature (on by default) and is separate from the skill graph ([ADR 0203](../../docs/adr/0203-memory-is-opt-in-per-fleet-session-and-separate-from-the-skill-graph.md), [ADR 0204](../../docs/adr/0204-a-memory-is-never-recalled-without-operator-approval-and-never-deleted.md))
 
 ## Local Contracts
 
@@ -28,6 +29,8 @@ Tests in `tests/arch_scan.rs` and `tests/architecture_doc.rs` enforce these rule
 | `prompts.rs` names no `HarnessKind`, `BalanceMode`, `ExecutionStatus` or `routing::` | `arc_10_prompts_hold_no_execution_policy` | Keep execution policy out of briefing rendering |
 | `skills.rs` and `skills/` name no harness flag | `skl_05_core_skill_model_has_no_harness_flags` | Put the flag in the harness adapter |
 | `compaction/window.rs` and `compaction/policy.rs` do no I/O | `ctx_07_compaction_pure_modules_do_no_io` | Do the I/O in `compaction/job.rs` or the caller |
+| `skills/` and `crates/horch-marketplace/src/` name no `memory::` | `mem_separation_skills_never_references_memory` | Keep memory out of the skill graph |
+| `memory/` names no `skills::` or `SkillCatalog` | `mem_separation_memory_never_references_skills` | Keep the phrase and link logic inside `memory/` |
 | Every `pub mod` in `src/lib.rs` has a row in `docs/architecture.md` | `every_core_module_has_a_row_in_the_architecture_doc` | Add the row in the same change |
 | No type named plain `Ledger` | `no_core_type_is_named_plain_ledger` | Name the store, for example `taskledger::store::Store` |
 

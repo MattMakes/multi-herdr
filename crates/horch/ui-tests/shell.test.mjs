@@ -201,12 +201,19 @@ const key = (name, extra = {}) => ({ key: name, shiftKey: false, ctrlKey: false,
 test('g then a letter switches the view', () => {
   const first = state.shortcut(key('g'), IDLE);
   assert.deepEqual(first, { action: null, pending: true });
-  const cases = { o: 'overview', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
+  const cases = { o: 'overview', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', m: 'memory', y: 'system' };
   for (const [letter, view] of Object.entries(cases)) {
     assert.deepEqual(state.shortcut(key(letter), { ...IDLE, pending: true }), { action: 'view', view, pending: false });
   }
   assert.deepEqual(state.shortcut(key('S', { shiftKey: true }), { ...IDLE, pending: true }), { action: 'view', view: 'system', pending: false });
   assert.deepEqual(state.shortcut(key('x'), { ...IDLE, pending: true }), { action: null, pending: false });
+});
+
+const viewId = ([id]) => id;
+
+test('the nav lists Memory between Explore and System', () => {
+  assert.deepEqual(state.VIEWS.map(viewId).slice(-3), ['explore', 'memory', 'system']);
+  assert.equal(state.decode('?view=memory').view, 'memory');
 });
 
 test('the Shift key down between g and S keeps the pending view switch', () => {
@@ -289,9 +296,11 @@ test('each GET route has its path', async () => {
   await api.invocations({ mode: 'rows' });
   await api.session('a/b c');
   await api.quotaHistory({ pool: 'claude' });
+  await api.memory({ kind: 'lesson', status: '' });
+  await api.memoryDetail(7);
   assert.deepEqual(calls.map(call => call.url), [
     '/api/snapshot', '/api/series?metric=cost', '/api/breakdown?by=teammate', '/api/invocations?mode=rows',
-    '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude'
+    '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude', '/api/memory?kind=lesson', '/api/memory/detail?id=7'
   ]);
 });
 

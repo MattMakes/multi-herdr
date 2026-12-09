@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                memory_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -571,9 +571,11 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
-        grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
-            fleet18_orchestrator_blocks(expected)
-        ))),
+        memory_orchestrator_block(grill_retro_orchestrator_blocks(
+            telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
+                expected
+            )))
+        )),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -631,8 +633,11 @@ fn execpolicy_blocks_are_unchanged() {
     .map(|(sub, decision)| (format!("\"horch\", \"ledger\", \"{sub}\""), decision))
     .collect();
     assert_eq!(ledger, want);
+    assert_worker_memory_rules(&r);
     for rule in r.exec_rules() {
-        if rule.pattern.starts_with("\"horch\", \"ledger\"") {
+        if rule.pattern.starts_with("\"horch\", \"ledger\"")
+            || rule.pattern.starts_with("\"horch\", \"memory\"")
+        {
             continue;
         }
         if rule.justification == SKILLS_READ {
@@ -660,7 +665,24 @@ fn execpolicy_blocks_are_unchanged() {
             "{name} drifted"
         );
     }
-    assert_eq!(r.exec_rules().len(), 5 + want.len());
+    assert_eq!(
+        r.exec_rules().len(),
+        5 + want.len() + WORKER_MEMORY_RULES.len()
+    );
+}
+
+fn assert_worker_memory_rules(r: &Roster) {
+    let memory: Vec<(String, &str)> = r
+        .exec_rules()
+        .iter()
+        .filter(|rule| rule.pattern.starts_with("\"horch\", \"memory\""))
+        .map(|rule| (rule.pattern.clone(), rule.decision.as_str()))
+        .collect();
+    let want: Vec<(String, &str)> = WORKER_MEMORY_RULES
+        .iter()
+        .map(|(sub, decision)| (format!("\"horch\", \"memory\", \"{sub}\""), *decision))
+        .collect();
+    assert_eq!(memory, want);
 }
 
 #[test]
@@ -2260,6 +2282,65 @@ const FRICTION_RULE: &str = r###"- When you hit durable friction, record it at o
   When the fix is small and inside your scope, fix it and say so in the
   note. Put no secret in a note.
 "###;
+
+const ORCHESTRATOR_FLEET_MEMORY: &str = r####"== Fleet memory ==
+Memory is opt-in for each fleet session. The default is off.
+- On turn 1 of a fresh fleet session, ask the operator 1 time: "Should we
+  use memory this fleet session?" Do not ask when the launch briefing says
+  that --memory or --no-memory was chosen. Do not ask when you resume an
+  active run.
+- Record the answer: horch memory session on, or horch memory session off.
+- When memory is off, do not propose memories. Do not run memory review.
+- When memory is on, propose each project fact or decision that no
+  document records: horch memory propose.
+- When memory is on, run horch memory review with the operator before
+  horch ledger run close. Do it in 1 batch:
+  - mark each recall helpful, harmless, or harmful;
+  - review each proposal;
+  - triage each memory that no worker recalled in 10 runs.
+
+"####;
+
+const WORKER_FLEET_MEMORY: &str = r####"== Fleet memory ==
+- Memory is opt-in for each fleet session. When memory is off, horch ledger
+  claim shows no memory section, and memory commands refuse.
+- When memory is on, horch ledger claim prints a memory index of at most 5
+  lines. Your ticket and your current instructions outrank any memory.
+- Read a full memory only when you need it: horch memory recall <id>.
+- To record a causal lesson, a tried-failed or a not-tried, run
+  horch memory propose with citations. The operator approves it at run
+  close. Nobody recalls a proposal before then.
+- To inspect the active memories, run horch memory list.
+
+"####;
+
+const ORCHESTRATOR_OPERATOR_ABSENT: &str = "== When the operator is absent ==\n";
+const WORKER_NETWORK: &str = "== Network ==\n";
+
+const WORKER_MEMORY_RULES: &[(&str, &str)] = &[
+    ("propose", "allow"),
+    ("recall", "allow"),
+    ("list", "allow"),
+    ("review", "forbidden"),
+    ("approve", "forbidden"),
+    ("reject", "forbidden"),
+    ("retire", "forbidden"),
+    ("reconfirm", "forbidden"),
+    ("recheck", "forbidden"),
+    ("seed", "forbidden"),
+    ("session", "forbidden"),
+    ("abstract", "forbidden"),
+];
+
+fn memory_orchestrator_block(expected: String) -> String {
+    let with_memory = format!("{ORCHESTRATOR_FLEET_MEMORY}{ORCHESTRATOR_OPERATOR_ABSENT}");
+    replace_sanctioned(expected, ORCHESTRATOR_OPERATOR_ABSENT, &with_memory)
+}
+
+fn memory_worker_block(expected: String) -> String {
+    let with_memory = format!("{WORKER_FLEET_MEMORY}{WORKER_NETWORK}");
+    replace_sanctioned(expected, WORKER_NETWORK, &with_memory)
+}
 
 fn replace_sanctioned(expected: String, old: &str, new: &str) -> String {
     assert_eq!(

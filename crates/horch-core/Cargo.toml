@@ -17,6 +17,10 @@ path = "tests/arch_scan.rs"
 name = "baseline_oracles"
 path = "tests/baseline_oracles.rs"
 
+[features]
+default = ["memory"]
+memory = []
+
 [lints]
 workspace = true
 

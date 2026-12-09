@@ -5,6 +5,10 @@ use std::process::ExitCode;
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use horch_core::execution::ExecutionPlan;
+use horch_core::memory;
+use horch_core::memory::lifecycle::{self, ReviewBatch};
+use horch_core::memory::recall::{ClaimRecallResult, RecallQuery};
+use horch_core::memory::store::MemoryStore;
 use horch_core::messaging::delivery;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{SkillCatalog, SkillResolution};
@@ -13,8 +17,8 @@ use horch_core::taskledger::git::Git;
 use horch_core::taskledger::import;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{
-    Actor, EventKind, ProgressSource, StepName, TaskKind, WorkerKind, WorkerStatus, WorktreeMode,
-    WorktreeStatus,
+    Actor, EventKind, ProgressSource, StepName, TaskKind, WorkKind, WorkerKind, WorkerStatus,
+    WorktreeMode, WorktreeStatus,
 };
 use horch_core::taskledger::model::{FindingStatus, StopRequester, VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::runs::{self, NewRun, Run};
@@ -24,6 +28,7 @@ use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, NewTask};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
+use serde_json::Value;
 
 use super::sessionscmd::LegacyCommand;
 use super::taskledger_broker::{CommitArgs, ResolvedArgs};
@@ -356,6 +361,10 @@ pub enum RunCommand {
         /// Close without a merged PR, and record why.
         #[arg(long, value_name = "REASON", conflicts_with = "abandon")]
         pr_declined: Option<String>,
+        /// Close a memory-enabled run before its memory review. The
+        /// proposals and recalls stay for `horch memory review`.
+        #[arg(long)]
+        defer_memory_review: bool,
     },
     /// Run the run check on the run-branch tip and record the result.
     /// `run close` needs a passing gate on the current tip.
@@ -423,6 +432,13 @@ pub struct NewRunArgs {
     /// does not land.
     #[arg(long, value_name = "CMD")]
     check: Option<String>,
+    /// Turn fleet memory on for this run. Default: the workspace session
+    /// choice (`horch memory session`), else `HORCH_MEMORY`, else off.
+    #[arg(long, conflicts_with = "no_memory")]
+    memory: bool,
+    /// Turn fleet memory off for this run.
+    #[arg(long)]
+    no_memory: bool,
 }
 
 #[derive(Subcommand)]
@@ -1755,11 +1771,16 @@ fn run_cmd(ctx: &RuntimeContext, store: &mut Store, command: RunCommand) -> Resu
             run,
             abandon,
             pr_declined,
+            defer_memory_review,
         } => {
             let r = resolve_run(ctx, store, &run)?;
             let herdr = HerdrPanes::new(ctx);
             let s = Stopper::real(&herdr);
-            close_run_cmd(&tools(ctx), store, &r, abandon.as_deref(), pr_declined, &s)
+            let bypass = abandon.is_some() || defer_memory_review;
+            let memory = memory_close_gate(ctx, &r, bypass)?;
+            let code = close_run_cmd(&tools(ctx), store, &r, abandon.as_deref(), pr_declined, &s)?;
+            memory_after_close(memory, &r)?;
+            Ok(code)
         }
         RunCommand::Gate { run, check } => {
             let r = resolve_run(ctx, store, &run)?;
@@ -1930,9 +1951,11 @@ fn new_run_cmd(
             timer_tolerance_s: a.timer_tolerance,
             max_attempts: a.max_attempts,
         },
+        memory_enabled: run_memory_choice(ctx, root, memory_flag(&a))?,
     };
     let check = a.check.as_deref().filter(|c| !c.trim().is_empty());
     let r = insert_run(ctx, store, root, &new, check)?;
+    record_memory_run(ctx, &r)?;
     report_created(&r);
     if check.is_none() {
         if let Some(hint) = stack_check_hint(root) {
@@ -2372,7 +2395,9 @@ fn solo_run(
         new.base_branch = base;
         new.remote = remote;
     }
+    new.memory_enabled = run_memory_choice(ctx, root, None)?;
     let r = insert_run(ctx, store, root, &new, None)?;
+    record_memory_run(ctx, &r)?;
     report_created(&r);
     Ok(r)
 }
@@ -2448,11 +2473,214 @@ fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> Result<ExitC
     if let ClaimOutcome::Claimed(c) = &mut outcome {
         absolute_ticket_if_missing(ctx, store, c);
     }
+    let index = match &outcome {
+        ClaimOutcome::Claimed(c) => claim_memory(ctx, store, &wid, c)?,
+        ClaimOutcome::NoTask { .. } => None,
+    };
     if as_json {
-        json(&outcome)?;
+        json(&claim_json(&outcome, index.as_ref())?)?;
         return Ok(ExitCode::SUCCESS);
     }
-    print_claim(ctx, outcome)
+    print_claim(ctx, outcome, index.as_ref())
+}
+
+fn claim_json(outcome: &ClaimOutcome, index: Option<&ClaimRecallResult>) -> Result<Value> {
+    let mut value = serde_json::to_value(outcome)?;
+    if let (Some(index), Some(map)) = (index, value.as_object_mut()) {
+        map.insert("memory_index".into(), memory_index_json(index));
+    }
+    Ok(value)
+}
+
+fn memory_index_json(index: &ClaimRecallResult) -> Value {
+    let entries: Vec<Value> = index
+        .entries
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "memory_id": e.memory_id,
+                "kind": e.kind.as_str(),
+                "confidence": e.confidence_label,
+                "summary": e.summary,
+                "citation": e.compact_citation,
+                "provenance": e.provenance_label,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "entries": entries,
+        "total_matches": index.total_matches,
+        "creative": index.creative,
+    })
+}
+
+fn claim_memory(
+    ctx: &RuntimeContext,
+    store: &Store,
+    wid: &str,
+    c: &Claimed,
+) -> Result<Option<ClaimRecallResult>> {
+    let run = runs::get(store.conn(), &c.task.run_id)?;
+    if !run.memory_enabled {
+        return Ok(None);
+    }
+    let persona = workers::get(store.conn(), wid)?.persona;
+    let query = recall_query(&run, c, is_creative(ctx, c, persona.as_deref()));
+    let mut mem = MemoryStore::open_in_state(&ctx.paths.state_root)?;
+    mem.record_run_start(
+        &run.run_id,
+        &memory::project_key(&query.project_root)?,
+        true,
+    )?;
+    memory::recall::recall(&mem, &query).map(Some)
+}
+
+fn is_creative(ctx: &RuntimeContext, c: &Claimed, persona: Option<&str>) -> bool {
+    if c.task.work_kind.as_deref() == Some(WorkKind::Creative.as_str()) {
+        return true;
+    }
+    let Some(persona) = persona else {
+        return false;
+    };
+    super::load_roster_unwarned(ctx, None)
+        .ok()
+        .and_then(|r| r.get(persona).map(|t| t.creative))
+        .unwrap_or(false)
+}
+
+fn recall_query(run: &Run, c: &Claimed, creative: bool) -> RecallQuery {
+    RecallQuery {
+        run_id: c.task.run_id.clone(),
+        task_id: c.task.short(),
+        attempt: u32::try_from(c.attempt).unwrap_or_default(),
+        project_root: PathBuf::from(&run.project_root),
+        title: c.task.title.clone(),
+        ticket_text: c
+            .ticket_snapshot
+            .clone()
+            .or_else(|| c.task.ticket_snapshot.clone())
+            .unwrap_or_default(),
+        own_paths: c.own.clone(),
+        languages: languages_of(&c.own),
+        work_kind: c.task.work_kind.clone().unwrap_or_default(),
+        creative,
+    }
+}
+
+fn languages_of(own: &[String]) -> Vec<String> {
+    let found: std::collections::BTreeSet<&str> = own
+        .iter()
+        .filter_map(|p| Path::new(p).extension()?.to_str())
+        .filter_map(|ext| match ext {
+            "rs" => Some("rust"),
+            "js" | "mjs" => Some("javascript"),
+            "ts" => Some("typescript"),
+            "py" => Some("python"),
+            "swift" => Some("swift"),
+            "go" => Some("go"),
+            _ => None,
+        })
+        .collect();
+    found.into_iter().map(str::to_string).collect()
+}
+
+fn memory_flag(a: &NewRunArgs) -> Option<bool> {
+    match (a.memory, a.no_memory) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
+    }
+}
+
+fn run_memory_choice(ctx: &RuntimeContext, root: &Path, flag: Option<bool>) -> Result<bool> {
+    if let Some(on) = flag {
+        return Ok(on);
+    }
+    if session_memory_on(ctx, root)? {
+        return Ok(true);
+    }
+    Ok(ctx.settings.memory.unwrap_or(false))
+}
+
+fn session_memory_on(ctx: &RuntimeContext, root: &Path) -> Result<bool> {
+    if !memory::default_path(&ctx.paths.state_root).is_file() {
+        return Ok(false);
+    }
+    let key = memory::project_key(root)?;
+    let workspace =
+        super::sessionscmd::caller_workspace(ctx).unwrap_or_else(|| format!("project:{key}"));
+    MemoryStore::open_in_state(&ctx.paths.state_root)?.session_enabled(&workspace)
+}
+
+fn record_memory_run(ctx: &RuntimeContext, r: &Run) -> Result<()> {
+    if !r.memory_enabled && !memory::default_path(&ctx.paths.state_root).is_file() {
+        return Ok(());
+    }
+    let key = memory::project_key(Path::new(&r.project_root))?;
+    MemoryStore::open_in_state(&ctx.paths.state_root)?.record_run_start(
+        &r.run_id,
+        &key,
+        r.memory_enabled,
+    )
+}
+
+struct MemoryClose {
+    store: MemoryStore,
+    project_key: String,
+}
+
+fn memory_close_gate(ctx: &RuntimeContext, r: &Run, bypass: bool) -> Result<Option<MemoryClose>> {
+    if !r.memory_enabled && !memory::default_path(&ctx.paths.state_root).is_file() {
+        return Ok(None);
+    }
+    let project_key = memory::project_key(Path::new(&r.project_root))?;
+    let mut store = MemoryStore::open_in_state(&ctx.paths.state_root)?;
+    store.record_run_start(&r.run_id, &project_key, r.memory_enabled)?;
+    if r.memory_enabled && !bypass {
+        let batch = lifecycle::pending_review_batch(&store, &r.run_id, &project_key)?;
+        if batch.has_blocking_items() {
+            output::println(&batch_summary(r, &batch));
+            bail!(
+                "run {slug} has memory to review. Run horch memory review --run {slug}, \
+                 or pass --defer-memory-review or --abandon. The run stays active",
+                slug = r.slug
+            );
+        }
+    }
+    Ok(Some(MemoryClose { store, project_key }))
+}
+
+fn batch_summary(r: &Run, batch: &ReviewBatch) -> String {
+    format!(
+        "Memory review for run {}: {} proposals, {} unmarked recalls, {} never-recalled memories.",
+        r.slug,
+        batch.proposals.len(),
+        batch.unmarked_recalls.len(),
+        batch.never_recalled.len()
+    )
+}
+
+fn memory_after_close(gate: Option<MemoryClose>, r: &Run) -> Result<()> {
+    let Some(MemoryClose {
+        mut store,
+        project_key,
+    }) = gate
+    else {
+        return Ok(());
+    };
+    store.record_run_close(&r.run_id)?;
+    if !r.memory_enabled {
+        return Ok(());
+    }
+    let due = lifecycle::never_recalled_due(&store, Some(&project_key))?;
+    if !due.is_empty() {
+        output::println(&format!(
+            "{} memories matched no claim in 10 memory runs. Triage them with: horch memory review --run {}",
+            due.len(),
+            r.slug
+        ));
+    }
+    Ok(())
 }
 
 fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
@@ -2465,7 +2693,11 @@ fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<Cla
     })
 }
 
-fn print_claim(ctx: &RuntimeContext, outcome: ClaimOutcome) -> Result<ExitCode> {
+fn print_claim(
+    ctx: &RuntimeContext,
+    outcome: ClaimOutcome,
+    index: Option<&ClaimRecallResult>,
+) -> Result<ExitCode> {
     match outcome {
         ClaimOutcome::NoTask { persona, .. } => {
             output::println(&format!(
@@ -2479,6 +2711,9 @@ fn print_claim(ctx: &RuntimeContext, outcome: ClaimOutcome) -> Result<ExitCode> 
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
                 output::println(&facts);
+            }
+            if let Some(index) = index {
+                output::println(&memory::recall::render_claim_index(index));
             }
         }
     }

@@ -32,6 +32,7 @@ pub struct Run {
     pub heartbeat_stale_s: i64,
     pub timer_tolerance_s: i64,
     pub max_attempts: i64,
+    pub memory_enabled: bool,
     pub watchdog_pid: Option<i64>,
     pub watchdog_started: Option<i64>,
     pub watchdog_checkin_at: Option<String>,
@@ -74,6 +75,7 @@ impl Run {
             heartbeat_stale_s: r.get("heartbeat_stale_s")?,
             timer_tolerance_s: r.get("timer_tolerance_s")?,
             max_attempts: r.get("max_attempts")?,
+            memory_enabled: r.get::<_, i64>("memory_enabled")? != 0,
             watchdog_pid: r.get("watchdog_pid")?,
             watchdog_started: r.get("watchdog_started")?,
             watchdog_checkin_at: r.get("watchdog_checkin_at")?,
@@ -126,6 +128,7 @@ pub struct NewRun {
     pub remote: Option<String>,
     pub finish_steps: Vec<StepName>,
     pub thresholds: Thresholds,
+    pub memory_enabled: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -169,8 +172,8 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
     let id = util::new_id();
     conn.execute(
         "INSERT INTO runs (run_id, project_id, slug, workspace_id, base_branch, run_branch,
-            remote, finish_steps, status, origin, started_at, title)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            remote, finish_steps, status, origin, started_at, title, memory_enabled)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             id,
             project,
@@ -187,6 +190,7 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
                 .as_deref()
                 .map(str::trim)
                 .filter(|t| !t.is_empty()),
+            i64::from(new.memory_enabled),
         ],
     )?;
     let t = &new.thresholds;
@@ -407,6 +411,14 @@ pub fn set_orchestrator(conn: &Connection, run_id: &str, worker_id: &str) -> Res
     conn.execute(
         "UPDATE runs SET orchestrator_worker_id = ?2 WHERE run_id = ?1",
         params![run_id, worker_id],
+    )?;
+    Ok(())
+}
+
+pub fn set_memory_enabled(conn: &Connection, run_id: &str, enabled: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE runs SET memory_enabled = ?2 WHERE run_id = ?1",
+        params![run_id, i64::from(enabled)],
     )?;
     Ok(())
 }
@@ -976,6 +988,41 @@ mod tests {
             pr,
             pr_declined: declined.map(str::to_string),
         }
+    }
+
+    fn run_with_memory(store: &mut Store, root: &Path, slug: &str, memory: bool) -> Run {
+        store
+            .immediate(|tx| {
+                create(
+                    tx,
+                    root,
+                    &NewRun {
+                        slug: slug.into(),
+                        memory_enabled: memory,
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn memory_is_off_by_default_persists_when_set_and_toggles() {
+        assert!(!NewRun::default().memory_enabled);
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let off = run_with_memory(&mut store, dir.path(), "off", false);
+        assert!(!off.memory_enabled);
+        let on = run_with_memory(&mut store, dir.path(), "on", true);
+        assert!(get(store.conn(), &on.run_id).unwrap().memory_enabled);
+        store
+            .immediate(|tx| set_memory_enabled(tx, &on.run_id, false))
+            .unwrap();
+        assert!(!get(store.conn(), &on.run_id).unwrap().memory_enabled);
+        store
+            .immediate(|tx| set_memory_enabled(tx, &off.run_id, true))
+            .unwrap();
+        assert!(get(store.conn(), &off.run_id).unwrap().memory_enabled);
     }
 
     #[test]

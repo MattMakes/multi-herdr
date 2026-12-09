@@ -4,6 +4,18 @@
 
 ## Unreleased
 
+- Fleet memory, off by default. `horch fleet --memory` (or the orchestrator's
+  1 question at the start of a session) turns it on. `horch ledger claim`
+  then prints a memory index of at most 5 cited 1-line summaries, and a
+  worker reads a full memory with `horch memory recall <id>`. Workers propose
+  memories with `horch memory propose`. Run close waits for 1 operator review
+  batch: approve proposals, mark each recall helpful, harmless or harmful,
+  and triage memories that matched no claim in 10 runs. A creative task gets
+  only principles and the approaches that failed or were not tried. Book seed
+  principles ship inactive until the operator approves each one. horch hides
+  a memory whose cited file changed and never deletes one, it retires it. The
+  telemetry page gets a read-only Memory view.
+
 ## v0.7.6 - 2026-12-09
 
 - The fleet runs Domain-Driven Design. Ask the orchestrator for a DDD run,

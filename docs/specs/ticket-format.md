@@ -20,7 +20,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 ```
 <!-- horch-ticket: 1 -->
 **Persona:** primary `<teammate>`, fallback `<teammate>` · **Parallel:** yes|no
-**Kind:** feature|quality|refactor|security|docs|report
+**Kind:** feature|quality|refactor|security|docs|report|creative
 **Review:** none|light|full
 **Check:** `<command>`            (or the word none, meaning "this ticket has no check")
 **Skills:** `<skill-id>`           (optional, 1 to 3 ids)
@@ -31,8 +31,8 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
   misreading it.
 - `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`.
-- `Kind` sets the default `Review`: `feature`, `docs` and `report` give `none`. `quality`,
-  `refactor` and `security` give `full`. An explicit `Review` wins.
+- `Kind` sets the default `Review`: `feature`, `docs`, `report` and `creative` give `none`.
+  `quality`, `refactor` and `security` give `full`. An explicit `Review` wins.
 - `Review`: `none` has no code review. `light` is 1 round with at most 2 reviewers. `full` is at
   most 3 rounds with at most 3 reviewers per round.
 - `Check`: the command that proves the ticket. horch runs it before it lands the work. When the

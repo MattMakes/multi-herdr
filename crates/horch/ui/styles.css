@@ -223,6 +223,29 @@ tr.dim { color: var(--muted) }
 .override-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-bottom: var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--ok); border-radius: var(--radius); background: var(--control); font-size: var(--sm) }
 .override-banner .badge { border-color: var(--ok); color: var(--ok) }
 .override-banner p { color: var(--muted); overflow-wrap: anywhere }
+.memory-stats { grid-template-columns: repeat(7, minmax(0, 1fr)); padding-block: 0 }
+.memory-proof { padding-block: var(--s4) }
+.memory-counts { margin-top: var(--s3); padding-inline: var(--s4) }
+.memory-filters label { display: flex; align-items: center; gap: var(--s2) }
+.memory-filters select { width: 14rem }
+.memory-alert { border-color: var(--tight) }
+.memory-alert h2::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--s2); border-radius: 50%; background: var(--tight); vertical-align: middle }
+.memory-summary { display: inline-block; min-width: 24ch; max-width: 56ch; white-space: normal }
+.memory-id { font-family: var(--mono) }
+.memory-seed { border-color: var(--cooling); color: var(--cooling); white-space: nowrap }
+.memory-empty h2 { font-size: var(--lg) }
+.memory-empty .note { max-width: 65ch }
+.section-head code, .memory-empty code { font: var(--xs) var(--mono); color: var(--ink) }
+.memory-body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch }
+.memory-content { margin-top: var(--s4) }
+.memory-evidence { display: grid; gap: var(--s2) }
+.memory-evidence h3 { color: var(--muted); font-size: var(--sm) }
+.memory-links { list-style: none; display: grid; gap: var(--s1); margin: 0; padding: 0 }
+.memory-links li { overflow-wrap: anywhere }
+.memory-links .text-button { padding-inline: 0 }
+.memory-revision { padding-block: var(--s2); border-bottom: 1px solid var(--rule) }
+.memory-revision summary { cursor: pointer; font-size: var(--sm) }
+.memory-revision p { margin-top: var(--s2) }
 .timeline { max-height: 480px }
 .timeline svg { min-width: 670px }
 
@@ -286,6 +309,9 @@ dialog::backdrop { background: var(--overlay) }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .stat:nth-child(4) { border: 0 }
   .pool-window .stat:nth-child(4) { border-inline-start: 1px solid var(--rule) }
+  .memory-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: var(--s3) }
+  .memory-stats .stat:nth-child(4) { border-inline-start: 1px solid var(--rule) }
+  .memory-stats .stat:nth-child(5) { border: 0 }
   .shell, main { padding-inline: var(--s4) }
 }
 
@@ -300,7 +326,11 @@ dialog::backdrop { background: var(--overlay) }
   .brush-wrap { display: block }
   .page-heading { display: block }
   .card { padding: var(--s4) }
-  .stats, .pool-window .stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .stats, .pool-window .stats, .memory-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .memory-filters { display: grid; grid-template-columns: minmax(0, 1fr) }
+  .memory-filters label { display: grid; grid-template-columns: 5rem minmax(0, 1fr) }
+  .memory-filters select { width: 100%; min-width: 0 }
+  .memory-summary { min-width: 18ch }
   .stat:nth-child(odd) { border: 0 }
   .stat:nth-child(even) { border-inline-start: 1px solid var(--rule) }
   .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }

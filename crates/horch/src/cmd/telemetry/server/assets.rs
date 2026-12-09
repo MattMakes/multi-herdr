@@ -32,8 +32,10 @@ const ASSETS: &[(&str, &[u8], &str)] = &[
     asset!("views/sessions.js", JS),
     asset!("views/explore.js", JS),
     asset!("views/system.js", JS),
+    asset!("views/memory.js", JS),
     asset!("drawers/session.js", JS),
     asset!("drawers/teammate.js", JS),
+    asset!("drawers/memory.js", JS),
 ];
 
 pub fn find(path: &str) -> Option<(&'static [u8], &'static str)> {

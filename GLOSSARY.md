@@ -134,6 +134,44 @@ Code: `horch_core::execution::records::SessionLedger`. Read by
 it into the task ledger.
 _Avoid_: ledger (alone), execution ledger
 
+## Memory
+
+**Memory**:
+1 approved, cited item in the machine-local memory store
+(`<state root>/memory/memory.sqlite3`). Kinds: `lesson`, `principle`,
+`tried-failed`, `not-tried`. Code: `horch_core::memory`.
+_Avoid_: fact, note (those are `horch note --fact`)
+
+**Proposal**:
+A memory suggested by a worker or the orchestrator during a memory-enabled
+run, with `horch memory propose`. It is never recalled until the operator
+approves it.
+
+**Applies when**:
+The required scope condition on a memory: exact hard filters (project,
+languages, path globs, task kind) plus a 1-line context. It decides where
+the memory may be recalled.
+_Avoid_: scope (alone), tags
+
+**Memory index**:
+The list of at most 5 1-line memory summaries, each with its citation, that
+`horch ledger claim` prints when memory is on.
+
+**Recall**:
+An explicit read of 1 full memory with `horch memory recall <id>`, recorded
+for proof and harm tracking.
+_Avoid_: lookup, fetch
+
+**Needs re-check**:
+The state of a memory that horch hid from recall because its cited source
+changed, a newer decision contradicted it, or it triggered the harm rule.
+_Avoid_: stale, invalid
+
+**Retire**:
+To end a memory with an end date. It stops being recalled and stays in
+history. horch never deletes a memory.
+_Avoid_: delete, archive
+
 ## Telemetry
 
 **Invocation**:

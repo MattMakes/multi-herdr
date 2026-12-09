@@ -15,6 +15,7 @@ use horch_core::prompts;
 use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::routing::quota::{self, QuotaView, State};
 use horch_core::runtime::RuntimeContext;
+use horch_core::runtime::MEMORY_ENV;
 use horch_core::skills::{harness_support, SkillResolution};
 use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator::{self, Respawn};
@@ -167,7 +168,7 @@ fn pane_command(
     kind: PaneKind,
     model: Option<&str>,
 ) -> Result<String> {
-    pane_command_for(ctx, role, kind, model, None, None)
+    pane_command_for(ctx, role, kind, model, None, None, None)
 }
 
 struct PaneRecord<'a> {
@@ -184,6 +185,7 @@ fn pane_command_for(
     model: Option<&str>,
     record: Option<PaneRecord<'_>>,
     verify: Option<VerifyProfile>,
+    memory: Option<bool>,
 ) -> Result<String> {
     let exe = ctx.bins.exe()?;
     let mut args = vec![
@@ -228,6 +230,9 @@ fn pane_command_for(
     if let Some(verify) = verify {
         env.push((VERIFY_ENV, verify.as_str()));
     }
+    if let Some(enabled) = memory {
+        env.push((MEMORY_ENV, if enabled { "1" } else { "0" }));
+    }
     if let Some(respawn) = respawn.as_deref() {
         env.push((orchestrator::RESPAWN_ENV, respawn));
     }
@@ -246,6 +251,7 @@ pub struct FleetOptions {
     pub no_update: bool,
     pub resume: Option<String>,
     pub verify: Option<VerifyProfile>,
+    pub memory: Option<bool>,
     pub respawn: Option<Respawn>,
 }
 
@@ -274,6 +280,31 @@ fn verify_line(profile: VerifyProfile) -> String {
         "Verification: {profile} ({}). Change with --verify full|light|minimal or HORCH_VERIFY.",
         profile.summary()
     )
+}
+
+fn memory_line(memory: Option<bool>) -> &'static str {
+    match memory {
+        Some(true) => "Memory: on (opt-in via --memory or HORCH_MEMORY).",
+        Some(false) => "Memory: off (disabled via --no-memory or HORCH_MEMORY).",
+        None => "Memory: off by default (orchestrator will ask once at startup).",
+    }
+}
+
+fn memory_briefing(enabled: bool) -> String {
+    let state = if enabled { "on" } else { "off" };
+    format!(
+        "== Memory ==\n\
+         The operator already chose memory {state} for this fleet session at startup. \
+         Do not ask \"Should we use memory this fleet session?\" again. \
+         `horch ledger run new` in this workspace inherits the choice."
+    )
+}
+
+fn persist_memory_choice(ctx: &RuntimeContext, workspace: &str, enabled: bool) -> Result<()> {
+    let project = ctx.paths.current_dir()?;
+    let project_key = horch_core::memory::project_key(&project)?;
+    horch_core::memory::store::MemoryStore::open_in_state(&ctx.paths.state_root)?
+        .set_session_enabled(workspace, &project_key, enabled)
 }
 
 fn warn_about_other_run_steps(ctx: &RuntimeContext, cwd: &str, profile: VerifyProfile) {
@@ -311,6 +342,7 @@ pub fn fleet_with(
 ) -> Result<()> {
     println!("horch {}", super::selfupdate::CURRENT);
     println!("{}", verify_line(options.verify()));
+    println!("{}", memory_line(options.memory));
     super::update::before_fleet(ctx, options.no_update);
     doctor::check(ctx)?;
     let herdr = PaneHost::of(ctx);
@@ -720,6 +752,7 @@ fn start_orchestrator(
                 respawn: options.respawn.as_ref().map(Respawn::env_value),
             }),
             Some(options.verify()),
+            options.memory,
         )?,
     )
 }
@@ -795,6 +828,7 @@ pub fn respawn_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<(
         no_update: true,
         resume: None,
         verify: VerifyProfile::of_steps(&steps),
+        memory: ctx.settings.memory,
         respawn: Some(respawn.clone()),
     };
     fleet_with(ctx, Some(&respawn.project_root), flavor, &options)
@@ -1032,12 +1066,17 @@ pub fn pane_launch(
     let roster = launch_roster(ctx, kind, teammates_dir)?;
     let teammate = launch_teammate(&roster, kind, model)?;
     if kind.is_fleet() {
+        if let Some(enabled) = ctx.settings.memory {
+            if let Err(e) = persist_memory_choice(ctx, mailbox.workspace_id(), enabled) {
+                eprintln!("horch: the memory store did not record the startup choice: {e:#}");
+            }
+        }
         let model = model.or(teammate.model.as_deref());
         if let Err(e) = record_orchestrator_harness(ctx, mailbox.workspace_id(), &teammate, model) {
             eprintln!("horch: the task ledger did not record the orchestrator harness: {e:#}");
         }
     }
-    let prompt = briefing_for(kind, &roster, &teammate, role)?;
+    let prompt = briefing_for(kind, &roster, &teammate, role, ctx.settings.memory)?;
     let exec_rules = exec_rules_for(kind, &roster);
     let (session, workdir) = session_for(&identity, ctx)?;
     let first_message = if identity.resume { "" } else { prompt.as_str() };
@@ -1186,6 +1225,7 @@ fn briefing_for(
     roster: &Roster,
     teammate: &Teammate,
     role: &str,
+    memory: Option<bool>,
 ) -> Result<String> {
     if !kind.is_fleet() {
         return prompts::agent_prompt(roster, teammate, role);
@@ -1193,6 +1233,9 @@ fn briefing_for(
     let mut briefing = prompts::agent_prompt(roster, teammate, role)?;
     if let Some(profile) = verify_from_env()? {
         briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
+    }
+    if let Some(enabled) = memory {
+        briefing = format!("{}\n\n{}", briefing.trim_end(), memory_briefing(enabled));
     }
     Ok(match respawn_from_env() {
         Some((slug, number)) => format!(
@@ -1608,11 +1651,70 @@ mod tests {
             None,
             None,
             Some(VerifyProfile::Minimal),
+            None,
         )
         .unwrap();
         assert!(with.contains(&set), "{with}");
         let without = pane_command(&ctx, "orchestrator", kind, None).unwrap();
         assert!(!without.contains("HORCH_VERIFY"), "{without}");
+    }
+
+    #[test]
+    fn pane_command_carries_the_memory_choice_only_when_given() {
+        let (on, off) = if cfg!(windows) {
+            (
+                "$env:HORCH_MEMORY = '1'; ".to_string(),
+                "$env:HORCH_MEMORY = '0'; ".to_string(),
+            )
+        } else {
+            (
+                " 'HORCH_MEMORY=1' ".to_string(),
+                " 'HORCH_MEMORY=0' ".to_string(),
+            )
+        };
+        let ctx = test_ctx();
+        let kind = PaneKind::FleetOrchestrator;
+        let command = |memory| {
+            pane_command_for(&ctx, "orchestrator", kind, None, None, None, memory).unwrap()
+        };
+        assert!(command(Some(true)).contains(&on));
+        assert!(command(Some(false)).contains(&off));
+        assert!(!command(None).contains("HORCH_MEMORY"));
+    }
+
+    #[test]
+    fn memory_lines_and_briefing_name_the_startup_choice() {
+        assert!(memory_line(Some(true)).starts_with("Memory: on"));
+        assert!(memory_line(Some(false)).starts_with("Memory: off (disabled"));
+        assert!(memory_line(None).contains("ask once at startup"));
+        for (enabled, state) in [(true, "on"), (false, "off")] {
+            let text = memory_briefing(enabled);
+            assert!(text.starts_with("== Memory ==\n"), "{text}");
+            assert!(text.contains(&format!("chose memory {state}")), "{text}");
+            assert!(
+                text.contains("Should we use memory this fleet session?"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn persisting_the_startup_choice_records_the_workspace_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = RuntimeContext::from_env(
+            &horch_core::runtime::MapEnv::new(dir.path())
+                .with_exe("/opt/horch/bin/horch")
+                .with(
+                    "HORCH_STATE_DIR",
+                    &dir.path().join("state").to_string_lossy(),
+                ),
+        )
+        .unwrap();
+        persist_memory_choice(&ctx, "w1", true).unwrap();
+        let store =
+            horch_core::memory::store::MemoryStore::open_in_state(&ctx.paths.state_root).unwrap();
+        assert!(store.session_enabled("w1").unwrap());
+        assert!(!store.session_enabled("w2").unwrap());
     }
 
     #[test]
@@ -1981,11 +2083,20 @@ mod tests {
             None,
             Some(record(Some(r.env_value()))),
             None,
+            None,
         )
         .unwrap();
         assert!(with.contains("HORCH_ORCHESTRATOR_RESPAWN=r1 2"), "{with}");
-        let without =
-            pane_command_for(&ctx, "orchestrator", kind, None, Some(record(None)), None).unwrap();
+        let without = pane_command_for(
+            &ctx,
+            "orchestrator",
+            kind,
+            None,
+            Some(record(None)),
+            None,
+            None,
+        )
+        .unwrap();
         assert!(!without.contains("HORCH_ORCHESTRATOR_RESPAWN"), "{without}");
 
         let (slug, number) = orchestrator::parse_respawn_env(&r.env_value()).unwrap();

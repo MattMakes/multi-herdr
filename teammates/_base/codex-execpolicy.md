@@ -53,6 +53,39 @@ rules:
   - pattern: '"horch", "ledger", "reopen"'
     decision: forbidden
     justification: a worker never reopens a task, and its check command would run unsandboxed
+  - pattern: '"horch", "memory", "propose"'
+    justification: propose a memory for the operator to review
+  - pattern: '"horch", "memory", "recall"'
+    justification: read the full text of 1 active memory
+  - pattern: '"horch", "memory", "list"'
+    justification: list the active memories
+  - pattern: '"horch", "memory", "review"'
+    decision: forbidden
+    justification: only the operator reviews memories
+  - pattern: '"horch", "memory", "approve"'
+    decision: forbidden
+    justification: only the operator approves memories
+  - pattern: '"horch", "memory", "reject"'
+    decision: forbidden
+    justification: only the operator rejects memories
+  - pattern: '"horch", "memory", "retire"'
+    decision: forbidden
+    justification: only the operator retires memories
+  - pattern: '"horch", "memory", "reconfirm"'
+    decision: forbidden
+    justification: only the operator reconfirms memories
+  - pattern: '"horch", "memory", "recheck"'
+    decision: forbidden
+    justification: only the operator rechecks memories
+  - pattern: '"horch", "memory", "seed"'
+    decision: forbidden
+    justification: only the operator seeds memories
+  - pattern: '"horch", "memory", "session"'
+    decision: forbidden
+    justification: only the operator turns memory on or off
+  - pattern: '"horch", "memory", "abstract"'
+    decision: forbidden
+    justification: only the operator abstracts memories into principles
 ---
 Each rule is rendered into this launch's own `rules/horch.rules`, inside a
 private `CODEX_HOME` that lives only as long as the pane, as:
