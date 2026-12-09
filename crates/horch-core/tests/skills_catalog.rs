@@ -1639,7 +1639,10 @@ fn no_recreate_doc_gives_1_flag_several_values() {
             }
         }
     }
-    assert!(found.is_empty(), "a flag takes 1 value; repeat the flag: {found:#?}");
+    assert!(
+        found.is_empty(),
+        "a flag takes 1 value; repeat the flag: {found:#?}"
+    );
 }
 
 #[test]
@@ -1649,7 +1652,10 @@ fn the_playbooks_give_the_duplicate_result_rule_of_gate_2() {
     for role in ["reviewer", "writer"] {
         let text = flat(&bundled_text(&format!("app-recreate/roles/{role}.md")));
         assert!(text.contains("different results for 1 id"), "{role}");
-        assert!(text.contains("The same result for 1 id from 2 commands is allowed"), "{role}");
+        assert!(
+            text.contains("The same result for 1 id from 2 commands is allowed"),
+            "{role}"
+        );
         assert!(!text.contains("2 results for 1 id"), "{role}");
     }
 }
@@ -1658,10 +1664,16 @@ fn the_playbooks_give_the_duplicate_result_rule_of_gate_2() {
 fn a_scenario_binds_to_a_unit_by_its_json_name() {
     let standin = python_text("standin.py");
     assert!(standin.contains("unit = units.get(scenario[\"name\"])"));
-    let skill = flat(section(&bundled_text("app-recreate/SKILL.md"), "## Observation"));
+    let skill = flat(section(
+        &bundled_text("app-recreate/SKILL.md"),
+        "## Observation",
+    ));
     assert!(skill.contains("`standin build` sets `units` from the JSON `name` of the scenario"));
     assert!(skill.contains("The file name does not count."));
-    let web = flat(section(&bundled_text("app-recreate/references/web-observation.md"), "## Scenario file"));
+    let web = flat(section(
+        &bundled_text("app-recreate/references/web-observation.md"),
+        "## Scenario file",
+    ));
     assert!(web.contains("Set `name` to the exact capability id"));
     assert!(web.contains("{\"name\": \"cart\","));
 }
