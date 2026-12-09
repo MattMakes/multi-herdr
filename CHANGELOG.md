@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.6 - 2026-12-09
+
 - The fleet runs Domain-Driven Design. Ask the orchestrator for a DDD run,
   or resume a `ddd/` workspace: it loads the new `ddd-orchestrate` skill,
   plans the tasks with `ddd plan`, and takes the workspace through 10 steps
