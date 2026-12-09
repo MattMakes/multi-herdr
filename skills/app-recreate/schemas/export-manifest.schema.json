@@ -30,7 +30,7 @@
     },
     "retained": {
       "type": "array",
-      "description": "the files of earlier exports that the destination keeps, because an owner that this export does not export again still owns each one. tree/ does not hold them",
+      "description": "the files of earlier exports that the destination keeps, because an owner that this export does not export again still owns each one. tree/ does not hold them. In an exported or integration-failed manifest, sha256 and mode are of the file in the tree that the export commits, and a path that this tree does not hold is not listed. In a staged manifest, they are the values that the export record of the destination names",
       "items": {
         "type": "object",
         "required": ["path", "sha256", "mode", "owners"],

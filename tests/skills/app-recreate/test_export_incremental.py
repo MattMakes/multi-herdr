@@ -741,6 +741,24 @@ class TestDuringTheCheck(IncrementalCase):
         self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
         self.assertEqual(git(self.dest, "branch", "--list", f"recreate/{c.name}"), "")
 
+    def test_person_deletion_of_a_written_file_during_the_check_stays(self) -> None:
+        a = self.first()
+        c = self.build(AGAIN, {"cart": {**CODE["cart"], MONEY: NEW_MONEY}})
+        self.assert_refused_during(c, (self.dest / MONEY).unlink, MONEY)
+        self.assertFalse((self.dest / MONEY).exists())
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        self.assertEqual(git(self.dest, "branch", "--list", f"recreate/{c.name}"), "")
+
+    def test_staged_deletion_during_the_check_refuses_and_stays_staged(self) -> None:
+        a = self.first()
+        c = self.build(SECOND)
+        self.assert_refused_during(c, lambda: git(self.dest, "rm", "--quiet", "--cached", "src/slips/layout.py"),
+                                   "index")
+        self.assertEqual(git(self.dest, "diff", "--cached", "--name-status"), "D\tsrc/slips/layout.py")
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        self.assertEqual(git(self.dest, "branch", "--list", f"recreate/{c.name}"), "")
+        self.assertNotIn("src/rollup/week.py", self.tree())
+
     def test_person_commit_during_the_check_refuses(self) -> None:
         self.first()
         c = self.build(SECOND)
@@ -882,6 +900,37 @@ class TestRecordAuthority(IncrementalCase):
         git(self.dest, "commit", "--quiet", "--all", "--message", "a person nests the record")
         self.assert_refused_without_stage(self.build(SECOND), RECORD)
 
+    def test_record_row_for_an_ignored_local_file_does_not_retire_it(self) -> None:
+        self.first()
+        self.person_commits(".gitignore", "local/\n")
+        write_files(self.dest, {"local/notes.txt": "mine\n"})
+        row = {"sha256": sha(b"mine\n"), "mode": "100644", "owners": [self.unit("cart")]}
+        self.person_records(lambda files: files.update({"local/notes.txt": row}))
+        self.assert_refused(self.cli(self.build(AGAIN), "export"), "local/notes.txt")
+        self.assertEqual((self.dest / "local" / "notes.txt").read_bytes(), b"mine\n")
+
+    def test_record_row_for_an_ignored_local_file_does_not_let_the_export_replace_it(self) -> None:
+        self.first()
+        self.person_commits(".gitignore", "local/\n")
+        write_files(self.dest, {"local/notes.txt": "mine\n"})
+        row = {"sha256": sha(b"mine\n"), "mode": "100644", "owners": [self.unit("cart")]}
+        self.person_records(lambda files: files.update({"local/notes.txt": row}))
+        c = self.build(AGAIN, {"cart": {**CODE["cart"], "local/notes.txt": "new\n"}})
+        self.assert_refused(self.cli(c, "export"), "local/notes.txt")
+        self.assertEqual((self.dest / "local" / "notes.txt").read_bytes(), b"mine\n")
+
+    def test_record_row_with_an_extra_field_refuses(self) -> None:
+        self.first()
+        self.person_records(lambda files: files["src/slips/layout.py"].update(note="It calls sum_basket_lines."))
+        self.assert_refused_without_stage(self.build(SECOND), RECORD)
+
+    def test_record_row_with_a_digest_that_is_not_64_lowercase_hex_refuses(self) -> None:
+        self.first()
+        for digest in ("sum_basket_lines", sha(b"x").upper()):
+            with self.subTest(digest=digest):
+                self.person_records(lambda files: files["src/slips/layout.py"].update(sha256=digest))
+                self.assert_refused_without_stage(self.build(SECOND), RECORD)
+
     def test_record_with_a_duplicate_key_refuses(self) -> None:
         self.first()
         text = (self.dest / RECORD).read_text(encoding="utf-8")
@@ -892,6 +941,10 @@ class TestRecordAuthority(IncrementalCase):
 
 
 class TestRetainedBytes(IncrementalCase):
+    def delivered(self, c: Path) -> dict:
+        self.export(c)
+        return read(c.parent.parent / "clean" / c.name / "export-stage" / "export-manifest.json")
+
     def test_retained_file_that_a_person_changed_to_outside_bytes_refuses(self) -> None:
         self.first()
         head = self.person_commits("src/slips/layout.py", OUTSIDE["app/receipts/printer.py"])
@@ -906,6 +959,32 @@ class TestRetainedBytes(IncrementalCase):
         r = self.cli(self.build(SECOND), "export")
         self.assertEqual(r.returncode, 5, r.stderr + r.stdout)
         self.assertIn("vendor/totals.py", r.stderr)
+
+    def test_unchanged_export_with_a_committed_outside_file_refuses(self) -> None:
+        c = self.build(FIRST)
+        self.export(c)
+        head = self.person_commits("vendor/totals.py", OUTSIDE[OUTSIDE_PATH])
+        r = self.cli(c, "export")
+        self.assertEqual(r.returncode, 5, r.stderr + r.stdout)
+        self.assertIn("vendor/totals.py", r.stderr)
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), head)
+
+    def test_retained_row_gives_the_digest_of_the_committed_edit(self) -> None:
+        self.first()
+        changed = "from basket.money import order_total\n\n\ndef slip(lines):\n    return {}\n"
+        self.person_commits("src/slips/layout.py", changed)
+        rows = {r["path"]: r for r in self.delivered(self.build(SECOND))["retained"]}
+        self.assertEqual(rows["src/slips/layout.py"]["sha256"], sha(changed.encode()))
+        self.assertEqual(read(self.dest / RECORD)["files"]["src/slips/layout.py"]["sha256"],
+                         sha(CODE["receipts"]["src/slips/layout.py"].encode()))
+
+    def test_renamed_retained_file_leaves_the_retained_rows(self) -> None:
+        self.first()
+        git(self.dest, "mv", "src/slips/layout.py", "src/slips/slip.py")
+        git(self.dest, "commit", "--quiet", "--message", "a person renames a file")
+        paths = [r["path"] for r in self.delivered(self.build(SECOND))["retained"]]
+        self.assertNotIn("src/slips/layout.py", paths)
+        self.assertIn(MONEY, paths)
 
     def test_changed_scaffold_file_with_a_retained_unit_refuses(self) -> None:
         self.first()

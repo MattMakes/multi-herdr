@@ -69,7 +69,12 @@ CAPABILITY_TEXT = ("title", "summary", "behaviors", "acceptance_criteria", "unkn
 SLOT_KEYS = frozenset(("slot_id", "kind", "format", "width", "height", "status", "used_by"))
 SLOT_ID = re.compile(r"(image|font|audio|video|copy)-[0-9a-f]{10}")
 OWNER_TAGS = (SCAFFOLD_OWNER, GENERATED_OWNER)
+ROW_KEYS = frozenset(("sha256", "mode", "owners"))
+DIGEST = re.compile(r"[0-9a-f]{64}")
 RESTORE = "Restore the file from the last export commit, and run the export again"
+CHANGED = "a person or a program wrote other bytes or another mode than the last export"
+DELETED = "a person or a program deleted it"
+UNTRACKED = "git does not track it in HEAD, so the export record cannot give it to an export"
 
 
 class ExportRefused(task.TaskError):
@@ -126,6 +131,8 @@ class Export:
     decision: dict = field(default_factory=dict)
     verified: dict[str, str] = field(default_factory=dict)
     git_id: tuple[int, int] | None = None
+    tracked: set[str] = field(default_factory=set)
+    delivered: dict[str, tuple[str, str]] | None = None
     tail: str = ""
 
 
@@ -512,7 +519,7 @@ def _plan_path(e: Export, path: str, row: dict) -> None:
     if path in e.files:
         _join(e, path, row)
     elif _keepers(e, row):
-        e.kept[path] = {**row, "owners": sorted(_keepers(e, row))}
+        e.kept[path] = {"sha256": row["sha256"], "mode": row["mode"], "owners": sorted(_keepers(e, row))}
     else:
         e.removed.append(path)
 
@@ -702,9 +709,10 @@ def _create(root: int, rel: str, item: Item, created: list[str]) -> None:
 
 
 def _require_known(e: Export, rel: str, old: tuple[bytes, str] | None) -> None:
-    if old is not None and (_sha(old[0]), old[1]) not in _accepted(e, rel):
-        raise ExportRefused(f"{rel} in {e.dest} changed while the export ran: a person or a program wrote it. The "
-                            "export keeps the change. Commit or restore the file, and run the export again")
+    problem = _change(e, rel, old)
+    if problem:
+        raise ExportRefused(f"{rel} in {e.dest} changed while the export ran: {problem}. The export keeps the "
+                            "change. Commit or restore the file, and run the export again")
 
 
 def _put(e: Export, root: int, rel: str, item: Item, journal: Journal) -> None:
@@ -821,9 +829,13 @@ def _prior_path(rel) -> bool:
     return isinstance(rel, str) and not _bad_path(rel) and (rel in (CAPABILITIES, ASSETS_NEEDED) or not _reserved(rel))
 
 
+def _digest(value) -> bool:
+    return isinstance(value, str) and bool(DIGEST.fullmatch(value))
+
+
 def _record_row(rel, row) -> bool:
-    return (_prior_path(rel) and isinstance(row, dict) and isinstance(row.get("sha256"), str)
-            and isinstance(row.get("mode"), str) and row["mode"] in FILE_MODES and _owner_list(row.get("owners")))
+    return (_prior_path(rel) and isinstance(row, dict) and set(row) == ROW_KEYS and _digest(row["sha256"])
+            and isinstance(row["mode"], str) and row["mode"] in FILE_MODES and _owner_list(row["owners"]))
 
 
 def _record_files(data: bytes, where: str) -> dict[str, dict]:
@@ -839,8 +851,9 @@ def _record_files(data: bytes, where: str) -> dict[str, dict]:
 
 def _refuse_row(where: str, rel) -> None:
     raise ExportRefused(f"{where} is not a valid export record: the row {rel!r} needs a path outside .git and "
-                        f"{RECORD_DIR}, a sha256, the mode {REGULAR} or {EXECUTABLE}, and owners that are clean unit "
-                        f"ids, {SCAFFOLD_OWNER} or {GENERATED_OWNER}. {RESTORE}")
+                        f"{RECORD_DIR}, and only the fields sha256, mode and owners: a sha256 of 64 lowercase hex "
+                        f"digits, the mode {REGULAR} or {EXECUTABLE}, and owners that are clean unit ids, "
+                        f"{SCAFFOLD_OWNER} or {GENERATED_OWNER}. {RESTORE}")
 
 
 def _refuse_cap(where: str, cap: dict, problem: str) -> None:
@@ -975,7 +988,15 @@ def _accepted(e: Export, rel: str) -> set[tuple[str, str]]:
     found = {(_sha(e.files[rel].data), e.files[rel].mode)} if rel in e.files else set()
     row = e.prior.files.get(rel, {})
     prior = (e.prior.record_sha, REGULAR) if rel == RECORD else (row.get("sha256"), row.get("mode"))
-    return found | ({prior} if prior[0] else set())
+    return found | ({prior} if prior[0] and rel in e.tracked else set())
+
+
+def _change(e: Export, rel: str, found: tuple[bytes, str] | None) -> str | None:
+    if found is None:
+        return DELETED if rel in e.tracked and rel not in e.removed else None
+    if (_sha(found[0]), found[1]) in _accepted(e, rel):
+        return None
+    return CHANGED if rel in e.tracked else UNTRACKED
 
 
 def _conflict(e: Export, root: int, rel: str) -> str | None:
@@ -983,9 +1004,8 @@ def _conflict(e: Export, root: int, rel: str) -> str | None:
         found = _read_at(root, rel)
     except Unsafe as why:
         return f"{rel} ({why})"
-    if found is None or (_sha(found[0]), found[1]) in _accepted(e, rel):
-        return None
-    return f"{rel} (a person changed, added or changed the mode of it after the last export)"
+    problem = _change(e, rel, found)
+    return f"{rel} ({problem})" if problem else None
 
 
 def _cleared(rel: str, removed: set[str]) -> bool:
@@ -1037,9 +1057,14 @@ def _rows(e: Export) -> list[dict]:
             for d, item in sorted(e.files.items())]
 
 
+def _held(e: Export, path: str, row: dict) -> tuple[str, str] | None:
+    return (row["sha256"], row["mode"]) if e.delivered is None else e.delivered.get(path)
+
+
 def _retained_rows(e: Export) -> list[dict]:
-    return [{"path": p, "sha256": row["sha256"], "mode": row["mode"], "owners": row["owners"]}
-            for p, row in sorted(e.kept.items())]
+    held = {p: _held(e, p, row) for p, row in e.kept.items()}
+    return [{"path": p, "sha256": h[0], "mode": h[1], "owners": e.kept[p]["owners"]}
+            for p, h in sorted(held.items()) if h]
 
 
 def manifest(e: Export, delivery: dict) -> dict:
@@ -1193,8 +1218,12 @@ def _entries(dest: Path, tree: str | None) -> dict[str, tuple[str, str]]:
     return rows
 
 
+def _base_entries(dest: Path, base: str | None) -> dict[str, tuple[str, str]]:
+    return _entries(dest, _tree_of(dest, base) if base else None)
+
+
 def _wanted(e: Export, base: str | None, expected: dict) -> dict[str, tuple[str, str]]:
-    want = {**_entries(e.dest, _tree_of(e.dest, base) if base else None), **expected}
+    want = {**_base_entries(e.dest, base), **expected}
     for path in e.removed:
         want.pop(path, None)
     return want
@@ -1246,7 +1275,8 @@ def _blob_digests(dest: Path, oids: list[str]) -> dict[str, str]:
 def check_candidate(e: Export, tree: str) -> None:
     kept = {p: row for p, row in _entries(e.dest, tree).items() if p not in e.files and row[0] in FILE_MODES}
     digests = _blob_digests(e.dest, sorted({row[1] for row in kept.values()}))
-    _copied(e, {p: digests[row[1]] for p, row in kept.items()})
+    e.delivered = {p: (digests[row[1]], row[0]) for p, row in kept.items()}
+    _copied(e, {p: held[0] for p, held in e.delivered.items()})
 
 
 def _already(e: Export, base: str | None, tree: str, branch: str) -> dict | None:
@@ -1534,6 +1564,15 @@ def _same_head(e: Export, repo: Repo) -> None:
                             "export again")
 
 
+def _same_index(e: Export, base: str | None) -> None:
+    args = ("diff-index", "--cached", "--name-only", "-z", base) if base else ("ls-files", "-z")
+    staged = git(e.dest, *args).stdout.split(b"\0")[0]
+    if staged:
+        raise ExportRefused(f"the index of {e.dest} changed while the export ran: a person or a program staged "
+                            f"{os.fsdecode(staged)}. The export keeps the index. Commit or unstage the change, and run "
+                            "the export again")
+
+
 @contextmanager
 def _index_lock(e: Export, git_dir: int):
     try:
@@ -1582,17 +1621,18 @@ def _commit(e: Export, root: int, base: str | None, tree: str) -> dict:
         with _git_dir(e, root) as git_dir, _index_lock(e, git_dir) as lock:
             repo = Repo(root, git_dir, lock, *target)
             _same_head(e, repo)
+            _same_index(e, base)
             _transaction(e, repo)
     return {"commit": repo.commit, "branch": repo.branch, "unchanged": False}
 
 
 def deliver(e: Export, root: int, base: str | None) -> dict:
     tree = _build_tree(e, base)
+    check_candidate(e, tree)
     done = _already(e, base, tree, _target_branch(e, base))
     if done is not None:
         e.integration = _not_run("the destination already holds this tree")
         return done
-    check_candidate(e, tree)
     _test_tree(e, tree)
     return _commit(e, root, base, tree)
 
@@ -1723,6 +1763,7 @@ def _deliver_staged(e: Export, root: int, base: str | None) -> dict:
 def _delivered(e: Export, root: int) -> dict:
     base = _open_repo(e.dest)
     e.git_id = _dir_id(e.dest / ".git")
+    e.tracked = set(_base_entries(e.dest, base))
     _finish(e, read_prior(e.t, root, e.dest))
     check_changed(e, root)
     stage(e)
