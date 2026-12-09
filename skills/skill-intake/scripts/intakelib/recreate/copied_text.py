@@ -252,6 +252,7 @@ class WindowIndex:
         self.n = n
         self.postings: dict[tuple, set[int]] = {}
         self.sizes: list[int] = []
+        self.total = 0
 
     def add(self, seqs: list[Sequence]) -> None:
         ref = len(self.sizes)
@@ -259,6 +260,7 @@ class WindowIndex:
         for key in keys:
             self.postings.setdefault(key, set()).add(ref)
         self.sizes.append(len(keys))
+        self.total += len(keys)
 
     def spans(self, seq: Sequence, refs: set[int] | None = None) -> list[tuple[int, int]]:
         starts = [i for i, key in windows(seq, self.n) if self._hits(key, refs)]
@@ -485,12 +487,15 @@ class NgramIndex:
         self.n = overlap.KINDS[kind][1]
         self.postings: dict[str, set[int]] = {}
         self.count = 0
+        self.total = 0
 
     def add(self, doc: Doc) -> None:
         seq = gram_sequence(doc, self.kind)
-        for g in set(overlap.grams(seq.items, self.n)):
+        grams = set(overlap.grams(seq.items, self.n))
+        for g in grams:
             self.postings.setdefault(g, set()).add(self.count)
         self.count += 1
+        self.total += len(grams)
 
     def spans(self, doc: Doc) -> list[tuple[int, int]]:
         seq = gram_sequence(doc, self.kind)
@@ -517,9 +522,8 @@ class Index:
             self.add(name, text)
 
     def keys(self) -> int:
-        tables = [*(g.postings for g in self.ngrams.values()), *(s.index.postings for s in self.similar.values()),
-                  self.lines.postings, self.data.postings]
-        return sum(len(table) for table in tables)
+        tables = [*self.ngrams.values(), *(s.index for s in self.similar.values()), self.lines, self.data]
+        return sum(table.total for table in tables)
 
     def add(self, name: str, text: str) -> bool:
         if self.keys() + len(text) * KEYS_PER_BYTE > KEY_BUDGET:

@@ -1725,6 +1725,25 @@ class LimitTest(Gate2Case):
         self.assertEqual(copied["status"], "fail")
         self.assertIn("over the limit of 3 files in 1 tree", " ".join(copied["notes"]))
 
+    def test_clean_tree_over_the_file_count_limit_keeps_1_overflow_row(self) -> None:
+        from intakelib.recreate import gate2
+
+        for n in range(11):
+            write(self.out(LEDGER) / "many" / f"f{n:02}.txt", f"value {n}\n")
+        with mock.patch.object(gate2, "TREE_FILES", 3):
+            tree = gate2.read_tree(self.k, f"units/{LEDGER}/out")
+        self.assertEqual(len(tree.files), 3)
+        self.assertEqual(list(tree.problems.values()), ["over the limit of 3 files in 1 tree"])
+
+    def test_repeated_reference_text_fills_the_index_budget(self) -> None:
+        from intakelib.recreate import copied_text
+
+        with mock.patch.object(copied_text, "KEY_BUDGET", 20_000):
+            index = copied_text.Index([], copied_text.Limits())
+            added = [index.add(f"ref-{n}.js", RATES_JS) for n in range(400)]
+            self.assertIn(False, added)
+            self.assertLessEqual(index.keys(), 20_000)
+
     def test_clean_tree_over_the_size_limit_is_not_passed(self) -> None:
         from intakelib.recreate import gate2
 

@@ -196,7 +196,7 @@ def _read_entry(path: Path) -> Entry | str:
 def _entry_of(tree: Tree, rel: str, path: Path) -> Entry | str:
     if len(rel) > PATH_LIMIT:
         return f"a path longer than {PATH_LIMIT} characters"
-    return tree.full() or _read_entry(path)
+    return _read_entry(path)
 
 
 def _add_entry(tree: Tree, path: Path) -> None:
@@ -209,11 +209,21 @@ def _add_entry(tree: Tree, path: Path) -> None:
 
 
 def _walk_into(tree: Tree, folder: str, dirs: list[str], names: list[str]) -> None:
-    for name in sorted(dirs):
-        if os.path.islink(os.path.join(folder, name)):
-            tree.problems[tree.rel(os.path.join(folder, name))] = "a symlink"
-    for name in sorted(names):
-        _add_entry(tree, Path(folder) / name)
+    links = [os.path.join(folder, d) for d in sorted(dirs) if os.path.islink(os.path.join(folder, d))]
+    for path in [*links, *(os.path.join(folder, n) for n in sorted(names))]:
+        if tree.full():
+            return
+        if path in links:
+            tree.problems[tree.rel(path)] = "a symlink"
+        else:
+            _add_entry(tree, Path(path))
+
+
+def _overflow_row(tree: Tree) -> bool:
+    found = tree.full()
+    if found:
+        tree.problems[tree.prefix.rstrip("/")] = found
+    return bool(found)
 
 
 def _walk_error(tree: Tree):
@@ -237,6 +247,8 @@ def _fill(tree: Tree, k: Path, rel: str) -> None:
     tree.real = True
     for folder, dirs, names in os.walk(tree.root, onerror=_walk_error(tree), followlinks=False):
         _walk_into(tree, folder, dirs, names)
+        if _overflow_row(tree):
+            return
 
 
 def read_tree(k: Path, rel: str) -> Tree:
