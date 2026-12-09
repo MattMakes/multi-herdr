@@ -1107,6 +1107,45 @@ class TestWebIntegration(IncrementalCase):
         self.assertEqual(len(seen), 1)
 
 
+class OpenTimeListing:
+    def __init__(self) -> None:
+        self.held: dict[int, list[str]] = {}
+
+    def __getattr__(self, name: str):
+        return getattr(os, name)
+
+    def open(self, path, flags, *args, **kw) -> int:
+        fd = os.open(path, flags, *args, **kw)
+        if flags & os.O_DIRECTORY:
+            self.held[fd] = os.listdir(fd)
+        return fd
+
+    def dup(self, fd: int) -> int:
+        new = os.dup(fd)
+        if fd in self.held:
+            self.held[new] = self.held[fd]
+        return new
+
+    def close(self, fd: int) -> None:
+        self.held.pop(fd, None)
+        os.close(fd)
+
+    def listdir(self, path="."):
+        if isinstance(path, int) and path in self.held:
+            return list(self.held[path])
+        return os.listdir(path)
+
+
+class TestStaleFolderListing(IncrementalCase):
+    def test_export_creates_nested_folders_when_a_descriptor_lists_its_open_time_entries(self) -> None:
+        c = self.build(FIRST)
+        with mock.patch.object(export, "os", OpenTimeListing()):
+            export.run(state.load(str(c)), None)
+        tree = self.tree()
+        for rel, body in {**CODE["cart"], **CODE["receipts"]}.items():
+            self.assertEqual(tree[rel], body.encode())
+
+
 class TestIntegrationNote(unittest.TestCase):
     def test_failed_command_output_stays_out_of_the_note(self) -> None:
         run = {"argv": ["python3", "-m", "unittest"], "status": "fail", "exit_code": 1,

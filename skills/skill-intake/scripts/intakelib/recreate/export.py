@@ -625,7 +625,11 @@ def add_generated(e: Export) -> list[str]:
 
 
 def _exact(parent: int, name: str) -> bool:
-    names = os.listdir(parent)
+    fd = os.open(".", DIR_FLAGS, dir_fd=parent)
+    try:
+        names = os.listdir(fd)
+    finally:
+        os.close(fd)
     if name in names:
         return True
     alias = next((n for n in names if _fold(n) == _fold(name)), None)
