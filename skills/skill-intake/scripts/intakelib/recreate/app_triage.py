@@ -260,14 +260,17 @@ def _closed_args(text: str, start: int) -> str | None:
     return None
 
 
+def _command_end(depth: int, ch: str) -> bool:
+    return depth < 0 or (depth == 0 and ch in SHELL_ENDS)
+
+
 def _command_args(text: str, start: int) -> str | None:
     depth, quotes = 0, _Quotes()
     for i in range(start, len(text)):
-        if not quotes.bare(text[i]):
-            continue
-        depth += PARENS.get(text[i], 0)
-        if depth < 0 or (depth == 0 and text[i] in SHELL_ENDS):
-            return text[start:i]
+        if quotes.bare(text[i]):
+            depth += PARENS.get(text[i], 0)
+            if _command_end(depth, text[i]):
+                return text[start:i]
     return None if quotes.quote else text[start:]
 
 
