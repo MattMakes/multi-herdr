@@ -15,8 +15,9 @@ Before it writes, it checks:
   `unit-verify`, names this task and this unit, and says `passed`. The record
   counts only when it is newer than the unit spec, the contract record, the
   stand-in bundle, the records of its upstream units and its last review. A
-  unit whose GATE 2 pass is not current stops the export with exit 5. A unit
-  whose upstream unit is not exported is not exported either;
+  unit with an older record is not exported, and its dependents are not
+  exported either. Independent units still export. A selected unit whose GATE
+  2 pass does not match the files in K stops the export with exit 5;
 - each file has the SHA-256 of that record, is a regular file of at most
   1,000,000 bytes, and no other file or unreadable folder is in the unit
   folders or in `K/out/`. Each passed record lists the same `K/out/` files;
@@ -55,7 +56,24 @@ folder, outside every multi-herdr checkout and the state base:
 A `.git/index.lock` in the destination stops the export with exit 2. The 3
 metadata files of an earlier export count only in the form that an export
 writes: known fields, clean ids, and text that passes the leakage scan of the
-task. Other content stops the export with exit 2.
+task. Other content stops the export with exit 2:
+
+- each record row has a path outside `.git` and `.recreate`, that passes the
+  leakage scan, the mode `100644` or `100755`, and owners that are clean
+  unit ids, `@scaffold` or `@generated`;
+- each asset row has `kind` equal to the prefix of its slot, an integer
+  `width` and `height`, the status `needed`, and `used_by` of clean ids.
+
+A file of the committed tree that the export does not write, with the bytes
+of a file of the outside app, stops the export with exit 5. A changed
+scaffold file stops the export with exit 2, and the units of earlier exports
+stay.
+
+Under the task transition, before it publishes, the export checks again
+GATE 1, the task incidents, the current passes and the records of GATE 2. A
+change stops it. Under the index lock, it checks that `HEAD` and `.git` are
+the ones that it checked, and that each file that it writes or removes is
+unchanged. A change stops it, and it restores the files.
 
 The export runs no git hook, filter or fsmonitor, and it reads no system or
 global git config. It refuses a repository whose config sets `filter.*`,
@@ -79,11 +97,15 @@ the contract in the verification sandbox, on a copy of the full tree that it
 commits. The `integration` field of the manifest holds the result:
 
 - `passed`: each command exits 0;
-- `failed`: a command does not exit 0. The export commits nothing and exits 6;
+- `failed`: a command does not exit 0. The export commits nothing and exits 6.
+  The manifest note names the command and its exit code only. The output of
+  the command goes to stderr;
 - `not-tested`: the contract has no test command. The output says that the
   tree is not tested;
-- `unverified`: no OS sandbox is usable here, so nothing ran. The output says
-  that the tree is not tested;
+- `unverified`: no OS sandbox is usable here, so nothing ran, or the
+  committed tree holds a submodule or another entry that the check cannot
+  copy. `integration.excluded` names such an entry. The output says that the
+  tree is not tested;
 - `not-run`: the export staged the tree for the operator, or the destination
   already holds the tree.
 
@@ -129,12 +151,15 @@ and extra spaces. Text in double quotes or backticks keeps its case and
 spaces. When 1 list is exported (kind internal) and the other is not,
 behaviors that differ give unknown_coverage, not changed. The behaviors of an
 exported list come from the unit specs, so their words differ from the outside
-list.
+list. An unknown in either row gives `unknown_coverage`, also when the
+normalized behaviors differ.
 
 Compare matches 2 capabilities by `clean_id`. Each capability needs a valid
 `clean_id`, and 1 list must not hold 1 `clean_id` 2 times. Else compare exits
 2. 2 lists of 1 state base give a capability the same `clean_id`. When 0 rows
-match, the stderr hint names `--map`.
+match, the stderr hint names `--map`. When compare pairs rows by `clean_id`
+across 2 lists with different `task_id` values, it prints a stderr line. If
+the 2 lists come from 2 different apps, run compare again with `--map FILE`.
 
 `--map` is a JSON object `{"<outside_id>": "<internal_id>"}` for pairs that
 `clean_id` does not match. 2 outside ids must not map to 1 internal id.

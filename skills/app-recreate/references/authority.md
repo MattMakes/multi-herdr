@@ -32,6 +32,7 @@ bytes that `recreate` wrote, and the time.
 | `C/sweep/acquire.jsonl`, `C/inventory.json`, `C/asset-manifest.json` | `acquire` |
 | `C/fingerprints.json` | `acquire`, `web` (adds the scripts and map paths of a capture) |
 | `C/runs/<capture-id>/capture.json` | `web capture`, `web scenario`, `web har`, `web bundle` |
+| `C/runs/<scenario-id>/scenario.json` | `web scenario` |
 | `C/runs/<run-id>/run.json` | `observe-run` |
 | `C/capabilities.json` | `capabilities`, `curate`, `graph` |
 | `C/graph.json` | `graph` |
@@ -70,8 +71,8 @@ These records are in A and have no copy in C, D or K:
 - `A/capabilities.lock`: the transition lock.
 - `A/scans/D/drafts/<unit>/<file>.json`: the passed scan of a draft.
 - `A/incidents/task/` and `A/incidents/units/<unit>/`: the domain incidents.
-  The copies under C are for the reader. A copy under C with no record in A
-  also halts the task.
+  Only these records halt the task or stop a unit. The copies under C are for
+  the reader and stop nothing.
 - The state of the last `standin build` and the digest of its declared
   secrets.
 
@@ -93,14 +94,22 @@ machine has another secret. To keep the clean ids there, copy the file.
 
 The functions are in `intakelib/recreate/authority.py`.
 
-- `authority.record(t, path, data)` writes `data` (bytes or JSON) to `path`,
-  then writes its record in A. Both use the same bytes. `data` None deletes
-  the file and its record. A path outside C, D and K is refused.
-- `authority.check(t, path)` returns the bytes of `path`. It raises
-  `AuthorityRefused` when the record is missing, the file is missing or not a
-  regular file, or the SHA-256 differs. The message names the file.
-- `authority.trusted(t, path)` also refuses a file that is not 1 JSON object
-  with unique keys.
+- `authority.record(t, path, data)` writes `data` (bytes or JSON) to `path`
+  with its record in A. Both use the same bytes. `data` None deletes the file
+  and its record. A path outside C, D and K is refused. A body over 256 MiB is
+  refused before any write.
+- A record is written in 3 steps: the A entry with the key `previous`, the
+  file, the A entry without `previous`. While `previous` is present, a gate
+  refuses the file and names the step to run again. Only a writer that reads
+  the file before it writes it again accepts the previous digest
+  (`retry=True`: `capabilities`, `curate` and `graph` for
+  `C/capabilities.json`).
+- `authority.check(t, path, retry=False)` returns the bytes of `path`. It
+  raises `AuthorityRefused` when the record is missing or holds `previous`,
+  the file is missing or not a regular file, or the SHA-256 differs. The
+  message names the file.
+- `authority.trusted(t, path, retry=False)` also refuses a file that is not 1
+  JSON object with unique keys.
 - `authority.recorded(t)` lists every path that has a record.
 
 Rules for a step:

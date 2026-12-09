@@ -62,8 +62,8 @@ an empty file. Make your tests append 1 JSON line to that file for each
 `behavior_id` and each `scenario_id` of the spec:
 `{"id": "<id>", "result": "pass"}` or `{"id": "<id>", "result": "fail"}`.
 When `RECREATE_RESULTS` is not set, the tests write no result file. GATE 2
-fails the unit for a missing id, an unknown id, 2 results for 1 id or a
-`fail`.
+fails the unit for a missing id, an unknown id, different results for 1 id or
+a `fail`. The same result for 1 id from 2 commands is allowed.
 
 A unit with an `http` test seam that does not say `"replay": "none"` is
 replayed. For such a unit, your brief names `K/standin/bundle.json` and the
@@ -71,6 +71,9 @@ replayed. For such a unit, your brief names `K/standin/bundle.json` and the
 `RECREATE_STANDIN_URL`. `recreate standin publish` wrote the bundle after a
 sanitizer checked it. Do not change it. Run each test command with
 `recreate standin test --bundle K/standin/bundle.json -- <test command>`.
+In a fleet pane, add `--no-sandbox` after `test`: Seatbelt does not nest, and
+your pane sandbox holds the command. Your pane has no network, so the test
+can fail to reach the stand-in. Then say so in `questions` of your report.
 
 Write your own words and your own structure. A copied-text check compares
 your files with a source that you never saw.

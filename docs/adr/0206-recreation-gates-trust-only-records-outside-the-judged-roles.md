@@ -13,9 +13,16 @@ that lies beside the file proves nothing about who wrote it.
 
 ## Consequences
 
-- A role that changes a trusted file causes a task incident.
+- A role that changes a trusted file causes a task incident. Only the
+  incident record in `A` halts the task or stops a unit. A copy in `C` is for
+  the reader.
 - The operator runs the GATE 1 decision in an own terminal. A fleet pane is
-  refused.
+  refused. `gate1` writes a stop under `state.transition`. `export` holds
+  `state.transition` from its second check of `O` until it publishes, so a
+  stop cannot fall between that check and the delivery.
+- `authority.record` writes the `A` entry with the key `previous`, then the
+  file, then the entry without `previous`. A gate refuses a record that
+  holds `previous`.
 - The controller sandbox can write `A`. No check finds a controller that
   changes a file and its record together.
 - A new file that a gate trusts needs a record from the step that makes it.

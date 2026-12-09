@@ -18,9 +18,12 @@ that task. A task from source has no such list, so both commands refuse it.
 - `recreate browser session-check --allow-origin ORIGIN --url URL
   [--endpoint URL] [--timeout S]` loads 1 allowed URL and prints the request
   methods and URLs. It exits 2 with `origin_refused` when the page tried to
-  load a document outside the allowlist.
+  load a document outside the allowlist. It exits 1 with `chrome_refused` on
+  a Chrome with popup blocking off, and 1 with `teardown` when Chrome does not
+  confirm that it disposed the context of the tab.
 - `recreate browser stop` stops the standalone Chrome that `recreate`
-  started. It never stops the Chrome of `horch`.
+  started, also a Chrome whose launcher ended before it wrote its record. It
+  never stops the Chrome of `horch`.
 
 Exit 0 done, 1 browser or protocol failure, 2 caller mistake. A timeout is
 above 0 and at most 3600 seconds.
@@ -36,8 +39,10 @@ case. It must resolve to an installed Google Chrome, see
 Error codes of the browser: `chrome_refused` (not a trusted Chrome, or a
 `horch` Chrome with popup blocking off or with no pid), `chrome_identity`
 (`ps` cannot read a live Chrome), `chrome_state` (the state folder or file is
-shared or a link) and `page_escaped` (an extra page opened in the context of
-the tab). `page_escaped` fails the tab.
+shared, a link or not a regular file, or a parent folder lets another user
+change it), `teardown` (Chrome did not confirm the dispose of a context) and
+`page_escaped` (an extra page opened in the context of the tab).
+`page_escaped` fails the tab.
 
 ## web
 
@@ -67,16 +72,32 @@ allowlist is blocked, and the step fails with `origin_refused`. A refusal
 after the last step adds a failure with `what` `origin`. A map that the page
 did not load is a `source_map` unknown. A redirect gives a `redirect` unknown.
 A request with no end gets the failure `loading`. An invalid screenshot fails
-the run. A skipped script or a map error makes the fingerprint coverage
-incomplete, and an incomplete coverage refuses the handoff.
+the run. A skipped script, a HAR script with a missing or invalid body, a map
+error (also an invalid map URL) and events that the browser client dropped
+make the fingerprint coverage incomplete. An incomplete coverage refuses the
+handoff. A step during which the client dropped events gets the error
+`events_lost`, and the later steps still run. Each script row has
+`originals`: each `sourcesContent` text of its source map, stored as
+`C/runs/<capture-id>/scripts/<sha256>.src`. GATE 2 uses these texts as
+references of the copied-text check. A capture whose merged fingerprints
+would be over 256 MiB stops with `fingerprints_too_large`.
 
 Exit 0 done, 1 a failed step or a browser failure, 2 caller mistake.
 
 ## Scenario file
 
 A JSON object with `name`, `steps` (1 to 200) and an optional `storage_seed`
-(`{"local": {}, "session": {}}`). Each step has an `action`, and can set
-`screenshot` to `true`:
+(`{"local": {}, "session": {}}`). `name` is 1 letter or digit, then up to 99
+letters, digits, `.`, `_` or `-`. Set `name` to the exact capability id of the
+capability that the scenario proves. `standin build` binds a scenario to a
+unit by this `name` only. The file name does not count, because the record is
+always `scenario.json`. Example for the capability `cart`:
+
+```json
+{"name": "cart", "steps": [{"action": "navigate", "url": "https://shop.example/cart"}]}
+```
+
+Each step has an `action`, and can set `screenshot` to `true`:
 
 | `action` | Keys |
 | --- | --- |
@@ -98,7 +119,9 @@ network.
 - `recreate standin build --task C (--capture FILE | --scenario FILE)...
   [--secrets-file FILE]` infers an API and its create, read, update and delete
   state from redacted captures inside `C`. It needs 1 or more `--capture` or
-  `--scenario` inputs. `next` lists the command with every input. At its
+  `--scenario` inputs: repeat the flag for each file. It reads each capture
+  and each scenario through its record in `A`, and refuses a file that
+  differs from its record. `next` lists the command with every input. At its
   start it removes `D/standin/bundle.json`, `K/standin/bundle.json` and its
   record in `A`. With no leak, it writes `D/standin/bundle.json` (schema
   `standin-bundle`). With a leak, it writes no draft: the rejected bytes stay
@@ -106,12 +129,18 @@ network.
   body, a body that is not JSON, form data or empty, a redirect, a failed
   exchange, a 2xx answer with no body (not 204 or 205) and a path under
   `/__standin/` are excluded. Exit 0, 1 when a leak blocks the draft, 2.
-- A sanitizer checks the draft bundle as the reserved unit `standin`.
+- A sanitizer checks the draft bundle as the reserved unit `standin`. It may
+  change wire data only.
 - `recreate standin publish --task C [--secrets-file FILE]` copies the draft
-  bundle to `K/standin/bundle.json`. It refuses when GATE 1 is not approved,
+  bundle to `K/standin/bundle.json`. After a build with `--secrets-file`,
+  give the same file to `publish`: `next` then shows
+  `--secrets-file <secrets-file>`, and you put the file of the build there.
+  It refuses when GATE 1 is not approved,
   when the last build did not end `built`, when `--secrets-file` is not the
-  file of that build, or when no done sanitizer claim on unit `standin` holds
-  the `draft_sha256` of the draft. Exit 0 published, 1 a leak finding, 2 a
+  file of that build, when no done sanitizer claim on unit `standin` holds
+  the `draft_sha256` of the draft, or when the draft changes the units, the
+  capture losses, the checks or the steps of a scenario that the build
+  recorded. Exit 0 published, 1 a leak finding, 2 a
   refusal. A refusal or a leak removes the earlier `K/standin/bundle.json` and
   its record in `A`.
 - `recreate standin serve --bundle FILE` serves on `127.0.0.1` at a free port
@@ -124,14 +153,15 @@ network.
   `RECREATE_STANDIN_URL` set, then stops the server. It reads only the bundle,
   so a writer or a reviewer runs it with `K/standin/bundle.json`. It exits
   with the exit code of the test command, 124 after `--timeout` (default 300
-  seconds), and 2 for a bad bundle, a command that does not exist or a host
-  with no usable sandbox. The command gets a scrubbed environment. On macOS,
-  `recreate` wraps it in Seatbelt. Inside a sandboxed pane, where Seatbelt
-  does not nest, the sandbox of the pane holds it, and that sandbox can refuse
-  the bind on `127.0.0.1`. On Linux, `standin test` has no sandbox, so it
-  exits 2. `--no-sandbox` runs it with only the scrubbed environment on a
-  host with no usable sandbox. GATE 2 runs each test command again in its own
-  sandbox.
+  seconds), 143 when `standin test` itself gets SIGTERM, and 2 for a bad
+  bundle, a command that does not exist or a host where `sandbox-exec` cannot
+  start. The command gets a scrubbed environment. On macOS, `recreate` wraps
+  it in Seatbelt. A caller sandbox does not count. In a fleet pane, where
+  Seatbelt does not nest, and on Linux, it exits 2 without `--no-sandbox`.
+  `--no-sandbox` runs it with only the scrubbed environment, and in a pane
+  the pane sandbox holds it. The pane sandbox of a writer or a reviewer has
+  no network and can refuse the connection to `127.0.0.1`. GATE 2 runs each
+  test command again in its own sandbox.
 
 Each scenario of the bundle has 3 fields:
 
@@ -143,7 +173,9 @@ Each scenario of the bundle has 3 fields:
   `missing` and a reason.
 
 A passed `assert` step with `request` and `status` is `checked`. A
-`navigate`, `click`, `input` or `wait` step is `excluded` (`browser-action`).
+`navigate`, `click`, `input` or `wait` step without an exchange is `excluded`
+(`browser-action`). An `assert` step without an exchange, such as a DOM
+assertion, is `missing` (`not-recorded`).
 A step whose exchange the wall removed is `excluded` (`source-body` or
 `unclassified-body`). Each other step without a check is `missing`. A
 scenario is `passed` only with 0 missing steps, no gap and 1 or more checked

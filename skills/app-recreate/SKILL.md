@@ -112,9 +112,10 @@ end your turn.
 
 1. `recreate acquire <source> [--ref R]`. The source is a local folder, a
    `.zip`, `.tar`, `.tar.gz` or `.tgz` archive, or a git URL (`https://`,
-   `ssh://`, `git@host:path` or `file://`). A git source is fetched with
-   `git init` and `git fetch --depth 1`, with hooks, symlinks, submodules and
-   LFS smudge off. For a web app with no source, run
+   `ssh://`, `git@host:path` or `file://`). For a git source, `git ls-remote`
+   reads the object format (SHA-1 or SHA-256) first. Then `git init` with that
+   format and `git fetch --depth 1` get it, with hooks, symlinks, submodules
+   and LFS smudge off. For a web app with no source, run
    `acquire <origin> --web --allow-origin <origin>`.
 2. `recreate capabilities --task C`, then `recreate graph --task C`. To
    correct the list, use `curate`, then `graph` again. A web task starts with
@@ -124,7 +125,8 @@ end your turn.
    packet. Exit 4 aborts the run: report and stop.
 4. Spawn an `auditor` for the risks that the sweep cannot see. It starts from
    the scanner findings of step 3. An auditor that ends `error` is not an
-   audit: `next` lists the auditor again. When the auditor is done, run
+   audit: `next` lists the auditor again, and `gate1` refuses an approval
+   until an auditor ends `done`. When the auditor is done, run
    `triage` again. `next` lists each of these steps in this order.
 5. **GATE 1 (operator): stop.** Show the operator the capability list, the
    licence report of every package, the asset slots, the security findings
@@ -182,19 +184,29 @@ unit has an `http` test seam without `"replay": "none"`, make the stand-in
 backend before its writer starts. `next` lists each step with its full
 arguments. Run the entry from `next`:
 
-1. `recreate standin build --task C --scenario FILE...` writes a draft to
-   `D`. It needs 1 or more `--scenario` or `--capture` inputs. A leak writes
-   no draft.
+1. `recreate standin build --task C --scenario FILE [--scenario FILE]...
+   [--secrets-file SECRETS]` writes a draft to `D`. It needs 1 or more
+   `--scenario` or `--capture` inputs. Repeat the flag for each file. A leak
+   writes no draft.
 2. `recreate spawn sanitizer --task C --unit standin` checks the draft.
-3. `recreate standin publish --task C` copies it to `K/standin/bundle.json`.
+3. `recreate standin publish --task C [--secrets-file SECRETS]` copies it to
+   `K/standin/bundle.json`. After a build with `--secrets-file`, give the same
+   file to `publish`. `next` shows this entry with `--secrets-file
+   <secrets-file>`: put the file of the build there.
 
 The brief of a writer or a reviewer of that unit names the bundle and the
 `recreate standin test` command. A scenario counts for a unit only when its
-`units` list names that unit. `standin build` sets `units` from the name of
-the scenario file, when that name is a capability id. GATE 2 replays only the
-scenarios of the unit. A unit with no such scenario is `unverified`. A
-scenario with a step that the replay cannot check is `incomplete`, and
-`incomplete` is not a pass.
+`units` list names that unit. `standin build` sets `units` from the JSON
+`name` of the scenario, when that name is a capability id. The file name does
+not count. Before `web scenario`, set `name` to the exact capability id. GATE
+2 replays only the scenarios of the unit. A unit with no such scenario is
+`unverified`. A scenario with a step that the replay cannot check is
+`incomplete`, and `incomplete` is not a pass.
+
+After a bundle is published, `next` lists no new build, also after a new
+scenario. After you record a scenario for a unit, run `recreate standin
+build` yourself with every input. `next` then lists the sanitizer and the
+publish step.
 
 ## Acquire caps and file roles
 

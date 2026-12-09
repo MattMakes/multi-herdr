@@ -49,8 +49,9 @@ your status file.
 
 `recreate standin publish` copies the bundle to `K` only when the digest of
 the bundle matches your done claim and the leakage scan passes. A change
-after you finish blocks the copy. Keep `units`, `capture` and `checks` of
-each scenario as they are: GATE 2 reads them.
+after you finish blocks the copy. Change wire data only. Keep `units`,
+`capture`, `checks` and the steps of each scenario as they are: GATE 2 reads
+them, and `standin publish` refuses a bundle that changes them.
 
 ## Finish
 

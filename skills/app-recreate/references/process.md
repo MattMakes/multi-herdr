@@ -103,7 +103,8 @@ decision.
 `recreate gate1 --task C --decision FILE` records the operator's decision in
 `O/gate1-decision.json` (see [gate authority](authority.md)). It refuses in a
 fleet pane. `recreate gate1 --task C --check` exits 0 only when
-GATE 1 is approved. Exit 0 approved, 4 stopped (`proceed` false), 2 refused.
+GATE 1 is approved and the trusted `C/graph.json` has the `graph_sha256` that
+the approval holds. Exit 0 approved, 4 stopped (`proceed` false), 2 refused.
 
 The decision file is a JSON object (schema `gate1-decision`):
 
@@ -131,6 +132,8 @@ changed. A recorded stop is final.
 - a `build` capability depends on a `later` or `never` capability;
 - a capability has a reserved id, `scaffold` or `standin`;
 - an auditor role runs;
+- the last auditor ended `error`. Spawn an auditor again, then run `triage`
+  again. A task with no auditor run can be approved;
 - a build role started. After that, `gate1` records only a stop.
 
 ## Roles
@@ -173,9 +176,9 @@ each DONE line. Until then the scope stays busy.
 
 Exit 0, 2, 12 a bad result. A change outside the role's write paths is a
 **domain incident**. It is recorded in `A/incidents/`, with a copy under `C`
-for the reader, and the unit or the whole task stops. A copy under `C` with no
-record in A also stops the task. When a pane ended with no result, `status` lists the `close` command
-of that role. Run it to free the scope.
+for the reader. Only the record in A stops the unit or the whole task. A copy
+under `C` stops nothing. When a pane ended with no result, `status` lists the
+`close` command of that role. Run it to free the scope.
 
 ### status and next
 
@@ -211,6 +214,12 @@ is staged, it lists `export --dest D` for the operator.
 
 ## Cross the wall and build
 
+`D` holds unchecked drafts. The analyst writes `D/drafts/<unit>/` directly,
+and the sanitizer reads and changes the same folder. The wall is between `D`
+and `K`. No clean role can read `D`. Only `handoff` and `standin publish`
+copy bytes from `D` to `K`, and each checks the sanitizer result of those
+exact bytes first.
+
 ### scan
 
 `recreate scan --task C <file>...` runs the leakage scan on files in `D` or
@@ -218,7 +227,8 @@ is staged, it lists `export --dest D` for the operator.
 sanitizer of that draft starts, and again after the draft changes. A pass on a
 draft is recorded in `A` with the digest of the draft. `spawn sanitizer
 --unit U` refuses when a file of `D/drafts/U/` has no passed scan of its
-current bytes.
+current bytes. When the scan of the current draft failed, `next` lists a new
+analyst for the unit, and not the same scan again.
 
 ### handoff
 
@@ -240,6 +250,15 @@ whose fingerprint coverage is not complete. A draft that leaks is copied to
 `D/quarantine-cr/` with an incident record.
 Exit 0, 1 when a draft is rejected, 2.
 
+Exit 1 does not mean that no unit moved. The output has 1 `handed off <unit>`
+line for each unit that moved and 1 `REJECTED` line for each problem. Before a
+new package, `handoff` checks each unit of the current package again. A unit
+that fails this check leaves the package, and its `REJECTED` line says "hand
+off its draft again". When `K/handoff/package.json` does not match its record
+in A, `handoff` starts a new package and says so: hand off the draft of each
+earlier unit again. After a failed write of the package, the gates refuse the
+handed-off set until the next handoff.
+
 ### contract
 
 `recreate contract --task C` checks `K/contract.json` against the schema, the
@@ -260,7 +279,7 @@ checks, and a 7th check for a replayed unit:
 | Check | What passes |
 | --- | --- |
 | `handoff-integrity` | the handed-off spec did not change |
-| `domain-snapshot` | no domain incident is open in A or in the copy under C |
+| `domain-snapshot` | no domain incident record of the task or of the unit is in A |
 | `reviewer-coverage` | `review.json` is the report of the last done reviewer, of these files; `verdicts` has `pass` for each behavior and scenario, and `scenarios` has `pass` for each scenario |
 | `security-resweep` | the clean files have no threat and no high or critical finding |
 | `copied-text` | no copied text, and each file is text that it can read |
@@ -304,8 +323,9 @@ unit an `error` row, when a folder:
 - is not an absolute real path (a symlink, a `.` or `..` part), or is not a
   folder;
 - is the home folder or holds it;
-- holds or is inside a root of the state base, a credential folder of the
-  operator or the source input;
+- holds or is inside the state base of the task or the fleet state base
+  (this includes `K`), a credential folder of the operator or the source
+  input;
 - holds or is inside a place that can hold credentials, such as `~/.ssh`,
   `~/.aws`, `~/.config`, `~/.cargo`, `~/.gem` or `~/.local/state`;
 - holds a file with a credential name (`.netrc`, `.npmrc`, `.pypirc`,
@@ -329,9 +349,14 @@ and its missing steps. A scenario with a step that the replay cannot check is
 steps. A scenario of another unit does not change the result of this unit.
 
 On Linux, `verify` runs this server inside the `bwrap` sandbox of each test
-command. `recreate standin test` has no Linux sandbox: it exits 2 without
-`--no-sandbox`. A reviewer who cannot run a test command does not report it as
-passed.
+command. `recreate standin test` uses only `sandbox-exec`, and a caller
+sandbox does not count. Where `sandbox-exec` cannot start (Linux, or a fleet
+pane on macOS), it exits 2 without `--no-sandbox`. In a fleet pane, a writer
+or a reviewer runs it with `--no-sandbox`, and the pane sandbox then holds the
+test command. The pane sandbox of a writer or a reviewer has no network. When
+it refuses the connection to the stand-in, the test cannot run in the pane.
+This is a known limit of the role sandbox. A reviewer who cannot run a test
+command does not report it as passed, and names the limit in `questions`.
 
 #### Waiting rows
 
@@ -369,7 +394,8 @@ the scaffold are `passed`, `failed`, `blocked` or `incident`. Exit 0 or 2.
 [--code-similarity F] [--prose-similarity F] [--min-tokens N] [--line-run N]
 [--data-run N]` runs the copied-text check alone, on `K/units/<U>/out/`, or on
 `K/out/` for unit `scaffold`. It uses the references of GATE 2: the outside
-source, the captured web scripts and the handed-off specs. It writes no file.
+source, the captured web scripts with the source-map originals of each
+capture, and the handed-off specs. It writes no file.
 It prints `status`, `unchecked`, `references`, `fixes` and `notes`. `verify`
 also runs the check, and only `verify` writes `K/units/<U>/fixes.json`.
 

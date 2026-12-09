@@ -485,7 +485,7 @@ macOS Seatbelt does not nest, and horch refuses `sandbox.excludedCommands`
 ([ADR 0022](../docs/adr/0022-sandboxed-claude-panes-force-sandbox-keys-horch-sets.md)).
 So no pane runs the outside app. `intake-observer` writes an observation
 plan, and `app-recreator` sends the operator the
-`recreate observe-run --task <T> --plan <plan>` command that `recreate`
+`recreate observe-run --task <T> --plan <plan> --plan-sha256 <digest>` command that `recreate`
 prints. An export to a folder outside the app base is also a command for
 the operator: `recreate export --task <T> --dest <path>`.
 

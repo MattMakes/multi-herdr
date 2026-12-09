@@ -79,10 +79,12 @@ a name is public. No component proves it.
 
 ## Sandboxed runner
 
-`recreate observe-run --task C --plan C/runs/<name>.json` runs 1 command of
-the outside app. It runs a plan only when the last observer of run `<name>`
-ended `done`, and the plan bytes have the digest that the observer result
-holds. A direct run takes `-- <program> [args...]` with
+`recreate observe-run --task C --plan C/runs/<name>.json --plan-sha256
+<digest>` runs 1 command of the outside app. It runs a plan only when the
+last observer of run `<name>` ended `done`, and the plan bytes have the
+digest that the observer result holds. `--plan-sha256` is required with
+`--plan`, and must be that digest: `next` shows it in the `observe-run`
+entry. A direct run takes `-- <program> [args...]` with
 `--timeout`, `--max-output-bytes`, `--loopback-port N` (repeat it) and
 `--workdir`. `--secrets-file` redacts declared secrets from the tails, `argv`
 and errors in `run.json`. `--probe` prints the mode that works on this host.

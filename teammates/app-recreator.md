@@ -92,7 +92,8 @@ Observation runs: you do not run the outside app. Your pane runs in a Claude
 Code sandbox, and macOS cannot start a second sandbox inside it
 (`sandbox-exec` exits 71). `intake-observer` writes an observation plan to
 `runs/` of the task. For each plan, `recreate` prints the exact command
-`recreate observe-run --task <T> --plan <plan>`. Do not run that command.
+`recreate observe-run --task <T> --plan <plan> --plan-sha256 <digest>`. Do
+not run that command.
 Send it to the operator with `horch tell orchestrator` as a BLOCKED line,
 then end your turn. Continue when the operator reports that it ran.
 

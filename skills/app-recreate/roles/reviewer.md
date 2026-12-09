@@ -56,16 +56,21 @@ write only under `$TMPDIR`.
 GATE 2 gives each command the variable `RECREATE_RESULTS`. The tests must
 append 1 line `{"id": "<id>", "result": "pass" | "fail"}` to that file for
 each `behavior_id` and each `scenario_id` of the spec. Check that they do. A
-missing id, an unknown id, 2 results for 1 id or a `fail` fails the unit.
+missing id, an unknown id, different results for 1 id or a `fail` fails the
+unit. The same result for 1 id from 2 commands is allowed: GATE 2 merges the
+lines of all the commands of the unit.
 
 A unit with an `http` test seam that does not say `"replay": "none"` is
 replayed. For such a unit, your brief names `K/standin/bundle.json`. A test
 takes the server address from `RECREATE_STANDIN_URL`. Run each test command
 with `recreate standin test --bundle K/standin/bundle.json -- <test command>`,
-and record the test command alone in `verification`. GATE 2 also replays the
+and record the test command alone in `verification`. In a fleet pane, add
+`--no-sandbox` after `test`: Seatbelt does not nest, and your pane sandbox
+holds the command. Your pane has no network, so the test can fail to reach
+the stand-in. GATE 2 also replays the
 scenarios of the bundle that name the unit. A scenario that the replay cannot
 check in full is `incomplete`, and the unit does not pass. When you cannot run
-a test command, do not report it as passed.
+a test command, do not report it as passed. Name the reason in `questions`.
 
 ## The scaffold unit
 

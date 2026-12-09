@@ -71,7 +71,9 @@ the thread count to hide it.
 same `test_*.py` files as `python3 -m unittest discover`, and runs each file
 in its own `python3 -B -m unittest` process with its own `TMPDIR`. The pool
 has 1 process per core. `--jobs <n>` sets the pool size and `--timeout <s>`
-sets the limit for 1 file (default 900 s). On 18 cores the suite takes about
+sets the limit for 1 file (default 900 s, at most 86400 s; a value that is
+not finite is refused). On SIGTERM the runner ends the process group of each
+test file and removes its temporary folders. On 18 cores the suite takes about
 4 minutes. The serial command takes about 20 minutes.
 
 The runner fails when a file fails, has an import error, runs 0 tests, ends by

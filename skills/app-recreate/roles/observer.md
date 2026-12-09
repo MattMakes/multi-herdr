@@ -22,7 +22,7 @@ plan, `C/runs/<run-id>.json`, and the operator runs it with
 | --- | --- | --- |
 | `argv` | required: the program and its arguments, as a list of strings. No shell reads it. | none |
 | `timeout_seconds` | 0.1 to 3600 | 60 |
-| `max_output_bytes` | 1 to 67108864, per stream | 1048576 |
+| `max_output_bytes` | 4096 to 67108864, per stream | 1048576 |
 | `loopback_ports` | at most 16 port numbers, 1 to 65535; the run can reach `127.0.0.1` on those ports only (macOS only) | `[]` |
 | `workdir` | the start folder, relative to `C/quarantine/`, for example `src` | an empty run folder |
 
