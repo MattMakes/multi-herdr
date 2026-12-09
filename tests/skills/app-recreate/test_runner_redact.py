@@ -150,7 +150,7 @@ def b64_inside(raw: bytes, rng: random.Random) -> str:
 
 
 def random_text(rng: random.Random) -> str:
-    return "".join(rng.choice('ab,:[]{}"\\ \né') for _ in range(rng.randint(0, 8)))
+    return "".join(rng.choice('ab,:[]{}"\\ \n' + chr(0xE9)) for _ in range(rng.randint(0, 8)))
 
 
 def random_json(rng: random.Random, depth: int):
