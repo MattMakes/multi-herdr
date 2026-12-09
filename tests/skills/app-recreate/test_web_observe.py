@@ -93,6 +93,7 @@ class WebMock:
         self.times: list[tuple[str, float]] = []
         self.local = {"theme": "dark", "auth_token": "tok-value-123456"}
         self.seed: tuple[dict, list] | None = None
+        self.popups_blocked = True
 
     def commands(self, method: str) -> list[dict]:
         return self.server.find(method)
@@ -103,7 +104,7 @@ class WebMock:
         for event, params in self.events_on.pop(method, []):
             peer.event(event, params, msg.get("sessionId"))
         handler = getattr(self, "on_" + method.replace(".", "_"), None)
-        if method in self.failing:
+        if method in self.failing and msg.get("params", {}).get("expression") != cdp.POPUP_PROBE:
             text = self.error_text.get(method, f"{method} failed")
             peer.text({"id": msg["id"], "error": {"code": -32000, "message": text}})
         elif handler is None:
@@ -153,6 +154,8 @@ class WebMock:
         peer.reply(msg, self.target(msg))
 
     def evaluate(self, expression: str):
+        if expression == cdp.POPUP_PROBE:
+            return self.popups_blocked
         if expression == "location.href":
             return self.location
         if "Object.entries(localStorage)" in expression:
@@ -1447,6 +1450,30 @@ class ScenarioTest(WebCase):
         clicks = [c for c in mock.commands("Runtime.evaluate") if ".click()" in c["params"]["expression"]]
         self.assertEqual(clicks, [])
 
+    def test_a_refusal_is_counted_when_the_event_queue_drops_its_event(self):
+        mock = WebMock(self)
+        mock.events_on["Network.getCookies"] = [("Fetch.requestPaused", {
+            "requestId": "P5", "request": {"url": "http://evil.test/dropped"}, "resourceType": "Document",
+            "frameId": "F1"})]
+        plan = web_observe.LivePlan(web_observe.Output(self.t, []), mock.server.ws_url, cdp.Allowlist([ALLOWED]),
+                                    [ALLOWED], [{"action": "navigate", "url": ALLOWED + "/"},
+                                                {"action": "click", "selector": "#ok"}], None, 5.0)
+        with patch.object(cdp, "MAX_EVENTS", 0):
+            result = web_observe.observe_live(plan)
+        self.assertEqual([s["status"] for s in result.steps], ["failed", "cancelled"])
+        self.assertEqual(result.steps[0]["error"]["code"], "origin_refused")
+        clicks = [c for c in mock.commands("Runtime.evaluate") if ".click()" in c["params"]["expression"]]
+        self.assertEqual(clicks, [])
+
+    def test_a_chrome_that_lets_a_page_open_a_popup_is_refused_before_navigation(self):
+        mock = WebMock(self)
+        mock.popups_blocked = False
+        r = self.run_scenario(mock, {"name": "popup", "steps": [{"action": "navigate", "url": ALLOWED + "/"}]})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("chrome_refused", r.stderr)
+        self.assertEqual(mock.commands("Page.navigate"), [])
+        self.assertEqual(list((self.c / "runs").glob("*/capture.json")), [])
+
     def test_a_scenario_is_recorded_in_the_authority_root(self):
         mock = WebMock(self)
         r = self.run_scenario(mock, {"name": "recorded", "steps": [{"action": "navigate", "url": ALLOWED + "/"}]})
@@ -1578,7 +1605,7 @@ class ScenarioTest(WebCase):
         r = self.run_scenario(mock, {"name": "pause", "steps": [{"action": "wait", "ms": 400}]})
         self.assertEqual(r.returncode, 0, r.stderr)
         methods = [method for method, _ in mock.times]
-        after = methods.index("Runtime.evaluate")
+        after = methods.index("Runtime.evaluate", methods.index("Debugger.enable"))
         self.assertEqual(methods[after - 1], "Debugger.enable")
         self.assertGreaterEqual(mock.times[after][1] - mock.times[after - 1][1], 0.4)
 

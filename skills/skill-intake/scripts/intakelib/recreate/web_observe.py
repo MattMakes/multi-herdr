@@ -1356,11 +1356,9 @@ class ObservedTab(cdp.Tab):
     def _observe(self, event: dict) -> None:
         self.observer.event(event)
 
-    def pump(self) -> int:
-        return self.recording()["dropped"]
-
     def start(self) -> None:
         self._open()
+        self.refuse_open_popups()
         self.observer.main_frames.add(self.target_id)
         self.send("Fetch.enable", {"patterns": FETCH_PATTERNS})
         for domain in ("Runtime.enable", "Debugger.enable"):
@@ -1409,6 +1407,7 @@ class Session:
         self.shots = 0
         self.reported = False
         self.lost_at = 0
+        self.blocked = 0
 
     def seed(self, seed: dict) -> None:
         self.recorder.data["storage"]["seeded"] = {area: _storage_pairs(list(map(list, seed[area].items())))
@@ -1443,13 +1442,21 @@ class Session:
         return isinstance(text, str) and step.get("text", "") in text
 
     def pump(self) -> None:
-        self.recorder.data["lost"] = self.tab.pump()
+        record = self.tab.recording()
+        self.recorder.data["lost"] = record["dropped"]
+        self.blocked = record["blocked"]
+
+    def refused(self) -> bool:
+        return bool(self.observer.refused) or self.blocked > 0
 
     def refusal(self) -> dict | None:
         self.pump()
-        if not self.observer.refused:
+        if not self.refused():
             return None
         self.reported = True
+        if not self.observer.refused:
+            return {"code": "origin_refused", "message": "the observer blocked a page load outside the origin allowlist; "
+                    "the client dropped the event that names it"}
         shown = self.recorder.text.clip(self.observer.refused[0], TEXT_LIMIT)
         return {"code": "origin_refused", "message": f"the observer blocked a page load of {shown}: it is outside the origin allowlist"}
 
@@ -1817,7 +1824,7 @@ def _unresolved(record: dict, stage: str, code: str) -> None:
 
 
 def _final_shot(session: Session) -> None:
-    if session.observer.refused:
+    if session.refused():
         return
     failure = _collect(session, {}, "final_screenshot", _shot_evidence)
     if failure:
@@ -1838,7 +1845,7 @@ def _final(session: Session, store: Scripts) -> None:
 
 
 def _late_refusal(session: Session) -> None:
-    if session.observer.refused and not session.reported:
+    if session.refused() and not session.reported:
         session.recorder.data["failures"].append(dict(REFUSED))
 
 
