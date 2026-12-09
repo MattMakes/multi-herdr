@@ -278,6 +278,7 @@ NEEDS_SANDBOX = "the host has no usable OS sandbox for direct runs"
 class Gate2Case(RecreateTestCase):
     def setUp(self) -> None:
         super().setUp()
+        self.verified = "verify: none"
         self.task = state.create(self.state / "app-recreate")
         self.c, self.d, self.k = self.task.c, self.task.d, self.task.k
         self.write_outside_side()
@@ -465,11 +466,14 @@ class Gate2Case(RecreateTestCase):
     def verify(self, *units: str, env: dict | None = None) -> tuple[int, dict]:
         flags = [x for u in units for x in ("--unit", u)]
         r = self.cli("verify", "--task", self.c, *flags, env=env)
+        self.verified = f"verify exit {r.returncode}\nstdout: {r.stdout}\nstderr: {r.stderr}"
         self.assertIn(r.returncode, (0, EXIT_NOT_PASSED, EXIT_UNVERIFIED), r.stdout + r.stderr)
         return r.returncode, json.loads(r.stdout)
 
     def record(self, unit: str) -> dict:
-        doc = json.loads((self.c / "units" / unit / "verify.json").read_text(encoding="utf-8"))
+        path = self.c / "units" / unit / "verify.json"
+        self.assertTrue(path.is_file(), f"no record of {unit}; last {self.verified}")
+        doc = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(self.schema_errors(doc, "unit-verify"), [])
         return doc
 
@@ -1431,7 +1435,8 @@ class SnapshotTest(Gate2Case):
         from intakelib.recreate import app_report, cmd_status
 
         self.write_scaffold()
-        self.verify(SCAFFOLD, LEDGER)
+        code, _ = self.verify(SCAFFOLD, LEDGER)
+        self.assertEqual(code, 0, f"{self.verified}\nscaffold run output:\n{self.tail(SCAFFOLD)}")
         self.assertEqual(self.record(LEDGER)["status"], PASSED)
         self.assertEqual(self.outcomes(self.report())[LEDGER], PASSED)
         units = [{"unit": LEDGER, "state": "written"}]
