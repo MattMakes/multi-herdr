@@ -1264,6 +1264,7 @@ class LiveCaptureTest(WebCase):
         self.assertLess(len(json.dumps(capture["http"])), 30000)
         self.assertGreater(capture["omitted"]["capture_budget"], 0)
         padded = [tx for tx in capture["http"] if tx["url"].startswith(ALLOWED + "/h")]
+        self.assertIn({"stage": "body", "code": "capture_budget"}, [tx["failure"] for tx in padded])
         for tx in padded:
             if not tx["response_headers"]:
                 self.assertEqual(tx["failure"], {"stage": "body", "code": "capture_budget"})
