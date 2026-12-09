@@ -59,21 +59,26 @@ writes: known fields, clean ids, and text that passes the leakage scan of the
 task. Other content stops the export with exit 2:
 
 - each record row has a path outside `.git` and `.recreate`, that passes the
-  leakage scan, the mode `100644` or `100755`, and owners that are clean
-  unit ids, `@scaffold` or `@generated`;
+  leakage scan, and exactly the fields `sha256`, `mode` and `owners`:
+  `sha256` is 64 lowercase hex digits, the mode is `100644` or `100755`, and
+  the owners are clean unit ids, `@scaffold` or `@generated`;
 - each asset row has `kind` equal to the prefix of its slot, an integer
   `width` and `height`, the status `needed`, and `used_by` of clean ids.
 
 A file of the committed tree that the export does not write, with the bytes
-of a file of the outside app, stops the export with exit 5. A changed
+of a file of the outside app, stops the export with exit 5. This check also
+runs before the export reports `unchanged`. The export trusts a record row
+only for a path that git tracks in HEAD. A changed
 scaffold file stops the export with exit 2, and the units of earlier exports
 stay.
 
 Under the task transition, before it publishes, the export checks again
 GATE 1, the task incidents, the current passes and the records of GATE 2. A
 change stops it. Under the index lock, it checks that `HEAD` and `.git` are
-the ones that it checked, and that each file that it writes or removes is
-unchanged. A change stops it, and it restores the files.
+the ones that it checked, that the index holds no change that a person staged,
+and that each file that it writes or removes is unchanged. A file that it
+writes must still exist. A change stops it, and it restores the files. A
+staged change stays in the index.
 
 The export runs no git hook, filter or fsmonitor, and it reads no system or
 global git config. It refuses a repository whose config sets `filter.*`,
@@ -116,14 +121,15 @@ export stops with exit 2.
 verified copy of each new and generated file of this export. The manifest
 lists the files, their modes, the planned removals, the integration result
 and its excluded paths, and in `retained` each earlier file that stays in the
-repository but is not in `tree/`. `export` records the manifest in A. It holds
-no path of C or D.
+committed tree but is not in `tree/`, with the digest and mode of the
+committed file. A staged manifest gives the digest and mode that the export
+record names. `export` records the manifest in A. It holds no path of C or D.
 
 | Exit | Meaning |
 | --- | --- |
 | 0 | exported, or unchanged |
 | 1 | git failed |
-| 2 | refused: a halted task, no unit passed, a bad destination, a `--dest` other than the GATE 1 destination, a `.git/index.lock`, earlier metadata that an export did not write, uncommitted changes, a git config that runs a program, the branch exists with another tree, another export runs, an owner conflict, an unsafe path, a failed write, or a person changed a file that the export writes or removes |
+| 2 | refused: a halted task, no unit passed, a bad destination, a `--dest` other than the GATE 1 destination, a `.git/index.lock`, earlier metadata that an export did not write, uncommitted changes, a git config that runs a program, the branch exists with another tree, another export runs, an owner conflict, an unsafe path, a failed write, a person changed a file that the export writes or removes, a person deleted a file that the export writes, a file that git does not track in HEAD is at a path that the export writes or removes, or a person staged a change while the export ran |
 | 3 | staged: this pane cannot write the destination |
 | 5 | integrity failure |
 | 6 | integration failure: a contract command fails on the exported tree |

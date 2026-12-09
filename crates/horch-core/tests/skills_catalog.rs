@@ -1824,3 +1824,48 @@ fn the_web_reference_gives_the_sourcemap_command_no_task_and_no_secrets() {
     assert!(text.contains("Each `web` command except `web sourcemap` needs a task."));
     assert!(text.contains("`web sourcemap` takes no task and no secrets file."));
 }
+
+#[test]
+fn the_skill_text_names_handoff_lost_and_the_plan_byte_order_mark_rule() {
+    assert!(
+        python_text("cmd_status.py").contains("return {\"handoff_lost\": lost} if lost else {}")
+    );
+    assert!(python_text("app_scan.py").contains("if raw.startswith(codecs.BOM_UTF8):"));
+    let process = flat(section(
+        &bundled_text("app-recreate/references/process.md"),
+        "### status and next",
+    ));
+    assert!(process.contains(
+        "when a handed-off spec does not match the package, it also prints `handoff_lost`: \
+         each unit with its reason. Hand off the draft of each such unit again."
+    ));
+    let observer = flat(&bundled_text("app-recreate/roles/observer.md"));
+    assert!(observer.contains(
+        "Write the file as UTF-8 with no byte order mark. Settlement refuses a plan with a \
+         byte order mark or a repeated key."
+    ));
+}
+
+#[test]
+fn the_export_reference_gives_the_committed_retained_digest_and_each_exit_2_change() {
+    let export = python_text("export.py");
+    assert!(export.contains("return (row[\"sha256\"], row[\"mode\"]) if e.delivered is None"));
+    assert!(
+        export.contains("return DELETED if rel in e.tracked and rel not in e.removed else None")
+    );
+    assert!(export.contains("def _same_index(e: Export, repo: Repo) -> None:"));
+    let text = flat(&bundled_text(
+        "app-recreate/references/export-and-compare.md",
+    ));
+    assert!(text.contains(
+        "in `retained` each earlier file that stays in the committed tree but is not in \
+         `tree/`, with the digest and mode of the committed file. A staged manifest gives \
+         the digest and mode that the export record names."
+    ));
+    assert!(text.contains(
+        "a person changed a file that the export writes or removes, a person deleted a file \
+         that the export writes, a file that git does not track in HEAD is at a path that the \
+         export writes or removes, or a person staged a change while the export ran |"
+    ));
+    assert!(!text.contains("stays in the repository but is not in `tree/`"));
+}

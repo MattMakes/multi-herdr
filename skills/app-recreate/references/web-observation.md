@@ -79,7 +79,10 @@ handoff. A step during which the client dropped events gets the error
 `events_lost`, and the later steps still run. Each script row has
 `originals`: each `sourcesContent` text of its source map, stored as
 `C/runs/<capture-id>/scripts/<sha256>.src`. GATE 2 uses these texts as
-references of the copied-text check. A capture whose merged fingerprints
+references of the copied-text check. A script or a `sourcesContent` text over
+8 MiB, the read limit of GATE 2, gets no fingerprint and makes the
+fingerprint coverage incomplete. Such a `sourcesContent` text is not stored
+and has no `originals` row. A capture whose merged fingerprints
 would be over 256 MiB stops with `fingerprints_too_large`.
 
 Exit 0 done, 1 a failed step or a browser failure, 2 caller mistake.

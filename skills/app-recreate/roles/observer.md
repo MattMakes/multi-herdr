@@ -26,7 +26,8 @@ plan, `C/runs/<run-id>.json`, and the operator runs it with
 | `loopback_ports` | at most 16 port numbers, 1 to 65535; the run can reach `127.0.0.1` on those ports only (macOS only) | `[]` |
 | `workdir` | the start folder, relative to `C/quarantine/`, for example `src` | an empty run folder |
 
-The plan file is at most 64 KiB. The run has no external network. It gets a
+Write the file as UTF-8 with no byte order mark. Settlement refuses a plan
+with a byte order mark or a repeated key. The plan file is at most 64 KiB. The run has no external network. It gets a
 scrubbed environment. It reads only the system folders, `C/quarantine/` and
 its own run folders. So the program must be in a system folder or in
 `C/quarantine/`. `observe-run` refuses another program. It writes only to

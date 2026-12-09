@@ -84,7 +84,8 @@ a name is public. No component proves it.
 last observer of run `<name>` ended `done`, and the plan bytes have the
 digest that the observer result holds. `--plan-sha256` is required with
 `--plan`, and must be that digest: `next` shows it in the `observe-run`
-entry. A direct run takes `-- <program> [args...]` with
+entry. When the settled plan does not parse, `status` and `next` stop with
+exit 2: spawn the observer of the run again. A direct run takes `-- <program> [args...]` with
 `--timeout`, `--max-output-bytes`, `--loopback-port N` (repeat it) and
 `--workdir`. `--secrets-file` redacts declared secrets from the tails, `argv`
 and errors in `run.json`. `--probe` prints the mode that works on this host.

@@ -185,6 +185,9 @@ under `C` stops nothing. When a pane ended with no result, `status` lists the
 `recreate status --task C` prints the GATE 1 state, each unit with its state
 and wave, the active roles and `next`. In plain mode it also prints `drafts`:
 the `unit`, `sha256` and `approved` of each `D/drafts/<unit>/spec.json`.
+In each mode, when a handed-off spec does not match the package, it also
+prints `handoff_lost`: each unit with its reason. Hand off the draft of each
+such unit again.
 `recreate next --task C` prints only
 `next`: each entry has an `actor` (`controller` or `operator`), a `step` and
 an `argv`. `next` is empty when a task incident halted the run. Exit 0 or 2.
@@ -257,7 +260,8 @@ that fails this check leaves the package, and its `REJECTED` line says "hand
 off its draft again". When `K/handoff/package.json` does not match its record
 in A, `handoff` starts a new package and says so: hand off the draft of each
 earlier unit again. After a failed write of the package, the gates refuse the
-handed-off set until the next handoff.
+handed-off set until the next handoff. When the restore after that failed
+write also fails, the message names each unit to hand off again.
 
 ### contract
 
