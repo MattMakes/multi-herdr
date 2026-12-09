@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .. import schema
 from ..task import MANIFEST, Task, TaskError
-from . import app_domain, app_handoff, app_roles, app_scan, app_triage, authority, export, gate1, gate2, standin, state
+from . import app_domain, app_handoff, app_roles, app_scan, app_triage, authority, export, gate1, gate2, runner, standin, state
 
 HELP = "print the unit states, the dependency waves, the active role workers and the next runnable actions"
 MAX_REVIEWS = 3
@@ -497,20 +497,19 @@ def _pending_plan(t: Task, w: dict) -> bytes | None:
     return data if digest == w.get("plan_sha256") and not _consumed(t, digest) else None
 
 
-def _ports(data: bytes) -> list:
+def _ports(run_id: str, data: bytes) -> list[int]:
     try:
-        doc = app_scan.parse_json(data, "plan")
-    except app_scan.ArtifactError:
-        return []
-    ports = doc.get("loopback_ports", []) if isinstance(doc, dict) else None
-    return ports if isinstance(ports, list) else []
+        return list(runner.request_of_plan(f"runs/{run_id}.json", data).loopback_ports)
+    except TaskError as e:
+        raise TaskError(f"the settled plan of run {run_id!r} cannot run: {e}. Spawn the observer of run "
+                        f"{run_id!r} again to write a new plan") from e
 
 
 def _observe_step(t: Task, w: dict, data: bytes) -> dict:
     plan = t.c / "runs" / f"{w['run_id']}.json"
     argv = ["observe-run", "--task", str(t.c), "--plan", str(plan), "--plan-sha256", w["plan_sha256"]]
     return {**action("observe-run", None, None, argv, "operator"), "plan_sha256": w["plan_sha256"],
-            "loopback_ports": _ports(data)}
+            "loopback_ports": _ports(w["run_id"], data)}
 
 
 def observer_actions(t: Task, workers: list[dict]) -> list[dict]:

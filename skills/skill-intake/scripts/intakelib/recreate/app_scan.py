@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import codecs
 import fcntl
 import hashlib
 import html
@@ -685,6 +686,8 @@ def _depth_ok(value) -> bool:
 
 
 def _decode(raw: bytes, name: str) -> str:
+    if raw.startswith(codecs.BOM_UTF8):
+        raise NotJson(f"{name} starts with a UTF-8 byte order mark; write UTF-8 JSON with no byte order mark")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError as e:

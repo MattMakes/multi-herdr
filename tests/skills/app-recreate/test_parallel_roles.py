@@ -1053,6 +1053,27 @@ class ObserverPlanTest(ParallelRolesTest):
         step = next(a for a in self.next_actions() if a["step"] == "observe-run")
         self.assertEqual((step["loopback_ports"], step["plan_sha256"]), ([8080], sha256(plan)))
 
+    def write_bom_plan(self, run_id: str) -> Path:
+        plan = self.c / "runs" / f"{run_id}.json"
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_bytes(b"\xef\xbb\xbf" + json.dumps({"argv": ["./app"], "loopback_ports": [8080]}).encode())
+        return plan
+
+    def test_a_plan_with_a_byte_order_mark_fails_the_settlement(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        r = self.settle(start, [self.write_bom_plan("smoke")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn("byte order mark", r.stderr)
+        self.assertEqual([a for a in self.next_actions() if a["step"] == "observe-run"], [])
+
+    def test_the_preview_of_a_settled_plan_that_does_not_parse_is_an_error(self) -> None:
+        plan = self.write_bom_plan("smoke")
+        observer = {"role": "observer", "run_id": "smoke", "state": "done", "plan_sha256": sha256(plan)}
+        with self.assertRaises(app_roles.TaskError) as caught:
+            cmd_status.observer_actions(self.task, [observer])
+        self.assertIn("byte order mark", str(caught.exception))
+        self.assertIn("smoke", str(caught.exception))
+
     def test_a_run_record_of_other_plan_bytes_does_not_consume_the_plan(self) -> None:
         start = self.spawn("observer", "--run-id", "smoke")
         plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})

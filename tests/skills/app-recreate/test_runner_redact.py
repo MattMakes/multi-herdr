@@ -455,6 +455,22 @@ class PlanTests(RecreateCase):
         request = runner.plan_request(state.load(str(self.c)), str(plan), latest)
         self.assertEqual(request.loopback_ports, (8080,))
 
+    def test_a_plan_that_the_preview_parser_refuses_does_not_run(self) -> None:
+        body = json.dumps({"argv": ["/usr/bin/true"], "loopback_ports": [8080]})
+        cases = {
+            "bom": (b"\xef\xbb\xbf" + body.encode(), "byte order mark"),
+            "utf16": (body.encode("utf-16"), "not UTF-8"),
+            "repeated": (b'{"argv": ["/usr/bin/false"], "argv": ["/usr/bin/true"]}', "repeats the key"),
+        }
+        for name, (data, reason) in cases.items():
+            with self.subTest(name=name):
+                plan = self.c / "runs" / f"{name}.json"
+                plan.write_bytes(data)
+                digest = settle_observer(self.c, plan)
+                with self.assertRaises(TaskError) as caught:
+                    runner.plan_request(state.load(str(self.c)), str(plan), digest)
+                self.assertIn(reason, str(caught.exception))
+
 
 class LaunchTests(RecreateCase):
     def run_dirs(self) -> list[Path]:

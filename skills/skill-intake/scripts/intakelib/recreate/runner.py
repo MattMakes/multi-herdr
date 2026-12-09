@@ -3,7 +3,6 @@ from __future__ import annotations
 import ctypes
 import functools
 import hashlib
-import json
 import math
 import os
 import re
@@ -23,7 +22,7 @@ from pathlib import Path
 
 from .. import sandbox, task
 from ..task import Task, TaskError
-from . import app_roles, authority, redact, state
+from . import app_roles, app_scan, authority, redact, state
 
 REFUSED = 13
 RUN_ID_ENV = "APP_RECREATE_RUN_ID"
@@ -298,15 +297,22 @@ def _plan_path(t: Task, given: str) -> str:
 
 def parse_plan(rel: str, data: bytes) -> dict:
     try:
-        plan = json.loads(data)
-    except (ValueError, RecursionError) as e:
-        raise TaskError(f"refused: the plan {rel} is not JSON: {e}") from e
+        plan = app_scan.parse_json(data, f"the plan {rel}")
+    except app_scan.ArtifactError as e:
+        raise TaskError(f"refused: {e}") from e
     if not isinstance(plan, dict):
         raise TaskError("refused: the plan must be a JSON object")
     unknown = sorted(set(plan) - PLAN_KEYS)
     if unknown or "argv" not in plan:
         raise TaskError(f"refused: the plan needs argv and takes only {sorted(PLAN_KEYS)}; unknown: {unknown}")
     return plan
+
+
+def request_of_plan(rel: str, data: bytes) -> Request:
+    plan = parse_plan(rel, data)
+    return make_request(plan["argv"], plan.get("timeout_seconds", DEFAULT_TIMEOUT),
+                        plan.get("max_output_bytes", DEFAULT_OUTPUT), plan.get("loopback_ports", []),
+                        plan.get("workdir"), plan=rel)
 
 
 def _settled_digest(t: Task, rel: str) -> str:
@@ -320,25 +326,22 @@ def _settled_digest(t: Task, rel: str) -> str:
     return digest
 
 
-def _settled_plan(t: Task, rel: str) -> tuple[dict, str]:
+def _settled_plan(t: Task, rel: str) -> tuple[Request, str]:
     digest = _settled_digest(t, rel)
     data = read_under(t.c, rel, PLAN_LIMIT)
     if hashlib.sha256(data).hexdigest() != digest:
         raise TaskError(f"refused: the plan {rel} changed after its observer settled it; nothing ran. "
                         f"Spawn the observer again to get a new plan")
-    return parse_plan(rel, data), digest
+    return request_of_plan(rel, data), digest
 
 
 def plan_request(t: Task, given: str, expected: str) -> Request:
     rel = _plan_path(t, given)
-    plan, digest = _settled_plan(t, rel)
+    request, digest = _settled_plan(t, rel)
     if digest != expected:
         raise TaskError(f"refused: the settled plan {rel} has sha256 {digest}, not the --plan-sha256 of this "
                         f"command; the observer settled it again after recreate next showed the command. Nothing "
                         f"ran. Run recreate next and use its new observe-run command")
-    request = make_request(plan["argv"], plan.get("timeout_seconds", DEFAULT_TIMEOUT),
-                           plan.get("max_output_bytes", DEFAULT_OUTPUT), plan.get("loopback_ports", []),
-                           plan.get("workdir"), plan=rel)
     return replace(request, plan_sha256=digest)
 
 
