@@ -1489,7 +1489,6 @@ def _undone(e: Export, err: Exception, journal: Journal, problems: list[str]) ->
 
 
 def _transaction(e: Export, repo: Repo) -> None:
-    _same_head(e, repo)
     journal = Journal()
     try:
         _apply(e, repo.root, journal)
@@ -1577,13 +1576,14 @@ def _test_tree(e: Export, tree: str) -> None:
 
 
 def _commit(e: Export, root: int, base: str | None, tree: str) -> dict:
-    branch = _target_branch(e, base)
-    commit = _commit_tree(e, tree, base)
+    target = (_target_branch(e, base), _commit_tree(e, tree, base))
     with state.transition(e.t):
         _recheck(e)
         with _git_dir(e, root) as git_dir, _index_lock(e, git_dir) as lock:
-            _transaction(e, Repo(root, git_dir, lock, branch, commit))
-    return {"commit": commit, "branch": branch, "unchanged": False}
+            repo = Repo(root, git_dir, lock, *target)
+            _same_head(e, repo)
+            _transaction(e, repo)
+    return {"commit": repo.commit, "branch": repo.branch, "unchanged": False}
 
 
 def deliver(e: Export, root: int, base: str | None) -> dict:
