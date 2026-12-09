@@ -19,8 +19,8 @@ MARKERS = ("skills/copied.json", "teammates/_template.md", "crates/horch-core/te
 DISPOSITIONS = ("build", "later", "never")
 APPROVED_PHASE = "gate1-approved"
 GATE_ROLES = ("auditor", "observer")
-STORED = ("task_id", "decided", "packet_sha256", "destination_path", "capabilities", "dependency_policy",
-          "target_language")
+STORED = ("task_id", "decided", "packet_sha256", "graph_sha256", "destination_path", "capabilities",
+          "dependency_policy", "target_language")
 
 
 class Gate1Refused(task.TaskError):
@@ -421,7 +421,7 @@ def _decide(t: task.Task, raw: dict) -> dict:
 
 def decide(t: task.Task, raw: dict) -> dict:
     with state.transition(t), app_roles.locked(t):
-        return _decide(state.load(str(t.c)), raw)
+        return _decide(t, raw)
 
 
 def _refusal(t: task.Task, decision: dict) -> str | None:
@@ -446,9 +446,10 @@ def _approval(t: task.Task) -> dict:
     return decision
 
 
-def _graph_bound(t: task.Task, decision: dict) -> None:
-    bound = decision.get("graph_sha256")
-    if bound is not None and authority.trusted(t, t.c / app_triage.GRAPH).sha256 != bound:
+def _graph_bound(t: task.Task, decision: dict, packet: dict) -> None:
+    bound = decision["graph_sha256"]
+    judged = (packet.get("cycles") or {}).get("sha256")
+    if bound != judged or authority.trusted(t, t.c / app_triage.GRAPH).sha256 != bound:
         raise Gate1Refused(f"task {t.id}: C/{app_triage.GRAPH} changed after the GATE 1 decision")
 
 
@@ -459,7 +460,7 @@ def require_gate1_approved(t: task.Task) -> dict:
         raise Gate1Refused(f"task {t.id}: C/{app_triage.PACKET} changed after the GATE 1 decision")
     check_destination(decision["destination_path"], t)
     _dispositions(decision["capabilities"], _current(t, packet.doc, AFTER_DECISION))
-    _graph_bound(t, decision)
+    _graph_bound(t, decision, packet.doc)
     return decision
 
 

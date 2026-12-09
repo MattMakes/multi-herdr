@@ -1021,6 +1021,8 @@ class TestGate1Transitions(TriageGate1Case):
         stored = read(decision_file(c))
         for name, body in (("array", "[]"), ("no destination", json.dumps({k: v for k, v in stored.items()
                                                                           if k != "destination_path"})),
+                           ("no graph digest", json.dumps({k: v for k, v in stored.items() if k != "graph_sha256"})),
+                           ("other graph digest", json.dumps({**stored, "graph_sha256": "0" * 64})),
                            ("repeated key", json.dumps(stored)[:-1] + ", \"proceed\": true}")):
             with self.subTest(name):
                 decision_file(c).write_text(body, encoding="utf-8")
@@ -1057,6 +1059,55 @@ class TestGate1Transitions(TriageGate1Case):
             with self.assertRaises(gate1.Gate1Refused) as caught:
                 gate1.read_decision(str(path))
         self.assertIn("cannot be read", str(caught.exception))
+
+    def test_a_damaged_task_manifest_does_not_prevent_a_stop(self) -> None:
+        damages = {"missing": lambda p: p.unlink(), "truncated": lambda p: p.write_bytes(p.read_bytes()[:40]),
+                   "changed": lambda p: p.write_text(json.dumps({**read(p), "phase": "x"}), encoding="utf-8")}
+        for name, damage in damages.items():
+            with self.subTest(name):
+                c, _ = self.ready()
+                self.assertEqual(self.decide(c, self.approval()).returncode, 0)
+                manifest = c / "task.json"
+                good = manifest.read_bytes()
+                damage(manifest)
+                r = self.decide(c, {"proceed": False})
+                self.assertEqual(r.returncode, 4, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                manifest.write_bytes(good)
+                self.assertIs(read(decision_file(c))["proceed"], False)
+                r = self.check(c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("stopped", r.stderr)
+
+    def test_a_stop_needs_a_task_folder_with_an_authority_root(self) -> None:
+        c, _ = self.ready()
+        other = write_files(self.tmp / "contaminated" / c.name, {"task.json": "{}"})
+        r = self.decide(other, {"proceed": False})
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("not an app-recreate task", r.stderr)
+        self.assertFalse(decision_file(c).exists())
+
+    def test_a_gate_refuses_an_interrupted_record_of_the_capability_list(self) -> None:
+        from unittest import mock
+
+        from intakelib.recreate import authority, state
+
+        c, _ = self.ready()
+        self.assertEqual(self.decide(c, self.approval()).returncode, 0)
+        listing = c / "capabilities.json"
+        real, calls = os.replace, []
+
+        def replace(*args, **kwargs) -> None:
+            calls.append(args)
+            if len(calls) == 2:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            real(*args, **kwargs)
+
+        with mock.patch.object(authority.os, "replace", replace), self.assertRaises(OSError):
+            authority.record(state.load(str(c)), listing, read(listing))
+        r = self.check(c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("C/capabilities.json was interrupted; run again the recreate step that writes it", r.stderr)
 
     def test_a_sparse_checkout_with_1_marker_is_a_checkout(self) -> None:
         for marker in MARKERS:
@@ -1133,6 +1184,45 @@ class TestAuditReader(TriageGate1Case):
         self.assertIn(f"sweep/audit.jsonl line {line}", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
         return r.stderr
+
+    def test_a_read_fault_after_the_audit_log_opens_is_a_refusal_at_triage_and_gate1(self) -> None:
+        from unittest import mock
+
+        from intakelib import task
+        from intakelib.recreate import app_triage, gate1, state
+
+        c, _ = self.ready()
+        log = write_audit(c, AUDIT_ROW)
+        real = os.fdopen
+
+        class Faulty:
+            def __init__(self, f) -> None:
+                self.f = f
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> None:
+                self.f.close()
+
+            def fileno(self) -> int:
+                return self.f.fileno()
+
+            def read(self, size: int) -> bytes:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+        def fdopen(fd: int, *args, **kwargs):
+            f = real(fd, *args, **kwargs)
+            return Faulty(f) if os.fstat(fd).st_ino == log.stat().st_ino else f
+
+        with mock.patch.object(os, "fdopen", fdopen):
+            with self.assertRaises(task.TaskError) as caught:
+                app_triage.run(state.load(str(c)))
+            self.assertIn("sweep/audit.jsonl cannot be read", str(caught.exception))
+            with self.assertRaises(gate1.Gate1Refused) as caught:
+                gate1.decide(state.load(str(c)), {**self.approval(), "packet_sha256": sha256(c / "gate1-packet.json")})
+            self.assertIn("sweep/audit.jsonl changed", str(caught.exception))
+        self.assertFalse(decision_file(c).exists())
 
     def test_a_pipe_as_the_audit_log_is_refused_at_once(self) -> None:
         c = self.make_task(NORMAL_APP)

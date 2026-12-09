@@ -71,7 +71,10 @@ def _read(c: Path) -> bytes | None:
     with os.fdopen(fd, "rb") as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise AuditError(f"{LOG} is not a regular file")
-        return _capped(f.read(LOG_BYTES + 1))
+        try:
+            return _capped(f.read(LOG_BYTES + 1))
+        except OSError as e:
+            raise _unreadable(e) from None
 
 
 def digest(c: Path) -> str | None:

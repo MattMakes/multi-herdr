@@ -40,10 +40,9 @@ def _refuse_in_fleet_pane(args) -> None:
 def _act(args) -> tuple[str, dict]:
     if not args.check:
         _refuse_in_fleet_pane(args)
-    t = state.load(args.task)
     if args.check:
-        return gate1.APPROVED, gate1.require_gate1_approved(t)
-    decision = gate1.decide(t, gate1.read_decision(args.decision))
+        return gate1.APPROVED, gate1.require_gate1_approved(state.load(args.task))
+    decision = gate1.decide(state.locate(args.task), gate1.read_decision(args.decision))
     return gate1.APPROVED if decision["proceed"] else gate1.STOPPED, decision
 
 
