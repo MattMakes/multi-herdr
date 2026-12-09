@@ -1,0 +1,184 @@
+schema_version: 1
+skill: safe-swap
+source_digest: "sha256:5c81353f0c3d64368f7641e177f96e6ff53e18f873208c6804fef1f826dcb31b"
+kind: procedure
+intent: >-
+  Make the change itself in legacy code while the characterization tests stay
+  green and unchanged: gate on the 3 inputs, choose the mode (add next to old
+  code with sprout or wrap, restructure in place, or replace an implementation
+  behind a switch), work in structure-only or behavior-only commits, prove
+  equivalence with a differential run, apply the done rule on the test diff,
+  delete temporary items with a no-caller proof, and handle stored formats and
+  public API with expand, migrate, contract.
+triggers:
+  - phrase: "add behavior to legacy code"
+    when: "a feature must go into code that has no tests or cannot be tested now"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "restructure a large class or a long method"
+    when: "a large class or long method must be split before or during a change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "replace an implementation"
+    when: "a new algorithm, library or subsystem replaces the old one"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the same change must go into several copies"
+    when: "duplicated code needs the same change, or sprout and wrap left copies"
+    depth: 1
+    source: {file: references/duplication.md}
+  - phrase: "stored format or wire format changes"
+    when: "the swap changes stored data, a wire format or a public API"
+    depth: 1
+    source: {file: SKILL.md, section: Procedure}
+  - phrase: "roll out, roll back or delete the old path"
+    when: "the cutover starts or a rollback is needed"
+    depth: 1
+    source: {file: references/cutover-and-cleanup.md}
+  - phrase: "async and lock hazards of wrap"
+    when: "the wrapped code is async or holds a lock"
+    depth: 2
+    source: {file: references/sprout-and-wrap.md}
+skill_links:
+  - type: depends_on
+    target: change-impact-map
+    reason: "the change points, effects and test points come from impact-map.md."
+  - type: depends_on
+    target: characterization-tests
+    reason: "the gate needs characterization tests that passed their stop rule."
+  - type: composes_with
+    target: seams-and-dependency-breaking
+    when: ["a type or function will not run in a harness"]
+    reason: "seams-and-dependency-breaking opens the test point."
+  - type: depends_on
+    target: tdd
+    reason: "every piece of new code is written test first with tdd."
+  - type: composes_with
+    target: mutation-testing
+    when: ["mode b or c on critical code"]
+    reason: "mutation-testing proves the characterization tests fail on the changed lines."
+  - type: composes_with
+    target: test-oracle-audit
+    when: ["tests pass but may check nothing"]
+    reason: "test-oracle-audit finds weak assertions."
+  - type: composes_with
+    target: trace
+    when: ["every caller and effect of a function is needed before deletion"]
+    reason: "trace finds callers before the old path is deleted."
+scenes:
+  - id: gate
+    type: PREPARE
+    goal: "Confirm the inputs and choose the mode."
+    entry_conditions: ["a change to legacy code is planned"]
+    exit_conditions: ["the start commit is recorded and each plan step names a mode"]
+    steps:
+      - id: check-gate
+        when: "a change to legacy code is planned"
+        do: "Confirm the impact map, the characterization tests that passed their stop rule and a harness per test point exist; record the start commit."
+        check: "the tests pass at the start commit"
+        source: {file: SKILL.md, section: Procedure}
+      - id: choose-mode
+        when: "the gate passes, or the area cannot go under test"
+        do: "Choose mode a (add), b (restructure) or c (replace) for each plan step from the mode table; with no tests possible, use sprout or wrap only and record each call site as untested."
+        check: "each plan step names its mode"
+        needs: [check-gate]
+        source: {file: SKILL.md, section: Procedure}
+  - id: change
+    type: ACT
+    goal: "Make the change in single-kind commits."
+    entry_conditions: ["the modes are chosen"]
+    exit_conditions: ["each step is 1 structure or 1 behavior commit with tests green"]
+    steps:
+      - id: commit-single-kind
+        when: "a plan step is done"
+        do: "Build, run the tests, read the whole diff and commit; split a diff that mixes structure and behavior."
+        check: "each commit is structure only or behavior only"
+        needs: [choose-mode]
+        source: {file: SKILL.md, section: Procedure}
+      - id: add-next-to-old
+        when: "the mode is a"
+        do: "Sprout or wrap a method or class from the sprout-and-wrap table, write the new code with tdd, and close the call-site gap."
+        check: "a deliberate break of the call line fails a test, or the call site is recorded as untested with a reason"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/sprout-and-wrap.md}
+      - id: restructure-in-place
+        when: "the mode is b"
+        do: "Extract with a trusted tool, else with tests, else with the no-test techniques; extract to the current type first and find responsibilities before extracting a class."
+        check: "after each extraction the 3-error checklist passes and all tests pass"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/long-method.md}
+      - id: replace-behind-switch
+        when: "the mode is c"
+        do: "Add an abstraction under the tests, move callers to it, build the new implementation with tdd, add 1 switch old by default, and keep the old path as rollback."
+        check: "each step builds and passes the tests with the switch in both positions"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/replace-implementation.md}
+      - id: expand-migrate-contract
+        when: "the swap changes a stored format, a wire format or a public API"
+        do: "Use expand, migrate, contract for data; add the new API form, deprecate the old one and remove it only in a major version."
+        check: "old readers and callers still work at each step"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/replace-implementation.md}
+  - id: equivalence
+    type: VERIFY
+    goal: "Prove old and new behave the same and the pins did not change."
+    entry_conditions: ["the change is made"]
+    exit_conditions: ["0 unexplained differences and an empty characterization test diff"]
+    steps:
+      - id: differential-run
+        when: "a switch is about to go on in mode c, or an untested call site needs cover"
+        do: "Run old against new on recorded, test and generated inputs; compare returns, errors, side effects and their order, readable output and resources."
+        check: "each difference is triaged as new bug, depended-on old bug, old bug to decide, or noise"
+        needs: [replace-behind-switch]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/differential-runs.md}
+      - id: done-rule
+        when: "the change is made"
+        do: "Run the characterization tests and git diff <start commit> on their files; stop and ask for a decision on any changed assertion or expected value."
+        check: "the tests pass and the test diff is empty, except listed rename-only edits"
+        needs: [commit-single-kind]
+        source: {file: SKILL.md, section: Procedure}
+  - id: cleanup
+    type: FINALIZE
+    goal: "Delete temporary items and write the swap log."
+    entry_conditions: ["the done rule passes"]
+    exit_conditions: ["swap-log.md is written and each temporary item is gone or listed as debt"]
+    steps:
+      - id: delete-temporary
+        when: "the done rule passes"
+        do: "Delete the old path, the switch, sensing variables, prefixed names and temporary tests, and prove no caller is left."
+        check: "each temporary item has a no-caller proof or a debt reason"
+        needs: [done-rule]
+        source: {file: references/cutover-and-cleanup.md}
+      - id: write-swap-log
+        when: "cleanup is done"
+        do: "Write swap-log.md with start commit, mode, steps, call sites, differences, temporary items, debt left and the characterization test result."
+        check: "swap-log.md has each section of the template"
+        needs: [delete-temporary]
+        source: {file: SKILL.md, section: Output}
+  - id: behavior-changed
+    type: RECOVER
+    goal: "Stop when a characterization test must change."
+    entry_conditions: ["an assertion or expected value must change"]
+    exit_conditions: ["the change is reverted and a decision is asked for"]
+    steps:
+      - id: revert-and-ask
+        when: "a characterization assertion or expected value must change"
+        do: "Revert that change at once and ask for a decision on the behavior change."
+        check: "the test diff is empty again and the question is sent"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Stop rule}
+findings:
+  - code: other
+    severity: low
+    detail: "Step 4 links tdd for new code, and step 1 allows sprout or wrap when the area cannot go under test; the skill does not say how tdd applies to the untested call site."
+    target: add-next-to-old
