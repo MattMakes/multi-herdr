@@ -81,16 +81,22 @@ def _apply(caps: dict, units: list[dict]) -> None:
     caps["unknowns"] = [u for u in caps["unknowns"] if u != capabilities.EMPTY_DEPENDS]
 
 
-def _write(t: task.Task, doc: dict, caps: dict) -> str | None:
-    graph_path, caps_path = t.c / "graph.json", t.c / "capabilities.json"
+def _schema_failure(t: task.Task, doc: dict, caps: dict) -> str | None:
     try:
-        state.validate(graph_path, {**doc, "capability_list_sha256": UNSET_DIGEST}, "import-graph")
-        state.validate(caps_path, caps, "capability-list")
+        state.validate(t.c / "graph.json", {**doc, "capability_list_sha256": UNSET_DIGEST}, "import-graph")
+        state.validate(t.c / "capabilities.json", caps, "capability-list")
     except state.SchemaFailure as e:
         return str(e)
+    return None
+
+
+def _write(t: task.Task, doc: dict, caps: dict) -> str | None:
+    failure = _schema_failure(t, doc, caps)
+    if failure:
+        return failure
     task.write_json(_edges_path(t), _partition(doc))
-    doc["capability_list_sha256"] = authority.record(t, caps_path, caps)
-    authority.record(t, graph_path, doc)
+    doc["capability_list_sha256"] = authority.record(t, t.c / "capabilities.json", caps)
+    authority.record(t, t.c / "graph.json", doc)
     return None
 
 

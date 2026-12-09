@@ -27,6 +27,8 @@ MAX_NESTING = 64
 CONTROL_WORDS = frozenset(("if", "while", "for", "with"))
 BRACE_VALUE_WORDS = JS_KEYWORDS - {"do", "else"}
 BLOCK_BEFORE = frozenset(("", ";", "{", "}", ")", ">"))
+CLOSERS = {")": "(", "}": "{"}
+OPENERS = frozenset(CLOSERS.values())
 EXPORT_DECLARATIONS = frozenset(("let", "const", "var", "function", "class", "default", "async", "enum",
                                  "interface", "abstract", "declare", "namespace", "module"))
 
@@ -113,6 +115,20 @@ def _scan_until(t: str, j: int, stop: str, step) -> int:
     return min(j, len(t))
 
 
+class _Nesting:
+    def __init__(self) -> None:
+        self.open: dict[str, list[bool]] = {c: [] for c in OPENERS}
+        self.value_ends: set[int] = set()
+
+    def push(self, c: str, closes_value: bool) -> None:
+        self.open[c].append(closes_value)
+
+    def pop(self, c: str, i: int) -> None:
+        stack = self.open[CLOSERS[c]]
+        if stack and stack.pop():
+            self.value_ends.add(i)
+
+
 class _Lexer:
     def __init__(self, text: str, rules: dict, word: re.Pattern) -> None:
         self.text = text
@@ -120,10 +136,7 @@ class _Lexer:
         self.word = word
         self.out: list[Token] = []
         self.pending: list[re.Pattern] = []
-        self.parens: list[bool] = []
-        self.control_ends: set[int] = set()
-        self.braces: list[bool] = []
-        self.value_ends: set[int] = set()
+        self.nesting = _Nesting()
         self.significant = (-1, -1)
         self.line_end = -1
         self.budget = WORK_PER_TOKEN * len(text) + WORK_FLOOR
@@ -181,18 +194,16 @@ class _Lexer:
         return self.at(k), self.at(before)[1] == "."
 
     def track_paren(self, c: str, i: int) -> None:
-        if c == "(":
-            last, member = self.last()
-            self.parens.append(last[0] == "w" and last[1] in CONTROL_WORDS and not member)
-        elif c == ")" and self.parens and self.parens.pop():
-            self.control_ends.add(i)
-        elif c == "{":
-            self.braces.append(self.opens_value())
-        elif c == "}" and self.braces and self.braces.pop():
-            self.value_ends.add(i)
+        if c in OPENERS:
+            self.nesting.push(c, self.closes_value(c))
+        elif c in CLOSERS:
+            self.nesting.pop(c, i)
 
-    def opens_value(self) -> bool:
-        kind, value = self.last()[0][:2]
+    def closes_value(self, c: str) -> bool:
+        last, member = self.last()
+        kind, value = last[:2]
+        if c == "(":
+            return not (kind == "w" and value in CONTROL_WORDS and not member)
         if kind == "w":
             return value in BRACE_VALUE_WORDS
         return kind == "o" and value not in BLOCK_BEFORE
@@ -208,10 +219,8 @@ class _Lexer:
         kind, value, start = last[:3]
         if kind == "w":
             return member or value not in JS_KEYWORDS
-        if value == ")":
-            return start not in self.control_ends
-        if value == "}":
-            return start in self.value_ends
+        if value in CLOSERS:
+            return start in self.nesting.value_ends
         return kind in VALUE_KINDS or value == "]"
 
     def newline(self, i: int) -> int:
@@ -659,20 +668,30 @@ def _js_clause_token(tok: Token, depth: int) -> bool:
     return tok[0] in ("w", "n") or tok[1] in JS_CLAUSE_MARKS or tok[1] in JS_BRACES or (tok[0] == "s" and depth > 0)
 
 
-def _js_clause_ends(tok: Token, depth: int, closed: bool) -> bool:
-    return not _js_clause_token(tok, depth) or (closed and depth == 0 and tok[0] != "n")
+class _Clause(NamedTuple):
+    seen: bool = False
+    depth: int = 0
+    closed: bool = False
+
+
+def _js_clause_ends(tok: Token, clause: _Clause) -> bool:
+    after_braces = clause.closed and clause.depth == 0 and tok[0] != "n"
+    return after_braces or not _js_clause_token(tok, clause.depth)
+
+
+def _js_advance(clause: _Clause, tok: Token) -> _Clause:
+    depth = clause.depth + JS_BRACES.get(tok[1], 0)
+    return _Clause(clause.seen or tok[0] != "n", depth, clause.closed or (depth == 0 and tok[1] == "}"))
 
 
 def _js_from(toks: list[Token], i: int) -> str | None:
-    seen, depth, closed = False, 0, False
+    clause = _Clause()
     for k in range(i, len(toks)):
         _spend(toks, 1)
-        source = _js_source(toks, k, seen)
-        if source is not None or _js_clause_ends(toks[k], depth, closed):
+        source = _js_source(toks, k, clause.seen)
+        if source is not None or _js_clause_ends(toks[k], clause):
             return source
-        depth += JS_BRACES.get(toks[k][1], 0)
-        closed = closed or (depth == 0 and toks[k][1] == "}")
-        seen = seen or toks[k][0] != "n"
+        clause = _js_advance(clause, toks[k])
     return None
 
 

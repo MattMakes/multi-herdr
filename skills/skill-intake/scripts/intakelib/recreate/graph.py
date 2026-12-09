@@ -186,14 +186,16 @@ def _py_candidates(base: str, path: str) -> list[str | None]:
     return [stem + ".py", _plus(stem, "__init__.py")] if stem else ["__init__.py"]
 
 
-def _py_target(module: str, src: str) -> tuple[list[str | None], str]:
+def _py_target(spec: str, src: str) -> tuple[list[str | None], str, list[str]]:
+    module, names = spec.split(":", 1)
     level = len(module) - len(module.lstrip("."))
     bases = [_up(_dir(src), level - 1)] if level else list(dict.fromkeys(["", "src", _dir(src)]))
-    return bases, module[level:].replace(".", "/")
+    return bases, module[level:].replace(".", "/"), [name for name in names.split(",") if name]
 
 
 class _PyHit(NamedTuple):
     base: str
+    path: str
     named: list[str]
     module: list[str]
     symbols: bool
@@ -202,13 +204,13 @@ class _PyHit(NamedTuple):
 def _py_in(ix: _Index, base: str, path: str, names: list[str]) -> _PyHit | None:
     named = [ix.first(_py_candidates(base, _plus(path, name))) for name in names]
     module = ix.first(_py_candidates(base, path))
-    found = [p for hit in named for p in hit]
-    if not (found or module):
+    if not (module or any(named)):
         return None
-    return _PyHit(base, found, module, not names or not all(named))
+    return _PyHit(base, path, [p for hit in named for p in hit], module, not names or not all(named))
 
 
-def _py_root(ix: _Index, bases: list[str | None], path: str, names: list[str]) -> _PyHit | None:
+def _py_root(ix: _Index, spec: str, src: str) -> _PyHit | None:
+    bases, path, names = _py_target(spec, src)
     for base in bases:
         hit = _py_in(ix, base, path, names) if base is not None else None
         if hit:
@@ -226,17 +228,15 @@ def _own_package(target: str, src: str) -> bool:
     return posixpath.basename(target) == PY_INIT and (not folder or src.startswith(folder + "/"))
 
 
-def _py_edges(ix: _Index, hit: _PyHit, path: str, src: str) -> list[str]:
-    inferred = [*([] if hit.symbols else hit.module), *_py_packages(ix, hit.base, path)]
+def _py_edges(ix: _Index, hit: _PyHit, src: str) -> list[str]:
+    inferred = [*([] if hit.symbols else hit.module), *_py_packages(ix, hit.base, hit.path)]
     kept = [p for p in inferred if not _own_package(p, src)]
     return list(dict.fromkeys([*hit.named, *(hit.module if hit.symbols else []), *kept]))
 
 
 def _r_py(ix: _Index, spec: str, src: str) -> list[str]:
-    module, names = spec.split(":", 1)
-    bases, path = _py_target(module, src)
-    hit = _py_root(ix, bases, path, [name for name in names.split(",") if name])
-    return _py_edges(ix, hit, path, src) if hit else []
+    hit = _py_root(ix, spec, src)
+    return _py_edges(ix, hit, src) if hit else []
 
 
 def _rs_self_dir(src: str) -> str:
