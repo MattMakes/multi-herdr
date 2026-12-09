@@ -17,8 +17,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0003](0003-two-pane-hosts-behind-one-handle.md) Two pane hosts behind one `PaneHost` handle
 - [0004](0004-no-comments-in-code.md) No comments in code; a ratchet removes the old ones
 - [0198](0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md) Dead code the compiler cannot see fails a text check
-- [0199](0199-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md) A skill keeps its logic graph in graph/ and a teammate keeps its link conditions in front matter
-- [0200](0200-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md) Step maps are delivered and measured before any finish gate exists
+- [0205](0205-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md) A skill keeps its logic graph in graph/ and a teammate keeps its link conditions in front matter
+- [0206](0206-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md) Step maps are delivered and measured before any finish gate exists
 
 ## Across subsystems
 
@@ -154,7 +154,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0105](0105-telemetry-events-carry-ids-stable-across-re-reads.md) Telemetry events carry ids stable across re-reads
 - [0106](0106-the-collector-reads-only-inputs-whose-stamp-changed.md) The telemetry collector reads only inputs whose stamp changed
 - [0107](0107-token-classes-are-priced-without-double-counting-or-guessing.md) Token classes are priced without double counting or guessing
-- [0201](0201-the-telemetry-server-serves-each-connection-on-its-own-thread.md) The telemetry server serves each connection on its own thread
+- [0207](0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md) The telemetry server serves each connection on its own thread
 
 ## Workspace and pane layout
 

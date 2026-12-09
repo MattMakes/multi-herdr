@@ -27,7 +27,7 @@
 All architectural and product decisions below are final:
 
 - **UI design**: Mockup D (`ai_docs/designs/telemetry-ui/mock-d.html`) is the visual and interaction reference: 6 views (`Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`), 2 right-edge fly-out drawers (`Session detail`, `Teammate detail`), 1 modal dialog (`Set usage`), global 35-day time brush, global filter bar with removable chips, dark default theme with light theme toggle.
-- **Server host & concurrency**: The HTTP server runs inside the singleton telemetry collector process. An own HTTP/1.1 server on `std::net::TcpListener` (1 thread per connection, SSE for live updates, [ADR 0201](../adr/0201-the-telemetry-server-serves-each-connection-on-its-own-thread.md)). No HTTP server crate. No async runtime (`tokio`, `async-std`, `smol`, `futures` remain forbidden by `crates/horch-core/tests/nfr.rs` `nfr_09_no_async_runtime_deps`).
+- **Server host & concurrency**: The HTTP server runs inside the singleton telemetry collector process. An own HTTP/1.1 server on `std::net::TcpListener` (1 thread per connection, SSE for live updates, [ADR 0207](../adr/0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md)). No HTTP server crate. No async runtime (`tokio`, `async-std`, `smol`, `futures` remain forbidden by `crates/horch-core/tests/nfr.rs` `nfr_09_no_async_runtime_deps`).
 - **Front-end stack**: Plain ES modules and CSS under `crates/horch/ui/`, embedded into the `horch` binary via `include_bytes!`. No Node/npm/Vite build step. All charts are rendered with own SVG (zero vendored JS libraries), matching `mock-d.html` directly so the binary ships zero third-party JS and all charts inherit CSS custom property themes.
 - **Teammate invocations**: `horch spawn` and `horch fleet` append 1 JSON line per launch attempt to `<state_root>/telemetry/invocations-YYYY-MM.jsonl`. Outcomes: `spawned`, `substituted`, `refused`, `launch_failed`. Retention: 400 days.
 - **Quota history**: Append-only `<state_root>/telemetry/quota-history-YYYY-MM.jsonl`. Retention: 400 days.
@@ -526,7 +526,7 @@ Every query entry point in `horch_core::telemetry::query` is a pure function tak
 
 ### 6.1 Server architecture (`server/http.rs`)
 
-- No HTTP server crate: `server/http.rs` parses HTTP/1.1 on a `std::net::TcpListener` ([ADR 0201](../adr/0201-the-telemetry-server-serves-each-connection-on-its-own-thread.md)).
+- No HTTP server crate: `server/http.rs` parses HTTP/1.1 on a `std::net::TcpListener` ([ADR 0207](../adr/0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md)).
 - Bind address: `127.0.0.1:<port>` ONLY.
 - Threading:
   - 1 acceptor thread. It gives each connection its own thread, at most 64 open connections; the 65th gets `503 Service Unavailable` without a wait on the acceptor thread.

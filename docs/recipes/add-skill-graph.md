@@ -10,7 +10,7 @@
 ## Before you start
 
 - [GLOSSARY.md](../../GLOSSARY.md): skill graph, link, logic graph, step map.
-- [ADR 0199](../adr/0199-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md):
+- [ADR 0205](../adr/0205-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md):
   why `graph/` is outside the verbatim rule, the size budget and the content
   digest.
 - Never edit the `SKILL.md` body of a skill to fit its graph. The graph

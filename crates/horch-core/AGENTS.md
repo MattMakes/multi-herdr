@@ -52,7 +52,7 @@ Decisions that hold across modules:
 - The roster rules that `horch teammates --check` applies are in `src/roster/validation.rs`. They include the coverage rule: a bundled skill that no built-in teammate links fails
 - `skill_graph` is pure: it reads a `SkillCatalog` and a `Roster`, and it does no I/O and no routing. It owns the `graph/logic.yaml` schema, the links built from `plan_activation` and `skill_links`, the validator, the gap report, `horch skills search` ranking and the step map and trigger list renderers. To change a graph, follow `docs/recipes/add-skill-graph.md`
 - `skill_graph::Inputs::load` is the 1 way to build graph inputs. Runtime callers pass the roster and the catalog that horch loads on the machine, so user teammates and operator skills are in the graph. Each node and gap row records its origin, `builtin` or `user`. The repository completeness test and the CI coverage gate stay on `Roster::builtin` and `SkillCatalog::bundled`
-- A new field of `Teammate`, such as `skill_links`, also needs a line in `teammates/_template.md`. The task ledger table `skill_steps` (written by `horch ledger step`) belongs to `src/taskledger/`; `horch ledger finish` never reads it ([ADR 0200](../../docs/adr/0200-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md))
+- A new field of `Teammate`, such as `skill_links`, also needs a line in `teammates/_template.md`. The task ledger table `skill_steps` (written by `horch ledger step`) belongs to `src/taskledger/`; `horch ledger finish` never reads it ([ADR 0206](../../docs/adr/0206-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md))
 
 ## Verification
 
