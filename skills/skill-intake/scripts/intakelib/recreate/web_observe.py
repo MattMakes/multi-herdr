@@ -414,11 +414,13 @@ class Scripts:
         digest = hashlib.sha256(raw).hexdigest()
         rel = f"{self.folder}/{digest}{suffix}"
         if rel not in self.written:
-            (self.c / self.folder).mkdir(parents=True, exist_ok=True)
-            runner.write_under(self.c, rel, raw)
-            again = hashlib.sha256(runner.read_under(self.c, rel, len(raw) + 1)).hexdigest()
-            self.written[rel] = again == digest
+            self.written[rel] = self._write(rel, raw, digest)
         return {"path": rel, "sha256": digest, "bytes": len(raw), "verified": self.written[rel]}
+
+    def _write(self, rel: str, raw: bytes, digest: str) -> bool:
+        (self.c / self.folder).mkdir(parents=True, exist_ok=True)
+        runner.write_under(self.c, rel, raw)
+        return hashlib.sha256(runner.read_under(self.c, rel, len(raw) + 1)).hexdigest() == digest
 
     def _provenance(self, raw: bytes, cdp_hash: object) -> dict:
         return {**self._stored(raw, ".js"), "body_redacted": False,
@@ -1406,6 +1408,7 @@ class Session:
         self.plan = plan
         self.shots = 0
         self.reported = False
+        self.lost_at = 0
 
     def seed(self, seed: dict) -> None:
         self.recorder.data["storage"]["seeded"] = {area: _storage_pairs(list(map(list, seed[area].items())))
@@ -1473,7 +1476,13 @@ class Session:
         self.recorder.reach(url)
         return clean_url(url)
 
+    def loss(self) -> dict | None:
+        if self.recorder.data["lost"] == self.lost_at:
+            return None
+        return {"code": "events_lost", "message": "the browser client dropped events during the step; its evidence is not complete"}
+
     def act(self, step: dict) -> None:
+        self.lost_at = self.recorder.data["lost"]
         actions = {"navigate": self._navigate, "click": self._click, "input": self._input, "wait": self._wait,
                    "assert": self._assert}
         actions[step["action"]](step)
@@ -1651,19 +1660,16 @@ def _missing(evidence: dict) -> dict | None:
     return {"code": "evidence_missing", "message": f"the step ran, but this evidence is missing: {names}"}
 
 
-def _loss(session: Session, before: int) -> dict | None:
-    if session.recorder.data["lost"] == before:
-        return None
-    return {"code": "events_lost", "message": "the browser client dropped events during the step; its evidence is not complete"}
-
-
 def _judged(session: Session, step: dict, marks: dict[str, int]) -> tuple[dict | None, dict]:
-    lost = session.recorder.data["lost"]
     error = _act(session, step)
+    evidence, refused = _refusal_and_evidence(session, step, marks)
+    return refused or error or session.loss() or _missing(evidence), evidence
+
+
+def _refusal_and_evidence(session: Session, step: dict, marks: dict[str, int]) -> tuple[dict, dict | None]:
     refused = session.refusal()
     evidence = _evidence(session, step, marks, refused is None)
-    refused = refused or session.refusal()
-    return refused or error or _loss(session, lost) or _missing(evidence), evidence
+    return evidence, refused or session.refusal()
 
 
 def run_step(session: Session, index: int, step: dict) -> dict:
@@ -1873,8 +1879,11 @@ def scenario_record(plan: LivePlan, name: str, result: LiveResult) -> dict:
             "status": "passed" if passed(capture, result.steps) else "failed", "steps": result.steps,
             "teardown": {"disposed": result.disposed}, "coverage_unknowns": capture["coverage_unknowns"]}
     record = redacted(data, plan.out.declared, Counter(), Counter())
-    rel = f"runs/{capture['capture_id']}/scenario.json"
-    body = checked_artifact(rel, record, "scenario")
-    with state.transition(plan.out.task):
-        authority.record(plan.out.task, plan.out.c / rel, body)
+    _record_scenario(plan.out, f"runs/{capture['capture_id']}/scenario.json", record)
     return record
+
+
+def _record_scenario(out: Output, rel: str, record: dict) -> None:
+    body = checked_artifact(rel, record, "scenario")
+    with state.transition(out.task):
+        authority.record(out.task, out.c / rel, body)
