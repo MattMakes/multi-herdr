@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -64,6 +65,34 @@ class T(unittest.TestCase):
         child = subprocess.Popen(["sleep", "120"])
         Path({pid_file!r}).write_text(str(child.pid))
         time.sleep(120)
+"""
+
+WAITS = """import os
+import subprocess
+import time
+import unittest
+from pathlib import Path
+
+
+class T(unittest.TestCase):
+    def test_one(self):
+        child = subprocess.Popen(["sleep", "120"])
+        Path({pid_file!r}).write_text(f"{{os.getpid()}} {{child.pid}}")
+        time.sleep(120)
+"""
+
+MEETS = """import time
+import unittest
+from pathlib import Path
+
+
+class T(unittest.TestCase):
+    def test_one(self):
+        Path({mine!r}).write_text("x")
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not Path({other!r}).exists():
+            time.sleep(0.05)
+        self.assertTrue(Path({other!r}).exists(), "the other file did not run at the same time")
 """
 
 OWN_TMP = """import tempfile
@@ -174,6 +203,45 @@ class RunRecreateTestsTest(unittest.TestCase):
         while time.monotonic() < deadline and alive(child):
             time.sleep(0.1)
         self.assertFalse(alive(child))
+
+    def test_a_timeout_that_is_not_finite_or_is_too_large_is_refused_before_any_test(self) -> None:
+        self.write("test_bad.py", FAILING)
+        for value in ("nan", "inf", "-inf", "1e100", "0", str(run_recreate_tests.MAX_TIMEOUT + 1)):
+            with self.subTest(value=value):
+                result = self.run_runner("--timeout", value)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("--timeout", result.stderr)
+                self.assertNotIn("FAIL-MARKER-7", result.stdout + result.stderr)
+
+    def test_sigterm_ends_each_test_process_group_and_removes_the_folders(self) -> None:
+        pid_file = self.tmp / "pids"
+        self.write("test_bad.py", WAITS.format(pid_file=str(pid_file)))
+        env = run_recreate_tests.child_environment(self.outer)
+        runner = subprocess.Popen(
+            [sys.executable, "-B", str(RUNNER), "--start", str(self.suite), "--jobs", "1"],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(runner.kill)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not pid_file.exists():
+            time.sleep(0.05)
+        pids = [int(p) for p in pid_file.read_text().split()]
+        runner.send_signal(signal.SIGTERM)
+        self.assertNotEqual(runner.wait(timeout=30), 0)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and any(alive(p) for p in pids):
+            time.sleep(0.1)
+        self.assertEqual([p for p in pids if alive(p)], [])
+        self.assertEqual(list(self.outer.iterdir()), [])
+
+    def test_2_jobs_run_2_files_at_the_same_time(self) -> None:
+        left, right = str(self.tmp / "left"), str(self.tmp / "right")
+        self.write("test_left.py", MEETS.format(mine=left, other=right))
+        self.write("test_right.py", MEETS.format(mine=right, other=left))
+        result = self.run_runner()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_each_file_gets_its_own_temporary_folder_and_the_runner_removes_it(self) -> None:
         self.write("test_good.py", OWN_TMP)

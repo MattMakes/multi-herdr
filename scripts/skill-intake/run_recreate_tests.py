@@ -24,6 +24,7 @@ CREDENTIAL = re.compile(r"(?:^|_)(?:API_?KEY|KEYS?|TOKENS?|SECRETS?|PASSWORD|PAS
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 SIGNALS = {-s.value: s.name for s in signal.Signals}
 SLOWEST = 15
+MAX_TIMEOUT = 86400
 LOG = "output.log"
 
 
@@ -184,9 +185,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--timeout", type=float, default=900.0, help="seconds per file")
     args = parser.parse_args()
-    if args.jobs < 1 or args.timeout <= 0:
-        parser.error("--jobs and --timeout must be positive")
+    if args.jobs < 1 or not 0 < args.timeout <= MAX_TIMEOUT:
+        parser.error(f"--jobs must be positive and --timeout must be above 0 and at most {MAX_TIMEOUT} s")
     return args
+
+
+def terminate(signum: int, frame: object) -> None:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
 
 
 def run_suite(names: list[str], args: argparse.Namespace) -> list[Outcome]:
@@ -201,7 +207,8 @@ def run_suite(names: list[str], args: argparse.Namespace) -> list[Outcome]:
 
 def main() -> int:
     args = parse_args()
-    names = test_files(args.start.resolve(), args.pattern)
+    signal.signal(signal.SIGTERM, terminate)
+    names =test_files(args.start.resolve(), args.pattern)
     if not names:
         print(f"RESULT: FAIL no file in {args.start} matches {args.pattern}")
         return 1
