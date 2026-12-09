@@ -196,7 +196,7 @@ def _py_target(spec: str, src: str) -> tuple[list[str | None], str, list[str]]:
 class _PyHit(NamedTuple):
     base: str
     path: str
-    named: list[str]
+    named: list[list[str]]
     module: list[str]
     symbols: bool
 
@@ -206,7 +206,7 @@ def _py_in(ix: _Index, base: str, path: str, names: list[str]) -> _PyHit | None:
     module = ix.first(_py_candidates(base, path))
     if not (module or any(named)):
         return None
-    return _PyHit(base, path, [p for hit in named for p in hit], module, not names or not all(named))
+    return _PyHit(base, path, named, module, not names or not all(named))
 
 
 def _py_root(ix: _Index, spec: str, src: str) -> _PyHit | None:
@@ -231,7 +231,8 @@ def _own_package(target: str, src: str) -> bool:
 def _py_edges(ix: _Index, hit: _PyHit, src: str) -> list[str]:
     inferred = [*([] if hit.symbols else hit.module), *_py_packages(ix, hit.base, hit.path)]
     kept = [p for p in inferred if not _own_package(p, src)]
-    return list(dict.fromkeys([*hit.named, *(hit.module if hit.symbols else []), *kept]))
+    named = [p for paths in hit.named for p in paths]
+    return list(dict.fromkeys([*named, *(hit.module if hit.symbols else []), *kept]))
 
 
 def _r_py(ix: _Index, spec: str, src: str) -> list[str]:
