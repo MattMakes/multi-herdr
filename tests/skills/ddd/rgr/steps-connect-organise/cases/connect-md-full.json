@@ -1,0 +1,65 @@
+{
+  "base": "mealkit",
+  "files": {
+    "05-connect/connect.json": {
+      "plain_words": { "what": "  ", "decided": "We split it.", "assumed": "", "riskiest": "Double charge." },
+      "parties": [
+        { "id": "clerk", "name": "Clerk", "kind": "actor", "description": "Counts boxes" },
+        { "id": "end", "name": "End; of #line", "kind": "external-system" }
+      ],
+      "flows": [
+        {
+          "id": "F1",
+          "name": "Aliases and options",
+          "scenario": "S1",
+          "summary": "Every party kind and every arrow.",
+          "policies": ["P1", "P2"],
+          "failure_paths": ["card declined", "box lost"],
+          "notes": "Flow notes here.",
+          "steps": [
+            { "seq": 2, "from": "clerk", "to": "end", "message": "count", "kind": "query", "sync": true, "via": "http", "when": "night shift" },
+            { "seq": 1, "from": "subscriber", "to": "subscriptions", "message": "choose-meals", "kind": "command", "sync": true, "via": "http", "note": "a; b #c\nd" },
+            { "seq": 3, "from": "end", "to": "clerk", "message": "count", "kind": "response", "sync": true, "when": "night shift" },
+            { "seq": 4, "from": "9lives", "to": "a-b", "message": "odd", "kind": "event", "sync": true, "via": "file", "when": "day" },
+            { "seq": 5, "from": "a_b", "to": "", "message": "odder", "kind": "response", "sync": false, "via": "file" },
+            { "seq": 6, "from": "billing", "to": "stripe", "message": "charge-card", "kind": "command", "sync": false, "via": "message-bus", "when": "day" },
+            { "seq": 7, "from": "stripe", "to": "billing", "message": "charge-card", "kind": "event", "sync": false, "via": null }
+          ]
+        },
+        {
+          "id": "F2",
+          "name": "Derived",
+          "scenario": null,
+          "steps": [
+            { "seq": 1, "from": "packer", "to": "fulfilment", "message": "pack", "kind": "command", "sync": true, "via": "in-process" }
+          ]
+        }
+      ],
+      "messages": [
+        { "id": "count", "kind": "query", "producer": "clerk", "consumers": ["end"], "delivery": "sync", "version": 2,
+          "idempotency": "safe", "response_payload": ["n", "at"], "description": "How many boxes",
+          "channels": [{ "via": "file", "sync": true, "delivery": "sync", "note": "nightly" }, { "via": "http" }] },
+        { "id": "odd", "kind": "event", "producer": "9lives", "consumers": [] }
+      ],
+      "sagas": [
+        { "id": "SG1", "name": "Charge then pack", "style": "orchestration", "owner": "billing", "trigger": "meals-chosen",
+          "steps": ["charge", "pack"], "compensations": ["refund"], "timeouts": "24h" },
+        { "id": "SG2", "name": "Bare" }
+      ],
+      "coupling_concerns": [
+        { "id": "CC1", "text": "Recipes", "contexts": ["subscriptions", "fulfilment"], "severity": "high",
+          "smell": "data-hungry", "flows": ["F1"], "mitigation": "publish recipe ids", "saga_candidate": true },
+        { "id": "CC2", "text": "Plain", "contexts": [], "severity": "low" }
+      ],
+      "deprecated": [
+        { "id": "F0", "collection": "flows", "reason": "merged", "since": "2026-01-01" },
+        { "id": "M0" }
+      ],
+      "assumptions": [{ "id": "A1", "text": "Assumed", "confidence": "low" }],
+      "open_questions": [
+        { "id": "Q1", "text": "Blocking?", "blocking": true, "owner": "ops" },
+        { "id": "Q2", "text": "Open" }
+      ]
+    }
+  }
+}

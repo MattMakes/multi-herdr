@@ -1,0 +1,155 @@
+rc=1
+--- stdout
+wrote <ddd>/05-connect/message-flows.md
+  ERROR flows: duplicate ids
+  ERROR flows[F1]: no steps
+  ERROR flows[F1]: seq must be contiguous 1..12 (got [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14]) — autonumber relies on it
+  ERROR flows[F1].steps[6]: sync=true via message-bus — a bus is not synchronous; use http/grpc/in-process or sync=false
+  ERROR flows[F1].steps[9]: via db between two bounded contexts — never share a database between contexts (use events or an API)
+  ERROR flows[F1].steps[10]: 'ghost' is not a bounded context, actor or external-system id
+  WARN  flows[flow-x]: id should look like F1, F2 …
+  WARN  coupling_concerns[concern-1]: id should look like CC1, CC2 …
+  WARN  flows[F1].scenario 'S9' is not a discover scenario id (use null for derived flows)
+  WARN  flows[F1]: 10 messages — ddd-crew advises 5–9 per diagram; split the scenario or collapse chatty round trips
+  WARN  flows[F1]: touches 6 contexts — chatty; is a boundary wrong or is this two scenarios?
+  WARN  flows[F1].steps[2]: message 'c2' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[3]: message 'q1' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[3]: message between 'b' and 'c' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[4]: message 'q1' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[5]: message 'c3' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[5]: message between 'c' and 'd' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[6]: from == to ('d') — internal step; flows show messages between parties
+  WARN  flows[F1].steps[6]: an event marked sync — events are one-way notifications; make it async or model a command/query
+  WARN  flows[F1].steps[7]: message 'q2' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[7]: message between 'd' and 'e' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[8]: message 'c4' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[8]: message between 'e' and 'f' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[9]: message 'e2' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[9]: message between 'f' and 'a' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[10]: message 'x9' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[10]: response 'x9' has no preceding query/command with that id in this flow
+  WARN  flows[F1].steps[12]: message 'c5' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[14]: message 'sig' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1]: synchronous chain of 3 hops (user → a → b → c) — the first caller waits on every hop; break it with an event or a read model
+  WARN  bidirectional dependency between 'a' and 'b' (flows ['F1', 'flow-x']) — commands/queries both ways; the context map says ['customer-supplier']; break the cycle (events one way) or declare a partnership
+  info  flows[F1].steps[7]: async query — fine only if the answer is a replicated read model; otherwise make it sync
+  info  flows[F1].steps[8]: async in-process command = background job; make sure something persists it
+  info  3 flow(s) for depth standard — expected 4–7; fine only if the system has fewer boundary-crossing scenarios
+RESULT: FAIL — 6 error(s), 25 warning(s), 3 note(s)
+--- stderr
+=== message-flows.md
+# Message flows — steps
+
+_Step 5 of the DDD chain (connect) · produced None · mode None · depth standard · inputs: -_
+
+Rendered from `connect.json` by `ddd connect render`. The JSON is the chain (contract §7): edit it and re-render rather than editing tables here.
+
+**Scale target:** 1–3 deployables, 1 team(s). Mechanisms below assume the distances recorded per relationship; `ddd-organise` confirms or flips them.
+
+## How to read the diagrams
+
+| Arrow | Meaning |
+|---|---|
+| `->>` solid, filled head | synchronous command or query — the sender waits for the answer |
+| `-)` solid, open head | asynchronous message — an event published (or a command queued); sender continues |
+| `-->>` dotted | response to a query or command |
+| `opt …` | steps that only happen under that condition |
+
+Labels read `message-id (kind via mechanism)`. `via in-process` means both parties live in the same deployable (in-memory event or direct call); `message-bus` means an outbox-published event; `http`/`grpc` a network call.
+
+## Flows
+
+### F1 — None (no discover scenario — derived flow)
+
+```mermaid
+sequenceDiagram
+  autonumber
+```
+
+| # | From | To | Message | Kind | Sync | Via |
+|---|---|---|---|---|---|---|
+
+### F1 — None (scenario S9: )
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor user as User
+  participant a as A
+  participant b as B
+  participant c as C
+  participant d as D
+  participant e as E
+  participant f as F
+  participant ghost as ghost
+  participant pay as Pay (external)
+  user->>a: c1 (command via http)
+  a->>b: c2 (command via http)
+  b->>c: q1 (query via grpc)
+  c-->>b: q1 (response via grpc)
+  c-)d: c3 (command via http)
+  d->>d: e1 (event via message-bus)
+  d-)e: q2 (query via message-bus)
+  e-)f: c4 (command via in-process)
+  f-)a: e2 (event via db)
+  a--)ghost: x9 (response via http)
+  a->>pay: c5 (command via http)
+  b-)a: sig (signal via http)
+```
+
+| # | From | To | Message | Kind | Sync | Via |
+|---|---|---|---|---|---|---|
+| 1 | user | a | `c1` | command | yes | http |
+| 2 | a | b | `c2` | command | yes | http |
+| 3 | b | c | `q1` | query | yes | grpc |
+| 4 | c | b | `q1` | response | yes | grpc |
+| 5 | c | d | `c3` | command | no | http |
+| 6 | d | d | `e1` | event | yes | message-bus |
+| 7 | d | e | `q2` | query | no | message-bus |
+| 8 | e | f | `c4` | command | no | in-process |
+| 9 | f | a | `e2` | event | no | db |
+| 10 | a | ghost | `x9` | response | no | http |
+| 12 | a | pay | `c5` | command | yes | http |
+| 14 | b | a | `sig` | signal | no | http |
+
+### flow-x — None (scenario S1: Scenario one)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant a as A
+  participant b as B
+  a-)b: e1 (event via message-bus)
+```
+
+| # | From | To | Message | Kind | Sync | Via |
+|---|---|---|---|---|---|---|
+| 1 | a | b | `e1` | event | no | message-bus |
+
+## Message catalogue
+
+| Message | Kind | Producer | Consumers | Payload | Delivery | Contract type | Notes |
+|---|---|---|---|---|---|---|---|
+| `c1` | command | user | a | - | sync | - | - |
+| `e1` | event | a | b | - | at-least-once | - | idempotency: by id |
+
+## Integration decisions (one per context-map relationship)
+
+| Relationship | Upstream → downstream | Pattern | Mechanism | Assumed distance | Rationale |
+|---|---|---|---|---|---|
+| R1 | a → b | customer-supplier | sync-api | separate-deployable |  |
+
+## Coupling concerns
+
+- **concern-1** (None) — None — contexts: a
+
+## Assumptions
+
+None.
+
+## Open questions
+
+None.
+
+---
+Next step: `/ddd-organise` groups contexts into teams and deployables using the coupling concerns and sync chains above.

@@ -1,0 +1,18 @@
+exit 0
+--- stdout
+usage: ddd code prefill [ddd_dir] [--context ID] [--format {md,json}] [--print] [--detect] [--skeleton] [--language L] [--framework F] [--db D] [--mode {auto,interactive}] [--out PATH]
+
+deterministic per-context briefs for ddd-code, pulled from the upstream artifacts
+
+options:
+  --context CONTEXT  one bounded context id
+  --format {md,json}
+  --print  echo the written brief(s) to stdout
+  --detect
+  --skeleton
+  --language LANGUAGE
+  --framework FRAMEWORK
+  --db DB
+  --mode {auto,interactive}
+  --out OUT
+--- stderr

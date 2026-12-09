@@ -1,0 +1,21 @@
+rc=0
+--- stdout
+Semantic lint for ddd/04-strategize/strategize.json (the checks ddd validate does not make).
+
+Usage:
+  ddd strategize lint [<ddd-dir>]
+
+Errors (exit 1) mirror the ddd validate gate: missing/invalid file, unclassified or unknown or
+duplicated subdomains, scores outside 0-10. Everything else is a WARN (exit 0): type vs scores,
+core count (minority; decisive cores vs manifest scale_target.teams), sourcing vs type/evolution,
+pattern vs type/complexity, investment vs type, rationale tied to a goal, event sourcing justified,
+missing evolution/future_direction/bets at standard+ depth, chart_mermaid.
+
+Structured keys win over prose when present (both additive, per classification):
+  goal_ids: ["G1", …]      understand goal ids this subdomain moves; [] means "no goal applies"
+  history_is_asset: bool   true is what justifies event-sourced-domain-model
+Without them the prose is read: a goal is `G<n>` or one of "no goal" / "outside the software" /
+"not tied to a goal"; an event-sourcing need is one of HISTORY_WORDS below.
+Fix errors; either fix warnings or record why you kept the decision. Zero dependencies.
+
+--- stderr

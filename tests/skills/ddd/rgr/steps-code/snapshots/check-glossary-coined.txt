@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+4 warning(s):
+  W coined term 'Lock' is written inside the generated glossary section(s) ['Billing context'] — define's renderer regenerates them; move it under '## Coined by ddd-code' (contract §5)
+  W coined term 'Lock' (code.json coined_terms[]) is not under '## Coined by ddd-code' in glossary.md
+  W coined term 'Lock' needs term, definition and context (contract §5)
+  W glossary.md '## Coined by ddd-code' has 'Stray' but code.json coined_terms[] does not — keep them in sync
+
+RESULT: OK
+--- stderr

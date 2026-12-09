@@ -1,0 +1,10 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Commit: 76fc28f7d. Result: 177 tests, 177 pass, 0 fail.
+ddd-discover/lint.mjs and ddd-discover/render.mjs have no row: their use cases are not critical, no test of this task loads them, and ranking.md defers them.
+
+file | line % | branch % | funcs %
+skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs | 92.35 | 83.98 | 98.72
+skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs | 87.50 | 97.03 | 86.05
+skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs | 100.00 | 97.83 | 100.00
+skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs | 0.00 | 0.00 | 0.00
+skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs | 0.00 | 0.00 | 0.00

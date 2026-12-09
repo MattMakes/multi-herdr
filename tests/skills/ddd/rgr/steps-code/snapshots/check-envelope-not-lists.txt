@@ -1,0 +1,11 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+2 error(s):
+  E envelope: 'assumptions' must be a list
+  E envelope: 'open_questions' must be a list
+
+RESULT: FAIL
+--- stderr

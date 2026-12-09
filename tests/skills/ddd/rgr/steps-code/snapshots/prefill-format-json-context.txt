@@ -1,0 +1,411 @@
+exit 0
+--- stdout
+{
+  "workspace": "<ROOT>/ddd",
+  "manifest": {
+    "schema_version": 1,
+    "project": "mealkit",
+    "title": "Meal-kit subscription",
+    "ddd_dir": "ddd",
+    "created": "2026-08-29T10:00:00Z",
+    "updated": "2026-08-29T10:00:00Z",
+    "mode": "auto",
+    "depth": "light",
+    "scale_target": {
+      "deployables_min": 1,
+      "deployables_max": 3,
+      "teams": 1,
+      "notes": "solo dev"
+    },
+    "sources": [
+      "README.md"
+    ],
+    "steps": {
+      "understand": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "discover": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "decompose": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "strategize": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "connect": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "organise": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "balance": {
+        "status": "pending"
+      },
+      "define": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "code": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto"
+      },
+      "contracts": {
+        "status": "done",
+        "updated": "2026-08-29T10:00:00Z",
+        "mode": "auto",
+        "open_questions": 3,
+        "artifacts": [
+          "ddd/10-contracts/contracts.json",
+          "ddd/10-contracts/contracts.md",
+          "ddd/10-contracts/examples/charge-card.json",
+          "ddd/10-contracts/examples/choose-meals.json",
+          "ddd/10-contracts/examples/meals-chosen.json",
+          "ddd/10-contracts/examples/week-charged.json",
+          "ddd/10-contracts/schemas/charge-card.schema.json",
+          "ddd/10-contracts/schemas/choose-meals.schema.json",
+          "ddd/10-contracts/schemas/meals-chosen.schema.json",
+          "ddd/10-contracts/schemas/week-charged.schema.json"
+        ]
+      }
+    }
+  },
+  "missing_upstream": [
+    "balance"
+  ],
+  "repo": {
+    "root": "<ROOT>",
+    "language": null,
+    "framework": null,
+    "orm": null,
+    "bus": null,
+    "test_framework": null,
+    "evidence": [],
+    "src_dirs": [],
+    "test_dirs": [],
+    "hint": null
+  },
+  "system_notes_for_code": [],
+  "system_quality_attributes": [],
+  "contexts": [
+    {
+      "context": "fulfilment",
+      "name": "Fulfilment",
+      "rationale": "Different actor and language",
+      "subdomains": [
+        {
+          "id": "fulfilment",
+          "type": "supporting",
+          "implementation_pattern": "active-record",
+          "sourcing": "build",
+          "investment": "medium",
+          "evolution": "product",
+          "rationale": "Packing and shipping must work but a competitor's box arrives just as well; supporting, active-record CRUD over boxes and picking lists, with a possible move to a WMS product later."
+        }
+      ],
+      "resolved": {
+        "type": "supporting",
+        "implementation_pattern": "active-record",
+        "pattern_mixed": false,
+        "sourcing": [
+          "build"
+        ],
+        "needs_aggregates": false
+      },
+      "deployable": {
+        "id": "warehouse",
+        "name": "Warehouse service",
+        "kind": "service",
+        "data_store": "own",
+        "independent_deploy": true,
+        "contexts": [
+          "fulfilment"
+        ]
+      },
+      "hosted_by": [],
+      "team": {
+        "id": "solo",
+        "name": "Founder",
+        "type": "stream-aligned"
+      },
+      "purpose": "Fulfilment turns a paid week into a physical box: it builds the picking list, packs the box in the warehouse and hands it to the courier with tracking, so the household gets what it chose. It never queries subscriptions; everything it needs arrives on week-charged.",
+      "domain_roles": [
+        "execution-context"
+      ],
+      "strategic_classification": {
+        "domain": "supporting",
+        "business_model": "cost-reducer",
+        "evolution": "custom"
+      },
+      "commands": [
+        {
+          "id": "pack-box",
+          "name": "Pack Box",
+          "actor": "packer",
+          "actor_name": "Packer",
+          "actor_is_external": false,
+          "produces": [
+            "box-packed"
+          ],
+          "description": ""
+        },
+        {
+          "id": "ship-box",
+          "name": "Ship Box",
+          "actor": "packer",
+          "actor_name": "Packer",
+          "actor_is_external": false,
+          "produces": [
+            "box-shipped"
+          ],
+          "description": ""
+        }
+      ],
+      "events": [
+        {
+          "id": "box-packed",
+          "name": "Box Packed",
+          "pivotal": true,
+          "data": [
+            "boxId"
+          ],
+          "triggered_by": "pack-box",
+          "sequence": 30,
+          "description": "Physical box ready"
+        },
+        {
+          "id": "box-shipped",
+          "name": "Box Shipped",
+          "pivotal": true,
+          "data": [
+            "boxId",
+            "tracking"
+          ],
+          "triggered_by": "ship-box",
+          "sequence": 40,
+          "description": "Handed to courier"
+        }
+      ],
+      "aggregate_candidates": [
+        {
+          "id": "box",
+          "name": "Box",
+          "raw_name": "Box",
+          "root": "Box",
+          "handles": [
+            "pack-box",
+            "ship-box"
+          ],
+          "emits": [
+            "box-packed",
+            "box-shipped"
+          ],
+          "outside_this_context": []
+        }
+      ],
+      "policies": {
+        "reacts_here": [
+          {
+            "id": "pack-on-charge",
+            "name": "Whenever week charged, pack box",
+            "when": "week-charged",
+            "when_owned_by": "billing",
+            "then": [
+              "pack-box"
+            ],
+            "kind": "automatic"
+          }
+        ],
+        "feeds_elsewhere": []
+      },
+      "read_models": [],
+      "queries_asked": [],
+      "inbound": [
+        {
+          "id": "week-charged",
+          "kind": "event",
+          "from": "billing",
+          "to": "fulfilment",
+          "via": "message-bus",
+          "via_basis": "flow F1 step 4",
+          "delivery": "at-least-once",
+          "payload": [
+            "subscriptionId",
+            "week"
+          ],
+          "contract": "published-language",
+          "cross_deployable": true,
+          "conflict": false,
+          "source": "connect"
+        }
+      ],
+      "outbound": [],
+      "event_edges": {
+        "in": [
+          {
+            "id": "week-charged",
+            "kind": "event",
+            "from": "billing",
+            "to": "fulfilment",
+            "via": "message-bus",
+            "via_basis": "flow F1 step 4",
+            "delivery": "at-least-once",
+            "payload": [
+              "subscriptionId",
+              "week"
+            ],
+            "contract": "published-language",
+            "cross_deployable": true,
+            "conflict": false,
+            "source": "connect"
+          }
+        ],
+        "out": []
+      },
+      "command_vias": [],
+      "external_systems": {
+        "called": [],
+        "calling": []
+      },
+      "relationships": [
+        {
+          "id": "R2",
+          "upstream": "billing",
+          "downstream": "fulfilment",
+          "pattern": "published-language",
+          "description": "Fulfilment packs once charged",
+          "role": "downstream",
+          "other": "billing",
+          "mechanism": "async-events",
+          "mechanism_rationale": "Fulfilment may lag"
+        }
+      ],
+      "coupling_concerns": [
+        {
+          "id": "CC1",
+          "text": "Fulfilment needs recipe details from subscriptions",
+          "contexts": [
+            "subscriptions",
+            "fulfilment"
+          ],
+          "severity": "medium"
+        }
+      ],
+      "scenarios": [
+        "S1"
+      ],
+      "hotspots": [],
+      "terms": {
+        "Box": "the packed physical parcel"
+      },
+      "business_decisions": [
+        "A box is packed only for a charged week",
+        "A box is shipped only after it is packed; tracking is recorded on shipment"
+      ],
+      "canvas_assumptions": [
+        "[define A1] Fixture: metrics are illustrative targets"
+      ],
+      "verification_metrics": [
+        "Business: boxes packed within 12h of week-charged for >99% of weeks; mis-picks <0.5%",
+        "Boundary: fulfilment reads recipe/picking data only from the week-charged payload or its own projection"
+      ],
+      "canvas_open_questions": [],
+      "quality_attributes": [],
+      "canvas_path": "ddd/08-define/fulfilment/bounded-context-canvas.md",
+      "notes": [],
+      "warnings": [],
+      "existing_design": {
+        "context": "fulfilment",
+        "implementation_pattern": "active-record",
+        "deployable": "warehouse",
+        "module_path": "src/fulfilment",
+        "aggregates": [],
+        "domain_services": [],
+        "application_services": [
+          {
+            "name": "PackBox",
+            "command": "pack-box",
+            "description": "Creates the box with its picking list"
+          },
+          {
+            "name": "ShipBox",
+            "command": "ship-box",
+            "description": "Hands the box to the courier"
+          }
+        ],
+        "ports": [
+          {
+            "name": "FulfilmentEventHandlers",
+            "kind": "driving",
+            "description": "message-bus subscriber to week-charged"
+          },
+          {
+            "name": "PackerCommands",
+            "kind": "driving",
+            "description": "HTTP for pack-box / ship-box"
+          },
+          {
+            "name": "BoxRepository",
+            "kind": "driven",
+            "description": "active records for boxes"
+          },
+          {
+            "name": "CourierGateway",
+            "kind": "driven",
+            "description": "adapter to the courier API"
+          },
+          {
+            "name": "EventPublisher",
+            "kind": "driven",
+            "description": "publishes box-packed / box-shipped"
+          }
+        ],
+        "adapters": [
+          {
+            "port": "BoxRepository",
+            "implementation": "PostgresBoxRepository"
+          },
+          {
+            "port": "CourierGateway",
+            "implementation": "HttpCourierGateway"
+          },
+          {
+            "port": "EventPublisher",
+            "implementation": "OutboxEventPublisher"
+          }
+        ],
+        "read_models": [],
+        "tests": [
+          {
+            "invariant": "contract: box-packed",
+            "test": "box-packed v1 carries boxId and nothing else"
+          },
+          {
+            "invariant": "contract: box-shipped",
+            "test": "box-shipped v1 carries boxId, tracking and nothing else"
+          },
+          {
+            "invariant": "idempotent: week-charged",
+            "test": "handling the same week-charged twice packs one box"
+          }
+        ],
+        "design_path": "ddd/09-code/fulfilment/design.md"
+      }
+    }
+  ]
+}
+--- stderr

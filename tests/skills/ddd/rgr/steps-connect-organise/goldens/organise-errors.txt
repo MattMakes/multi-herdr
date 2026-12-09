@@ -1,0 +1,30 @@
+rc=1
+--- stdout
+organise check — <ddd>: 2 team(s), 2 deployable(s), 3 context(s)
+  interaction core → nobody  x-as-a-service: 'core' consumes what 'nobody' provides
+  interaction core → core  facilitating: enabling team 'core' helps 'core'
+  interaction ops ↔ core  collaboration (either order; the reason says why): pair until the end of the quarter
+  [ERROR] team 'core' owns unknown context 'ghost-ctx'
+  [ERROR] deployable 'app' contains unknown context 'ghost-ctx'
+  [ERROR] deployable 'app2' references unknown team 'phantom'
+  [ERROR] context 'billing' must be owned by exactly one team (found ['core', 'ops'])
+  [ERROR] context 'billing' must be in exactly one deployable (found ['app', 'app2'])
+  [ERROR] context 'fulfilment' must be owned by exactly one team (found [])
+  [ERROR] context 'fulfilment' must be in exactly one deployable (found [])
+  [ERROR] deployable 'app' is run by team 'ops' but contains context 'subscriptions' owned by team 'core' — deployables must not straddle team boundaries (Inverse Conway): move the context or split the deployable
+  [ERROR] deployable 'app' is run by team 'ops' but contains context 'billing' owned by team 'core' — deployables must not straddle team boundaries (Inverse Conway): move the context or split the deployable
+  [ERROR] deployable 'app' is run by team 'ops' but contains context 'ghost-ctx' owned by team 'core' — deployables must not straddle team boundaries (Inverse Conway): move the context or split the deployable
+  [ERROR] deployable 'app2' is run by team 'phantom' but contains context 'billing' owned by team 'core' — deployables must not straddle team boundaries (Inverse Conway): move the context or split the deployable
+  [ERROR] deployable_count=3 but 2 deployables listed
+  [ERROR] topology_style='modular-monolith' but 2 deployable(s) carry contexts → expected 'few-services' (rule: 1 → modular-monolith, 2–5 → few-services, 6+ → many-services)
+  [ERROR] scale_check.target_min/max = 2–3 must mirror manifest scale_target 3–5
+  [ERROR] scale_check.within_target=True but 2 deployables vs target 3–5 → should be False
+  [ERROR] 2 deployables is outside the target 3–5: allowed, but scale_check.note must carry the argument
+  [ERROR] interaction core→nobody references an unknown team
+  [ERROR] interaction core→core: a team does not interact with itself
+  [warning] id 'Bad_Id' is not kebab-case (or A1/Q1 style)
+  [warning] scale_check.note is empty — put the one-line 'why not fewer / why not more' here
+  [warning] deployable 'app2' is just the bought/generic context 'billing' — usually an adapter inside another deployable, not a deployable; keep only with a concrete reason in the rationale
+  [warning] deployable 'app2' isolates context 'billing' whose ISH verdict is 'merge'
+RESULT: FAIL (18 errors, 4 warnings)
+--- stderr

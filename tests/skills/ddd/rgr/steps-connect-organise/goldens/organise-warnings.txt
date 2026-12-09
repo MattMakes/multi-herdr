@@ -1,0 +1,34 @@
+rc=1
+--- stdout
+organise check — <ddd>: 4 team(s), 7 deployable(s), 6 context(s)
+  interaction sa1 ↔ sa2  collaboration (either order; the reason says why): work together
+  interaction sa1 → plat  x-as-a-service: 'sa1' consumes what 'plat' provides
+  interaction plat → sa3  facilitating: enabling team 'plat' helps 'sa3'
+  interaction sa2 → sa1  handshake
+  interaction sa3 ↔ sa2  collaboration (either order; the reason says why): (no reason)
+  runtime     'd4' hosts 'c5' offline; the context is owned by deployable 'd4'
+  runtime     'mobile' hosts 'c4' offline; the context is owned by deployable 'd4'
+  runtime     'mobile' hosts 'nope' offline; the context is owned by deployable '?'
+  [ERROR] deployable 'mobile' hosts_runtime_of unknown context 'nope'
+  [warning] deployable 'd1' has data_store=shared — a shared database couples deployables; state which store, with whom, and why in the rationale
+  [warning] deployable 'd2' rationale is too thin — name the reason from references/deployable-split-decisions.md
+  [warning] deployable 'd2' is just the bought/generic context 'c2' — usually an adapter inside another deployable, not a deployable; keep only with a concrete reason in the rationale
+  [warning] deployable 'd3' isolates context 'c3' whose ISH verdict is 'merge'
+  [warning] deployable 'd4' lists 'c5' in both contexts and hosts_runtime_of — list it once, in the server-side deployable; hosts_runtime_of is for the client
+  [warning] deployable 'mobile' runs c4, nope offline but data_store=none — an offline-first client holds the source of truth until synced: use 'own' (contract §4.6)
+  [warning] sync command 'ask' c1→c2 crosses deployables d1→d2 (F1#2) — a network hop with temporal coupling; make it async, co-locate, or accept it explicitly in the rationale
+  [warning] connect says 'told' c1→c6 is in-process, but they are in different deployables (d1, d5) — connect is now stale for that edge; note it as an open question
+  [warning] collaboration sa1→sa2 is not time-boxed — put the end condition in reason (then switch to x-as-a-service)
+  [warning] collaboration sa3→sa2 is not time-boxed — put the end condition in reason (then switch to x-as-a-service)
+  [warning] platform team with only 2 stream-aligned team(s) — usually premature; justify in notes or fold it into a stream-aligned team
+  [warning] team 'sa1' has high cognitive load — honest is right; put the mitigation in notes (ddd validate will warn too)
+  [warning] team 'sa1' (3 people) operates 4 deployables — operational load; why not fewer?
+  [warning] team 'sa1' owns 5 contexts — check cognitive load honestly
+  [warning] stream-aligned team 'sa3' owns no context
+  [warning] auto mode with zero assumptions — an auto run always guesses something; record it
+  [info] deployable 'd2' has no data_store — set own | shared | none
+  [info] deployable 'aux' carries no bounded context (auxiliary) — make sure the inputs evidence it
+  [info] team 'sa2' has no cognitive_load — set low | ok | high
+  [info] manifest says 1 team(s), organise has 4 — fine if deliberate; record an assumption
+RESULT: FAIL (1 errors, 16 warnings)
+--- stderr

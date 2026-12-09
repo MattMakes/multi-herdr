@@ -1,0 +1,68 @@
+{
+  "base": "mealkit",
+  "files": {
+    "manifest.json": null,
+    "03-decompose/decompose.json": {
+      "notes_for_downstream": [
+        { "id": "N1", "text": "billing may be bought", "for": ["strategize"], "kind": "decision" },
+        { "id": "N2", "text": "for later", "for": ["code"] }
+      ],
+      "subdomains": [
+        { "id": "subscriptions", "name": "Subscriptions", "description": "Lifecycle and weekly choices", "capabilities": ["cap-subscription-management", "cap-menu-planning"], "events": ["subscription-started", "meals-chosen"], "commands": ["start-subscription", "choose-meals"] },
+        { "id": "billing", "capabilities": null, "events": ["week-charged", "refund-issued"], "commands": ["charge-week"] },
+        { "id": "fulfilment", "name": "Fulfilment", "capabilities": ["cap-fulfilment", "cap-unknown", "cap-routing"], "events": ["box-packed", "box-shipped"], "commands": ["pack-box", "ship-box"] }
+      ],
+      "bounded_contexts": [
+        { "id": "subscriptions", "subdomains": ["subscriptions"], "independent_service_check": { "verdict": "candidate" } },
+        { "id": "money", "subdomains": ["billing", "fulfilment"], "wraps": ["stripe", "ledgerly"] }
+      ]
+    },
+    "02-discover/discover.json": {
+      "events": [
+        { "id": "subscription-started", "actor": "subscriber", "pivotal": true },
+        { "id": "meals-chosen", "actor": "subscriber" },
+        { "id": "week-charged", "actor": "stripe" },
+        { "id": "box-packed", "actor": "packer" },
+        { "id": "box-shipped", "actor": "courier" }
+      ],
+      "pivotal_events": ["box-shipped"],
+      "hotspots": [
+        { "id": "H1", "text": "Payment fails?", "near": "charge-week", "kind": "unclear" },
+        { "id": "H2", "text": "Box means two things", "near": "box-packed", "kind": "conflict" }
+      ]
+    },
+    "01-understand/understand.json": {
+      "alternatives": [{ "id": "alt-supermarket-shop", "text": "shop at the supermarket" }],
+      "capabilities": [
+        { "id": "cap-subscription-management", "name": "Subscription management", "evolution": "product" },
+        { "id": "cap-menu-planning", "name": "Menu planning", "evolution": "custom" },
+        { "id": "cap-fulfilment", "name": "Fulfilment", "evolution": "commodity" },
+        { "id": "cap-routing", "name": "Delivery routing" }
+      ],
+      "goals": [
+        { "id": "G1", "statement": "Grow active subscribers", "metric": "active subscriptions", "target": "10k", "horizon": "12 months" },
+        { "id": "G2", "statement": "Lower cost", "metric": "cost per box", "subdomain": "billing" },
+        { "id": "G3", "statement": "Faster routing of deliveries", "capability": "cap-routing" }
+      ],
+      "impacts": [
+        { "id": "I1", "actor": "subscriber", "change": "Chooses meals in under two minutes a week", "goal": "G1" },
+        { "id": "I2", "change": "Packs faster", "goal": "G2", "capabilities": ["cap-fulfilment"] },
+        { "id": "I3", "change": "Nothing related", "goal": "G9" }
+      ],
+      "deliverables": [
+        { "id": "D1", "impact": "I1", "description": "Weekly menu selection", "priority": "must" },
+        { "id": "D2", "impact": "I2", "description": "Scanner app", "priority": "should", "capability": "cap-fulfilment" },
+        { "id": "D3", "impact": "I9", "description": "Billing dashboard", "priority": "could", "subdomain": "billing" }
+      ],
+      "existing_systems": [
+        { "name": "Stripe", "role": "payments", "will": "integrate" },
+        { "name": "Packing app", "role": "fulfilment scanning", "will": "replace" },
+        { "name": "Old menus", "role": "spreadsheet", "will": "ignore" }
+      ],
+      "constraints": [
+        { "id": "C1", "kind": "regulatory", "text": "Food safety labelling" },
+        { "id": "C2", "kind": "technical", "text": "Fulfilment runs in the warehouse" }
+      ]
+    }
+  }
+}

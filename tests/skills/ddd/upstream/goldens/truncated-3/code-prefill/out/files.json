@@ -1,0 +1,15 @@
+{
+  "changed": [
+    {
+      "path": "code-brief-out.md",
+      "kind": "added",
+      "content": "wrote <DDD_DIR>/09-code/.prefill/billing.md (2.4 KB)\n"
+    },
+    {
+      "path": "ddd/09-code/.prefill/billing.md",
+      "kind": "added",
+      "content": "# Billing (`billing`) — None, pattern **None**, sourcing ?\nDeployable `None` (None, data store None) · team `None` · canvas `-`\nAggregates needed: **NO — use cases + persistence only**. Purpose: (no canvas purpose) Domain roles: -.\n  Scenarios: S1.\nSubdomains: `billing` None/None —\n\n## Commands owned\n| id | actor | produces | description |\n|---|---|---|---|\n| charge-week |  | week-charged |  |\n| charge-card |  |  | Billing asks the payment provider to charge the subscriber's card for the week |\n\n## Events owned\n| id | pivotal | data | triggered_by |\n|---|---|---|---|\n| week-charged | no | subscriptionId, week, amount | charge-week |\n\n## Aggregate candidates (discover) — root = discover id, pascal-cased\n_none_\n\n## Policies\nRuns here (when → then):\n| id | when | when_owned_by | then | kind |\n|---|---|---|---|---|\n| charge-on-choice | meals-chosen | subscriptions | charge-week | automatic |\nFeeds elsewhere (owned event → their command):\n| id | when | then | in_contexts |\n|---|---|---|---|\n| pack-on-charge | week-charged | pack-box | fulfilment |\n\n## Message edges (one row per message; every producer → consumer edge keeps its own transport; `response` steps folded away)\nTransport per edge: flow step > integration decision of the relationship > deployables. Only an in-process edge across\ndeployables is a problem (see Warnings); mixed transports on one context are normal.\n### Inbound\n_none_\n### Outbound\n_none_\n\nCommand transports in: none in flows (human actors → assume http) · external systems we call (→ gateway port):\n  - · external systems that initiate a command/event toward us (→ callbacks port): none\n\n## Read models\nLocal (owned by this context — become `read_models[]`, fill `source_events`):\n_none_\nQueries this context sends to others (→ driven gateway port, not a local read model):\n_none_\n\n## Relationships & integration mechanism\n| id | role | other | pattern | mechanism |\n|---|---|---|---|---|\n| R1 | downstream | subscriptions | customer-supplier |  |\n| R2 | upstream | fulfilment | published-language |  |\n\n## Language here\n_none_\n## Business decisions (canvas)\n_none_\n## Quality attributes (this context; system-wide ones are in the index)\n_none_\n\n## Hotspots near owned events/commands\n| id | kind | near | text |\n|---|---|---|---|\n| H1 | unclear | week-charged | What happens if payment fails after meals are chosen? |\n\n## Coupling concerns\n_none_\n\n"
+    }
+  ],
+  "deleted": []
+}

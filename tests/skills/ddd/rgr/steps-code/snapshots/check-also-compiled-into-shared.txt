@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+2 warning(s):
+  W [subscriptions] organise says 'web' hosts this context's runtime — set also_compiled_into: ["web"] and make module_path the shared domain package (contract §4.8)
+  W [billing] also_compiled_into 'web' but organise does not list 'billing' in that deployable's hosts_runtime_of — fix one side
+
+1 accepted exception(s):
+  i [billing] shared domain package 'packages/billing/src', deployable 'app', also compiled into ['web'] — accepted (contract §4.8)
+
+RESULT: OK
+--- stderr

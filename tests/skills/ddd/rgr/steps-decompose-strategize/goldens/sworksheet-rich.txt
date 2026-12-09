@@ -1,0 +1,35 @@
+rc=0
+--- stdout
+DDD workspace: <ddd> · project Meal-kit subscription · mode None · depth None · scale 1–3 deployables / 1 team(s)
+3 subdomains → core cap max(2, n // 2) = 2; decisive cores (both scores ≥ 8) should not exceed teams (1)
+value propositions: Pre-portioned weekly meals
+goals: G1 Grow active subscribers — active subscriptions → 10k (12 months), G2 Lower cost — cost per box → None (None), G3 Faster routing of deliveries — None → None (None)
+existing systems: Stripe (payments; integrate), Packing app (fulfilment scanning; replace; ALTERNATIVE TODAY), Old menus (spreadsheet; ignore)
+alternatives (from understand): [{"id": "alt-supermarket-shop", "text": "shop at the supermarket"}]
+regulatory constraints: C1 Food safety labelling
+upstream notes for strategize: [decompose N1] (decision) billing may be bought
+
+== subscriptions — Subscriptions  (Lifecycle and weekly choices)
+   context: subscriptions (ISH candidate; co-hosted: none; wraps: none)
+   capabilities: cap-menu-planning=custom, cap-subscription-management=product → least evolved: custom
+   events 2 (pivotal: subscription-started) / commands 2; policies on its events: charge-on-choice (meals-chosen → charge-week); hotspots near: none
+   aggregate candidates: subscription (handles 2, emits 2)
+   goals: G1 (D1 mention; statement mention); impacts: none; deliverables: D1 must mention "Weekly menu selection"
+   systems touched: none; constraints mentioning it: none
+
+== billing — billing
+   context: money (ISH ?; co-hosted: fulfilment; wraps: stripe, ledgerly)
+   capabilities: none → least evolved: none — infer from existing systems / description and log it
+   events 2 (pivotal: none) / commands 1; policies on its events: pack-on-charge (week-charged → pack-box); hotspots near: H1 unclear @charge-week: Payment fails?
+   aggregate candidates: none
+   goals: G2 (link); impacts: none; deliverables: D3 could link "Billing dashboard"
+   systems touched: Stripe (event actor; integrate), ledgerly (context wraps); constraints mentioning it: none
+
+== fulfilment — Fulfilment
+   context: money (ISH ?; co-hosted: billing; wraps: stripe, ledgerly)
+   capabilities: cap-fulfilment=commodity, cap-routing=UNKNOWN, cap-unknown=NOT IN UNDERSTAND → least evolved: commodity
+   events 2 (pivotal: box-shipped) / commands 2; policies on its events: none; hotspots near: H2 conflict @box-packed: Box means two things
+   aggregate candidates: box (handles 2, emits 2)
+   goals: G2 (I2 link; D2 link), G3 (link); impacts: I2 link "Packs faster"; deliverables: D2 should link "Scanner app"
+   systems touched: Courier (event actor), Stripe (context wraps; integrate), ledgerly (context wraps), Packing app (mention; replace); constraints mentioning it: C2 technical: Fulfilment runs in the warehouse
+--- stderr

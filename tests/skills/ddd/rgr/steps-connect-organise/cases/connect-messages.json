@@ -1,0 +1,41 @@
+{
+  "base": "empty",
+  "files": {
+    "manifest.json": { "project": "messages", "depth": "light" },
+    "02-discover/discover.json": {
+      "actors": [{ "id": "user", "name": "User" }],
+      "events": [{ "id": "placed" }, { "id": "paid" }],
+      "commands": [{ "id": "place" }, { "id": "pay" }]
+    },
+    "03-decompose/decompose.json": {
+      "bounded_contexts": [
+        { "id": "orders", "name": "Orders", "owns_events": ["placed"], "owns_commands": ["place"] },
+        { "id": "billing", "name": "Billing", "owns_events": ["paid"], "owns_commands": ["pay"] }
+      ],
+      "relationships": [{ "id": "R1", "upstream": "orders", "downstream": "billing", "pattern": "customer-supplier" }]
+    },
+    "05-connect/connect.json": {
+      "flows": [
+        { "id": "F1", "steps": [{ "seq": 1, "from": "user", "to": "orders", "message": "place", "kind": "command", "sync": true, "via": "http" }] },
+        { "id": "F2", "steps": [{ "seq": 1, "from": "orders", "to": "billing", "message": "placed", "kind": "event", "sync": false, "via": "message-bus" }] },
+        { "id": "F3", "steps": [{ "seq": 1, "from": "orders", "to": "billing", "message": "status", "kind": "query", "sync": false, "via": "http" }] },
+        { "id": "F4", "steps": [{ "seq": 1, "from": "billing", "to": "orders", "message": "paid", "kind": "event", "sync": false, "via": "message-bus" }] }
+      ],
+      "messages": [
+        { "id": "place", "kind": "command", "producer": "user", "consumers": ["orders", "nobody"], "delivery": "at-least-once" },
+        { "id": "place", "kind": "command", "producer": "ghost", "consumers": [], "delivery": "exactly-once" },
+        { "id": "ship", "kind": "command", "producer": "orders", "consumers": ["billing"] },
+        { "id": "pay", "kind": "query", "producer": "orders", "consumers": ["billing"], "delivery": "sync" },
+        { "id": "placed", "kind": "event", "producer": "billing", "consumers": ["billing"], "delivery": "sync",
+          "payload": ["a", "b", "c", "d", "e", "f", "g", "h", "i"] },
+        { "id": "status", "kind": "query", "producer": "orders", "consumers": ["billing"], "delivery": "sync",
+          "channels": [
+            { "via": "pigeon", "sync": false, "delivery": "sometimes" },
+            { "via": "message-bus", "sync": true, "delivery": "at-least-once" }
+          ] },
+        { "id": "paid", "kind": "event", "producer": "billing", "consumers": ["orders"], "delivery": "at-least-once", "idempotency": "by id" }
+      ],
+      "integration_patterns": [{ "relationship": "R1", "mechanism": "async-events" }]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+3 warning(s):
+  W produced_at 2000-01-01T00:00:00Z is older than define.json — run ddd stamp after the last edit or the step will be marked stale
+  W envelope.inputs is empty — list the artifacts actually read
+  W auto mode with zero assumptions — an auto run always guesses something (language, invariants, sizes); record it
+
+RESULT: OK
+--- stderr

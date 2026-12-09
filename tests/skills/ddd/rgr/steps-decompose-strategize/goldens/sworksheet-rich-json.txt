@@ -1,0 +1,390 @@
+rc=0
+--- stdout
+{
+  "ddd_dir": "<ddd>",
+  "project": "Meal-kit subscription",
+  "mode": null,
+  "depth": null,
+  "scale_target": {
+    "deployables_min": 1,
+    "deployables_max": 3,
+    "teams": 1,
+    "users": "10k",
+    "notes": "solo dev"
+  },
+  "teams": 1,
+  "subdomain_count": 3,
+  "core_cap": 2,
+  "value_propositions": [
+    "Pre-portioned weekly meals"
+  ],
+  "goals": [
+    {
+      "id": "G1",
+      "statement": "Grow active subscribers",
+      "metric": "active subscriptions",
+      "target": "10k",
+      "horizon": "12 months"
+    },
+    {
+      "id": "G2",
+      "statement": "Lower cost",
+      "metric": "cost per box",
+      "target": null,
+      "horizon": null
+    },
+    {
+      "id": "G3",
+      "statement": "Faster routing of deliveries",
+      "metric": null,
+      "target": null,
+      "horizon": null
+    }
+  ],
+  "existing_systems": [
+    {
+      "name": "Stripe",
+      "role": "payments",
+      "will": "integrate",
+      "alternative_today": false
+    },
+    {
+      "name": "Packing app",
+      "role": "fulfilment scanning",
+      "will": "replace",
+      "alternative_today": true
+    },
+    {
+      "name": "Old menus",
+      "role": "spreadsheet",
+      "will": "ignore",
+      "alternative_today": false
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "alt-supermarket-shop",
+      "text": "shop at the supermarket"
+    }
+  ],
+  "regulatory_constraints": [
+    {
+      "id": "C1",
+      "text": "Food safety labelling"
+    }
+  ],
+  "upstream_notes": [
+    {
+      "from": "decompose",
+      "id": "N1",
+      "kind": "decision",
+      "text": "billing may be bought"
+    }
+  ],
+  "subdomains": [
+    {
+      "id": "subscriptions",
+      "name": "Subscriptions",
+      "description": "Lifecycle and weekly choices",
+      "contexts": [
+        {
+          "id": "subscriptions",
+          "co_hosted": [],
+          "wraps": [],
+          "ish_verdict": "candidate"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "cap-menu-planning",
+          "name": "Menu planning",
+          "evolution": "custom",
+          "known": true
+        },
+        {
+          "id": "cap-subscription-management",
+          "name": "Subscription management",
+          "evolution": "product",
+          "known": true
+        }
+      ],
+      "least_evolved": "custom",
+      "events": [
+        {
+          "id": "subscription-started",
+          "pivotal": true,
+          "known": true
+        },
+        {
+          "id": "meals-chosen",
+          "pivotal": false,
+          "known": true
+        }
+      ],
+      "commands": [
+        "start-subscription",
+        "choose-meals"
+      ],
+      "policies_on_its_events": [
+        {
+          "id": "charge-on-choice",
+          "when": "meals-chosen",
+          "then": [
+            "charge-week"
+          ],
+          "kind": "automatic"
+        }
+      ],
+      "hotspots_near": [],
+      "aggregate_candidates": [
+        {
+          "id": "subscription",
+          "handles": [
+            "start-subscription",
+            "choose-meals"
+          ],
+          "emits": [
+            "subscription-started",
+            "meals-chosen"
+          ]
+        }
+      ],
+      "goals": {
+        "G1": [
+          "D1 mention",
+          "statement mention"
+        ]
+      },
+      "impacts": [],
+      "deliverables": [
+        {
+          "id": "D1",
+          "priority": "must",
+          "impact": "I1",
+          "goal": "G1",
+          "how": "mention",
+          "description": "Weekly menu selection"
+        }
+      ],
+      "systems": [],
+      "constraints_mentioning": []
+    },
+    {
+      "id": "billing",
+      "name": null,
+      "description": null,
+      "contexts": [
+        {
+          "id": "money",
+          "co_hosted": [
+            "fulfilment"
+          ],
+          "wraps": [
+            "stripe",
+            "ledgerly"
+          ],
+          "ish_verdict": null
+        }
+      ],
+      "capabilities": [],
+      "least_evolved": null,
+      "events": [
+        {
+          "id": "week-charged",
+          "pivotal": false,
+          "known": true
+        },
+        {
+          "id": "refund-issued",
+          "pivotal": false,
+          "known": false
+        }
+      ],
+      "commands": [
+        "charge-week"
+      ],
+      "policies_on_its_events": [
+        {
+          "id": "pack-on-charge",
+          "when": "week-charged",
+          "then": [
+            "pack-box"
+          ],
+          "kind": "automatic"
+        }
+      ],
+      "hotspots_near": [
+        {
+          "id": "H1",
+          "kind": "unclear",
+          "near": "charge-week",
+          "text": "Payment fails?"
+        }
+      ],
+      "aggregate_candidates": [],
+      "goals": {
+        "G2": [
+          "link"
+        ]
+      },
+      "impacts": [],
+      "deliverables": [
+        {
+          "id": "D3",
+          "priority": "could",
+          "impact": "I9",
+          "goal": null,
+          "how": "link",
+          "description": "Billing dashboard"
+        }
+      ],
+      "systems": [
+        {
+          "name": "Stripe",
+          "via": "event actor",
+          "will": "integrate"
+        },
+        {
+          "name": "ledgerly",
+          "via": "context wraps",
+          "will": null
+        }
+      ],
+      "constraints_mentioning": []
+    },
+    {
+      "id": "fulfilment",
+      "name": "Fulfilment",
+      "description": null,
+      "contexts": [
+        {
+          "id": "money",
+          "co_hosted": [
+            "billing"
+          ],
+          "wraps": [
+            "stripe",
+            "ledgerly"
+          ],
+          "ish_verdict": null
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "cap-fulfilment",
+          "name": "Fulfilment",
+          "evolution": "commodity",
+          "known": true
+        },
+        {
+          "id": "cap-routing",
+          "name": "Delivery routing",
+          "evolution": null,
+          "known": true
+        },
+        {
+          "id": "cap-unknown",
+          "name": null,
+          "evolution": null,
+          "known": false
+        }
+      ],
+      "least_evolved": "commodity",
+      "events": [
+        {
+          "id": "box-packed",
+          "pivotal": false,
+          "known": true
+        },
+        {
+          "id": "box-shipped",
+          "pivotal": true,
+          "known": true
+        }
+      ],
+      "commands": [
+        "pack-box",
+        "ship-box"
+      ],
+      "policies_on_its_events": [],
+      "hotspots_near": [
+        {
+          "id": "H2",
+          "kind": "conflict",
+          "near": "box-packed",
+          "text": "Box means two things"
+        }
+      ],
+      "aggregate_candidates": [
+        {
+          "id": "box",
+          "handles": [
+            "pack-box",
+            "ship-box"
+          ],
+          "emits": [
+            "box-packed",
+            "box-shipped"
+          ]
+        }
+      ],
+      "goals": {
+        "G2": [
+          "I2 link",
+          "D2 link"
+        ],
+        "G3": [
+          "link"
+        ]
+      },
+      "impacts": [
+        {
+          "id": "I2",
+          "goal": "G2",
+          "how": "link",
+          "change": "Packs faster"
+        }
+      ],
+      "deliverables": [
+        {
+          "id": "D2",
+          "priority": "should",
+          "impact": "I2",
+          "goal": "G2",
+          "how": "link",
+          "description": "Scanner app"
+        }
+      ],
+      "systems": [
+        {
+          "name": "Courier",
+          "via": "event actor",
+          "will": null
+        },
+        {
+          "name": "Stripe",
+          "via": "context wraps",
+          "will": "integrate"
+        },
+        {
+          "name": "ledgerly",
+          "via": "context wraps",
+          "will": null
+        },
+        {
+          "name": "Packing app",
+          "via": "mention",
+          "will": "replace"
+        }
+      ],
+      "constraints_mentioning": [
+        {
+          "id": "C2",
+          "kind": "technical",
+          "text": "Fulfilment runs in the warehouse"
+        }
+      ]
+    }
+  ]
+}
+--- stderr

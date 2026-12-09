@@ -1,0 +1,5 @@
+rc=2
+--- stdout
+--- stderr
+usage: ddd decompose worksheet [-h] [--json] ddd_dir
+ddd decompose worksheet: error: argument --json: ignored explicit argument '1'

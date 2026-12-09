@@ -1,0 +1,62 @@
+rc=0
+--- stdout
+# Message flows — minimal
+
+_Step 5 of the DDD chain (connect) · produced None · mode None · depth None · inputs: -_
+
+Rendered from `connect.json` by `ddd connect render`. The JSON is the chain (contract §7): edit it and re-render rather than editing tables here.
+
+## How to read the diagrams
+
+| Arrow | Meaning |
+|---|---|
+| `->>` solid, filled head | synchronous command or query — the sender waits for the answer |
+| `-)` solid, open head | asynchronous message — an event published (or a command queued); sender continues |
+| `-->>` dotted | response to a query or command |
+| `opt …` | steps that only happen under that condition |
+
+Labels read `message-id (kind via mechanism)`. `via in-process` means both parties live in the same deployable (in-memory event or direct call); `message-bus` means an outbox-published event; `http`/`grpc` a network call.
+
+## Flows
+
+### F1 — Only (scenario S7: )
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant x as x
+  participant y as y
+  x-)y: ping (command via http)
+```
+
+| # | From | To | Message | Kind | Sync | Via |
+|---|---|---|---|---|---|---|
+| 1 | x | y | `ping` | command | no | http |
+
+## Message catalogue
+
+| Message | Kind | Producer | Consumers | Payload | Delivery | Contract type | Notes |
+|---|---|---|---|---|---|---|---|
+
+## Integration decisions (one per context-map relationship)
+
+| Relationship | Upstream → downstream | Pattern | Mechanism | Assumed distance | Rationale |
+|---|---|---|---|---|---|
+| R1 | ? → ? | ? | sync-api | - |  |
+
+## Coupling concerns
+
+None recorded.
+
+## Assumptions
+
+None.
+
+## Open questions
+
+None.
+
+---
+Next step: `/ddd-organise` groups contexts into teams and deployables using the coupling concerns and sync chains above.
+
+--- stderr

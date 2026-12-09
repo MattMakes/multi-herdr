@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+{
+  "root": "<ROOT>",
+  "language": "csharp",
+  "framework": "asp.net-core",
+  "orm": "ef-core",
+  "bus": "masstransit",
+  "test_framework": "xunit",
+  "evidence": [
+    "Api.csproj"
+  ],
+  "src_dirs": [],
+  "test_dirs": [],
+  "hint": null
+}
+--- stderr

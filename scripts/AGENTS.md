@@ -38,7 +38,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 ## Verification
 
 - `python3 scripts/comments/comment_lint.py check` and `python3 scripts/deadcode/dead_lint.py check`
-- `scripts/script-tests.sh` runs every suite: `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests and the telemetry page tests. For 1 suite, run its line from that file
+- `scripts/script-tests.sh` runs every suite: `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`) and the telemetry page tests. For 1 suite, run its line from that file
 - `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate` for a change to `phase-gate.sh`
 
 ## Child KEYS Index

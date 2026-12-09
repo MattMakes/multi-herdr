@@ -1,0 +1,7 @@
+rc=2
+--- stdout
+--- stderr
+usage: ddd decompose check [-h] [--stamp] [--write-map] [--sync-glossary]
+                          [--json]
+                          ddd_dir
+ddd decompose check: error: the following arguments are required: ddd_dir

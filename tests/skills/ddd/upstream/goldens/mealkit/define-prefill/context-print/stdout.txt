@@ -1,0 +1,114 @@
+DEFINE pre-fill — Meal-kit subscription: 3 context(s) (core: subscriptions), 2 deployable(s), topology few-services; mode=auto depth=light
+briefs → <DDD_DIR>/08-define/.prefill/: system.md 2.2 KB; billing.md 4.2 KB (generic)
+C4 block: ok
+next: read system.md, then one context brief at a time (core first); --print [--context ID] echoes briefs to stdout; ddd define render removes .prefill/ after a full render
+
+# DEFINE brief — system: Meal-kit subscription
+workspace:
+  <DDD_DIR>;
+  inputs: ddd/01-understand/understand.json, ddd/02-discover/discover.json, ddd/03-decompose/decompose.json,
+  ddd/04-strategize/strategize.json, ddd/05-connect/connect.json, ddd/06-organise/organise.json,
+  ddd/manifest.json, ddd/glossary.md
+mode=auto depth=light contexts=3 (core: subscriptions) deployables=2 topology=few-services
+
+## Facts (for system-context.md)
+- Title: Meal-kit subscription — Weekly meal kits delivered to subscribers
+- Actors: Subscriber (`subscriber`, actor); Packer (`packer`, actor)
+- External systems: Stripe (`stripe`) — Payments; Courier (`courier`) — Delivery partner
+- Existing systems (understand): Stripe (payments, will integrate)
+- Deployables: Meal-kit app (`app`, modular-monolith, contexts subscriptions, billing); Warehouse service
+  (`warehouse`, service, contexts fulfilment)
+- Teams: Founder (`solo`, stream-aligned, owns subscriptions, billing, fulfilment)
+- Relationships: R1 subscriptions→billing customer-supplier (integration: in-process-call); R2
+  billing→fulfilment published-language (integration: async-events)
+- Goals: G1 Grow active subscribers (active subscriptions → 10k)
+- Constraints: C1 [regulatory] Food safety labelling
+
+## C4 context block (generated from the canvases' rows; lint: ok)
+
+```mermaid
+C4Context
+  title System context - Meal-kit subscription
+  Person(subscriber, "Subscriber")
+  Person(packer, "Packer", "Warehouse staff")
+  System(mealkit, "Meal-kit subscription", "Weekly meal kits delivered to subscribers")
+  System_Ext(stripe, "Stripe", "Payments")
+  System_Ext(courier, "Courier", "Delivery partner")
+  Rel(subscriber, mealkit, "chooses meals")
+  Rel(packer, mealkit, "Pack Box, Ship Box")
+  Rel(mealkit, stripe, "Charge Card")
+```
+
+## This pre-fill's own envelope entries (already cited on the canvases they apply to)
+- A1 (high): Example fixture; assumptions are illustrative
+- Q1 (owner domain expert): Illustrative open question
+
+## Context briefs (read one at a time, core first)
+- `ddd/08-define/.prefill/billing.md` — Billing, generic
+
+# DEFINE brief — Billing (`billing`)
+mode=auto depth=light domain=generic. Everything below is FACT from upstream unless marked
+  (suggested)/(draft). Judgement to write: purpose, role rationale, business decisions (rewrite drafts, add
+  invariants), verification metrics, quality attributes (core first), every TODO term.
+
+## Facts
+- Subdomains: `billing` — Charging weeks (rationale: Wraps Stripe; heuristics: external-system)
+- Decompose rationale: Thin wrapper; ISH verdict: merge
+- Capabilities: —
+- Classification (strategize): domain=generic evolution=commodity pattern=transaction-script sourcing=buy
+  investment=low; rationale: Charging a card weekly is a solved problem (Stripe, commodity evolution); it
+  moves no goal on its own, so buy the provider and keep our side a transaction script around the adapter.;
+  future: Remains generic; revisit only if we move to invoicing B2B customers
+- Business model (suggested): cost-reducer — choose revenue-generator / engagement-creator /
+  compliance-enforcer / cost-reducer
+- Team: Founder (`solo`, stream-aligned, load ok); deployable: Meal-kit app (`app`, modular-monolith, data
+  store own, shared with: subscriptions)
+- Owns commands: `charge-week` Charge Week (actor system/policy); `charge-card` Charge Card (actor
+  system/policy)
+- Owns events: `week-charged` Week Charged [subscriptionId, week, amount]
+- Aggregate candidates: — (none: probably not a domain model)
+- Read models informing its commands: — (add `read_models: [{name, informs, note}]` to the canvas if one is
+  missing)
+- Scenarios touching it: S1 Happy path weekly box
+- Suggested domain roles: gateway — because talks to stripe and owns no aggregate — an edge/translation
+  context
+- Role evidence: external systems as message endpoints: stripe (out: charge-card); decompose heuristics:
+  external-system; aggregates owned: none; commands from people: 0 of 2; policy reactions owned: 1; read
+  models: 0
+
+## Inbound (collaborator → this context)
+- **Subscriptions** (`subscriptions`, bounded context; relationship: customer-supplier R1)
+  - `meals-chosen` Meals Chosen — event; in-process, async, at-least-once; payload: subscriptionId, week,
+    recipeIds [connect.messages]
+
+## Outbound (this context → collaborator)
+- **Fulfilment** (`fulfilment`, bounded context; relationship: published-language R2)
+  - `week-charged` Week Charged — event; message-bus, async, at-least-once; payload: subscriptionId, week
+    [connect.messages]
+- **Stripe** (`stripe`, external system; relationship: anticorruption-layer)
+  - `charge-card` Charge Card — command; http, sync; payload: subscriptionId, week, amount, currency
+    [connect.messages]
+
+## Terms (one meaning per term here; define every TODO)
+- **Box** — …. _(differs from the shared meaning — a boundary)_ [glossary.md context section]
+
+## Decisions — drafts from policies (rewrite each as condition → outcome; add invariants)
+- [draft from policy charge-on-choice] Whenever 'Meals Chosen' (event from subscriptions) → 'Charge Week'
+  (automatic)
+- Hotspots near it: H1 [unclear] What happens if payment fails after meals are chosen?
+- Coupling concerns: —
+
+## Pre-filled canvas assumptions and open questions (carried items name this context; `[define …]` = this pre-fill's own)
+- assumption: [define A1] Fixture: metrics are illustrative targets
+- question: [discover H1 near week-charged — unclear] What happens if payment fails after meals are chosen?
+- Not carried: 6 upstream assumption(s) and 6 question(s) do not name `billing` — read the upstream step JSON
+  (inputs listed in system.md) if a canvas needs one.
+
+## Hints for purpose, metrics, quality attributes
+- Goals via its actors: — (none linked; pick a system goal from understand)
+- Impacts via its actors: —
+- Constraints (system-wide): C1 [regulatory] Food safety labelling
+- Quality-attribute hints: meals-chosen is at-least-once → idempotent handling / duplicate scenario;
+  week-charged is at-least-once → idempotent handling / duplicate scenario; external system in the loop →
+  availability/timeout/retry scenario (one row even for a generic context when the partner is on the critical
+  path); independently deployed → deployability/compatibility of its published messages

@@ -1,0 +1,19 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Result: 221 tests, 221 pass. All files: line 90.18 %, branch 72.05 %, funcs 91.80 %.
+
+file                                                        | line % | branch % | funcs %
+skills/ddd-orchestrate/scripts/steps/ddd-define/prefill.mjs |  97.96 |    90.49 |   96.88
+skills/ddd-orchestrate/scripts/steps/ddd-define/render.mjs  |  99.58 |    90.87 |  100.00
+
+Before this task both area files had 0.00 % (no test of the check loaded them).
+
+Uncovered lines as the report gives them:
+- prefill.mjs: 60 63-67 90-92 185-186 217-225 341-342 475 677-680 682-684 1135-1137 1317-1319
+  1576-1577 1750-1751 1767-1768 2117-2118
+- render.mjs: 407 419 735-736
+
+In the refactored code, three helpers are not reached because no fixture has the case:
+- connectKind and discoverKind: every fixture message carries a kind, so msgKind returns the hint.
+- discoverTermRecord: no fixture discover glossary entry names a context.
+- questionLine: no fixture open question names a context, so none is carried.
+The tests and fixtures did not change during the refactor, so these cases were not reached before it either.

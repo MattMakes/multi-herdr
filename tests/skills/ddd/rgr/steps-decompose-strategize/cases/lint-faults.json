@@ -1,0 +1,29 @@
+{
+  "base": "mealkit",
+  "files": {
+    "manifest.json": { "scale_target": { "teams": 1 } },
+    "03-decompose/decompose.json": {
+      "subdomains": [{ "id": "a" }, { "id": "b" }, { "id": "c" }, { "id": "d" }, { "id": "e" }, { "id": "f" }, { "id": "g" }, { "id": "h" }, { "id": "i" }, { "id": "z" }]
+    },
+    "04-strategize/strategize.json": {
+      "depth": "standard",
+      "inputs": [{ "discover": "x" }, "understand", ["other"]],
+      "core_domains": ["a"],
+      "bets": [],
+      "chart_mermaid": "flowchart LR",
+      "classifications": [
+        { "subdomain": "a", "type": "core", "business_differentiation": 5, "model_complexity": 3, "sourcing": "buy", "implementation_pattern": "transaction-script", "investment": "low", "evolution": "genesis", "rationale": "thin" },
+        { "subdomain": "b", "type": "generic", "business_differentiation": 5, "model_complexity": 5, "sourcing": "build", "implementation_pattern": "domain-model", "investment": "high", "evolution": "commodity", "rationale": "This rationale is long enough to pass the thin check, it really is.", "goal_ids": ["G1", "G9"], "future_direction": "  " },
+        { "subdomain": "c", "type": "supporting", "business_differentiation": 8, "model_complexity": 8, "sourcing": "open-source", "implementation_pattern": "event-sourced-domain-model", "evolution": "product", "history_is_asset": false, "rationale": "This rationale is long enough to pass the thin check, it really is.", "goal_ids": "G1", "future_direction": "f" },
+        { "subdomain": "d", "type": "core", "business_differentiation": 9, "model_complexity": 9, "sourcing": "build", "implementation_pattern": "active-record", "rationale": "This rationale is long enough to pass the thin check, it really is.", "evolution_rationale": 5, "future_direction": "f" },
+        { "subdomain": "e", "type": "core", "business_differentiation": 9, "model_complexity": 9, "sourcing": "build", "implementation_pattern": "domain-model", "history_is_asset": true, "evolution": "custom", "rationale": "Nothing to see here and no goal applies to this one at all.", "future_direction": "f" },
+        { "subdomain": "f", "type": "core", "business_differentiation": 8, "model_complexity": 8, "sourcing": "build", "implementation_pattern": "event-sourced-domain-model", "evolution": "custom", "rationale": "This rationale is long enough to pass the thin check, it really is.", "future_direction": "f" },
+        { "subdomain": "g", "type": "generic", "business_differentiation": "x", "model_complexity": 1 },
+        { "subdomain": "g", "type": "generic", "business_differentiation": 1, "model_complexity": -1 },
+        { "subdomain": "h", "type": "supporting", "business_differentiation": 11, "model_complexity": 2 },
+        { "subdomain": "i", "type": "core", "business_differentiation": 9, "model_complexity": 9, "sourcing": "build", "implementation_pattern": "event-sourced-domain-model", "evolution": "custom", "rationale": "G1 needs a full audit trail of every change, so we keep history.", "evolution_rationale": "custom because new", "future_direction": "f" },
+        { "subdomain": "y", "type": "supporting", "business_differentiation": 2, "model_complexity": 2, "implementation_pattern": "transaction-script", "rationale": "This rationale is long enough to pass the thin check, it really is.", "goal_ids": [] }
+      ]
+    }
+  }
+}

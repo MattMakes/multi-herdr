@@ -1,0 +1,12 @@
+Coverage after: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Node v24.10.0. 69 tests, 69 pass. The tests of this area load render.mjs, check.mjs and organise-lib.mjs. No test loads inputs.mjs, brief.mjs or mermaid.mjs, so the report does not list them; each has 0 coverage.
+
+file                                              | line % | branch % | funcs %
+steps/ddd-connect/inputs.mjs                      |   0.00 |     0.00 |    0.00
+steps/ddd-connect/render.mjs                      | 100.00 |    98.80 |   99.54
+steps/ddd-organise/brief.mjs                      |   0.00 |     0.00 |    0.00
+steps/ddd-organise/check.mjs                      | 100.00 |    99.11 |  100.00
+steps/ddd-organise/mermaid.mjs                    |   0.00 |     0.00 |    0.00
+steps/ddd-organise/organise-lib.mjs               |  79.25 |    94.44 |   83.87
+
+organise-lib.mjs lines 118-136 and 139-152 are syncChains and repoDeployEvidence. Only brief.mjs calls them.

@@ -14,6 +14,11 @@ prefix_rule(
     justification = "herdr-fleet: read a catalog skill that the bundle does not hold",
 )
 prefix_rule(
+    pattern = ["horch", "skills", "path"],
+    decision = "allow",
+    justification = "herdr-fleet: print a stable path to a bundled skill or its script",
+)
+prefix_rule(
     pattern = ["horch", "done"],
     decision = "allow",
     justification = "herdr-fleet: mark session done and close own pane",
