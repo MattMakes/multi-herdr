@@ -18,7 +18,7 @@
     "sandbox": {"enum": ["sandbox-exec", "bwrap"]},
     "loopback_ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
     "timeout_seconds": {"type": "number", "minimum": 0.1, "maximum": 3600},
-    "max_output_bytes": {"type": "integer", "minimum": 1, "maximum": 67108864},
+    "max_output_bytes": {"type": "integer", "minimum": 4096, "maximum": 67108864},
     "started": {"type": "string", "format": "date-time"},
     "ended": {"type": "string", "format": "date-time"},
     "status": {"enum": ["exited", "timeout", "output_limit", "launch_error", "capture_error"]},

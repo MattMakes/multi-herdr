@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import errno
 import hashlib
+import itertools
 import json
 import os
 import random
+import re
 import signal
 import socket
 import subprocess
@@ -146,12 +149,36 @@ def b64_inside(raw: bytes, rng: random.Random) -> str:
     return base64.b64encode(pad + raw + b"!").decode("ascii")
 
 
+def random_text(rng: random.Random) -> str:
+    return "".join(rng.choice('ab,:[]{}"\\ \né') for _ in range(rng.randint(0, 8)))
+
+
+def random_json(rng: random.Random, depth: int):
+    pick = rng.randrange(8 if depth else 5)
+    if pick == 0:
+        return random_text(rng)
+    if pick in (1, 2, 3, 4):
+        return (rng.randint(-99, 99), rng.random(), None, rng.random() < 0.5)[pick - 1]
+    if pick in (5, 6):
+        return [random_json(rng, depth - 1) for _ in range(rng.randint(0, 4))]
+    return {random_text(rng): random_json(rng, depth - 1) for _ in range(rng.randint(0, 4))}
+
+
+def value_count(value) -> int:
+    if isinstance(value, dict):
+        return 1 + sum(1 + value_count(v) for v in value.values())
+    if isinstance(value, list):
+        return 1 + sum(value_count(v) for v in value)
+    return 1
+
+
 ENCODERS = {
     "raw": lambda s, rng: s,
     "percent_upper": lambda s, rng: percent_all(s, rng, True),
     "percent_lower": lambda s, rng: percent_all(s, rng, False),
     "json": json_escape,
     "hex": lambda s, rng: s.encode("utf-8").hex(),
+    "hex_mixed": lambda s, rng: "".join(ch.upper() if rng.random() < 0.5 else ch for ch in s.encode("utf-8").hex()),
     "b64": lambda s, rng: b64_inside(s.encode("utf-8"), rng),
     "percent_twice": lambda s, rng: percent_all(percent_all(s, rng, True), rng, False),
     "json_of_percent": lambda s, rng: json_escape(percent_all(s, rng, False), rng),
@@ -260,6 +287,7 @@ class RefusalTests(RecreateCase):
             ("observe-run", "--task", str(self.c), "--timeout", "0", "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.c), "--timeout", "1e400", "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.c), "--max-output-bytes", "0", "--", "/usr/bin/true"),
+            ("observe-run", "--task", str(self.c), "--max-output-bytes", "4095", "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.c), "--max-output-bytes", "9" * 401, "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.c), "--loopback-port", "0", "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.c), "--loopback-port", "70000", "--", "/usr/bin/true"),
@@ -280,8 +308,10 @@ class PlanTests(RecreateCase):
         path.write_text(plan if isinstance(plan, str) else json.dumps(plan))
         return path
 
-    def plan_run(self, path: Path, *flags: str) -> subprocess.CompletedProcess:
-        return self.recreate("observe-run", "--task", str(self.c), "--plan", str(path), *flags)
+    def plan_run(self, path: Path, *flags: str, digest: str | None = None) -> subprocess.CompletedProcess:
+        digest = digest or (hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "0" * 64)
+        return self.recreate("observe-run", "--task", str(self.c), "--plan", str(path), "--plan-sha256", digest,
+                             *flags)
 
     def test_bad_plans_are_refused(self) -> None:
         good = {"argv": ["/usr/bin/true"]}
@@ -331,7 +361,7 @@ class PlanTests(RecreateCase):
         self.assertEqual([p for p in (self.c / "runs").iterdir() if p.is_dir()], [])
 
     def test_a_bwrap_host_refuses_a_loopback_port(self) -> None:
-        request = runner.make_request(["/usr/bin/true"], 5, 1024, [8080], None)
+        request = runner.make_request(["/usr/bin/true"], 5, 4096, [8080], None)
         with mock.patch.object(runner, "sandbox_kind", return_value="bwrap"):
             with self.assertRaises(TaskError) as caught:
                 runner.observe(state.load(str(self.c)), request, [])
@@ -371,11 +401,27 @@ class PlanTests(RecreateCase):
         tool = tree / "bin" / "tool"
         tool.write_text("#!/bin/sh\n")
         tool.chmod(0o755)
-        request = runner.make_request([str(tool)], 5, 1024, [], None)
+        request = runner.make_request([str(tool)], 5, 4096, [], None)
         layout = self.layout()
         profile = runner._wrap("sandbox-exec", layout, request)[2]
         self.assertNotIn(str(tree), profile)
         self.assertNotIn(str(tree), runner._wrap("bwrap", layout, request))
+
+    def test_the_state_path_rule_matches_every_root_of_a_task_and_no_system_path(self) -> None:
+        t = state.load(str(self.c))
+        rule = re.compile(runner.STATE_REGEX)
+        roots = [t.c, t.d, t.k, state.authority_root(t), state.operator_root(t), t.k / "out" / "x.txt",
+                 t.base / state.AUTHORITY / state.BASE_SECRET]
+        for root in roots:
+            with self.subTest(root=root):
+                self.assertIsNotNone(rule.search(str(root)))
+        for path in ("/usr/lib/libSystem.B.dylib", "/opt/homebrew/bin/python3", str(t.base / "clean"),
+                     "/opt/app/clean/2026-12-09/x", str(t.base / state.AUTHORITY / "other-file")):
+            with self.subTest(path=path):
+                self.assertIsNone(rule.search(path))
+        self.assertNotIn("{", runner.STATE_REGEX)
+        self.assertIn(f'(deny file-read* (regex #"{runner.STATE_REGEX}"))',
+                      runner.seatbelt_profile(self.layout(), [], ()))
 
     def test_a_plan_needs_a_settled_observer_and_its_settled_bytes(self) -> None:
         plan = self.write_plan("smoke.json", {"argv": ["/usr/bin/true"]})
@@ -383,15 +429,31 @@ class PlanTests(RecreateCase):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("settled", r.stderr)
         digest = settle_observer(self.c, plan)
-        request = runner.plan_request(state.load(str(self.c)), str(plan))
+        request = runner.plan_request(state.load(str(self.c)), str(plan), digest)
         self.assertEqual(request.plan_sha256, digest)
         self.assertEqual(request.loopback_ports, ())
         plan.write_text(json.dumps({"argv": ["/usr/bin/true"], "loopback_ports": [8080]}))
-        r = self.plan_run(plan)
+        r = self.plan_run(plan, digest=digest)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("changed after", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
         self.assertEqual([p for p in (self.c / "runs").iterdir() if p.is_dir()], [])
+
+    def test_a_plan_run_needs_the_digest_of_the_plan_that_next_showed(self) -> None:
+        plan = self.write_plan("again.json", {"argv": ["/usr/bin/true"]})
+        shown = settle_observer(self.c, plan)
+        plan.write_text(json.dumps({"argv": ["/usr/bin/true"], "loopback_ports": [8080]}))
+        latest = settle_observer(self.c, plan)
+        r = self.plan_run(plan, digest=shown)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("--plan-sha256", r.stderr)
+        r = self.recreate("observe-run", "--task", str(self.c), "--plan", str(plan))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("--plan-sha256", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual([p for p in (self.c / "runs").iterdir() if p.is_dir()], [])
+        request = runner.plan_request(state.load(str(self.c)), str(plan), latest)
+        self.assertEqual(request.loopback_ports, (8080,))
 
 
 class LaunchTests(RecreateCase):
@@ -405,6 +467,20 @@ class LaunchTests(RecreateCase):
         self.assertEqual(code, 1)
         self.assertEqual(record["status"], "launch_error")
         self.assertIn("sandbox-exec", record["error"])
+        self.assert_valid_run(record)
+
+    def test_an_output_cap_below_a_wrapper_diagnostic_is_refused(self) -> None:
+        for cap in (1, 64, runner.OUTPUT_RANGE[0] - 1):
+            with self.subTest(cap=cap), self.assertRaises(TaskError) as caught:
+                runner.make_request(["/usr/bin/true"], 5, cap, [], None)
+            self.assertIn(str(runner.OUTPUT_RANGE[0]), str(caught.exception))
+        self.assertGreaterEqual(runner.OUTPUT_RANGE[0], 4096)
+        long_refusal = FAKE_REFUSAL.replace("Operation not permitted", "x" * 3000)
+        with no_sandbox() as mocks:
+            configured(mocks, [*PY, long_refusal])
+            request = runner.make_request(["/usr/bin/true"], 20, runner.OUTPUT_RANGE[0], [], None)
+            code, record = runner.observe(state.load(str(self.c)), request, [])
+        self.assertEqual((code, record["status"]), (1, "launch_error"))
         self.assert_valid_run(record)
 
     def test_run_json_has_an_authority_record_and_a_change_is_refused(self) -> None:
@@ -444,11 +520,17 @@ class LaunchTests(RecreateCase):
         self.assert_valid_run(record)
 
     def test_a_log_close_failure_is_a_capture_error_in_the_record(self) -> None:
-        failing = mock.patch.object(runner.Sink, "close", return_value="OSError: [Errno 5] Input/output error",
-                                    create=True)
-        with no_sandbox() as mocks, failing:
+        def close_log(sink) -> str | None:
+            fd, sink.log = sink.log, -1
+            if fd < 0:
+                return None
+            os.close(fd)
+            return "OSError: [Errno 5] Input/output error"
+        before = sorted(os.listdir("/dev/fd"))
+        with no_sandbox() as mocks, mock.patch.object(runner.Sink, "close", close_log):
             configured(mocks)
             exit_code, record = self.in_process([*PY, "print('ok')"])
+        self.assertEqual(sorted(os.listdir("/dev/fd")), before)
         self.assertEqual(record["status"], "capture_error")
         self.assertIn("Input/output error", record["error"])
         self.assertEqual(record["stdout"]["tail"], "ok\n")
@@ -498,6 +580,51 @@ class LaunchTests(RecreateCase):
         self.assertEqual((moved[0] / "stdout.log").read_text(), "x\n")
         self.assertFalse((moved[0] / "run.json").exists())
 
+    def test_a_run_folder_replaced_while_publication_waits_gets_no_record(self) -> None:
+        real = state.transition
+        swapped = {}
+
+        @contextlib.contextmanager
+        def swapping(t):
+            run = next((self.c / "runs").glob("r-*"))
+            os.rename(run, f"{run}-moved")
+            run.mkdir()
+            swapped["run"] = run
+            with real(t):
+                yield
+        with no_sandbox() as mocks, mock.patch.object(runner.state, "transition", swapping):
+            configured(mocks)
+            with self.assertRaises(TaskError) as caught:
+                self.in_process([*PY, "print('x')"])
+        self.assertIn("changed", str(caught.exception))
+        run = swapped["run"]
+        self.assertEqual(list(run.iterdir()), [])
+        self.assertNotIn(f"C/runs/{run.name}/run.json", authority.recorded(state.load(str(self.c))))
+        moved = Path(f"{run}-moved")
+        self.assertEqual((moved / "stdout.log").read_text(), "x\n")
+        self.assertFalse((moved / "run.json").exists())
+
+    def test_a_failed_setup_or_an_interrupt_closes_every_descriptor(self) -> None:
+        real_prepare = runner._prepare
+
+        def stderr_taken(run_fd: int) -> None:
+            real_prepare(run_fd)
+            os.close(os.open("stderr.log", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=run_fd))
+
+        def interrupt(sink, chunk) -> None:
+            raise KeyboardInterrupt
+        no_space = OSError(errno.ENOSPC, "No space left on device")
+        cases = {"prepare": (mock.patch.object(runner, "_prepare", side_effect=no_space), OSError),
+                 "stderr_log": (mock.patch.object(runner, "_prepare", stderr_taken), TaskError),
+                 "interrupt": (mock.patch.object(runner.Sink, "write", interrupt), KeyboardInterrupt)}
+        for name, (patch, error) in cases.items():
+            with self.subTest(case=name), no_sandbox() as mocks, patch:
+                configured(mocks)
+                before = sorted(os.listdir("/dev/fd"))
+                with self.assertRaises(error):
+                    self.in_process([*PY, "print('x', flush=True)"])
+                self.assertEqual(sorted(os.listdir("/dev/fd")), before)
+
     def test_a_replaced_task_root_gets_no_operator_write(self) -> None:
         t = state.load(str(self.c))
         outside = self.d / "drafts" / "root"
@@ -533,6 +660,35 @@ class SweepTests(RecreateCase):
         result, killed = self.sweep([[200]], {200: "unknown"})
         self.assertEqual(killed, [])
         self.assertIn("could not be checked", result["error"])
+
+    def test_a_deadline_before_3_quiet_scans_fails_cleanup(self) -> None:
+        with mock.patch.object(runner, "GRACE", 0.0):
+            result, killed = self.sweep([[]], {})
+        self.assertEqual(killed, [])
+        self.assertEqual(result["survivors"], 0)
+        self.assertIn("quiet", result["error"])
+
+    def test_the_sweep_needs_2_mark_files_of_1_run_folder(self) -> None:
+        real = Path(os.path.realpath(self.tmp))
+        run, other = real / "run", real / "other"
+        for folder in (run, other):
+            folder.mkdir()
+            for name in runner.MARKS:
+                (folder / name).write_text("")
+        deny, allow = (str(run / name) for name in runner.MARKS)
+        link = real / "link"
+        link.symlink_to(run, target_is_directory=True)
+        bad = {"folders": (str(self.d), str(real)), "same_file": (deny, deny), "swapped": (allow, deny),
+               "two_folders": (deny, str(other / runner.MARKS[1])), "missing": (str(real / "none"), allow),
+               "link": (str(link / runner.MARKS[0]), str(link / runner.MARKS[1]))}
+        with mock.patch.object(runner, "_scan", side_effect=AssertionError("the sweep scanned")):
+            for name, marks in bad.items():
+                with self.subTest(case=name):
+                    result = runner._sweep(marks)
+                    self.assertEqual((result["swept"], result["survivors"]), (0, 0))
+                    self.assertIn("mark", result["error"])
+        with mock.patch.object(runner, "_scan", return_value=([], 0)):
+            self.assertIsNone(runner._sweep((deny, allow))["error"])
 
 
 @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
@@ -723,7 +879,7 @@ class RunnerTests(RecreateCase):
                 "print(json.dumps(out), flush=True)\n")
         r, record = self.observe(code)
         self.assertNotIn("TOPSECRET", r.stdout)
-        self.assertNotIn("TOPSECRET", json.dumps(record))
+        self.assertNotIn("TOPSECRET", (self.run_dir(record) / "run.json").read_text())
         log = self.run_dir(record) / "stdout.log"
         self.assertFalse(log.is_symlink())
         lines = log.read_text().splitlines()
@@ -780,6 +936,52 @@ class RunnerTests(RecreateCase):
         for key in ("quarantine_w", "runs_w", "drafts_w", "home_w", "tmp_w"):
             self.assertFalse(writes[key].exists(), key)
         self.assertFalse((self.run_dir(record) / "w.txt").exists())
+
+    @unittest.skipUnless(SEATBELT, NEEDS_SEATBELT)
+    def test_a_second_base_inside_a_static_read_root_is_not_readable(self) -> None:
+        static = Path(os.path.realpath(self.tmp)) / "opt"
+        other = state.create(static / "other-base")
+        state.id_secret(other)
+        (other.c / "quarantine" / "o.txt").write_text("other quarantine")
+        (other.k / "out" / "k.txt").write_text("other clean")
+        (static / "tool.txt").write_text("tool")
+        reads = {"tool": static / "tool.txt", "quarantine": other.c / "quarantine" / "o.txt",
+                 "clean": other.k / "out" / "k.txt", "authority": state.authority_root(other) / "capability-ids.json",
+                 "secret": static / "other-base" / "authority" / state.BASE_SECRET, "listing": other.k / "out"}
+        code = ("import json, os\nreads = " + json.dumps({k: str(v) for k, v in reads.items()}) + "\nout = {}\n"
+                "for k, p in reads.items():\n    try:\n"
+                "        os.listdir(p) if os.path.isdir(p) else open(p, 'rb').read()\n        out[k] = 'ok'\n"
+                "    except OSError:\n        out[k] = 'denied'\nprint(json.dumps(out))\n")
+        with mock.patch.object(runner, "MAC_READ", (*runner.MAC_READ, str(static))):
+            exit_code, record = self.in_process([*PY, code])
+        self.assertEqual((exit_code, record["exit_code"]), (0, 0), record["stderr"]["tail"])
+        result = json.loads((self.run_dir(record) / "stdout.log").read_text())
+        expected = {k: "denied" for k in reads}
+        expected["tool"] = "ok"
+        self.assertEqual(result, expected)
+
+    @unittest.skipUnless(SEATBELT, HOST_PIDS)
+    def test_cleanup_with_paths_that_another_run_shares_kills_no_other_run(self) -> None:
+        real = Path(os.path.realpath(self.tmp))
+        hidden, tmp = real / "hidden-side", real / "shared-tmp"
+        for folder in (hidden, tmp):
+            folder.mkdir()
+        marks = (str(hidden), str(tmp))
+        profile = f'(version 1)(allow default)(deny file-read* (subpath "{hidden}"))'
+        first, other = (subprocess.Popen([SANDBOX_EXEC, "-p", profile, "/bin/sleep", "60"], start_new_session=True)
+                        for _ in range(2))
+        for proc in (first, other):
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+        deadline = time.monotonic() + 10
+        while runner._membership(other.pid, marks) != runner.MEMBER and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(runner._membership(other.pid, marks), runner.MEMBER)
+        result = runner.teardown(first, marks)
+        first.wait(timeout=10)
+        self.assertIsNone(other.poll(), "the cleanup of 1 run killed another run")
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("mark", result["error"])
 
     def test_environment_is_scrubbed(self) -> None:
         env = dict(self.env, ACME_API_KEY="k-123", HORCH_ROLE="opus", HERDR_PANE_ID="p1", HORCH_RECORD_ID="r1",
@@ -867,13 +1069,14 @@ class RunnerTests(RecreateCase):
 
     @unittest.skipUnless(SEATBELT, NEEDS_SEATBELT)
     def test_a_profile_that_the_sandbox_rejects_is_a_refusal_and_runs_nothing(self) -> None:
-        code = "open('ran.txt', 'w').write('x')"
+        marker = self.tmp / "ran.txt"
+        code = f"open({str(marker)!r}, 'w').write('x')"
         with mock.patch.object(runner, "seatbelt_profile", return_value="(version 1)\n(no-such-rule)\n"):
             exit_code, record = self.in_process([*PY, code])
         self.assertEqual(exit_code, REFUSED)
         self.assertEqual(record["status"], "refused")
         self.assertIn("refused the run policy", record["reason"])
-        self.assertEqual(list(self.c.rglob("ran.txt")), [])
+        self.assertFalse(marker.exists())
         self.assertEqual(list((self.c / "runs").iterdir()), [])
 
 
@@ -889,7 +1092,8 @@ class BrokeredTests(RecreateCase):
         plan = {"argv": [*PY, "import os\nprint('planned', os.environ['APP_RECREATE_RUN_ID'])"],
                 "timeout_seconds": 20, "max_output_bytes": 4096, "loopback_ports": []}
         path = self.write_plan("plan-a.json", plan)
-        r = self.recreate("observe-run", "--task", str(self.c), "--plan", str(path))
+        r = self.recreate("observe-run", "--task", str(self.c), "--plan", str(path), "--plan-sha256",
+                          hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(r.returncode, 0, r.stderr)
         record = json.loads(r.stdout)
         self.assertEqual(record["mode"], "brokered")
@@ -904,7 +1108,8 @@ class BrokeredTests(RecreateCase):
         plan = {"argv": [*PY, "import os, time\nopen('id', 'w').write(os.environ['APP_RECREATE_RUN_ID'])\n"
                          "time.sleep(1)\nprint(os.environ['APP_RECREATE_RUN_ID'])"]}
         path = self.write_plan("shared.json", plan)
-        cmd = [sys.executable, "-I", "-B", str(RECREATE), "observe-run", "--task", str(self.c), "--plan", str(path)]
+        cmd = [sys.executable, "-I", "-B", str(RECREATE), "observe-run", "--task", str(self.c), "--plan", str(path),
+               "--plan-sha256", hashlib.sha256(path.read_bytes()).hexdigest()]
         procs = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
                  for _ in range(2)]
         records = []
@@ -1055,8 +1260,7 @@ class RedactTests(RecreateCase):
                 report, out = self.redact(src, "--secrets-file", str(self.secrets_file(*declared)))
                 self.assertTrue(report["suppressed"])
                 self.assertEqual(out, b"")
-                for value in declared:
-                    self.assertNotIn(value.encode(), out)
+                self.assertEqual(report["kinds"].get("suppressed"), 1)
 
     def test_json_artifact_keeps_shape_and_redacts_values(self) -> None:
         har = {"log": {"entries": [{
@@ -1095,22 +1299,34 @@ class RedactTests(RecreateCase):
         self.assertNotIn(b"S3cr3t", out)
         self.assertNotIn(b"0ther", out)
 
-    def test_strict_json_refuses_a_nonfinite_number_and_auto_reads_it_as_text(self) -> None:
+    def test_json_with_a_nonfinite_number_is_refused_in_auto_and_strict_mode(self) -> None:
         src = self.artifact("nan.json", '{"latency": NaN, "big": Infinity}')
-        self.refused("--input", str(src), "--output", str(src.with_name("nan.out")), "--format", "json")
-        report, out = self.redact(src)
-        self.assertEqual(report["format"], "text")
-        self.assertEqual(out, src.read_bytes())
+        for flags in (("--format", "json"), ()):
+            with self.subTest(flags=flags):
+                self.refused("--input", str(src), "--output", str(src.with_name("nan.out")), *flags)
+        self.assertFalse(src.with_name("nan.out").exists())
         with self.assertRaises(redact.RedactError):
             redact.Redactor([]).json({"latency": float("nan")})
 
-    def test_auto_reads_json_with_an_exponent_outside_float_range_as_text(self) -> None:
-        src = self.artifact("range.json", '{"latency": 1e400, "small": -1e400}')
+    def test_json_with_an_exponent_outside_float_range_is_refused_and_publishes_no_cookie(self) -> None:
+        cookie = "sid=dummy-cookie-value-1234"
+        src = self.artifact("range.json", '{"Set-Cookie": ["' + cookie + '"], "latency": 1e400, "small": -1e400}')
+        for flags in (("--format", "json"), ()):
+            with self.subTest(flags=flags):
+                r = self.refused("--input", str(src), "--output", str(src.with_name("range.out")), *flags)
+                self.assertIn("standard JSON", r.stderr)
+                self.assertNotIn(cookie, r.stdout + r.stderr)
+        self.assertFalse(src.with_name("range.out").exists())
+        in_range = self.artifact("in-range.json", json.dumps({"Set-Cookie": [cookie], "latency": 1e300}))
+        report, out = self.redact(in_range)
+        self.assertEqual(report["format"], "json")
+        self.assertEqual(json.loads(out)["Set-Cookie"], ["[REDACTED:header]"])
+
+    def test_text_that_is_not_json_in_a_json_file_is_redacted_as_text(self) -> None:
+        src = self.artifact("lines.json", '{"a": 1}\nAuthorization: Bearer abcdefgh12345678\n')
         report, out = self.redact(src)
         self.assertEqual(report["format"], "text")
-        self.assertEqual(out, src.read_bytes())
-        r = self.refused("--input", str(src), "--output", str(src.with_name("range.out")), "--format", "json")
-        self.assertIn("standard JSON", r.stderr)
+        self.assertEqual(out, b'{"a": 1}\nAuthorization: [REDACTED:header]\n')
 
     def test_json_serialization_stops_at_its_byte_limit(self) -> None:
         with mock.patch.object(redact, "SERIAL_LIMIT", 4096, create=True):
@@ -1118,6 +1334,10 @@ class RedactTests(RecreateCase):
                 redact.serialize([[0] * 100] * 1000)
             self.assertIn("4096", str(caught.exception))
             self.assertEqual(redact.serialize([1, 2]), b"[\n  1,\n  2\n]\n")
+        with mock.patch.object(redact, "SERIAL_LIMIT", 4, create=True):
+            self.assertEqual(redact.serialize(123), b"123\n")
+            with self.assertRaises(redact.RedactError):
+                redact.serialize(1234)
 
     def test_a_json_value_with_too_many_nodes_is_refused_before_the_walk(self) -> None:
         wide = [[i, str(i)] for i in range(600)]
@@ -1125,11 +1345,32 @@ class RedactTests(RecreateCase):
             with self.assertRaises(redact.RedactError) as caught:
                 redact.Redactor([]).json(wide)
             self.assertIn("1000", str(caught.exception))
-            text = redact.artifact(json.dumps(wide).encode(), "auto", [])
-            self.assertEqual(text.format, "text")
-            with self.assertRaises(redact.RedactError):
-                redact.artifact(json.dumps(wide).encode(), "json", [])
+            for fmt in ("auto", "json"):
+                with self.subTest(fmt=fmt), self.assertRaises(redact.RedactError):
+                    redact.artifact(json.dumps(wide).encode(), fmt, [])
             self.assertEqual(redact.Redactor([]).json(wide[:300]).data, wide[:300])
+
+    def test_the_node_limit_stops_a_json_input_before_it_is_decoded(self) -> None:
+        wide = json.dumps([[] for _ in range(2000)]).encode()
+        decoded = mock.patch.object(redact.json, "loads", side_effect=AssertionError("the input was decoded"))
+        with mock.patch.object(redact, "NODE_LIMIT", 1000, create=True), decoded:
+            for fmt in ("auto", "json"):
+                with self.subTest(fmt=fmt), self.assertRaises(redact.RedactError) as caught:
+                    redact.artifact(wide, fmt, [])
+                self.assertIn("1000", str(caught.exception))
+
+    def test_the_counted_values_of_json_text_equal_the_decoded_values(self) -> None:
+        cases = [(b'{"a": [ ], "b": {\n }, "c": "x,:[{"}', 7), (b'"a,b"', 1), (b"[]", 1), (b'{"k\\"": [1, {}]}', 5)]
+        for data, count in cases:
+            with self.subTest(data=data):
+                self.assertEqual(redact._value_count(data), count)
+                self.assertEqual(redact._value_count(data), value_count(json.loads(data)))
+        for seed in range(300):
+            rng = random.Random(seed)
+            value = random_json(rng, 4)
+            data = json.dumps(value, indent=rng.choice((None, 2)), ensure_ascii=rng.random() < 0.5).encode()
+            with self.subTest(seed=seed):
+                self.assertEqual(redact._value_count(data), value_count(value))
 
     def test_many_keys_that_redact_to_one_marker_take_linear_work(self) -> None:
         count = 10000
@@ -1148,6 +1389,26 @@ class RedactTests(RecreateCase):
         data = redact.Redactor([]).json(storage).data
         self.assertEqual(data, {"[REDACTED:token]": 1, "[REDACTED:token]#2": 2, "[REDACTED:token]#3": 3,
                                 "[REDACTED:token]#4": 4, "[REDACTED:token]#5": 5})
+
+    def test_a_literal_suffixed_key_keeps_its_value_in_every_input_order(self) -> None:
+        pairs = [("sk-" + "a" * 24, 1), ("sk-" + "b" * 24, 2), ("[REDACTED:token]#2", 3), ("[REDACTED:token]", 4)]
+        for order in itertools.permutations(pairs):
+            with self.subTest(order=[key for key, _ in order]):
+                data = redact.Redactor([]).json(dict(order)).data
+                self.assertEqual(len(data), 4)
+                self.assertEqual(data["[REDACTED:token]#2"], 3)
+                self.assertEqual(data["[REDACTED:token]"], 4)
+                self.assertEqual(sorted(data.values()), [1, 2, 3, 4])
+
+    def test_a_declared_secret_in_mixed_case_hex_does_not_survive(self) -> None:
+        hexed = self.SECRET.encode().hex()
+        first = next(i for i, ch in enumerate(hexed) if ch.isalpha())
+        mixed = hexed[:first] + hexed[first].upper() + hexed[first + 1:]
+        self.assertNotIn(mixed, (hexed, hexed.upper()))
+        src = self.artifact("hex.log", f"<{mixed}>")
+        report, out = self.redact(src, "--secrets-file", str(self.secrets_file(self.SECRET)))
+        self.assertEqual(out, b"<[REDACTED:secret]>")
+        self.assertFalse(report["suppressed"])
 
     def test_a_declared_secret_under_2_encoding_layers_does_not_survive(self) -> None:
         forms = [
@@ -1175,9 +1436,8 @@ class RedactTests(RecreateCase):
                 self.refused("--input", str(src), "--output", out, "--secrets-file", str(path))
         deep = self.artifact("deep.json", "[" * 5000 + "]" * 5000)
         self.refused("--input", str(deep), "--output", out, "--format", "json")
-        report, data = self.redact(deep)
-        self.assertEqual(report["format"], "text")
-        nested = self.artifact("nested.json", "[" * 900 + "]" * 900)
+        self.refused("--input", str(deep), "--output", out)
+        nested =self.artifact("nested.json", "[" * 900 + "]" * 900)
         self.refused("--input", str(nested), "--output", out, "--format", "json")
 
     def test_redaction_work_is_bounded(self) -> None:

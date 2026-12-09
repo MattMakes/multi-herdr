@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import bisect
+import itertools
 import json
 import math
 import re
@@ -61,6 +62,9 @@ PATTERN_COUNT = sum(len(group) for _, group in PATTERNS)
 PERCENT = re.compile(rb"%[0-9A-Fa-f]{2}")
 JSON_ESCAPE = re.compile(rb"\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}"
                          rb"|\\[\"\\/bfnrt]")
+JSON_STRING = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"', re.S)
+EMPTY_CONTAINER = re.compile(rb"\[\s*\]|\{\s*\}")
+JSON_SEPARATORS = (b"[", b"{", b",", b":")
 
 
 class RedactError(TaskError):
@@ -210,8 +214,7 @@ def _b64_core(raw: bytes, offset: int) -> bytes:
 
 
 def _byte_forms(secret: str, raw: bytes) -> set[bytes]:
-    forms = {raw, raw.hex().encode(), raw.hex().upper().encode(), secret.encode("utf-16-le"),
-             secret.encode("utf-16-be")}
+    forms = {raw, secret.encode("utf-16-le"), secret.encode("utf-16-be")}
     return forms | {secret.replace(" ", "+").encode("utf-8")}
 
 
@@ -365,16 +368,21 @@ def _key_kind(key: str) -> str | None:
 
 @dataclass
 class Keys:
+    taken: set
     out: dict = field(default_factory=dict)
     after: dict = field(default_factory=dict)
 
     def free(self, key: str, budget: Budget) -> str:
         n, free = self.after.get(key, 2), key
-        while free in self.out:
+        while free in self.taken:
             budget.step()
             free, n = f"{key}#{n}", n + 1
         self.after[key] = n
+        self.taken.add(free)
         return free
+
+    def put(self, key: str, new: str, value, budget: Budget) -> None:
+        self.out[new if new == key else self.free(new, budget)] = value
 
 
 def _children(value) -> list:
@@ -411,18 +419,24 @@ class Redactor:
     def __init__(self, declared: list[str]) -> None:
         check_secrets(declared)
         self.forms = sorted({f for secret in declared for f in spellings(secret)}, key=_longest_first)
+        self.hexes = sorted({secret.encode("utf-8").hex().encode() for secret in declared}, key=_longest_first)
+        self.needles = len(self.forms) + len(self.hexes)
+
+    def _declared(self, data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
+        lowered = data.lower() if self.hexes else data
+        pairs = [(data, form) for form in self.forms] + [(lowered, form) for form in self.hexes]
+        return [span for text, form in pairs for span in _occurrences(text, form, budget)]
 
     def _found(self, data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
-        declared = [span for form in self.forms for span in _occurrences(data, form, budget)]
-        return declared + _patterns(data, budget)
+        return self._declared(data, budget) + _patterns(data, budget)
 
     def _spans(self, data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
-        views = _views(data, budget, len(self.forms) + PATTERN_COUNT)
+        views = _views(data, budget, self.needles + PATTERN_COUNT)
         return [view.span(*span) for view in views for span in self._found(view.data, budget)]
 
     def reconstructs(self, data: bytes, budget: Budget) -> bool:
-        views = _views(data, budget, len(self.forms))
-        return any(form in view.data for view in views for form in self.forms)
+        views = _views(data, budget, self.needles)
+        return any(self._declared(view.data, budget) for view in views)
 
     def apply(self, data: bytes, run: Pass) -> bytes:
         spans = _merge(self._spans(data, run.budget))
@@ -451,9 +465,10 @@ class Redactor:
         return self._mask_leaf(value, kind, run)
 
     def _rekeyed(self, pairs, run: Pass) -> dict:
-        keys = Keys()
-        for key, value in pairs:
-            keys.out[keys.free(self._string(key, run), run.budget)] = value
+        items = [(key, self._string(key, run), value) for key, value in pairs]
+        keys = Keys({new for key, new, _ in items if new == key})
+        for item in items:
+            keys.put(*item, run.budget)
         return keys.out
 
     def _member(self, key: str, value, pair: str | None, run: Pass):
@@ -495,10 +510,9 @@ def _bounded(chunks) -> list[str]:
 def serialize(value) -> bytes:
     encoder = json.JSONEncoder(indent=2, ensure_ascii=True, allow_nan=False)
     try:
-        parts = _bounded(encoder.iterencode(value))
+        parts = _bounded(itertools.chain(encoder.iterencode(value), ("\n",)))
     except ValueError as e:
         raise RedactError(f"the value has a number that standard JSON cannot hold: {e}") from e
-    parts.append("\n")
     return "".join(parts).encode("ascii")
 
 
@@ -513,15 +527,30 @@ def _finite(text: str) -> float:
     return value
 
 
-def _json_value(data: bytes, strict: bool) -> list:
+def _value_count(data: bytes) -> int:
+    bare = JSON_STRING.sub(b'""', data)
+    return 1 + sum(bare.count(token) for token in JSON_SEPARATORS) - len(EMPTY_CONTAINER.findall(bare))
+
+
+def _decoded_json(data: bytes, strict: bool) -> list:
     try:
-        value = json.loads(data, parse_constant=_no_constant, parse_float=_finite)
-        check_shape(value)
-    except (ValueError, RecursionError, RedactError) as e:
+        return [json.loads(data, parse_constant=_no_constant, parse_float=_finite)]
+    except json.JSONDecodeError as e:
         if strict:
             raise RedactError(f"the input is not standard JSON: {e}") from e
         return []
-    return [value]
+    except (ValueError, RecursionError) as e:
+        raise RedactError(f"the input is JSON with a value outside standard JSON ({e}); nothing was written, "
+                          "because a text redaction can miss credential values inside JSON") from e
+
+
+def _json_value(data: bytes, strict: bool) -> list:
+    if _value_count(data) > NODE_LIMIT:
+        raise RedactError(f"the input has more than {NODE_LIMIT} JSON values; nothing was written")
+    parsed = _decoded_json(data, strict)
+    for value in parsed:
+        check_shape(value)
+    return parsed
 
 
 def artifact(data: bytes, fmt: str, declared: list[str]) -> Result:

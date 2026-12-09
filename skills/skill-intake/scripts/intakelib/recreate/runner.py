@@ -31,7 +31,7 @@ PASS_ENV = ("PATH", "LANG", "LC_ALL", "TERM")
 DEFAULT_TIMEOUT = 60.0
 TIMEOUT_RANGE = (0.1, 3600.0)
 DEFAULT_OUTPUT = 1 << 20
-OUTPUT_RANGE = (1, 64 << 20)
+OUTPUT_RANGE = (4096, 64 << 20)
 PORT_RANGE = (1, 65535)
 MAX_PORTS = 16
 GRACE = 2.0
@@ -54,6 +54,9 @@ MAC_TRAVERSE = ("/", "/private", "/private/var", "/var", "/etc", "/tmp")
 LINUX_READ = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt")
 PROTECTED = (*sandbox.CREDENTIAL_DIRS, ".git-credentials", ".config", ".local/state")
 SYSTEM_HIDDEN = ("/Library/Keychains",)
+TASK_ID = "[0-9]" * 8 + "-" + "[0-9]" * 6 + "-" + "[0-9a-f]" * 6
+STATE_SIDES = "|".join((*task.SIDES, state.AUTHORITY, state.OPERATOR))
+STATE_REGEX = f"/({STATE_SIDES})/({TASK_ID}(/|$)|{state.BASE_SECRET}$)"
 TRUE = "/usr/bin/true"
 LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
 FILTER_PATH = 1
@@ -62,6 +65,9 @@ QUIET_SCANS = 3
 MEMBER, OUTSIDE, UNKNOWN = "member", "outside", "unknown"
 WRAPPERS = {"sandbox-exec": b"sandbox-exec: ", "bwrap": b"bwrap: "}
 SCAN_FAILED = "the survivor scan failed"
+UNSETTLED = f"the survivor scan reached its deadline before {QUIET_SCANS} quiet scans in a row"
+MARK_REFUSAL = "the survivor scan did not run: the marks are not the 2 mark files of 1 run folder"
+MOVED = "refused: the run folder {} changed during the run; run.json has no authority record"
 NOT_STARTED = {"status": "clean", "signals": [], "swept": 0, "survivors": 0, "error": None}
 REFUSAL = "no OS sandbox is usable here; nothing ran and nothing falls back to an unsandboxed run"
 POLICY_REFUSAL = "the OS sandbox refused the run policy; nothing ran and nothing falls back to an unsandboxed run"
@@ -135,8 +141,11 @@ class Sink:
         return os.pread(self.log, self.bytes, 0)
 
     def close(self) -> str | None:
+        fd, self.log = self.log, -1
+        if fd < 0:
+            return None
         try:
-            os.close(self.log)
+            os.close(fd)
         except OSError as e:
             return _error_text(e)
         return None
@@ -319,9 +328,13 @@ def _settled_plan(t: Task, rel: str) -> tuple[dict, str]:
     return parse_plan(rel, data), digest
 
 
-def plan_request(t: Task, given: str) -> Request:
+def plan_request(t: Task, given: str, expected: str) -> Request:
     rel = _plan_path(t, given)
     plan, digest = _settled_plan(t, rel)
+    if digest != expected:
+        raise TaskError(f"refused: the settled plan {rel} has sha256 {digest}, not the --plan-sha256 of this "
+                        f"command; the observer settled it again after recreate next showed the command. Nothing "
+                        f"ran. Run recreate next and use its new observe-run command")
     request = make_request(plan["argv"], plan.get("timeout_seconds", DEFAULT_TIMEOUT),
                            plan.get("max_output_bytes", DEFAULT_OUTPUT), plan.get("loopback_ports", []),
                            plan.get("workdir"), plan=rel)
@@ -425,13 +438,20 @@ def _prepare(run_fd: int) -> None:
         os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=run_fd))
 
 
+def _close_fds(*fds: int) -> None:
+    for fd in fds:
+        if fd >= 0:
+            os.close(fd)
+
+
 def _pinned_run(runs_fd: int) -> tuple[str, int, int]:
+    run_fd = -1
     try:
         run_id = _new_run(runs_fd)
         run_fd = os.open(run_id, DIR_FLAGS, dir_fd=runs_fd)
         _prepare(run_fd)
     except BaseException:
-        os.close(runs_fd)
+        _close_fds(run_fd, runs_fd)
         raise
     return run_id, runs_fd, run_fd
 
@@ -444,8 +464,7 @@ def _allocate(t: Task, label: str, target: str | None) -> Layout:
 
 
 def _release(layout: Layout) -> None:
-    os.close(layout.fd)
-    os.close(layout.runs_fd)
+    _close_fds(layout.fd, layout.runs_fd)
 
 
 def _moved(layout: Layout) -> bool:
@@ -510,6 +529,7 @@ def _read_rules(layout: Layout, hidden: list[str]) -> list[str]:
     return [f"(deny file-read* (require-not (require-any {_subpaths(MAC_READ)} {traverse})))",
             "(allow file-read-metadata)",
             f"(deny file-read* {_subpaths(hidden)})",
+            f'(deny file-read* (regex #"{STATE_REGEX}"))',
             f"(allow file-read* {_subpaths((layout.quarantine, layout.cwd, layout.tmp))})",
             f"(allow file-read-data (literal {_quote(allow_mark)}))",
             f"(deny file-read-data (literal {_quote(deny_mark)}))"]
@@ -741,11 +761,6 @@ def _kill(pid: int, marks: tuple[str, str]) -> int:
     return 1
 
 
-def _swept(swept: int, found: list[int], unknown: int) -> dict:
-    error = f"the run membership of {unknown} live process(es) could not be checked" if unknown else None
-    return {"swept": swept, "survivors": len(found), "error": error}
-
-
 @dataclass
 class Sweep:
     deadline: float
@@ -756,6 +771,15 @@ class Sweep:
         self.quiet = 0 if found or unknown else self.quiet + 1
         return self.quiet >= QUIET_SCANS or time.monotonic() >= self.deadline
 
+    def error(self, unknown: int) -> str | None:
+        if unknown:
+            return f"the run membership of {unknown} live process(es) could not be checked"
+        return None if self.quiet >= QUIET_SCANS else UNSETTLED
+
+
+def _swept(sweep: Sweep, found: list[int], unknown: int) -> dict:
+    return {"swept": sweep.swept, "survivors": len(found), "error": sweep.error(unknown)}
+
 
 def _sweep_darwin(marks: tuple[str, str]) -> dict:
     sweep = Sweep(time.monotonic() + GRACE)
@@ -764,12 +788,27 @@ def _sweep_darwin(marks: tuple[str, str]) -> dict:
         if scan is None:
             return {"swept": sweep.swept, "survivors": 0, "error": SCAN_FAILED}
         if sweep.settled(*scan):
-            return _swept(sweep.swept, *scan)
+            return _swept(sweep, *scan)
         sweep.swept += sum(_kill(pid, marks) for pid in scan[0])
         time.sleep(0.02)
 
 
+def _mark_file(path: str) -> bool:
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _run_marks(marks: tuple[str, str]) -> bool:
+    folder = os.path.dirname(marks[0])
+    named = tuple(marks) == tuple(os.path.join(folder, name) for name in MARKS)
+    return named and os.path.realpath(folder) == folder and all(_mark_file(mark) for mark in marks)
+
+
 def _sweep(marks: tuple[str, str]) -> dict:
+    if not _run_marks(marks):
+        return {"swept": 0, "survivors": 0, "error": MARK_REFUSAL}
     if sys.platform == "darwin":
         return _sweep_darwin(marks)
     return {"swept": 0, "survivors": 0, "error": None}
@@ -811,11 +850,19 @@ def teardown(proc: subprocess.Popen, marks: tuple[str, str]) -> dict:
     return {"status": status, "signals": signals, **sweep}
 
 
+def _close_sinks(sinks: list[Sink]) -> list[str]:
+    return [error for error in (sink.close() for sink in sinks) if error]
+
+
 def _open_sinks(layout: Layout, request: Request) -> list[Sink]:
+    sinks: list[Sink] = []
     try:
-        return [Sink(layout.fd, name, request.max_output) for name in STREAMS]
+        for name in STREAMS:
+            sinks.append(Sink(layout.fd, name, request.max_output))
     except OSError as e:
+        _close_sinks(sinks)
         raise TaskError(f"could not create the run logs in {layout.run}: {e.strerror}; nothing ran") from e
+    return sinks
 
 
 def _collect(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], timeout: float) -> str:
@@ -870,8 +917,7 @@ def _launch_with(sel: selectors.BaseSelector, layout: Layout, prefix: list[str],
         raise
 
 
-def _execute(layout: Layout, prefix: list[str], request: Request) -> Outcome:
-    sinks = _open_sinks(layout, request)
+def _execute(layout: Layout, prefix: list[str], request: Request, sinks: list[Sink]) -> Outcome:
     try:
         sel = selectors.DefaultSelector()
         proc = _launch_with(sel, layout, prefix, request.argv)
@@ -897,7 +943,7 @@ def _classify(kind: str, outcome: Outcome) -> None:
 
 
 def _close_logs(outcome: Outcome) -> None:
-    errors = [error for error in (sink.close() for sink in outcome.sinks) if error]
+    errors = _close_sinks(outcome.sinks)
     if errors and not outcome.error:
         outcome.status, outcome.error = "capture_error", f"a log did not close: {errors[0]}"
 
@@ -956,9 +1002,13 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
     refusal = _preflight(prefix, layout)
     if refusal is not None:
         return _refuse_policy(layout, refusal)
-    outcome = _execute(layout, prefix, request)
-    _classify(kind, outcome)
-    return _publish(layout, _record(layout, kind, request, redactor, outcome), outcome)
+    sinks = _open_sinks(layout, request)
+    try:
+        outcome = _execute(layout, prefix, request, sinks)
+        _classify(kind, outcome)
+        return _publish(layout, _record(layout, kind, request, redactor, outcome), outcome)
+    finally:
+        _close_sinks(sinks)
 
 
 def _record(layout: Layout, kind: str, request: Request, redactor: redact.Redactor, outcome: Outcome) -> dict:
@@ -967,14 +1017,30 @@ def _record(layout: Layout, kind: str, request: Request, redactor: redact.Redact
     return {**head, **_request_fields(request, redactor), **_outcome_fields(outcome, redactor)}
 
 
+def _held_digest(layout: Layout) -> str | None:
+    try:
+        fd = os.open("run.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=layout.fd)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _record_held(layout: Layout, path: Path, doc: dict) -> None:
+    if not _moved(layout):
+        digest = authority.record(layout.t, path, doc)
+        if not _moved(layout) and _held_digest(layout) == digest:
+            return
+        authority.record(layout.t, path, None)
+    raise TaskError(MOVED.format(layout.run))
+
+
 def _write_record(layout: Layout, record: dict) -> None:
-    if _moved(layout):
-        raise TaskError(f"refused: the run folder {layout.run} changed during the run; run.json is not written")
     path = Path(layout.run) / "run.json"
     doc = state.validate(path, record, "observation-run")
     try:
         with state.transition(layout.t):
-            authority.record(layout.t, path, doc)
+            _record_held(layout, path, doc)
     except OSError as e:
         raise TaskError(f"could not write {layout.run}/run.json: {e.strerror}") from e
 

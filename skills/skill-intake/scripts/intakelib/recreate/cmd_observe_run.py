@@ -25,6 +25,7 @@ def add_arguments(p) -> None:
                    help="print which observation mode works here (direct or brokered) and exit")
     p.add_argument("--task", help="the task folder (C) that recreate acquire printed")
     p.add_argument("--plan", help="a controller run: an observation plan file directly in C/runs/")
+    p.add_argument("--plan-sha256", help="the plan digest that recreate next shows with the observe-run step")
     p.add_argument("--secrets-file", help=SECRETS_HELP)
     _add_direct_arguments(p)
 
@@ -34,6 +35,8 @@ def _command(args) -> list[str]:
 
 
 def _direct_request(args) -> runner.Request:
+    if args.plan_sha256 is not None:
+        raise TaskError("refused: --plan-sha256 belongs to a --plan run")
     timeout = runner.DEFAULT_TIMEOUT if args.timeout is None else args.timeout
     limit = runner.DEFAULT_OUTPUT if args.max_output_bytes is None else args.max_output_bytes
     return runner.make_request(_command(args), timeout, limit, args.loopback_port or [], args.workdir)
@@ -43,7 +46,10 @@ def _plan_request(args, t) -> runner.Request:
     flags = (args.timeout, args.max_output_bytes, args.loopback_port, args.workdir)
     if _command(args) or any(flag is not None for flag in flags):
         raise TaskError("refused: a --plan run takes its command and limits from the plan only")
-    return runner.plan_request(t, args.plan)
+    if args.plan_sha256 is None:
+        raise TaskError("refused: a --plan run needs --plan-sha256, the plan digest that recreate next shows; "
+                        "run the exact observe-run command of recreate next")
+    return runner.plan_request(t, args.plan, args.plan_sha256)
 
 
 def _summary(record: dict) -> str:
