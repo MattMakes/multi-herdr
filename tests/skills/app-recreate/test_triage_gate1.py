@@ -1196,6 +1196,22 @@ class TestAuditFreshness(TriageGate1Case):
         r = self.decide(c, self.approval())
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_an_approval_after_a_failed_auditor_is_refused_until_an_auditor_ends_done(self) -> None:
+        start = AUDITOR_START
+        again = {**start, "id": "auditor-2@task", "brief": "briefs/auditor-2.md", "status_file": "status/auditor-2.json"}
+        failed = {"kind": "end", "id": start["id"], "state": "error", "at": start["started"], "at_ns": 1,
+                  "incidents": []}
+        c, _ = self.ready()
+        self.role_log(c, start, failed)
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("auditor-1@task", r.stderr)
+        self.assertFalse(decision_file(c).exists())
+        c, _ = self.ready()
+        self.role_log(c, start, failed, again, {**failed, "id": again["id"], "state": "done"})
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_check_refuses_an_audit_log_changed_after_the_decision(self) -> None:
         c, _ = self.ready()
         self.assertEqual(self.decide(c, self.approval()).returncode, 0)

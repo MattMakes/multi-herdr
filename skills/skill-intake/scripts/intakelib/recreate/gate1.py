@@ -292,7 +292,12 @@ def _roles_running(t: task.Task) -> None:
     if running:
         raise Gate1Refused(f"task {t.id}: the auditor {', '.join(running)} still runs; wait for its role-result, "
                            "run recreate triage again, then decide")
-    built = [w["id"] for w in workers if w.get("role") not in GATE_ROLES]
+    ended = [w for w in workers if w.get("role") == "auditor"]
+    last = max(ended, key=lambda w: w["ended_at"], default=None)
+    if last is not None and last["state"] != "done":
+        raise Gate1Refused(f"task {t.id}: the last auditor {last['id']} ended {last['state']}, so it is not an "
+                           "audit; spawn an auditor again, run recreate triage again, then decide")
+    built =[w["id"] for w in workers if w.get("role") not in GATE_ROLES]
     if built:
         raise Gate1Refused(f"task {t.id}: the build started with {built[0]}; GATE 1 now records only a stop")
 
