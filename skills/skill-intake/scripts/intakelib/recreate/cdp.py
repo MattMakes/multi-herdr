@@ -50,7 +50,8 @@ TAB_DOMAINS = (
     ("Page.setLifecycleEventsEnabled", {"enabled": True}),
     ("Network.enable", None),
 )
-SIGNAL_METHODS = frozenset({"Page.frameNavigated", "Page.lifecycleEvent"})
+MAX_ID = 256
+TOKEN_CHARS = frozenset("!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 CALLER_CODES = frozenset({"endpoint_refused", "origin_refused", "refused", "usage"})
 HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
 SCHEME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.")
@@ -862,22 +863,20 @@ class _LoadChain:
         self.loader = loader
         self.committed = False
 
-    def done(self, event: dict) -> bool:
-        params = _dict(event.get("params"))
-        method = event.get("method")
-        if method == "Page.frameNavigated":
-            self._commit(_dict(params.get("frame")))
+    def done(self, signal: tuple) -> bool:
+        kind, frame, loader = signal
+        if kind == "commit":
+            self._commit(frame, loader)
             return False
-        is_load = method == "Page.lifecycleEvent" and params.get("name") == "load"
-        return is_load and (params.get("frameId"), params.get("loaderId")) == (self.frame, self.loader)
+        return loader is not None and (frame, loader) == (self.frame, self.loader)
 
-    def _commit(self, frame: dict) -> None:
-        if frame.get("id") != self.frame:
+    def _commit(self, frame: str | None, loader: str | None) -> None:
+        if frame != self.frame or loader is None:
             return
-        if frame.get("loaderId") == self.loader:
+        if loader == self.loader:
             self.committed = True
         elif self.committed:
-            self.loader = frame.get("loaderId")
+            self.loader = loader
 
 
 def _navigation_loader(reply: dict) -> str | None:
@@ -894,7 +893,9 @@ def _sent_request(event: dict) -> dict | None:
 
 
 def _request_row(request: dict, url: str) -> dict:
-    return {"method": str(request.get("method", ""))[:16], "url": strip_userinfo(url)}
+    method = request.get("method")
+    _refuse(not _text(method) or not set(method) <= TOKEN_CHARS, "protocol", "a request event has a method that is not an HTTP token")
+    return {"method": method[:16], "url": strip_userinfo(url)}
 
 
 class _Recording:
@@ -930,7 +931,7 @@ class _Pages:
         self._cond = threading.Condition()
         self.seen: set[str] = set()
         self.closed: set[str] = set()
-        self.settled: set[str] = set()
+        self.failed: set[str] = set()
 
     def opened(self, target: str) -> bool:
         with self._cond:
@@ -938,39 +939,61 @@ class _Pages:
             self.seen.add(target)
             return new
 
-    def settle(self, target: str, result: dict | None, error: CdpError | None) -> None:
+    def destroyed(self, target: str) -> None:
         with self._cond:
-            if error is None and _dict(result).get("success", True) is True:
+            if target in self.seen:
                 self.closed.add(target)
-            self.settled.add(target)
+                self._cond.notify_all()
+
+    def settle(self, target: str, result: dict | None, error: CdpError | None) -> None:
+        if error is None and _dict(result).get("success", True) is True:
+            return
+        with self._cond:
+            self.failed.add(target)
             self._cond.notify_all()
 
     def refuse_extra(self, deadline: float) -> None:
         with self._cond:
             if not self.seen:
                 return
-            while self.settled != self.seen and (left := deadline - time.monotonic()) > 0:
+            while not self.seen <= self.closed | self.failed and (left := deadline - time.monotonic()) > 0:
                 self._cond.wait(left)
             closed, opened = len(self.closed), len(self.seen)
         raise CdpError("page_escaped", f"the browser context of the tab got {opened} extra pages; "
                                        f"{closed} closed, {opened - closed} not closed")
 
 
+def _short_id(value: object) -> str | None:
+    return value if _text(value) and len(value) <= MAX_ID else None
+
+
+def _signal(event: dict) -> tuple[str, str | None, str | None] | None:
+    params = _dict(event.get("params"))
+    method = event.get("method")
+    if method == "Page.frameNavigated":
+        frame = _dict(params.get("frame"))
+        return "commit", _short_id(frame.get("id")), _short_id(frame.get("loaderId"))
+    if method == "Page.lifecycleEvent" and params.get("name") == "load":
+        return "load", _short_id(params.get("frameId")), _short_id(params.get("loaderId"))
+    return None
+
+
 class _Signals:
     def __init__(self):
         self._cond = threading.Condition()
-        self._items: deque[dict] = deque()
+        self._items: deque[tuple] = deque()
         self._lost = False
         self._error: CdpError | None = None
 
     def push(self, event: dict) -> None:
-        if event.get("method") not in SIGNAL_METHODS:
+        signal = _signal(event)
+        if signal is None:
             return
         with self._cond:
             if len(self._items) >= MAX_SIGNALS:
                 self._lost = True
             else:
-                self._items.append(event)
+                self._items.append(signal)
             self._cond.notify_all()
 
     def fail(self, error: CdpError) -> None:
@@ -983,15 +1006,15 @@ class _Signals:
             self._items.clear()
             self._lost = False
 
-    def next(self, until: float) -> dict | None:
+    def next(self, until: float) -> tuple | None:
         with self._cond:
+            _refuse(self._lost, "navigation", f"navigation events were lost: the page sent more than {MAX_SIGNALS}")
             while not self._items:
                 if not self._wait(until):
                     return None
             return self._items.popleft()
 
     def _wait(self, until: float) -> bool:
-        _refuse(self._lost, "navigation", f"navigation events were lost: the page sent more than {MAX_SIGNALS}")
         if self._error is not None:
             raise self._error.copy()
         left = until - time.monotonic()
@@ -1039,7 +1062,10 @@ class Tab:
         self._events = self._conn.subscribe(self.session_id, on_failure=self._signals.fail, handler=self._hold)
 
     def _watch_pages(self, event: dict) -> bool:
-        info = _dict(_dict(event.get("params")).get("targetInfo"))
+        params = _dict(event.get("params"))
+        if event.get("method") == "Target.targetDestroyed" and isinstance(params.get("targetId"), str):
+            self._pages.destroyed(params["targetId"])
+        info = _dict(params.get("targetInfo"))
         target = info.get("targetId")
         mine = info.get("browserContextId") == self.context_id and info.get("type") == "page"
         if mine and isinstance(target, str) and target != self.target_id and self._pages.opened(target):
@@ -1267,11 +1293,25 @@ def _try_lock(fd: int) -> bool:
     return True
 
 
-def _private_dir(path: Path) -> None:
+def _lstat(path: Path) -> os.stat_result:
     try:
-        info = os.lstat(path)
+        return os.lstat(path)
     except OSError as e:
         raise CdpError("chrome_state", f"{path} cannot be read: {e.strerror or e}") from None
+
+
+def _fixed_ancestors(path: Path) -> None:
+    real = Path(os.path.realpath(path.parent))
+    for folder in {path.parent, *path.parent.parents, real, *real.parents}:
+        info = _lstat(folder)
+        open_to_others = info.st_mode & 0o002 and not info.st_mode & stat.S_ISVTX
+        _refuse(info.st_uid not in (0, os.getuid()) or bool(open_to_others), "chrome_state",
+                f"{folder} lets another user replace {path}; keep the Chrome state in a folder of this user or root")
+
+
+def _private_dir(path: Path) -> None:
+    _fixed_ancestors(path)
+    info = _lstat(path)
     private = stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
     _refuse(not private, "chrome_state", f"{path} must be a folder of this user with mode 700, not a link")
 
@@ -1284,9 +1324,18 @@ def _make_private(path: Path, parents: bool = False) -> None:
     _private_dir(path)
 
 
+def _open_regular(path: Path, flags: int) -> int:
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    if stat.S_ISREG(os.fstat(fd).st_mode):
+        os.set_blocking(fd, True)
+        return fd
+    os.close(fd)
+    raise OSError(0, f"{path.name} is not a regular file")
+
+
 def _read_small(path: Path) -> str | None:
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        with os.fdopen(_open_regular(path, os.O_RDONLY), "rb") as f:
             return f.read(MAX_HTTP_BODY).decode()
     except (OSError, UnicodeDecodeError):
         return None
@@ -1294,7 +1343,7 @@ def _read_small(path: Path) -> str | None:
 
 def _open_lock(path: Path) -> int:
     try:
-        return os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        return _open_regular(path, os.O_RDWR | os.O_CREAT)
     except OSError as e:
         raise CdpError("chrome_state", f"{path} cannot be opened: {e.strerror or e}") from None
 
@@ -1352,8 +1401,8 @@ def _reap(pid: int) -> None:
 def _ours(record: dict) -> bool:
     _reap(record["pid"])
     found = _identity(record["pid"])
-    flag = f"--user-data-dir={record['profile']} "
-    return found is not None and found[0] == record["started"] and flag in found[1] + " "
+    flag = f" --user-data-dir={record['profile']} "
+    return found is not None and found[0] == record["started"] and flag in f" {found[1]} "
 
 
 def _read_record(state_dir: Path) -> dict | None:
@@ -1404,19 +1453,26 @@ def _await_start(proc: subprocess.Popen, state_dir: Path) -> str:
 
 
 def _popen_logged(args: list[str], log_path: Path) -> subprocess.Popen:
-    log = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    log = _open_regular(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
     try:
         return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     finally:
         os.close(log)
 
 
+def _chrome_args(chrome: str, profile: Path) -> list[str]:
+    return [chrome, "--headless", "--remote-debugging-port=0", f"--user-data-dir={profile}", *CHROME_FLAGS]
+
+
+def _launched_here(command: str, chrome: str, profile: Path) -> bool:
+    return f" {command}".endswith(" " + " ".join(_chrome_args(chrome, profile)))
+
+
 def _spawn_chrome(chrome: str, state_dir: Path) -> subprocess.Popen:
     profile = state_dir / "profile"
-    args = [chrome, "--headless", "--remote-debugging-port=0", f"--user-data-dir={profile}", *CHROME_FLAGS]
     try:
         (profile / "DevToolsActivePort").unlink(missing_ok=True)
-        proc = _popen_logged(args, state_dir / "chrome.log")
+        proc = _popen_logged(_chrome_args(chrome, profile), state_dir / "chrome.log")
     except OSError as e:
         raise CdpError("chrome_start", f"Chrome cannot start: {e.strerror or e}") from None
     CHILDREN[proc.pid] = proc
@@ -1464,24 +1520,27 @@ def _attempt(chrome: str, state_dir: Path) -> str:
     return ws
 
 
-def _profile_leaders(profile: Path) -> list[int]:
+def _profile_leaders(chrome: str, profile: Path) -> list[int]:
     done = _ps(list(PS_ALL))
     _refuse(done is None or done.returncode != 0, "chrome_identity", "ps cannot list the processes of this user")
     rows = [line.split(None, 2) for line in done.stdout.splitlines()]
-    flag = f"-user-data-dir={profile} "
-    return [int(row[0]) for row in rows if len(row) == 3 and row[0] == row[1] and row[0].isdigit() and flag in row[2] + " "]
+    return [int(row[0]) for row in rows
+            if len(row) == 3 and row[0] == row[1] and row[0].isdigit() and _launched_here(row[2].rstrip(), chrome, profile)]
 
 
-def _end_orphans(profile: Path) -> None:
-    for pid in _profile_leaders(profile):
+def _end_orphans(chrome: str, profile: Path) -> bool:
+    ended = False
+    for pid in _profile_leaders(chrome, profile):
         found = _identity(pid)
-        if found is not None:
+        if found is not None and _launched_here(found[1], chrome, profile):
             _end_recorded({"pid": pid, "started": found[0], "profile": str(profile)})
+            ended = True
+    return ended
 
 
 def _start_chrome(state_dir: Path, chrome: str) -> str:
     _make_private(state_dir / "profile")
-    _end_orphans(state_dir / "profile")
+    _end_orphans(chrome, state_dir / "profile")
     last = None
     for _ in range(START_ATTEMPTS):
         try:
@@ -1519,14 +1578,14 @@ def launch_standalone(state_dir: Path, chrome: str, timeout: float = DEFAULT_TIM
         return _reuse(state_dir, min(timeout, 2.0)) or _start_chrome(state_dir, chrome)
 
 
-def stop_standalone(state_dir: Path) -> bool:
+def stop_standalone(state_dir: Path, chrome: str | None = None) -> bool:
     if not os.path.lexists(state_dir):
         return False
     _private_dir(state_dir)
     with _state_lock(state_dir):
         record = _read_record(state_dir)
         if record is None:
-            return False
+            return chrome is not None and _end_orphans(chrome, state_dir / "profile")
         live = _ours(record)
         _retire(state_dir, record)
         return live

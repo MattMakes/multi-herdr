@@ -6,8 +6,9 @@ import os
 import shutil
 import sys
 
-from . import cdp
+from . import cdp, redact
 
+SHOWN_LIMIT = 400
 HELP = "drive the shared headless Chrome over CDP: probe, session-check, stop"
 ENDPOINT_HELP = (
     f"loopback ws:// or http:// debugger URL; default: ${cdp.ENDPOINT_ENV}, "
@@ -43,10 +44,15 @@ def run(args) -> int:
     try:
         report = args._action(args)
     except cdp.CdpError as e:
-        print(f"recreate browser: {e}", file=sys.stderr)
+        print(f"recreate browser: {_diagnostic(e)}", file=sys.stderr)
         return 2 if e.caller_mistake else 1
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
+
+
+def _diagnostic(error: cdp.CdpError) -> str:
+    text = redact.artifact(str(error).encode("utf-8", "replace"), "text", []).data.decode("utf-8", "replace")
+    return "".join(c if c.isprintable() else "?" for c in text[:SHOWN_LIMIT])
 
 
 def _standalone(timeout: float) -> str:
@@ -79,7 +85,9 @@ def _visit(ws_url: str, allow: cdp.Allowlist, url: str, timeout: float) -> tuple
     with cdp.open_tab(ws_url, allow, timeout) as tab:
         tab.navigate(url)
         landed = tab.evaluate("location.href")
-        recording = tab.recording()
+    if not tab.disposed:
+        raise cdp.CdpError("teardown", "Chrome did not confirm that it disposed the tab context; the recording is not final")
+    recording = tab.recording()
     allow.check(landed)
     if recording["blocked"]:
         raise cdp.CdpError("origin_refused", f"the page tried {recording['blocked']} navigations outside the origin allowlist")
@@ -97,4 +105,4 @@ def _session_check(args) -> dict:
 
 
 def _stop(args) -> dict:
-    return {"stopped": cdp.stop_standalone(cdp.default_chrome_dir(os.environ))}
+    return {"stopped": cdp.stop_standalone(cdp.default_chrome_dir(os.environ), cdp.find_chrome(os.environ))}
