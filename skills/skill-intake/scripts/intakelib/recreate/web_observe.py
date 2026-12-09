@@ -59,6 +59,7 @@ EMPTY_SHOT = {"path": None, "sha256": None, "width": None, "height": None, "erro
 SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")
 CALLER_CODES = frozenset({"usage", "scenario_invalid", "input_invalid", "input_too_large", "origin_refused"})
 ACTIONS = frozenset({"navigate", "click", "input", "wait"})
+EVIDENCE_CODES = (None, "evidence_missing", "events_lost")
 ROUTE_REASON = "discovered in the observed pages; no navigation reached it"
 ENTRY_REASON = "offline bundle import; no scenario ran this entry point"
 KEPT_ATTRS = ("id", "class", "role", "name", "type", "href", "src", "action", "aria-label", "placeholder")
@@ -405,20 +406,22 @@ class Scripts:
         self.map_errors = 0
         self.named: Counter = Counter()
 
-    def _store(self, raw: bytes, digest: str) -> bool:
-        rel = f"{self.folder}/{digest}.js"
-        if digest not in self.written:
+    def _stored(self, raw: bytes, suffix: str) -> dict:
+        digest = hashlib.sha256(raw).hexdigest()
+        rel = f"{self.folder}/{digest}{suffix}"
+        if rel not in self.written:
             (self.c / self.folder).mkdir(parents=True, exist_ok=True)
             runner.write_under(self.c, rel, raw)
             again = hashlib.sha256(runner.read_under(self.c, rel, len(raw) + 1)).hexdigest()
-            self.written[digest] = again == digest
-        return self.written[digest]
+            self.written[rel] = again == digest
+        return {"path": rel, "sha256": digest, "bytes": len(raw), "verified": self.written[rel]}
 
     def _provenance(self, raw: bytes, cdp_hash: object) -> dict:
-        digest = hashlib.sha256(raw).hexdigest()
-        return {"path": f"{self.folder}/{digest}.js", "sha256": digest, "bytes": len(raw),
-                "verified": self._store(raw, digest), "body_redacted": False,
+        return {**self._stored(raw, ".js"), "body_redacted": False,
                 "cdp_hash": cdp_hash if isinstance(cdp_hash, str) else None}
+
+    def _originals(self, contents: list[tuple[str, str]]) -> list[dict]:
+        return [{"name": name, **self._stored(content.encode("utf-8"), ".src")} for name, content in contents]
 
     def add(self, recorder: Recorder, script: LoadedScript, fetch) -> dict:
         refused = _script_refusal(recorder, script)
@@ -434,7 +437,8 @@ class Scripts:
         text = script.raw.decode("utf-8", "replace")
         found, contents = _analysis(url, text, script.ref, fetch)
         self._remember(url, text, found["source_map"], contents)
-        return {"url": url, **self._provenance(script.raw, script.cdp_hash), "anonymous": script.anonymous, **found}
+        return {"url": url, **self._provenance(script.raw, script.cdp_hash), "anonymous": script.anonymous, **found,
+                "originals": self._originals(contents)}
 
     def _remember(self, url: str, text: str, source_map: dict, contents: list[tuple[str, str]]) -> None:
         self.prints.add(url, text)
@@ -443,18 +447,19 @@ class Scripts:
         rows = (source_map.get("summary") or {}).get("sources", [])
         self.paths.update(row["name"] for row in rows)
         self.paths.add(_script_path(url))
-        self.map_errors += source_map["status"] == "error" and source_map["error"] != "url_invalid"
+        self.map_errors += source_map["status"] == "error"
 
     def _gaps(self, recorder: Recorder) -> None:
         rel = f"runs/{recorder.capture_id}/capture.json"
         reasons = [r for r in PRINT_GAPS if recorder.data["omitted"].get(r, 0) > self.named[r]]
-        for reason in reasons + (["map_error"] if self.map_errors else []):
+        reasons += ["map_error"] if self.map_errors else []
+        for reason in reasons + (["events_lost"] if recorder.data["lost"] else []):
             self.prints.omit(rel, reason)
 
     def fingerprints(self, t: Task, recorder: Recorder) -> None:
         self._gaps(recorder)
         path = t.c / FINGERPRINTS
-        authority.record(t, path, self._merged(_trusted_prints(t, path)))
+        authority.record(t, path, _prints_body(self._merged(_trusted_prints(t, path))))
 
     def _merged(self, doc: dict) -> dict:
         for key, found in (("identifiers", self.prints.identifiers), ("shingles", self.prints.shingles),
@@ -463,6 +468,14 @@ class Scripts:
         if isinstance(doc.get("coverage"), dict):
             doc["coverage"] = _merged_coverage(doc["coverage"], self.prints.coverage())
         return doc
+
+
+def _prints_body(doc: dict) -> bytes:
+    body = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(body) > authority.MAX_BYTES:
+        raise WebError("fingerprints_too_large", f"the merged C/{FINGERPRINTS} would hold {len(body)} bytes; the "
+                       f"authority root reads at most {authority.MAX_BYTES}; nothing was written")
+    return body
 
 
 def _script_path(url: str) -> str:
@@ -759,7 +772,7 @@ class HarImport:
     def _keep_body(self, e: HarEntry) -> None:
         if e.response_body is not None and _is_map(e):
             self.maps[e.url] = e.response_body
-        if e.response_body is not None and _is_script(e):
+        if _is_script(e):
             self.scripts.append(e)
 
     def entry(self, e: HarEntry | None) -> None:
@@ -775,7 +788,10 @@ class HarImport:
         for target, waiting in self.pending.items():
             self._unresolved(target, waiting)
         for e in self.scripts:
-            store.add(self.recorder, LoadedScript(e.url, e.response_body), self.maps.get)
+            if e.response_body is not None:
+                store.add(self.recorder, LoadedScript(e.url, e.response_body), self.maps.get)
+            elif e.body_failure:
+                store.prints.omit(clean_url(e.url), e.body_failure)
 
 
 def _opcode(value: object) -> int:
@@ -1618,11 +1634,19 @@ def _missing(evidence: dict) -> dict | None:
     return {"code": "evidence_missing", "message": f"the step ran, but this evidence is missing: {names}"}
 
 
+def _loss(session: Session, before: int) -> dict | None:
+    if session.recorder.data["lost"] == before:
+        return None
+    return {"code": "events_lost", "message": "the browser client dropped events during the step; its evidence is not complete"}
+
+
 def _judged(session: Session, step: dict, marks: dict[str, int]) -> tuple[dict | None, dict]:
+    lost = session.recorder.data["lost"]
     error = _act(session, step)
     refused = session.refusal()
     evidence = _evidence(session, step, marks, refused is None)
-    return refused or error or _missing(evidence), evidence
+    refused = refused or session.refusal()
+    return refused or error or _loss(session, lost) or _missing(evidence), evidence
 
 
 def run_step(session: Session, index: int, step: dict) -> dict:
@@ -1633,7 +1657,7 @@ def run_step(session: Session, index: int, step: dict) -> dict:
 
 def _stops(step: dict, error: dict | None) -> bool:
     code = error["code"] if error else None
-    return code == "origin_refused" or (step["action"] in ACTIONS and code not in (None, "evidence_missing"))
+    return code == "origin_refused" or (step["action"] in ACTIONS and code not in EVIDENCE_CODES)
 
 
 def run_steps(session: Session, steps: list[dict]) -> list[dict]:
@@ -1811,7 +1835,7 @@ class LiveResult:
 
 
 def passed(capture: dict, steps: list[dict]) -> bool:
-    return not capture["failures"] and all(step["status"] == "passed" for step in steps)
+    return not capture["failures"] and not capture["lost"] and all(step["status"] == "passed" for step in steps)
 
 
 def observe_live(plan: LivePlan) -> LiveResult:

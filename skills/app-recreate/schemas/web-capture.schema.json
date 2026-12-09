@@ -235,7 +235,7 @@
     "script": {
       "type": "object",
       "required": ["seq", "step", "url", "path", "sha256", "bytes", "verified", "body_redacted", "cdp_hash",
-                   "source_map", "modules"],
+                   "source_map", "modules", "originals"],
       "additionalProperties": false,
       "properties": {
         "seq": {"$ref": "#/$defs/seq"},
@@ -248,6 +248,22 @@
         "body_redacted": {"const": false},
         "cdp_hash": {"type": ["string", "null"]},
         "anonymous": {"type": "boolean", "description": "The script has no URL. url holds the origin of its execution context."},
+        "originals": {
+          "type": "array",
+          "description": "Each sourcesContent text of the decoded map, stored on C. The fingerprints hold its shingles, so GATE 2 reads it as a reference.",
+          "items": {
+            "type": "object",
+            "required": ["name", "path", "sha256", "bytes", "verified"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string"},
+              "path": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/scripts/[0-9a-f]{64}\\.src$(?!\\n)"},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+              "bytes": {"type": "integer", "minimum": 0},
+              "verified": {"type": "boolean"}
+            }
+          }
+        },
         "source_map": {
           "type": "object",
           "required": ["status", "url", "error", "summary"],

@@ -223,9 +223,13 @@ def _fields(doc: dict) -> tuple[str, str]:
     return root, mappings
 
 
+def _text(value: str) -> str:
+    return value.encode("utf-8", "surrogatepass").decode("utf-8", "replace")
+
+
 def _source(root: str, name: str | None, content: str | None) -> Source:
-    resolved, clamped = resolve_source(root, name or "")
-    return Source(resolved, clamped, content is not None, content)
+    resolved, clamped = resolve_source(root, _text(name or ""))
+    return Source(resolved, clamped, content is not None, None if content is None else _text(content))
 
 
 def _check_names(root: str, names: list) -> None:
