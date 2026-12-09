@@ -1094,6 +1094,17 @@ class NavigationTest(CdpTestCase):
         self.assertEqual(enable[0]["sessionId"], tab.session_id)
         self.assertLess(server.methods().index("Fetch.enable"), server.methods().index("Page.navigate"))
 
+    def test_a_refusal_is_counted_when_the_event_queue_drops_its_event(self):
+        server = self.mock(fetch_handler)
+        server.paused_url = "http://evil.test/landed"
+        with mock.patch.object(cdp, "MAX_EVENTS", 0):
+            tab = self.tab(server)
+            self.assertCode("origin_refused", tab.navigate, ALLOWED + "/redirect")
+            record = tab.recording()
+        self.assertEqual(record["blocked"], 1)
+        self.assertGreaterEqual(record["dropped"], 1)
+        self.assertEqual(len(server.find("Fetch.failRequest")), 1)
+
     def test_an_allowed_document_request_continues(self):
         server = self.mock(fetch_handler)
         server.paused_url = ALLOWED + "/next"
