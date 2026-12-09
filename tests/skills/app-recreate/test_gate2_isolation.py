@@ -355,6 +355,15 @@ class Gate2Case(RecreateTestCase):
             "units": {"nodes": nodes, "edges": edges, "test_only_edges": [], "cycles": [], "breaks": [],
                       "waves": waves}})
 
+    def regraph(self, changes: dict[str, list[str]]) -> None:
+        path = self.c / "graph.json"
+        graph = json.loads(path.read_text(encoding="utf-8"))
+        for unit, deps in changes.items():
+            node = next(n for n in graph["units"]["nodes"] if n["capability_id"] == OUTSIDE_NAMES[unit])
+            node["depends_on"] = [OUTSIDE_NAMES[d] for d in deps]
+        bind(self.c, path, graph)
+        self.decide()
+
     def write_draft(self, unit: str) -> None:
         spec = copy.deepcopy(SPEC)
         spec["spec_id"] = f"spec-{unit}"
@@ -1082,18 +1091,30 @@ class RefusalTest(Gate2Case):
             self.decide()
             r = self.cli("verify", "--task", self.c, env=NO_SANDBOX)
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-            self.assertIn("built from another C/capabilities.json", r.stderr)
+            self.assertIn("is not the graph of the current C/capabilities.json", r.stderr)
 
     def test_graph_changed_after_its_record_is_refused(self) -> None:
-        from intakelib.recreate import gate2
-        from intakelib.task import TaskError
-
         path = self.c / "graph.json"
         path.write_bytes(path.read_bytes() + b" ")
         r = self.cli("verify", "--task", self.c, env=NO_SANDBOX)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        with self.assertRaisesRegex(TaskError, "no trusted C/graph.json"):
-            gate2.read_graph(state.load(str(self.c)))
+        self.assertIn("C/graph.json changed after the recreate step that recorded it", r.stderr)
+
+    def test_dependency_through_an_excluded_capability_waits_only_for_build_units(self) -> None:
+        self.regraph({LEDGER: [NEVER], NEVER: [PRICING]})
+        code, out = self.verify(LEDGER, env=NO_SANDBOX)
+        [row] = out["units"]
+        self.assertEqual(row["status"], "waiting")
+        self.assertIn(f"waits for upstream unit {PRICING} to pass", row["reasons"][0])
+        self.assertNotIn(NEVER, row["reasons"][0])
+
+    def test_dependency_on_an_excluded_capability_alone_does_not_wait(self) -> None:
+        self.regraph({LEDGER: [NEVER, LATER]})
+        code, out = self.verify(LEDGER, env=NO_SANDBOX)
+        [row] = out["units"]
+        self.assertEqual(row["unit_id"], LEDGER)
+        self.assertNotEqual(row["status"], "waiting", row["reasons"])
+        self.assertTrue((self.c / "units" / LEDGER / "verify.json").is_file())
 
     def test_unknown_unit_is_refused(self) -> None:
         r = self.cli("verify", "--task", self.c, "--unit", LATER, env=NO_SANDBOX)

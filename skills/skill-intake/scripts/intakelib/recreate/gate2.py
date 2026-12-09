@@ -1424,41 +1424,6 @@ class Graph:
         return seen - {unit}
 
 
-def _node_deps(node) -> tuple[str, list[str]] | None:
-    if not isinstance(node, dict) or not isinstance(node.get("capability_id"), str):
-        return None
-    deps = node.get("depends_on")
-    return node["capability_id"], [d for d in deps if isinstance(d, str)] if isinstance(deps, list) else []
-
-
-def _graph_doc(t: Task) -> dict:
-    try:
-        return authority.trusted(t, t.c / "graph.json").doc
-    except TaskError as e:
-        raise TaskError(f"no trusted C/graph.json ({e}); run recreate graph first") from e
-
-
-def _stale_graph(t: Task, doc: dict) -> bool:
-    listing = authority.check(t, t.c / "capabilities.json")
-    return doc.get("capability_list_sha256") != hashlib.sha256(listing).hexdigest()
-
-
-def read_graph(t: Task) -> Graph:
-    doc = _graph_doc(t)
-    if _stale_graph(t, doc):
-        raise TaskError("refused: C/graph.json was built from another C/capabilities.json; run recreate graph again")
-    known = app_roles.clean_deps(t, dict(p for p in map(_node_deps, _graph_nodes(doc)) if p))
-    return Graph({unit: [*deps, SCAFFOLD] for unit, deps in known.items() if unit != SCAFFOLD})
-
-
-def _graph_nodes(doc: dict) -> list:
-    units = doc.get("units")
-    nodes = units.get("nodes") if isinstance(units, dict) else None
-    if not isinstance(nodes, list):
-        raise TaskError("no readable C/graph.json with unit nodes; run recreate graph first")
-    return nodes
-
-
 def stored_record(t: Task, unit: str) -> dict | None:
     path = t.c / "units" / unit / RECORD
     if not os.path.lexists(path):
@@ -1782,8 +1747,8 @@ def choose(build: list[str], ready: set[str], asked: list[str] | None) -> list[s
 def _new_run(t: Task, limits: copied_text.Limits, timeout: float) -> Run:
     decision = gate1.require_gate1_approved(t)
     build = [SCAFFOLD, *app_roles.build_units(t, decision)]
-    return Run(t, build, read_graph(t), References(t, limits), timeout, contract_digest(t, build[1:]),
-               app_roles.plan(t, decision)["deps"])
+    layer = app_roles.plan(t, decision)["deps"]
+    return Run(t, build, Graph(layer), References(t, limits), timeout, contract_digest(t, build[1:]), layer)
 
 
 def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout: float) -> dict[str, dict]:
