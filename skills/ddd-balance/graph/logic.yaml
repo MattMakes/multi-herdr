@@ -1,0 +1,172 @@
+schema_version: 1
+skill: ddd-balance
+source_digest: "sha256:12c9ad0cd6251ca91b25c973b5193e91243b1627db7fc71c7f433cabb54f9241"
+kind: workflow
+intent: >-
+  Step 07 of the DDD chain. Rate every cross-context integration on strength,
+  distance and volatility with Khononov's balanced coupling rule and give a
+  verdict (balanced, unbalanced, low-cohesion). Run 1 after organise writes
+  balance.json and balance.md with remedies, owner notes and open decisions
+  for DDD Gate 2. Run 2 after contracts re-rates with define, code and
+  contracts evidence, scans contract payloads for leaked foreign domain
+  types, and adds architecture fitness tests with a frozen baseline to Slice 0
+  of the implementation plan, without touching Run 1 output.
+triggers:
+  - phrase: "DDD run reaches step 07"
+    when: "the organise step is done and balance Run 1 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "final pass after step 10"
+    when: "the contracts step is done and balance Run 2 (ddd balance final) is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "is coupling between bounded contexts balanced"
+    when: "a question asks whether strength, distance and volatility are balanced"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "how to enforce context boundaries in code"
+    when: "a question asks for boundary tools or architecture fitness tests per stack"
+    depth: 1
+    source: {file: references/enforcement-tools.md}
+  - phrase: "accidental involatility or generic-provider volatility"
+    when: "a context's default volatility from its subdomain type looks wrong"
+    depth: 1
+    source: {file: SKILL.md, section: The model in 1 screen}
+  - phrase: "leaked foreign domain type in a contract"
+    when: "a contract payload carries another context's entity, aggregate, value object or internal event"
+    depth: 1
+    source: {file: SKILL.md, section: "Run 2: final pass"}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI and references/artifact-contract.md (envelope, balance section) come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-organise
+    reason: "Run 1 reads 06-organise/organise.json and runs after organise."
+  - type: depends_on
+    target: ddd-connect
+    reason: "Run 1 reads connect coupling concerns; lower-strength remedies go to connect."
+  - type: composes_with
+    target: ddd-decompose
+    reason: "merge-or-split remedies and low-cohesion risk notes go to decompose."
+  - type: depends_on
+    target: ddd-contracts
+    when: ["Run 2"]
+    reason: "Run 2 scans 10-contracts/contracts.json for leaked domain types."
+  - type: composes_with
+    target: ddd-code
+    when: ["Run 2"]
+    reason: "Run 2 reads gateways from code.json and edits Slice 0 of the implementation plan."
+  - type: composes_with
+    target: ddd-define
+    when: ["Run 2"]
+    reason: "Run 2 adds 1 integration per collaboration that define added."
+scenes:
+  - id: setup
+    type: PREPARE
+    goal: "Resolve the ddd CLI, read the contract and the model."
+    entry_conditions: ["a balance run is assigned"]
+    exit_conditions: ["the CLI path is known and the model and contract are read"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "a balance run is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read references/artifact-contract.md of ddd-orchestrate."
+        check: "node <path> runs and the contract sections 3 and 4.6a are read"
+        source: {file: SKILL.md, section: Requirements}
+      - id: read-model
+        when: "before any rating"
+        do: "Read references/balanced-coupling-model.md."
+        check: "the model reference was read in this session"
+        needs: [resolve-cli-and-contract]
+        source: {file: references/balanced-coupling-model.md}
+  - id: run1
+    type: ACT
+    goal: "Run 1: rate each integration and record follow-ups."
+    entry_conditions: ["organise is done and the task names Run 1"]
+    exit_conditions: ["balance.json and balance.md are written with 0 check errors"]
+    steps:
+      - id: draft-run1
+        when: "the task names Run 1"
+        do: "Run ddd balance draft <ddd-dir> --out <ddd-dir>/07-balance/balance.json."
+        check: "07-balance/balance.json exists with 1 integration per relationship, coupling concern and external message pair"
+        needs: [read-model]
+        source: {file: SKILL.md, section: "Run 1: design pass"}
+      - id: confirm-integrations-run1
+        when: "the draft exists"
+        do: "Confirm or override strength and volatility of each entry with evidence naming the artifact and the id, and set strength_confirmed true."
+        check: "every entry has strength_confirmed true and evidence"
+        needs: [draft-run1]
+        source: {file: SKILL.md, section: "Run 1: design pass"}
+      - id: recompute-followups
+        when: "an entry changed"
+        do: "Recompute scores, distance_high, verdict and score, then add or remove the remedy, note N<n> and decision D<n> to match the verdict."
+        check: "each unbalanced or volatile low-cohesion entry has a remedy, owner note and open decision"
+        needs: [confirm-integrations-run1]
+        source: {file: SKILL.md, section: "Run 1: design pass"}
+      - id: write-balance-md
+        when: "follow-ups match the verdicts"
+        do: "Fill plain_words, replace each TODO, and write balance.md with the integration table by score and 1 section per finding."
+        check: "balance.md exists and balance.json has no TODO"
+        needs: [recompute-followups]
+        source: {file: SKILL.md, section: "Run 1: design pass"}
+      - id: check-and-mark-run1
+        when: "balance.md is written"
+        do: "Run ddd balance check, ddd mark --dir <ddd-dir> balance done and ddd validate <ddd-dir> --step balance."
+        check: "ddd balance check reports 0 errors and ddd validate exits 0"
+        needs: [write-balance-md]
+        source: {file: SKILL.md, section: "Run 1: design pass"}
+  - id: run2
+    type: ACT
+    goal: "Run 2: re-rate, scan contracts and add Slice 0 fitness tests."
+    entry_conditions: ["contracts is done and the task names Run 2"]
+    exit_conditions: ["balance-final.json and balance-final.md exist and ddd balance final exits 0"]
+    steps:
+      - id: draft-run2
+        when: "the task names Run 2"
+        do: "Run ddd balance final <ddd-dir> --draft --out <ddd-dir>/07-balance/balance-final.json."
+        check: "balance-final.json lists the Run 1 integrations, new define collaborations and sources[]"
+        needs: [read-model]
+        source: {file: SKILL.md, section: "Run 2: final pass"}
+      - id: confirm-integrations-run2
+        when: "the Run 2 draft exists"
+        do: "Confirm each integration with evidence from define, code and contracts and set strength_confirmed true; accept no unbalanced entry."
+        check: "every entry is confirmed and none is unbalanced"
+        needs: [draft-run2]
+        source: {file: SKILL.md, section: "Run 2: final pass"}
+      - id: scan-contract-leaks
+        when: "integrations are confirmed"
+        do: "Check every payload schema of contracts.json for a leaked foreign domain type and record each leak in balance-final.md without editing the contracts."
+        check: "balance-final.md states the leak scan result"
+        needs: [confirm-integrations-run2]
+        source: {file: SKILL.md, section: "Run 2: final pass"}
+      - id: add-slice0-fitness-tests
+        when: "the leak scan is done"
+        do: "Add 1 architecture fitness test line per boundary to Slice 0 of 09-code/implementation-plan.md with the tool for the stack and the frozen baseline rule."
+        check: "each relationship id or context pair has a Slice 0 line with the word test"
+        needs: [scan-contract-leaks]
+        source: {file: references/enforcement-tools.md}
+      - id: write-final-and-check
+        when: "Slice 0 is edited"
+        do: "Write balance-final.json and balance-final.md with the Run 1 to Run 2 change, and run ddd balance final <ddd-dir>; never edit balance.json or mark balance done."
+        check: "ddd balance final exits 0 and step 07 produced_at is unchanged"
+        needs: [add-slice0-fitness-tests]
+        source: {file: SKILL.md, section: "Run 2: final pass"}
+  - id: leak-found
+    type: RECOVER
+    goal: "Escalate a contract leak."
+    entry_conditions: ["the leak scan finds a foreign domain type"]
+    exit_conditions: ["the leak is recorded and the check exits 1 for escalation"]
+    steps:
+      - id: record-leak
+        when: "the leak scan finds a foreign domain type"
+        do: "Record the leak in balance-final.md, leave the contracts unchanged, and let ddd balance final exit 1 so the orchestrator escalates."
+        check: "balance-final.md names each leak and contracts.json is unchanged"
+        needs: [scan-contract-leaks]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Run 2: final pass"}
+findings:
+  - code: other
+    severity: low
+    detail: "The score formula strength x distance x volatility is a repository heuristic; the skill says to use it only for ordering, but the check command computes verdicts from thresholds, so a reader can confuse the two."
+    target: recompute-followups
