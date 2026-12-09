@@ -810,11 +810,18 @@ def _read_rules(reads: list[str], hidden: list[str], tmp: str, marks: tuple[str,
             *(f"(deny file-read* (subpath {_q(p)}))" for p in hidden), *mark_rules(marks)]
 
 
+def _write_rule(tmp: str) -> str:
+    return f'(deny file-write* (require-not (require-any (subpath {_q(tmp)}) (subpath "/dev"))))'
+
+
+def _loopback_rules(port: int | None) -> list[str]:
+    return [] if port is None else [f'(allow network-outbound (remote ip "localhost:{int(port)}"))']
+
+
 def verify_profile(reads: list[str], hidden: list[str], tmp: str, port: int | None, marks: tuple[str, str]) -> str:
-    writes = f'(deny file-write* (require-not (require-any (subpath {_q(tmp)}) (subpath "/dev"))))'
-    rules = ["(version 1)", "(allow default)", "(deny network*)", *_read_rules(reads, hidden, tmp, marks), writes]
-    loopback = [] if port is None else [f'(allow network-outbound (remote ip "localhost:{int(port)}"))']
-    return "\n".join(rules + loopback) + "\n"
+    rules = ["(version 1)", "(allow default)", "(deny network*)", *_read_rules(reads, hidden, tmp, marks),
+             _write_rule(tmp), *_loopback_rules(port)]
+    return "\n".join(rules) + "\n"
 
 
 def seatbelt_argv(argv: list[str], tmp: str, reads: list[str], hidden: list[str], port: int | None,
@@ -1202,11 +1209,15 @@ def _result_counts(found: dict[str, str], required: list[str], lines: int) -> di
             "passed": len({i for i in required if found.get(i) == "pass"})}
 
 
-def check_results(check: Check, required: list[str], reports: list[Reported]) -> None:
+def _result_problems(required: list[str], reports: list[Reported]) -> tuple[dict[str, int], list[str]]:
     found, problems = _merged(reports)
     lines = sum(r.lines for r in reports)
-    check.counts = _result_counts(found, required, lines)
-    for problem in problems + _result_gaps(found, required, lines):
+    return _result_counts(found, required, lines), problems + _result_gaps(found, required, lines)
+
+
+def check_results(check: Check, required: list[str], reports: list[Reported]) -> None:
+    check.counts, problems = _result_problems(required, reports)
+    for problem in problems:
         check.fail(problem)
 
 
@@ -1768,12 +1779,16 @@ def choose(build: list[str], ready: set[str], asked: list[str] | None) -> list[s
     return [u for u in build if u in asked]
 
 
+def _new_run(t: Task, limits: copied_text.Limits, timeout: float) -> Run:
+    decision = gate1.require_gate1_approved(t)
+    build = [SCAFFOLD, *app_roles.build_units(t, decision)]
+    return Run(t, build, read_graph(t), References(t, limits), timeout, contract_digest(t, build[1:]),
+               app_roles.plan(t, decision)["deps"])
+
+
 def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout: float) -> dict[str, dict]:
     with state.transition(t):
-        decision = gate1.require_gate1_approved(t)
-        build = [SCAFFOLD, *app_roles.build_units(t, decision)]
-        run = Run(t, build, read_graph(t), References(t, limits), timeout, contract_digest(t, build[1:]),
-                  app_roles.plan(t, decision)["deps"])
+        run = _new_run(t, limits, timeout)
         run.refs.index()
         verify_chosen(run, asked)
         propagate(run)
