@@ -282,16 +282,25 @@ def _unwalled_captures(fp: dict, ids: set[str]) -> str | None:
             "command again to merge them") if lost else None
 
 
-def _orphan_scripts(task: Task, ids: set[str]) -> str | None:
-    folders = sorted(f"C/runs/{p.parent.name}/scripts/" for p in (task.c / "runs").glob("*/scripts")
-                     if p.parent.name not in ids)
-    return (f"{_named(folders)} holds web scripts of no recorded capture, and the wall has no fingerprints for "
+def _capture_folders(runs: Path) -> set[Path]:
+    from .web_observe import CAPTURE_PREFIX
+    return set(runs.glob(f"{CAPTURE_PREFIX}*")) | {p.parent for p in runs.glob("*/scripts")}
+
+
+def _holds_files(folder: Path) -> bool:
+    return any(p.is_symlink() or not p.is_dir() for p in folder.rglob("*"))
+
+
+def _orphan_folders(task: Task, ids: set[str]) -> str | None:
+    folders = sorted(f"C/runs/{p.name}/" for p in _capture_folders(task.c / "runs")
+                     if p.name not in ids and _holds_files(p))
+    return (f"{_named(folders)} holds files of no recorded web capture, and the wall has no fingerprints for "
             "them; remove each folder named") if folders else None
 
 
 def _capture_problem(task: Task, fp: dict) -> str | None:
     ids = _capture_ids(task)
-    return "; ".join(filter(None, (_unwalled_captures(fp, ids), _orphan_scripts(task, ids)))) or None
+    return "; ".join(filter(None, (_unwalled_captures(fp, ids), _orphan_folders(task, ids)))) or None
 
 
 def load_wall(task: Task) -> Wall:

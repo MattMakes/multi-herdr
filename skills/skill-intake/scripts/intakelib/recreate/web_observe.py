@@ -49,6 +49,7 @@ SAME_METHOD = (307, 308)
 REFUSED = {"what": "origin", "code": "origin_refused"}
 FINGERPRINTS = "fingerprints.json"
 CAPTURE_RECORD = re.compile(r"^C/runs/([^/]+)/capture\.json$")
+CAPTURE_PREFIX = "w-"
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 MAX_SHOT_HEIGHT = 16384
@@ -146,7 +147,7 @@ class StepFailure(Exception):
 
 
 def new_capture_id() -> str:
-    return "w-" + secrets.token_hex(8)
+    return CAPTURE_PREFIX + secrets.token_hex(8)
 
 
 def clean_url(url: str) -> str:
@@ -480,6 +481,7 @@ class Scripts:
         for reason in _capture_gaps(capture):
             self.prints.omit(rel, reason)
         self._reread_scripts(t, capture["scripts"])
+        self._reread_unnamed(t, f"{rel.rsplit('/', 1)[0]}/scripts", capture["scripts"])
 
     def _reread_scripts(self, t: Task, rows: list[dict]) -> None:
         for row in rows:
@@ -487,6 +489,19 @@ class Scripts:
             self._remember(row["url"], row["source_map"])
             for original in row["originals"]:
                 self._reread(t, f"{row['url']}#{original['name']}", original)
+
+    def _reread_unnamed(self, t: Task, folder: str, rows: list[dict]) -> None:
+        named = {stored["path"] for row in rows for stored in (row, *row["originals"])}
+        stored = (t.c / folder).iterdir() if (t.c / folder).is_dir() else []
+        for path in sorted({f"{folder}/{p.name}" for p in stored} - named):
+            self._reread_file(t, path)
+
+    def _reread_file(self, t: Task, path: str) -> None:
+        try:
+            raw = runner.read_under(t.c, path, SCRIPT_LIMIT)
+        except (OSError, TaskError):
+            return self.prints.omit(path, "file_unreadable")
+        self.prints.add(path, raw.decode("utf-8", "replace"), len(raw))
 
     def _reread(self, t: Task, name: str, stored: dict) -> None:
         try:

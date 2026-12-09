@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -792,7 +793,7 @@ class BundleImportTest(WebCase):
                         for i in range(30))
         return write_files(self.tmp / name, {"app.js": lines})
 
-    def import_stopped_at(self, stop: int) -> int:
+    def stopped_at(self, stop: int, run) -> int:
         real, calls = os.replace, []
 
         def replace(*args, **kwargs) -> None:
@@ -803,10 +804,26 @@ class BundleImportTest(WebCase):
 
         with patch.object(authority.os, "replace", replace):
             try:
-                web_observe.import_bundle(self.out(), str(self.revision(f"first{stop}", "walrus")))
+                run()
             except (OSError, TaskError):
                 pass
         return len(calls)
+
+    def import_stopped_at(self, stop: int) -> int:
+        root = self.revision(f"first{stop}", "walrus")
+        return self.stopped_at(stop, lambda: web_observe.import_bundle(self.out(), str(root)))
+
+    def walrus_har(self) -> Path:
+        text = (self.revision("har-script", "walrus") / "app.js").read_text()
+        entry = {"request": {"method": "GET", "url": ALLOWED + "/static/app.js", "headers": []},
+                 "response": {"status": 200, "headers": [], "redirectURL": "",
+                              "content": {"mimeType": "application/javascript", "text": text}}}
+        path = self.tmp / "walrus.har"
+        path.write_text(json.dumps({"log": {"entries": [entry]}}))
+        return path
+
+    def files_with(self, word: str) -> list[Path]:
+        return [p for p in (self.c / "runs").rglob("*") if p.is_file() and word in p.read_text(errors="replace")]
 
     def gate2_references(self):
         from intakelib.recreate import copied_text, gate2
@@ -878,14 +895,35 @@ class BundleImportTest(WebCase):
                 self.assertEqual(self.wall_problem(), "")
                 self.assertEqual(self.gate2_references(), (0, 0))
 
-    def test_gate1_names_a_script_folder_of_no_recorded_capture_until_the_operator_removes_it(self):
+    def test_gate1_names_the_folder_of_no_recorded_capture_until_the_operator_removes_it(self):
         for stop in (1, 2, 3):
             with self.subTest(stop=stop):
                 capture_id = self.stopped_capture(stop)
                 self.retry_heron(stop)
-                self.assertIn(f"C/runs/{capture_id}/scripts/", self.wall_problem())
-                shutil.rmtree(self.c / "runs" / capture_id / "scripts")
+                self.assertIn(f"C/runs/{capture_id}/ holds files", self.wall_problem())
+                shutil.rmtree(self.c / "runs" / capture_id)
                 self.assertEqual(self.wall_problem(), "")
+
+    def test_the_recovery_step_after_a_har_capture_stopped_at_its_file_write_leaves_no_capture_text(self):
+        self.record_prints()
+        har = self.walrus_har()
+        self.stopped_at(3, lambda: web_observe.import_har(self.out(), str(har), cdp.Allowlist([ALLOWED]), [ALLOWED]))
+        self.retry_heron(3)
+        self.assertIn("fingerprints", self.gate1(WALRUS_TEXT))
+        for folder in re.findall(r"C/runs/[^ ;,]+/", self.wall_problem()):
+            shutil.rmtree(self.c / folder[2:])
+        self.assertEqual(self.files_with("walrusStep7"), [])
+        self.assertEqual(self.wall_problem(), "")
+
+    def test_a_retry_merges_a_stored_script_whose_row_the_capture_budget_dropped(self):
+        for stop in (4, 5, 6):
+            with self.subTest(stop=stop):
+                self.new_task()
+                self.record_prints()
+                with patch.object(web_observe, "CAPTURE_BUDGET", 0):
+                    self.import_stopped_at(stop)
+                self.retry_heron(stop)
+                self.assertIn("identifiers", self.gate1(WALRUS_TEXT))
 
     def test_a_missing_bundle_folder_is_a_caller_mistake(self):
         r = self.web("bundle", "--task", str(self.c), "--bundle", str(self.tmp / "nope"))
