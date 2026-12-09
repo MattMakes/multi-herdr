@@ -21,7 +21,7 @@ from urllib.parse import quote
 from base import (REPO, RECREATE, RecreateTestCase, approvals_file, approve_drafts, bind, decision_file, load_schema,
                   operator_decision)
 from intakelib import index
-from intakelib.recreate import app_handoff, app_roles, app_scan, authority, cmd_contract, state
+from intakelib.recreate import app_domain, app_handoff, app_roles, app_scan, authority, cmd_contract, state
 
 TASK_ID = "20261206-101500-a1b2c3"
 COMMIT = "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e"
@@ -1274,7 +1274,7 @@ class HandoffGenerationTest(HandoffCase):
         self.assertIn("asset-manifest.json", r.stderr)
 
     def halt(self) -> None:
-        write(self.c / "contaminated" / "incidents" / "inc-0000dead.json",
+        write(app_domain.incident_folders(self.task(), None)[0] / "inc-0000dead.json",
               {"incident_id": "inc-0000dead", "detected": "2026-12-06T10:30:00+00:00", "artifact": "K/context.json",
                "action": "halted", "checks": ["domain-snapshot"], "notes": "a role wrote a trusted file"})
 
