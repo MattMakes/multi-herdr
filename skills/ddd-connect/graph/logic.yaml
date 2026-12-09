@@ -1,0 +1,196 @@
+schema_version: 1
+skill: ddd-connect
+source_digest: "sha256:c6b3d4ff583a7da393ca5c176713a4366f489662b523de7598275d9e7b5a2eba"
+kind: workflow
+intent: >-
+  Step 05 of the DDD chain. Decide how bounded contexts talk: pick scenarios
+  for the depth budget, draw numbered message flows with kind, sync and via
+  per step, place each cross-context policy, choose a mechanism and assumed
+  distance per relationship, complete the message catalogue with delivery,
+  idempotency and versions, review coupling smells into concerns, and at deep
+  depth design sagas with compensations. Writes connect.json and
+  message-flows.md with rendered mermaid, validates and marks the step in
+  auto mode.
+triggers:
+  - phrase: "how should bounded contexts or services talk to each other"
+    when: "a user asks about message flows, sync vs async, events vs API calls or published language"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "transactional outbox, saga or process manager"
+    when: "a user asks for a long-running or compensating flow or reliable event publication"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a coupling review"
+    when: "a user asks to review coupling between contexts"
+    depth: 0
+    source: {file: references/coupling-smells.md}
+  - phrase: "continuing after ddd-strategize"
+    when: "strategize is done and step 05 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a scenario does not fit in 5 to 9 messages"
+    when: "a flow is oversized and must split at pivotal events"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Choose scenarios and draft the flows}
+  - phrase: "pattern x distance decides the mechanism"
+    when: "a relationship needs a mechanism for its assumed distance"
+    depth: 1
+    source: {file: references/integration-decisions.md}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md and modes.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-decompose
+    reason: "connect writes 1 integration pattern per decompose relationship."
+  - type: depends_on
+    target: ddd-discover
+    reason: "flows come from discover scenarios and cross-context policies."
+  - type: depends_on
+    target: ddd-strategize
+    reason: "core contexts from strategize get contract coupling and versioned messages."
+  - type: composes_with
+    target: ddd-organise
+    reason: "ddd-organise is the next step and reads the assumed distances."
+  - type: composes_with
+    target: ddd-balance
+    reason: "ddd-balance rates the couplings and sends lower-strength remedies back to connect."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, mode, depth and predecessors."
+    entry_conditions: ["step 05 is assigned"]
+    exit_conditions: ["the ddd dir and predecessor status are known"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 05 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read the contract and modes.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the absolute ddd dir, mode auto and depth, run ddd validate --status, bootstrap with a low-confidence assumption when a predecessor is missing, and keep ids on a re-run."
+        check: "the absolute ddd dir is printed"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth, predecessors (modes.md §0)"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Collect integration points and evidence."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["checkpoint 1 is printed"]
+    steps:
+      - id: gather-inputs
+        when: "the workspace is resolved"
+        do: "Run ddd connect inputs <ddd-dir>, read the JSON inputs, subdomains.md, event-storm.md, glossary.md and repo integration docs, and print checkpoint 1."
+        check: "checkpoint 1 names the inputs, distance hint, cross-context policies and chosen scenarios"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: 1. Gather (both modes)}
+  - id: flows
+    type: REASON
+    goal: "Draft the message flows."
+    entry_conditions: ["checkpoint 1 is printed"]
+    exit_conditions: ["ddd connect render --check reports RESULT: OK and the draft is marked"]
+    steps:
+      - id: pick-scenarios
+        when: "checkpoint 1 is printed"
+        do: "Pick flows for the depth budget: happy paths, boundary-crossing alternatives, 1 per uncovered cross-context policy, then failure paths."
+        check: "the flow count is inside the depth budget"
+        needs: [gather-inputs]
+        source: {file: references/message-flow-method.md}
+      - id: draft-flows
+        when: "flows are picked"
+        do: "Write numbered steps per flow with kind, sync and via, 5 to 9 messages each, and place each cross-context policy in its owning context."
+        check: "each flow has 5 to 9 messages or is split at a pivotal event"
+        needs: [pick-scenarios]
+        source: {file: references/integration-decisions.md}
+      - id: render-check-draft
+        when: "connect.json is drafted"
+        do: "Run ddd connect render <ddd-dir> --write-mermaid --check until RESULT: OK, then ddd mark --dir <ddd-dir> connect draft --mode auto and Read each flow PNG."
+        check: "the render prints RESULT: OK and the manifest shows connect as draft"
+        needs: [draft-flows]
+        source: {file: SKILL.md, section: 2. Choose scenarios and draft the flows}
+  - id: decide
+    type: REASON
+    goal: "Decide mechanisms and review coupling."
+    entry_conditions: ["the draft is marked"]
+    exit_conditions: ["every relationship has a mechanism and concerns are recorded"]
+    steps:
+      - id: decide-mechanisms
+        when: "the draft is marked"
+        do: "Fill mechanism, assumed_distance and rationale per relationship from the pattern x distance table, with contract coupling for core contexts."
+        check: "every decompose relationship has an integration_patterns entry"
+        needs: [render-check-draft]
+        source: {file: references/integration-decisions.md}
+      - id: complete-catalogue
+        when: "mechanisms are decided"
+        do: "List every message with minimal payload, honest delivery, idempotency for at-least-once, version for published contracts and response_payload on queries."
+        check: "every message used in a step is in the catalogue"
+        needs: [decide-mechanisms]
+        source: {file: SKILL.md, section: 3. Integration decisions and coupling review}
+      - id: review-coupling
+        when: "the catalogue is complete"
+        do: "Walk the coupling smells over the flows and write coupling_concerns with severity, smell, flows and mitigation, without fixing a boundary."
+        check: "each smell found is a concern"
+        needs: [complete-catalogue]
+        source: {file: references/coupling-smells.md}
+      - id: design-sagas
+        when: "depth is deep and a flow is long-running or compensating"
+        do: "Add a sagas entry with style, owner, trigger, steps, compensations and timeouts, and draw its failure path as its own flow."
+        check: "each saga has compensations and a failure flow"
+        needs: [review-coupling]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Integration decisions and coupling review}
+      - id: record-checkpoints
+        when: "concerns are recorded"
+        do: "Print checkpoints 2 and 3 as status lines, record questions as open_questions and assumed answers as assumptions."
+        check: "no question is sent to the operator"
+        needs: [review-coupling]
+        source: {file: SKILL.md, section: 3. Integration decisions and coupling review}
+  - id: write
+    type: ACT
+    goal: "Stamp and render the final artifacts."
+    entry_conditions: ["checkpoints are recorded"]
+    exit_conditions: ["message-flows.md is rendered from connect.json"]
+    steps:
+      - id: stamp-and-render
+        when: "checkpoints are recorded"
+        do: "Write plain_words last, run ddd stamp on connect.json and ddd connect render <ddd-dir> --write-mermaid --write-md --check; add coined names to glossary.md."
+        check: "message-flows.md exists and the render prints RESULT: OK"
+        needs: [record-checkpoints]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+  - id: check
+    type: VERIFY
+    goal: "Validate the step."
+    entry_conditions: ["the artifacts are rendered"]
+    exit_conditions: ["the validated connect line shows 0 errors"]
+    steps:
+      - id: validate
+        when: "the artifacts are rendered"
+        do: "Run ddd validate <ddd-dir> --step connect."
+        check: "the validated connect: line shows 0 errors"
+        needs: [stamp-and-render]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and summarise."
+    entry_conditions: ["validation passes"]
+    exit_conditions: ["the step is marked and the summary names ddd-organise"]
+    steps:
+      - id: mark-done
+        when: "validation passes"
+        do: "Run ddd mark --dir <ddd-dir> connect done --mode auto, or draft when a blocking question remains."
+        check: "the manifest shows connect as done or draft"
+        needs: [validate]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+      - id: closing-summary
+        when: "the step is marked"
+        do: "Write the summary with paths, flows, mechanism per relationship, 3 to 6 findings, open questions, validator result and next step ddd-organise."
+        check: "the summary names ddd-organise"
+        needs: [mark-done]
+        source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
+findings:
+  - code: other
+    severity: low
+    detail: "Connect flags sync chains of 3 or more hops, while ddd-balance flags any cross-context sync depth above 1 when unbalanced; the 2 thresholds differ by design and the skill names them smells."
+    target: review-coupling
