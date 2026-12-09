@@ -123,6 +123,7 @@ def _git_source(text: str, ref: str | None) -> acquire.Source:
 
 
 FETCH_ARGS = ("fetch", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--quiet")
+RAW_COMMIT = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")
 GIT_TIMEOUT = 600
 POLL_SECONDS = 0.2
 GIT_ISOLATION = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1"}
@@ -202,10 +203,20 @@ def _object_format(src: acquire.Source, git: _Git) -> str:
     return "sha256" if any(len(i) == 64 for i in ids) else "sha1"
 
 
+def _fetch(src: acquire.Source, git: _Git, cap: int) -> None:
+    try:
+        _transfer(git, [*FETCH_ARGS, "--", src.url, src.ref or "HEAD"], git.repo, cap)
+    except BadSource as e:
+        if src.ref and RAW_COMMIT.fullmatch(src.ref):
+            raise BadSource("a raw commit ID is not supported for a remote with no commit on HEAD; "
+                            f"use a branch or tag name; {e}") from None
+        raise
+
+
 def clone(src: acquire.Source, git: _Git, cap: int) -> str:
     git.repo.mkdir()
     git.run(["init", "--quiet", f"--template={git.template}", f"--object-format={_object_format(src, git)}"])
-    _transfer(git, [*FETCH_ARGS, "--", src.url, src.ref or "HEAD"], git.repo, cap)
+    _fetch(src, git, cap)
     return git.run(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]).decode("ascii").strip()
 
 

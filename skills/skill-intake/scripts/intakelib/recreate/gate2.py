@@ -26,6 +26,7 @@ from ..scan import strings_of
 from ..task import Task, TaskError, is_within, now
 from . import app_domain, app_handoff, app_roles, app_scan, app_triage, cmd_standin, copied_text, gate1
 from . import authority, runner, standin, state
+from .web_observe import CAPTURE_RECORD
 
 MAX_FIX_ITERATIONS = 3
 PASSED, FAILED, BLOCKED, NEEDS_FIX, UNVERIFIED = "passed", "failed", "blocked", "needs-fix", "unverified"
@@ -367,9 +368,6 @@ def _inventory_row(src: Path, row) -> Source | None:
         return None
     digest = row.get("sha256")
     return Source(src, row["path"], digest if isinstance(digest, str) else None, Path(row["path"]).suffix)
-
-
-CAPTURE_RECORD = re.compile(r"^C/runs/([^/]+)/capture\.json$")
 
 
 def _script_row(c: Path, capture_id: str, row) -> Source | None:

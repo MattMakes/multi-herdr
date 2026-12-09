@@ -15,6 +15,7 @@ from unittest.mock import patch
 from base import RecreateTestCase, write_files
 from intakelib import index
 from intakelib.recreate import acquire_app, app_scan, authority, cdp, sourcemap, state, web_observe
+from intakelib.task import TaskError
 from test_cdp_client import ALLOWED, MockCdp, wait_for
 
 EMOJI = "\U0001F600"
@@ -245,16 +246,19 @@ class WebMock:
 class WebCase(RecreateTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.t = t = state.create(self.state / "app-recreate")
-        self.c, self.d, self.k = t.c, t.d, t.k
-        manifest = t.c / "task.json"
-        self.manifest = json.loads(manifest.read_text())
-        authority.record(t, manifest, {**self.manifest, "web": {"origin": ALLOWED, "allowed_origins": [ALLOWED]}})
+        self.new_task()
         self.chrome_marker = self.tmp / "chrome-ran"
         fake = self.tmp / "google-chrome"
         fake.write_text(f"#!/bin/sh\ntouch {self.chrome_marker}\n")
         fake.chmod(0o755)
         self.env = {"PATH": NO_HORCH_PATH, "APP_RECREATE_CHROME": str(fake)}
+
+    def new_task(self) -> None:
+        self.t = t = state.create(self.state / "app-recreate")
+        self.c, self.d, self.k = t.c, t.d, t.k
+        manifest = t.c / "task.json"
+        self.manifest = json.loads(manifest.read_text())
+        authority.record(t, manifest, {**self.manifest, "web": {"origin": ALLOWED, "allowed_origins": [ALLOWED]}})
 
     def web(self, *args: str):
         return self.run_recreate("web", *args, env=self.env)
@@ -728,7 +732,7 @@ class BundleImportTest(WebCase):
         self.assertEqual(self.prints(), before)
         self.assertEqual(list((self.c / "runs").glob("*/capture.json")), [])
 
-    def test_a_capture_is_published_only_after_the_fingerprint_commit(self):
+    def test_a_refused_fingerprint_record_publishes_no_capture(self):
         authority.record(self.t, self.c / "fingerprints.json", {"identifiers": [], "shingles": []})
         (self.c / "fingerprints.json").write_text('{"identifiers": [], "shingles": [], "x": 1}')
         root = write_files(self.tmp / "order", {"a.js": "var a;\n"})
@@ -780,6 +784,60 @@ class BundleImportTest(WebCase):
                 self.assertIn(f"retriedHeron{stop}", prints["identifiers"])
                 self.assertEqual("pendingOtterName" in prints["identifiers"], stop == 3)
                 self.assertTrue(prints["coverage"]["complete"])
+
+    def revision(self, name: str, word: str) -> Path:
+        lines = "".join(f"export function {word}Step{i}(alpha, beta) {{ return alpha * {i} - beta; }}\n"
+                        for i in range(30))
+        return write_files(self.tmp / name, {"app.js": lines})
+
+    def import_stopped_at(self, stop: int) -> int:
+        real, calls = os.replace, []
+
+        def replace(*args, **kwargs) -> None:
+            calls.append(args)
+            if len(calls) == stop:
+                raise OSError("simulated I/O error")
+            real(*args, **kwargs)
+
+        with patch.object(authority.os, "replace", replace):
+            try:
+                web_observe.import_bundle(self.out(), str(self.revision(f"first{stop}", "walrus")))
+            except (OSError, TaskError):
+                pass
+        return len(calls)
+
+    def gate2_references(self):
+        from intakelib.recreate import copied_text, gate2
+
+        references = gate2.References(self.t, copied_text.Limits())
+        references.index()
+        return references.unmatched, references.kinds[gate2.GAP]
+
+    def test_a_retry_after_a_stop_at_each_write_of_an_import_leaves_gate2_no_unmatched_fingerprint(self):
+        self.record_prints()
+        writes = self.import_stopped_at(0)
+        self.assertEqual(writes, 7)
+        for stop in range(1, writes + 1):
+            with self.subTest(stop=stop):
+                self.new_task()
+                self.record_prints()
+                self.import_stopped_at(stop)
+                root = self.revision(f"retry{stop}", "heron")
+                r = self.web("bundle", "--task", str(self.c), "--bundle", str(root))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(self.prints()["coverage"]["complete"])
+                self.assertIn("heronStep0", self.prints()["identifiers"])
+                self.assertEqual(self.gate2_references(), (0, 0))
+
+    def test_a_capture_with_changed_bytes_keeps_its_record_after_a_later_import(self):
+        self.record_prints()
+        first = web_observe.import_bundle(self.out(), str(self.revision("changed", "walrus")))
+        path = self.c / "runs" / first["capture_id"] / "capture.json"
+        path.write_text(path.read_text().replace('"bundle"', '"live"'))
+        web_observe.import_bundle(self.out(), str(self.revision("later", "heron")))
+        self.assertIn(f"C/runs/{first['capture_id']}/capture.json", authority.recorded(self.t))
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.trusted(self.t, path)
 
     def test_a_missing_bundle_folder_is_a_caller_mistake(self):
         r = self.web("bundle", "--task", str(self.c), "--bundle", str(self.tmp / "nope"))

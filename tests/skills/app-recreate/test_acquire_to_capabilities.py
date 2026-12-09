@@ -518,6 +518,21 @@ class GitAcquisitionTest(RecreateTestCase):
         q = Path(out["task_dir"]) / "quarantine" / "src"
         self.assertIn("unbornHeadRoutine", (q / "main.py").read_text(encoding="utf-8"))
 
+    def test_a_raw_commit_id_of_a_remote_with_an_unborn_head_names_the_limit(self):
+        from base import git
+        repo = self.tmp / "sha256-unborn-raw"
+        repo.mkdir()
+        git(repo, "init", "--quiet", "--object-format=sha256", "--initial-branch=release")
+        write_files(repo, {"main.py": "def unbornRawRoutine():\n    return 1\n"})
+        git(repo, "add", "--all")
+        git(repo, "commit", "--quiet", "--message", "fixture")
+        commit = git(repo, "rev-parse", "HEAD")
+        git(repo, "symbolic-ref", "HEAD", "refs/heads/unborn")
+        r = self.run_recreate("acquire", repo.as_uri(), "--ref", commit)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("a raw commit ID is not supported for a remote with no commit on HEAD; "
+                      "use a branch or tag name", r.stderr)
+
     def test_git_symlink_is_skipped_like_a_local_symlink(self):
         repo = self.tmp / "linked"
         git_repo(repo, {"main.py": "print(1)\n"})

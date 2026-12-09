@@ -48,6 +48,7 @@ PRINT_GAPS = ("script_too_large", "script_limit", "script_source", "anonymous_sc
 SAME_METHOD = (307, 308)
 REFUSED = {"what": "origin", "code": "origin_refused"}
 FINGERPRINTS = "fingerprints.json"
+CAPTURE_RECORD = re.compile(r"^C/runs/([^/]+)/capture\.json$")
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 MAX_SHOT_HEIGHT = 16384
@@ -462,10 +463,9 @@ class Scripts:
         for reason in reasons + (["events_lost"] if recorder.data["lost"] else []):
             self.prints.omit(rel, reason)
 
-    def fingerprints(self, t: Task, recorder: Recorder) -> None:
+    def fingerprints(self, t: Task, recorder: Recorder) -> bytes:
         self._gaps(recorder)
-        path = t.c / FINGERPRINTS
-        authority.record(t, path, _prints_body(self._merged(_trusted_prints(t, path))))
+        return _prints_body(self._merged(_trusted_prints(t, t.c / FINGERPRINTS)))
 
     def _merged(self, doc: dict) -> dict:
         for key, found in (("identifiers", self.prints.identifiers), ("shingles", self.prints.shingles),
@@ -530,9 +530,18 @@ def write_capture(out: Output, recorder: Recorder, store: Scripts) -> dict:
     rel = f"runs/{recorder.capture_id}/capture.json"
     body = checked_artifact(rel, capture, "web-capture")
     with state.transition(out.task):
-        store.fingerprints(out.task, recorder)
+        _withdraw_lost_captures(out.task)
+        prints = store.fingerprints(out.task, recorder)
         authority.record(out.task, out.c / rel, body)
+        authority.record(out.task, out.c / FINGERPRINTS, prints)
     return capture
+
+
+def _withdraw_lost_captures(t: Task) -> None:
+    for rel in authority.recorded(t):
+        path = t.c / rel.split("/", 1)[1]
+        if CAPTURE_RECORD.match(rel) and not os.path.lexists(path):
+            authority.record(t, path, None)
 
 
 def redacted(data: dict, declared: list[str], early: Counter, echo: Counter) -> dict:
