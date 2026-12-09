@@ -1710,3 +1710,57 @@ fn the_pipeline_runs_triage_before_the_auditor() {
     let auditor_role = bundled_text("app-recreate/roles/auditor.md");
     assert!(flat(&auditor_role).contains("`recreate triage` writes it before you start"));
 }
+
+fn gate2_check_names(source: &str) -> Vec<String> {
+    let names: Vec<String> = source
+        .lines()
+        .take_while(|l| !l.starts_with("def "))
+        .filter(|l| {
+            ["HANDOFF, ", "SECURITY, ", "REPLAY = "]
+                .iter()
+                .any(|p| l.starts_with(p))
+        })
+        .flat_map(|l| {
+            l.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(names.len(), 7, "the GATE 2 checks: {names:?}");
+    names
+}
+
+#[test]
+fn the_process_reference_lists_every_gate_2_check() {
+    let process = bundled_text("app-recreate/references/process.md");
+    for name in gate2_check_names(&python_text("gate2.py")) {
+        assert!(
+            process.contains(&format!("\n| `{name}` | ")),
+            "process.md has no row for the GATE 2 check {name}"
+        );
+    }
+    let text = flat(&process);
+    assert!(text.contains(
+        "When `K/out/` holds files, a unit other than `scaffold` waits until `scaffold` has a \
+         `passed` or `unverified` record whose files equal the current `K/out/`."
+    ));
+    assert!(text.contains("A test command of `scaffold` starts in `K/out/`."));
+}
+
+#[test]
+fn the_web_reference_gives_the_sourcemap_command_no_task_and_no_secrets() {
+    let web = python_text("cmd_web.py");
+    let start = web
+        .find("def _add_sourcemap(")
+        .expect("the sourcemap parser");
+    let body = &web[start..];
+    let body = &body[..body.find("\n\n\n").unwrap_or(body.len())];
+    for refused in ["--task", "--secrets-file", "_task(", "_live("] {
+        assert!(!body.contains(refused), "web sourcemap takes {refused}");
+    }
+    let text = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(text.contains("Each `web` command except `web sourcemap` needs a task."));
+    assert!(text.contains("`web sourcemap` takes no task and no secrets file."));
+}
