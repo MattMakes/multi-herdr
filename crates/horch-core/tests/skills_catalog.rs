@@ -1608,14 +1608,62 @@ fn the_stand_in_steps_of_the_skill_give_the_parser_its_required_arguments() {
     let text = bundled_text("app-recreate/SKILL.md");
     let steps = flat(section(&text, "## Observation"));
     for needle in [
-        "`recreate standin build --task C --scenario FILE...`",
+        "`recreate standin build --task C --scenario FILE [--scenario FILE]... [--secrets-file SECRETS]`",
         "`recreate spawn sanitizer --task C --unit standin`",
-        "`recreate standin publish --task C`",
-        "1 or more `--scenario` or `--capture` inputs",
+        "`recreate standin publish --task C [--secrets-file SECRETS]`",
+        "1 or more `--scenario` or `--capture` inputs. Repeat the flag for each file.",
         "`next` lists each step with its full arguments",
+        "After a build with `--secrets-file`, give the same file to `publish`.",
     ] {
         assert!(steps.contains(needle), "the stand-in steps name {needle}");
     }
+    let status = python_text("cmd_status.py");
+    assert!(status.contains("SECRETS_FILE = \"<secrets-file>\""));
+    assert!(steps.contains("`--secrets-file <secrets-file>`"));
+    let parser = python_text("cmd_standin.py");
+    assert!(parser.contains("p.add_argument(\"--scenario\", action=\"append\""));
+}
+
+#[test]
+fn no_recreate_doc_gives_1_flag_several_values() {
+    let mut found = Vec::new();
+    for (path, text) in recreate_docs() {
+        for span in code_spans(&text) {
+            let words: Vec<&str> = span.split(' ').collect();
+            for pair in words.windows(2) {
+                let flag = pair[0].len() > 2 && pair[0].starts_with("--");
+                let group = pair[1].ends_with("]...") || pair[1].ends_with(")...");
+                if flag && pair[1].ends_with("...") && !group {
+                    found.push(format!("{path}: {span}"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "a flag takes 1 value; repeat the flag: {found:#?}");
+}
+
+#[test]
+fn the_playbooks_give_the_duplicate_result_rule_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    assert!(gate2.contains("if found.setdefault(item, result) != result:"));
+    for role in ["reviewer", "writer"] {
+        let text = flat(&bundled_text(&format!("app-recreate/roles/{role}.md")));
+        assert!(text.contains("different results for 1 id"), "{role}");
+        assert!(text.contains("The same result for 1 id from 2 commands is allowed"), "{role}");
+        assert!(!text.contains("2 results for 1 id"), "{role}");
+    }
+}
+
+#[test]
+fn a_scenario_binds_to_a_unit_by_its_json_name() {
+    let standin = python_text("standin.py");
+    assert!(standin.contains("unit = units.get(scenario[\"name\"])"));
+    let skill = flat(section(&bundled_text("app-recreate/SKILL.md"), "## Observation"));
+    assert!(skill.contains("`standin build` sets `units` from the JSON `name` of the scenario"));
+    assert!(skill.contains("The file name does not count."));
+    let web = flat(section(&bundled_text("app-recreate/references/web-observation.md"), "## Scenario file"));
+    assert!(web.contains("Set `name` to the exact capability id"));
+    assert!(web.contains("{\"name\": \"cart\","));
 }
 
 #[test]

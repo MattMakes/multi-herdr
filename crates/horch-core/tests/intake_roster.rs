@@ -504,7 +504,8 @@ fn the_app_recreator_is_the_offered_controller_of_the_app_base() {
     assert_eq!(t.disallowed_tools, want);
     let persona = words(&t.persona);
     for rule in [
-        "`recreate observe-run --task <T> --plan <plan>`. Do not run that command. Send it to \
+        "`recreate observe-run --task <T> --plan <plan> --plan-sha256 <digest>`. Do not run that \
+         command. Send it to \
          the operator with `horch tell orchestrator` as a BLOCKED line, then end your turn.",
         "prints the exact command `recreate export --task <T> --dest <path>`. Send that command \
          to the operator the same way.",
