@@ -463,6 +463,16 @@
       "verbatim": false
     },
     {
+      "name": "change-impact-map",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "characterization-tests",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "check",
       "copied_files": [
         "SKILL.md"
@@ -1843,6 +1853,11 @@
       "verbatim": false
     },
     {
+      "name": "safe-swap",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "schema-design-graph",
       "copied_files": [],
       "verbatim": false
@@ -1854,6 +1869,11 @@
     },
     {
       "name": "schema-design-relational",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "seams-and-dependency-breaking",
       "copied_files": [],
       "verbatim": false
     },
