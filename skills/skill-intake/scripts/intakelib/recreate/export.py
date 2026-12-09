@@ -1869,8 +1869,9 @@ def _export(e: Export) -> dict:
     e.integration = _not_run("the export runs the check when it delivers")
     if not writable(e.dest):
         return _staged(e)
-    print(f"recreate export: keep exclusive access to {e.dest} while the export runs. The export detects a "
-          "concurrent edit and stops, except in a window of 2 system calls", file=sys.stderr)
+    print(f"recreate export: keep exclusive access to {e.dest} while the export runs. No program may hold a "
+          "destination file open for writing, and no person may save there: such an edit can be lost while the "
+          "export succeeds", file=sys.stderr)
     with _held_destination(e.dest) as root:
         return _delivered(e, root)
 
