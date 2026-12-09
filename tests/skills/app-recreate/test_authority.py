@@ -207,6 +207,31 @@ class TestLayout(AuthorityCase):
                 self.assertIn("read root", str(caught.exception))
                 self.assertFalse((static / "state").exists())
 
+    def test_a_read_fault_on_the_clean_id_secret_is_a_refusal(self) -> None:
+        self.assertEqual(len(state._base_secret(self.task)), state.SECRET_BYTES)
+        secret = self.a.parent / state.BASE_SECRET
+
+        class Faulty:
+            def __init__(self, fd: int, mode: str) -> None:
+                self.fd = fd
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> None:
+                os.close(self.fd)
+
+            def fileno(self) -> int:
+                return self.fd
+
+            def read(self, size: int) -> bytes:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+        with mock.patch.object(state.os, "fdopen", Faulty):
+            with self.assertRaises(TaskError) as caught:
+                state._read_secret(secret)
+        self.assertIn("cannot read the clean id secret", str(caught.exception))
+
     def test_trusted_reads_the_operator_root_without_a_record_and_without_a_symlink(self) -> None:
         state.private_root(self.o)
         path = write(self.o / "gate1-decision.json", {"proceed": False})

@@ -152,7 +152,10 @@ def _open_secret(path: Path) -> int:
 def _read_secret(path: Path) -> bytes:
     with os.fdopen(_open_secret(path), "rb") as f:
         problem = _secret_problem(os.fstat(f.fileno()))
-        secret = f.read(SECRET_BYTES + 1)
+        try:
+            secret = f.read(SECRET_BYTES + 1)
+        except OSError as e:
+            raise TaskError(f"refused: cannot read the clean id secret {path} ({e.strerror})") from None
     if problem or len(secret) != SECRET_BYTES:
         raise TaskError(f"refused: the clean id secret {path} {problem or 'changed while it was read'}; "
                         "restore it from a copy, or remove it only when no internal app holds its clean ids")
