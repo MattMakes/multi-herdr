@@ -289,10 +289,11 @@ class Gate2Case(RecreateTestCase):
         r = self.cli("handoff", "--task", self.c, *drafts)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.bind_contract()
+        bind(self.c, self.k / "standin" / "bundle.json", BUNDLE)
         for unit in BUILD:
             self.write_clean_unit(unit)
+        for unit in BUILD:
             self.write_review(unit)
-        bind(self.c, self.k / "standin" / "bundle.json", BUNDLE)
 
     def write_outside_side(self) -> None:
         for rel, text in SOURCE_FILES.items():
@@ -434,6 +435,13 @@ class Gate2Case(RecreateTestCase):
         write(self.k / "out" / "tests" / "__init__.py", "")
         write(self.k / "out" / "tests" / "test_results.py", RESULTS_TEST.format(items=[SCAFFOLD]))
         self.write_review(SCAFFOLD)
+        self.review_again(*BUILD)
+
+    def review_again(self, *units: str) -> None:
+        for unit in units:
+            path = self.k / "units" / unit / "review.json"
+            if path.is_file():
+                self.log_reviewer(unit, sha256(path))
 
     def write_review(self, unit: str, **kwargs) -> None:
         path = write(self.k / "units" / unit / "review.json", self.review_doc(unit, **kwargs))
@@ -526,6 +534,7 @@ class Gate2Case(RecreateTestCase):
 
     def bind_scenarios(self, *scenarios: dict) -> None:
         bind(self.c, self.k / "standin" / "bundle.json", {**BUNDLE, "scenarios": list(scenarios)})
+        self.review_again(ORDERS)
 
     def replay_rows(self, unit: str) -> list[tuple[str, str, list[int]]]:
         rows = self.check(unit, "standin-replay")["scenarios"]
@@ -696,6 +705,7 @@ class WebUnitTest(Gate2Case):
 
     def test_web_unit_without_a_stand_in_does_not_pass(self) -> None:
         (self.k / "standin" / "bundle.json").unlink()
+        self.review_again(ORDERS)
         self.verify(ORDERS)
         self.assertEqual(self.record(ORDERS)["status"], UNVERIFIED)
         self.assertEqual(self.record(ORDERS)["fix_iterations"], 0)
