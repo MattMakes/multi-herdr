@@ -15,6 +15,7 @@ from base import FLEET_ENV, REPO, RecreateTestCase, approve_drafts, git, git_rep
 from intakelib.recreate import app_domain, app_roles, authority, export, gate2, runner, state
 
 LOGO = b"\x89PNG\r\n\x1a\nthe outside logo bytes 7f3a"
+LOGO_SLOT = "image-" + hashlib.sha256(b"image/assets/logo.png").hexdigest()[:10]
 MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person.\n"
 OUTSIDE = {
     "app/cart/totals.py": "def sum_basket_lines(rows):\n    return sum(price * qty for price, qty in rows)\n",
@@ -120,7 +121,7 @@ def spec(cap: str, unit: str, depends_on: list[str], wave: int) -> dict:
         "ui_surface": {"screens": []},
         "test_seams": [{"seam_id": "cli", "kind": "cli", "description": "A command prints JSON."}],
         "unknowns": [],
-        "asset_refs": [],
+        "asset_refs": [{"slot_id": LOGO_SLOT, "use": "The shop logo on each slip."}] if cap == "cart" else [],
         "public_contract": [],
         "example_payloads": [],
         "scenarios": [{"scenario_id": "two-lines", "title": "The total of 2 lines", "behavior_ids": ["b1"],
@@ -298,9 +299,8 @@ class TestFullPipeline(PipelineCase):
         self.ready()
         self.export()
         needed = read(self.dest / "assets-needed.json")
-        slot = "image-" + hashlib.sha256(b"image/assets/logo.png").hexdigest()[:10]
-        self.assertEqual([(a["slot_id"], a["kind"], a["status"]) for a in needed["assets"]],
-                         [(slot, "image", "needed")])
+        self.assertEqual([(a["slot_id"], a["kind"], a["status"], a["used_by"]) for a in needed["assets"]],
+                         [(LOGO_SLOT, "image", "needed", [self.unit("cart")])])
         self.assertNotIn(LOGO, b"".join(self.tree(self.dest).values()))
 
     def test_exported_tree_holds_no_source_text_licence_or_task_path(self) -> None:
@@ -610,6 +610,7 @@ class TestIntegration(PipelineCase):
         self.assertEqual(git(self.dest, "for-each-ref"), "")
         self.assertEqual(git(self.dest, "ls-files"), "")
         self.assertEqual(self.stage_manifest()["integration"]["status"], "failed")
+        self.assertNotIn("AssertionError", json.dumps(self.stage_manifest()))
 
     @unittest.skipUnless(SANDBOX, NEEDS_SANDBOX)
     def test_contract_without_a_test_command_reports_an_untested_tree(self) -> None:
@@ -739,25 +740,26 @@ SCAFFOLD_RESULTS = ["python3", "report-results", SCAFFOLD_UNIT]
 RESULTS_SCRIPT = ("import json\nimport os\nimport sys\n\npath = os.environ.get('RECREATE_RESULTS')\nif path:\n"
                   "    with open(path, 'a', encoding='utf-8') as f:\n        for item in sys.argv[1:]:\n"
                   "            f.write(json.dumps({'id': item, 'result': 'pass'}) + '\\n')\n")
-RESULTS_TEST = ("import json\nimport os\nimport unittest\n\n\nclass ResultsTest(unittest.TestCase):\n"
-                "    def test_report_results(self):\n        path = os.environ.get('RECREATE_RESULTS')\n"
-                "        if path:\n            with open(path, 'a', encoding='utf-8') as f:\n"
-                "                for item in ('b1', 'two-lines'):\n"
-                "                    f.write(json.dumps({'id': item, 'result': 'pass'}) + '\\n')\n")
+TEST_HEAD = "import json\nimport os\nimport unittest\n\n"
+REPORT_PASS = ("        path = os.environ.get('RECREATE_RESULTS')\n"
+               "        if path:\n            with open(path, 'a', encoding='utf-8') as f:\n"
+               "                for item in ('b1', 'two-lines'):\n"
+               "                    f.write(json.dumps({'id': item, 'result': 'pass'}) + '\\n')\n")
 ROLE_SCAFFOLD = {**SCAFFOLD, "report-results": RESULTS_SCRIPT}
 ROLE_CODE = {
-    "cart": {"basket/__init__.py": "", "tests/__init__.py": "", "tests/test_results.py": RESULTS_TEST,
+    "cart": {"basket/__init__.py": "", "tests/__init__.py": "",
              "basket/money.py": CLEAN_CODE["cart"]["src/basket/money.py"],
-             "tests/test_money.py": ("import unittest\n\nfrom basket.money import order_total\n\n\n"
+             "tests/test_money.py": (TEST_HEAD + "from basket.money import order_total\n\n\n"
                                      "class MoneyTest(unittest.TestCase):\n    def test_two_lines(self):\n"
                                      "        lines = [{'price_cents': 250, 'qty': 2}, {'price_cents': 5, 'qty': 1}]\n"
-                                     "        self.assertEqual(order_total(lines), 505)\n")},
-    "receipts": {"slips/__init__.py": "", "tests/__init__.py": "", "tests/test_results.py": RESULTS_TEST,
+                                     "        self.assertEqual(order_total(lines), 505)\n" + REPORT_PASS)},
+    "receipts": {"slips/__init__.py": "", "tests/__init__.py": "",
                  "slips/layout.py": ("def slip(lines):\n    acc = 0\n    for line in lines:\n"
                                      "        acc += line['price_cents'] * line['qty']\n    return {'sum': acc}\n"),
-                 "tests/test_layout.py": ("import unittest\n\nfrom slips.layout import slip\n\n\n"
+                 "tests/test_layout.py": (TEST_HEAD + "from slips.layout import slip\n\n\n"
                                           "class SlipTest(unittest.TestCase):\n    def test_sum(self):\n"
-                                          "        self.assertEqual(slip([{'price_cents': 3, 'qty': 4}]), {'sum': 12})\n")},
+                                          "        self.assertEqual(slip([{'price_cents': 3, 'qty': 4}]), {'sum': 12})\n"
+                                          + REPORT_PASS)},
 }
 
 
@@ -906,7 +908,7 @@ class TestRolePipeline(RolePipelineCase):
         outcomes = {row["capability_id"]: row["outcome"] for row in read(Path(report["report"]))["capabilities"]}
         self.assertEqual(outcomes, {"cart": "passed", "receipts": "passed", "reports": "later", "admin": "never"})
         out = self.must("export")
-        self.assertEqual((out["status"], out["units"]), ("exported", sorted(built)))
+        self.assertEqual((out["status"], out["units"], out["integration"]), ("exported", sorted(built), "passed"))
         self.assertEqual(git(self.dest, "rev-list", "--count", "HEAD"), "1")
         expected = {rel for files in ROLE_CODE.values() for rel in files} | set(ROLE_SCAFFOLD)
         self.assertEqual(set(self.tree(self.dest)),

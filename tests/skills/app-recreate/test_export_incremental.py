@@ -2,16 +2,22 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import http.client
 import json
 import os
+import shutil
 import unittest
+from contextlib import suppress
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 from base import RecreateTestCase, approve_drafts, bind, git, git_repo, write_files
 from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, bound_review, committed, file_row, verify_record
+from test_gate2_isolation import BUNDLE
 
-from intakelib.recreate import app_domain, export, state
+from intakelib.recreate import app_domain, export, gate2, runner, state
+from intakelib.task import TaskError
 
 OUTSIDE = {
     "app/cart/totals.py": "def sum_basket_lines(rows):\n    return sum(price * qty for price, qty in rows)\n",
@@ -60,7 +66,7 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def spec(cap: str, units: dict[str, str]) -> dict:
+def spec(cap: str, units: dict[str, str], seams: list[dict]) -> dict:
     title, unit = TITLES[cap], units[cap]
     return {
         "spec_id": f"spec-{unit}",
@@ -72,7 +78,7 @@ def spec(cap: str, units: dict[str, str]) -> dict:
                        "then": "the tool shows the result"}],
         "state_model": {"entities": [], "transitions": [], "invariants": ["The result is never below zero."]},
         "ui_surface": {"screens": []},
-        "test_seams": [{"seam_id": "cli", "kind": "cli", "description": "A command prints JSON."}],
+        "test_seams": [{"seam_id": "cli", "kind": "cli", "description": "A command prints JSON."}, *seams],
         "unknowns": [],
         "asset_refs": [],
         "public_contract": [],
@@ -129,19 +135,23 @@ class IncrementalCase(RecreateTestCase):
 
     def build(self, dispositions: dict[str, str], code: dict[str, dict[str, str]] | None = None,
               status: dict[str, str] | None = None, scaffold: dict[str, str] | None = None,
-              modes: dict[str, int] | None = None) -> Path:
+              modes: dict[str, int] | None = None, web: bool = False) -> Path:
         c = self.task(dispositions)
         self.units = {r["capability_id"]: r["clean_id"] for r in read(c / "capabilities.json")["capabilities"]}
         caps = sorted(u for u, d in dispositions.items() if d == "build")
         base = c.parent.parent
-        drafts = [write(base / "drafts" / c.name / "drafts" / self.unit(cap) / "spec.json", spec(cap, self.units))
-                  for cap in caps]
+        seams = {"cart": [WEB_SEAM]} if web else {}
+        drafts = [write(base / "drafts" / c.name / "drafts" / self.unit(cap) / "spec.json",
+                        spec(cap, self.units, seams.get(cap, []))) for cap in caps]
         self.must(c, "scan", *map(str, drafts))
         approve_drafts(c, *drafts)
         self.must(c, "handoff", *map(str, drafts))
         k = base / "clean" / c.name
         write(k / "contract.json", contract(caps, self.units))
         self.must(c, "contract")
+        if web:
+            scenario = {**BUNDLE["scenarios"][0], "units": [self.unit("cart")]}
+            bind(c, k / "standin" / "bundle.json", {**BUNDLE, "scenarios": [scenario]})
         files = {**CODE, **(code or {})}
         scaffold = SCAFFOLD if scaffold is None else scaffold
         write_files(k / "out", scaffold)
@@ -602,6 +612,13 @@ class TestPriorMetadata(IncrementalCase):
         self.person_edits("assets-needed.json", lambda d: d["assets"].append(row))
         self.assert_refused_without_stage(self.build(SECOND), "source_path")
 
+    def test_asset_row_with_text_for_its_width_refuses_before_the_stage(self) -> None:
+        self.first()
+        row = {"slot_id": "image-0123456789", "kind": "image", "width": OUTSIDE_PATH, "status": "needed",
+               "used_by": []}
+        self.person_edits("assets-needed.json", lambda d: d["assets"].append(row))
+        self.assert_refused_without_stage(self.build(SECOND), "width")
+
     def test_capability_with_an_outside_id_refuses_before_the_stage(self) -> None:
         self.first()
         self.person_edits(CAPS, lambda d: self.cap(d, "cart").update(capability_id="cart"))
@@ -612,7 +629,7 @@ class TestPriorMetadata(IncrementalCase):
         self.person_edits(CAPS, lambda d: self.cap(d, "cart").update(summary="It calls sum_basket_lines."))
         self.assert_refused_without_stage(self.build(SECOND), "sum_basket_lines")
 
-    def test_capability_with_an_unknown_field_refuses_before_the_stage(self) -> None:
+    def test_capability_with_an_unowned_evidence_file_refuses_before_the_stage(self) -> None:
         self.first()
         self.person_edits(CAPS, lambda d: self.cap(d, "cart").update(evidence_files=[OUTSIDE_PATH]))
         self.assert_refused_without_stage(self.build(SECOND), OUTSIDE_PATH)
@@ -650,6 +667,28 @@ class TestMaterialize(IncrementalCase):
         self.assertEqual(excluded, [{"path": "vendor/lib", "kind": "submodule"}])
         self.assertFalse((out / "vendor").exists())
 
+    def test_regular_blobs_stream_to_their_files(self) -> None:
+        root, entries = self.candidate()
+        read_whole: list[str] = []
+        real = export.git
+
+        def watched(dest, *args, **kw):
+            if args[:2] == ("cat-file", "blob"):
+                read_whole.append(args[2])
+            return real(dest, *args, **kw)
+
+        with mock.patch.object(export, "git", side_effect=watched):
+            export._materialize(root, entries, self.tmp / "copy")
+        self.assertEqual(read_whole, [entries["link.py"][1]])
+
+    def test_tree_with_a_submodule_runs_no_command(self) -> None:
+        root, _ = self.candidate()
+        e = export.Export(None, root, [], {"commands": {"build": [], "test": [["python3", "-c", "pass"]]}})
+        with mock.patch.object(gate2, "_launch", side_effect=AssertionError("a command ran")):
+            out = export._sandbox_check(e, git(root, "rev-parse", "HEAD^{tree}"), "sandbox-exec")
+        self.assertEqual((out["status"], out["runs"], out["excluded"]),
+                         ("unverified", [], [{"path": "vendor/lib", "kind": "submodule"}]))
+
     def test_blob_over_the_limit_refuses_the_check(self) -> None:
         root, entries = self.candidate()
         with mock.patch.object(export, "CHECK_FILE_LIMIT", 63):
@@ -661,6 +700,239 @@ class TestMaterialize(IncrementalCase):
         with mock.patch.object(export, "CHECK_TREE_LIMIT", 64):
             with self.assertRaisesRegex(export.ExportRefused, "larger than 64 bytes"):
                 export._materialize(root, entries, self.tmp / "copy")
+
+
+PASSED_CHECK = {"status": "passed", "runs": [], "note": "the contract build and test commands pass"}
+WEB_SEAM = {"seam_id": "api", "kind": "http", "description": "The unit reads the feed over HTTP."}
+
+
+class TestDuringTheCheck(IncrementalCase):
+    def during_check(self, c: Path, action) -> None:
+        def check(e, tree):
+            action()
+            return PASSED_CHECK
+
+        with mock.patch.object(export, "integration", side_effect=check):
+            export.run(state.load(str(c)), None)
+
+    def assert_refused_during(self, c: Path, action, words: str) -> None:
+        with self.assertRaisesRegex(TaskError, words):
+            self.during_check(c, action)
+
+    def test_person_edit_of_a_written_file_during_the_check_stays(self) -> None:
+        a = self.first()
+        c = self.build(AGAIN, {"cart": {**CODE["cart"], MONEY: NEW_MONEY}})
+        self.assert_refused_during(c, lambda: write_files(self.dest, {MONEY: "mine\n"}), MONEY)
+        self.assertEqual((self.dest / MONEY).read_bytes(), b"mine\n")
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        self.assertEqual(git(self.dest, "branch", "--list", f"recreate/{c.name}"), "")
+
+    def test_person_commit_during_the_check_refuses(self) -> None:
+        self.first()
+        c = self.build(SECOND)
+        head: list[str] = []
+        self.assert_refused_during(c, lambda: head.append(self.person_commits("notes.txt", "mine\n")), "HEAD")
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), head[0])
+        self.assertEqual(git(self.dest, "branch", "--list", f"recreate/{c.name}"), "")
+        self.assertNotIn("src/rollup/week.py", self.tree())
+
+    def test_git_folder_replaced_during_the_check_refuses(self) -> None:
+        a = self.first()
+        c = self.build(SECOND)
+
+        def replace() -> None:
+            (self.dest / ".git").rename(self.dest / ".git-old")
+            shutil.copytree(self.dest / ".git-old", self.dest / ".git", symlinks=True)
+
+        self.assert_refused_during(c, replace, ".git")
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        self.assertNotIn("src/rollup/week.py", self.tree())
+
+    def test_gate1_stop_during_the_check_refuses(self) -> None:
+        a = self.first()
+        c = self.build(SECOND)
+        stop = write(self.tmp / "stop.json", {"proceed": False})
+
+        def operator_stops() -> None:
+            self.assertIn("GATE 1 stopped", self.cli(c, "gate1", "--decision", str(stop)).stderr)
+
+        self.assert_refused_during(c, operator_stops, "GATE 1")
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        self.assertNotIn("src/rollup/week.py", self.tree())
+
+    def test_task_incident_during_the_check_refuses(self) -> None:
+        a = self.first()
+        c = self.build(SECOND)
+        folder = app_domain.incident_folders(state.load(str(c)), None)[0]
+        self.assert_refused_during(c, lambda: write(folder / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"}),
+                                   "incident")
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+
+    def test_new_verify_record_during_the_check_refuses(self) -> None:
+        a = self.first()
+        c = self.build(SECOND)
+        path = c / "units" / self.unit("reports") / "verify.json"
+        self.assert_refused_during(c, lambda: bind(c, path, {**read(path), "verified": "2026-12-09T00:00:00+00:00"}),
+                                   self.unit("reports"))
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+
+    def test_index_lock_of_another_git_command_stays(self) -> None:
+        self.first()
+        install = export._install
+
+        def other_git_locks(repo, data) -> None:
+            install(repo, data)
+            os.close(os.open("index.lock", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=repo.git_dir))
+
+        c = self.build(SECOND)
+        with mock.patch.object(export, "_install", side_effect=other_git_locks), \
+                mock.patch.object(export, "integration", return_value=PASSED_CHECK):
+            export.run(state.load(str(c)), None)
+        self.assertTrue((self.dest / ".git" / "index.lock").exists())
+
+
+class TestRollbackShapes(IncrementalCase):
+    def test_failure_after_a_file_becomes_a_folder_restores_the_file(self) -> None:
+        a = self.export(self.build(FIRST, {"cart": {**CODE["cart"], "docs": "a file\n"}}))
+        before = self.tree()
+        lock = self.dest / ".git" / "HEAD.lock"
+        lock.write_bytes(b"")
+        c = self.build(AGAIN, {"cart": {**CODE["cart"], "docs/index.txt": "a page\n"}})
+        r = self.cli(c, "export")
+        self.assertEqual(r.returncode, 1, r.stderr + r.stdout)
+        self.assertIn("restored", r.stderr)
+        lock.unlink()
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        self.assertEqual(git(self.dest, "status", "--porcelain"), "")
+
+    def test_failure_after_a_folder_becomes_a_file_restores_the_folder(self) -> None:
+        a = self.export(self.build(FIRST, {"cart": {**CODE["cart"], "docs/index.txt": "a page\n"}}))
+        before = self.tree()
+        lock = self.dest / ".git" / "HEAD.lock"
+        lock.write_bytes(b"")
+        c = self.build(AGAIN, {"cart": {**CODE["cart"], "docs": "a file\n"}})
+        self.assertEqual(self.cli(c, "export").returncode, 1)
+        lock.unlink()
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+
+
+class TestRecordAuthority(IncrementalCase):
+    def person_records(self, change) -> None:
+        record = read(self.dest / RECORD)
+        change(record["files"])
+        write(self.dest / RECORD, record)
+        git(self.dest, "add", "--all")
+        git(self.dest, "commit", "--quiet", "--message", "a person edits the export record")
+
+    def assert_refused_without_stage(self, c: Path, words: str) -> None:
+        self.assert_refused(self.cli(c, "export"), words)
+        self.assertFalse((c.parent.parent / "clean" / c.name / "export-stage").exists())
+
+    def test_record_row_inside_git_refuses_and_keeps_the_git_file(self) -> None:
+        self.first()
+        config = self.dest / ".git" / "config"
+        before = config.read_bytes()
+        row = {"sha256": sha(before), "mode": "100644", "owners": [self.unit("cart")]}
+        self.person_records(lambda files: files.update({".git/config": row}))
+        self.assert_refused_without_stage(self.build(AGAIN), ".git/config")
+        self.assertEqual(config.read_bytes(), before)
+
+    def test_record_row_on_the_record_folder_refuses(self) -> None:
+        self.first()
+        row = {"sha256": sha(b"x\n"), "mode": "100644", "owners": [self.unit("cart")]}
+        self.person_records(lambda files: files.update({".recreate/other.json": row}))
+        self.assert_refused_without_stage(self.build(AGAIN), ".recreate/other.json")
+
+    def test_record_owner_that_is_not_a_clean_id_refuses(self) -> None:
+        self.first()
+        self.person_records(lambda files: files["README.md"].update(owners=["sum_basket_lines"]))
+        self.assert_refused_without_stage(self.build(SECOND), "README.md")
+
+    def test_record_path_with_outside_text_refuses(self) -> None:
+        self.first()
+        write_files(self.dest, {"src/sum_basket_lines.py": "x = 1\n"})
+        row = {"sha256": sha(b"x = 1\n"), "mode": "100644", "owners": [self.unit("cart")]}
+        self.person_records(lambda files: files.update({"src/sum_basket_lines.py": row}))
+        self.assert_refused_without_stage(self.build(SECOND), "sum_basket_lines")
+
+    def test_record_row_with_a_list_for_its_mode_refuses(self) -> None:
+        self.first()
+        self.person_records(lambda files: files[MONEY].update(mode=["100644"]))
+        self.assert_refused_without_stage(self.build(SECOND), RECORD)
+
+    def test_deeply_nested_record_refuses(self) -> None:
+        self.first()
+        (self.dest / RECORD).write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        git(self.dest, "commit", "--quiet", "--all", "--message", "a person nests the record")
+        self.assert_refused_without_stage(self.build(SECOND), RECORD)
+
+    def test_record_with_a_duplicate_key_refuses(self) -> None:
+        self.first()
+        text = (self.dest / RECORD).read_text(encoding="utf-8")
+        (self.dest / RECORD).write_text(text.replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1'),
+                                        encoding="utf-8")
+        git(self.dest, "commit", "--quiet", "--all", "--message", "a person repeats a key")
+        self.assert_refused_without_stage(self.build(SECOND), "schema_version")
+
+
+class TestRetainedBytes(IncrementalCase):
+    def test_retained_file_that_a_person_changed_to_outside_bytes_refuses(self) -> None:
+        self.first()
+        head = self.person_commits("src/slips/layout.py", OUTSIDE["app/receipts/printer.py"])
+        r = self.cli(self.build(SECOND), "export")
+        self.assertEqual(r.returncode, 5, r.stderr + r.stdout)
+        self.assertIn("src/slips/layout.py", r.stderr)
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), head)
+
+    def test_unowned_file_with_outside_bytes_refuses(self) -> None:
+        self.first()
+        self.person_commits("vendor/totals.py", OUTSIDE[OUTSIDE_PATH])
+        r = self.cli(self.build(SECOND), "export")
+        self.assertEqual(r.returncode, 5, r.stderr + r.stdout)
+        self.assertIn("vendor/totals.py", r.stderr)
+
+    def test_changed_scaffold_file_with_a_retained_unit_refuses(self) -> None:
+        self.first()
+        c = self.build(SECOND, scaffold={**SCAFFOLD, "README.md": "# Shop\n\nA new text.\n"})
+        self.assert_refused(self.cli(c, "export"), "README.md")
+        self.assertEqual(self.tree()["README.md"], SCAFFOLD["README.md"].encode())
+
+    def test_owner_bit_alone_sets_the_executable_mode(self) -> None:
+        self.export(self.build(FIRST, modes={"cart": {MONEY: 0o654}}))
+        self.assertEqual(committed(self.dest)[MONEY][0], "100644")
+        self.assertEqual(read(self.dest / RECORD)["files"][MONEY]["mode"], "100644")
+
+
+class TestWebIntegration(IncrementalCase):
+    def test_check_of_a_web_unit_reaches_the_published_stand_in(self) -> None:
+        c = self.build(FIRST, web=True)
+        seen: list[int] = []
+
+        def started(ex, argv, tmp, log):
+            url = urlsplit(ex.env(tmp).get(gate2.STANDIN_ENV, "http://127.0.0.1:9/"))
+            conn = http.client.HTTPConnection(url.hostname, url.port, timeout=10)
+            with suppress(OSError):
+                conn.request("GET", "/")
+                seen.append(conn.getresponse().status)
+            conn.close()
+            Path(log).write_bytes(b"")
+            return 0, True
+
+        with mock.patch.object(runner, "sandbox_kind", return_value="sandbox-exec"), \
+                mock.patch.object(gate2, "_started", started):
+            export.run(state.load(str(c)), None)
+        self.assertEqual(len(seen), 1)
+
+
+class TestIntegrationNote(unittest.TestCase):
+    def test_failed_command_output_stays_out_of_the_note(self) -> None:
+        run = {"argv": ["python3", "-m", "unittest"], "status": "fail", "exit_code": 1,
+               "output_tail": "AssertionError: sum_basket_lines"}
+        judged = export._judge([run], True)
+        self.assertEqual(judged["status"], "failed")
+        self.assertNotIn("sum_basket_lines", json.dumps(judged))
 
 
 if __name__ == "__main__":
