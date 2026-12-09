@@ -479,6 +479,19 @@ a `Cargo.toml` it also expects `cargo-mutants` and `rust-testing`
 fix what it finds; then the failing test comes first and the fix is its own
 commit.
 
+## The refactor guru
+
+`refactor-guru` (implementation; claude, opus, high; falls back to
+`codex-sol`) changes or replaces code with no change in behavior that nobody
+decided. It is offered in every project. It works in 3 parts, and loads the
+skill of each part when the part starts: `change-impact-map` (every use case
+and effect), `characterization-tests` (pin what the code does now, with
+`seams-and-dependency-breaking` when a test cannot be written), then
+`safe-swap` (change or replace the code with every pin green). It also
+expects `tdd` and `mutation-testing`. A ticket that says "map" or "pin" stops
+after that part. A ticket that says "refactor" or "replace" does all 3 parts.
+It leaves an impact map, a coverage table and a debt list.
+
 ## The Rust team
 
 Three specialists staff Rust work. Each sets `offer_when: ["Cargo.toml"]` and

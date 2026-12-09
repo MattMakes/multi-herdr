@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- 4 bundled skills for safe refactoring: `change-impact-map`,
+  `characterization-tests`, `seams-and-dependency-breaking` and `safe-swap`.
+  The new teammate `refactor-guru` uses all 4.
+
 ## v0.7.4 - 2026-12-08
 
 - The watchdog types 1 line into each worker pane that stays idle for 10
