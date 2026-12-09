@@ -175,10 +175,6 @@ def fresh_record(t: Task, unit: str, deps: list[str]) -> bool:
     return entry_ns(t, f"C/units/{unit}/{VERIFY}") > max(stamps + upstream + [_reviewed_ns(t, unit)])
 
 
-def plan_deps(t: Task, unit: str) -> list[str]:
-    return plan(t, gate1.require_gate1_approved(t))["deps"].get(unit, [])
-
-
 def _file_pairs(rows) -> list | None:
     if not isinstance(rows, list):
         return None

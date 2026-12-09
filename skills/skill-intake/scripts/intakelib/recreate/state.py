@@ -236,7 +236,3 @@ def validate(path: Path, data: dict, kind: str) -> dict:
     if errors:
         raise SchemaFailure(f"{path.name} fails {kind}.schema.json: {'; '.join(errors[:5])}")
     return data
-
-
-def write_valid(path: Path, data: dict, kind: str) -> None:
-    task.write_json(path, validate(path, data, kind))
