@@ -745,9 +745,13 @@ def _ready_contract(t: Task, c: Claim, units: list[str], deps: list[str]) -> Non
     _context(t)
 
 
-def _upstream(t: Task, unit: str, deps: list[str]) -> None:
+def _waiting(t: Task, deps: list[str]) -> list[str]:
     layer, seen = plan(t, gate1.require_gate1_approved(t))["deps"], {}
-    waiting = [d for d in deps if not current_pass(t, d, layer, seen)]
+    return [d for d in deps if not current_pass(t, d, layer, seen)]
+
+
+def _upstream(t: Task, unit: str, deps: list[str]) -> None:
+    waiting = _waiting(t, deps)
     if waiting:
         raise TaskError(f"refused: upstream unit {', '.join(waiting)} has not passed GATE 2, or its GATE 2 "
                         f"record is older than its inputs; unit {unit} waits for it")
@@ -1100,8 +1104,19 @@ def _start_line(t: Task, b: Brief, worker: str | None) -> dict:
             "snapshot": str(snapshot_path(t, b.id)), "started": now(), "mode": "fleet", **_start_inputs(t, c)}
 
 
+def _walk_error(error: OSError) -> None:
+    raise error
+
+
+def _readable_sides(t: Task) -> None:
+    for side in tasklib.SIDES:
+        for _ in os.walk(t.root(side), onerror=_walk_error):
+            pass
+
+
 def take(t: Task) -> dict:
     try:
+        _readable_sides(t)
         return domain.take(t)
     except OSError as e:
         raise RoleError(BAD_RESULT, f"the domain snapshot failed: {evidence.escape(str(e))}") from e
