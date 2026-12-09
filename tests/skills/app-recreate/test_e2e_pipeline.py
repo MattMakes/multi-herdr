@@ -12,7 +12,7 @@ from unittest import mock
 
 from base import FLEET_ENV, REPO, RecreateTestCase, approve_drafts, git, git_repo, load_schema, write_files
 
-from intakelib.recreate import app_roles, authority, export, gate2, runner, state
+from intakelib.recreate import app_domain, app_roles, authority, export, gate2, runner, state
 
 LOGO = b"\x89PNG\r\n\x1a\nthe outside logo bytes 7f3a"
 MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person.\n"
@@ -383,7 +383,8 @@ class TestOnlyPassedUnits(PipelineCase):
 
     def test_halted_task_refuses_and_writes_nothing(self) -> None:
         self.ready()
-        write(self.c / "contaminated" / "incidents" / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
+        folder = app_domain.incident_folders(state.load(str(self.c)), None)[0]
+        write(folder / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
         self.assert_refused(self.export(), 2, "unresolved task-level domain incident")
         self.assertFalse(self.dest.exists())
 

@@ -11,7 +11,7 @@ from unittest import mock
 from base import RecreateTestCase, approve_drafts, bind, git, git_repo, write_files
 from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, bound_review, committed, file_row, verify_record
 
-from intakelib.recreate import export, state
+from intakelib.recreate import app_domain, export, state
 
 OUTSIDE = {
     "app/cart/totals.py": "def sum_basket_lines(rows):\n    return sum(price * qty for price, qty in rows)\n",
@@ -573,7 +573,8 @@ class TestUpstream(IncrementalCase):
 
     def test_upstream_with_a_unit_incident_blocks_its_dependent(self) -> None:
         c = self.build(ALL)
-        write(c / "units" / self.unit("cart") / "incidents" / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
+        folder = app_domain.incident_folders(state.load(str(c)), self.unit("cart"))[0]
+        write(folder / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
         self.assertEqual(self.export(c)["units"], self.ids("reports"))
 
 
