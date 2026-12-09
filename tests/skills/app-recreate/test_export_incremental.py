@@ -16,7 +16,7 @@ from base import RecreateTestCase, approve_drafts, bind, git, git_repo, write_fi
 from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, bound_review, committed, file_row, verify_record
 from test_gate2_isolation import BUNDLE
 
-from intakelib.recreate import app_domain, export, gate2, runner, state
+from intakelib.recreate import app_domain, export, gate1, gate2, runner, state
 from intakelib.task import TaskError
 
 OUTSIDE = {
@@ -580,6 +580,20 @@ class TestUpstream(IncrementalCase):
         c = self.build(ALL)
         (c / "units" / self.unit("cart") / "verify.json").unlink()
         self.assertEqual(self.export(c)["units"], self.ids("reports"))
+
+    def test_selection_checks_each_unit_pass_1_time(self) -> None:
+        t = state.load(str(self.build(ALL)))
+        seen: list[str] = []
+        own = gate2.Passes.own
+
+        def counted(passes, unit):
+            seen.append(unit)
+            return own(passes, unit)
+
+        with mock.patch.object(gate2.Passes, "own", autospec=True, side_effect=counted), state.transition(t):
+            export.select(t, gate1.require_gate1_approved(t), self.dest)
+        self.assertEqual(sorted(seen), sorted(set(seen)))
+        self.assertIn(self.unit("cart"), seen)
 
     def test_upstream_with_a_unit_incident_blocks_its_dependent(self) -> None:
         c = self.build(ALL)

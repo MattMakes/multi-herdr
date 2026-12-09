@@ -1638,8 +1638,8 @@ def _start(t: task.Task, dest: Path, pairs: list[tuple[dict, dict]]) -> Export:
 
 
 def _check_current(t: task.Task, decision: dict, units: list[dict]) -> None:
-    layer = app_roles.plan(t, decision)["deps"]
-    stale = [u["unit_id"] for u in units if not app_roles.current_pass(t, u["unit_id"], layer)]
+    passes = gate2.Passes(t, app_roles.plan(t, decision)["deps"])
+    stale = [u["unit_id"] for u in units if not passes.current(u["unit_id"])]
     if stale:
         raise IntegrityFailure(f"the GATE 2 pass of unit {', '.join(stale)} is not current: a GATE 2 record of the "
                                "unit or of a unit it depends on did not pass or does not match K. Run recreate "
