@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import lzma
+import subprocess
 import sys
+import zlib
 
 from .. import acquire, evidence, task
 from ..acquire import BadSource, Caps, Refused, Skipped
 from ..task import TaskError
 from ..cmd_acquire import FINDINGS, finding, write_findings
-from . import acquire_app, authority, cdp, state, web_observe
+from . import acquire_app, authority, capabilities, cdp, state, web_observe
 
 HELP = "fetch an application source into a read-only quarantine and write its inventory and asset manifest"
 
@@ -100,7 +103,8 @@ STAGE_ERRORS = (state.SchemaFailure, UnicodeError, OSError, ValueError, Recursio
 
 
 def _staged(t: task.Task, source: dict, fetched: acquire_app.Fetched, read_cap: int) -> dict[str, bytes]:
-    scan = acquire_app.scan_tree(_quarantine(t), fetched.skipped, read_cap, fetched.gitlinks)
+    scan = acquire_app.scan_tree(_quarantine(t), fetched.skipped, read_cap, capabilities.entry_targets,
+                                 fetched.gitlinks)
     inventory = _inventory(t, source, scan, read_cap)
     assets = {"task_id": t.id, "assets": acquire_app.asset_manifest(_quarantine(t), scan["files"])}
     docs = {"inventory.json": state.validate(t.c / "inventory.json", inventory, "app-inventory"),
@@ -152,13 +156,17 @@ def _new_task(src: acquire.Source, given_base: str | None) -> task.Task:
     return t
 
 
+FETCH_ERRORS = (BadSource, OSError, ValueError, EOFError, RecursionError, subprocess.SubprocessError, zlib.error,
+                lzma.LZMAError)
+
+
 def _fetch(t: task.Task, src: acquire.Source, caps: Caps):
     try:
         return acquire_app.fetch(src, t.c / "quarantine", caps)
-    except (BadSource, OSError) as e:
+    except FETCH_ERRORS as e:
         acquire.clear(t.c / "quarantine")
         set_phase(t, "failed")
-        raise TaskError(str(e)) from None
+        raise TaskError(f"the fetch failed ({type(e).__name__}): {evidence.escape(str(e))}") from None
 
 
 def _write_skipped(t: task.Task, skipped) -> None:

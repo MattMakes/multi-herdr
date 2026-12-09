@@ -18,6 +18,8 @@ from unittest import mock
 
 from base import APP_SKILL, INTAKE_SCRIPTS, RECREATE, SKILLS, RecreateTestCase, git_repo, write_files
 
+from intakelib.recreate.capabilities import entry_targets
+
 PNG = (
     b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + (16).to_bytes(4, "big") + (8).to_bytes(4, "big")
     + b"\x08\x06\x00\x00\x00" + b"\x00\x00\x00\x00"
@@ -462,6 +464,45 @@ class GitAcquisitionTest(RecreateTestCase):
         self.assertEqual(caught.exception.rule, "ACQ-04")
         self.assertFalse((self.tmp / "done").exists())
 
+    def test_a_stalled_git_tree_read_stops_at_the_deadline(self):
+        from intakelib.acquire import Caps, Refused
+        from intakelib.recreate import acquire_app
+
+        git = self.fake_git("sleep 60\n")
+        started = time.monotonic()
+        with mock.patch.object(acquire_app, "GIT_TIMEOUT", 1), self.assertRaises(Refused) as caught:
+            acquire_app.tree_entries(git, "HEAD", Caps(total_bytes=10 ** 9, files=50, file_bytes=10 ** 6, depth=8))
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+        self.assertLess(time.monotonic() - started, 30)
+
+    def test_a_stalled_git_blob_read_stops_at_the_deadline(self):
+        from intakelib.acquire import Caps, Refused
+        from intakelib.recreate import acquire_app
+
+        git = self.fake_git("sleep 60\n")
+        q = self.tmp / "q"
+        q.mkdir()
+        entry = acquire_app.TreeEntry("100644", "0" * 40, 9, "main.py")
+        started = time.monotonic()
+        with mock.patch.object(acquire_app, "GIT_TIMEOUT", 1), self.assertRaises(Refused) as caught:
+            acquire_app.materialize(git, [entry], q, Caps(total_bytes=10 ** 9, files=50, file_bytes=10 ** 6, depth=8))
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+        self.assertLess(time.monotonic() - started, 30)
+
+    def test_a_sha256_git_repository_is_acquired(self):
+        from base import git
+        repo = self.tmp / "sha256"
+        repo.mkdir()
+        git(repo, "init", "--quiet", "--object-format=sha256", "--initial-branch=main")
+        write_files(repo, {"main.py": "def sha256RepositoryRoutine():\n    return 1\n"})
+        git(repo, "add", "--all")
+        git(repo, "commit", "--quiet", "--message", "fixture")
+        commit = git(repo, "rev-parse", "HEAD")
+        out = self.ok("acquire", repo.as_uri())
+        self.assertEqual(inventory(out)["source"]["commit"], commit)
+        q = Path(out["task_dir"]) / "quarantine" / "src"
+        self.assertIn("sha256RepositoryRoutine", (q / "main.py").read_text(encoding="utf-8"))
+
     def test_git_symlink_is_skipped_like_a_local_symlink(self):
         repo = self.tmp / "linked"
         git_repo(repo, {"main.py": "print(1)\n"})
@@ -490,6 +531,7 @@ class GitAcquisitionTest(RecreateTestCase):
         self.assertFalse(one["coverage"]["complete"])
         self.assertEqual(one["coverage"]["submodules"], ["lib/sub"])
         self.assertRegex(one["tree_sha256"] or "", r"^[0-9a-f]{64}$")
+        self.assertRegex(two["tree_sha256"] or "", r"^[0-9a-f]{64}$")
         self.assertNotEqual(one["tree_sha256"], two["tree_sha256"])
 
 
@@ -626,6 +668,55 @@ class ArchiveBoundsTest(RecreateTestCase):
         self.assertEqual(refusal(r)["refused"], "ACQ-01")
         self.assertNotIn("Traceback", r.stderr)
 
+    def preamble_zip(self, name: str, zip64: bool) -> Path:
+        body = io.BytesIO()
+        with mock.patch.object(zipfile, "ZIP_FILECOUNT_LIMIT", 0 if zip64 else zipfile.ZIP_FILECOUNT_LIMIT):
+            with zipfile.ZipFile(body, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("app/main.py", "def preambleArchiveRoutine():\n    return 1\n")
+                zf.writestr("app/util.py", "x = 2\n")
+        archive = self.tmp / name
+        archive.write_bytes(b"#!/bin/sh\necho a plain text preamble\nexit 0\n" + body.getvalue())
+        with zipfile.ZipFile(archive) as zf:
+            self.assertEqual(sorted(zf.namelist()), ["app/main.py", "app/util.py"])
+        return archive
+
+    def test_a_zip_with_a_preamble_is_acquired(self):
+        for zip64 in (False, True):
+            with self.subTest(zip64=zip64):
+                archive = self.preamble_zip(f"preamble-{zip64}.zip", zip64)
+                if zip64:
+                    self.assertIn(b"PK\x06\x06", archive.read_bytes())
+                out = self.ok("acquire", str(archive))
+                q = Path(out["task_dir"]) / "quarantine" / "src"
+                self.assertIn("preambleArchiveRoutine", (q / "app" / "main.py").read_text(encoding="utf-8"))
+                self.assertEqual(inventory(out)["totals"]["files"], 2)
+
+    def test_a_zip_directory_that_claims_more_bytes_than_precede_it_is_refused(self):
+        archive = self.tmp / "short.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("main.py", "print(1)\n")
+        raw = bytearray(archive.read_bytes())
+        end = raw.rfind(b"PK\x05\x06")
+        raw[end + 12:end + 16] = (end + 1).to_bytes(4, "little")
+        archive.write_bytes(bytes(raw))
+        r = self.run_recreate("acquire", str(archive))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-01")
+
+    def test_a_damaged_deflate_stream_is_a_refusal(self):
+        archive = self.tmp / "damaged.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("main.py", "def damagedDeflateRoutine():\n    return 1\n" * 50)
+        raw = bytearray(archive.read_bytes())
+        start = 30 + int.from_bytes(raw[26:28], "little") + int.from_bytes(raw[28:30], "little")
+        raw[start] = 0xFF
+        archive.write_bytes(bytes(raw))
+        r = self.run_recreate("acquire", str(archive))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-01")
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(quarantine_files(Path(refusal(r)["task_dir"])), [])
+
     def test_a_deeply_nested_manifest_is_a_manifest_error(self):
         deep = "[" * 200_000 + "]" * 200_000
         folder = write_files(self.tmp / "deep", {"main.py": "print(1)\n", "package.json": deep,
@@ -737,6 +828,49 @@ class InventoryTest(RecreateTestCase):
         self.assertEqual((inv["licence"]["class"], inv["licence"]["flag"]), ("permissive", None))
         self.assertTrue(prints["coverage"]["complete"])
 
+    def test_a_declared_runnable_file_without_a_code_suffix_is_fingerprinted(self):
+        prints = self.prints({
+            "package.json": json.dumps({"name": "example", "bin": {"example": "bin/example"}, "main": "lib/start"}),
+            "bin/example": "#!/usr/bin/env node\nfunction renderHiddenExampleBanner() { return 1; }\n",
+            "lib/start": "function startHiddenExampleServer() { return 2; }\n",
+            "notes/plain": "function notADeclaredEntryRoutine() { return 3; }\n"})
+        for name in ("renderHiddenExampleBanner", "startHiddenExampleServer"):
+            self.assertIn(name, prints["identifiers"])
+        self.assertNotIn("notADeclaredEntryRoutine", prints["identifiers"])
+        self.assertIn("bin/example", prints["coverage"]["fingerprinted"])
+        self.assertTrue(prints["coverage"]["complete"])
+
+    def test_a_declared_runnable_file_that_cannot_be_read_makes_coverage_partial(self):
+        prints = self.prints({"package.json": json.dumps({"name": "example", "bin": {"example": "bin/example"}}),
+                              "bin/example": "#!/bin/sh\n" + "#" * 400 + "\n"}, "--max-read-bytes", "300")
+        self.assertIn({"path": "bin/example", "reason": "unread"}, prints["coverage"]["omitted"])
+        self.assertFalse(prints["coverage"]["complete"])
+
+    def test_a_lone_surrogate_in_fingerprinted_text_is_replaced(self):
+        from intakelib.recreate import acquire_app
+
+        prints = acquire_app.Fingerprints()
+        prints.add("bundle.js#src/a.js", "function keepSurrogateNeighbour() { return '\ud800'; }\n")
+        doc = prints.as_json()
+        self.assertIn("keepSurrogateNeighbour", doc["identifiers"])
+        json.dumps(doc, ensure_ascii=False).encode("utf-8")
+        self.assertEqual(doc["coverage"]["fingerprinted"], ["bundle.js#src/a.js"])
+
+    def test_xml_dependency_fields_are_read_in_any_order(self):
+        inv = self.acquired({
+            "main.py": "print(1)\n",
+            "pom.xml": ('<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencies><dependency>'
+                        "<artifactId>ledger</artifactId><groupId>org.acme</groupId><version>2.0.1</version>"
+                        "</dependency><dependency><groupId>org.acme</groupId><artifactId>audit</artifactId>"
+                        "</dependency></dependencies></project>\n"),
+            "dotnet/Shop.csproj": ('<Project><ItemGroup><PackageReference Version="4.5.6" Include="Acme.Pay" />'
+                                   '<PackageReference Include="Acme.Log"><Version>1.0.0</Version></PackageReference>'
+                                   "</ItemGroup></Project>\n")})
+        rows = {(d["ecosystem"], d["name"], d["spec"]) for d in inv["dependencies"]}
+        self.assertEqual(rows, {("maven", "org.acme:ledger", "2.0.1"), ("maven", "org.acme:audit", ""),
+                                ("nuget", "Acme.Pay", "4.5.6"), ("nuget", "Acme.Log", "1.0.0")})
+        self.assertTrue(inv["coverage"]["complete"])
+
     def test_fingerprint_memory_is_bounded_and_the_bound_is_reported(self):
         from intakelib.acquire import Skipped
         from intakelib.recreate import acquire_app
@@ -744,7 +878,7 @@ class InventoryTest(RecreateTestCase):
         folder = write_files(self.tmp / "many", {f"m{i}.py": f"def distinctName{i}Routine():\n    return {i}\n"
                                                  for i in range(30)})
         with mock.patch.object(acquire_app, "MAX_IDENTIFIERS", 5), mock.patch.object(acquire_app, "MAX_SHINGLES", 5):
-            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20)["fingerprints"]
+            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20, entry_targets)["fingerprints"]
         self.assertLessEqual(len(prints["identifiers"]), 5)
         self.assertLessEqual(len(prints["shingles"]), 5)
         self.assertTrue(prints["coverage"]["truncated"])
@@ -756,7 +890,7 @@ class InventoryTest(RecreateTestCase):
 
         folder = write_files(self.tmp / "many", {f"m{i}.py": LONG_ROUTINE.format(i=i) for i in range(30)})
         with mock.patch.object(acquire_app, "MAX_SHINGLES", 3):
-            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20)["fingerprints"]
+            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20, entry_targets)["fingerprints"]
         self.assertEqual(len(prints["shingles"]), 3)
         self.assertIn("distinctName29Routine", prints["identifiers"])
         self.assertTrue(prints["coverage"]["truncated"])
@@ -767,7 +901,7 @@ class InventoryTest(RecreateTestCase):
 
         folder = write_files(self.tmp / "many", {f"m{i}.py": LONG_ROUTINE.format(i=i) for i in range(30)})
         with mock.patch.object(acquire_app, "MAX_FINGERPRINT_BYTES", 200):
-            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20)["fingerprints"]
+            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20, entry_targets)["fingerprints"]
         used = sum(len(s.encode()) for s in prints["identifiers"] + prints["shingles"])
         self.assertGreater(used, 0)
         self.assertLessEqual(used, 200)
@@ -876,6 +1010,23 @@ class TaskRecordTest(RecreateTestCase):
         self.assertEqual(self.run_recreate("acquire", str(folder)).returncode, 1)
         task_dir = next((self.state / "app-recreate" / "contaminated").iterdir())
         self.assertEqual(self.recorded_phase(task_dir), "failed")
+
+    def test_an_unexpected_fetch_error_records_a_failed_task_and_no_source(self):
+        from intakelib.acquire import Caps
+        from intakelib.recreate import acquire_app, cmd_acquire, state
+        from intakelib.task import TaskError
+
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})
+        src = acquire_app.parse(str(folder), None)
+        t = state.create(self.state / "app-recreate")
+        cmd_acquire.record_task(t)
+        caps = Caps(total_bytes=10 ** 6, files=10, file_bytes=10 ** 5, depth=8)
+        for error in (subprocess.TimeoutExpired(["git"], 1), ValueError("bad record"), EOFError()):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(acquire_app, "fetch", side_effect=error), self.assertRaises(TaskError):
+                    cmd_acquire._fetch(t, src, caps)
+                self.assertEqual(self.recorded_phase(t.c), "failed")
+                self.assertEqual(quarantine_files(t.c), [])
 
     def test_capabilities_records_the_task_file_again(self):
         folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})

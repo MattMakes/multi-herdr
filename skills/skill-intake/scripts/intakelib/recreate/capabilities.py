@@ -6,12 +6,13 @@ import json
 import posixpath
 import re
 import tomllib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from operator import itemgetter
 from pathlib import Path, PurePosixPath
 from typing import Callable, NamedTuple
 
 from .. import index
+from ..task import TaskError
 from . import acquire_app, tokenizer
 
 SCHEMA_VERSION = 1
@@ -83,9 +84,20 @@ def _groups(raws: set[str]) -> dict[str, list[str]]:
     return groups
 
 
-def id_map(raws: set[str]) -> dict[str, str]:
+def _first_ids(raws: set[str]) -> dict[str, str]:
     return {raw: base if len(members) == 1 else _tagged(base, _raw_digest(raw))
             for base, members in _groups(raws).items() for raw in members}
+
+
+def id_map(raws: set[str]) -> dict[str, str]:
+    first = _first_ids(raws)
+    taken = Counter(first.values())
+    ids = {raw: cid if taken[cid] == 1 else _tagged(cid, _raw_digest(raw)) for raw, cid in first.items()}
+    final = Counter(ids.values())
+    repeated = sorted(raw for raw, cid in ids.items() if final[cid] > 1)
+    if repeated:
+        raise TaskError(f"the folder names {', '.join(repeated)} give the same capability id: rename 1 of them")
+    return ids
 
 
 def _scoped(part: str, scope: frozenset[str]) -> bool:
@@ -413,6 +425,11 @@ def entries(files: list[dict], ctx: dict) -> tuple[list[Entry], list[str]]:
         found += [_resolved(d, ctx["languages"]) for d in read or []]
         broken += [] if read is not None else [rel]
     return found, broken
+
+
+def entry_targets(root: Path, files: list[dict], read_cap: int) -> set[str]:
+    ctx = {"root": root, "read_cap": read_cap, "languages": {f["path"]: f["language"] for f in files}}
+    return {e.target for e in entries(files, ctx)[0] if e.target and e.kind != "script"}
 
 
 def _unplaced_line(e: Entry, roles: dict[str, str]) -> str | None:

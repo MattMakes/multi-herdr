@@ -153,9 +153,10 @@ class CapabilityDiscoveryTest(RecreateTestCase):
         c = self.acquired({"src/app/main.py": "def main():\n    return 0\n", "composer.json": "{ not json",
                            "pom.xml": "<project><dependencies>"})
         doc = self.listed(c)
-        named = [u for u in doc["unknowns"] if "composer.json" in u]
-        self.assertEqual(len(named), 1, doc["unknowns"])
-        self.assertIn("licence", named[0])
+        for manifest in ("composer.json", "pom.xml"):
+            named = [u for u in doc["unknowns"] if f"`{manifest}`" in u]
+            self.assertEqual(len(named), 1, doc["unknowns"])
+            self.assertIn("licence", named[0])
 
 
 RULES_UNKNOWN = "The behavior rules are not authored: the behaviors list static evidence only."
@@ -186,6 +187,22 @@ class CapabilityIdentityTest(RecreateTestCase):
         for cap in caps.values():
             self.assertEqual(len(cap["placements"]), 1, cap["capability_id"])
             self.assertTrue(cap["capability_id"].startswith("foo-bar-"), cap["capability_id"])
+
+    def test_a_folder_named_like_a_generated_id_keeps_its_own_capability(self):
+        third = capabilities_mod.id_map({"foo_bar", "foo-bar"})["foo_bar"]
+        caps = self.ids({"src/foo_bar/a.py": "def a():\n    return 1\n", "src/foo-bar/b.py": "def b():\n    return 2\n",
+                         f"src/{third}/c.py": "def c():\n    return 3\n"})
+        self.assertEqual(len(caps), 3, sorted(caps))
+        held = sorted(p["path"] for cap in caps.values() for p in cap["placements"])
+        self.assertEqual(held, sorted(["src/foo-bar/b.py", f"src/{third}/c.py", "src/foo_bar/a.py"]))
+        for cap in caps.values():
+            self.assertEqual(len(cap["placements"]), 1, cap["capability_id"])
+
+    def test_generated_ids_are_unique_for_names_that_chain_collisions(self):
+        first = capabilities_mod.id_map({"foo_bar", "foo-bar"})
+        names = {"foo_bar", "foo-bar", *first.values()}
+        ids = capabilities_mod.id_map(names)
+        self.assertEqual(len(set(ids.values())), len(names), ids)
 
     def test_a_new_folder_that_collides_changes_the_id_and_the_list_says_so(self):
         old = {"src/foo_bar/a.py": "def a():\n    return 1\n"}
@@ -499,6 +516,9 @@ class CurateRulesTest(CurateCase):
             self.assertIn(RULES_UNKNOWN, caps[cid]["unknowns"], cid)
         self.assertIn("receipts", caps["billing"]["summary"])
         self.assertIn("1 of its", caps["billing"]["summary"])
+        self.assertNotIn(GWT, caps["billing"]["behaviors"])
+        self.assertNotIn("The total of an empty cart is 0.", caps["billing"]["acceptance_criteria"])
+        self.assertEqual(caps["billing"]["acceptance_criteria"], capabilities_mod.criteria(caps["billing"]["title"]))
         code, err = self.curate(c, self.edits({**split, "parts": [
             {"capability_id": "totals", "files": ["src/billing/invoice.py"]}]}))
         self.assertEqual(code, 2, err)

@@ -229,6 +229,8 @@ def _remove(source: dict, moved: set[str], ctx: Context) -> None:
     kept = [p["path"] for p in source["placements"]]
     source["asset_slots"] = _slots_used(kept, source.get("asset_slots", []), ctx)
     source["unknowns"] = _union([capabilities.RULES_UNKNOWN], source.get("unknowns", []))
+    source["behaviors"] = [b for b in source["behaviors"] if not GIVEN_WHEN_THEN.match(b)]
+    source["acceptance_criteria"] = capabilities.criteria(source["title"])
 
 
 def _resummarize(source: dict, held: int, parts: list[str]) -> None:

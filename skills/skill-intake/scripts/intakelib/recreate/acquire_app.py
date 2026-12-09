@@ -15,11 +15,13 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 import tomllib
 import zipfile
 import zlib
 from collections import Counter
+from xml.etree import ElementTree
 from xml.parsers import expat
 from contextlib import contextmanager
 from operator import itemgetter
@@ -194,9 +196,14 @@ def _transfer(git: _Git, args: list[str], cwd: Path | None, cap: int) -> None:
             raise BadSource(scrub(f"git {args[0]} failed: {detail}"))
 
 
+def _object_format(src: acquire.Source, git: _Git) -> str:
+    head = git.run(["ls-remote", "--", src.url, "HEAD"]).split(b"\t", 1)[0].strip()
+    return "sha256" if len(head) == 64 else "sha1"
+
+
 def clone(src: acquire.Source, git: _Git, cap: int) -> str:
     git.repo.mkdir()
-    git.run(["init", "--quiet", f"--template={git.template}"])
+    git.run(["init", "--quiet", f"--template={git.template}", f"--object-format={_object_format(src, git)}"])
     _transfer(git, [*FETCH_ARGS, "--", src.url, src.ref or "HEAD"], git.repo, cap)
     return git.run(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]).decode("ascii").strip()
 
@@ -227,7 +234,26 @@ def _records(stream):
 
 def _ls_tree(git: _Git, commit: str) -> subprocess.Popen:
     return subprocess.Popen(git.argv(["ls-tree", "-r", "-l", "-z", "--full-tree", commit]), cwd=git.repo,
-                            env=git.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                            env=git.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            process_group=0)
+
+
+def _expire(proc: subprocess.Popen, expired: threading.Event) -> None:
+    expired.set()
+    _stop_group(proc)
+
+
+@contextmanager
+def _deadline(proc: subprocess.Popen, what: str):
+    expired = threading.Event()
+    timer = threading.Timer(GIT_TIMEOUT, _expire, (proc, expired))
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+        if expired.is_set():
+            raise Refused("ACQ-04", f"git {what} over {GIT_TIMEOUT} seconds")
 
 
 def _reap(proc: subprocess.Popen) -> None:
@@ -240,8 +266,9 @@ def _reap(proc: subprocess.Popen) -> None:
 def tree_entries(git: _Git, commit: str, caps: Caps) -> list[TreeEntry]:
     proc = _ls_tree(git, commit)
     try:
-        admitted = admit_tree(map(_tree_entry, _records(proc.stdout)), caps)
-        proc.wait(timeout=GIT_TIMEOUT)
+        with _deadline(proc, "ls-tree"):
+            admitted = admit_tree(map(_tree_entry, _records(proc.stdout)), caps)
+            proc.wait()
     finally:
         _reap(proc)
     if proc.returncode != 0:
@@ -281,7 +308,8 @@ def _blob_size(header: list[bytes], rel: str) -> int:
 class _Blobs:
     def __init__(self, git: _Git) -> None:
         self.proc = subprocess.Popen(git.argv(["cat-file", "--batch"]), cwd=git.repo, env=git.env,
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     process_group=0)
 
     def _open(self, e: TreeEntry, limit: int) -> int:
         self.proc.stdin.write(f"{e.sha}\n".encode("ascii"))
@@ -341,7 +369,8 @@ def _place(blobs: _Blobs, e: TreeEntry, q: Path, caps: Caps, skipped: Skipped) -
 def _place_all(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps, skipped: Skipped) -> tuple:
     blobs = _Blobs(git)
     try:
-        return tuple(sorted(filter(None, (_place(blobs, e, q, caps, skipped) for e in entries))))
+        with _deadline(blobs.proc, "cat-file"):
+            return tuple(sorted(filter(None, (_place(blobs, e, q, caps, skipped) for e in entries))))
     finally:
         blobs.close()
 
@@ -475,6 +504,9 @@ DECODERS = ((b"\x1f\x8b", gzip.GzipFile), (b"BZh", bz2.BZ2File), (b"\xfd7zXZ\x00
 ZIP_END, ZIP64_LOCATOR, ZIP64_END = b"PK\x05\x06", b"PK\x06\x07", b"PK\x06\x06"
 ZIP_CENTRAL, ZIP_RECORD, ZIP_LENGTHS = b"PK\x01\x02", 46, (28, 30, 32)
 ZIP_TAIL = 65557
+ZIP64_LOCATOR_SIZE, ZIP64_RECORD_SIZE = 20, 56
+ZIP64_TRAILER = ZIP64_LOCATOR_SIZE + ZIP64_RECORD_SIZE
+ZIP_STREAM_ERRORS = (zlib.error, lzma.LZMAError, EOFError)
 ZIP_METHODS = frozenset((zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA))
 
 
@@ -514,13 +546,12 @@ def _number(raw: bytes, start: int, end: int) -> int:
     return int.from_bytes(raw[start:end], "little")
 
 
-def _zip64_directory(f, end_at: int) -> ZipDirectory:
-    f.seek(max(0, end_at - 20))
-    locator = f.read(20)
-    if not locator.startswith(ZIP64_LOCATOR):
-        raise Refused("ACQ-01", "not a readable zip archive (no zip64 locator)")
-    f.seek(_number(locator, 8, 16))
-    record = f.read(56)
+def _zip64_directory(f, end_at: int) -> ZipDirectory | None:
+    f.seek(max(0, end_at - ZIP64_LOCATOR_SIZE))
+    if not f.read(ZIP64_LOCATOR_SIZE).startswith(ZIP64_LOCATOR):
+        return None
+    f.seek(max(0, end_at - ZIP64_TRAILER))
+    record = f.read(ZIP64_RECORD_SIZE)
     if not record.startswith(ZIP64_END):
         raise Refused("ACQ-01", "not a readable zip archive (no zip64 end record)")
     return ZipDirectory(_number(record, 32, 40), _number(record, 40, 48), _number(record, 48, 56))
@@ -537,11 +568,23 @@ def _is_zip64(found: ZipDirectory) -> bool:
     return found.entries == 0xFFFF or 0xFFFFFFFF in (found.size, found.offset)
 
 
+def _physical(found: ZipDirectory, directory_end: int) -> ZipDirectory:
+    start = directory_end - found.size
+    if start < found.offset:
+        raise Refused("ACQ-01", "not a readable zip archive (the central directory does not fit before its end)")
+    return found._replace(offset=start)
+
+
 def _zip_directory(f) -> ZipDirectory:
     tail, start = _zip_tail(f)
     at = tail.rfind(ZIP_END)
     found = _end_record(tail, at)
-    return _zip64_directory(f, start + at) if _is_zip64(found) else found
+    wide = _zip64_directory(f, start + at)
+    if wide is not None:
+        return _physical(wide, start + at - ZIP64_TRAILER)
+    if _is_zip64(found):
+        raise Refused("ACQ-01", "not a readable zip archive (no zip64 locator)")
+    return _physical(found, start + at)
 
 
 def _skip_central_record(f) -> int:
@@ -596,7 +639,10 @@ def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
             folders = _check_zip_entries(zf, caps)
     except (zipfile.BadZipFile, OSError) as e:
         raise Refused("ACQ-01", f"not a readable zip archive ({type(e).__name__})") from None
-    acquire.extract(archive, dest, caps)
+    try:
+        acquire.extract(archive, dest, caps)
+    except ZIP_STREAM_ERRORS as e:
+        raise Refused("ACQ-01", f"a zip entry cannot be decompressed ({type(e).__name__})") from None
     for name in folders:
         (dest / PurePosixPath(name)).mkdir(parents=True, exist_ok=True)
 
@@ -867,6 +913,7 @@ class Fingerprints:
             raise Refused("ACQ-04", f"the code to fingerprint is over {MAX_TOKEN_TEXT} bytes", rel)
 
     def add(self, rel: str, text: str) -> None:
+        text = text.encode("utf-8", "replace").decode("utf-8")
         self._admit_text(rel, text)
         self.fingerprinted.append(rel)
         names = (n for n in index.IDENT_RE.finditer(text) if index.is_distinctive(n.group()))
@@ -916,6 +963,7 @@ class TreeScan:
         self.dirs: list[str] = []
         self.files: list[dict] = []
         self.prints = Fingerprints()
+        self.quiet: dict[str, tuple[Path, dict]] = {}
 
     def visit(self, kind: str, rel: str, path: Path) -> None:
         if kind == "d":
@@ -928,6 +976,12 @@ class TreeScan:
             self.fingerprint(rel, path, item)
         elif reason:
             self.prints.omit(rel, reason)
+        else:
+            self.quiet[rel] = path, item
+
+    def runnable(self, targets: set[str]) -> None:
+        for rel in sorted(targets & self.quiet.keys()):
+            self.fingerprint(rel, *self.quiet[rel])
 
     def fingerprint(self, rel: str, path: Path, item: dict) -> None:
         text = read_text(path, self.read_cap) if item["sha256"] is not None else None
@@ -1025,10 +1079,12 @@ def _tree_coverage(root: Path, scan: TreeScan, skipped: Skipped, gitlinks: tuple
                     manifest_errors(root, scan.files, scan.read_cap))
 
 
-def scan_tree(root: Path, skipped: Skipped, read_cap: int, gitlinks: tuple[tuple[str, str], ...] = ()) -> dict:
+def scan_tree(root: Path, skipped: Skipped, read_cap: int, entry_targets,
+              gitlinks: tuple[tuple[str, str], ...] = ()) -> dict:
     scan = TreeScan(read_cap)
     for entry in walk(root):
         scan.visit(*entry)
+    scan.runnable(entry_targets(root, scan.files, read_cap))
     return {"files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
             "tree_sha256": _tree_sha(scan, skipped, gitlinks), "coverage": _tree_coverage(root, scan, skipped, gitlinks)}
 
@@ -1045,18 +1101,53 @@ def summary_counts(files: list[dict], key: str) -> dict:
     return {k: counts[k] for k in sorted(counts)}
 
 
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _fields(node: ElementTree.Element) -> dict[str, str]:
+    return {**{_local_tag(c.tag): (c.text or "").strip() for c in node}, **node.attrib}
+
+
+def _maven_dep(fields: dict[str, str]) -> tuple[str, str, str] | None:
+    if not fields.get("artifactId"):
+        return None
+    name = ":".join(p for p in (fields.get("groupId"), fields["artifactId"]) if p)
+    return "maven", name, fields.get("version", "")
+
+
+def _nuget_dep(fields: dict[str, str]) -> tuple[str, str, str] | None:
+    return ("nuget", fields["Include"], fields.get("Version", "")) if fields.get("Include") else None
+
+
+XML_DEPS = ((re.compile(r"^pom\.xml$"), "dependency", _maven_dep),
+            (re.compile(r"\.csproj$"), "PackageReference", _nuget_dep))
+
+
+def _xml_root(text: str) -> ElementTree.Element | None:
+    try:
+        xml_document(text)
+        return ElementTree.fromstring(text)
+    except (ValueError, ElementTree.ParseError):
+        return None
+
+
+def _xml_deps(name: str, text: str) -> list[tuple[str, str, str]] | None:
+    found = next(((tag, read) for pattern, tag, read in XML_DEPS if pattern.search(name)), None)
+    if found is None:
+        return None
+    root = _xml_root(text)
+    nodes = [] if root is None else [n for n in root.iter() if _local_tag(n.tag) == found[0]]
+    return [row for row in (found[1](_fields(n)) for n in nodes) if row]
+
+
 OWN_PARSERS = (
-    (re.compile(r"^pom\.xml$"), "maven", re.compile(
-        r"<dependency>\s*<groupId>(?P<group>[^<]+)</groupId>\s*<artifactId>(?P<name>[^<]+)</artifactId>"
-        r"(?:\s*<version>(?P<spec>[^<]*)</version>)?", re.S)),
     (re.compile(r"^build\.gradle(\.kts)?$"), "gradle", re.compile(
         r"\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|annotationProcessor)"
         r"\s*\(?\s*['\"](?P<name>[^'\":]+:[^'\":]+)(?::(?P<spec>[^'\"]*))?['\"]")),
     (re.compile(r"\.gemspec$"), "gem", re.compile(
         r"\badd_(?:runtime_|development_)?dependency\s*\(?\s*['\"](?P<name>[^'\"]+)['\"]"
         r"(?:\s*,\s*['\"](?P<spec>[^'\"]*)['\"])?")),
-    (re.compile(r"\.csproj$"), "nuget", re.compile(
-        r"<PackageReference\s+Include=\"(?P<name>[^\"]+)\"(?:\s+Version=\"(?P<spec>[^\"]*)\")?")),
     (re.compile(r"^Package\.swift$"), "swift", re.compile(
         r"\.package\(\s*url:\s*\"(?P<name>[^\"]+)\"\s*,\s*(?:[A-Za-z]+:\s*)?\"(?P<spec>[^\"]*)\"")),
 )
@@ -1069,6 +1160,9 @@ def _match_dep(m: re.Match) -> tuple[str, str]:
 
 
 def _own_deps(name: str, text: str) -> list[tuple[str, str, str]]:
+    from_xml = _xml_deps(name, text)
+    if from_xml is not None:
+        return from_xml
     for file_name, eco, pattern in OWN_PARSERS:
         if file_name.search(name):
             return [(eco, *_match_dep(m)) for m in pattern.finditer(text)]
