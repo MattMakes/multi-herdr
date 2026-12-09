@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import os
 import re
 import shutil
@@ -20,6 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 DEFAULT_START = REPO / "tests" / "skills" / "app-recreate"
 MODULE_NAME = re.compile(r"[_a-z]\w*\.py$", re.IGNORECASE)
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
+SIGNALS = {-s.value: s.name for s in signal.Signals}
 SLOWEST = 15
 
 
@@ -34,25 +36,21 @@ class Outcome:
 
 class Groups:
     def __init__(self) -> None:
-        self.lock = threading.Lock()
         self.live: set[int] = set()
-        self.stopped = False
+        self.stopped = threading.Event()
 
-    def add(self, pid: int) -> None:
-        with self.lock:
-            self.live.add(pid)
-            if self.stopped:
-                kill_group(pid)
+    def add(self, pid: int) -> bool:
+        self.live.add(pid)
+        return self.stopped.is_set()
 
     def remove(self, pid: int) -> None:
-        with self.lock:
-            self.live.discard(pid)
+        self.live.discard(pid)
 
     def stop(self) -> None:
-        with self.lock:
-            self.stopped = True
-            for pid in self.live:
-                kill_group(pid)
+        self.stopped.set()
+        pids = tuple(self.live)
+        for pid in pids:
+            kill_group(pid)
 
 
 def kill_group(pid: int) -> None:
@@ -62,80 +60,117 @@ def kill_group(pid: int) -> None:
         pass
 
 
+def package(folder: str, name: str) -> bool:
+    return (Path(folder) / name / "__init__.py").is_file()
+
+
 def test_files(start: Path, pattern: str) -> list[str]:
     names: set[str] = set()
     for folder, dirs, files in os.walk(start):
-        dirs[:] = sorted(d for d in dirs if (Path(folder) / d / "__init__.py").is_file())
+        dirs[:] = [d for d in dirs if package(folder, d)]
         names.update(f for f in files if MODULE_NAME.match(f) and fnmatch.fnmatch(f, pattern))
     return sorted(names)
 
 
-def verdict(code: int | None, tests: int, timeout: float) -> str:
-    if code is None:
-        return f"time limit {timeout:g} s"
-    if code < 0:
-        return f"signal {signal.Signals(-code).name}"
-    if code != 0 or tests == 0:
-        return f"exit {code}" + (", 0 tests" if tests == 0 else "")
-    return ""
+def verdict(code: int, tests: int, seconds: float, timeout: float) -> str:
+    reasons = [
+        (seconds >= timeout, f"time limit {timeout:g} s"),
+        (code < 0, f"signal {SIGNALS.get(code, code)}"),
+        (code >= 0 and tests == 0, f"exit {code}, 0 tests"),
+        (code > 0, f"exit {code}"),
+    ]
+    return next((text for hit, text in reasons if hit), "")
 
 
-def run_file(name: str, start: Path, work: Path, timeout: float, groups: Groups) -> Outcome:
+def unittest_argv(start: Path, name: str) -> list[str]:
+    return [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(start), "-p", name]
+
+
+def start_child(argv: list[str], work: Path) -> subprocess.Popen[bytes]:
     tmp = work / "tmp"
     tmp.mkdir(parents=True)
-    log = work / "output.log"
     env = dict(os.environ, TMPDIR=str(tmp))
-    argv = [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(start), "-p", name]
-    began = time.monotonic()
-    with log.open("wb") as out:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
-        groups.add(proc.pid)
-        try:
-            code: int | None = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            code = None
-        kill_group(proc.pid)
-        groups.remove(proc.pid)
-        proc.wait()
-    seconds = time.monotonic() - began
-    output = log.read_text(errors="replace")
+    with (work / "output.log").open("wb") as out:
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+
+
+def run_child(argv: list[str], work: Path, timeout: float, groups: Groups) -> int:
+    proc = start_child(argv, work)
+    limit = 0 if groups.add(proc.pid) else timeout
+    timer = threading.Timer(limit, kill_group, (proc.pid,))
+    timer.start()
+    code = proc.wait()
+    timer.cancel()
+    kill_group(proc.pid)
+    groups.remove(proc.pid)
+    return code
+
+
+def count_tests(output: str) -> int:
     counts = RAN.findall(output)
-    tests = int(counts[-1]) if counts else 0
-    return Outcome(name, seconds, tests, verdict(code, tests, timeout), output)
+    return int(counts[-1]) if counts else 0
 
 
-def run_all(names: list[str], start: Path, jobs: int, timeout: float, base: Path) -> list[Outcome]:
-    groups = Groups()
-    outcomes: list[Outcome] = []
+def judge(name: str, code: int, seconds: float, output: str, timeout: float) -> Outcome:
+    tests = count_tests(output)
+    return Outcome(name, seconds, tests, verdict(code, tests, seconds, timeout), output)
+
+
+def run_file(name: str, start: Path, base: Path, timeout: float, groups: Groups) -> Outcome:
+    work = base / name
+    began = time.monotonic()
+    code = run_child(unittest_argv(start, name), work, timeout, groups)
+    output = (work / "output.log").read_text(errors="replace")
+    return judge(name, code, time.monotonic() - began, output, timeout)
+
+
+def announce(outcome: Outcome) -> Outcome:
+    state = f"FAIL {outcome.name} ({outcome.reason})" if outcome.reason else f"PASS {outcome.name}"
+    print(f"{state} {outcome.tests} tests {outcome.seconds:.1f} s", flush=True)
+    return outcome
+
+
+def close(pool: ThreadPoolExecutor, groups: Groups) -> None:
+    pool.shutdown(wait=False, cancel_futures=True)
+    groups.stop()
+    pool.shutdown(wait=True)
+
+
+def run_all(names: list[str], jobs: int, job: functools.partial[Outcome], groups: Groups) -> list[Outcome]:
     pool = ThreadPoolExecutor(max_workers=jobs)
     try:
-        futures = [pool.submit(run_file, n, start, base / n, timeout, groups) for n in names]
-        for future in as_completed(futures):
-            outcome = future.result()
-            outcomes.append(outcome)
-            state = f"FAIL {outcome.name} ({outcome.reason})" if outcome.reason else f"PASS {outcome.name}"
-            print(f"{state} {outcome.tests} tests {outcome.seconds:.1f} s", flush=True)
+        futures = [pool.submit(job, name) for name in names]
+        return [announce(future.result()) for future in as_completed(futures)]
     finally:
-        pool.shutdown(wait=False, cancel_futures=True)
-        groups.stop()
-        pool.shutdown(wait=True)
-    return outcomes
+        close(pool, groups)
 
 
-def report(outcomes: list[Outcome], jobs: int, seconds: float) -> bool:
-    failed = sorted((o for o in outcomes if o.reason), key=lambda o: o.name)
-    for o in failed:
+def print_failures(outcomes: list[Outcome]) -> None:
+    for o in sorted(outcomes, key=lambda o: o.name):
         print(f"\n===== {o.name} ({o.reason}): full output =====\n{o.output}", flush=True)
+
+
+def print_slowest(outcomes: list[Outcome]) -> None:
     print("\nSlowest files:")
     for o in sorted(outcomes, key=lambda o: -o.seconds)[:SLOWEST]:
         print(f"  {o.seconds:7.1f} s {o.name}")
+
+
+def result_line(outcomes: list[Outcome], passed: bool, jobs: int, seconds: float) -> str:
+    status = "PASS" if passed else "FAIL"
     total = sum(o.tests for o in outcomes)
-    status = "FAIL" if failed else "PASS"
-    print(f"RESULT: {status} {len(outcomes)} files, {total} tests, {seconds:.1f} s, jobs {jobs}", flush=True)
+    return f"RESULT: {status} {len(outcomes)} files, {total} tests, {seconds:.1f} s, jobs {jobs}"
+
+
+def report(outcomes: list[Outcome], jobs: int, seconds: float) -> bool:
+    failed = [o for o in outcomes if o.reason]
+    print_failures(failed)
+    print_slowest(outcomes)
+    print(result_line(outcomes, not failed, jobs, seconds), flush=True)
     return not failed
 
 
-def main() -> int:
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run each test file of the app-recreate suite in its own process.")
     parser.add_argument("--start", type=Path, default=DEFAULT_START)
     parser.add_argument("--pattern", default="test_*.py")
@@ -144,18 +179,28 @@ def main() -> int:
     args = parser.parse_args()
     if args.jobs < 1 or args.timeout <= 0:
         parser.error("--jobs and --timeout must be positive")
-    start = args.start.resolve()
-    names = test_files(start, args.pattern)
-    if not names:
-        print(f"RESULT: FAIL no file in {start} matches {args.pattern}")
-        return 1
+    return args
+
+
+def run_suite(names: list[str], args: argparse.Namespace) -> bool:
     began = time.monotonic()
     base = Path(tempfile.mkdtemp(prefix="recreate-tests-"))
+    groups = Groups()
+    job = functools.partial(run_file, start=args.start.resolve(), base=base, timeout=args.timeout, groups=groups)
     try:
-        outcomes = run_all(names, start, args.jobs, args.timeout, base)
+        outcomes = run_all(names, args.jobs, job, groups)
     finally:
         shutil.rmtree(base, ignore_errors=True)
-    return 0 if report(outcomes, args.jobs, time.monotonic() - began) else 1
+    return report(outcomes, args.jobs, time.monotonic() - began)
+
+
+def main() -> int:
+    args = parse_args()
+    names = test_files(args.start.resolve(), args.pattern)
+    if not names:
+        print(f"RESULT: FAIL no file in {args.start} matches {args.pattern}")
+        return 1
+    return 0 if run_suite(names, args) else 1
 
 
 if __name__ == "__main__":
