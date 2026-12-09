@@ -792,14 +792,19 @@ def _require_known(e: Export, rel: str, old: tuple[bytes, str] | None) -> None:
         raise _changed(e, rel, problem)
 
 
-def _write(e: Export, root: int, rel: str, change: tuple, journal: Journal, created: list[str] | None) -> None:
-    old, new = change
-    with _parent(root, rel, created) as (parent, name):
-        journal.files.append((rel, old, new))
-        if _swap(parent, name, new, old):
-            return
+def _journaled(journal: Journal, parent: int, name: str, entry: tuple) -> bool:
+    journal.files.append(entry)
+    if _swap(parent, name, entry[2], entry[1]):
+        return True
     journal.files.pop()
-    raise _changed(e, rel, WRITING)
+    return False
+
+
+def _write(e: Export, root: int, entry: tuple, journal: Journal, created: list[str] | None) -> None:
+    with _parent(root, entry[0], created) as (parent, name):
+        if _journaled(journal, parent, name, entry):
+            return
+    raise _changed(e, entry[0], WRITING)
 
 
 def _put(e: Export, root: int, rel: str, item: Item, journal: Journal) -> None:
@@ -808,7 +813,7 @@ def _put(e: Export, root: int, rel: str, item: Item, journal: Journal) -> None:
     if old == (item.data, item.mode):
         return
     _require_known(e, rel, old)
-    _write(e, root, rel, (old, (item.data, item.mode)), journal, journal.dirs)
+    _write(e, root, (rel, old, (item.data, item.mode)), journal, journal.dirs)
 
 
 def _rmdir(root: int, folder: str) -> bool:
@@ -826,7 +831,7 @@ def _drop(e: Export, root: int, rel: str, journal: Journal) -> None:
     if old is None:
         return
     _require_known(e, rel, old)
-    _write(e, root, rel, (old, None), journal, None)
+    _write(e, root, (rel, old, None), journal, None)
     _prune(root, rel)
 
 
