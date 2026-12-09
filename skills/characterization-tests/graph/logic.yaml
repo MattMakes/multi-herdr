@@ -1,0 +1,166 @@
+schema_version: 1
+skill: characterization-tests
+source_digest: "sha256:c20aac1bfd2da7f44b6667def1874973a59c9a7bc254e42a605b06abc5d3a2c8"
+kind: procedure
+intent: >-
+  Pin the present behavior of code, bugs included, before a planned change:
+  take the test points of impact-map.md, choose unit or golden-master level,
+  get the code into a harness, make output deterministic, record each expected
+  value from a failure, widen cases to every changed line, pin the whole
+  behavior surface, mark bugs suspicious_, prove each change point with a
+  deliberate break, write the coverage table and sort the tests after the
+  change.
+triggers:
+  - phrase: "code must be pinned by tests before a refactor or a rewrite"
+    when: "a refactor, move or rewrite touches code with few or no tests"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "nobody knows what the code is supposed to do"
+    when: "users depend on what the code does and no spec exists"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "existing tests do not cover the lines a change will touch"
+    when: "a coverage gap is on the lines of the planned change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Method Use Rule: pin before new code calls an untested function"
+    when: "new code will call an existing function that has no tests"
+    depth: 1
+    source: {file: SKILL.md, section: "When to use it, and when not"}
+  - phrase: "pin a large output with a golden master"
+    when: "a pinch point has a large output, or old and new code must be compared with generated inputs"
+    depth: 1
+    source: {file: references/golden-master.md}
+  - phrase: "output changes between runs or a test is flaky"
+    when: "the code uses time, randomness, ids, map order, threads or async work"
+    depth: 1
+    source: {file: references/nondeterminism.md}
+  - phrase: "update a snapshot after the change"
+    when: "the change is made and a pinned test or snapshot differs"
+    depth: 1
+    source: {file: references/life-cycle.md}
+skill_links:
+  - type: depends_on
+    target: change-impact-map
+    reason: "the test points, use cases and ranked effects come from impact-map.md."
+  - type: composes_with
+    target: seams-and-dependency-breaking
+    when: ["the code does not run in a harness or a value cannot be sensed"]
+    reason: "seams-and-dependency-breaking gets stuck code into a test harness."
+  - type: composes_with
+    target: safe-swap
+    reason: "safe-swap makes the change while these tests stay green and unchanged."
+  - type: composes_with
+    target: mutation-testing
+    when: ["each test needs proof with more mutations than the stop rule's breaks"]
+    reason: "mutation-testing proves the tests with many faults."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "test-oracle-audit judges tests that exist; this skill writes new pins."
+  - type: conflicts_with
+    target: tdd
+    reason: "tdd takes the expected value from a requirement; a characterization test takes it from present behavior."
+scenes:
+  - id: setup
+    type: PREPARE
+    goal: "Choose levels and get the code into a deterministic harness."
+    entry_conditions: ["impact-map.md exists"]
+    exit_conditions: ["1 test calls the code and 2 runs give identical output"]
+    steps:
+      - id: take-test-points
+        when: "impact-map.md exists"
+        do: "List each test point and the effects it must detect from impact-map.md; with no map, run change-impact-map first."
+        check: "each test point and its effects are listed"
+        source: {file: SKILL.md, section: Procedure}
+      - id: choose-level
+        when: "test points are listed"
+        do: "Choose a unit test or a golden master for each test point and write the reason."
+        check: "each test point has a level and a reason"
+        needs: [take-test-points]
+        source: {file: SKILL.md, section: Procedure}
+      - id: get-into-harness
+        when: "a level is chosen"
+        do: "Call the code from a test with the simplest setup and the existing fixture helpers; for code that will not compile, construct or run, use seams-and-dependency-breaking."
+        check: "1 test calls the code and runs in under 10 seconds"
+        needs: [choose-level]
+        source: {file: SKILL.md, section: Procedure}
+      - id: make-deterministic
+        when: "the code runs in a harness"
+        do: "Inject or scrub time, random values, ids, map order, paths and thread order."
+        check: "2 runs give identical output"
+        needs: [get-into-harness]
+        source: {file: references/nondeterminism.md}
+  - id: record
+    type: ACT
+    goal: "Record present behavior with values copied from failures."
+    entry_conditions: ["the harness is deterministic"]
+    exit_conditions: ["each changed line runs in a test and the behavior surface is pinned"]
+    steps:
+      - id: record-loop
+        when: "the harness is deterministic"
+        do: "Assert a known-wrong value, run to see it fail, copy the actual value into the test, run to pass, and name the test for the fact."
+        check: "each expected value came from a failure message or a recorded file"
+        needs: [make-deterministic]
+        source: {file: references/record-loop.md}
+      - id: widen-cases
+        when: "the first cases are recorded"
+        do: "Add cases for boundaries, fallbacks, conversions and each touched branch, proving each branch runs with coverage or a temporary fault."
+        check: "each changed line runs in a test"
+        needs: [record-loop]
+        source: {file: SKILL.md, section: Procedure}
+      - id: pin-behavior-surface
+        when: "cases are widened"
+        do: "Pin return values, mutated state, files, database rows, network requests, consumed logs, errors, panics, exit codes and resource limits."
+        check: "each surface item is pinned, not observable, or listed with a reason"
+        needs: [widen-cases]
+        source: {file: references/behavior-surface.md}
+      - id: handle-suspicious
+        when: "a recorded value looks like a bug"
+        do: "Keep the actual value, prefix the test name with suspicious_, and report the input and output without a fix."
+        check: "a search for suspicious lists each report"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: prove
+    type: VERIFY
+    goal: "Prove each change point is caught and cover the map."
+    entry_conditions: ["the behavior surface is pinned"]
+    exit_conditions: ["the stop rule holds and the coverage table is complete"]
+    steps:
+      - id: apply-stop-rule
+        when: "the behavior surface is pinned"
+        do: "Break each change point deliberately and confirm a test fails at an assertion; after 3 failed attempts make the change smaller."
+        check: "a break log exists for each change point"
+        needs: [pin-behavior-surface]
+        source: {file: references/stop-rule-and-coverage.md}
+      - id: write-coverage-table
+        when: "the stop rule holds"
+        do: "Write 1 row per use case and ranked effect of the map with its test or the reason it has none."
+        check: "no row of the map is missing from the table"
+        needs: [apply-stop-rule]
+        source: {file: SKILL.md, section: Output}
+  - id: commit
+    type: FINALIZE
+    goal: "Commit test code only and run the life cycle after the change."
+    entry_conditions: ["the coverage table is complete"]
+    exit_conditions: ["the characterization commit holds test code and data only"]
+    steps:
+      - id: review-and-commit
+        when: "the coverage table is complete"
+        do: "Read the full diff, remove every temporary fault, and commit test code and data only; seams go in their own structure commits."
+        check: "the production diff of the commit is empty or holds only the reviewed structure change"
+        needs: [write-coverage-table]
+        source: {file: SKILL.md, section: Procedure}
+      - id: run-life-cycle
+        when: "the planned change is made"
+        do: "Keep, rewrite or delete each test with evidence; treat a changed snapshot as a behavior change that needs a decision."
+        check: "each test has a keep, rewrite or delete decision"
+        needs: [review-and-commit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/life-cycle.md}
+findings:
+  - code: other
+    severity: low
+    detail: "Step 12 runs after safe-swap makes the change, so the life-cycle step of this skill depends on work done in another skill."
+    target: run-life-cycle
