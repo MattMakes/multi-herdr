@@ -5,13 +5,14 @@ import json
 import os
 import shlex
 import subprocess
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from base import FLEET_ENV, REPO, RecreateTestCase, approve_drafts, git, git_repo, load_schema, write_files
 
-from intakelib.recreate import authority, export, gate2, runner, state
+from intakelib.recreate import app_roles, authority, export, gate2, runner, state
 
 LOGO = b"\x89PNG\r\n\x1a\nthe outside logo bytes 7f3a"
 MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person.\n"
@@ -77,6 +78,23 @@ def verify_record(task_id: str, unit: str, status: str, rows: list[dict]) -> dic
     return {"unit_id": unit, "status": status, "task_id": task_id, "verified": "2026-12-08T00:00:00+00:00",
             "files": rows, "fix_iterations": 0, "max_fix_iterations": 3, "blocked_by": [], "reasons": [],
             "checks": []}
+
+
+def bound_review(c: Path, unit: str) -> None:
+    t = state.load(str(c))
+    review = t.k / "units" / unit / "review.json"
+    review.parent.mkdir(parents=True, exist_ok=True)
+    review.write_text(json.dumps({"role": "reviewer", "unit": unit, "verdict": "pass"}), encoding="utf-8")
+    log = app_roles.log_path(t)
+    state.private_root(log.parent)
+    wid = f"reviewer-{time.time_ns()}@unit-{unit}"
+    start = {"kind": "start", "id": wid, "role": "reviewer", "unit": unit,
+             "status_file": str(t.k / "units" / unit / "status" / f"{wid}.json"),
+             "inputs": app_roles.review_inputs(t, unit)}
+    end = {"kind": "end", "id": wid, "state": "done", "report_sha256": sha(review),
+           "tree_sha256": app_roles.clean_tree(t, unit)}
+    with log.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(start) + "\n" + json.dumps(end) + "\n")
 
 
 def committed(root: Path) -> dict[str, tuple[str, bytes]]:
@@ -194,6 +212,7 @@ class PipelineCase(RecreateTestCase):
 
     def bind_record(self, cap: str, status: str, paths: list[str], task_id: str | None = None) -> Path:
         rows = [file_row(self.k, p) for p in sorted(paths)]
+        bound_review(self.c, self.unit(cap))
         return self.bind(self.c / "units" / self.unit(cap) / "verify.json",
                          verify_record(task_id or self.c.name, self.unit(cap), status, rows))
 
@@ -204,6 +223,7 @@ class PipelineCase(RecreateTestCase):
 
     def bind_scaffold(self, *extra: str) -> None:
         rows = [file_row(self.k, f"out/{rel}") for rel in sorted((*SCAFFOLD, *extra))]
+        bound_review(self.c, SCAFFOLD_UNIT)
         self.bind(self.c / "units" / SCAFFOLD_UNIT / "verify.json",
                   verify_record(self.c.name, SCAFFOLD_UNIT, "passed", rows))
 

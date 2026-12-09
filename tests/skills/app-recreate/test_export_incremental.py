@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from base import RecreateTestCase, approve_drafts, bind, git, git_repo, write_files
-from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, committed, file_row, verify_record
+from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, bound_review, committed, file_row, verify_record
 
 from intakelib.recreate import export, state
 
@@ -145,13 +145,17 @@ class IncrementalCase(RecreateTestCase):
         files = {**CODE, **(code or {})}
         scaffold = SCAFFOLD if scaffold is None else scaffold
         write_files(k / "out", scaffold)
-        bind(c, c / "units" / SCAFFOLD_UNIT / "verify.json",
-             verify_record(c.name, SCAFFOLD_UNIT, "passed", [file_row(k, f"out/{rel}") for rel in sorted(scaffold)]))
         for cap in caps:
             unit = self.unit(cap)
             write_files(k / "units" / unit / "out", files[cap])
             for rel, mode in (modes or {}).get(cap, {}).items():
                 (k / "units" / unit / "out" / rel).chmod(mode)
+        bound_review(c, SCAFFOLD_UNIT)
+        bind(c, c / "units" / SCAFFOLD_UNIT / "verify.json",
+             verify_record(c.name, SCAFFOLD_UNIT, "passed", [file_row(k, f"out/{rel}") for rel in sorted(scaffold)]))
+        for cap in caps:
+            unit = self.unit(cap)
+            bound_review(c, unit)
             paths = [f"units/{unit}/out/{rel}" for rel in files[cap]] + [f"out/{rel}" for rel in scaffold]
             rows = [file_row(k, p) for p in sorted(paths)]
             bind(c, c / "units" / unit / "verify.json",
