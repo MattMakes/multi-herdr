@@ -667,9 +667,9 @@ class HandoffLeakageTest(HandoffCase):
         set_at(spec, THEN, prose)
         set_at(spec, DATA, data)
         task = self.task()
-        started = time.perf_counter()
+        started = time.process_time()
         app_scan.scan_spec(spec, task)
-        return time.perf_counter() - started
+        return time.process_time() - started
 
     def test_scan_time_grows_linearly_with_the_input(self) -> None:
         shapes = {"lines-and-slashes": lambda n: ("1:\n" * n + "x/" * n + " a" * n,
@@ -685,9 +685,9 @@ class HandoffLeakageTest(HandoffCase):
         files = [*INVENTORY["files"], {**INVENTORY["files"][0], "path": "a/" * depth + "x.js"}]
         bind(self.c, self.c / "inventory.json", {**INVENTORY, "files": files})
         scan = app_scan.Scan(app_scan.load_wall(self.task()), frozenset())
-        started = time.perf_counter()
+        started = time.process_time()
         scan.paths(text)
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
         self.assertNotIn("source-path", scan.found)
         return elapsed
 
