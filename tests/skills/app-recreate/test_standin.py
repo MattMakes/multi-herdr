@@ -1535,6 +1535,29 @@ class EvidenceTest(StandinTestCase):
                 self.assertIn("standin build recorded", r.stderr)
                 self.assertFalse(self.bundle_path.exists())
 
+    def sanitized_target(self, target: str) -> subprocess.CompletedProcess:
+        bundle = self.build_scenario([scenario_step(0, HTTP_ASSERT)])
+        check = bundle["scenarios"][0]["checks"][0]["check"]
+        self.assertEqual(bundle["scenarios"][0]["steps"][check["step"]]["target"], "/api/todos/3")
+        bundle["scenarios"][0]["steps"][check["step"]]["target"] = target
+        self.assertEqual(standin.schema_errors(bundle), [])
+        self.draft_path.write_text(json.dumps(bundle), encoding="utf-8")
+        self.approve()
+        self.sanitize()
+        return self.publish()
+
+    def test_publish_refuses_a_checked_step_that_calls_another_endpoint(self) -> None:
+        for target in ("/api/config", "/api/unrecorded"):
+            with self.subTest(target):
+                r = self.sanitized_target(target)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("standin build recorded", r.stderr)
+                self.assertFalse(self.bundle_path.exists())
+
+    def test_publish_accepts_a_sanitizer_change_of_an_identifier_in_the_target(self) -> None:
+        r = self.sanitized_target("/api/todos/99")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_publish_accepts_a_sanitizer_change_of_wire_data(self) -> None:
         self.build_scenario([scenario_step(0, HTTP_ASSERT)])
         draft = json.loads(self.draft_path.read_text(encoding="utf-8"))

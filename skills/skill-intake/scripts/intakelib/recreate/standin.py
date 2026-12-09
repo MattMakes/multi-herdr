@@ -1514,14 +1514,19 @@ def declared_sha256(declared: list[str]) -> str:
     return hashlib.sha256(json.dumps(sorted(set(declared))).encode("utf-8")).hexdigest()
 
 
-def _claim(scenario: dict) -> dict:
-    steps = [[x["origin"], x["method"], x["expect"]["status"]] for x in scenario["steps"]]
+def _step_claim(bundle: dict, step: dict) -> list:
+    templates = sorted(t for _, t in _endpoint_of(bundle, step["origin"], step["method"], _path(step["target"])))
+    return [step["origin"], step["method"], step["expect"]["status"], templates]
+
+
+def _claim(bundle: dict, scenario: dict) -> dict:
+    steps = [_step_claim(bundle, x) for x in scenario["steps"]]
     return {"scenario_id": scenario["scenario_id"], "units": scenario["units"], "capture": scenario["capture"],
             "checks": scenario["checks"], "steps": steps}
 
 
 def claims_sha256(bundle: dict) -> str:
-    claims = [_claim(s) for s in bundle["scenarios"]]
+    claims = [_claim(bundle, s) for s in bundle["scenarios"]]
     return hashlib.sha256(json.dumps(claims, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -1590,8 +1595,9 @@ def _parsed(data: bytes) -> dict:
 
 def _same_claims(t: Task, bundle: dict) -> dict:
     if build_record(t).get("claims_sha256") != claims_sha256(bundle):
-        raise TaskError(f"refused {DRAFT_KEY}: it changes the units, capture losses, checks or steps of a scenario "
-                        "that standin build recorded; a sanitizer changes wire data only; run standin build again")
+        raise TaskError(f"refused {DRAFT_KEY}: it changes the units, capture losses, checks, or the origin, method, "
+                        "status or endpoint template of a step of a scenario that standin build recorded; a sanitizer "
+                        "changes wire data only, and a route rename needs a new capture; run standin build again")
     return bundle
 
 
