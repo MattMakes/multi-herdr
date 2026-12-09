@@ -1428,6 +1428,47 @@ class SnapshotTest(Gate2Case):
         self.assertIn("the pass is not current", " ".join(row["reasons"]))
 
 
+class ReportFreshnessTest(Gate2Case):
+    CHAIN = (SCAFFOLD, PRICING, CHECKOUT)
+
+    def save_passes(self) -> None:
+        from intakelib.recreate import gate2
+
+        t = state.load(str(self.c))
+        for unit in self.CHAIN:
+            loaded = gate2.load_unit(t, unit)
+            gate2.save(t, gate2.record(t, loaded, (PASSED, 0, []), []))
+
+    def outcome(self, unit: str) -> str:
+        from intakelib.recreate import app_report, cmd_status
+
+        units = [{"unit": u, "state": PASSED} for u in self.CHAIN]
+        with mock.patch.object(cmd_status, "report", return_value={"units": units}):
+            report = app_report.build(state.load(str(self.c)))
+        return next(r for r in report["capabilities"] if r.get("clean_id") == unit)["outcome"]
+
+    def test_pass_shows_while_the_chain_is_current(self) -> None:
+        self.save_passes()
+        self.assertEqual(self.outcome(CHECKOUT), PASSED)
+
+    def test_upstream_edit_makes_the_dependent_pass_pending(self) -> None:
+        self.save_passes()
+        write(self.out(PRICING) / "notes.txt", "a later edit\n")
+        self.assertEqual(self.outcome(CHECKOUT), "pending")
+
+    def test_upstream_mode_edit_makes_the_dependent_pass_pending(self) -> None:
+        self.save_passes()
+        (self.out(PRICING) / "tests" / "test_core.py").chmod(0o755)
+        self.assertEqual(self.outcome(CHECKOUT), "pending")
+
+    def test_unreadable_folder_makes_the_pass_pending(self) -> None:
+        self.save_passes()
+        locked = write(self.out(CHECKOUT) / "locked" / "hidden.py", "VALUE = 1\n").parent
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        self.assertEqual(self.outcome(CHECKOUT), "pending")
+
+
 class InputTest(Gate2Case):
     def test_unit_incident_in_the_authority_root_fails_the_unit(self) -> None:
         from intakelib.recreate import app_domain

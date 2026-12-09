@@ -1597,10 +1597,36 @@ class Run:
         return sorted(self.graph.ancestors(unit) & self.failed())
 
 
-def load_unit(t: Task, unit: str) -> Unit:
+def load_unit(t: Task, unit: str, scaffold: Tree | None = None) -> Unit:
+    scaffold = scaffold or read_tree(t.k, "out")
     if unit == SCAFFOLD:
-        return Unit(unit, read_tree(t.k, "out"), Tree(t.k / "out", "out/"))
-    return Unit(unit, read_tree(t.k, f"units/{unit}/out"), read_tree(t.k, "out"))
+        return Unit(unit, scaffold, Tree(t.k / "out", "out/"))
+    return Unit(unit, read_tree(t.k, f"units/{unit}/out"), scaffold)
+
+
+def _same_files(t: Task, unit: str, doc: dict, scaffold: Tree) -> bool:
+    loaded = load_unit(t, unit, scaffold)
+    return not any(tree.problems for tree in loaded.trees()) and doc["files"] == file_rows(loaded)
+
+
+class Passes:
+    def __init__(self, t: Task, layer: dict[str, list[str]]) -> None:
+        self.t = t
+        self.layer = layer
+        self.scaffold = read_tree(t.k, "out")
+        self.seen: dict[str, bool] = {}
+
+    def own(self, unit: str) -> bool:
+        doc = read_record(self.t, unit)
+        if not doc or doc["status"] != PASSED or app_domain.unit_incident(self.t, unit):
+            return False
+        return _same_files(self.t, unit, doc, self.scaffold) and \
+            app_roles.fresh_record(self.t, unit, self.layer.get(unit, []))
+
+    def current(self, unit: str) -> bool:
+        if unit not in self.seen:
+            self.seen[unit] = self.own(unit) and all(self.current(d) for d in self.layer.get(unit, []))
+        return self.seen[unit]
 
 
 def evaluate(run: Run, unit: Unit, items: dict[str, dict]) -> list[Check]:
@@ -1646,17 +1672,17 @@ def scaffold_ready(run: Run, unit: Unit) -> bool:
     return not scaffold.problems and _scaffold_rows(run.record_of(SCAFFOLD)) == tree_rows(scaffold)
 
 
-def _pinned(run: Run, dep: str) -> Tree | None:
+def _pinned(run: Run, dep: str, passes: Passes) -> Tree | None:
     tree = read_tree(run.t.k, f"units/{dep}/out")
-    doc = run.record_of(dep)
-    if not doc or tree.problems or not tree.real or not app_roles.current_pass(run.t, dep, run.layer):
+    if tree.problems or not tree.real or not passes.current(dep):
         return None
-    kept = [row for row in doc["files"] if row["path"].startswith(tree.prefix)]
+    kept = [row for row in run.record_of(dep)["files"] if row["path"].startswith(tree.prefix)]
     return tree if kept == tree_rows(tree) else None
 
 
 def pin_upstream(run: Run, unit: Unit) -> list[str]:
-    pinned = {dep: _pinned(run, dep) for dep in run.upstream_of(unit.unit_id)}
+    passes = Passes(run.t, run.layer)
+    pinned = {dep: _pinned(run, dep, passes) for dep in run.upstream_of(unit.unit_id)}
     unit.upstream = [tree for tree in pinned.values() if tree]
     return [dep for dep, tree in pinned.items() if tree is None]
 

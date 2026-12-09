@@ -10,6 +10,7 @@ from ..task import Task, TaskError, now
 from . import app_roles, authority, cmd_status, gate1, gate2, state
 
 PENDING, ERROR, INCIDENT = "pending", "error", "incident"
+STALE_STATE = "stale"
 FINAL = frozenset({gate2.PASSED, gate2.FAILED, gate2.BLOCKED, INCIDENT})
 JSON_NAME, MARKDOWN_NAME = "report.json", "report.md"
 NOT_VERIFIED = "GATE 2 did not verify this unit yet"
@@ -105,8 +106,9 @@ def _unit_row(t: Task, cid: str, unknowns: list[str], states: dict[str, str]) ->
     return _current(_stopped(_gate2_row(t, cid, unknowns), state_), state_)
 
 
-def unit_states(t: Task) -> dict[str, str]:
-    return {r["unit"]: r["state"] for r in cmd_status.report(t)["units"]}
+def unit_states(t: Task, passes: gate2.Passes) -> dict[str, str]:
+    board = {r["unit"]: r["state"] for r in cmd_status.report(t)["units"]}
+    return {u: s if s != gate2.PASSED or passes.current(u) else STALE_STATE for u, s in board.items()}
 
 
 def _row(t: Task, unit: str, decision: str, unknowns: list[str], states: dict[str, str]) -> dict:
@@ -160,8 +162,9 @@ def outcome_counts(rows: list[dict]) -> dict[str, int]:
 
 
 def build(t: Task) -> dict:
-    decisions = gate1.require_gate1_approved(t)["capabilities"]
-    states = unit_states(t)
+    decision = gate1.require_gate1_approved(t)
+    decisions = decision["capabilities"]
+    states = unit_states(t, gate2.Passes(t, app_roles.plan(t, decision)["deps"]))
     rows, task_unknowns = capability_rows(t, decisions, states)
     scaffold = scaffold_rows(t, states)
     return {"schema_version": 1, "task_id": t.id, "generation": secrets.token_hex(8), "created": now(),
