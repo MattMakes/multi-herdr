@@ -4,6 +4,8 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -11,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
-from base import RecreateTestCase, bind, write_files
+from base import INTAKE_SCRIPTS, RecreateTestCase, bind, write_files
 
 CASES = {
     "python": (
@@ -338,8 +340,7 @@ class ImportGraphTest(RecreateTestCase):
         self.graph(c)
         before = (c / "graph.json").read_bytes(), (c / "capabilities.json").read_bytes()
         manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
-        manifest["gate1"] = "approved"
-        (c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+        bind(c, c / "task.json", {**manifest, "gate1": "approved"})
         r = self.run_recreate("graph", "--task", str(c))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("GATE 1", r.stderr)
@@ -376,6 +377,17 @@ def tree(root: Path, files: dict[str, str]) -> list[dict]:
 
 
 LANGUAGE = {".py": "python", ".js": "javascript", ".rs": "rust", ".go": "go"}
+
+
+class ImportCycleTest(unittest.TestCase):
+    def test_each_recreate_module_imports_alone(self):
+        names = sorted(p.stem for p in (INTAKE_SCRIPTS / "intakelib" / "recreate").glob("*.py"))
+        self.assertIn("gate1", names)
+        for name in names:
+            with self.subTest(module=name):
+                r = subprocess.run([sys.executable, "-B", "-c", f"import intakelib.recreate.{name}"],
+                                   cwd=INTAKE_SCRIPTS, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
 
 
 class TokenizerTest(unittest.TestCase):

@@ -100,8 +100,7 @@ def _publish(t: task.Task, doc: dict, caps: dict, full: bool) -> int:
 
 def run(args) -> int:
     with state.transition(state.load(args.task)):
-        t = state.load(args.task)
-        curate.check_open(t.manifest)
+        t = curate.require_open(state.load(args.task))
         caps = _require(t, "capabilities.json", "run recreate capabilities first")
         doc = _graph(t, caps["capabilities"])
         _apply(caps, doc["units"]["nodes"])

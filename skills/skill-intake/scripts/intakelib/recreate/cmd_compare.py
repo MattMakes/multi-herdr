@@ -15,14 +15,17 @@ def add_arguments(p) -> None:
     p.add_argument("--map", metavar="FILE", help='JSON object {"outside_id": "internal_id"} for ids that differ')
 
 
+def _notes(report: dict, mapping: dict[str, str]) -> list[str]:
+    hint = compare.no_clean_match_line(report, mapping)
+    return [compare.summary(report), *([hint] if hint else [])]
+
+
 def run(args) -> int:
     outside = compare.load_list(Path(args.outside))
     inside = compare.load_list(Path(args.inside))
     mapping = compare.load_map(Path(args.map)) if args.map else {}
     report = compare.compare(outside, inside, mapping)
     print(json.dumps(report, indent=2, sort_keys=True))
-    print(f"recreate compare: {compare.summary(report)}", file=sys.stderr)
-    hint = compare.no_clean_match_line(report, mapping)
-    if hint:
-        print(f"recreate compare: {hint}", file=sys.stderr)
+    for line in _notes(report, mapping):
+        print(f"recreate compare: {line}", file=sys.stderr)
     return 0

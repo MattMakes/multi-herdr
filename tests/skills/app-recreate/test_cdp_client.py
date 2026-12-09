@@ -1920,7 +1920,8 @@ class RealChromeTest(CdpTestCase):
             self.assertTrue(wait_for(lambda: escaped(tab), 10))
             error = self.assertCode("page_escaped", tab.evaluate, "1")
             self.assertIn("1 closed, 0 not closed", error.message)
-            self.assertEqual(self.pages_of(ws_url, tab.context_id), [tab.target_id])
+            self.assertTrue(wait_for(lambda: self.pages_of(ws_url, tab.context_id) == [tab.target_id], 10),
+                            self.pages_of(ws_url, tab.context_id))
 
     def test_two_workers_share_one_chrome_without_leaks(self):
         state = self.tmp / "chrome"

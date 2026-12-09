@@ -259,14 +259,17 @@ class CapabilityIdentityTest(RecreateTestCase):
             self.assertIn(RULES_UNKNOWN, cap["unknowns"], cap["capability_id"])
 
     def test_each_capability_has_a_clean_id_and_the_map_is_in_the_authority_root(self):
+        from intakelib.recreate import capabilities, state
+
         caps = self.ids(LAYERED)
         clean = {cid: cap["clean_id"] for cid, cap in caps.items()}
-        for cid, value in clean.items():
-            self.assertRegex(value, CLEAN_ID)
-            self.assertNotIn(cid, value)
-        self.assertEqual(len(set(clean.values())), len(clean))
         base = self.state / "app-recreate"
         task_id = next((base / "contaminated").iterdir()).name
+        namer = capabilities.clean_namer(state.id_secret(state.load(str(base / "contaminated" / task_id))))
+        for cid, value in clean.items():
+            self.assertRegex(value, CLEAN_ID)
+            self.assertEqual(value, namer(cid))
+        self.assertEqual(len(set(clean.values())), len(clean))
         mapping = json.loads((base / "authority" / task_id / "capability-ids.json").read_text(encoding="utf-8"))
         self.assertEqual(mapping["ids"], {v: k for k, v in clean.items()})
         for side in ("contaminated", "drafts", "clean"):

@@ -10,8 +10,6 @@ from . import app_audit, app_roles, app_triage, authority, capabilities, cmd_acq
 
 APPROVED, STOPPED = "approved", "stopped"
 NOT_BUILT = ("later", "never")
-GRAPH = app_triage.GRAPH
-DECISION = app_triage.DECISION
 SCHEMA = "gate1-decision"
 MAX_DECISION_BYTES = 1 << 20
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -19,7 +17,7 @@ AFTER_TRIAGE = "after triage wrote the GATE 1 packet; run recreate triage again"
 AFTER_DECISION = "after the GATE 1 packet; the approval does not cover the new audit entries"
 MARKERS = ("skills/copied.json", "teammates/_template.md", "crates/horch-core/tests/skills_catalog.rs")
 DISPOSITIONS = ("build", "later", "never")
-OPEN_PHASES = (app_triage.AWAITING, "gate1-approved")
+APPROVED_PHASE = "gate1-approved"
 GATE_ROLES = ("auditor", "observer")
 STORED = ("task_id", "decided", "packet_sha256", "destination_path", "capabilities", "dependency_policy",
           "target_language")
@@ -308,11 +306,11 @@ def _recorded_stop(t: task.Task) -> bool:
 
 def _not_stopped(t: task.Task) -> None:
     if _recorded_stop(t):
-        raise Gate1Refused(f"task {t.id}: GATE 1 is {STOPPED}: {DECISION} in the operator root is not an approval")
+        raise Gate1Refused(f"task {t.id}: GATE 1 is {STOPPED}: {app_triage.DECISION} in the operator root is not an approval")
 
 
 def _check_open(t: task.Task) -> None:
-    if t.manifest.get("gate1") == STOPPED or t.manifest.get("phase") not in OPEN_PHASES:
+    if t.manifest.get("gate1") == STOPPED or t.manifest.get("phase") not in (app_triage.AWAITING, APPROVED_PHASE):
         raise Gate1Refused(f"task {t.id}: GATE 1 is closed (gate1 {t.manifest.get('gate1')!r}, "
                            f"phase {t.manifest.get('phase')!r})")
 
@@ -329,7 +327,7 @@ def _same_task(t: task.Task, decision: dict) -> None:
 
 
 def decision_path(t: task.Task) -> Path:
-    return state.operator_root(t) / DECISION
+    return state.operator_root(t) / app_triage.DECISION
 
 
 def _write(t: task.Task, record: dict) -> dict:
@@ -367,7 +365,7 @@ def _current(t: task.Task, packet: dict, after: str) -> list[str]:
 
 def _judged_graph(t: task.Task, packet: dict) -> dict:
     judged = packet.get("cycles") or {}
-    if judged.get("graph") is not True or not os.path.lexists(t.c / GRAPH):
+    if judged.get("graph") is not True or not os.path.lexists(t.c / app_triage.GRAPH):
         raise Gate1Refused(f"task {t.id}: the GATE 1 packet has no graph of the current capability list; "
                            f"{app_triage.GRAPH_HINT}")
     return judged
@@ -375,10 +373,10 @@ def _judged_graph(t: task.Task, packet: dict) -> dict:
 
 def _graph(t: task.Task, packet: dict, ids: list[str]) -> authority.Trusted:
     judged = _judged_graph(t, packet)
-    graph = authority.trusted(t, t.c / GRAPH)
+    graph = authority.trusted(t, t.c / app_triage.GRAPH)
     listed = (packet.get("capability_list") or {}).get("sha256")
     if graph.sha256 != judged.get("sha256") or not app_triage.graph_matches(graph.doc, listed, ids):
-        raise Gate1Refused(f"task {t.id}: C/{GRAPH} differs from the graph in the GATE 1 packet; "
+        raise Gate1Refused(f"task {t.id}: C/{app_triage.GRAPH} differs from the graph in the GATE 1 packet; "
                            f"{app_triage.GRAPH_HINT}")
     return graph
 
@@ -432,7 +430,7 @@ def _refusal(t: task.Task, decision: dict) -> str | None:
     missing = [k for k in STORED if k not in decision]
     invalid = app_triage.schema_errors(decision, SCHEMA) or decision.get("proceed") is not True
     if invalid or missing or decision.get("task_id") != t.id:
-        return f"task {t.id}: {DECISION} is not an approval of this task (missing {', '.join(missing) or 'none'})"
+        return f"task {t.id}: {app_triage.DECISION} is not an approval of this task (missing {', '.join(missing) or 'none'})"
     return None
 
 
@@ -440,7 +438,7 @@ def _approval(t: task.Task) -> dict:
     path = decision_path(t)
     if not os.path.lexists(path):
         raise Gate1Refused(f"task {t.id}: GATE 1 is {t.manifest.get('gate1') or 'not run'}, not approved: "
-                           f"no {DECISION} in the operator root")
+                           f"no {app_triage.DECISION} in the operator root")
     decision = authority.trusted(t, path).doc
     refusal = _refusal(t, decision)
     if refusal:
@@ -450,8 +448,8 @@ def _approval(t: task.Task) -> dict:
 
 def _graph_bound(t: task.Task, decision: dict) -> None:
     bound = decision.get("graph_sha256")
-    if bound is not None and authority.trusted(t, t.c / GRAPH).sha256 != bound:
-        raise Gate1Refused(f"task {t.id}: C/{GRAPH} changed after the GATE 1 decision")
+    if bound is not None and authority.trusted(t, t.c / app_triage.GRAPH).sha256 != bound:
+        raise Gate1Refused(f"task {t.id}: C/{app_triage.GRAPH} changed after the GATE 1 decision")
 
 
 def require_gate1_approved(t: task.Task) -> dict:

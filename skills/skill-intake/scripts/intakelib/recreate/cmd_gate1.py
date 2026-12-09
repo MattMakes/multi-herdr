@@ -6,7 +6,7 @@ import shlex
 import sys
 
 from .. import task
-from . import gate1, state
+from . import app_triage, gate1, state
 
 HELP = "record the operator's GATE 1 decision, or check that GATE 1 is approved"
 EXIT = {gate1.APPROVED: 0, gate1.STOPPED: 4}
@@ -20,7 +20,7 @@ def add_arguments(p) -> None:
 
 
 def _summary(status: str, decision: dict) -> str:
-    return json.dumps({"gate1": status, "decision": gate1.DECISION, **gate1.groups(decision),
+    return json.dumps({"gate1": status, "decision": app_triage.DECISION, **gate1.groups(decision),
                        "target_language": decision.get("target_language"),
                        "destination_path": decision.get("destination_path")})
 
