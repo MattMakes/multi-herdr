@@ -323,18 +323,21 @@ def _substitution_depth(depth: int, line: str, i: int) -> int:
     return depth - 1 if line[i] == ")" and depth else depth
 
 
+def _separators(line: str) -> list[int]:
+    quotes, depth, found = _Quotes(), 0, []
+    for i, ch in enumerate(line):
+        if quotes.bare(ch):
+            depth = _substitution_depth(depth, line, i)
+            if ch == ";" and not depth:
+                found.append(i)
+    return found
+
+
 def _statements(line: str) -> list[str]:
     if len(line) > MAX_LINE:
         return [line]
-    quotes, parts, start, depth = _Quotes(), [], 0, 0
-    for i, ch in enumerate(line):
-        if not quotes.bare(ch):
-            continue
-        depth = _substitution_depth(depth, line, i)
-        if ch == ";" and not depth:
-            parts.append(line[start:i])
-            start = i + 1
-    parts.append(line[start:])
+    cuts = [-1, *_separators(line), len(line)]
+    parts = [line[a + 1:b] for a, b in zip(cuts, cuts[1:])]
     return [p for p in parts if p.strip()] or [line]
 
 
