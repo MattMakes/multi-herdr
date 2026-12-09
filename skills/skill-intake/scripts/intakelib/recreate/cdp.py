@@ -561,12 +561,12 @@ class WebSocket:
 
     def _peer_closed(self, payload: bytes) -> None:
         valid = _valid_close(payload)
-        self._close_frame(payload[:2] if valid else PROTOCOL_CLOSE)
+        self._close_frame(payload[:2] if valid else PROTOCOL_CLOSE, CLOSE_GRACE)
         _refuse(not valid, "protocol", "the endpoint sent an invalid close frame")
         raise CdpError("closed", "the endpoint closed the WebSocket")
 
-    def _close_frame(self, payload: bytes) -> None:
-        if not self._write.acquire(blocking=False):
+    def _close_frame(self, payload: bytes, wait: float = 0.0) -> None:
+        if not self._write.acquire(timeout=wait):
             return
         try:
             _send_all(self._sock, _client_frame(0x8, payload), time.monotonic() + CLOSE_GRACE)

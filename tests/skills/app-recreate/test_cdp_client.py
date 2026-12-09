@@ -502,6 +502,23 @@ class WebSocketTest(CdpTestCase):
                     self.assertTrue(wait_for(lambda: server.closes))
                     self.assertEqual(server.closes[0], (1002).to_bytes(2, "big"))
 
+    def test_the_close_reply_waits_for_a_write_that_holds_the_socket(self):
+        real = cdp._send_all
+
+        def hold_after_text(sock, data, deadline):
+            real(sock, data, deadline)
+            if data[0] == 0x81:
+                time.sleep(0.3)
+
+        cases = [(1001, "closed", 1001), (1005, "protocol", 1002)]
+        for sent, code, reply in cases:
+            with self.subTest(sent=sent), mock.patch.object(cdp, "_send_all", hold_after_text):
+                server = self.mock(lambda peer, msg, sent=sent: peer.send(frame(0x8, sent.to_bytes(2, "big"))))
+                conn = self.connect(server)
+                self.assertCode(code, conn.send, "Bye", timeout=5.0)
+                self.assertTrue(wait_for(lambda: server.closes))
+                self.assertEqual(server.closes[0], reply.to_bytes(2, "big"))
+
     def test_empty_continuation_frames_cannot_grow_a_message_without_bound(self):
         raw = frame(0x1, b"{", fin=False) + frame(0x0, b"", fin=False) * 100_000
         conn = self.connect(self.mock(lambda peer, msg: peer.send(raw)))
