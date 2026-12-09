@@ -760,7 +760,7 @@ ROOT_RULES = (
     (_not_plain, "is not an absolute real path without symlinks, . or .. parts"),
     (_not_folder, "is not a folder"),
     (_holds_home, "is the home folder or holds it"),
-    (_near_hidden, "holds a hidden folder or is inside one"),
+    (_near_hidden, "holds a hidden folder or a state base, or is inside one"),
     (_near_credentials, f"holds or is inside a place that can hold credentials ({', '.join(CREDENTIAL_PLACES)})"),
     (_holds_credential_file, "holds a credential file that is not an empty regular file, or a folder that cannot "
                              "be read"),
@@ -790,7 +790,8 @@ def _refuse_root(root: str, hidden: list[str]) -> None:
 
 def toolchain_roots(t: Task) -> list[str]:
     roots = _toolchain_list(t)
-    hidden = hidden_paths(t) if roots else []
+    bases = [os.path.realpath(b) for b in {t.base, state.default_base()} if b.exists()]
+    hidden = [*hidden_paths(t), *bases] if roots else []
     for root in roots:
         _refuse_root(root, hidden)
     return sorted(set(roots))
@@ -1604,9 +1605,13 @@ def load_unit(t: Task, unit: str, scaffold: Tree | None = None) -> Unit:
     return Unit(unit, read_tree(t.k, f"units/{unit}/out"), scaffold)
 
 
-def _same_files(t: Task, unit: str, doc: dict, scaffold: Tree) -> bool:
+def unit_rows(t: Task, unit: str, scaffold: Tree | None = None) -> list[dict] | None:
     loaded = load_unit(t, unit, scaffold)
-    return not any(tree.problems for tree in loaded.trees()) and doc["files"] == file_rows(loaded)
+    return None if any(tree.problems for tree in loaded.trees()) else file_rows(loaded)
+
+
+def _bound_now(t: Task, unit: str, layer: dict[str, list[str]]) -> bool:
+    return app_roles.review_bound(t, unit, review_bytes(t, unit)) and app_roles.fresh_record(t, unit, layer.get(unit, []))
 
 
 class Passes:
@@ -1620,8 +1625,7 @@ class Passes:
         doc = read_record(self.t, unit)
         if not doc or doc["status"] != PASSED or app_domain.unit_incident(self.t, unit):
             return False
-        return _same_files(self.t, unit, doc, self.scaffold) and \
-            app_roles.fresh_record(self.t, unit, self.layer.get(unit, []))
+        return doc["files"] == unit_rows(self.t, unit, self.scaffold) and _bound_now(self.t, unit, self.layer)
 
     def current(self, unit: str) -> bool:
         if unit not in self.seen:

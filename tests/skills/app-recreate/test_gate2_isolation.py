@@ -1434,6 +1434,7 @@ class ReportFreshnessTest(Gate2Case):
     def save_passes(self) -> None:
         from intakelib.recreate import gate2
 
+        self.write_scaffold()
         t = state.load(str(self.c))
         for unit in self.CHAIN:
             loaded = gate2.load_unit(t, unit)
@@ -1459,6 +1460,11 @@ class ReportFreshnessTest(Gate2Case):
     def test_upstream_mode_edit_makes_the_dependent_pass_pending(self) -> None:
         self.save_passes()
         (self.out(PRICING) / "tests" / "test_core.py").chmod(0o755)
+        self.assertEqual(self.outcome(CHECKOUT), "pending")
+
+    def test_upstream_review_that_no_reviewer_wrote_makes_the_dependent_pass_pending(self) -> None:
+        self.save_passes()
+        write(self.k / "units" / PRICING / "review.json", {**self.review_doc(PRICING), "status": "partial"})
         self.assertEqual(self.outcome(CHECKOUT), "pending")
 
     def test_unreadable_folder_makes_the_pass_pending(self) -> None:
@@ -1896,7 +1902,8 @@ class TeardownTest(Gate2Case):
         t = state.load(str(self.c))
         self.assertEqual(gate2.toolchain_roots(t), [])
         bad = ["/", os.path.realpath(Path.home()), "toolchain", str(root) + "/../toolchain", str(link),
-               str(root / "missing"), os.path.realpath(self.c), os.path.realpath(self.c.parent.parent)]
+               str(root / "missing"), os.path.realpath(self.c), os.path.realpath(self.c.parent.parent),
+               os.path.realpath(self.k), os.path.realpath(self.out(LEDGER)), os.path.realpath(self.k / "units")]
         for given in bad:
             with self.subTest(root=given):
                 self.approve_toolchains(str(root), given)
