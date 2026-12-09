@@ -28,7 +28,7 @@
           "file": {
             "description": "A path relative to K: units/<unit>/out/<file>, or out/<file> for the shared clean scaffold of unit scaffold.",
             "type": "string",
-            "pattern": "^(units/[A-Za-z0-9][A-Za-z0-9_-]*/)?out/(?!(.*/)?\\.\\.?(/|$))[^/\\n\\r].*$(?!\\n)"
+            "pattern": "^(units/[A-Za-z0-9][A-Za-z0-9_-]*/)?out/(?!(.*/)?\\.\\.?(/|$))[^/\\n\\r][^\\n\\r]*$(?!\\n)"
           },
           "lines": {
             "description": "[start, end], 1-based and inclusive.",
