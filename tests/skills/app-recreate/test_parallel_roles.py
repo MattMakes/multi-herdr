@@ -939,11 +939,19 @@ class IncidentAuthorityTest(ParallelRolesTest):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn(f"unit {CART} has a domain incident", r.stderr)
 
-    def test_a_c_incident_with_no_record_in_a_still_halts(self) -> None:
+    def test_only_the_authority_record_of_an_incident_stops_work(self) -> None:
         write(self.c / "contaminated" / "incidents" / "inc-00000000.json", {"checks": ["domain-snapshot"]})
         write(self.c / "units" / STOCK / "incidents" / "inc-00000001.json", {"checks": ["domain-snapshot"]})
-        self.assertTrue(app_domain.halted(self.task))
+        self.assertFalse(app_domain.halted(self.task))
+        self.assertFalse(app_domain.unit_incident(self.task, STOCK))
+        self.assertFalse(self.status()["halted"])
+        task_record, _ = app_domain.incident_folders(self.task, None)
+        unit_record, _ = app_domain.incident_folders(self.task, STOCK)
+        write(unit_record / "inc-00000001.json", {"checks": ["domain-snapshot"]})
         self.assertTrue(app_domain.unit_incident(self.task, STOCK))
+        self.assertFalse(app_domain.halted(self.task))
+        write(task_record / "inc-00000000.json", {"checks": ["domain-snapshot"]})
+        self.assertTrue(app_domain.halted(self.task))
 
     def test_status_shows_the_halt_when_a_downstream_record_is_broken(self) -> None:
         self.task_halt()
@@ -1026,9 +1034,10 @@ class ObserverPlanTest(ParallelRolesTest):
         start = self.spawn("observer", "--run-id", "smoke")
         plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
         self.settle_ok(start, [plan])
-        bind(self.c, self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": "0" * 64})
+        record = self.c / "runs" / "r-0123456789abcdef" / "run.json"
+        bind(self.c, record, {"plan": "runs/smoke.json", "plan_sha256": "0" * 64, "status": "ok"})
         self.assertIn("observe-run", [a["step"] for a in self.next_actions()])
-        bind(self.c, self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": sha256(plan)})
+        bind(self.c, record, {"plan": "runs/smoke.json", "plan_sha256": sha256(plan), "status": "ok"})
         self.assertNotIn("observe-run", [a["step"] for a in self.next_actions()])
 
 

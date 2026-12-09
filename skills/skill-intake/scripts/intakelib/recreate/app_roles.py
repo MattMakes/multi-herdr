@@ -677,7 +677,7 @@ def _next_number(folder: Path, role: str) -> int:
 def audit_digest(t: Task) -> str | None:
     try:
         return app_audit.digest(t.c)
-    except app_audit.AuditError:
+    except (app_audit.AuditError, OSError):
         return "unreadable"
 
 
@@ -1058,8 +1058,22 @@ def _spec_item(t: Task, unit: str) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+def _review_deps(t: Task, unit: str) -> list[str]:
+    try:
+        return plan(t, gate1.require_gate1_approved(t))["deps"].get(unit, [])
+    except TaskError:
+        return []
+
+
+def _read_trees(t: Task, unit: str) -> dict:
+    trees = {d: clean_tree(t, d) for d in _review_deps(t, unit)}
+    standin = trusted_sha(t, t.k / STANDIN_BUNDLE) if unit != SCAFFOLD and _http_unit(t, unit) else None
+    return {"trees": trees, "standin_sha256": standin}
+
+
 def review_inputs(t: Task, unit: str) -> dict:
-    return {"spec_sha256": _spec_item(t, unit), "contract_sha256": trusted_sha(t,t.k / "contract-record.json")}
+    return {"spec_sha256": _spec_item(t, unit), "contract_sha256": trusted_sha(t, t.k / "contract-record.json"),
+            **_read_trees(t, unit)}
 
 
 def current_review(t: Task, unit: str) -> dict | None:

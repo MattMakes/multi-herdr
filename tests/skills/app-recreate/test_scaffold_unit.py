@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from base import bind
-from intakelib.recreate import app_roles, state
+from intakelib.recreate import app_domain, app_roles, state
 from test_gate2_isolation import (BLOCKED, BUILD, EXIT_NOT_PASSED, FAILED, NEEDS_FIX, NO_SANDBOX, RATES_JS, Gate2Case,
                                   sha256)
 from test_parallel_roles import (CART, DECISIONS, RECEIPT, SCAFFOLD, SCAFFOLD_FILES, STOCK, WAVE, ParallelRolesTest,
@@ -194,8 +194,10 @@ class ScaffoldGate2Test(Gate2Case):
         self.assertEqual([u["unit_id"] for u in out["units"]], sorted([SCAFFOLD, *BUILD]))
         t = state.load(str(self.c))
         verified = {u: app_roles.entry_ns(t, f"C/units/{u}/verify.json") for u in [SCAFFOLD, *BUILD]}
-        units = [u for u in BUILD if verified[u]]
+        statuses = {u["unit_id"]: u["status"] for u in out["units"]}
+        units = [u for u in BUILD if statuses[u] != "waiting"]
         self.assertNotEqual(units, [])
+        self.assertEqual([u for u in units if not verified[u]], [])
         self.assertLess(verified[SCAFFOLD], min(verified[u] for u in units))
         doc = self.scaffold_record()
         self.assertEqual([f["path"] for f in doc["files"]], ["out/pyproject.toml"])
@@ -229,7 +231,8 @@ class ScaffoldGate2Test(Gate2Case):
 
     def test_failed_scaffold_blocks_every_capability_unit(self) -> None:
         self.write_scaffold({"pyproject.toml": MANIFEST})
-        write(self.c / "units" / SCAFFOLD / "incidents" / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
+        folder = app_domain.incident_folders(state.load(str(self.c)), SCAFFOLD)[0]
+        write(folder / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
         code, _ = self.verify(env=NO_SANDBOX)
         self.assertEqual(code, EXIT_NOT_PASSED)
         self.assertEqual(self.scaffold_record()["status"], FAILED)

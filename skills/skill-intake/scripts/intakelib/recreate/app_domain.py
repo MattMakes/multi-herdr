@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import fnmatch
-import json
-import os
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +11,6 @@ from . import authority, state
 
 CHECK = "domain-snapshot"
 SHOWN = 50
-INCIDENT_LIMIT = 1 << 20
 SCAFFOLD = "scaffold"
 STANDIN = "standin"
 RESERVED = (SCAFFOLD, STANDIN)
@@ -209,40 +206,18 @@ def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: d
     return _write(task, worker, _buckets(task, worker, outside(Scope(task, worker, siblings, claims, after), before), after))
 
 
-def _incident_doc(path: Path):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
-        body = f.read(INCIDENT_LIMIT + 1)
-    return json.loads(body) if len(body) <= INCIDENT_LIMIT else None
-
-
-def _halting(path: Path) -> bool:
-    try:
-        doc = _incident_doc(path)
-    except (OSError, ValueError, RecursionError):
+def _recorded_incident(folder: Path) -> bool:
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
         return True
-    checks = doc.get("checks") if isinstance(doc, dict) else None
-    return not isinstance(checks, list) or CHECK in checks
-
-
-def _odd(folder: Path) -> bool:
-    return folder.is_symlink() or (folder.exists() and not folder.is_dir())
-
-
-def _entries(folder: Path) -> list[Path]:
-    return sorted(folder.iterdir()) if folder.is_dir() and not folder.is_symlink() else []
-
-
-def _copy_halts(folder: Path) -> bool:
-    return any(_halting(p) for p in _entries(folder) if p.suffix == ".json")
+    return folder.is_dir() and any(folder.iterdir())
 
 
 def halted(task: Task) -> bool:
-    recorded, copy = incident_folders(task, None)
-    return _odd(recorded) or bool(_entries(recorded)) or _odd(copy) or _copy_halts(copy)
+    return _recorded_incident(incident_folders(task, None)[0])
 
 
 def unit_incident(task: Task, unit: str) -> bool:
-    return any(_odd(folder) or bool(_entries(folder)) for folder in incident_folders(task, unit))
+    return _recorded_incident(incident_folders(task, unit)[0])
 
 
 def missing_snapshot(task: Task, worker: dict) -> dict:

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import sys
 from pathlib import Path
+from unittest import mock
 
 from base import bind, write_files
 from intakelib.recreate import app_audit, app_domain, app_roles, authority, state
@@ -116,7 +118,7 @@ class VerifyStepTest(Gate2NextCase):
         self.assertEqual(self.unit_states()[CART], "passed")
         (self.k / "out" / "src" / "app.py").write_text("def main():\n    return 1\n", encoding="utf-8")
         states = self.unit_states()
-        self.assertEqual((states[SCAFFOLD], states[CART]), ("written", "reviewed"))
+        self.assertEqual((states[SCAFFOLD], states[CART]), ("written", "written"))
         actions = self.next_actions()
         self.assertIn(self.scaffold_action("reviewer"), actions)
         self.assertNotIn(self.verify_step(SCAFFOLD), actions)
@@ -874,6 +876,12 @@ class AuditLogTest(TriageGate1Case):
         path.unlink()
         self.assertIsNone(app_roles.audit_digest(t))
 
+    def test_a_read_fault_of_the_audit_log_is_an_unreadable_digest(self) -> None:
+        c, _ = self.ready()
+        fault = OSError(errno.EIO, "Input/output error")
+        with mock.patch.object(app_audit, "digest", side_effect=fault):
+            self.assertEqual(app_roles.audit_digest(state.load(str(c))), "unreadable")
+
     def test_next_lists_triage_again_after_the_auditor_writes(self) -> None:
         c, _ = self.ready()
         gate = self.gate_step(c)
@@ -993,6 +1001,20 @@ class ReviewBindingTest(Gate2NextCase):
         self.assertEqual(self.next_actions(), [self.scaffold_action("reviewer")])
         self.scaffold_passed()
         self.assertIn(self.spawn_action("reviewer", CART), self.next_actions())
+
+    def test_a_changed_upstream_or_scaffold_needs_a_new_review(self) -> None:
+        self.scaffold_passed()
+        self.pass_unit(CART)
+        self.write_unit(RECEIPT)
+        self.review_unit(RECEIPT, "pass")
+        review = (self.k / "units" / RECEIPT / "review.json").read_bytes()
+        self.assertTrue(app_roles.review_bound(self.task, RECEIPT, review))
+        self.rewrite(CART)
+        self.assertFalse(app_roles.review_bound(self.task, RECEIPT, review))
+        self.out(CART)
+        self.assertTrue(app_roles.review_bound(self.task, RECEIPT, review))
+        (self.k / "out" / "src" / "app.py").write_text("def main():\n    return 1\n", encoding="utf-8")
+        self.assertFalse(app_roles.review_bound(self.task, RECEIPT, review))
 
     def test_a_later_reviewer_error_unbinds_the_earlier_review(self) -> None:
         self.scaffold_passed()
