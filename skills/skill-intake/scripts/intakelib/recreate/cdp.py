@@ -294,7 +294,9 @@ def _await_io(sock: socket.socket, flag: int, deadline: float | None) -> None:
         wait = POLL_SLICE if deadline is None else min(POLL_SLICE, _left(deadline))
         poller = select.poll()
         poller.register(fd, flag)
-        if poller.poll(math.ceil(wait * 1000)):
+        events = poller.poll(math.ceil(wait * 1000))
+        _refuse(any(mask & select.POLLNVAL for _, mask in events), "closed", "the connection is closed")
+        if events:
             return
 
 

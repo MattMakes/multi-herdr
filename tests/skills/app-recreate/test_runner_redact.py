@@ -62,6 +62,7 @@ SEATBELT = DIRECT and PROBE.get("sandbox") == "sandbox-exec"
 NEEDS_SANDBOX = "the host has no usable OS sandbox for direct runs"
 NEEDS_SEATBELT = "the host has no usable Seatbelt for direct runs"
 HOST_PIDS = "a bwrap run has its own PID namespace, so the host cannot check a PID that the app wrote"
+BWRAP_NETWORK = {"declared": errno.ECONNREFUSED, "other": errno.ECONNREFUSED, "external": errno.ENETUNREACH}
 FAKE_REFUSAL = "import sys\nsys.stderr.write('sandbox-exec: sandbox_apply: Operation not permitted\\n')\nsys.exit(71)\n"
 DAEMON = ("import os, sys, time\n"
           "if os.fork() == 0:\n"
@@ -1069,8 +1070,11 @@ class RunnerTests(RecreateCase):
         record = json.loads(r.stdout)
         lines = (self.run_dir(record) / "stdout.log").read_text().splitlines()
         child = dict(line.split("=", 1) for line in lines)
-        self.assertLessEqual(set(child), {"PATH", "LANG", "LC_ALL", "TERM", "HOME", "TMPDIR", "PYTHONDONTWRITEBYTECODE",
-                                          "APP_RECREATE_RUN_ID"})
+        start = os.path.realpath(self.run_dir(record) / "cwd")
+        added = {"sandbox-exec": {}, "bwrap": {"PWD": start}}[record["sandbox"]]
+        self.assertEqual({k: v for k, v in child.items() if k == "PWD"}, added)
+        self.assertLessEqual(set(child) - set(added), {"PATH", "LANG", "LC_ALL", "TERM", "HOME", "TMPDIR",
+                                                       "PYTHONDONTWRITEBYTECODE", "APP_RECREATE_RUN_ID"})
         self.assertEqual(child["APP_RECREATE_RUN_ID"], record["run_id"])
         tmp = os.path.realpath(self.run_dir(record) / "tmp")
         self.assertEqual(child["HOME"], tmp)
@@ -1096,9 +1100,12 @@ class RunnerTests(RecreateCase):
         denied = (errno.EPERM, errno.EACCES, errno.ENETUNREACH)
         r, record = self.observe(code)
         closed = json.loads((self.run_dir(record) / "stdout.log").read_text())
-        self.assertIn(closed["declared"], denied)
-        self.assertIn(closed["other"], denied)
-        self.assertIn(closed["external"], denied)
+        if record["sandbox"] == "bwrap":
+            self.assertEqual({k: closed[k] for k in ("declared", "other", "external")}, BWRAP_NETWORK)
+        else:
+            self.assertIn(closed["declared"], denied)
+            self.assertIn(closed["other"], denied)
+            self.assertIn(closed["external"], denied)
         self.assertEqual(closed["dns"], "failed")
         self.assertEqual(record["loopback_ports"], [])
         if not SEATBELT:

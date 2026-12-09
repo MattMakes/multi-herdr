@@ -379,13 +379,17 @@ def sandbox_kind() -> str | None:
     return sandbox.kind()
 
 
+def _bwrap_system(bwrap: str) -> list[str]:
+    cmd = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--proc", "/proc", "--dev", "/dev"]
+    return cmd + [arg for path in LINUX_READ for arg in ("--ro-bind-try", path, path)]
+
+
 def _probe_argv() -> tuple[str | None, list[str]]:
     if sys.platform == "darwin" and Path(sandbox.SANDBOX_EXEC).exists():
         return "sandbox-exec", [sandbox.SANDBOX_EXEC, "-p", PROBE_PROFILE, "/usr/bin/true"]
     bwrap = shutil.which("bwrap") if sys.platform.startswith("linux") else None
     if bwrap:
-        return "bwrap", [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-all", "--die-with-parent",
-                         "--", "true"]
+        return "bwrap", [*_bwrap_system(bwrap), "--remount-ro", "/", "--", "true"]
     return None, []
 
 
@@ -558,11 +562,10 @@ def _masks(hidden: list[str]) -> list[str]:
 
 
 def bwrap_argv(layout: Layout, hidden: list[str]) -> list[str]:
-    cmd = [shutil.which("bwrap") or "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
-           "--proc", "/proc", "--dev", "/dev"]
-    cmd += [arg for path in LINUX_READ for arg in ("--ro-bind-try", path, path)]
+    cmd = _bwrap_system(shutil.which("bwrap") or "bwrap")
     return cmd + _masks(hidden) + ["--ro-bind", layout.quarantine, layout.quarantine, "--bind", layout.cwd,
-                                   layout.cwd, "--bind", layout.tmp, layout.tmp, "--chdir", layout.start, "--"]
+                                   layout.cwd, "--bind", layout.tmp, layout.tmp, "--remount-ro", "/",
+                                   "--chdir", layout.start, "--"]
 
 
 def _wrap(kind: str, layout: Layout, request: Request) -> list[str]:

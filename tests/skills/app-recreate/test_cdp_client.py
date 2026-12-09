@@ -580,6 +580,17 @@ class WebSocketTest(CdpTestCase):
                 self.assertEqual(outcome.get("code"), "closed")
                 self.assertLess(outcome["seconds"], 2.0)
 
+    def test_a_socket_wait_on_a_descriptor_closed_under_the_socket_is_closed(self):
+        for flag in (select.POLLIN, select.POLLOUT):
+            with self.subTest(flag=flag):
+                ours, peer = socket.socketpair()
+                self.addCleanup(peer.close)
+                os.close(ours.fileno())
+                self.addCleanup(ours.detach)
+                outcome = self.in_thread(lambda: cdp._await_io(ours, flag, None), 5.0)
+                self.assertEqual(outcome.get("code"), "closed")
+                self.assertLess(outcome["seconds"], 1.0)
+
     def test_close_does_not_wait_for_a_blocked_writer(self):
         conn = self.connect(self.mock(stall=True), timeout=30.0)
         codes = []

@@ -876,7 +876,7 @@ def _mounts(reads: list[str], hidden: list[str]) -> list[str]:
 
 def bwrap_argv(argv: list[str], cwd: str, tmp: str, reads: list[str], hidden: list[str]) -> list[str]:
     head = [shutil.which("bwrap") or "bwrap", *BWRAP_FLAGS]
-    return head + _mounts(reads, hidden) + ["--bind", tmp, tmp, "--chdir", cwd, "--", *argv]
+    return head + _mounts(reads, hidden) + ["--bind", tmp, tmp, "--remount-ro", "/", "--chdir", cwd, "--", *argv]
 
 
 def standin_argv(tmp: str, argv: list[str]) -> list[str]:

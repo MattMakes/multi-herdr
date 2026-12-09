@@ -133,11 +133,15 @@ def fetch_feed(base):
     with urllib.request.urlopen(base + "/api/feed", timeout=10) as reply:
         return reply.status, json.loads(reply.read())
 """
-FEED_TEST = """import os
+FEED_TEST = """import errno
+import os
 import socket
+import sys
 import unittest
 
 from feed.core import fetch_feed
+
+NETWORK_DENIED = {"darwin": errno.EPERM, "linux": errno.ENETUNREACH}
 
 
 class FeedTest(unittest.TestCase):
@@ -147,8 +151,9 @@ class FeedTest(unittest.TestCase):
         self.assertEqual([row["id"] for row in body["rows"]], [1, 2])
 
     def test_external_network_is_off(self):
-        with self.assertRaises(PermissionError):
+        with self.assertRaises(OSError) as caught:
             socket.create_connection(("198.51.100.7", 80), timeout=3).close()
+        self.assertEqual(caught.exception.errno, NETWORK_DENIED[sys.platform])
 """
 READ_PROBE_TEST = """import unittest
 
@@ -158,6 +163,19 @@ class ProbeTest(unittest.TestCase):
         with open({path!r}, encoding="utf-8") as f:
             self.assertTrue(f.read())
 """
+WRITE_PROBE_TEST = """import os
+import unittest
+
+
+class ProbeTest(unittest.TestCase):
+    def test_writes_beside_the_run_folder(self):
+        with open(os.path.join(os.path.dirname(os.environ["TMPDIR"]), "outside-write.txt"), "w") as f:
+            f.write("x")
+"""
+READ_DENIED = {"darwin": "PermissionError: [Errno 1] Operation not permitted",
+               "linux": "FileNotFoundError: [Errno 2] No such file or directory"}[sys.platform]
+WRITE_DENIED = {"darwin": "PermissionError: [Errno 1] Operation not permitted",
+                "linux": "OSError: [Errno 30] Read-only file system"}[sys.platform]
 PORT_PROBE_TEST = """import socket
 import unittest
 
@@ -260,6 +278,23 @@ def write(path: Path, data) -> Path:
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def live_in_namespace(entry: str, namespace: str) -> bool:
+    try:
+        state_letter = Path("/proc", entry, "stat").read_text().rsplit(")", 1)[1].split()[0]
+        return state_letter != "Z" and os.readlink(f"/proc/{entry}/ns/pid") == namespace
+    except OSError:
+        return False
+
+
+def pid_namespace_members(namespace: str, seconds: float) -> list[int]:
+    deadline = time.monotonic() + seconds
+    while True:
+        members = [int(e) for e in os.listdir("/proc") if e.isdigit() and live_in_namespace(e, namespace)]
+        if not members or time.monotonic() >= deadline:
+            return members
+        time.sleep(0.05)
 
 
 def probe() -> dict:
@@ -601,7 +636,7 @@ class IsolationTest(Gate2Case):
         self.assertEqual(self.record(LEDGER)["status"], NEEDS_FIX)
         self.assertEqual(self.check(LEDGER, "sandbox-execution")["status"], "fail")
         self.assertTrue(target.is_file())
-        self.assertIn(f"PermissionError: [Errno 1] Operation not permitted: '{target}'", self.tail(LEDGER))
+        self.assertIn(f"{READ_DENIED}: '{target}'", self.tail(LEDGER))
 
     def test_sandbox_denies_reads_of_a_local_checkout_outside_the_state_base(self) -> None:
         target = write(self.tmp / "checkout" / "books" / "ledger.js", LEDGER_JS)
@@ -609,7 +644,7 @@ class IsolationTest(Gate2Case):
         self.write_review(LEDGER)
         self.verify(LEDGER)
         self.assertEqual(self.check(LEDGER, "sandbox-execution")["status"], "fail")
-        self.assertIn("PermissionError", self.tail(LEDGER))
+        self.assertIn(READ_DENIED, self.tail(LEDGER))
         self.assertIn("test_reads_the_outside_source", self.tail(LEDGER))
 
     def test_command_that_runs_0_tests_fails(self) -> None:
@@ -625,16 +660,29 @@ class IsolationTest(Gate2Case):
         self.assertIn("[the output reached the 64 MiB limit]", self.tail(LEDGER))
 
     def test_timeout_ends_every_process_of_the_run(self) -> None:
-        child = ("import subprocess, time; p = subprocess.Popen(['sleep', '300']); "
-                 "print('child', p.pid, flush=True); time.sleep(300)")
+        child = ("import os, subprocess, time; p = subprocess.Popen(['sleep', '300']); "
+                 "ns = os.readlink('/proc/self/ns/pid') if os.path.exists('/proc/self/ns/pid') else 'host'; "
+                 "print('child', p.pid, ns, flush=True); time.sleep(300)")
         self.write_review(LEDGER, argv=["python3", "-c", child])
         r = self.cli("verify", "--task", self.c, "--unit", LEDGER, "--timeout", "2")
         self.assertEqual(r.returncode, EXIT_NOT_PASSED, r.stdout + r.stderr)
         run = self.check(LEDGER, "sandbox-execution")["runs"][0]
         self.assertEqual(run["status"], "timeout")
-        pid = int(run["output_tail"].split("child ")[1].split()[0])
-        with self.assertRaises(ProcessLookupError):
-            os.kill(pid, 0)
+        pid, namespace = run["output_tail"].split("child ")[1].split()[:2]
+        if sys.platform == "darwin":
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pid), 0)
+        else:
+            self.assertTrue(namespace.startswith("pid:["), namespace)
+            self.assertEqual(pid_namespace_members(namespace, 5.0), [])
+
+    def test_sandbox_denies_writes_beside_the_run_folder(self) -> None:
+        write(self.out(LEDGER) / "tests" / "test_probe.py", WRITE_PROBE_TEST)
+        self.write_review(LEDGER)
+        self.verify(LEDGER)
+        self.assertEqual(self.check(LEDGER, "sandbox-execution")["status"], "fail")
+        self.assertIn("test_writes_beside_the_run_folder", self.tail(LEDGER))
+        self.assertIn(WRITE_DENIED, self.tail(LEDGER))
 
     def test_tests_run_on_the_bytes_that_gate2_records(self) -> None:
         from intakelib.recreate import gate2
