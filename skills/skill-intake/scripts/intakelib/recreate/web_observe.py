@@ -729,16 +729,26 @@ class HarImport:
     def __init__(self, recorder: Recorder):
         self.recorder = recorder
         self.pending: dict[str, list[dict]] = {}
+        self.joined: dict[str, tuple[dict, dict]] = {}
         self.maps: dict[str, bytes] = {}
         self.scripts: list[HarEntry] = []
 
-    def _chain(self, tx: dict) -> None:
+    def _chain(self, tx: dict) -> dict | None:
         waiting = self.pending.get(tx["url"], [])
         if _follows(waiting, tx):
             del self.pending[tx["url"]]
             tx["redirects"] = waiting[0]["redirects"] + [hop(waiting[0])]
-        elif len(waiting) > 1:
+            return waiting[0]
+        if len(waiting) > 1:
             self._unresolved(tx["url"], self.pending.pop(tx["url"]))
+        return None
+
+    def _separate(self, tx: dict) -> None:
+        row, prior = self.joined.get(tx["url"], (None, None))
+        if row is not None and row["method"] == tx["method"]:
+            del self.joined[tx["url"]]
+            row["redirects"] = []
+            self._unresolved(tx["url"], [prior])
 
     def _unresolved(self, target: str, waiting: list[dict]) -> None:
         self.recorder.unknown("redirect", target, REDIRECT_REASON)
@@ -747,12 +757,15 @@ class HarImport:
 
     def _record(self, e: HarEntry) -> None:
         tx = _transaction(self.recorder, e)
-        self._chain(tx)
+        self._separate(tx)
+        prior = self._chain(tx)
         target = _redirect_target(e)
         if target:
             self.pending.setdefault(target, []).append(tx)
-        else:
-            self.recorder.add("http", tx)
+            return
+        row = self.recorder.add("http", tx)
+        if row is not None and prior is not None:
+            self.joined[tx["url"]] = (row, prior)
 
     def _frames(self, e: HarEntry) -> None:
         for message in e.frames:

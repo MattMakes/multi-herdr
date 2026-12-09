@@ -1217,9 +1217,13 @@ class LiveCaptureTest(WebCase):
             ("Page.frameNavigated", {"frame": {"id": "F1", "url": ALLOWED + "/home", "loaderId": "L2"}})]
         r = self.capture(mock)
         self.assertEqual(r.returncode, 1, r.stderr)
-        capture = self.capture_of(json.loads(r.stdout))
-        self.assertIn({"kind": "document", "url": ALLOWED + "/home"}, [
-            {"kind": n["kind"], "url": n["url"]} for n in capture["navigations"]])
+        plan = web_observe.LivePlan(web_observe.Output(self.t, []), mock.server.ws_url, cdp.Allowlist([ALLOWED]),
+                                    [ALLOWED], [{"action": "navigate", "url": ALLOWED + "/"}], None, 5.0)
+        mock.events_on["Network.getCookies"] = [
+            ("Page.frameNavigated", {"frame": {"id": "F1", "url": ALLOWED + "/home", "loaderId": "L3"}})]
+        [step] = web_observe.observe_live(plan).steps
+        self.assertEqual(step["error"]["code"], "evidence_missing")
+        self.assertIn({"what": "document", "code": "document_changed"}, step["evidence"]["failures"])
 
     def test_events_the_client_queue_dropped_fail_the_capture(self):
         mock = WebMock(self)
@@ -1423,7 +1427,8 @@ class ScenarioTest(WebCase):
         self.assertEqual(r.returncode, 1, r.stderr)
         record, capture = self.result(r)
         self.assertEqual(record["status"], "failed")
-        self.assertIn({"what": "origin", "code": "origin_refused"}, capture["failures"])
+        self.assertEqual(record["steps"][0]["error"]["code"], "origin_refused")
+        self.assertNotIn({"what": "origin", "code": "origin_refused"}, capture["failures"])
 
     def test_a_page_load_refused_during_step_evidence_stops_the_next_action(self):
         mock = WebMock(self)
