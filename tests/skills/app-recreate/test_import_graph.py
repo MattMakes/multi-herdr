@@ -360,6 +360,29 @@ class ImportGraphTest(RecreateTestCase):
         self.assertIsNotNone(cmd_graph._write(t, doc, caps))
         self.assertEqual((c / "graph.json").read_bytes(), before)
 
+    def test_a_graph_run_that_stops_before_its_record_does_not_block_the_next_run(self):
+        from intakelib.recreate import authority, cmd_graph
+
+        c = self.acquired({"a/one.py": "X = 1\n", "b/two.py": "Y = 2\n"},
+                          [capability("a", ["a/"], ["b"]), capability("b", ["b/"], ["a"])])
+        first, _ = self.graph(c)
+        listing = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
+        listing["capabilities"][0]["title"] = "renamed"
+        bind(c, c / "capabilities.json", listing)
+        held = authority.write_json
+
+        def stop_at_graph(path, data):
+            if path.name == "graph.json.json":
+                raise OSError("disk full")
+            held(path, data)
+
+        with mock.patch.object(authority, "write_json", stop_at_graph):
+            with self.assertRaises(OSError):
+                cmd_graph.run(argparse.Namespace(task=str(c), json=False))
+        again, _ = self.graph(c)
+        self.assertEqual(again["units"]["edges"], first["units"]["edges"])
+        self.assertEqual(again["units"]["breaks"], first["units"]["breaks"])
+
     def test_graph_schema_wants_an_integer_version(self):
         doc = self.analyze({"main.py": "import os\n"}, [])
         self.assertEqual(self.schema_errors(doc, "import-graph"), [])

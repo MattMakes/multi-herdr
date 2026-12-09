@@ -11,6 +11,7 @@ from . import authority, capabilities, curate, graph, state
 
 HELP = "build the coarse import graph, its cycles and the dependency waves of the capabilities"
 UNSET_DIGEST = "0" * 64
+EDGES = "graph-edges.json"
 
 
 def add_arguments(p) -> None:
@@ -30,10 +31,25 @@ class _Earlier(NamedTuple):
     declared: set[tuple[str, str]]
 
 
+def _edges_path(t: task.Task) -> Path:
+    return state.private_root(state.authority_root(t)) / EDGES
+
+
+def _partition(doc: dict) -> dict:
+    pairs = [([e["from"], e["to"]], e["kinds"]) for e in doc["units"]["edges"]]
+    return {"imported": [p for p, kinds in pairs if kinds == ["import"]],
+            "declared": [p for p, kinds in pairs if "declared" in kinds]}
+
+
 def _earlier(t: task.Task) -> _Earlier:
-    edges = _require(t, "graph.json", "")["units"]["edges"] if (t.c / "graph.json").is_file() else []
-    pairs = [((e["from"], e["to"]), e["kinds"]) for e in edges]
-    return _Earlier({p for p, kinds in pairs if kinds == ["import"]}, {p for p, kinds in pairs if "declared" in kinds})
+    path = _edges_path(t)
+    if not path.is_file():
+        return _Earlier(set(), set())
+    try:
+        doc = task.read_json(path)
+        return _Earlier({(a, b) for a, b in doc["imported"]}, {(a, b) for a, b in doc["declared"]})
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise TaskError(f"refused: the graph edge record {path} is not readable ({e})") from None
 
 
 def _declarations(cap: dict, earlier: _Earlier) -> list[str]:
@@ -69,6 +85,7 @@ def _write(t: task.Task, doc: dict, caps: dict) -> str | None:
         state.validate(caps_path, caps, "capability-list")
     except state.SchemaFailure as e:
         return str(e)
+    task.write_json(_edges_path(t), _partition(doc))
     doc["capability_list_sha256"] = authority.record(t, caps_path, caps)
     authority.record(t, graph_path, doc)
     return None
