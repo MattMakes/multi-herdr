@@ -467,7 +467,8 @@ class HttpCase(Gate2NextCase):
         return path
 
     def capture_file(self, folder: str = CAPTURE_FOLDER, transactions: list[dict] | None = None) -> Path:
-        return write(self.c / "runs" / folder / "capture.json", {**capture(transactions), "task_id": self.task.id})
+        data = {**capture(transactions), "task_id": self.task.id}
+        return bind(self.c, self.c / "runs" / folder / "capture.json", data)
 
     def build(self, path: Path) -> None:
         r = self.cli("standin", "build", "--task", self.c, "--capture", path)
@@ -532,7 +533,7 @@ class StandinNextTest(HttpCase):
     def test_a_scenario_folder_gives_its_scenario_and_not_its_capture(self) -> None:
         self.ready_for_writers()
         self.capture_file()
-        scenario = write(self.c / "runs" / CAPTURE_FOLDER / "scenario.json", scenario_record())
+        scenario = bind(self.c, self.c / "runs" / CAPTURE_FOLDER / "scenario.json", scenario_record())
         other = self.capture_file("w-fedcba9876543210")
         self.assertEqual(self.rows(), [self.build_row("--scenario", str(scenario), "--capture", str(other))])
 

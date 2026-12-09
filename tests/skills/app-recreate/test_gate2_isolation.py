@@ -221,8 +221,8 @@ BUNDLE = {
     "origins": ["origin-1"],
     "resources": [],
     "static": [{"endpoint": "e1", "origin": "origin-1", "method": "GET", "target": "/api/feed",
-                "responses": [{"scenario": f"scenario-{n}", "status": 200, "mime": "application/json",
-                               "body": FEED_BODY} for n in (1, 2)]}],
+                "responses": [{"scenario": "scenario-1", "status": 200, "mime": "application/json",
+                               "body": FEED_BODY}]}],
     "coverage": {"endpoints": [{"endpoint_id": "e1", "origin": "origin-1", "method": "GET", "template": "/api/feed",
                                 "mode": "static-replay", "transactions": 2, "reason": None}],
                  "exclusions": [], "counts": {"stateful": 0, "static-replay": 1, "unmodeled": 0}},
@@ -533,7 +533,9 @@ class Gate2Case(RecreateTestCase):
         return "\n".join(r["output_tail"] for r in runs)
 
     def bind_scenarios(self, *scenarios: dict) -> None:
-        bind(self.c, self.k / "standin" / "bundle.json", {**BUNDLE, "scenarios": list(scenarios)})
+        responses = [{**BUNDLE["static"][0]["responses"][0], "scenario": s["scenario_id"]} for s in scenarios]
+        static = [{**BUNDLE["static"][0], "responses": responses}] if responses else []
+        bind(self.c, self.k / "standin" / "bundle.json", {**BUNDLE, "static": static, "scenarios": list(scenarios)})
         self.review_again(ORDERS)
 
     def replay_rows(self, unit: str) -> list[tuple[str, str, list[int]]]:
