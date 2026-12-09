@@ -1,0 +1,208 @@
+schema_version: 1
+skill: ddd-code
+source_digest: "sha256:69ed5fd26a251d8504d7c999b635948ee5b0620459394f7fb8ad9edbe3420543"
+kind: workflow
+intent: >-
+  Step 09 of the DDD chain: tactical design from define.json. Per context,
+  pick the shape from the implementation pattern (transaction script, active
+  record, domain model, event-sourced), design small aggregates that protect
+  true invariants with an Aggregate Design Canvas, application services,
+  driving and driven ports with transports per edge, module paths per
+  deployable and tests per invariant and transition, and write the
+  implementation plan whose Slice 0 holds the architecture fitness test
+  scaffold. Applies Gate 2 remedies. Runs in context, merge or single fleet
+  mode; scaffolding only when explicitly asked, never business logic.
+triggers:
+  - phrase: "aggregates and an Aggregate Design Canvas"
+    when: "a user asks for aggregates, invariants or tactical DDD for a designed system"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "ports and adapters for a bounded context"
+    when: "a user asks for hexagonal architecture or module layout of a context"
+    depth: 0
+    source: {file: references/architecture-and-modules.md}
+  - phrase: "an implementation plan from the DDD design"
+    when: "a user asks for slices or a walking skeleton from the design"
+    depth: 0
+    source: {file: references/templates/implementation-plan.md}
+  - phrase: "continuing after ddd-define"
+    when: "define is done and step 09 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "event-sourced domain model"
+    when: "strategize set event-sourced-domain-model for the context"
+    depth: 1
+    source: {file: references/event-sourcing.md}
+  - phrase: "language-specific skeleton"
+    when: "the detected language is TypeScript, Python, Go, C# or Java/Kotlin"
+    depth: 2
+    source: {file: references/lang-typescript.md}
+  - phrase: "scaffolding, skeleton or stubs"
+    when: "the ticket, manifest notes or orchestrator prompt explicitly asks for scaffolding"
+    depth: 1
+    source: {file: SKILL.md, section: "0. Resolve workspace, depth"}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md and modes.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-define
+    reason: "code reads define.json and the canvases."
+  - type: depends_on
+    target: ddd-strategize
+    reason: "the implementation pattern per context comes from strategize.json."
+  - type: depends_on
+    target: ddd-balance
+    reason: "Gate 2 remedies are settled and the balance relationships are the Slice 0 boundaries."
+  - type: composes_with
+    target: ddd-contracts
+    reason: "ddd-contracts is step 10 and reads code.json."
+  - type: composes_with
+    target: tdd
+    when: ["implementation starts from the plan"]
+    reason: "every invariant and transition gets a named test before code."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, depth, predecessors and Gate 2 remedies."
+    entry_conditions: ["step 09 is assigned"]
+    exit_conditions: ["fleet mode, depth, remedies and the scaffolding flag are known"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 09 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read the contract and modes.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md, section: Requirements}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the absolute ddd dir, fleet mode, mode auto and depth, run ddd validate --status once, read balance.json remedies, and set the scaffolding flag only on an explicit ask."
+        check: "the announce line names fleet mode, depth and workspace"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, depth"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Detect the stack, read the design and pre-fill per context."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["checkpoint 1 is printed and a brief exists per context"]
+    steps:
+      - id: detect-and-read
+        when: "the workspace is resolved"
+        do: "Run ddd code prefill <ddd-dir> --detect, read define.json, every canvas and the upstream JSON, and print checkpoint 1."
+        check: "checkpoint 1 names language, framework, pattern per context and contradictions"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: 1. Gather}
+      - id: prefill-briefs
+        when: "inputs are read"
+        do: "Run ddd code prefill <ddd-dir> (or --context <ctx> in context mode) and read the briefs one at a time, core first."
+        check: "a brief exists under 09-code/.prefill/ for each context in scope"
+        needs: [detect-and-read]
+        source: {file: SKILL.md, section: 2. Pre-fill per context (deterministic)}
+  - id: draft
+    type: REASON
+    goal: "Design each context by its pattern."
+    entry_conditions: ["the briefs are read"]
+    exit_conditions: ["each context has a shape, ports, module path and tests"]
+    steps:
+      - id: design-aggregates
+        when: "a context uses domain-model or event-sourced"
+        do: "Fill an Aggregate Design Canvas per aggregate with true invariants only, explicit transitions including rejected ones, and discover command and event ids."
+        check: "every aggregate command produces at least 1 event"
+        needs: [prefill-briefs]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/aggregate-design.md}
+      - id: design-ports-and-modules
+        when: "the briefs are read"
+        do: "Write 1 application service per command, ports justified by message rows, transports per edge, a module path per deployable, and handlers for each consumed event."
+        check: "every port maps to a message row and the domain layer imports nothing outward"
+        needs: [prefill-briefs]
+        source: {file: references/architecture-and-modules.md}
+      - id: plan-tests
+        when: "the shape is designed"
+        do: "Name a domain test per invariant and per transition and a Given/When/Then test per application service."
+        check: "each invariant has a named test"
+        needs: [design-ports-and-modules]
+        source: {file: SKILL.md, section: Tests}
+      - id: log-guesses
+        when: "the design is drafted"
+        do: "Print status lines A, B and final confirmation, take the conservative option, and record guesses and questions."
+        check: "no question is sent to the operator"
+        needs: [plan-tests]
+        source: {file: SKILL.md, section: "4. Log every guess (modes.md §3) — no questions"}
+  - id: write
+    type: ACT
+    goal: "Write design files, canvases, plan and code.json or the partial."
+    entry_conditions: ["guesses are logged"]
+    exit_conditions: ["design.md exists per context and the plan has Slice 0"]
+    steps:
+      - id: write-design
+        when: "guesses are logged"
+        do: "Write design.md per context and canvases per aggregate; in context mode write only the context folder, the partial and slice proposals in contexts/<ctx>.md."
+        check: "each context in scope has design.md"
+        needs: [log-guesses]
+        source: {file: references/templates/design.md}
+      - id: merge-partials
+        when: "the ticket names merge mode"
+        do: "Run ddd code merge <ddd-dir> and reconcile module paths, shared packages and event consumers across contexts."
+        check: "the merge succeeds and every published event has a consumer-side handler"
+        needs: [write-design]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "`merge` — after every context task of step 09"}
+      - id: write-plan
+        when: "single or merge mode"
+        do: "Write implementation-plan.md with Slice 0 holding 1 fitness test line per relationship and the frozen baseline rule, then Slice 1 for the core pivotal event."
+        check: "Slice 0 names every relationship id with the word test"
+        needs: [write-design]
+        source: {file: references/templates/implementation-plan.md}
+      - id: write-scaffold
+        when: "the scaffolding flag is on"
+        do: "Write only skeleton files with no business logic, listed in scaffold.files with scaffold.generated true and scaffold.root."
+        check: "every scaffold file is listed and holds no business logic"
+        needs: [write-design]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. Write}
+  - id: check
+    type: VERIFY
+    goal: "Check the context partial or the whole step."
+    entry_conditions: ["the files are written"]
+    exit_conditions: ["check-context prints ok: or validated code shows 0 errors"]
+    steps:
+      - id: check-context
+        when: "context mode"
+        do: "Run ddd code check-context <ddd-dir> --context <ctx>."
+        check: "the check prints ok:"
+        needs: [write-design]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Validate}
+      - id: check-and-validate
+        when: "single or merge mode"
+        do: "Write plain_words last, run ddd code check, ddd stamp on code.json and ddd validate <ddd-dir> --step code --no-notes."
+        check: "ddd code check has no error and the validated code: line shows 0 errors"
+        needs: [write-plan]
+        source: {file: SKILL.md, section: 6. Validate}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and summarise."
+    entry_conditions: ["the checks pass"]
+    exit_conditions: ["the step is marked and the summary names ddd-contracts and balance Run 2"]
+    steps:
+      - id: mark-done
+        when: "single or merge mode passes validation"
+        do: "Run ddd mark --dir <ddd-dir> code done --mode auto, or draft when a blocking question remains, without --artifacts."
+        check: "the manifest shows code as done or draft"
+        needs: [check-and-validate]
+        source: {file: SKILL.md, section: 7. Mark (`single` and `merge`)}
+      - id: closing-summary
+        when: "the step is marked or the partial passes"
+        do: "Write 1 message with paths, 3 to 6 findings, open questions, validation and next: ddd-contracts then ddd balance final."
+        check: "the summary names ddd-contracts and ddd balance final"
+        needs: [check-and-validate]
+        source: {file: SKILL.md, section: 8. Close}
+findings:
+  - code: other
+    severity: medium
+    detail: "Merge mode marks the step before ddd validate, while single mode validates before marking; the 2 modes order their gates differently."
+    target: merge-partials
