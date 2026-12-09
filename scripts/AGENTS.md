@@ -13,6 +13,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `deadcode/`: the dead-code check `dead_lint.py`, its keep file `keep.json` and its tests
 - `godot/`: the checks of the `skills/godot-*` skills and their tests
 - `skill-intake/tests/`: the tests of the `skill-intake` skill's tool
+- `skill-intake/run_recreate_tests.py`: the parallel runner of `tests/skills/app-recreate`, 1 process per test file. `script-tests.sh` calls it. Its tests are in `skill-intake/tests/`
 - `live/`: 1 live check per family (`<family>.sh`)
 - `install.sh`, `install.ps1`, `release-prepare.sh`: install and release
 - `herdr-fleet`, `herdr-run`, `remove-zsh-fleet-function`: the launchers that `horch install` places, and the cleanup of the old zsh function
