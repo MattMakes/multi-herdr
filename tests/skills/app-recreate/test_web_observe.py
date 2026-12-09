@@ -643,6 +643,20 @@ class BundleImportTest(WebCase):
         self.assertEqual(capture["scripts"][0]["source_map"]["status"], "decoded")
         self.assertIn("walrusSurrogateHolder", self.prints()["identifiers"])
 
+    def test_a_lone_surrogate_in_the_source_root_keeps_the_import(self):
+        self.record_prints()
+        source_map = ('{"version": 3, "sourceRoot": "lib\\udc80/", "sources": ["main.js"], "names": [], '
+                      '"mappings": "AAAA", "sourcesContent": ["var walrusRootHolder = 1;\\n"]}')
+        root = write_files(self.tmp / "surrogate-root", {
+            "dist/app.js": "var a;\n//# sourceMappingURL=app.js.map\n", "dist/app.js.map": source_map})
+        r = self.web("bundle", "--task", str(self.c), "--bundle", str(root))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        capture = self.capture_of(json.loads(r.stdout))
+        [row] = capture["scripts"][0]["source_map"]["summary"]["sources"]
+        name = "lib\udc80/".encode("utf-8", "surrogatepass").decode("utf-8", "replace") + "main.js"
+        self.assertEqual(row["name"], name)
+        self.assertIn(name, self.prints()["paths"])
+
     def test_map_originals_are_stored_on_c_so_every_fingerprint_has_a_readable_reference(self):
         self.record_prints()
         original = "".join(f"export function walrusOriginal{i}(alpha, beta) {{ return alpha * {i} + beta; }}\n"

@@ -220,7 +220,7 @@ def _fields(doc: dict) -> tuple[str, str]:
     mappings = doc.get("mappings")
     if not isinstance(root, str) or not isinstance(mappings, str):
         raise _invalid("sourceRoot and mappings must be strings")
-    return root, mappings
+    return _text(root), mappings
 
 
 def _text(value: str) -> str:
