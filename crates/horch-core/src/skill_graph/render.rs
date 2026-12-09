@@ -45,7 +45,9 @@ fn confident_matches(
         request.persona = persona.map(str::to_owned);
         request.project = project.cloned();
         request.skill_limit = limit;
-        search(inputs, &request).map(|r| r.skills).unwrap_or_default()
+        search(inputs, &request)
+            .map(|r| r.skills)
+            .unwrap_or_default()
     };
     let by_title = ask(title, LOAD_FIRST_MAX);
     let by_both: BTreeSet<String> = ask(&format!("{title}\n{snapshot}"), 10)
@@ -125,7 +127,15 @@ fn persona_cues<'a>(graph: &'a SkillGraph, persona: &'a str) -> Vec<TriggerCue<'
             }
         }
     }
-    cues.sort_by_key(|c| (c.class, c.link, std::cmp::Reverse(c.depth), c.skill, c.phrase));
+    cues.sort_by_key(|c| {
+        (
+            c.class,
+            c.link,
+            std::cmp::Reverse(c.depth),
+            c.skill,
+            c.phrase,
+        )
+    });
     cues
 }
 

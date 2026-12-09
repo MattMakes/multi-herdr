@@ -764,7 +764,10 @@ topics:
             view.load_sources,
             [LoadSource::SkillsRead, LoadSource::Transcript]
         );
-        assert_eq!(rate_of(&view.links, "sonnet", "tdd"), (2, 3, Some(2.0 / 3.0)));
+        assert_eq!(
+            rate_of(&view.links, "sonnet", "tdd"),
+            (2, 3, Some(2.0 / 3.0))
+        );
         assert_eq!(rate_of(&view.links, "sonnet", "check"), (0, 3, Some(0.0)));
         let ids: Vec<&str> = view.skills.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["check", "tdd"]);
@@ -787,7 +790,10 @@ topics:
         let g = graph();
         let view = skill(&g, &telemetry(), &steps(), "horch:tdd", &day()).unwrap();
         assert_eq!(view.digest, DigestStatus::Fresh);
-        assert_eq!(view.intent.as_deref(), Some("Write the failing test first."));
+        assert_eq!(
+            view.intent.as_deref(),
+            Some("Write the failing test first.")
+        );
         assert_eq!(view.triggers[0].depth, 0);
         assert_eq!(rate_of(&view.teammates, "opus", "tdd"), (0, 3, Some(0.0)));
         assert_eq!(view.outgoing[0].to, "check");
@@ -828,13 +834,19 @@ topics:
         let low: Vec<&GapRow> = all.iter().filter(|r| r.kind == LOW_USAGE).collect();
         assert_eq!(low.len(), 1, "{all:?}");
         assert_eq!(low[0].teammate.as_deref(), Some("opus"));
-        assert_eq!(low[0].detail, "teammate 'opus' loaded skill 'tdd' in 0 of 3 sessions");
+        assert_eq!(
+            low[0].detail,
+            "teammate 'opus' loaded skill 'tdd' in 0 of 3 sessions"
+        );
 
         let medium = GapFilter {
             severity: Some(Severity::Medium),
             ..GapFilter::all(day())
         };
-        let kinds: Vec<String> = gaps(&g, &tel, &medium).into_iter().map(|r| r.kind).collect();
+        let kinds: Vec<String> = gaps(&g, &tel, &medium)
+            .into_iter()
+            .map(|r| r.kind)
+            .collect();
         assert_eq!(kinds, ["missing_graph", "stale_graph"]);
 
         let sonnet = GapFilter {
@@ -842,8 +854,14 @@ topics:
             ..GapFilter::all(day())
         };
         let rows = gaps(&g, &tel, &sonnet);
-        assert!(rows.iter().all(|r| r.skill.as_deref() != Some("trace")), "{rows:?}");
-        assert!(rows.iter().all(|r| r.teammate.as_deref() != Some("opus")), "{rows:?}");
+        assert!(
+            rows.iter().all(|r| r.skill.as_deref() != Some("trace")),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter().all(|r| r.teammate.as_deref() != Some("opus")),
+            "{rows:?}"
+        );
 
         let trace = GapFilter {
             skill: Some("trace".into()),
@@ -863,7 +881,10 @@ topics:
         assert_eq!(rate_of(&view.links, "sonnet", "tdd"), (0, 0, None));
         let tdd = skill(&g, &tel, &[], "tdd", &day()).unwrap();
         let write = &tdd.scenes[0].steps[0].reports;
-        assert_eq!((write.tasks, write.done_rate, write.unreported_rate), (0, None, None));
+        assert_eq!(
+            (write.tasks, write.done_rate, write.unreported_rate),
+            (0, None, None)
+        );
         let rows = gaps(&g, &tel, &GapFilter::all(day()));
         assert!(rows.iter().all(|r| r.kind != LOW_USAGE));
         serde_json::to_string(&(s, view, tdd, rows)).unwrap();
@@ -876,7 +897,8 @@ topics:
         assert!(read_step_reports(&db).unwrap().is_empty());
         assert!(!db.exists(), "the read creates no ledger");
         let conn = rusqlite::Connection::open(&db).unwrap();
-        conn.execute_batch("CREATE TABLE other (id INTEGER)").unwrap();
+        conn.execute_batch("CREATE TABLE other (id INTEGER)")
+            .unwrap();
         drop(conn);
         assert!(read_step_reports(&db).unwrap().is_empty());
         std::fs::write(&db, "not sqlite at all, not sqlite at all, not sqlite").unwrap();
@@ -902,7 +924,11 @@ fn skill_step_reports_come_from_a_migrated_task_ledger() {
     let rows = read_step_reports(&db).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        (rows[0].task_id.as_str(), rows[0].step_id.as_str(), rows[0].status.as_str()),
+        (
+            rows[0].task_id.as_str(),
+            rows[0].step_id.as_str(),
+            rows[0].status.as_str()
+        ),
         ("T-1", "write-test", "done")
     );
 }

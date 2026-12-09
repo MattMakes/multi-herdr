@@ -775,10 +775,7 @@ mod tests {
         let ollama = fake(
             tmp.path(),
             "ollama",
-            &format!(
-                "#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n",
-                pid.display()
-            ),
+            &format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n", pid.display()),
         );
         let deadline = StdDuration::from_millis(300);
         let started = Instant::now();

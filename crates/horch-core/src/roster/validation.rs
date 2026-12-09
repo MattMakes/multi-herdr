@@ -774,7 +774,8 @@ impl Roster {
             Ok(catalog) => catalog,
             Err(e) => return vec![format!("skill coverage: {e:#}")],
         };
-        let inputs = match Inputs::load(SkillsFrom::Catalog(&catalog), TeammatesFrom::Roster(self)) {
+        let inputs = match Inputs::load(SkillsFrom::Catalog(&catalog), TeammatesFrom::Roster(self))
+        {
             Ok(inputs) => inputs,
             Err(e) => return vec![format!("skill coverage: {e:#}")],
         };

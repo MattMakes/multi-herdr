@@ -234,11 +234,7 @@ pub fn push_deadline() -> Option<Instant> {
 }
 
 pub fn push_time_left() -> Option<Duration> {
-    PUSH_DEADLINE.with(|deadline| {
-        deadline
-            .get()
-            .map(|at| at.saturating_duration_since(now()))
-    })
+    PUSH_DEADLINE.with(|deadline| deadline.get().map(|at| at.saturating_duration_since(now())))
 }
 
 pub fn capped(wait: Duration) -> Duration {

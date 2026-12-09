@@ -190,8 +190,8 @@ impl World {
             .output()
             .unwrap();
         assert!(out.status.success(), "cost: {}", text(&out));
-        let report: Value = serde_json::from_slice(&out.stdout)
-            .unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
+        let report: Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
         report["rows"][0].clone()
     }
 }
@@ -207,18 +207,25 @@ fn resolved(id: &str, policy: &str) -> Value {
 #[test]
 fn cost_expects_the_resolved_skills_and_counts_skills_read_loads() {
     let w = World::new();
-    w.set("skills", serde_json::json!([
-        resolved("trace", "explicit"),
-        resolved("tdd", "deterministic"),
-        resolved("check", "offered"),
-    ]));
+    w.set(
+        "skills",
+        serde_json::json!([
+            resolved("trace", "explicit"),
+            resolved("tdd", "deterministic"),
+            resolved("check", "offered"),
+        ]),
+    );
     w.cli_load("2026-09-28T17:00:30Z", "horch:tdd", "sonnet-1");
     w.cli_load("2026-09-28T17:00:40Z", "check", "other-1");
     w.cli_load("2026-09-28T15:00:00Z", "check", "sonnet-1");
     let row = w.cost_row();
     assert_eq!(row["record_id"], "r1");
     assert_eq!(row["skills_used"], serde_json::json!({"tdd": 1}), "{row}");
-    assert_eq!(row["expected_unused"], serde_json::json!(["trace"]), "{row}");
+    assert_eq!(
+        row["expected_unused"],
+        serde_json::json!(["trace"]),
+        "{row}"
+    );
 }
 
 #[test]

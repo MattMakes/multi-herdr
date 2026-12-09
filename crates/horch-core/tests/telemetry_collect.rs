@@ -831,7 +831,11 @@ fn the_collector_tails_each_skill_load_log_once_and_keeps_its_ids() {
 
     let mut again = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
     again.tick(now()).unwrap();
-    assert_eq!(load_ids(&again), load_ids(&c), "the ids are stable across re-reads");
+    assert_eq!(
+        load_ids(&again),
+        load_ids(&c),
+        "the ids are stable across re-reads"
+    );
 }
 
 #[test]
@@ -868,7 +872,11 @@ fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp()
     let dir = w.loc.claude_projects.join("-skill");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{sid}.jsonl"));
-    std::fs::write(&path, skill_call("2026-09-28T17:00:00Z", "m1", "tdd") + "\n").unwrap();
+    std::fs::write(
+        &path,
+        skill_call("2026-09-28T17:00:00Z", "m1", "tdd") + "\n",
+    )
+    .unwrap();
     let record = horch_core::execution::legacy::Record {
         record_id: "rec-skill".into(),
         session_id: Some(sid.into()),
@@ -881,12 +889,19 @@ fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp()
     let first = cache.refresh(&w.loc, &records);
     assert_eq!(first.len(), 1, "{first:?}");
     assert_eq!(
-        (first[0].id.as_str(), first[0].skill.as_str(), first[0].source),
+        (
+            first[0].id.as_str(),
+            first[0].skill.as_str(),
+            first[0].source
+        ),
         ("rec-skill#0", "tdd", LoadSource::Transcript)
     );
     assert_eq!(cache.refresh(&w.loc, &records), first);
 
-    let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
     let line = skill_call("2026-09-28T17:05:00Z", "m2", "horch:check") + "\n";
     std::io::Write::write_all(&mut f, line.as_bytes()).unwrap();
     let mut skills: Vec<String> = (cache.refresh(&w.loc, &records).into_iter())
@@ -894,5 +909,8 @@ fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp()
         .collect();
     skills.sort();
     assert_eq!(skills, ["check", "tdd"]);
-    assert!(cache.refresh(&w.loc, &[]).is_empty(), "a gone record drops its loads");
+    assert!(
+        cache.refresh(&w.loc, &[]).is_empty(),
+        "a gone record drops its loads"
+    );
 }

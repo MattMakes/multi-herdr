@@ -1906,7 +1906,10 @@ fi",
         let lock = held.path().to_path_buf();
 
         let (why, _top) = shut_down_during(w, advance_line(&tested), |_| {
-            assert!(waits_on(&lock, || false), "the land never waited for the lock");
+            assert!(
+                waits_on(&lock, || false),
+                "the land never waited for the lock"
+            );
         });
 
         assert!(why.contains("the broker stops"), "{why}");

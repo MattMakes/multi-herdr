@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use horch_core::roster::ProjectFacts;
+use horch_core::skill_graph::graph::GraphState;
 use horch_core::skill_graph::render::{
     render_step_map, render_trigger_list, resolve_load_first_skills, LOAD_FIRST_MAX,
     TRIGGER_MAX_BYTES, TRIGGER_MAX_LINES,
@@ -8,7 +9,6 @@ use horch_core::skill_graph::render::{
 use horch_core::skill_graph::search::{
     search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
 };
-use horch_core::skill_graph::graph::GraphState;
 use horch_core::skill_graph::{
     assemble, build_gap_report, check, CheckReport, GapKind, Inputs, LinkClass, LinkType, Origin,
     Severity, SkillsFrom, Strength, Targets, TeammatesFrom, TelemetrySummary,
@@ -1342,9 +1342,7 @@ fn many_skills_fixture(skills: usize, when_len: usize) -> Fixture {
     let mut list = Vec::new();
     for n in 0..skills {
         let id = format!("skill-{n:02}");
-        let whens: Vec<String> = (0..3)
-            .map(|t| format!("case {n} {t} {filler}"))
-            .collect();
+        let whens: Vec<String> = (0..3).map(|t| format!("case {n} {t} {filler}")).collect();
         let phrases: Vec<String> = (0..3).map(|t| format!("phrase {n} {t}")).collect();
         let triggers: Vec<(&str, &str, u32)> = (0..3)
             .map(|t| (phrases[t].as_str(), whens[t].as_str(), t as u32))
@@ -1397,7 +1395,10 @@ fn the_trigger_list_caps_bytes_before_lines_for_long_conditions() {
     let bytes: usize = shown.iter().map(|l| l.len() + 1).sum();
     assert!(bytes <= TRIGGER_MAX_BYTES, "{bytes} bytes:\n{text}");
     assert!(shown.len() < TRIGGER_MAX_LINES, "{text}");
-    assert!(text.contains(&format!("{} more", 60 - shown.len())), "{text}");
+    assert!(
+        text.contains(&format!("{} more", 60 - shown.len())),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1529,7 +1530,10 @@ fn a_skill_with_no_graph_folder_is_a_missing_node_with_description_triggers() {
     let graph = assemble(&inputs);
     let node = &graph.skills["plain"];
     assert_eq!(node.state, GraphState::Missing);
-    assert_eq!(node.triggers, vec!["The plain skill for graph tests.".to_owned()]);
+    assert_eq!(
+        node.triggers,
+        vec!["The plain skill for graph tests.".to_owned()]
+    );
     assert!(check(&inputs, &Targets::default()).problems.is_empty());
 }
 
@@ -1540,7 +1544,9 @@ fn a_user_teammate_that_names_an_unknown_skill_gives_1_finding() {
     let inputs = runtime_inputs(&f);
     assert_eq!(
         unknown_skill_gaps(&inputs, "scout"),
-        vec!["teammate 'scout' names skill 'no-such-skill', which is not in the catalog".to_owned()]
+        vec![
+            "teammate 'scout' names skill 'no-such-skill', which is not in the catalog".to_owned()
+        ]
     );
     assert!(assemble(&inputs)
         .links_of("scout")
@@ -1550,7 +1556,10 @@ fn a_user_teammate_that_names_an_unknown_skill_gives_1_finding() {
 #[test]
 fn the_same_files_read_2_times_give_equal_graphs_and_equal_bytes() {
     let f = Fixture::new();
-    f.teammate("zeta", "skills: [tdd]\navailable_skills: [rust-error-handling]\n");
+    f.teammate(
+        "zeta",
+        "skills: [tdd]\navailable_skills: [rust-error-handling]\n",
+    );
     f.teammate("alpha", "skills: [no-such-skill]\n");
     let first = assemble(&runtime_inputs(&f));
     let second = assemble(&runtime_inputs(&f));

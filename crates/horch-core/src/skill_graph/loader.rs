@@ -58,9 +58,7 @@ impl Inputs {
         }
         let skills = catalog
             .entries()
-            .map(|entry| {
-                skill_source(&catalog, entry).unwrap_or_else(|_| unreadable_source(entry))
-            })
+            .map(|entry| skill_source(&catalog, entry).unwrap_or_else(|_| unreadable_source(entry)))
             .collect();
         let teammates = match teammates {
             TeammatesFrom::Roster(roster) => roster_teammates(roster)?,

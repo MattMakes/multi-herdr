@@ -496,7 +496,10 @@ pub fn summary(
         gaps: GapCounts::of(&all_gaps(graph, tel, &m)),
         sessions: m.sessions.len() as u64,
         loads: m.loads,
-        step_reports: steps.iter().filter(|s| in_window(&s.recorded_at, w)).count() as u64,
+        step_reports: steps
+            .iter()
+            .filter(|s| in_window(&s.recorded_at, w))
+            .count() as u64,
         load_sources: tel.sources(),
         teammate_names: graph.teammates.keys().cloned().collect(),
         skill_ids: graph.skills.keys().cloned().collect(),
@@ -765,7 +768,10 @@ impl GapFilter {
         self.severity.is_none_or(|s| s == g.severity)
             && is(&self.kind, Some(&g.kind))
             && is(&self.skill, g.skill.as_deref())
-            && self.teammate.as_deref().is_none_or(|t| touches(graph, t, g))
+            && self
+                .teammate
+                .as_deref()
+                .is_none_or(|t| touches(graph, t, g))
     }
 }
 

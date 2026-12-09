@@ -9,9 +9,7 @@ use horch_core::execution::store::ExecutionStore;
 use horch_core::roster::{Phase, Roster};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::InvocationPolicy;
-use horch_core::telemetry::query::skill_graph::{
-    self, LoadSource, MeasuredLoad, SkillTelemetry,
-};
+use horch_core::telemetry::query::skill_graph::{self, LoadSource, MeasuredLoad, SkillTelemetry};
 use horch_core::usage::{self, Locations, Missing, Price, Session, Span, Tokens};
 use serde::Serialize;
 

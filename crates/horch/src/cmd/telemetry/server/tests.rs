@@ -264,7 +264,11 @@ fn read_kept_reply(stream: &mut TcpStream) -> std::io::Result<u16> {
     }
     let head = String::from_utf8_lossy(&head).into_owned();
     let got = Got {
-        status: head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+        status: head
+            .split(' ')
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
         head,
         body: String::new(),
     };
@@ -296,7 +300,9 @@ fn connect_under_load(port: u16, count: usize) -> Vec<TcpStream> {
 fn ask_each(streams: &mut [TcpStream], port: u16) {
     let raw = format!("GET /assets/app.js HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
     for stream in streams.iter_mut() {
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         stream.write_all(raw.as_bytes()).unwrap();
     }
     for (n, stream) in streams.iter_mut().enumerate() {

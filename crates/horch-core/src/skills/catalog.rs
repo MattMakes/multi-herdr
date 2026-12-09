@@ -417,9 +417,13 @@ impl SkillCatalog {
         self.entries.get(name)
     }
 
-    pub(crate) fn with_roster_host_skills(mut self, roster: &crate::roster::Roster) -> SkillCatalog {
+    pub(crate) fn with_roster_host_skills(
+        mut self,
+        roster: &crate::roster::Roster,
+    ) -> SkillCatalog {
         for teammate in roster.teammates.values() {
-            let Ok(host) = SkillCatalog::default().with_host_skills(teammate, roster.home.as_deref())
+            let Ok(host) =
+                SkillCatalog::default().with_host_skills(teammate, roster.home.as_deref())
             else {
                 continue;
             };
