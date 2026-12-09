@@ -184,10 +184,10 @@ class Store:
             return self._route(method, origin, target, body)
 
     def _route(self, method: str, origin: str, target: str, body: bytes) -> Reply:
-        path, query = standin.request_target(target)
-        endpoint = self.routes.find(origin, method, path)
-        if endpoint and endpoint["mode"] == "stateful" and not query:
-            return self._stateful(endpoint, path, body)
+        parts = standin.request_target(target)
+        endpoint = self.routes.find(origin, method, parts.path)
+        if endpoint and endpoint["mode"] == "stateful" and not parts.query:
+            return self._stateful(endpoint, parts.path, body)
         return self._recorded((origin, method, target), endpoint)
 
     def _stateful(self, endpoint: dict, path: str, body: bytes) -> Reply:
@@ -622,20 +622,27 @@ class Stop:
 STOP = Stop()
 
 
+def _end_children(procs: list[subprocess.Popen], marks: tuple[str, str]) -> None:
+    with STOP.hold():
+        for proc in procs:
+            runner.teardown(proc, marks)
+            proc.wait()
+
+
+def _run_child(run: TestRun, tmp: str, port: int, marks: tuple[str, str]) -> int:
+    procs = []
+    try:
+        with STOP.hold():
+            procs.append(_start(run, tmp, port, marks))
+        return _wait(procs[0], run.timeout)
+    finally:
+        _end_children(procs, marks)
+
+
 def _run_test(run: TestRun, port: int) -> int:
     with tempfile.TemporaryDirectory(prefix="standin-test-") as tmp, \
             tempfile.TemporaryDirectory(prefix="standin-marks-") as folder:
-        tmp, marks = os.path.realpath(tmp), run_marks(folder)
-        procs = []
-        try:
-            with STOP.hold():
-                procs.append(_start(run, tmp, port, marks))
-            return _wait(procs[0], run.timeout)
-        finally:
-            with STOP.hold():
-                for proc in procs:
-                    runner.teardown(proc, marks)
-                    proc.wait()
+        return _run_child(run, os.path.realpath(tmp), port, run_marks(folder))
 
 
 def _serve_for(bundle: dict, run: TestRun) -> tuple[str, int]:

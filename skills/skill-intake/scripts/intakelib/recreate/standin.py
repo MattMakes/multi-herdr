@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from functools import cached_property, partial
 from itertools import chain
 from operator import attrgetter, itemgetter
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from .. import schema, task
@@ -114,9 +115,14 @@ def data_body(text, mime, request: bool = False) -> bool:
     return not source_map(value)
 
 
-def request_target(target: str) -> tuple[str, str]:
+class Target(NamedTuple):
+    path: str
+    query: str
+
+
+def request_target(target: str) -> Target:
     path, _, query = target.partition("?")
-    return "/" + path.lstrip("/"), query
+    return Target("/" + path.lstrip("/"), query)
 
 
 @dataclass(frozen=True)
