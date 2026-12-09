@@ -632,17 +632,25 @@ def _check_entry_count(count: int, caps: Caps) -> None:
         raise Refused("ACQ-04", f"more than {caps.files} entries")
 
 
-def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
-    check_zip_directory(archive, caps)
+def _zip_folders(archive: Path, caps: Caps) -> list[str]:
     try:
         with zipfile.ZipFile(archive) as zf:
-            folders = _check_zip_entries(zf, caps)
+            return _check_zip_entries(zf, caps)
     except (zipfile.BadZipFile, OSError) as e:
         raise Refused("ACQ-01", f"not a readable zip archive ({type(e).__name__})") from None
+
+
+def _decompress_zip(archive: Path, dest: Path, caps: Caps) -> None:
     try:
         acquire.extract(archive, dest, caps)
     except ZIP_STREAM_ERRORS as e:
         raise Refused("ACQ-01", f"a zip entry cannot be decompressed ({type(e).__name__})") from None
+
+
+def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
+    check_zip_directory(archive, caps)
+    folders = _zip_folders(archive, caps)
+    _decompress_zip(archive, dest, caps)
     for name in folders:
         (dest / PurePosixPath(name)).mkdir(parents=True, exist_ok=True)
 
@@ -968,7 +976,10 @@ class TreeScan:
     def visit(self, kind: str, rel: str, path: Path) -> None:
         if kind == "d":
             self.dirs.append(rel)
-            return
+        else:
+            self.file(rel, path)
+
+    def file(self, rel: str, path: Path) -> None:
         item = file_entry(rel, path, self.read_cap)
         self.files.append(item)
         reason = _print_policy(item)
@@ -1079,12 +1090,17 @@ def _tree_coverage(root: Path, scan: TreeScan, skipped: Skipped, gitlinks: tuple
                     manifest_errors(root, scan.files, scan.read_cap))
 
 
-def scan_tree(root: Path, skipped: Skipped, read_cap: int, entry_targets,
-              gitlinks: tuple[tuple[str, str], ...] = ()) -> dict:
+def _scanned(root: Path, read_cap: int, entry_targets) -> TreeScan:
     scan = TreeScan(read_cap)
     for entry in walk(root):
         scan.visit(*entry)
     scan.runnable(entry_targets(root, scan.files, read_cap))
+    return scan
+
+
+def scan_tree(root: Path, skipped: Skipped, read_cap: int, entry_targets,
+              gitlinks: tuple[tuple[str, str], ...] = ()) -> dict:
+    scan = _scanned(root, read_cap, entry_targets)
     return {"files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
             "tree_sha256": _tree_sha(scan, skipped, gitlinks), "coverage": _tree_coverage(root, scan, skipped, gitlinks)}
 
@@ -1132,13 +1148,17 @@ def _xml_root(text: str) -> ElementTree.Element | None:
         return None
 
 
+def _xml_nodes(text: str, tag: str) -> list[ElementTree.Element]:
+    root = _xml_root(text)
+    return [] if root is None else [n for n in root.iter() if _local_tag(n.tag) == tag]
+
+
 def _xml_deps(name: str, text: str) -> list[tuple[str, str, str]] | None:
     found = next(((tag, read) for pattern, tag, read in XML_DEPS if pattern.search(name)), None)
     if found is None:
         return None
-    root = _xml_root(text)
-    nodes = [] if root is None else [n for n in root.iter() if _local_tag(n.tag) == found[0]]
-    return [row for row in (found[1](_fields(n)) for n in nodes) if row]
+    rows = (found[1](_fields(n)) for n in _xml_nodes(text, found[0]))
+    return [row for row in rows if row]
 
 
 OWN_PARSERS = (
