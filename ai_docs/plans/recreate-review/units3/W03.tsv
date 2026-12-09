@@ -1,0 +1,11 @@
+223	skills/app-recreate/schemas/app-triage.schema.json	changed
+30	skills/app-recreate/schemas/gate1-decision.schema.json	changed
+223	skills/skill-intake/scripts/intakelib/recreate/app_audit.py	same
+746	skills/skill-intake/scripts/intakelib/recreate/app_triage.py	changed
+237	skills/skill-intake/scripts/intakelib/recreate/authority.py	changed
+58	skills/skill-intake/scripts/intakelib/recreate/cmd_gate1.py	changed
+58	skills/skill-intake/scripts/intakelib/recreate/cmd_triage.py	changed
+468	skills/skill-intake/scripts/intakelib/recreate/gate1.py	changed
+268	tests/skills/app-recreate/test_authority.py	changed
+1214	tests/skills/app-recreate/test_triage_gate1.py	changed
+340	tests/skills/app-recreate/test_triage_precision.py	changed

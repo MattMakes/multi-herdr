@@ -1,0 +1,8 @@
+143	skills/app-recreate/schemas/app-contract.schema.json
+246	skills/app-recreate/schemas/app-unit-spec.schema.json
+326	skills/skill-intake/scripts/intakelib/recreate/app_handoff.py
+461	skills/skill-intake/scripts/intakelib/recreate/app_scan.py
+137	skills/skill-intake/scripts/intakelib/recreate/cmd_contract.py
+31	skills/skill-intake/scripts/intakelib/recreate/cmd_handoff.py
+46	skills/skill-intake/scripts/intakelib/recreate/cmd_scan.py
+500	tests/skills/app-recreate/test_handoff_leakage.py

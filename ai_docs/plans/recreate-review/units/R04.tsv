@@ -1,0 +1,6 @@
+54	skills/app-recreate/schemas/observation-run.schema.json
+66	skills/skill-intake/scripts/intakelib/recreate/cmd_observe_run.py
+52	skills/skill-intake/scripts/intakelib/recreate/cmd_redact.py
+278	skills/skill-intake/scripts/intakelib/recreate/redact.py
+632	skills/skill-intake/scripts/intakelib/recreate/runner.py
+550	tests/skills/app-recreate/test_runner_redact.py

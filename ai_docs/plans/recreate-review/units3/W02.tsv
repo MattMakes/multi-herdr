@@ -1,0 +1,10 @@
+27	docs/adr/0200-recreation-builds-its-import-graph-with-its-own-tokenizer.md	same
+78	skills/app-recreate/schemas/capability-compare.schema.json	changed
+136	skills/app-recreate/schemas/import-graph.schema.json	changed
+31	skills/skill-intake/scripts/intakelib/recreate/cmd_compare.py	changed
+107	skills/skill-intake/scripts/intakelib/recreate/cmd_graph.py	changed
+305	skills/skill-intake/scripts/intakelib/recreate/compare.py	changed
+734	skills/skill-intake/scripts/intakelib/recreate/graph.py	changed
+957	skills/skill-intake/scripts/intakelib/recreate/tokenizer.py	changed
+416	tests/skills/app-recreate/test_compare.py	changed
+606	tests/skills/app-recreate/test_import_graph.py	changed

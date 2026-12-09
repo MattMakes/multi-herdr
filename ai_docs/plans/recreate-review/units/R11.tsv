@@ -1,0 +1,7 @@
+89	skills/app-recreate/references/export-and-compare.md
+37	skills/app-recreate/schemas/export-manifest.schema.json
+48	skills/skill-intake/scripts/intakelib/recreate/cmd_export.py
+548	skills/skill-intake/scripts/intakelib/recreate/export.py
+542	tests/skills/app-recreate/test_e2e_pipeline.py
+267	tests/skills/app-recreate/test_export_incremental.py
+39	tests/skills/app-recreate/test_repo_rules.py

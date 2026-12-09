@@ -1,0 +1,6 @@
+113	skills/app-recreate/schemas/scenario.schema.json
+317	skills/app-recreate/schemas/web-capture.schema.json
+204	skills/skill-intake/scripts/intakelib/recreate/cmd_web.py
+331	skills/skill-intake/scripts/intakelib/recreate/sourcemap.py
+1705	skills/skill-intake/scripts/intakelib/recreate/web_observe.py
+1107	tests/skills/app-recreate/test_web_observe.py

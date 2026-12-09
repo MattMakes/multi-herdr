@@ -1,0 +1,6 @@
+[opus-hardening-25] NOTE: G04 needs 4 changes outside my Own files. 
+1. cmd_status.py _consumed_after (V13-F11, R04-F9): consume a plan only when a C/runs/r-*/run.json has plan_sha256 equal to the observer plan_sha256 and status is not launch_error. Every run.json now holds plan_sha256.
+2. cmd_status.py _observe_step (V04-F3): show the loopback_ports of the settled plan in the operator action. observe-run now refuses a plan whose bytes differ from the settled digest in A.
+3. app_roles.py observer settlement (V09-F7): validate the plan with runner.parse_plan and runner.make_request before an ok end. runner imports app_roles, so use a function-level import or move the parser.
+4. gate2.py _wait and runtime_reads (V04-F2 pattern): _wait passes a string token to runner.teardown, which takes the 2 mark paths, and it reaps the leader first. gate2.runtime_reads grants the install tree of the program, the defect that runner.py no longer has.
+Skill text: observe-run now runs only a program inside the static read roots or C/quarantine, and a launch_error exits 1.

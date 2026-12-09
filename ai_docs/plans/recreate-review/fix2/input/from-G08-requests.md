@@ -1,0 +1,9 @@
+[opus-hardening-27] NOTE: Cross-unit requests from G08. Each line names the file, the function, the change and the finding.
+1. app_roles.py spawn of the sanitizer: refuse when app_scan.draft_scan_passed(t, unit) is false. cmd_status.py _sanitize_again: use the same check as _drafted. Finding V08-F5.
+2. app_roles.py _ready_contract: refuse when app_handoff.generation(t) holds the key refused. The unit writer path already gets this through contract_state. Finding V08-F4.
+3. export.py _contract: compare record generation with app_handoff.generation(t), and refuse a refused generation. Findings R08-F13, V13-F3.
+4. gate2.py review binding: store the package item sha256 of the spec that the reviewer read, and compare it with the spec that verify reads. Require app_roles.contract_state(t, units) == recorded. Findings V10-F2, V13-F3.
+5. gate2.py reads of K/handoff/package.json and spec.json: hold state.transition(t). handoff publishes under that lock. Finding V10-F3.
+6. cmd_status.py: read the halt before contract_state. app_handoff.generation no longer raises, it returns a refused key. Finding V09-F9.
+7. web_observe.py fingerprints: set coverage.complete false and add an omitted entry for each script over SCRIPT_LIMIT, each script_limit drop, each truncated set and each sourcesContent not fingerprinted. app_scan.coverage_problem then refuses the handoff. Findings V06-F2, V13-F5.
+8. For G07, standin.py approved_names and line 1056: use app_scan.approved_public_names(t) and exempt only exact whole names in that list. Do not expand handed-off names into identifier words. Use app_scan.scan_clean_text(text, t, public=names) or Scan(wall, frozenset(), public, waiting). Findings R08-F4, V13-F6.

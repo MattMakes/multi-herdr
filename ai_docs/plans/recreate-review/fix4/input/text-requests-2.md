@@ -1,0 +1,3 @@
+# From K8 (T-204, stand-in): text
+
+[opus-hardening-56] NOTE: T-204 changes the exit codes of standin test, and the skill text must follow. The file skills/app-recreate/references/web-observation.md is not in my Own list. Lines 166 to 168 must change from '143 when `standin test` itself gets SIGTERM, and 2 for a bad bundle, a command that does not exist or a host where `sandbox-exec` cannot start.' to '143 when `standin test` itself gets SIGTERM or SIGINT, and 2 for a bad bundle, a command that does not exist, a host where `sandbox-exec` cannot start, or a cleanup that cannot confirm that the process group of the test command is gone.' The exact lines are in ai_docs/reviews/recreate/fix-K8.md.

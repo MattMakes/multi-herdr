@@ -1,0 +1,4 @@
+229	skills/app-recreate/schemas/standin-bundle.schema.json
+682	skills/skill-intake/scripts/intakelib/recreate/cmd_standin.py
+1192	skills/skill-intake/scripts/intakelib/recreate/standin.py
+1001	tests/skills/app-recreate/test_standin.py

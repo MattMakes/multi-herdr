@@ -1,0 +1,6 @@
+[opus-hardening-26] NOTE: G05 cross-unit requests and contract changes. The report is ai_docs/reviews/recreate/fix-V05.md, section 'Contract changes'.
+- G06 item 1 (V06-F12) is done in cdp.py. The client does not cut remote text, because it does not know the secrets. The caller redacts, then cuts.
+- web_observe.py, function ObservedTab and class Guard (V06-F6): check tab.recording()['blocked'] after the final collection. Remove Guard, because Tab.send refuses its Fetch sends.
+- web_observe.py, the seed origin (V06-F11): use cdp.canonical_origin(origin). It returns the location.origin form.
+- web_observe.py, ObservedTab._observe (V05-F7): the second request history is the observer's. cdp.py now caps retained rows at 8 MiB.
+- skills/app-recreate/references/threat-model.md:138 and web-observation.md:30: APP_RECREATE_CHROME accepts only cdp.TRUSTED_CHROMES (3 install paths). The horch path now refuses a Chrome that is not a trusted install, has popup blocking off, or has no pid. New codes: chrome_refused, chrome_identity, chrome_state, page_escaped. The timeout maximum is 3600 s. Tab.recording() drops closed_pages and adds blocked.

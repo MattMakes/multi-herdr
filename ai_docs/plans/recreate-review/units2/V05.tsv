@@ -1,0 +1,3 @@
+1286	skills/skill-intake/scripts/intakelib/recreate/cdp.py
+98	skills/skill-intake/scripts/intakelib/recreate/cmd_browser.py
+1638	tests/skills/app-recreate/test_cdp_client.py

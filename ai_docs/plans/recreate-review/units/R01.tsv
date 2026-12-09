@@ -1,0 +1,15 @@
+119	skills/app-recreate/schemas/app-inventory.schema.json
+35	skills/app-recreate/schemas/asset-manifest.schema.json
+46	skills/app-recreate/schemas/capability-edits.schema.json
+114	skills/app-recreate/schemas/capability-list.schema.json
+61	skills/app-recreate/scripts/recreate.py
+603	skills/skill-intake/scripts/intakelib/recreate/acquire_app.py
+415	skills/skill-intake/scripts/intakelib/recreate/capabilities.py
+160	skills/skill-intake/scripts/intakelib/recreate/cmd_acquire.py
+56	skills/skill-intake/scripts/intakelib/recreate/cmd_capabilities.py
+60	skills/skill-intake/scripts/intakelib/recreate/cmd_curate.py
+204	skills/skill-intake/scripts/intakelib/recreate/curate.py
+80	skills/skill-intake/scripts/intakelib/recreate/state.py
+109	tests/skills/app-recreate/base.py
+309	tests/skills/app-recreate/test_acquire_to_capabilities.py
+238	tests/skills/app-recreate/test_capability_discovery.py

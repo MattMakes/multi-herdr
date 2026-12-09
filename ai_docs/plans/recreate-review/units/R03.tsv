@@ -1,0 +1,9 @@
+205	skills/app-recreate/schemas/app-triage.schema.json
+29	skills/app-recreate/schemas/gate1-decision.schema.json
+170	skills/skill-intake/scripts/intakelib/recreate/app_audit.py
+640	skills/skill-intake/scripts/intakelib/recreate/app_triage.py
+42	skills/skill-intake/scripts/intakelib/recreate/cmd_gate1.py
+35	skills/skill-intake/scripts/intakelib/recreate/cmd_triage.py
+256	skills/skill-intake/scripts/intakelib/recreate/gate1.py
+445	tests/skills/app-recreate/test_triage_gate1.py
+251	tests/skills/app-recreate/test_triage_precision.py

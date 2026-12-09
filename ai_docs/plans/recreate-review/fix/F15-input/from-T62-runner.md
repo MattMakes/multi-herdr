@@ -1,0 +1,5 @@
+<!-- horch workspace=spddb88cb8199ad950644419a46d3403b6 from=opus-hardening-13 to=orchestrator -->
+[opus-hardening-13] NOTE: F04 changes the observation plan and the runner policy. Other units must update 3 files. Finding IDs: R04-F6, R04-F2, R04-F1.
+- skills/app-recreate/roles/observer.md line 26: replace the key allow_loopback with loopback_ports: a list of at most 16 port numbers from 1 to 65535. The run can reach 127.0.0.1 only on those ports, on macOS only. Default []. A plan with allow_loopback is now refused as an unknown key.
+- skills/skill-intake/scripts/intakelib/recreate/app_roles.py function _observer_section line 307: replace allow_loopback with loopback_ports in the key list.
+- skills/app-recreate/references/threat-model.md section Sandboxed runner: --allow-loopback is now --loopback-port N (repeat it). Reads are now an allowlist (OS folders, the install folder of argv[0], C/quarantine, the run cwd/ and tmp/). Writes are only in C/runs/<run-id>/cwd/ and tmp/. The logs and run.json are outside the app write area. A sandbox that refuses the policy gives exit 13 and no run folder.

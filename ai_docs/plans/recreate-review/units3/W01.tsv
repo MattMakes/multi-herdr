@@ -1,0 +1,15 @@
+128	skills/app-recreate/schemas/app-inventory.schema.json	changed
+35	skills/app-recreate/schemas/asset-manifest.schema.json	changed
+49	skills/app-recreate/schemas/capability-edits.schema.json	changed
+115	skills/app-recreate/schemas/capability-list.schema.json	changed
+61	skills/app-recreate/scripts/recreate.py	same
+1364	skills/skill-intake/scripts/intakelib/recreate/acquire_app.py	changed
+568	skills/skill-intake/scripts/intakelib/recreate/capabilities.py	changed
+237	skills/skill-intake/scripts/intakelib/recreate/cmd_acquire.py	changed
+83	skills/skill-intake/scripts/intakelib/recreate/cmd_capabilities.py	changed
+93	skills/skill-intake/scripts/intakelib/recreate/cmd_curate.py	changed
+393	skills/skill-intake/scripts/intakelib/recreate/curate.py	changed
+238	skills/skill-intake/scripts/intakelib/recreate/state.py	changed
+155	tests/skills/app-recreate/base.py	changed
+934	tests/skills/app-recreate/test_acquire_to_capabilities.py	changed
+699	tests/skills/app-recreate/test_capability_discovery.py	changed

@@ -1,0 +1,12 @@
+56	skills/app-recreate/schemas/unit-report.schema.json
+234	skills/skill-intake/scripts/intakelib/recreate/app_domain.py
+1265	skills/skill-intake/scripts/intakelib/recreate/app_roles.py
+31	skills/skill-intake/scripts/intakelib/recreate/cmd_brief.py
+17	skills/skill-intake/scripts/intakelib/recreate/cmd_next.py
+23	skills/skill-intake/scripts/intakelib/recreate/cmd_role_result.py
+25	skills/skill-intake/scripts/intakelib/recreate/cmd_spawn.py
+467	skills/skill-intake/scripts/intakelib/recreate/cmd_status.py
+247	tests/skills/app-recreate/test_clean_ids.py
+546	tests/skills/app-recreate/test_next_verify_audit.py
+858	tests/skills/app-recreate/test_parallel_roles.py
+236	tests/skills/app-recreate/test_scaffold_unit.py

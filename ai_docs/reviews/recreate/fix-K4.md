@@ -1,0 +1,18 @@
+# Fix table K4: web capture and acquisition
+
+Branch: `fleet/recreate-T193-k4-corrections-after-the-verification-of`. Each test failed before its correction and passes after it.
+
+| Item | Result | Evidence |
+| --- | --- | --- |
+| X01-F1 | fixed | `web_observe._trusted_prints` reads `C/fingerprints.json` with `retry=True`. Its only caller is `Scripts.fingerprints`, which `write_capture` calls under `state.transition`. Gate consumers (`app_scan`, `gate2`) keep the strict read. Test: `test_web_observe.BundleImportTest.test_a_web_import_after_an_interrupted_fingerprint_record_recovers_it`. It interrupts the record before the file replacement (old body stays) and after it (new body, pending entry). It checks that the strict read refuses, then runs `recreate web bundle` as a child process and checks exit 0, the merged identifiers and a strict read that passes again. |
+| W13-F2 | fixed | `acquire_app.Fingerprints.add(rel, text, size)` reads `gate2.REFERENCE_LIMIT` (function-level import, because `gate2 -> standin -> web_observe` is an import cycle) and records `over_reference_limit` for a text over the limit. The text then gives no fingerprint, and coverage is not complete. Web capture: an original over the limit is not stored on C and has no `originals` row; a script body over the limit stays stored, because the capture row needs it. The same rule applies to acquisition files (`TreeScan.fingerprint`), because `READ_CAP` (16 MiB) is also above the 8 MiB GATE 2 limit. `gate2.py` is not changed. Tests: `test_web_observe.BundleImportTest.test_a_text_over_the_gate2_read_limit_is_an_omission_and_gate2_reads_every_reference` (capture, then `gate2.References` on the same task: 0 unmatched fingerprints, 1 gap for the stored script body) and `test_acquire_to_capabilities.InventoryTest.test_code_over_the_gate2_read_limit_is_an_omission`. |
+| W06-F4 | fixed | `sourcemap._fields` applies `_text` (the rule of source names and content) to `sourceRoot`. Test: `test_web_observe.BundleImportTest.test_a_lone_surrogate_in_the_source_root_keeps_the_import` (child process, exit 0, replaced name in the capture and in the fingerprint paths). Same-pattern search: `names` and `file` of a map are not written to a record. |
+| W01-F1 | fixed | `capabilities.entry_targets` returns the targets and the entry manifests that supplied no declarations. `TreeScan.runnable` records `entry_manifest_unread` for each of them, so coverage is not complete. This covers a manifest over the read cap and a manifest that does not parse. Test: `test_acquire_to_capabilities.InventoryTest.test_an_entry_manifest_without_its_declarations_makes_coverage_partial` (2 subtests). |
+| W01-F2 | fixed | Correction of 3 lines, below the 15-line limit. `acquire_app._object_format` runs `git ls-remote -- <url> HEAD <ref>` and takes `sha256` when any advertised ID has 64 characters. Test: `test_acquire_to_capabilities.GitAcquisitionTest.test_a_sha256_git_repository_with_an_unborn_head_is_acquired_at_its_ref`. Remaining known limit: a `--ref` that is a raw commit ID (not a ref name) on a SHA-256 remote with an unborn HEAD still fails the fetch with the object-format mismatch, because `ls-remote` advertises no ID for it. |
+
+## Changes that other units must know
+
+- `acquire_app.Fingerprints.add` takes a third argument `size` (the bytes that GATE 2 reads for that reference) and returns `True` when it fingerprinted the text.
+- `capabilities.entry_targets` returns `(targets, broken_manifests)`. `cmd_acquire.py` passes the function by name and needs no change.
+- New omission reasons in `C/fingerprints.json` coverage: `over_reference_limit` and `entry_manifest_unread`. Both make `coverage.complete` false.
+- The skill text in `skills/app-recreate/` needs no change.

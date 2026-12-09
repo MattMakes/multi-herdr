@@ -1,0 +1,8 @@
+143	skills/app-recreate/schemas/app-contract.schema.json	changed
+246	skills/app-recreate/schemas/app-unit-spec.schema.json	changed
+619	skills/skill-intake/scripts/intakelib/recreate/app_handoff.py	changed
+754	skills/skill-intake/scripts/intakelib/recreate/app_scan.py	changed
+193	skills/skill-intake/scripts/intakelib/recreate/cmd_contract.py	changed
+31	skills/skill-intake/scripts/intakelib/recreate/cmd_handoff.py	same
+46	skills/skill-intake/scripts/intakelib/recreate/cmd_scan.py	same
+1299	tests/skills/app-recreate/test_handoff_leakage.py	changed

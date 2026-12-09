@@ -1,0 +1,11 @@
+43	skills/app-recreate/schemas/app-report.schema.json
+60	skills/app-recreate/schemas/unit-fixes.schema.json
+68	skills/app-recreate/schemas/unit-verify.schema.json
+111	skills/skill-intake/scripts/intakelib/recreate/app_report.py
+128	skills/skill-intake/scripts/intakelib/recreate/cmd_copied_check.py
+23	skills/skill-intake/scripts/intakelib/recreate/cmd_report.py
+59	skills/skill-intake/scripts/intakelib/recreate/cmd_verify.py
+517	skills/skill-intake/scripts/intakelib/recreate/copied_text.py
+873	skills/skill-intake/scripts/intakelib/recreate/gate2.py
+562	tests/skills/app-recreate/test_copied_text.py
+641	tests/skills/app-recreate/test_gate2_isolation.py
