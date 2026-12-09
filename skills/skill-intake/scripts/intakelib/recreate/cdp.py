@@ -51,6 +51,7 @@ TAB_DOMAINS = (
     ("Network.enable", None),
 )
 MAX_ID = 256
+POPUP_PROBE = "window.open('about:blank') === null"
 TOKEN_CHARS = frozenset("!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 CALLER_CODES = frozenset({"endpoint_refused", "origin_refused", "refused", "usage"})
 HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
@@ -1134,6 +1135,12 @@ class Tab:
         request = _sent_request(event)
         if request is not None:
             self._record.add(self.allowlist, request)
+
+    def refuse_open_popups(self) -> None:
+        reply = self._session("Runtime.evaluate", {"expression": POPUP_PROBE, "returnByValue": True})
+        _refuse(_dict(reply.get("result")).get("value") is not True, "chrome_refused",
+                "this Chrome has popup blocking off: a page can open a second page that sends a request outside "
+                "the origin allowlist before the client closes it; use a Chrome with popup blocking on")
 
     def evaluate(self, expression: str):
         self._pages.refuse_extra(time.monotonic() + self._timeout)

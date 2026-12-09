@@ -83,6 +83,7 @@ def _probe(args) -> dict:
 
 def _visit(ws_url: str, allow: cdp.Allowlist, url: str, timeout: float) -> tuple[cdp.Tab, object, dict]:
     with cdp.open_tab(ws_url, allow, timeout) as tab:
+        tab.refuse_open_popups()
         tab.navigate(url)
         landed = tab.evaluate("location.href")
     if not tab.disposed:

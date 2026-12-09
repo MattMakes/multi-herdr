@@ -193,7 +193,8 @@ def target_handler(peer: Peer, msg: dict) -> None:
         peer.reply(msg, {"frameId": "F1", "loaderId": "L1"})
         loaded(peer, msg, "L1")
     elif method == "Runtime.evaluate":
-        peer.reply(msg, {"result": {"type": "string", "value": server.location}})
+        value = server.popups_blocked if msg["params"]["expression"] == cdp.POPUP_PROBE else server.location
+        peer.reply(msg, {"result": {"value": value}})
     else:
         peer.reply(msg, {})
 
@@ -226,6 +227,7 @@ class MockCdp:
         self.contexts = 0
         self.nav_events: list[tuple] = []
         self.location = ALLOWED + "/"
+        self.popups_blocked: object = True
         self.held: list[tuple] = []
         self.peers: list[Peer] = []
         self.lock = threading.Lock()
@@ -1688,7 +1690,7 @@ class CliTest(CdpTestCase):
 
     def test_session_check_fails_on_a_refusal_after_the_load(self):
         def handler(peer, msg):
-            if msg["method"] == "Runtime.evaluate":
+            if msg["method"] == "Runtime.evaluate" and msg["params"]["expression"] == "location.href":
                 paused = {"requestId": "I9", "request": {"url": "http://evil.test/late", "method": "GET"},
                           "resourceType": "Document"}
                 peer.event("Fetch.requestPaused", paused, msg.get("sessionId"))
@@ -1700,6 +1702,21 @@ class CliTest(CdpTestCase):
         self.assertIn("origin_refused", done.stderr)
         self.assertEqual(done.stdout, "")
         self.assertEqual([c["params"]["requestId"] for c in server.find("Fetch.failRequest")], ["I9"])
+
+    def test_session_check_refuses_a_chrome_without_popup_blocking_before_it_navigates(self):
+        for answer in (False, None, "true"):
+            with self.subTest(answer=answer):
+                server = self.mock()
+                server.popups_blocked = answer
+                done = self.run_browser(
+                    "session-check", "--endpoint", server.ws_url, "--allow-origin", ALLOWED, "--url", ALLOWED + "/"
+                )
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("chrome_refused", done.stderr)
+                self.assertIn("popup blocking", done.stderr)
+                self.assertEqual(done.stdout, "")
+                self.assertEqual(server.find("Page.navigate"), [])
+                self.assertEqual(len(server.find("Target.disposeBrowserContext")), 1)
 
     def test_session_check_fails_on_a_refusal_during_teardown(self):
         def handler(peer, msg):
@@ -1908,8 +1925,10 @@ class LifecycleTest(CdpTestCase):
 
         signals: list[int] = []
         with mock.patch.object(cdp, "_ps", ps), mock.patch.object(cdp, "_signal_group", lambda pid, sig: signals.append(pid)):
-            self.assertFalse(cdp.stop_standalone(self.chrome_dir, str(self.chrome)))
             self.assertEqual(cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0), self.server.ws_url)
+            self.assertEqual(signals, [])
+            (self.chrome_dir / "chrome.json").unlink()
+            self.assertFalse(cdp.stop_standalone(self.chrome_dir, str(self.chrome)))
         self.assertEqual(signals, [])
         self.assertIsNone(other.poll())
 
@@ -2083,9 +2102,28 @@ class RealChromeTest(CdpTestCase):
         self.assertEqual(self.site.hits[0], "/redirect")
         self.assertEqual(self.other.hits, [])
 
+    def popup_chrome(self) -> str:
+        profile = self.tmp / "popups"
+        profile.mkdir()
+        proc = subprocess.Popen([self.chrome, "--headless", "--remote-debugging-port=0", f"--user-data-dir={profile}",
+                                 "--disable-popup-blocking", "--no-first-run", "about:blank"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(proc.wait, 30)
+        self.addCleanup(os.killpg, proc.pid, signal.SIGKILL)
+        self.assertTrue(wait_for(lambda: cdp._port_file_url(profile), 15))
+        return cdp._port_file_url(profile)
+
+    def test_a_chrome_that_lets_a_page_open_a_page_is_refused_before_any_request(self):
+        ws_url = self.popup_chrome()
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+            error = self.assertCode("chrome_refused", tab.refuse_open_popups)
+        self.assertIn("popup blocking", error.message)
+        self.assertEqual(self.site.hits + self.other.hits, [])
+
     def test_a_page_cannot_open_a_second_page(self):
         ws_url = self.shared_chrome()
         with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+            tab.refuse_open_popups()
             tab.navigate(f"{self.origin}/popup")
             tab.evaluate("document.getElementById('l').click()")
             tab.evaluate("new Promise(done => setTimeout(done, 500))")
