@@ -20,6 +20,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_START = REPO / "tests" / "skills" / "app-recreate"
 MODULE_NAME = re.compile(r"[_a-z]\w*\.py$", re.IGNORECASE)
+CREDENTIAL = re.compile(r"(?:^|_)(?:API_?KEY|KEYS?|TOKENS?|SECRETS?|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(?:_|$)", re.IGNORECASE)
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 SIGNALS = {-s.value: s.name for s in signal.Signals}
 SLOWEST = 15
@@ -92,10 +93,20 @@ def unittest_argv(start: Path, name: str) -> list[str]:
     return [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(start), "-p", name]
 
 
+def credential_name(name: str) -> bool:
+    return CREDENTIAL.search(name) is not None
+
+
+def child_environment(tmp: Path) -> dict[str, str]:
+    env = {name: os.environ[name] for name in [n for n in os.environ if not credential_name(n)]}
+    env["TMPDIR"] = str(tmp)
+    return env
+
+
 def start_child(argv: list[str], work: Path) -> subprocess.Popen[bytes]:
     tmp = work / "tmp"
     tmp.mkdir(parents=True)
-    env = dict(os.environ, TMPDIR=str(tmp))
+    env = child_environment(tmp)
     with (work / LOG).open("wb") as out:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
 

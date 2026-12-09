@@ -7,6 +7,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import time
 import types
@@ -884,9 +885,39 @@ class TaskRecordTest(RecreateTestCase):
         self.assertEqual(self.recorded_phase(c), "capabilities")
 
 
+SYNTHETIC = {"ANTHROPIC" + "_API_KEY": "synthetic", "RECREATE_PROBE_API_KEY": "synthetic", "RECREATE_PROBE_SECRET_TOKEN": "synthetic"}
+SPY_WARM = (
+    "import json, os, subprocess, sys\n"
+    "seen = []\n"
+    "class Spy(subprocess.Popen):\n"
+    "    def __init__(self, *args, **kwargs):\n"
+    "        env = kwargs.get('env')\n"
+    "        seen.append(sorted(os.environ if env is None else env))\n"
+    "        super().__init__(*args, **kwargs)\n"
+    "subprocess.Popen = Spy\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import base\n"
+    "print(json.dumps({'parent': sorted(os.environ), 'children': seen}))\n"
+)
+SPY_RUN = (
+    "import json, os, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import base\n"
+    "case = base.RecreateTestCase()\n"
+    "case.setUp()\n"
+    "try:\n"
+    "    script = case.tmp / 'names.py'\n"
+    "    script.write_text('import json, os\\nprint(json.dumps(sorted(os.environ)))\\n')\n"
+    "    r = case.run_recreate(script=script)\n"
+    "finally:\n"
+    "    case.doCleanups()\n"
+    "print(json.dumps({'parent': sorted(os.environ), 'children': [json.loads(r.stdout)]}))\n"
+)
+
+
 class GuardedEnviron(dict):
     def __getitem__(self, key):
-        if key == HarnessEnvironmentTest.PROBE:
+        if key in SYNTHETIC:
             raise AssertionError("the harness read the value of an API key")
         return super().__getitem__(key)
 
@@ -905,29 +936,53 @@ class GuardedEnviron(dict):
 
 class HarnessEnvironmentTest(unittest.TestCase):
     PROBE = "RECREATE_PROBE_API_KEY"
+    longMessage = False
 
     def test_the_harness_reads_names_before_values(self):
         import base
 
-        guarded = GuardedEnviron({**os.environ, self.PROBE: "probe-value"})
+        folder = Path(self.enterContext(base.tempfile.TemporaryDirectory()))
+        guarded = GuardedEnviron({"PATH": os.defpath, "HOME": str(folder), "LANG": "C", **SYNTHETIC})
         with mock.patch.object(os, "environ", guarded):
-            kept = base.allowed_values()
-            folder = Path(self.enterContext(base.tempfile.TemporaryDirectory()))
+            kept = set(base.allowed_values())
             base.git(folder, "init", "--quiet")
-        self.assertNotIn(self.PROBE, kept)
-        self.assertTrue((folder / ".git").is_dir())
+        self.assertTrue(kept == {"HOME", "LANG", "PATH"}, "the filter kept a wrong set of names")
+        self.assertTrue((folder / ".git").is_dir(), "git init made no repository")
+
+    def names_seen(self, code: str) -> dict:
+        import base
+
+        env = {**base.allowed_values(), **SYNTHETIC}
+        r = subprocess.run([sys.executable, "-B", "-c", code, str(Path(base.__file__).parent)],
+                           env=env, capture_output=True, text=True, timeout=120)
+        self.assertTrue(r.returncode == 0, "the spy process failed")
+        seen = json.loads(r.stdout.splitlines()[-1])
+        self.assertTrue(set(SYNTHETIC) <= set(seen["parent"]), "the spy process lost a synthetic name")
+        self.assertTrue(seen["children"], "the spy saw no child process")
+        return seen
+
+    def assert_no_credential_name(self, names: list[str]) -> None:
+        self.assertTrue(set(SYNTHETIC).isdisjoint(names), "a child got a credential name")
+        self.assertTrue("PATH" in names, "a child lost PATH")
+
+    def test_the_warm_child_gets_no_api_key_name(self):
+        for names in self.names_seen(SPY_WARM)["children"]:
+            self.assert_no_credential_name(names)
+
+    def test_a_recreate_child_gets_no_api_key_name(self):
+        self.assert_no_credential_name(self.names_seen(SPY_RUN)["children"][0])
 
     def test_the_harness_never_reads_an_api_key_value(self):
-        os.environ[self.PROBE] = "probe-value"
+        os.environ[self.PROBE] = "synthetic"
         self.addCleanup(os.environ.pop, self.PROBE, None)
         case = RecreateTestCase()
         case.setUp()
         try:
-            self.assertNotIn(self.PROBE, case._saved_env)
-            self.assertNotIn(self.PROBE, case.child_env())
+            self.assertFalse(self.PROBE in case._saved_env, "the saved environment holds a credential name")
+            self.assertFalse(self.PROBE in case.child_env(), "the child environment holds a credential name")
         finally:
             case.doCleanups()
-        self.assertEqual(os.environ.get(self.PROBE), "probe-value")
+        self.assertTrue(os.environ.get(self.PROBE) == "synthetic", "the cleanup changed a credential variable")
 
 
 if __name__ == "__main__":

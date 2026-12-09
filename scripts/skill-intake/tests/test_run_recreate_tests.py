@@ -12,6 +12,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 RUNNER = Path(__file__).resolve().parents[1] / "run_recreate_tests.py"
+sys.path.insert(0, str(RUNNER.parent))
+
+import run_recreate_tests
 
 PASSING = """import unittest
 
@@ -77,6 +80,21 @@ class T(unittest.TestCase):
         time.sleep(0.5)
 """
 
+CREDENTIALS = ("ANTHROPIC" + "_API_KEY", "RECREATE_PROBE_API_KEY", "RECREATE_PROBE_TOKEN", "RECREATE_PROBE_SECRET")
+KEPT = {"LANG": "C", "LC_ALL": "C", "CDP_PROPERTY_SEED": "7"}
+
+ENV_NAMES = """import os
+import unittest
+
+
+class T(unittest.TestCase):
+    longMessage = False
+
+    def test_one(self):
+        self.assertTrue(set({credentials!r}).isdisjoint(os.environ), "a child got a credential name")
+        self.assertTrue(set({kept!r}) <= set(os.environ), "a child lost a kept name")
+"""
+
 
 class RunRecreateTestsTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -91,8 +109,8 @@ class RunRecreateTestsTest(unittest.TestCase):
     def write(self, name: str, content: str) -> None:
         (self.suite / name).write_text(content)
 
-    def run_runner(self, *extra: str) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, TMPDIR=str(self.outer))
+    def run_runner(self, *extra: str, added: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        env = {**run_recreate_tests.child_environment(self.outer), **(added or {})}
         return subprocess.run(
             [sys.executable, "-B", str(RUNNER), "--start", str(self.suite), "--jobs", "2", *extra],
             env=env,
@@ -172,6 +190,14 @@ class RunRecreateTestsTest(unittest.TestCase):
         tail = result.stdout.split("Slowest files:\n", 1)[1]
         self.assertRegex(tail, r"(?m)^ +[0-9.]+ s test_good\.py$")
         self.assertRegex(tail, r"(?m)^ +[0-9.]+ s test_other\.py$")
+
+    def test_a_child_gets_no_credential_name_and_keeps_the_rest(self) -> None:
+        kept = ("PATH", "HOME", "TMPDIR", *KEPT)
+        self.write("test_good.py", PASSING)
+        self.write("test_env.py", ENV_NAMES.format(credentials=CREDENTIALS, kept=kept))
+        result = self.run_runner(added={**dict.fromkeys(CREDENTIALS, "synthetic"), **KEPT})
+        self.assertTrue(result.returncode == 0, "the runner failed")
+        self.assertTrue(re.search(r"(?m)^PASS test_env\.py 1 tests ", result.stdout), "test_env.py did not pass")
 
 
 def alive(pid: int) -> bool:

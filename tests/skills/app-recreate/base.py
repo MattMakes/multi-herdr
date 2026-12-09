@@ -4,6 +4,7 @@ import atexit
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ SKILLS = REPO / "skills"
 APP_SKILL = SKILLS / "app-recreate"
 RECREATE = APP_SKILL / "scripts" / "recreate.py"
 INTAKE_SCRIPTS = SKILLS / "skill-intake" / "scripts"
+CREDENTIAL = re.compile(r"(?:^|_)(?:API_?KEY|KEYS?|TOKENS?|SECRETS?|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(?:_|$)", re.IGNORECASE)
 FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
 GIT_ID = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false")
 BYTECODE = Path(tempfile.mkdtemp(prefix="recreate-pyc-"))
@@ -30,7 +32,6 @@ WARM = ("import importlib, pathlib, sys\n"
 if str(INTAKE_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(INTAKE_SCRIPTS))
 atexit.register(shutil.rmtree, BYTECODE, True)
-subprocess.run([*CHILD_PYTHON, "-I", "-c", WARM, str(INTAKE_SCRIPTS)], check=True, capture_output=True, timeout=120)
 
 
 def write_files(root: Path, files: dict[str, str | bytes]) -> Path:
@@ -61,7 +62,7 @@ def git_repo(root: Path, files: dict[str, str | bytes]) -> str:
 
 
 def secret_name(key: str) -> bool:
-    return key.endswith("_API_KEY")
+    return CREDENTIAL.search(key) is not None
 
 
 def scrubbed(key: str) -> bool:
@@ -70,6 +71,10 @@ def scrubbed(key: str) -> bool:
 
 def allowed_values() -> dict[str, str]:
     return {k: os.environ[k] for k in [k for k in os.environ if not secret_name(k)]}
+
+
+subprocess.run([*CHILD_PYTHON, "-I", "-c", WARM, str(INTAKE_SCRIPTS)], check=True, capture_output=True, timeout=120,
+               env=allowed_values())
 
 
 def bind(c: Path, path: Path, data) -> Path:
