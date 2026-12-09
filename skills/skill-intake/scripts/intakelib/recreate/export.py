@@ -735,6 +735,10 @@ def _drop(e: Export, root: int, rel: str, journal: Journal) -> None:
     with _parent(root, rel) as (parent, name):
         os.unlink(name, dir_fd=parent)
     journal.files.append((rel, old))
+    _prune(root, rel)
+
+
+def _prune(root: int, rel: str) -> None:
     for folder in reversed(_folders(rel)):
         if not _rmdir(root, folder):
             return
@@ -829,10 +833,14 @@ def _record_files(data: bytes, where: str) -> dict[str, dict]:
         raise ExportRefused(f"{where} is not a valid export record: it needs a files map")
     bad = next((rel for rel, row in files.items() if not _record_row(rel, row)), None)
     if bad is not None:
-        raise ExportRefused(f"{where} is not a valid export record: the row {bad!r} needs a path outside .git and "
-                            f"{RECORD_DIR}, a sha256, the mode {REGULAR} or {EXECUTABLE}, and owners that are clean "
-                            f"unit ids, {SCAFFOLD_OWNER} or {GENERATED_OWNER}. {RESTORE}")
+        _refuse_row(where, bad)
     return files
+
+
+def _refuse_row(where: str, rel) -> None:
+    raise ExportRefused(f"{where} is not a valid export record: the row {rel!r} needs a path outside .git and "
+                        f"{RECORD_DIR}, a sha256, the mode {REGULAR} or {EXECUTABLE}, and owners that are clean unit "
+                        f"ids, {SCAFFOLD_OWNER} or {GENERATED_OWNER}. {RESTORE}")
 
 
 def _refuse_cap(where: str, cap: dict, problem: str) -> None:
@@ -1200,11 +1208,15 @@ def _check_tree(e: Export, base: str | None, tree: str, expected: dict) -> None:
         raise GitFailed(f"the git tree of the export differs from the verified files at {wrong[0]}")
 
 
-def _hash_next(out, oid: str) -> str:
+def _blob_size(out, oid: str) -> int:
     header = out.readline().split()
-    if len(header) != 3 or header[0].decode("ascii", "replace") != oid:
+    if len(header) != 3 or header[0] != oid.encode("ascii"):
         raise GitFailed(f"git cat-file gives no blob for {oid}")
-    digest, left = hashlib.sha256(), int(header[2])
+    return int(header[2])
+
+
+def _hash_next(out, oid: str) -> str:
+    digest, left = hashlib.sha256(), _blob_size(out, oid)
     while left:
         chunk = out.read(min(left, 1 << 20))
         if not chunk:
@@ -1215,16 +1227,19 @@ def _hash_next(out, oid: str) -> str:
     return digest.hexdigest()
 
 
+def _batch(dest: Path, ids) -> subprocess.Popen:
+    try:
+        return subprocess.Popen(["git", *GIT_SAFE, "cat-file", "--batch"], cwd=dest, env=_git_env(dest, None),
+                                stdin=ids, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as err:
+        raise GitFailed(f"git cat-file in {dest} did not run: {err}") from None
+
+
 def _blob_digests(dest: Path, oids: list[str]) -> dict[str, str]:
     with tempfile.TemporaryFile() as ids:
         ids.write("".join(f"{o}\n" for o in oids).encode("ascii"))
         ids.seek(0)
-        try:
-            proc = subprocess.Popen(["git", *GIT_SAFE, "cat-file", "--batch"], cwd=dest, env=_git_env(dest, None),
-                                    stdin=ids, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        except OSError as err:
-            raise GitFailed(f"git cat-file in {dest} did not run: {err}") from None
-        with proc:
+        with _batch(dest, ids) as proc:
             return {oid: _hash_next(proc.stdout, oid) for oid in oids}
 
 
@@ -1345,17 +1360,24 @@ def _commands(contract: dict, name: str) -> list[list[str]]:
     return contract.get("commands", {}).get(name, [])
 
 
+def _run_checks(e: Export, root: Path, kind: str) -> list[dict]:
+    ex = gate2.Exec(e.t, kind, root, gate2.DEFAULT_TIMEOUT, root, _bundle(e))
+    return _run_all(ex, _commands(e.contract, "build") + _commands(e.contract, "test"), str(root.parent))
+
+
+def _failure_tail(runs: list[dict]) -> str:
+    return next((run["output_tail"] for run in runs if run["status"] != gate2.PASS), "")
+
+
 def _sandbox_check(e: Export, tree: str, kind: str) -> dict:
-    test = _commands(e.contract, "test")
     with tempfile.TemporaryDirectory(prefix="recreate-export-check-") as tmp:
         root = Path(os.path.realpath(tmp)) / "app"
         excluded = _materialize(e.dest, _entries(e.dest, tree), root)
         if excluded:
             return _not_copied(excluded)
-        ex = gate2.Exec(e.t, kind, root, gate2.DEFAULT_TIMEOUT, root, _bundle(e))
-        runs = _run_all(ex, _commands(e.contract, "build") + test, str(root.parent))
-    e.tail = next((run["output_tail"] for run in runs if run["status"] != gate2.PASS), "")
-    return _judge(runs, bool(test))
+        runs = _run_checks(e, root, kind)
+    e.tail = _failure_tail(runs)
+    return _judge(runs, bool(_commands(e.contract, "test")))
 
 
 def _bundle(e: Export) -> dict | None:
@@ -1467,6 +1489,7 @@ def _undone(e: Export, err: Exception, journal: Journal, problems: list[str]) ->
 
 
 def _transaction(e: Export, repo: Repo) -> None:
+    _same_head(e, repo)
     journal = Journal()
     try:
         _apply(e, repo.root, journal)
@@ -1506,8 +1529,8 @@ def _pinned(e: Export, fd: int) -> None:
                      "the export ran")
 
 
-def _same_head(e: Export, base: str | None) -> None:
-    if _ref(e.dest, "HEAD") != base:
+def _same_head(e: Export, repo: Repo) -> None:
+    if _ref(e.dest, "HEAD") != _ref(e.dest, f"{repo.commit}^"):
         raise ExportRefused(f"HEAD of {e.dest} moved while the export ran: a person or a program committed. Run the "
                             "export again")
 
@@ -1559,7 +1582,6 @@ def _commit(e: Export, root: int, base: str | None, tree: str) -> dict:
     with state.transition(e.t):
         _recheck(e)
         with _git_dir(e, root) as git_dir, _index_lock(e, git_dir) as lock:
-            _same_head(e, base)
             _transaction(e, Repo(root, git_dir, lock, branch, commit))
     return {"commit": commit, "branch": branch, "unchanged": False}
 
@@ -1645,19 +1667,27 @@ def select(t: task.Task, decision: dict, dest: Path) -> Export:
     return e
 
 
-def _recheck(e: Export) -> None:
+def _approved_now(e: Export) -> None:
     try:
         decision = gate1.require_gate1_approved(e.t)
     except task.TaskError as err:
         raise ExportRefused(f"GATE 1 of task {e.t.id} does not approve the export now: {err}") from None
     if decision != e.decision:
         raise ExportRefused(f"the GATE 1 decision of task {e.t.id} changed while the export ran; run the export again")
-    _not_halted(e.t)
-    _check_current(e.t, decision, e.units)
+
+
+def _same_records(e: Export) -> None:
     changed = sorted(u for u, digest in _record_digests(e.t, e.units).items() if e.verified[u] != digest)
     if changed:
         raise IntegrityFailure(f"the GATE 2 record of unit {', '.join(changed)} changed while the export ran; run "
                                "the export again")
+
+
+def _recheck(e: Export) -> None:
+    _approved_now(e)
+    _not_halted(e.t)
+    _check_current(e.t, e.decision, e.units)
+    _same_records(e)
 
 
 def _finish(e: Export, prior: Prior) -> None:
