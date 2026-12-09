@@ -642,6 +642,18 @@ class DomainTest(ParallelRolesTest):
         self.assertIn("the domain snapshot failed", r.stderr)
         self.assertEqual(self.status()["active"], [])
 
+    def test_a_folder_that_the_snapshot_cannot_read_ends_the_claim_with_an_error(self) -> None:
+        self.ready_for_units()
+        cart = self.spawn("writer", "--unit", CART)
+        hidden = self.k / "units" / STOCK / "out" / "hidden"
+        write(hidden / "stray.py", "x = 1\n")
+        os.chmod(hidden, 0)
+        self.addCleanup(os.chmod, hidden, 0o700)
+        r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
+        self.assertNotEqual(r.returncode, 0, r.stderr)
+        self.assertIn("snapshot", r.stderr)
+        self.assertEqual(self.status()["active"], [])
+
     def test_a_symlinked_drafts_root_is_not_read(self) -> None:
         self.run_analyst_and_sanitizer(CART)
         outside = self.tmp / "outside-drafts"
@@ -807,6 +819,17 @@ class StatusTest(ParallelRolesTest):
         self.scan(CART)
         sanitizer = self.spawn("sanitizer", "--unit", CART)
         self.settle_ok(sanitizer, [self.write_draft(CART, "rejected")])
+        self.assertEqual(self.next_actions()[0], self.spawn_action("analyst", CART))
+
+    def test_a_rejected_scan_of_the_current_draft_goes_back_to_an_analyst(self) -> None:
+        analyst = self.spawn("analyst", "--unit", CART)
+        draft = self.write_draft(CART, "pending")
+        write(draft, {**json.loads(draft.read_text(encoding="utf-8")), "extra": 1})
+        self.settle_ok(analyst, [draft])
+        self.assertEqual(self.next_actions()[0]["step"], "scan")
+        r = self.cli("scan", "--task", self.c, draft)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.unit_states()[CART], "drafted")
         self.assertEqual(self.next_actions()[0], self.spawn_action("analyst", CART))
 
     def test_observer_plan_becomes_an_operator_step(self) -> None:

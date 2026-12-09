@@ -120,7 +120,9 @@ def _redraft(board: Board, unit: str) -> tuple[str, str | None]:
 def _drafted(board: Board, unit: str) -> tuple[str, str | None]:
     if _draft(board.t, unit) is None:
         return "pending", "analyst"
-    return ("drafted", "sanitizer") if app_scan.draft_scan_passed(board.t, unit) else ("drafted", "scan")
+    if app_scan.draft_scan_passed(board.t, unit):
+        return "drafted", "sanitizer"
+    return ("drafted", "analyst") if app_scan.draft_scan_rejected(board.t, unit) else ("drafted", "scan")
 
 
 def _sanitized(board: Board, unit: str) -> tuple[str, str | None]:
