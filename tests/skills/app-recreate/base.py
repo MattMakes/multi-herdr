@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,9 +19,17 @@ RECREATE = APP_SKILL / "scripts" / "recreate.py"
 INTAKE_SCRIPTS = SKILLS / "skill-intake" / "scripts"
 FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
 GIT_ID = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false")
+BYTECODE = Path(tempfile.mkdtemp(prefix="recreate-pyc-"))
+CHILD_PYTHON = (sys.executable, "-X", f"pycache_prefix={BYTECODE}")
+WARM = ("import importlib, pathlib, sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "for p in sorted(pathlib.Path(sys.argv[1], 'intakelib', 'recreate').glob('[!_]*.py')):\n"
+        "    importlib.import_module('intakelib.recreate.' + p.stem)\n")
 
 if str(INTAKE_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(INTAKE_SCRIPTS))
+atexit.register(shutil.rmtree, BYTECODE, True)
+subprocess.run([*CHILD_PYTHON, "-I", "-c", WARM, str(INTAKE_SCRIPTS)], check=True, capture_output=True, timeout=120)
 
 
 def write_files(root: Path, files: dict[str, str | bytes]) -> Path:
@@ -127,7 +137,7 @@ class RecreateTestCase(unittest.TestCase):
         full_env = self.child_env()
         full_env.update(env or {})
         return subprocess.run(
-            [sys.executable, "-I", "-B", str(script), *args],
+            [*CHILD_PYTHON, "-I", "-B", str(script), *args],
             capture_output=True,
             text=True,
             env=full_env,
