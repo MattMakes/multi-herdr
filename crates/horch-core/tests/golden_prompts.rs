@@ -671,7 +671,7 @@ fn execpolicy_blocks_are_unchanged() {
             "{name} drifted"
         );
     }
-    assert_eq!(r.exec_rules().len(), 5 + want.len());
+    assert_eq!(r.exec_rules().len(), 6 + want.len());
 }
 
 #[test]

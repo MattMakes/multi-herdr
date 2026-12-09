@@ -63,6 +63,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: before spawning workers}]}
   handoff: {class: gating, when: [{event: context handoff}], body_source: fleet-orchestrator}
+  ddd-orchestrate: {class: informational, when: [{ticket_keyword: DDD}, {file_glob: "ddd/**"}], note: "a DDD run or a ddd/ workspace to resume"}
   decision-options: {class: informational, when: [{event: operator must choose between options}, {ticket_keyword: decision}], body_source: fleet-orchestrator}
   game-overhaul-brief: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: overhaul}]}
   make-videos: {class: informational, when: [{ticket_keyword: video}, {ticket_keyword: devblog}]}
