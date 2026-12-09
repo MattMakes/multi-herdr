@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1002,13 +1003,23 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
     refusal = _preflight(prefix, layout)
     if refusal is not None:
         return _refuse_policy(layout, refusal)
+    with _logs(layout, request) as sinks:
+        return _reported(layout, kind, request, redactor, _execute(layout, prefix, request, sinks))
+
+
+@contextmanager
+def _logs(layout: Layout, request: Request):
     sinks = _open_sinks(layout, request)
     try:
-        outcome = _execute(layout, prefix, request, sinks)
-        _classify(kind, outcome)
-        return _publish(layout, _record(layout, kind, request, redactor, outcome), outcome)
+        yield sinks
     finally:
         _close_sinks(sinks)
+
+
+def _reported(layout: Layout, kind: str, request: Request, redactor: redact.Redactor,
+              outcome: Outcome) -> tuple[int, dict]:
+    _classify(kind, outcome)
+    return _publish(layout, _record(layout, kind, request, redactor, outcome), outcome)
 
 
 def _record(layout: Layout, kind: str, request: Request, redactor: redact.Redactor, outcome: Outcome) -> dict:
