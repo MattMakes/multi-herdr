@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from .. import index, schema
+from .. import evidence, index, schema
 from ..scan import STRUCTURAL, Finding, passed
 from ..task import Task, TaskError, is_within, now, write_json
 from . import authority, state
@@ -265,13 +265,42 @@ def coverage_problem(fp: dict) -> str | None:
     return f"C/fingerprints.json does not cover the whole source: {_gaps(coverage)}"
 
 
+def _named(items: list[str]) -> str:
+    more = f" and {len(items) - MAX_NAMED_GAPS} more" if len(items) > MAX_NAMED_GAPS else ""
+    return ", ".join(evidence.escape(i) for i in items[:MAX_NAMED_GAPS]) + more
+
+
+def _capture_ids(task: Task) -> set[str]:
+    from .web_observe import CAPTURE_RECORD
+    return {m.group(1) for m in map(CAPTURE_RECORD.match, authority.recorded(task)) if m}
+
+
+def _unwalled_captures(fp: dict, ids: set[str]) -> str | None:
+    merged = set(_field(_field(fp, "coverage", dict), "fingerprinted", list))
+    lost = sorted(i for i in ids if f"runs/{i}/capture.json" not in merged)
+    return (f"C/fingerprints.json does not hold the fingerprints of capture {_named(lost)}; run any recreate web "
+            "command again to merge them") if lost else None
+
+
+def _orphan_scripts(task: Task, ids: set[str]) -> str | None:
+    folders = sorted(f"C/runs/{p.parent.name}/scripts/" for p in (task.c / "runs").glob("*/scripts")
+                     if p.parent.name not in ids)
+    return (f"{_named(folders)} holds web scripts of no recorded capture, and the wall has no fingerprints for "
+            "them; remove each folder named") if folders else None
+
+
+def _capture_problem(task: Task, fp: dict) -> str | None:
+    ids = _capture_ids(task)
+    return "; ".join(filter(None, (_unwalled_captures(fp, ids), _orphan_scripts(task, ids)))) or None
+
+
 def load_wall(task: Task) -> Wall:
     inventory = _trusted_or_empty(task, "inventory.json")
     fp = _trusted_or_empty(task, "fingerprints.json")
     listing = _trusted_or_empty(task, "capabilities.json")
     names = _names_pattern(_source_names(inventory) | _folder_names(inventory) | _capability_names(listing))
     return Wall(_forbidden_paths(task, inventory), names, source_paths(inventory, fp), _inventory_ok(inventory),
-                coverage_problem(fp), *_fingerprints(fp))
+                coverage_problem(fp) or _capture_problem(task, fp), *_fingerprints(fp))
 
 
 def normal(text: str) -> str:

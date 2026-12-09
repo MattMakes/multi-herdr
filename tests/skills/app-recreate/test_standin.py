@@ -41,7 +41,7 @@ FINGERPRINTS = {
     "shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
     "identifiers": sorted({n for n in index.IDENT_RE.findall(SOURCE_TEXT) if index.is_distinctive(n)}),
     "shingles": sorted(index.shingles(SOURCE_TEXT)),
-    "coverage": {"complete": True, "truncated": False, "fingerprinted": [], "omitted": []},
+    "coverage": {"complete": True, "truncated": False, "fingerprinted": ["runs/w-0123456789abcdef/capture.json", "runs/w-fedcba9876543210/capture.json"], "omitted": []},
 }
 TASK_MANIFEST = {"task_id": TASK_ID, "skill": "app-recreate", "created": "2026-12-07T09:00:00+00:00", "phase": "gate1"}
 CAPTURE_REL = "runs/w-0123456789abcdef/capture.json"

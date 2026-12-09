@@ -92,6 +92,11 @@ not exist. A retry after a stop then leaves no fingerprint without its
 capture. A `capture.json` that you delete loses its record at the next
 capture, and GATE 2 then reports its fingerprints as unmatched.
 
+After an interrupted capture, GATE 1 and the handoff refuse. The reason names
+the capture or the script folder. Run any `web` command again: it merges the
+fingerprints of each recorded capture from its stored scripts. If the reason
+names `C/runs/<id>/scripts/` with no recorded capture, remove that folder.
+
 Exit 0 done, 1 a failed step or a browser failure, 2 caller mistake.
 
 ## Scenario file

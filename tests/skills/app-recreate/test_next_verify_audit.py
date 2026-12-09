@@ -528,6 +528,9 @@ class HttpCase(Gate2NextCase):
 
     def capture_file(self, folder: str = CAPTURE_FOLDER, transactions: list[dict] | None = None) -> Path:
         data = {**capture(transactions), "task_id": self.task.id}
+        prints = json.loads((self.c / "fingerprints.json").read_text(encoding="utf-8"))
+        prints["coverage"]["fingerprinted"].append(f"runs/{folder}/capture.json")
+        bind(self.c, self.c / "fingerprints.json", prints)
         return bind(self.c, self.c / "runs" / folder / "capture.json", data)
 
     def build(self, path: Path) -> None:

@@ -465,7 +465,34 @@ class Scripts:
 
     def fingerprints(self, t: Task, recorder: Recorder) -> bytes:
         self._gaps(recorder)
-        return _prints_body(self._merged(_trusted_prints(t, t.c / FINGERPRINTS)))
+        prior = _trusted_prints(t, t.c / FINGERPRINTS)
+        for rel in _unmerged_captures(t, prior):
+            self._reprint(t, rel)
+        self.prints.fingerprinted.append(f"runs/{recorder.capture_id}/capture.json")
+        return _prints_body(self._merged(prior))
+
+    def _reprint(self, t: Task, rel: str) -> None:
+        self.prints.fingerprinted.append(rel)
+        try:
+            capture = authority.trusted(t, t.c / rel).doc
+        except TaskError:
+            return self.prints.omit(rel, "file_unreadable")
+        for reason in _capture_gaps(capture):
+            self.prints.omit(rel, reason)
+        for row in capture["scripts"]:
+            self._reread(t, row["url"], row)
+            self._remember(row["url"], row["source_map"])
+            for original in row["originals"]:
+                self._reread(t, f"{row['url']}#{original['name']}", original)
+
+    def _reread(self, t: Task, name: str, stored: dict) -> None:
+        try:
+            raw = runner.read_under(t.c, stored["path"], stored["bytes"])
+        except (OSError, TaskError):
+            raw = b""
+        if hashlib.sha256(raw).hexdigest() != stored["sha256"]:
+            return self.prints.omit(name, "file_unreadable")
+        self.prints.add(name, raw.decode("utf-8", "replace"), len(raw))
 
     def _merged(self, doc: dict) -> dict:
         for key, found in (("identifiers", self.prints.identifiers), ("shingles", self.prints.shingles),
@@ -482,6 +509,19 @@ def _prints_body(doc: dict) -> bytes:
         raise WebError("fingerprints_too_large", f"the merged C/{FINGERPRINTS} would hold {len(body)} bytes; the "
                        f"authority root reads at most {authority.MAX_BYTES}; nothing was written")
     return body
+
+
+def _unmerged_captures(t: Task, prior: dict) -> list[str]:
+    coverage = prior.get("coverage")
+    merged = set(_strings(coverage.get("fingerprinted"))) if isinstance(coverage, dict) else set()
+    rels = (rel.split("/", 1)[1] for rel in authority.recorded(t) if CAPTURE_RECORD.match(rel))
+    return [rel for rel in rels if rel not in merged]
+
+
+def _capture_gaps(capture: dict) -> list[str]:
+    reasons = [r for r in PRINT_GAPS if capture["omitted"].get(r, 0)]
+    reasons += ["map_error"] if any(row["source_map"]["status"] == "error" for row in capture["scripts"]) else []
+    return reasons + (["events_lost"] if capture["lost"] else [])
 
 
 def _script_path(url: str) -> str:

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import threading
 import time
 import tracemalloc
@@ -22,6 +23,7 @@ EMOJI = "\U0001F600"
 NO_HORCH_PATH = "/usr/bin:/bin"
 SECRET = "s3cr3t-declared-value"
 SCRIPT_MARK = "UNREDACTED_SCRIPT_MARK_sk-live-0123456789abcdefghij"
+WALRUS_TEXT = "The checkout page calls walrusStep7 when the basket changes."
 
 APP_JS = (
     "(function (modules) { return modules; })({\n"
@@ -838,6 +840,52 @@ class BundleImportTest(WebCase):
         self.assertIn(f"C/runs/{first['capture_id']}/capture.json", authority.recorded(self.t))
         with self.assertRaises(authority.AuthorityRefused):
             authority.trusted(self.t, path)
+
+    def stopped_capture(self, stop: int) -> str:
+        self.new_task()
+        self.record_prints()
+        self.import_stopped_at(stop)
+        [folder] = (self.c / "runs").iterdir()
+        return folder.name
+
+    def gate1(self, text: str) -> dict:
+        try:
+            return {f.check: f.detail for f in app_scan.scan_clean_text(text, self.t)}
+        except TaskError as e:
+            return {"refused": str(e)}
+
+    def retry_heron(self, stop: int) -> None:
+        r = self.web("bundle", "--task", str(self.c), "--bundle", str(self.revision(f"retry{stop}", "heron")))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def wall_problem(self) -> str:
+        return dict(app_scan.load_wall(self.t).problems()).get("fingerprints", "")
+
+    def test_gate1_refuses_a_capture_recorded_before_its_fingerprints(self):
+        for stop in (4, 5, 6):
+            with self.subTest(stop=stop):
+                capture_id = self.stopped_capture(stop)
+                found = self.gate1(WALRUS_TEXT)
+                blocked = found.keys() & {"identifiers", "refused"} or capture_id in found.get("fingerprints", "")
+                self.assertTrue(blocked, found)
+
+    def test_a_retry_merges_the_fingerprints_of_a_capture_recorded_before_them(self):
+        for stop in (4, 5, 6):
+            with self.subTest(stop=stop):
+                self.stopped_capture(stop)
+                self.retry_heron(stop)
+                self.assertIn("identifiers", self.gate1(WALRUS_TEXT))
+                self.assertEqual(self.wall_problem(), "")
+                self.assertEqual(self.gate2_references(), (0, 0))
+
+    def test_gate1_names_a_script_folder_of_no_recorded_capture_until_the_operator_removes_it(self):
+        for stop in (1, 2, 3):
+            with self.subTest(stop=stop):
+                capture_id = self.stopped_capture(stop)
+                self.retry_heron(stop)
+                self.assertIn(f"C/runs/{capture_id}/scripts/", self.wall_problem())
+                shutil.rmtree(self.c / "runs" / capture_id / "scripts")
+                self.assertEqual(self.wall_problem(), "")
 
     def test_a_missing_bundle_folder_is_a_caller_mistake(self):
         r = self.web("bundle", "--task", str(self.c), "--bundle", str(self.tmp / "nope"))

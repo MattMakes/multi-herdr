@@ -311,7 +311,8 @@ class Gate2Case(RecreateTestCase):
         fingerprints = {"shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
                         "identifiers": sorted({n for n in index.IDENT_RE.findall(every) if index.is_distinctive(n)}),
                         "shingles": sorted(set().union(*(index.shingles(text) for text in texts))),
-                        "coverage": {"complete": True, "truncated": False, "fingerprinted": [], "omitted": []}}
+                        "coverage": {"complete": True, "truncated": False,
+                                     "fingerprinted": ["runs/cap-1/capture.json"], "omitted": []}}
         bind(self.c, self.c / "fingerprints.json", fingerprints)
         bind(self.c, self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
 
