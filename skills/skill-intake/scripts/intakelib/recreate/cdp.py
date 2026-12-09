@@ -287,16 +287,19 @@ def _wire():
         raise CdpError("unreachable", f"the endpoint is not reachable: {e.strerror or e}") from None
 
 
+def _ready(fd: int, flag: int, wait: float) -> bool:
+    poller = select.poll()
+    poller.register(fd, flag)
+    events = poller.poll(math.ceil(wait * 1000))
+    _refuse(any(mask & select.POLLNVAL for _, mask in events), "closed", "the connection is closed")
+    return bool(events)
+
+
 def _await_io(sock: socket.socket, flag: int, deadline: float | None) -> None:
     while True:
         fd = sock.fileno()
         _refuse(fd < 0, "closed", "the connection is closed")
-        wait = POLL_SLICE if deadline is None else min(POLL_SLICE, _left(deadline))
-        poller = select.poll()
-        poller.register(fd, flag)
-        events = poller.poll(math.ceil(wait * 1000))
-        _refuse(any(mask & select.POLLNVAL for _, mask in events), "closed", "the connection is closed")
-        if events:
+        if _ready(fd, flag, POLL_SLICE if deadline is None else min(POLL_SLICE, _left(deadline))):
             return
 
 
