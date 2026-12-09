@@ -12,9 +12,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from collections import deque
-from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -41,6 +41,7 @@ TEST_TIMEOUT = 300.0
 TEST_TIMEOUT_EXIT = 124
 HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
 TERMINATED_EXIT = 143
+STOP_POLL = 0.05
 
 
 @dataclass
@@ -564,12 +565,30 @@ def _test_env(url: str, tmp: str) -> dict:
     return env
 
 
+class Stop:
+    def __init__(self) -> None:
+        self.arrived = False
+
+    def handle(self, signum, frame) -> None:
+        self.arrived = True
+
+    def install(self) -> "Stop":
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, self.handle)
+        return self
+
+    def wait(self) -> None:
+        while not self.arrived:
+            time.sleep(STOP_POLL)
+
+
 @dataclass
 class TestRun:
     argv: list[str]
     kind: str | None
     hidden: list[str]
     timeout: float
+    stop: Stop
 
 
 def _start(run: TestRun, tmp: str, port: int, marks: tuple[str, str]) -> subprocess.Popen:
@@ -581,11 +600,15 @@ def _start(run: TestRun, tmp: str, port: int, marks: tuple[str, str]) -> subproc
         raise TaskError(f"the test command {run.argv[0]} does not exist") from e
 
 
-def _wait(proc: subprocess.Popen, timeout: float) -> int:
-    try:
-        return proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return TEST_TIMEOUT_EXIT
+def _wait(proc: subprocess.Popen, run: TestRun) -> int:
+    deadline = time.monotonic() + run.timeout
+    while not run.stop.arrived:
+        try:
+            return proc.wait(timeout=STOP_POLL)
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= deadline:
+                return TEST_TIMEOUT_EXIT
+    return TERMINATED_EXIT
 
 
 def run_marks(folder: str) -> tuple[str, str]:
@@ -596,45 +619,23 @@ def run_marks(folder: str) -> tuple[str, str]:
     return deny, allow
 
 
-class Stop:
-    def __init__(self) -> None:
-        self.held = False
-        self.pending = False
-
-    def handle(self, signum, frame) -> None:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        if not self.held:
-            raise KeyboardInterrupt
-        self.pending = True
-
-    @contextmanager
-    def hold(self):
-        self.held = True
-        try:
-            yield
-        finally:
-            self.held = False
-        if self.pending:
-            self.pending = False
-            raise KeyboardInterrupt
-
-
-STOP = Stop()
-
-
 def _end_children(procs: list[subprocess.Popen], marks: tuple[str, str]) -> None:
-    with STOP.hold():
-        for proc in procs:
-            runner.teardown(proc, marks)
-            proc.wait()
+    for proc in procs:
+        report = runner.teardown(proc, marks)
+        if report["status"] == "failed":
+            raise TaskError(f"could not confirm that the process group of the test command is gone "
+                            f"({report['survivors']} survivor(s), error: {report['error'] or 'none'}); "
+                            f"look for its processes before you trust this host")
+        proc.wait()
 
 
 def _run_child(run: TestRun, tmp: str, port: int, marks: tuple[str, str]) -> int:
     procs = []
     try:
-        with STOP.hold():
-            procs.append(_start(run, tmp, port, marks))
-        return _wait(procs[0], run.timeout)
+        if run.stop.arrived:
+            return TERMINATED_EXIT
+        procs.append(_start(run, tmp, port, marks))
+        return _wait(procs[0], run)
     finally:
         _end_children(procs, marks)
 
@@ -656,9 +657,9 @@ def _serve_for(bundle: dict, run: TestRun) -> tuple[str, int]:
         server.server_close()
 
 
-def _test_run(args) -> TestRun:
+def _test_run(args, stop: Stop) -> TestRun:
     argv, hidden = _test_argv(args), hidden_paths(args.bundle)
-    return TestRun(argv, allowed_isolation(args.no_sandbox), hidden, args.timeout)
+    return TestRun(argv, allowed_isolation(args.no_sandbox), hidden, args.timeout, stop)
 
 
 def _print_test(run: TestRun, url: str, code: int) -> None:
@@ -670,20 +671,15 @@ def _print_test(run: TestRun, url: str, code: int) -> None:
 
 
 def _test(args) -> int:
+    stop = Stop().install()
     bundle = load_bundle(args.bundle)
-    run = _test_run(args)
-    signal.signal(signal.SIGTERM, STOP.handle)
-    try:
-        url, code = _serve_for(bundle, run)
-    except KeyboardInterrupt:
+    run = _test_run(args, stop)
+    url, code = _serve_for(bundle, run)
+    if stop.arrived:
         print("stand-in test: stopped; the test command and its process group are ended", file=sys.stderr)
         return TERMINATED_EXIT
     _print_test(run, url, code)
     return code
-
-
-def _interrupt(signum, frame) -> None:
-    raise KeyboardInterrupt
 
 
 def _address(server: ThreadingHTTPServer) -> dict:
@@ -691,20 +687,15 @@ def _address(server: ThreadingHTTPServer) -> dict:
     return {"host": HOST, "port": port, "url": f"http://{HOST}:{port}"}
 
 
-def _serve_until_stopped(server: ThreadingHTTPServer) -> None:
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("stand-in stopped", file=sys.stderr)
-    finally:
-        server.server_close()
-
-
 def _serve(args) -> int:
+    stop = Stop().install()
     server = make_server(load_bundle(args.bundle), False)
     print(json.dumps(_address(server)), flush=True)
-    signal.signal(signal.SIGTERM, _interrupt)
-    _serve_until_stopped(server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stop.wait()
+    server.shutdown()
+    server.server_close()
+    print("stand-in stopped", file=sys.stderr)
     return 0
 
 

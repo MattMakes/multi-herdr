@@ -4,13 +4,16 @@ import ast
 import copy
 import hashlib
 import http.client
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -1178,6 +1181,79 @@ def stop(pid: int) -> None:
         return
 
 
+class FakeChild:
+    def __init__(self) -> None:
+        self.ended = False
+        self.returncode = None
+
+    def wait(self, timeout: float | None = None) -> int:
+        if not self.ended:
+            raise subprocess.TimeoutExpired("fake child", timeout)
+        self.returncode = -signal.SIGKILL
+        return self.returncode
+
+
+class StopProbe:
+    def __init__(self, test: unittest.TestCase, point: str, sigs: tuple, fake: FakeChild | None = None,
+                 status: str = "clean") -> None:
+        self.test, self.sigs, self.fake, self.status = test, sigs, fake, status
+        self.todo = [point]
+        self.started, self.ended = [], []
+        self.real = (cmd_standin._start, cmd_standin.runner.teardown, cmd_standin._end_children,
+                     cmd_standin.run_marks, subprocess.Popen)
+
+    def deliver(self, name: str) -> None:
+        if self.todo == [name]:
+            self.todo.clear()
+            for sig in self.sigs:
+                os.kill(os.getpid(), sig)
+
+    def run_marks(self, folder: str) -> tuple[str, str]:
+        self.deliver("before-start")
+        return self.real[3](folder)
+
+    def popen(self, *args, **kwargs) -> subprocess.Popen:
+        proc = self.real[4](*args, **kwargs)
+        if self.todo == ["running"]:
+            timer = threading.Timer(0.3, self.deliver, ("running",))
+            timer.start()
+            self.test.addCleanup(timer.cancel)
+        self.deliver("while-start")
+        return proc
+
+    def start(self, *args):
+        proc = self.fake or self.real[0](*args)
+        self.started.append(proc)
+        if self.fake is None:
+            self.test.addCleanup(stop, proc.pid)
+        self.deliver("after-start")
+        return proc
+
+    def end_children(self, *args) -> None:
+        self.deliver("cleanup-entry")
+        return self.real[2](*args)
+
+    def teardown(self, proc, marks: tuple[str, str]) -> dict:
+        self.ended.append(proc)
+        self.deliver("inside-cleanup")
+        if self.fake is None:
+            return self.real[1](proc, marks)
+        self.fake.ended = self.status != "failed"
+        return {"status": self.status, "signals": [], "swept": 0, "survivors": int(not self.fake.ended),
+                "error": None}
+
+    def run(self, args) -> int:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            self.test.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        with mock.patch.object(cmd_standin.sandbox, "kind", return_value=None), \
+                mock.patch.object(cmd_standin, "run_marks", side_effect=self.run_marks), \
+                mock.patch.object(cmd_standin.subprocess, "Popen", new=self.popen), \
+                mock.patch.object(cmd_standin, "_start", side_effect=self.start), \
+                mock.patch.object(cmd_standin, "_end_children", side_effect=self.end_children), \
+                mock.patch.object(cmd_standin.runner, "teardown", side_effect=self.teardown):
+            return cmd_standin._test(args)
+
+
 class WallTest(StandinTestCase):
     def test_a_rejected_build_keeps_its_bytes_in_c_and_writes_no_draft(self) -> None:
         data = capture([*clean_transactions(), tx(16, "GET", "/api/x", 200, response={"n": PRIVATE})])
@@ -1600,12 +1676,14 @@ class IsolationTest(StandinTestCase):
 
     def test_each_sandboxed_run_has_its_own_cleanup_marks(self) -> None:
         seen = []
-        run = cmd_standin.TestRun([sys.executable, "-c", "pass"], "sandbox-exec", [str(self.c)], 10.0)
+        run = cmd_standin.TestRun([sys.executable, "-c", "pass"], "sandbox-exec", [str(self.c)], 10.0,
+                                   cmd_standin.Stop())
         profiles = []
         original = cmd_standin._wrapped
 
-        def keep(proc, marks) -> None:
+        def keep(proc, marks) -> dict:
             seen.append((marks, [os.path.isfile(m) for m in marks]))
+            return {"status": "clean"}
 
         def wrapped(run, tmp, port, marks) -> list[str]:
             profiles.append(original(run, tmp, port, marks)[2])
@@ -1644,41 +1722,71 @@ class IsolationTest(StandinTestCase):
         self.assertEqual(cli.returncode, 143, err)
         self.assertFalse(alive(pid, 5.0))
 
-    def terminated_at(self, name: str, timeout: float) -> list[subprocess.Popen]:
-        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
-        started = []
-        original_start, original_teardown = cmd_standin._start, cmd_standin.runner.teardown
-
-        def terminate(point: str) -> None:
-            if point == name:
-                os.kill(os.getpid(), signal.SIGTERM)
-
-        def start(*args) -> subprocess.Popen:
-            proc = original_start(*args)
-            started.append(proc)
-            self.addCleanup(stop, proc.pid)
-            terminate("after-start")
-            return proc
-
-        def teardown(*args) -> None:
-            terminate("before-teardown")
-            original_teardown(*args)
-
-        args = mock.Mock(bundle=str(self.bundle_path), no_sandbox=True, timeout=timeout,
+    def stop_args(self, timeout: float) -> mock.Mock:
+        return mock.Mock(bundle=str(self.bundle_path), no_sandbox=True, timeout=timeout,
                          argv=["--", sys.executable, "-c", "import time; time.sleep(60)"])
-        with mock.patch.object(cmd_standin.sandbox, "kind", return_value=None), \
-                mock.patch.object(cmd_standin, "_start", side_effect=start), \
-                mock.patch.object(cmd_standin.runner, "teardown", side_effect=teardown):
-            self.assertEqual(cmd_standin._test(args), cmd_standin.TERMINATED_EXIT)
-        return started
+
+    def assert_stopped(self, probe: StopProbe, code: int, children: int) -> None:
+        self.assertEqual(code, cmd_standin.TERMINATED_EXIT)
+        self.assertEqual(len(probe.started), children)
+        self.assertEqual(len(probe.ended), children)
+        self.assertEqual([p.returncode is None for p in probe.started], [False] * children)
 
     def test_sigterm_while_the_test_command_starts_or_ends_leaves_no_child(self) -> None:
         self.built()
-        for name, timeout in (("after-start", 30.0), ("before-teardown", 1.0)):
-            with self.subTest(name):
-                started = self.terminated_at(name, timeout)
-                self.assertEqual(len(started), 1)
-                self.assertIsNotNone(started[0].poll())
+        term, twice = (signal.SIGTERM,), (signal.SIGTERM, signal.SIGTERM)
+        cases = (("before-start", term, 30.0, 0), ("while-start", term, 30.0, 1), ("after-start", term, 30.0, 1),
+                 ("running", term, 30.0, 1), ("cleanup-entry", term, 1.0, 1), ("inside-cleanup", term, 1.0, 1),
+                 ("before-start", twice, 30.0, 0), ("while-start", twice, 30.0, 1),
+                 ("cleanup-entry", twice, 1.0, 1), ("inside-cleanup", twice, 1.0, 1),
+                 ("cleanup-entry", (signal.SIGINT, signal.SIGTERM), 1.0, 1))
+        for point, sigs, timeout, children in cases:
+            with self.subTest(point=point, signals=len(sigs)):
+                probe = StopProbe(self, point, sigs)
+                self.assert_stopped(probe, probe.run(self.stop_args(timeout)), children)
+
+    def test_a_stop_at_cleanup_entry_ends_and_reaps_the_child(self) -> None:
+        self.built()
+        for sigs in ((signal.SIGTERM,), (signal.SIGINT,), (signal.SIGTERM, signal.SIGTERM)):
+            with self.subTest(signals=sigs):
+                probe = StopProbe(self, "cleanup-entry", sigs, FakeChild())
+                self.assert_stopped(probe, probe.run(self.stop_args(0.2)), 1)
+
+    def test_a_teardown_that_cannot_confirm_the_group_is_gone_is_an_error(self) -> None:
+        self.built()
+        for point, sigs in (("none", ()), ("cleanup-entry", (signal.SIGTERM,))):
+            with self.subTest(point):
+                probe = StopProbe(self, point, sigs, FakeChild(), "failed")
+                with self.assertRaisesRegex(TaskError, "could not confirm that the process group"):
+                    probe.run(self.stop_args(0.2))
+                self.assertEqual(len(probe.ended), 1)
+
+    def test_two_stops_while_serve_runs_and_closes_end_it_with_exit_zero(self) -> None:
+        self.built()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        made = cmd_standin.make_server
+
+        def make(*args):
+            server = made(*args)
+            close = server.server_close
+
+            def server_close() -> None:
+                os.kill(os.getpid(), signal.SIGTERM)
+                close()
+
+            server.server_close = server_close
+            timer = threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM))
+            timer.start()
+            self.addCleanup(timer.cancel)
+            return server
+
+        err = io.StringIO()
+        with mock.patch.object(cmd_standin, "make_server", side_effect=make), \
+                redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = cmd_standin._serve(mock.Mock(bundle=str(self.bundle_path)))
+        self.assertEqual(code, 0)
+        self.assertIn("stand-in stopped", err.getvalue())
 
     def test_a_timed_out_test_command_leaves_no_child(self) -> None:
         self.built()
