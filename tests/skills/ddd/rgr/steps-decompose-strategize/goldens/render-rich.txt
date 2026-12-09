@@ -1,0 +1,122 @@
+rc=0
+--- stdout
+# Core domain chart — Meal-kit subscription
+
+## In plain words
+
+**Decided:** Subscriptions is core.
+
+**Riskiest:** Wrong core.
+
+---
+
+_Step 4 of 9 (`ddd-strategize`) · mode `auto` · depth `light` · produced `2026-08-29T10:00:00Z`_
+
+**Where to invest:** core → `subscriptions`; supporting → `fulfilment`, `routing`, `ops`; generic (buy/adopt) → `payments`, `billing`, `menus`, `labels`.
+
+Where the effort goes.
+
+## Chart
+
+```mermaid
+quadrantChart
+  title Core domain chart - Meal-kit subscription
+  x-axis Low model complexity --> High model complexity
+  y-axis Low business differentiation --> High business differentiation
+  quadrant-1 Core - build a rich model
+  quadrant-2 Short-term or hidden core
+  quadrant-3 Generic - buy or adopt
+  quadrant-4 Supporting - suspect if complex
+  Subscriptions: [0.60, 0.80]
+  Fulfilment: [0.40, 0.40]
+  Ops: [0.02, 0.02]
+  S 42 routing: [0.41, 0.40]
+  Billing Invoices: [0.20, 0.10]
+  Labels: [0.98, 0.02]
+  Menus: [0.21, 0.10]
+  Payments: [0.39, 0.40]
+  Misc: [0.12, 0.12]
+```
+
+Axes: x = model complexity (score/10), y = business differentiation (score/10). Top-right is the core; bottom-left is generic; a supporting subdomain far to the right is "suspect" (accidental complexity or a core in disguise). Points nudged by ≤ 0.01 for legibility (`routing`, `menus`, `payments`); the table below holds the true scores.
+
+## Classifications
+
+| Subdomain | Type | Diff | Cplx | Evolution | Sourcing | Pattern | Investment | Context(s) |
+|---|---|---|---|---|---|---|---|---|
+| Subscriptions (`subscriptions`) | **core** | 8 | 6 | custom | build | domain-model | high | `subscriptions` |
+| Fulfilment (`fulfilment`) | supporting | 4 | 4 | — | build | active-record | medium | `fulfilment` |
+| 42 routing (`routing`) | supporting | 4 | 4 | — | build | event-sourced-domain-model |  | `fulfilment` |
+| Ops (`ops`) | supporting | 0 | 0 | — |  | weird |  | `ops` |
+| Payments (`payments`) | generic | 4 | 4 | — | open-source | transaction-script |  | `subscriptions` |
+| Billing \| Invoices (`billing`) | generic | 1 | 2 | — | buy | transaction-script | low | `billing` |
+| Menus (`menus`) | generic | 1 | 2 | — | buy |  |  | `ops` |
+| Labels (`labels`) | generic | x | 12.5 | — | buy | transaction-script |  | `fulfilment` |
+| Misc (`misc`) | mystery | 1.25 | 1.25 | — | buy |  |  | `ops` |
+
+## Rationale and future direction
+
+| Subdomain | Rationale | Future direction | Chart pattern |
+|---|---|---|---|
+| `subscriptions` | G1 · _Goals:_ G1 · _Evolution:_ new | — | decisive core |
+| `fulfilment` |  | — | — |
+| `routing` |  | — | — |
+| `ops` |  | — | — |
+| `payments` |  | — | — |
+| `billing` |  · _Goals:_ none apply | — | — |
+| `menus` |  | — | — |
+| `labels` |  | — | — |
+| `misc` |  | — | — |
+
+## Investment
+
+Spend on subscriptions.
+
+## Bets
+
+- **B1** — Choice UX drives retention · _Risk:_ unvalidated · _Validate by:_ A/B test · _Subdomains:_ `subscriptions`
+- **B2** — Plain bet
+
+## Purpose alignment
+
+| Subdomain | Quadrant | Type |
+|---|---|---|
+| `subscriptions` | differentiating | core |
+| `fulfilment` | — | supporting |
+| `routing` | — | supporting |
+| `ops` | — | supporting |
+| `payments` | — | generic |
+| `billing` | — | generic |
+| `menus` | — | generic |
+| `labels` | — | generic |
+| `misc` | — | mystery |
+
+## Wardley narrative
+
+Billing is a commodity.
+
+## Deprecated
+
+- `legacy` — folded \| gone
+
+## Assumptions
+
+_None._
+
+## Open questions
+
+- **Q1** — Who owns routing? _(blocking: yes; owner: unassigned)_
+
+## Notes for downstream
+
+- **N1** →  (other): line one line two
+- **N2** → connect, code (risk): t
+
+## Hand-off
+
+- `ddd-connect`: integration effort follows investment — protect the core with an anticorruption layer where a bought/generic context is upstream of a built one: `billing` → `subscriptions` (R1). Adapters inside built contexts (an ACL around the vendor, not a context relationship): ACL inside `subscriptions` around Stripe (`payments`); ACL inside `fulfilment` around Courier, dhl (`labels`); ACL inside `ops` around Spreadsheet (`menus`); ACL inside `ops` around vendor not named upstream (`misc`).
+- `ddd-organise`: the core (`subscriptions`) gets the strongest, most stable team; generic contexts need integrators only.
+- `ddd-define`: strategic classification per context (a context takes its most demanding subdomain): `subscriptions` = core (hosts `payments` as an adapter); `billing` = generic; `fulfilment` = supporting (hosts `labels` as an adapter); `ops` = supporting (hosts `menus`, `misc` as an adapter); `empty` = —.
+- `ddd-code`: aggregates only for contexts on a domain model: `subscriptions` (domain-model; adapters: `payments` transaction-script), `fulfilment` (event-sourced-domain-model; adapters: `labels` transaction-script). Application services and a `design.md` only: `billing` (transaction-script), `ops` (—; adapters: `menus` None, `misc` None), `empty` (—).
+
+--- stderr

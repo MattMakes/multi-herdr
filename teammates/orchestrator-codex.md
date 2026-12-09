@@ -6,7 +6,7 @@ base: fleet-orchestrator
 agent: codex
 phase: plan
 skills: [orchestrate, ship-run, grill]
-available_skills: [decision-options, game-overhaul-brief, make-videos]
+available_skills: [ddd-orchestrate, decision-options, game-overhaul-brief, make-videos]
 model: gpt-6-astra
 effort: medium
 compact_at: 300000

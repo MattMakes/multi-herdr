@@ -1,0 +1,12 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+3 error(s):
+  E [subscriptions] design_path must be 'ddd/09-code/subscriptions/design.md' (got 'ddd/09-code/subscriptions/other.md')
+  E [billing] module_path is empty
+  E [fulfilment] module_path 'src/subscriptions' is also used by 'subscriptions' — one module per context
+
+RESULT: FAIL
+--- stderr

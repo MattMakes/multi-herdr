@@ -21,7 +21,10 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    in `skills/<id>/references/*.md`. Only `.md` and `.txt` files; `SKILL.md`
    at most 12 KiB; the whole directory at most 160 KiB. Check:
    `skills_bundled_size_budget` and `skills_bundled_text_only` in
-   `crates/horch-core/tests/skills_catalog.rs`.
+   `crates/horch-core/tests/skills_catalog.rs`. A skill that must ship
+   scripts is added by name to `EXEMPT_FROM_TEXT_ONLY` there, and a licence
+   file by its exact path to `ALLOWED_LICENCE_FILES` (today only the
+   `elkjs` licence of `ddd-orchestrate`). Ask before you edit either list.
 2. Do not register it in Rust. `crates/horch-core/build.rs` embeds every file
    under `skills/` on the next build. Check:
    `cargo build --workspace --bins && ./target/debug/horch skills show <id>`
@@ -46,7 +49,9 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    is the kind (see the list at the top of that file). Check: read it.
 5. Attach the skill. Choose 1:
    - By name, to specific teammates: add `<id>` to their `skills:` list.
-     This is how the design skills and `orchestrate` attach. Check:
+     This is how the design skills and `orchestrate` attach. `orchestrate`,
+     `skill-creator` and `ddd-orchestrate` are orchestrator-only
+     (`ORCHESTRATOR_ONLY_SKILLS`): no other teammate may name them. Check:
      `./target/debug/horch teammates --check`.
    - To a phase, for every teammate in that phase: add `<id>` to
      `phase_skills` in `crates/horch-core/src/skills/selection.rs`, and
@@ -130,6 +135,8 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
 - A skill must work in every harness that exposes skills. Say "a browser
   tool, if available", not a tool name of one CLI.
 - Never tell the worker to start a subagent or a nested agent CLI.
+- `skills/orchestrate/SKILL.md` is a few bytes under its 12 KiB budget. A
+  pointer to a new orchestrator skill there needs other text removed.
 - Antigravity exposes no skills. A teammate on `antigravity` that names a
   skill is refused at spawn.
 

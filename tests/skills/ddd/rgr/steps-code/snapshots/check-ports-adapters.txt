@@ -1,0 +1,20 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+3 error(s):
+  E [subscriptions] adapter 'HttpSubscriptionController' implements unknown port 'SubscriptionCommands'
+  E [subscriptions] adapter 'OutboxEventPublisher' implements unknown port 'EventPublisher'
+  E [subscriptions] adapter 'GhostAdapter' implements unknown port 'Ghost'
+
+6 warning(s):
+  W [subscriptions] no driving port — how does anything call this context (HTTP, message handler, CLI, test)?
+  W [subscriptions] driven port 'Outbox' has no adapter (at least an in-memory/fake one for tests)
+  W [subscriptions] publishes ['meals-chosen'] but has no driven publisher port
+  W [subscriptions] published event 'meals-chosen' has no contract test (tests[].invariant = 'contract: meals-chosen')
+  W [billing] driven port 'Ledger' has no adapter (at least an in-memory/fake one for tests)
+  W [billing] consumes 'meals-chosen' at-least-once but has no idempotency test (tests[].invariant = 'idempotent: meals-chosen')
+
+RESULT: FAIL
+--- stderr

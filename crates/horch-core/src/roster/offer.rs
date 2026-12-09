@@ -14,6 +14,7 @@ pub enum Requirement {
     Rust,
     #[serde(rename = "git-lfs")]
     GitLfs,
+    Node,
 }
 
 impl Requirement {
@@ -25,6 +26,7 @@ impl Requirement {
             Requirement::Godot => "godot",
             Requirement::Rust => "rust",
             Requirement::GitLfs => "git-lfs",
+            Requirement::Node => "node",
         }
     }
 }
@@ -246,7 +248,7 @@ mod tests {
     #[test]
     fn requires_parses_every_host_tool() {
         let text = "---\nname: x\nbrief_description: X\nagent: claude\nmodel: opus\n\
-                    requires: [xcode, blender, godot, git-lfs]\n---\nbody";
+                    requires: [xcode, blender, godot, git-lfs, node]\n---\nbody";
         let t = super::super::parser::parse_teammate("x", text).unwrap();
         assert_eq!(
             t.requires,
@@ -254,11 +256,12 @@ mod tests {
                 Requirement::Xcode,
                 Requirement::Blender,
                 Requirement::Godot,
-                Requirement::GitLfs
+                Requirement::GitLfs,
+                Requirement::Node
             ]
         );
         let names: Vec<_> = t.requires.iter().map(|r| r.as_str()).collect();
-        assert_eq!(names, ["xcode", "blender", "godot", "git-lfs"]);
+        assert_eq!(names, ["xcode", "blender", "godot", "git-lfs", "node"]);
     }
 
     #[test]

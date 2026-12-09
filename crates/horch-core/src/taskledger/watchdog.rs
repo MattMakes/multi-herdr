@@ -2,6 +2,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use super::idle_nudge;
 use super::model::{EventKind, OutboxEvent, ProgressSource, RunStatus, Verdict};
 use super::orchestrator_heartbeat::{self, Lists};
 use super::outbox::{self, Wake};
@@ -71,6 +72,7 @@ pub struct Checked {
     pub changed: bool,
     pub first_stall: bool,
     pub pane_id: Option<String>,
+    pub nudge: bool,
 }
 
 const HERDR_ONLY: &str = "herdr shows working";
@@ -225,8 +227,10 @@ fn check_worker(
     let (verdict, note, source) = judge(store.conn(), &look, &s)?;
     let (verdict, note, round) = stall_round(store.conn(), verdict, note, w, run)?;
     let task = task_short(store.conn(), w);
-    record_check(store, &look, verdict, &note, source, round)?;
-    Ok(Some(checked(w, p.as_ref(), task, verdict, note, round)))
+    let nudge = record_check(store, &look, verdict, &note, source, round)?;
+    let mut c = checked(w, p.as_ref(), task, verdict, note, round);
+    c.nudge = nudge;
+    Ok(Some(c))
 }
 
 fn checked(
@@ -247,6 +251,7 @@ fn checked(
         note,
         changed: p.is_none_or(|p| p.verdict != verdict.as_str()),
         pane_id: w.pane_id.clone(),
+        nudge: false,
     }
 }
 
@@ -440,10 +445,19 @@ fn record_check(
     note: &str,
     source: Option<ProgressSource>,
     round: i64,
-) -> Result<()> {
+) -> Result<bool> {
     store.immediate(|tx| {
         insert_check(tx, look, verdict, note, round)?;
-        update_worker(tx, &look.w.worker_id, verdict, note, source, round)
+        update_worker(tx, &look.w.worker_id, verdict, note, source, round)?;
+        let idle = idle_nudge::Idle {
+            w: look.w,
+            run: look.run,
+            o: look.o,
+            waiting: !look.waits.is_empty(),
+            verdict,
+            now: look.now,
+        };
+        idle_nudge::nudge_due(tx, &idle)
     })
 }
 
@@ -1574,6 +1588,172 @@ mod tests {
         let (_d, mut s, run, _w) = setup();
         let obs = Script(RefCell::new(vec![]));
         assert!(check_run(&mut s, &run, &obs, false).unwrap().is_empty());
+    }
+
+    const NUDGE_EVENT: &str = "Idle nudge: talk to the orch, let him know where you are, and see what he wants you to do next";
+
+    fn pane(status: &str, seq: i64, screen: &str) -> Observation {
+        Observation {
+            agent_alive: true,
+            herdr_status: Some(status.into()),
+            herdr_seq: Some(seq),
+            screen: Some(screen.into()),
+            ..Default::default()
+        }
+    }
+
+    fn idle(seq: i64) -> Observation {
+        pane("idle", seq, "› \n")
+    }
+
+    fn busy(seq: i64) -> Observation {
+        pane("working", seq, "› \n")
+    }
+
+    fn rewind(s: &Store, w: &str, secs: i64) {
+        for table in ["checks", "events"] {
+            s.conn()
+                .execute(
+                    &format!("UPDATE {table} SET at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-{secs} seconds') WHERE worker_id = ?1"),
+                    [w],
+                )
+                .unwrap();
+        }
+    }
+
+    fn checks_after(
+        s: &mut Store,
+        run: &Run,
+        w: &str,
+        steps: Vec<(i64, Observation)>,
+    ) -> Vec<bool> {
+        steps
+            .into_iter()
+            .map(|(gap, o)| {
+                rewind(s, w, gap);
+                let obs = Script(RefCell::new(vec![o]));
+                check_run_at(s, run, &obs, true, util::now()).unwrap()[0].nudge
+            })
+            .collect()
+    }
+
+    fn nudge_events(s: &Store, w: &str) -> Vec<String> {
+        let mut stmt = s
+            .conn()
+            .prepare("SELECT text FROM events WHERE worker_id = ?1 AND actor = ?2 AND text LIKE 'Idle nudge%'")
+            .unwrap();
+        stmt.query_map(params![w, Actor::Watchdog.as_str()], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<String>>>()
+            .unwrap()
+    }
+
+    fn patient(mut run: Run) -> Run {
+        run.stall_rounds = 20;
+        run
+    }
+
+    #[test]
+    fn in_03_idle_for_9_min_59_s_is_not_nudged() {
+        let (_d, mut s, run, w) = setup();
+        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (599, idle(1))]);
+        assert_eq!(sent, [false, false]);
+        assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    #[test]
+    fn in_01_idle_for_10_min_is_nudged_once_with_the_exact_text() {
+        let (_d, mut s, run, w) = setup();
+        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(1))]);
+        assert_eq!(sent, [false, true]);
+        assert_eq!(nudge_events(&s, &w), [NUDGE_EVENT]);
+        assert_eq!(
+            idle_nudge::IDLE_NUDGE_TEXT,
+            "talk to the orch, let him know where you are, and see what he wants you to do next"
+        );
+    }
+
+    #[test]
+    fn in_04_idle_for_25_min_in_1_stretch_is_nudged_once() {
+        let (_d, mut s, run, w) = setup();
+        let run = patient(run);
+        let steps = vec![(0, idle(1)), (600, idle(1)), (600, idle(1)), (300, idle(1))];
+        let sent = checks_after(&mut s, &run, &w, steps);
+        assert_eq!(sent, [false, true, false, false]);
+        assert_eq!(nudge_events(&s, &w).len(), 1);
+    }
+
+    #[test]
+    fn in_04_idle_then_busy_then_idle_again_is_nudged_twice() {
+        let (_d, mut s, run, w) = setup();
+        let run = patient(run);
+        let steps = vec![
+            (0, idle(1)),
+            (600, idle(1)),
+            (600, busy(2)),
+            (600, idle(3)),
+            (600, idle(3)),
+        ];
+        let sent = checks_after(&mut s, &run, &w, steps);
+        assert_eq!(sent, [false, true, false, false, true]);
+        assert_eq!(nudge_events(&s, &w).len(), 2);
+    }
+
+    #[test]
+    fn in_04_a_state_change_between_2_idle_checks_starts_a_new_stretch() {
+        let (_d, mut s, run, w) = setup();
+        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(4))]);
+        assert_eq!(sent, [false, false]);
+    }
+
+    #[test]
+    fn in_05_a_worker_with_an_open_question_is_not_nudged() {
+        let (_d, mut s, run, w) = setup();
+        workers::set_wait(s.conn(), &w, "question", "which file", &[], 3600).unwrap();
+        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(1))]);
+        assert_eq!(sent, [false, false]);
+        assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    #[test]
+    fn in_05_the_orchestrator_is_not_nudged() {
+        let (_d, mut s, mut run, w) = setup();
+        runs::set_orchestrator(s.conn(), &run.run_id, &w).unwrap();
+        run.orchestrator_worker_id = Some(w.clone());
+        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(1))]);
+        assert_eq!(sent, [false, false]);
+        assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    #[test]
+    fn in_05_a_pane_that_shows_a_claude_usage_limit_is_not_nudged() {
+        let (_d, mut s, run, w) = setup();
+        let limit = "⎿  You've hit your limit · resets 3pm (Europe/Berlin)\n› \n";
+        let steps = vec![(0, pane("idle", 1, limit)), (600, pane("idle", 1, limit))];
+        let sent = checks_after(&mut s, &run, &w, steps);
+        assert_eq!(sent, [false, false]);
+        assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    #[test]
+    fn in_05_a_normal_line_with_the_word_limit_does_not_block_the_nudge() {
+        let (_d, mut s, run, w) = setup();
+        let normal = "● I set the retry limit to 3 in src/net.rs.\n› \n";
+        let steps = vec![(0, pane("idle", 1, normal)), (600, pane("idle", 1, normal))];
+        let sent = checks_after(&mut s, &run, &w, steps);
+        assert_eq!(sent, [false, true]);
+    }
+
+    #[test]
+    fn in_05_a_limit_line_above_the_last_10_lines_does_not_block_the_nudge() {
+        let (_d, mut s, run, w) = setup();
+        let old = format!(
+            "⎿  You've hit your limit · resets 3pm\n{}› \n",
+            "● ok\n".repeat(10)
+        );
+        let steps = vec![(0, pane("idle", 1, &old)), (600, pane("idle", 1, &old))];
+        let sent = checks_after(&mut s, &run, &w, steps);
+        assert_eq!(sent, [false, true]);
     }
 }
 

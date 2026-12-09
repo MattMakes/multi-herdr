@@ -18,7 +18,8 @@ pub(crate) const SEATS_WITH_FALLBACKS: [&str; 1] = ["game-design-juicer"];
 
 pub(crate) const FLEET_ORCHESTRATORS: [&str; 2] = ["orchestrator", "orchestrator-codex"];
 
-pub(crate) const ORCHESTRATOR_ONLY_SKILLS: [&str; 2] = ["orchestrate", "skill-creator"];
+pub(crate) const ORCHESTRATOR_ONLY_SKILLS: [&str; 3] =
+    ["orchestrate", "skill-creator", "ddd-orchestrate"];
 
 pub(crate) const ORCHESTRATOR_DENIED_TOOLS: [&str; 2] = ["Agent", "RemoteTrigger"];
 

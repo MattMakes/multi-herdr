@@ -1,0 +1,24 @@
+rc=0
+--- stdout
+Render ddd/04-strategize/core-domain-chart.md from strategize.json (mermaid quadrantChart + tables).
+
+Usage:
+  ddd strategize render [<ddd-dir>] [--out PATH] [--update-json] [--styled] [--stdout]
+
+  <ddd-dir>      workspace folder (default ./ddd)
+  --out PATH     write the Markdown here (default <ddd-dir>/04-strategize/core-domain-chart.md)
+  --update-json  also store the generated mermaid in strategize.json as `chart_mermaid` and stamp
+                 `produced_at` (UTC, now) — so run it after the last JSON edit
+  --styled       colour points by type (needs a mermaid with point styling; default = plain points)
+  --stdout       print the Markdown instead of writing it
+
+Reads strategize.json (required) and, when present, decompose.json (names, contexts, `wraps`),
+understand.json (system name, existing systems), discover.json (external systems) and manifest.json
+(title). The derived Hand-off gives each bounded context the type and pattern of its *most demanding*
+hosted subdomain (core > supporting > generic; event-sourced > domain-model > active-record >
+transaction-script — implementation-patterns.md §4); generic or bought subdomains hosted inside a
+built context are adapters ("ACL inside <context> around <vendor>"), not context relationships.
+Coincident chart points are nudged by at most 0.01 (0.1 on the 0–10 scale) and the nudge is noted;
+the tables always show the true scores. Zero dependencies. Exit 0 = rendered, 2 = usage / IO problem.
+
+--- stderr

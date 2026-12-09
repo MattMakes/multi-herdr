@@ -19,6 +19,11 @@ prefix_rule(
     justification = "herdr-fleet: find the skills and teammates that match a task text",
 )
 prefix_rule(
+    pattern = ["horch", "skills", "path"],
+    decision = "allow",
+    justification = "herdr-fleet: print a stable path to a bundled skill or its script",
+)
+prefix_rule(
     pattern = ["horch", "done"],
     decision = "allow",
     justification = "herdr-fleet: mark session done and close own pane",

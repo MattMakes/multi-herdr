@@ -1,5 +1,6 @@
 pub mod finish;
 pub mod git;
+pub mod idle_nudge;
 pub mod import;
 pub mod map;
 pub mod model;

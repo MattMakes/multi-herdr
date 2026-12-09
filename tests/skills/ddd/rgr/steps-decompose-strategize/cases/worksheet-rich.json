@@ -1,0 +1,69 @@
+{
+  "base": "mealkit",
+  "files": {
+    "manifest.json": null,
+    "02-discover/discover.json": {
+      "notes_for_downstream": [
+        { "id": "N1", "text": "Stripe speaks its own words", "for": ["decompose"], "kind": "boundary" },
+        { "id": "N2", "text": "not for us", "for": ["code"] }
+      ],
+      "external_systems": [
+        { "id": "stripe", "name": "Stripe" },
+        { "id": "courier", "name": "Courier" },
+        { "id": "clock", "name": "Clock" },
+        { "id": "ledgerly", "name": "Ledgerly" }
+      ],
+      "events": [
+        { "id": "subscription-started", "phase": "subscribing", "sequence": 10, "actor": "subscriber", "triggered_by": "start-subscription" },
+        { "id": "meals-chosen", "phase": "choosing", "sequence": 20, "triggered_by": "choose-meals" },
+        { "id": "week-charged", "phase": "choosing", "sequence": 25, "actor": "stripe", "triggered_by": "charge-week" },
+        { "id": "week-closed", "phase": "choosing", "sequence": 26, "actor": "clock" },
+        { "id": "box-packed", "phase": "fulfilling", "sequence": 30, "actor": "packer", "triggered_by": "pack-box" },
+        { "id": "box-shipped", "phase": "fulfilling", "sequence": 40, "actor": "courier", "triggered_by": "ship-box" },
+        { "id": "refund-issued", "phase": "afterwards", "sequence": 50, "actor": "stripe" }
+      ],
+      "commands": [
+        { "id": "start-subscription", "actor": "subscriber", "produces": ["subscription-started"] },
+        { "id": "choose-meals", "actor": "subscriber", "produces": ["meals-chosen"] },
+        { "id": "charge-week", "actor": null, "produces": ["week-charged"] },
+        { "id": "close-week", "actor": "clock", "produces": ["week-closed"] },
+        { "id": "pack-box", "actor": "packer", "produces": ["box-packed"] },
+        { "id": "ship-box", "actor": "courier", "produces": ["box-shipped", "unknown-event"] },
+        { "id": "refund", "produces": [] }
+      ],
+      "policies": [
+        { "id": "charge-on-choice", "when": "meals-chosen", "then": ["charge-week"], "kind": "automatic" },
+        { "id": "pack-on-charge", "when": "week-charged", "then": ["pack-box"], "kind": "automatic" },
+        { "id": "ship-on-pack", "when": "box-packed", "then": ["ship-box", "missing-command"], "kind": "automatic" },
+        { "id": "close-quietly", "when": "week-closed", "then": ["close-week"], "kind": "automatic" },
+        { "id": "on-ghost", "when": "ghost-event", "then": ["pack-box"] }
+      ],
+      "hotspots": [
+        { "id": "H1", "text": "Payment fails?", "near": "week-charged", "kind": "unclear" },
+        { "id": "H2", "text": "Box means two things", "near": "box-packed", "kind": "conflict" }
+      ],
+      "glossary": [
+        { "term": "Subscription", "definition": "A standing weekly order", "avoid": ["plan"], "context": null },
+        { "term": "Charge", "definition": "Money taken", "context": "stripe" },
+        { "term": "Parcel", "definition": "What the courier carries" }
+      ]
+    },
+    "01-understand/understand.json": {
+      "notes_for_downstream": [
+        { "id": "N1", "text": "Box differs", "for": ["discover", "decompose"], "kind": "language" }
+      ],
+      "existing_systems": [
+        { "name": "Stripe", "role": "payments", "will": "integrate" },
+        { "name": "Courier", "role": "delivery", "will": "replace" },
+        { "name": "OldCRM", "role": "customers", "will": "replace" },
+        { "name": "Spreadsheet", "role": "menus", "will": "ignore" },
+        { "name": "Mailer", "role": "email", "will": "integrate" },
+        { "name": "Archive", "role": "storage", "will": "keep" }
+      ],
+      "constraints": [
+        { "id": "C1", "kind": "regulatory", "text": "Food safety labelling" },
+        { "id": "C2", "kind": "technical", "text": "Runs on one host" }
+      ]
+    }
+  }
+}

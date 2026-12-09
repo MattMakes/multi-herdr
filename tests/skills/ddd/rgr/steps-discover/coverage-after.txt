@@ -1,0 +1,6 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Commit: 8a2806992. Result: 1138 tests, 1138 pass, 0 fail.
+
+file | line % | branch % | funcs % | uncovered lines
+skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs | 100.00 | 97.28 | 97.56 |
+skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs | 99.76 | 93.63 | 100.00 | 378

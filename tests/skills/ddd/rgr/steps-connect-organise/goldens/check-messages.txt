@@ -1,0 +1,25 @@
+rc=1
+--- stdout
+  ERROR messages: duplicate ids
+  ERROR messages[place].consumers 'nobody' unknown
+  ERROR messages[place].producer 'ghost' unknown
+  ERROR messages[pay]: query id collides with a discover command/event id — queries get new kebab-case ids
+  ERROR messages[status].channels[1]: sync=true via message-bus
+  WARN  messages[place]: used synchronously in a flow but delivery is 'at-least-once' (a second channel goes in channels[])
+  WARN  messages[place]: no consumers — who reacts to it? (drop it or name the consumer)
+  WARN  messages[place]: used synchronously in a flow but delivery is 'exactly-once' (a second channel goes in channels[])
+  WARN  messages[ship]: command not in discover — reuse the discover id, or add it upstream and record an assumption
+  WARN  messages[ship]: delivery not set (sync | at-most-once | at-least-once | exactly-once)
+  WARN  messages[placed]: event with delivery=sync — events are asynchronous notifications
+  WARN  messages[placed]: only used asynchronously but delivery is 'sync'
+  WARN  messages[placed]: producer 'billing' but decompose says 'orders' owns this event
+  WARN  messages[status].channels[0]: via 'pigeon' is not one of ['db', 'file', 'grpc', 'http', 'in-process', 'message-bus', 'other']
+  WARN  messages[status].channels[0]: delivery 'sometimes' is not one of ['at-least-once', 'at-most-once', 'exactly-once', 'sync']
+  WARN  bidirectional dependency between 'billing' and 'orders' (flows ['F2', 'F3', 'F4']) — commands/queries both ways; the context map says ['customer-supplier']; break the cycle (events one way) or declare a partnership
+  info  flows[F3].steps[1]: async query — fine only if the answer is a replicated read model; otherwise make it sync
+  info  messages[place]: at-least-once without an `idempotency` note — say how consumers de-duplicate
+  info  messages[place]: exactly-once is a platform+idempotency claim; at-least-once + idempotent consumer is the honest default
+  info  messages[placed]: payload has 9 fields — data-hungry? publish what consumers need, not the whole aggregate
+  info  4 flows for depth light — expected 2–3; keep the ones that cross boundaries
+RESULT: FAIL — 5 error(s), 11 warning(s), 5 note(s)
+--- stderr

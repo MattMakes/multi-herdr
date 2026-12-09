@@ -1,0 +1,9 @@
+{
+  "id": "everything",
+  "title": "Everything the run guessed or asked",
+  "lede": "0 guesses and 0 open questions across 2 steps.",
+  "body": "<details class=\"x-fold\" data-kind=\"all-assumptions\"><summary><span class=\"x-title\">Every guess</span><span class=\"x-n\">0</span></summary><div class=\"x-body\"><p class=\"x-muted\">No assumptions recorded.</p></div></details><details class=\"x-fold\" data-kind=\"all-questions\"><summary><span class=\"x-title\">Every open question</span><span class=\"x-n\">0</span></summary><div class=\"x-body\"><p class=\"x-muted\">No open questions recorded.</p></div></details>",
+  "html": "<section id=\"everything\" class=\"ddd-x x-everything\" data-count=\"0\"><header class=\"x-head\"><h2>Everything the run guessed or asked</h2><p class=\"x-lede\">0 guesses and 0 open questions across 2 steps.</p></header><details class=\"x-fold\" data-kind=\"all-assumptions\"><summary><span class=\"x-title\">Every guess</span><span class=\"x-n\">0</span></summary><div class=\"x-body\"><p class=\"x-muted\">No assumptions recorded.</p></div></details><details class=\"x-fold\" data-kind=\"all-questions\"><summary><span class=\"x-title\">Every open question</span><span class=\"x-n\">0</span></summary><div class=\"x-body\"><p class=\"x-muted\">No open questions recorded.</p></div></details></section>",
+  "count": 0,
+  "empty": false
+}

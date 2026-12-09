@@ -34,6 +34,44 @@
 - The telemetry page has a Skill Graph view with a teammate view, a skill
   view and the gap report, with measured load and step report rates.
 
+## v0.7.6 - 2026-12-09
+
+- The fleet runs Domain-Driven Design. Ask the orchestrator for a DDD run,
+  or resume a `ddd/` workspace: it loads the new `ddd-orchestrate` skill,
+  plans the tasks with `ddd plan`, and takes the workspace through 10 steps
+  with 11 new `ddd-*` teammates. It stops for your review at 2 DDD gates,
+  after step 04 and after step 07, with `ddd/review.html`, the open
+  decisions and the blocking questions. The teammates are offered only in a
+  project with a `ddd` folder.
+- New step 07, `ddd-balance`, rates each cross-context integration on
+  strength, distance and volatility with Khononov's balance rule and
+  proposes remedies before the tactical steps start. Its Run 2,
+  `ddd balance final`, runs after step 10, rejects a contract that carries
+  another context's domain type, and adds architecture fitness tests to
+  Slice 0 of the implementation plan.
+- Steps 08 to 10 (`define`, `code`, `contracts`) run 1 worker per bounded
+  context in parallel, then 1 merge task.
+- `horch doctor` checks for Node.js 18 or later when an offered teammate
+  sets `requires: [node]`.
+- Codex workers can run `horch skills path`: the worker execpolicy allows
+  it.
+
+## v0.7.5 - 2026-12-09
+
+- 4 bundled skills for safe refactoring: `change-impact-map`,
+  `characterization-tests`, `seams-and-dependency-breaking` and `safe-swap`.
+  The new teammate `refactor-guru` uses all 4.
+
+## v0.7.4 - 2026-12-08
+
+- The watchdog types 1 line into each worker pane that stays idle for 10
+  minutes: `talk to the orch, let him know where you are, and see what he
+  wants you to do next`. It sends 1 line per idle stretch, and none to the
+  orchestrator, a worker with an open question or a pane at a usage limit.
+- A land that waits for the land lock shows who holds it. Each notice adds
+  `waiting for the land lock; <holder> holds it` to the land log, and the
+  first notice records 1 progress event, so `horch ledger events` shows it.
+
 ## v0.7.3 - 2026-12-07
 
 - The telemetry page gets a taste pass on layout, alignment, charts and

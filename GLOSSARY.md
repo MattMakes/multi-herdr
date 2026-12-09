@@ -213,3 +213,35 @@ The ranked list of unlinked and weakly linked skills, stale or missing logic
 graphs, findings of logic graphs and low measured use. Read it with
 `horch skills graph gaps`.
 _Avoid_: audit report
+
+## DDD runs
+
+**DDD run**:
+A task ledger run that takes 1 `ddd/` workspace through the 10 DDD steps
+(and Run 2 of step 07), landing artifacts on the run branch.
+
+**DDD gate**:
+An operator review stop in a DDD run (DDD Gate 1 after step 04
+`strategize`, and DDD Gate 2 after step 07 `balance` Run 1) where the
+orchestrator presents `ddd/review.html`, open decisions, and blocking
+questions and waits for operator direction.
+_Avoid_: gate (alone), finish step
+
+**Context fan-out**:
+Parallel execution of 1 task per bounded context within step 08
+(`define`), step 09 (`code`), or step 10 (`contracts`), each writing only
+its own partial context files, followed by 1 merge-and-validate task
+blocked by all context tasks.
+
+**Balance point**:
+Step 07 (`ddd-balance`) after step 06 (`organise`), plus its non-staling
+Run 2 final pass (`ddd balance final`) after step 10 (`contracts`), that
+rates cross-context integrations using Khononov's balance rule and checks
+final contracts and Slice 0 enforcement rules.
+
+**Integration strength, distance, and volatility**:
+The three dimensions of Khononov's balanced-coupling model used by the
+balance point: strength (`intrusive`, `functional`, `model`, `contract`),
+distance (`same-module`, `other-module`, `other-deployable`, `other-team`),
+and volatility (`high`, `low`), evaluated via
+`BALANCE = (STRENGTH XOR DISTANCE) OR NOT VOLATILITY`.

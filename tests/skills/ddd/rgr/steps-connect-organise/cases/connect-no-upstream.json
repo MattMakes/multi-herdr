@@ -1,0 +1,15 @@
+{
+  "base": "empty",
+  "files": {
+    "05-connect/connect.json": {
+      "flows": [
+        { "id": "F1", "steps": [
+          { "seq": 1, "from": "x", "to": "y", "message": "ping", "kind": "command", "sync": true, "via": "db" }
+        ] }
+      ],
+      "messages": [
+        { "id": "ping", "kind": "command", "producer": "x", "consumers": ["y"], "delivery": "sync" }
+      ]
+    }
+  }
+}

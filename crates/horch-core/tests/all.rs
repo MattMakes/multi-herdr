@@ -20,6 +20,8 @@ mod context_prime;
 mod context_readers;
 #[path = "context_roster.rs"]
 mod context_roster;
+#[path = "ddd_fleet.rs"]
+mod ddd_fleet;
 #[path = "execution_plan.rs"]
 mod execution_plan;
 #[path = "execution_store.rs"]

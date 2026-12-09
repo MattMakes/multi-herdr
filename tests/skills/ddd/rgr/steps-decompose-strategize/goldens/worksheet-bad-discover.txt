@@ -1,0 +1,4 @@
+rc=2
+--- stdout
+--- stderr
+error: invalid JSON in <ddd>/02-discover/discover.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)

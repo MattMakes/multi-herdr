@@ -2086,7 +2086,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 | "skill-importer" | "intake-auditor" | "intake-analyst" | "intake-sanitizer"
                 | "intake-writer" | "intake-reviewer" | "audio-reviewer" => None,
                 "researcher" | "product-lead" | "designer" | "design-director"
-                | "one-page-design" => Some(Phase::Research),
+                | "one-page-design" | "ddd-understand" | "ddd-discover" => Some(Phase::Research),
                 "staff-engineer"
                 | "opus-architect"
                 | "orchestrator"
@@ -2102,7 +2102,13 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 | "godot-tech-lead"
                 | "database-dojo"
                 | "video-director"
-                | "video-producer" => Some(Phase::Plan),
+                | "video-producer"
+                | "ddd-decompose"
+                | "ddd-strategize"
+                | "ddd-connect"
+                | "ddd-organise"
+                | "ddd-decision-strategist"
+                | "ddd-define" => Some(Phase::Plan),
                 "architect-reviewer"
                 | "architect-reviewer-light"
                 | "qa-engineer"
@@ -2122,7 +2128,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 | "mutation-test-engineer"
                 | "blender-qa"
                 | "video-critic"
-                | "root-cause-auditor" => Some(Phase::Validation),
+                | "root-cause-auditor"
+                | "ddd-balance" => Some(Phase::Validation),
                 _ => Some(Phase::Implementation),
             };
             assert_eq!(t.phase, expected, "{}", t.name);
@@ -2663,6 +2670,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         let opus = r.teammates.get_mut("opus").unwrap();
         opus.skills.push("skill-creator".into());
         opus.skills.push("orchestrate".into());
+        opus.skills.push("ddd-orchestrate".into());
         opus.remote_control = true;
         opus.plugin_skills
             .insert("skill-creator".into(), vec!["skill-creator".into()]);
@@ -2670,6 +2678,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         for expected in [
             "opus: skill 'skill-creator' belongs to the orchestrator only",
             "opus: skill 'orchestrate' belongs to the orchestrator only",
+            "opus: skill 'ddd-orchestrate' belongs to the orchestrator only",
             "opus: remote_control belongs to the orchestrator only",
             "opus: plugin 'skill-creator' belongs to the orchestrator only",
         ] {
@@ -2743,8 +2752,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             .collect();
         assert_eq!(
             covered.len(),
-            93,
-            "the rule should cover 93 claude teammates"
+            105,
+            "the rule should cover 105 claude teammates"
         );
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");

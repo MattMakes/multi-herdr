@@ -1,0 +1,4 @@
+rc=1
+--- stdout
+ERROR invalid JSON in <ddd>/04-strategize/strategize.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+--- stderr

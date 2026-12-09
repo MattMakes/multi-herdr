@@ -79,7 +79,8 @@ choose from** — there is no registry to update and nothing to recompile.
   `allow_subagents` cannot waive either deny for it. Its briefing forbids a
   nested agent CLI (`claude -p`, `codex exec`) started from a shell.
 - **Some capabilities are the orchestrator's alone.** The bundled
-  `orchestrate` and `skill-creator` skills and `remote_control: true` are
+  `orchestrate`, `skill-creator` and `ddd-orchestrate` skills and
+  `remote_control: true` are
   refused by `horch teammates --check` on any other teammate. Every Claude
   pane switches off the ambient skill-creator copies (the official plugin and
   the claude.ai-synced skill) and states `remoteControlAtStartup`, `false`
@@ -361,6 +362,45 @@ licence question; and the Openverse search for `sound-engineer`, which is a
 network service. `skills/README.md` lists the public projects whose
 techniques each skill restates.
 
+## The DDD team
+
+Eleven specialists staff a DDD run: 1 persona per step of the 10-step DDD
+workflow, plus `ddd-decision-strategist`. Each sets `offer_when: ["ddd"]`, so
+the fleet orchestrator is offered them only when the project has a `ddd`
+entry at the top level or 1 level down. Each also sets `requires: [node]`,
+and `horch doctor` then checks that `node --version` is 18 or later. Every
+member is `agent: claude` and denies `Agent`.
+
+| teammate | step | phase | agent, model, effort | fallback | skills |
+|---|---|---|---|---|---|
+| `ddd-understand` | 01 | research | claude, opus, medium | `codex-sol` | `ddd-understand` |
+| `ddd-discover` | 02 | research | claude, opus, medium | `codex-sol` | `ddd-discover` |
+| `ddd-decompose` | 03 | plan | claude, opus, high | `codex-sol` | `ddd-decompose` |
+| `ddd-strategize` | 04 | plan | claude, opus, high | `codex-sol` | `ddd-strategize` |
+| `ddd-connect` | 05 | plan | claude, opus, high | `codex-sol` | `ddd-connect` |
+| `ddd-organise` | 06 | plan | claude, opus, high | `codex-sol` | `ddd-organise` |
+| `ddd-balance` | 07 | validation | claude, opus, high | `codex-sol` | `ddd-balance` |
+| `ddd-decision-strategist` | any | plan | claude, opus, high | `codex-sol` | none; `decision-options` available |
+| `ddd-define` | 08 | plan | claude, sonnet, medium | `codex-terra` | `ddd-define` |
+| `ddd-code` | 09 | implementation | claude, sonnet, medium | `codex-terra` | `ddd-code` |
+| `ddd-contracts` | 10 | implementation | claude, sonnet, medium | `codex-terra` | `ddd-contracts` |
+
+`ddd-decision-strategist` also denies `Edit` and `NotebookEdit`. It keeps
+`Write` for 1 file, `<ddd-dir>/decisions/<decision-id>.md`, and never edits
+step JSON or code, so several strategist tasks can run at the same time.
+
+The step skills are text only. Workers run the `ddd` CLI through
+`horch skills path ddd-orchestrate --script ...` and read its shared
+references through `horch skills read ddd-orchestrate`. Codex workers can
+run `horch skills path`, because the worker execpolicy allows it.
+
+`orchestrator` and `orchestrator-codex` name `ddd-orchestrate` in
+`available_skills`, so a run that is not a DDD run pays only its name. The
+`orchestrate` skill tells the orchestrator to load it when the operator asks
+for a DDD run or a `ddd/` workspace is active. It plans the tasks with
+`ddd plan`, stops at DDD Gate 1 and DDD Gate 2, and fans steps 08 to 10 out
+per bounded context ([ADR 0202](../docs/adr/0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md)).
+
 ## The pixel VFX teammate
 
 | teammate | phase | agent, model, effort | fallback | use for |
@@ -478,6 +518,19 @@ a `Cargo.toml` it also expects `cargo-mutants` and `rust-testing`
 (`skills_when`). It does not change production code unless its ticket says to
 fix what it finds; then the failing test comes first and the fix is its own
 commit.
+
+## The refactor guru
+
+`refactor-guru` (implementation; claude, opus, high; falls back to
+`codex-sol`) changes or replaces code with no change in behavior that nobody
+decided. It is offered in every project. It works in 3 parts, and loads the
+skill of each part when the part starts: `change-impact-map` (every use case
+and effect), `characterization-tests` (pin what the code does now, with
+`seams-and-dependency-breaking` when a test cannot be written), then
+`safe-swap` (change or replace the code with every pin green). It also
+expects `tdd` and `mutation-testing`. A ticket that says "map" or "pin" stops
+after that part. A ticket that says "refactor" or "replace" does all 3 parts.
+It leaves an impact map, a coverage table and a debt list.
 
 ## The Rust team
 

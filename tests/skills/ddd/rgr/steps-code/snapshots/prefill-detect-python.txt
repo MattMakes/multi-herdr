@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+{
+  "root": "<ROOT>",
+  "language": "python",
+  "framework": "fastapi",
+  "orm": "sqlalchemy",
+  "bus": "kafka",
+  "test_framework": "pytest",
+  "evidence": [
+    "pyproject.toml/requirements.txt"
+  ],
+  "src_dirs": [],
+  "test_dirs": [],
+  "hint": null
+}
+--- stderr

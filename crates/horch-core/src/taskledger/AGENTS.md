@@ -9,6 +9,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - `store.rs`, `schema.rs`, `model.rs`, `sql_words.rs`: the database, its schema and the status enums
 - `runs.rs`, `tasks.rs`, `workers.rs`, `status.rs`, `stop.rs`, `outbox.rs`: the ledger operations
 - `watchdog.rs`, `supervisor.rs`, `orchestrator.rs`, `orchestrator_heartbeat.rs`, `timer.rs`: liveness and wakes
+- `idle_nudge.rs`: the 1 line the watchdog types into a worker pane that stays idle for 600 s
 - `finish/`: the finish steps of `horch ledger finish`
 - `triage/`, `worktree_ops.rs`, `git.rs`: worktrees, landing and triage
 - `import.rs`: the read of old JSON ledgers

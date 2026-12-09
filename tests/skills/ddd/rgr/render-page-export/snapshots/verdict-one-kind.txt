@@ -1,0 +1,9 @@
+{
+  "id": "verdict",
+  "title": "The verdict",
+  "lede": "",
+  "body": "<p class=\"cover-count is-bad\"><b class=\"n-all\">2</b> things want a person. <b class=\"n-stop\">2</b> stop the work.</p><p class=\"verdict-text\">All 10 steps have run: 3 bounded contexts, 2 deployables, 4 messages across the lines. The automatic checks FAIL: 1 error. Of the 2 that stop the work, 2 are questions that must be answered.</p><p class=\"facts\"><span class=\"fact fact-ok\"><b>10 of 10</b> steps finished<span class=\"sep\">·</span></span><span class=\"fact fact-bad\"><b>FAIL</b> automatic checks<span class=\"sep\">·</span></span><span class=\"fact fact-ok\"><b>none</b> out of date<span class=\"sep\">·</span></span><span class=\"fact fact-bad\"><b>1 error, 0 warnings</b> from the gates</span></p><p class=\"x-lede cover-note\">Nothing here is invented: every line is copied from the run's own JSON or printed by an automatic check.</p>",
+  "html": "<section id=\"verdict\" class=\"ddd-x x-verdict\" data-count=\"2\"><header class=\"x-head\"><h2>The verdict</h2></header><p class=\"cover-count is-bad\"><b class=\"n-all\">2</b> things want a person. <b class=\"n-stop\">2</b> stop the work.</p><p class=\"verdict-text\">All 10 steps have run: 3 bounded contexts, 2 deployables, 4 messages across the lines. The automatic checks FAIL: 1 error. Of the 2 that stop the work, 2 are questions that must be answered.</p><p class=\"facts\"><span class=\"fact fact-ok\"><b>10 of 10</b> steps finished<span class=\"sep\">·</span></span><span class=\"fact fact-bad\"><b>FAIL</b> automatic checks<span class=\"sep\">·</span></span><span class=\"fact fact-ok\"><b>none</b> out of date<span class=\"sep\">·</span></span><span class=\"fact fact-bad\"><b>1 error, 0 warnings</b> from the gates</span></p><p class=\"x-lede cover-note\">Nothing here is invented: every line is copied from the run's own JSON or printed by an automatic check.</p></section>",
+  "count": 2,
+  "empty": false
+}

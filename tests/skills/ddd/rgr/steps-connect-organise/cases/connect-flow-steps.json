@@ -1,0 +1,272 @@
+{
+  "base": "empty",
+  "files": {
+    "manifest.json": {
+      "project": "steps",
+      "depth": "standard",
+      "scale_target": {
+        "deployables_min": 1,
+        "deployables_max": 3,
+        "teams": 1
+      }
+    },
+    "02-discover/discover.json": {
+      "actors": [
+        {
+          "id": "user",
+          "name": "User"
+        }
+      ],
+      "external_systems": [
+        {
+          "id": "pay",
+          "name": "Pay"
+        }
+      ],
+      "events": [
+        {
+          "id": "e1"
+        },
+        {
+          "id": "e2"
+        }
+      ],
+      "commands": [
+        {
+          "id": "c1"
+        },
+        {
+          "id": "c2"
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "S1",
+          "name": "Scenario one"
+        }
+      ]
+    },
+    "03-decompose/decompose.json": {
+      "bounded_contexts": [
+        {
+          "id": "a",
+          "name": "A",
+          "owns_events": [
+            "e1"
+          ],
+          "owns_commands": [
+            "c1"
+          ]
+        },
+        {
+          "id": "b",
+          "name": "B",
+          "owns_events": [
+            "e2"
+          ],
+          "owns_commands": [
+            "c2"
+          ]
+        },
+        {
+          "id": "c",
+          "name": "C"
+        },
+        {
+          "id": "d",
+          "name": "D"
+        },
+        {
+          "id": "e",
+          "name": "E"
+        },
+        {
+          "id": "f",
+          "name": "F"
+        }
+      ],
+      "relationships": [
+        {
+          "id": "R1",
+          "upstream": "a",
+          "downstream": "b",
+          "pattern": "customer-supplier"
+        }
+      ]
+    },
+    "05-connect/connect.json": {
+      "depth": "standard",
+      "flows": [
+        {
+          "id": "F1",
+          "steps": []
+        },
+        {
+          "id": "F1",
+          "scenario": "S9",
+          "steps": [
+            {
+              "seq": 1,
+              "from": "user",
+              "to": "a",
+              "message": "c1",
+              "kind": "command",
+              "sync": true,
+              "via": "http"
+            },
+            {
+              "seq": 2,
+              "from": "a",
+              "to": "b",
+              "message": "c2",
+              "kind": "command",
+              "sync": true,
+              "via": "http"
+            },
+            {
+              "seq": 3,
+              "from": "b",
+              "to": "c",
+              "message": "q1",
+              "kind": "query",
+              "sync": true,
+              "via": "grpc"
+            },
+            {
+              "seq": 4,
+              "from": "c",
+              "to": "b",
+              "message": "q1",
+              "kind": "response",
+              "sync": true,
+              "via": "grpc"
+            },
+            {
+              "seq": 5,
+              "from": "c",
+              "to": "d",
+              "message": "c3",
+              "kind": "command",
+              "sync": false,
+              "via": "http"
+            },
+            {
+              "seq": 6,
+              "from": "d",
+              "to": "d",
+              "message": "e1",
+              "kind": "event",
+              "sync": true,
+              "via": "message-bus"
+            },
+            {
+              "seq": 7,
+              "from": "d",
+              "to": "e",
+              "message": "q2",
+              "kind": "query",
+              "sync": false,
+              "via": "message-bus"
+            },
+            {
+              "seq": 8,
+              "from": "e",
+              "to": "f",
+              "message": "c4",
+              "kind": "command",
+              "sync": false,
+              "via": "in-process"
+            },
+            {
+              "seq": 9,
+              "from": "f",
+              "to": "a",
+              "message": "e2",
+              "kind": "event",
+              "sync": false,
+              "via": "db"
+            },
+            {
+              "seq": 10,
+              "from": "a",
+              "to": "ghost",
+              "message": "x9",
+              "kind": "response",
+              "sync": false,
+              "via": "http"
+            },
+            {
+              "seq": 12,
+              "from": "a",
+              "to": "pay",
+              "message": "c5",
+              "kind": "command",
+              "sync": true,
+              "via": "http"
+            },
+            {
+              "seq": 14,
+              "from": "b",
+              "to": "a",
+              "message": "sig",
+              "kind": "signal",
+              "sync": false,
+              "via": "http"
+            }
+          ]
+        },
+        {
+          "id": "flow-x",
+          "scenario": "S1",
+          "steps": [
+            {
+              "seq": 1,
+              "from": "a",
+              "to": "b",
+              "message": "e1",
+              "kind": "event",
+              "sync": false,
+              "via": "message-bus"
+            }
+          ]
+        }
+      ],
+      "messages": [
+        {
+          "id": "c1",
+          "kind": "command",
+          "producer": "user",
+          "consumers": [
+            "a"
+          ],
+          "delivery": "sync"
+        },
+        {
+          "id": "e1",
+          "kind": "event",
+          "producer": "a",
+          "consumers": [
+            "b"
+          ],
+          "delivery": "at-least-once",
+          "idempotency": "by id"
+        }
+      ],
+      "integration_patterns": [
+        {
+          "relationship": "R1",
+          "mechanism": "sync-api",
+          "assumed_distance": "separate-deployable"
+        }
+      ],
+      "coupling_concerns": [
+        {
+          "id": "concern-1",
+          "contexts": [
+            "a"
+          ]
+        }
+      ]
+    }
+  }
+}
