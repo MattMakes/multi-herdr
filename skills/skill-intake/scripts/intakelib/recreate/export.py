@@ -10,6 +10,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unicodedata
 from contextlib import contextmanager, suppress
@@ -74,6 +75,7 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 RESTORE = "Restore the file from the last export commit, and run the export again"
 CHANGED = "a person or a program wrote other bytes or another mode than the last export"
 DELETED = "a person or a program deleted it"
+WRITING = "a person or a program wrote, replaced or deleted it while the export wrote it"
 UNTRACKED = "git does not track it in HEAD, so the export record cannot give it to an export"
 
 
@@ -138,7 +140,7 @@ class Export:
 
 @dataclass
 class Journal:
-    files: list[tuple[str, tuple[bytes, str] | None]] = field(default_factory=list)
+    files: list[tuple[str, tuple[bytes, str] | None, tuple[bytes, str] | None]] = field(default_factory=list)
     dirs: list[str] = field(default_factory=list)
     current: str = ""
     ref: str | None = None
@@ -693,8 +695,12 @@ def _discard(parent: int, tmp: str) -> None:
         os.unlink(tmp, dir_fd=parent)
 
 
+def _spare_name() -> str:
+    return f".recreate-{os.urandom(6).hex()}"
+
+
 def _write_leaf(parent: int, name: str, data: bytes, mode: str) -> None:
-    tmp = f".recreate-{os.urandom(6).hex()}"
+    tmp = _spare_name()
     try:
         _fill(parent, tmp, data, mode)
         os.rename(tmp, name, src_dir_fd=parent, dst_dir_fd=parent)
@@ -708,11 +714,92 @@ def _create(root: int, rel: str, item: Item, created: list[str]) -> None:
         _write_leaf(parent, name, item.data, item.mode)
 
 
+def _linked(parent: int, src: str, dst: str) -> bool:
+    try:
+        os.link(src, dst, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+    except (FileExistsError, FileNotFoundError):
+        return False
+    return True
+
+
+def _saved_copy(parent: int, saved: str) -> tuple[bytes, str] | None:
+    try:
+        return _bounded(os.open(saved, READ_FLAGS, dir_fd=parent), DEST_LIMIT, saved, Unsafe)
+    except (OSError, Unsafe):
+        return None
+
+
+def _settle(parent: int, name: str, saved: str, expected: tuple[bytes, str]) -> bool:
+    if _saved_copy(parent, saved) == expected:
+        os.unlink(saved, dir_fd=parent)
+        return True
+    os.rename(saved, name, src_dir_fd=parent, dst_dir_fd=parent)
+    return False
+
+
+def _add_new(parent: int, name: str, data: bytes, mode: str) -> bool:
+    tmp = _spare_name()
+    try:
+        _fill(parent, tmp, data, mode)
+        return _linked(parent, tmp, name)
+    finally:
+        _discard(parent, tmp)
+
+
+def _over(parent: int, tmp: str, name: str, saved: str) -> None:
+    try:
+        os.rename(tmp, name, src_dir_fd=parent, dst_dir_fd=parent)
+    except BaseException:
+        _discard(parent, saved)
+        raise
+
+
+def _replace(parent: int, name: str, new: tuple[bytes, str], expected: tuple[bytes, str]) -> bool:
+    tmp, saved = _spare_name(), _spare_name()
+    try:
+        _fill(parent, tmp, *new)
+        if not _linked(parent, name, saved):
+            return False
+        _over(parent, tmp, name, saved)
+    finally:
+        _discard(parent, tmp)
+    return _settle(parent, name, saved, expected)
+
+
+def _remove(parent: int, name: str, expected: tuple[bytes, str]) -> bool:
+    saved = _spare_name()
+    try:
+        os.rename(name, saved, src_dir_fd=parent, dst_dir_fd=parent)
+    except FileNotFoundError:
+        return False
+    return _settle(parent, name, saved, expected)
+
+
+def _swap(parent: int, name: str, new: tuple[bytes, str] | None, expected: tuple[bytes, str] | None) -> bool:
+    if expected is None:
+        return _add_new(parent, name, *new)
+    return _replace(parent, name, new, expected) if new else _remove(parent, name, expected)
+
+
+def _changed(e: Export, rel: str, problem: str) -> ExportRefused:
+    return ExportRefused(f"{rel} in {e.dest} changed while the export ran: {problem}. The export keeps the change. "
+                         "Commit or restore the file, and run the export again")
+
+
 def _require_known(e: Export, rel: str, old: tuple[bytes, str] | None) -> None:
     problem = _change(e, rel, old)
     if problem:
-        raise ExportRefused(f"{rel} in {e.dest} changed while the export ran: {problem}. The export keeps the "
-                            "change. Commit or restore the file, and run the export again")
+        raise _changed(e, rel, problem)
+
+
+def _write(e: Export, root: int, rel: str, change: tuple, journal: Journal, created: list[str] | None) -> None:
+    old, new = change
+    with _parent(root, rel, created) as (parent, name):
+        journal.files.append((rel, old, new))
+        if _swap(parent, name, new, old):
+            return
+    journal.files.pop()
+    raise _changed(e, rel, WRITING)
 
 
 def _put(e: Export, root: int, rel: str, item: Item, journal: Journal) -> None:
@@ -721,8 +808,7 @@ def _put(e: Export, root: int, rel: str, item: Item, journal: Journal) -> None:
     if old == (item.data, item.mode):
         return
     _require_known(e, rel, old)
-    _create(root, rel, item, journal.dirs)
-    journal.files.append((rel, old))
+    _write(e, root, rel, (old, (item.data, item.mode)), journal, journal.dirs)
 
 
 def _rmdir(root: int, folder: str) -> bool:
@@ -740,9 +826,7 @@ def _drop(e: Export, root: int, rel: str, journal: Journal) -> None:
     if old is None:
         return
     _require_known(e, rel, old)
-    with _parent(root, rel) as (parent, name):
-        os.unlink(name, dir_fd=parent)
-    journal.files.append((rel, old))
+    _write(e, root, rel, (old, None), journal, None)
     _prune(root, rel)
 
 
@@ -752,21 +836,18 @@ def _prune(root: int, rel: str) -> None:
             return
 
 
-def _restore(root: int, rel: str, old: tuple[bytes, str] | None) -> None:
-    if old is None:
-        with suppress(FileNotFoundError), _parent(root, rel) as (parent, name):
-            os.unlink(name, dir_fd=parent)
-        return
+def _restore(root: int, rel: str, old: tuple[bytes, str] | None, new: tuple[bytes, str] | None) -> bool:
+    if _read_at(root, rel) == old:
+        return True
     with _parent(root, rel, []) as (parent, name):
-        _write_leaf(parent, name, *old)
+        return _swap(parent, name, old, new)
 
 
-def _restored(root: int, rel: str, old: tuple[bytes, str] | None) -> bool:
+def _restored(root: int, rel: str, old: tuple[bytes, str] | None, new: tuple[bytes, str] | None) -> bool:
     try:
-        _restore(root, rel, old)
+        return _restore(root, rel, old, new)
     except (OSError, task.TaskError):
         return False
-    return True
 
 
 def _apply(e: Export, root: int, journal: Journal) -> None:
@@ -1502,7 +1583,8 @@ def _git_undo(dest: Path, journal: Journal) -> list[str]:
 
 
 def _undo_files(root: int, journal: Journal, earlier: bool) -> list[str]:
-    return [rel for rel, old in reversed(journal.files) if (old is not None) == earlier and not _restored(root, rel, old)]
+    return [rel for rel, old, new in reversed(journal.files)
+            if (old is not None) == earlier and not _restored(root, rel, old, new)]
 
 
 def _rollback(e: Export, root: int, journal: Journal) -> list[str]:
@@ -1780,6 +1862,8 @@ def _export(e: Export) -> dict:
     e.integration = _not_run("the export runs the check when it delivers")
     if not writable(e.dest):
         return _staged(e)
+    print(f"recreate export: keep exclusive access to {e.dest} while the export runs. The export detects a "
+          "concurrent edit and stops, except in a window of 2 system calls", file=sys.stderr)
     with _held_destination(e.dest) as root:
         return _delivered(e, root)
 

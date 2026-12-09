@@ -78,7 +78,9 @@ change stops it. Under the index lock, it checks that `HEAD` and `.git` are
 the ones that it checked, that the index holds no change that a person staged,
 and that each file that it writes or removes is unchanged. A file that it
 writes must still exist. A change stops it, and it restores the files. A
-staged change stays in the index.
+staged change stays in the index. Keep exclusive access to the destination
+repository while an export runs: the export detects a concurrent edit and
+stops, except in a window of 2 system calls.
 
 The export runs no git hook, filter or fsmonitor, and it reads no system or
 global git config. It refuses a repository whose config sets `filter.*`,

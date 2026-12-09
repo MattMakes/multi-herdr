@@ -823,6 +823,94 @@ class TestDuringTheCheck(IncrementalCase):
         self.assertTrue((self.dest / ".git" / "index.lock").exists())
 
 
+MINE = b"mine\n"
+NEW_TEST = "def test_more():\n    assert True\n"
+WEEK = "src/rollup/week.py"
+
+
+class TestDuringTheWrite(IncrementalCase):
+    def during_write(self, c: Path, point: str, trigger, action) -> None:
+        real = getattr(export, point)
+        done: list[bool] = []
+
+        def hooked(*args):
+            out = real(*args)
+            if not done and trigger(*args):
+                done.append(True)
+                action()
+            return out
+
+        with mock.patch.object(export, point, side_effect=hooked), \
+                mock.patch.object(export, "integration", return_value=PASSED_CHECK):
+            with self.assertRaises(TaskError) as caught:
+                export.run(state.load(str(c)), None)
+        self.assertEqual(done, [True])
+        self.assertIs(type(caught.exception), export.ExportRefused)
+        self.assertIn("changed while the export ran", str(caught.exception))
+        self.error = str(caught.exception)
+
+    def after_temp(self, rel: str):
+        folder = (self.dest / rel).parent
+
+        def in_dest(parent, tmp, data, mode) -> bool:
+            return folder.is_dir() and os.path.samestat(os.fstat(parent), os.stat(folder))
+
+        return in_dest
+
+    def assert_kept(self, a: dict, c: Path, rel: str) -> None:
+        self.assertIn(rel, self.error)
+        self.assertEqual((self.dest / rel).read_bytes(), MINE)
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        self.assertEqual(git(self.dest, "branch", "--list", f"recreate/{c.name}"), "")
+        self.assertEqual([p for p in self.dest.rglob(".recreate-*") if ".git" not in p.parts], [])
+
+    def test_save_after_the_temporary_file_is_written_stays(self) -> None:
+        a = self.first()
+        c = self.build(AGAIN, {"cart": {**CODE["cart"], MONEY: NEW_MONEY}})
+        self.during_write(c, "_fill", self.after_temp(MONEY), lambda: write_files(self.dest, {MONEY: MINE}))
+        self.assert_kept(a, c, MONEY)
+
+    def test_save_by_a_rename_after_the_temporary_file_is_written_stays(self) -> None:
+        a = self.first()
+        c = self.build(AGAIN, {"cart": {**CODE["cart"], MONEY: NEW_MONEY}})
+
+        def editor_saves() -> None:
+            write_files(self.dest, {"src/basket/money.py.swp": MINE})
+            os.rename(self.dest / "src/basket/money.py.swp", self.dest / MONEY)
+
+        self.during_write(c, "_fill", self.after_temp(MONEY), editor_saves)
+        self.assert_kept(a, c, MONEY)
+
+    def test_save_during_a_later_write_stays_and_the_earlier_file_is_restored(self) -> None:
+        a = self.first()
+        c = self.build(AGAIN, {"cart": {MONEY: NEW_MONEY, MONEY_TEST: NEW_TEST}})
+        self.during_write(c, "_fill", self.after_temp(MONEY_TEST), lambda: write_files(self.dest, {MONEY_TEST: MINE}))
+        self.assert_kept(a, c, MONEY_TEST)
+        self.assertEqual((self.dest / MONEY).read_bytes(), CODE["cart"][MONEY].encode())
+        self.assertEqual(git(self.dest, "status", "--porcelain"), f"M {MONEY_TEST}")
+
+    def test_save_to_a_file_that_the_export_removes_stays(self) -> None:
+        a = self.first()
+        c = self.build(AGAIN, {"cart": {MONEY: CODE["cart"][MONEY]}})
+        self.during_write(c, "_require_known", lambda e, rel, old: rel == MONEY_TEST,
+                          lambda: write_files(self.dest, {MONEY_TEST: MINE}))
+        self.assert_kept(a, c, MONEY_TEST)
+
+    def test_file_that_a_person_creates_at_a_new_path_stays(self) -> None:
+        a = self.first()
+        c = self.build(SECOND)
+        self.during_write(c, "_fill", self.after_temp(WEEK), lambda: write_files(self.dest, {WEEK: MINE}))
+        self.assert_kept(a, c, WEEK)
+
+    def test_replace_and_removal_leave_no_extra_file(self) -> None:
+        self.first()
+        self.export(self.build(AGAIN, {"cart": {MONEY: NEW_MONEY}}))
+        self.assertNotIn(MONEY_TEST, self.tree())
+        self.assertEqual(self.tree()[MONEY], NEW_MONEY.encode())
+        self.assertEqual([p for p in self.dest.rglob(".recreate-*") if ".git" not in p.parts], [])
+        self.assertEqual(git(self.dest, "status", "--porcelain"), "")
+
+
 class TestRollbackShapes(IncrementalCase):
     def test_failure_after_a_file_becomes_a_folder_restores_the_file(self) -> None:
         a = self.export(self.build(FIRST, {"cart": {**CODE["cart"], "docs": "a file\n"}}))
