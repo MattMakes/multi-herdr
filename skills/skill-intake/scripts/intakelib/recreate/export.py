@@ -800,11 +800,9 @@ def _journaled(journal: Journal, parent: int, name: str, entry: tuple) -> bool:
     return False
 
 
-def _write(e: Export, root: int, entry: tuple, journal: Journal, created: list[str] | None) -> None:
+def _written(root: int, entry: tuple, journal: Journal, created: list[str] | None) -> bool:
     with _parent(root, entry[0], created) as (parent, name):
-        if _journaled(journal, parent, name, entry):
-            return
-    raise _changed(e, entry[0], WRITING)
+        return _journaled(journal, parent, name, entry)
 
 
 def _put(e: Export, root: int, rel: str, item: Item, journal: Journal) -> None:
@@ -813,7 +811,8 @@ def _put(e: Export, root: int, rel: str, item: Item, journal: Journal) -> None:
     if old == (item.data, item.mode):
         return
     _require_known(e, rel, old)
-    _write(e, root, (rel, old, (item.data, item.mode)), journal, journal.dirs)
+    if not _written(root, (rel, old, (item.data, item.mode)), journal, journal.dirs):
+        raise _changed(e, rel, WRITING)
 
 
 def _rmdir(root: int, folder: str) -> bool:
@@ -831,7 +830,8 @@ def _drop(e: Export, root: int, rel: str, journal: Journal) -> None:
     if old is None:
         return
     _require_known(e, rel, old)
-    _write(e, root, (rel, old, None), journal, None)
+    if not _written(root, (rel, old, None), journal, None):
+        raise _changed(e, rel, WRITING)
     _prune(root, rel)
 
 
