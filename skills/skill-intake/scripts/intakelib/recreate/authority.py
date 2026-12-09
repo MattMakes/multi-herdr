@@ -169,13 +169,17 @@ def record(t: Task, path: Path, data) -> str | None:
     return digest
 
 
-def _entry_doc(t: Task, rel: str) -> dict:
+def _entry_body(t: Task, rel: str) -> bytes:
     entry = _entry(t, rel)
     if not os.path.lexists(entry.base.joinpath(*entry.root, *entry.parts)):
         raise AuthorityRefused(f"refused: {rel} has no record in the authority root; "
                                "only a recreate step writes a trusted file")
+    return _read(entry)
+
+
+def _entry_doc(t: Task, rel: str) -> dict:
     try:
-        doc = json.loads(_read(entry))
+        doc = json.loads(_entry_body(t, rel))
     except ValueError as e:
         raise AuthorityRefused(f"refused: the authority record of {rel} is not readable ({e})") from None
     if not isinstance(doc, dict) or not isinstance(doc.get("sha256"), str):
