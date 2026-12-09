@@ -1454,6 +1454,20 @@ class ReportFreshnessTest(Gate2Case):
         self.save_passes()
         self.assertEqual(self.outcome(CHECKOUT), PASSED)
 
+    def test_shared_upstream_is_evaluated_1_time(self) -> None:
+        from intakelib.recreate import app_roles, gate2
+
+        self.save_passes()
+        layer = {SCAFFOLD: [], PRICING: [SCAFFOLD], CHECKOUT: [SCAFFOLD, PRICING], RECEIPTS: [SCAFFOLD, PRICING],
+                 ORDERS: [SCAFFOLD, CHECKOUT, RECEIPTS]}
+        passes = gate2.Passes(state.load(str(self.c)), layer)
+        with mock.patch.object(app_roles, "fresh_record", wraps=app_roles.fresh_record) as fresh:
+            for unit in (CHECKOUT, RECEIPTS, ORDERS):
+                passes.current(unit)
+        seen = [c.args[1] for c in fresh.call_args_list]
+        self.assertEqual(sorted(seen), sorted(set(seen)))
+        self.assertIn(PRICING, seen)
+
     def test_upstream_edit_makes_the_dependent_pass_pending(self) -> None:
         self.save_passes()
         write(self.out(PRICING) / "notes.txt", "a later edit\n")
