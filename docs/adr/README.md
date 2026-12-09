@@ -221,8 +221,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 
 ## Fleet memory
 
-- [0199](0199-memory-is-opt-in-per-fleet-session-and-separate-from-the-skill-graph.md) Memory is opt-in per fleet session and separate from the skill graph
-- [0200](0200-a-memory-is-never-recalled-without-operator-approval-and-never-deleted.md) A memory is never recalled without operator approval and never deleted
+- [0203](0203-memory-is-opt-in-per-fleet-session-and-separate-from-the-skill-graph.md) Memory is opt-in per fleet session and separate from the skill graph
+- [0204](0204-a-memory-is-never-recalled-without-operator-approval-and-never-deleted.md) A memory is never recalled without operator approval and never deleted
 
 ## Installer, docs sync, marketplace and CI
 

@@ -10,7 +10,7 @@ The domain of horch: roster, harnesses, routing, executions, messaging, workspac
 - `build.rs`: compiles `teammates/` and `skills/` into the crate
 - The child docs own `src/taskledger/`, `src/harness/`, `src/workspace/`, `src/messaging/`, `src/telemetry/` and `tests/`
 - This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`, `memory`
-- `memory` is behind the `memory` cargo feature (on by default) and is separate from the skill graph ([ADR 0199](../../docs/adr/0199-memory-is-opt-in-per-fleet-session-and-separate-from-the-skill-graph.md), [ADR 0200](../../docs/adr/0200-a-memory-is-never-recalled-without-operator-approval-and-never-deleted.md))
+- `memory` is behind the `memory` cargo feature (on by default) and is separate from the skill graph ([ADR 0203](../../docs/adr/0203-memory-is-opt-in-per-fleet-session-and-separate-from-the-skill-graph.md), [ADR 0204](../../docs/adr/0204-a-memory-is-never-recalled-without-operator-approval-and-never-deleted.md))
 
 ## Local Contracts
 
