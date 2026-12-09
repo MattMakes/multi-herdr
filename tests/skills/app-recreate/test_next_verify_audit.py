@@ -169,6 +169,46 @@ class FreshnessTest(Gate2NextCase):
         self.assertEqual(self.unit_states()[CART], "reviewed")
         self.assertIn(self.verify_step(CART), self.next_actions())
 
+    def assert_receipt_waits(self) -> None:
+        self.assertFalse(app_roles.current_pass(self.task, CART, {CART: [SCAFFOLD], SCAFFOLD: []}))
+        r = self.cli("spawn", "writer", "--unit", RECEIPT, "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(f"upstream unit {CART}", r.stderr)
+
+    def test_a_later_reviewer_error_ends_the_pass_for_each_consumer(self) -> None:
+        self.passed_cart()
+        self.assertTrue(app_roles.current_pass(self.task, CART, {CART: [SCAFFOLD], SCAFFOLD: []}))
+        again = self.spawn("reviewer", "--unit", CART)
+        self.assertEqual(self.settle(again, [], status="error").returncode, 0)
+        self.assertNotEqual(self.unit_states()[CART], "passed")
+        self.assert_receipt_waits()
+
+    def test_a_mode_change_ends_the_pass_for_each_consumer(self) -> None:
+        self.passed_cart()
+        os.chmod(self.k / "units" / CART / "out" / "src" / "main.py", 0o755)
+        self.assertNotEqual(self.unit_states()[CART], "passed")
+        self.assert_receipt_waits()
+
+    def test_an_unreadable_file_ends_the_pass_for_each_consumer(self) -> None:
+        self.passed_cart()
+        path = self.k / "units" / CART / "out" / "src" / "main.py"
+        os.chmod(path, 0)
+        self.addCleanup(os.chmod, path, 0o644)
+        self.assertNotEqual(self.unit_states()[CART], "passed")
+        self.assert_receipt_waits()
+
+    def test_an_upstream_edit_reopens_the_pass_of_its_dependent(self) -> None:
+        self.passed_cart()
+        self.write_unit(RECEIPT)
+        self.review_unit(RECEIPT, "pass")
+        self.clock("2026-12-07T14:00:00+00:00")
+        self.record(RECEIPT, "passed", "2026-12-07T14:00:00+00:00")
+        self.assertEqual(self.unit_states()[RECEIPT], "passed")
+        self.rewrite(CART)
+        states = self.unit_states()
+        self.assertNotEqual(states[CART], "passed")
+        self.assertNotEqual(states[RECEIPT], "passed")
+
 
 class DependencyTest(Gate2NextCase):
     def test_a_dependent_starts_only_after_its_upstream_passed_gate2(self) -> None:
@@ -356,8 +396,7 @@ class EndStepTest(Gate2NextCase):
     def test_a_staged_export_names_the_destination_of_the_operator(self) -> None:
         self.all_final()
         self.make_report()
-        write(self.k / "export-stage" / "export-manifest.json",
-              {"status": "staged-for-operator", "destination": str(self.tmp / "elsewhere")})
+        self.manifest("staged-for-operator", str(self.tmp / "elsewhere"))
         self.assertEqual(self.next_actions(), [self.export_action("operator", "--dest", str(self.tmp / "dest"))])
 
     def test_an_integration_failure_offers_the_export_again(self) -> None:
@@ -394,9 +433,28 @@ class EndStepTest(Gate2NextCase):
         return {"actor": actor, "step": "export", "unit": None, "wave": None,
                 "argv": ["recreate", "export", "--task", str(self.c), *dest]}
 
-    def manifest(self, status: str) -> Path:
-        return write(self.k / "export-stage" / "export-manifest.json",
-                     {"status": status, "destination": str(self.tmp / "dest")})
+    def manifest_doc(self, status: str, destination: str | None = None) -> dict:
+        doc = {"schema_version": 1, "task_id": self.task.id, "status": status,
+               "staged": str(self.k / "export-stage" / "tree"), "destination": destination or str(self.tmp / "dest"),
+               "units": [CART], "capabilities": [CART], "files": [], "retained": [], "removed": [],
+               "integration": {"status": "not-run", "runs": [], "note": "none"}, "commit": None, "branch": None}
+        self.assertEqual(self.schema_errors(doc, "export-manifest"), [])
+        return doc
+
+    def manifest(self, status: str, destination: str | None = None) -> Path:
+        return bind(self.c, self.k / "export-stage" / "export-manifest.json", self.manifest_doc(status, destination))
+
+    def test_an_unrecorded_manifest_does_not_stand_for_a_delivery(self) -> None:
+        self.all_final()
+        self.make_report()
+        write(self.k / "export-stage" / "export-manifest.json", self.manifest_doc("exported"))
+        self.assertEqual(self.next_actions(), [self.export_action()])
+
+    def test_compare_reads_the_destination_of_the_operator_decision(self) -> None:
+        self.all_final()
+        self.make_report()
+        self.manifest("exported", str(self.tmp / "elsewhere"))
+        self.assertEqual(self.next_actions(), [self.compare_action()])
 
     def test_report_comes_after_the_last_unit_then_export(self) -> None:
         self.all_final()
@@ -421,8 +479,8 @@ class EndStepTest(Gate2NextCase):
                 self.assertNotIn("compare", [a["step"] for a in self.next_actions()])
         self.manifest("exported")
         self.assertEqual(self.next_actions(), [self.compare_action()])
-        write(self.k / "export-stage" / "export-manifest.json", {"status": "exported", "destination": 7})
-        self.assertEqual(self.next_actions(), [])
+        bind(self.c, self.k / "export-stage" / "export-manifest.json", {"status": "exported", "destination": 7})
+        self.assertEqual(self.next_actions(), [self.export_action()])
 
     def test_a_staged_export_is_an_operator_step(self) -> None:
         self.all_final()
@@ -752,6 +810,21 @@ class AuditLogTest(TriageGate1Case):
         self.log_line(c, {"kind": "end", "id": "observer-1@run-obs-1", "state": "error", "incidents": []})
         self.assertEqual(self.next_steps(c), [self.observer_step(c), self.step(c, "triage", "triage")])
 
+    def test_a_later_observer_error_offers_the_observer_again_after_an_earlier_success(self) -> None:
+        files = {"package.json": json.dumps({"name": "demo", "version": "1.0.0", "main": "app/main.js"}),
+                 "app/main.js": "console.log('hi');\n"}
+        c = Path(self.ok("acquire", str(write_files(self.tmp / "src-entry", files)))["task_dir"])
+        self.ok("capabilities", "--task", str(c))
+        self.observer_started(c)
+        self.log_line(c, {"kind": "end", "id": "observer-1@run-obs-1", "state": "done", "incidents": []})
+        self.assertNotIn(self.observer_step(c), self.next_steps(c))
+        again = {"kind": "start", "id": "observer-2@run-obs-1", "role": "observer", "unit": None, "run_id": "obs-1",
+                 "fix": False, "worker": "worker-2", "brief": str(c / "briefs" / "observer-2.md"),
+                 "status_file": str(c / "status" / "observer-2.json"), "started": "2026-12-07T11:00:00+00:00"}
+        self.log_line(c, again)
+        self.log_line(c, {"kind": "end", "id": "observer-2@run-obs-1", "state": "error", "incidents": []})
+        self.assertIn(self.observer_step(c), self.next_steps(c))
+
     def test_the_observer_step_ends_at_the_gate1_approval(self) -> None:
         c = self.make_task(NORMAL_APP)
         caps = json.loads((c / "capabilities.json").read_text())
@@ -830,6 +903,51 @@ class StandinAdmissionTest(StandinNextTest):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(self.spawn_action("writer", CART), self.next_actions())
         self.spawn("writer", "--unit", CART)
+
+    def test_a_publication_while_an_independent_writer_runs_is_no_incident(self) -> None:
+        path = self.capture_file()
+        self.ready_for_units()
+        stock = self.spawn("writer", "--unit", STOCK)
+        self.build(path)
+        self.sanitize()
+        r = self.cli("standin", "publish", "--task", self.c)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.settle(stock, [self.out(STOCK), self.report(STOCK, "writer")])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.unit_incidents(STOCK), self.task_incidents()), ([], []))
+
+    def test_the_board_offers_the_build_only_while_no_role_runs(self) -> None:
+        path = self.capture_file()
+        self.ready_for_units()
+        stock = self.spawn("writer", "--unit", STOCK)
+        self.assertEqual(self.rows(), [])
+        self.settle_ok(stock, [self.out(STOCK), self.report(STOCK, "writer")])
+        self.assertEqual(self.rows(), [self.build_row("--capture", str(path))])
+
+    def test_a_changed_published_bundle_is_still_an_incident(self) -> None:
+        path = self.capture_file()
+        self.ready_for_units()
+        self.build(path)
+        self.sanitize()
+        r = self.cli("standin", "publish", "--task", self.c)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        stock = self.spawn("writer", "--unit", STOCK)
+        bundle = self.k / "standin" / "bundle.json"
+        bundle.write_bytes(bundle.read_bytes() + b" ")
+        r = self.settle(stock, [self.out(STOCK), self.report(STOCK, "writer")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn("K/standin/bundle.json", r.stderr)
+
+    def test_a_publish_row_after_a_build_with_secrets_asks_for_the_secrets_file(self) -> None:
+        path = self.capture_file()
+        self.ready_for_writers()
+        secrets = write(self.tmp / "secrets.json", ["s3cr3t-value-0123456789"])
+        r = self.cli("standin", "build", "--task", self.c, "--capture", path, "--secrets-file", secrets)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.sanitize()
+        row = self.row("standin-publish", "standin", "publish", "--task", str(self.c), "--secrets-file",
+                       "<secrets-file>")
+        self.assertEqual(self.rows(), [row])
 
     def test_an_http_seam_without_replay_needs_no_standin(self) -> None:
         self.seams = [{**HTTP_SEAM, "replay": "none"}]

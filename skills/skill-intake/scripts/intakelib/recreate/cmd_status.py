@@ -5,6 +5,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import schema
 from ..task import MANIFEST, Task, TaskError
 from . import app_domain, app_handoff, app_roles, app_scan, app_triage, authority, export, gate1, gate2, standin, state
 
@@ -28,6 +29,8 @@ AGAIN = "run it again at each new commit of the outside app"
 LAUNCH_ERROR = "launch_error"
 CLOSE_GAP = "record the scenario again, then rebuild the stand-in"
 REPORT_ROWS = ("capabilities", "scaffold")
+SECRETS_FILE = "<secrets-file>"
+MANIFEST_REL = f"K/{export.STAGE}/{export.MANIFEST}"
 
 
 def add_arguments(p) -> None:
@@ -162,10 +165,14 @@ def _written(board: Board, unit: str) -> tuple[str, str | None]:
     return "written", "reviewer"
 
 
+def _upstream_reopened(board: Board, unit: str, record: dict) -> bool:
+    return record["status"] == gate2.PASSED and any(board.states.get(d) != "passed" for d in board.plan["deps"][unit])
+
+
 def _stale(board: Board, unit: str, record: dict) -> bool:
-    if not app_roles.fresh_record(board.t, unit, board.plan["deps"][unit]):
+    if not app_roles.fresh_record(board.t, unit, board.plan["deps"][unit]) or _upstream_reopened(board, unit, record):
         return True
-    return gate2.file_rows(gate2.load_unit(board.t, unit)) != record["files"]
+    return app_roles.unit_rows(board.t, unit) != record["files"]
 
 
 def _gate2_stage(board: Board, unit: str) -> tuple[str, str | None]:
@@ -339,11 +346,17 @@ def _standin_busy(workers: list[dict]) -> bool:
     return any(w["unit"] == app_roles.STANDIN and w["state"] == "running" for w in workers if w.get("unit"))
 
 
+def _secrets_flags(t: Task) -> list[str]:
+    declared = standin.build_record(t).get("declared_sha256")
+    return [] if declared in (None, standin.declared_sha256([])) else ["--secrets-file", SECRETS_FILE]
+
+
 def _standin_review(t: Task, draft: str, workers: list[dict]) -> list[dict]:
     if _standin_busy(workers):
         return []
     if standin.sanitized_digest(t) == draft:
-        return [action("standin-publish", app_roles.STANDIN, None, ["standin", "publish", "--task", str(t.c)])]
+        argv = ["standin", "publish", "--task", str(t.c), *_secrets_flags(t)]
+        return [action("standin-publish", app_roles.STANDIN, None, argv)]
     return [spawn_action(t, "sanitizer", app_roles.STANDIN, None)]
 
 
@@ -361,7 +374,8 @@ def standin_actions(board: Board) -> list[dict]:
     t = board.t
     draft, published = _file_sha(standin.draft_path(t), t.d), _published(t)
     if draft is None:
-        return [] if published else _standin_build(t)
+        idle = not any(w["state"] == "running" for w in board.workers)
+        return _standin_build(t) if idle and not published else []
     return [] if draft == published else _standin_review(t, draft, board.workers)
 
 
@@ -405,44 +419,45 @@ def _report_step(board: Board) -> list[dict]:
     return [action("report", None, None, ["report", "--task", str(t.c)])]
 
 
-def _staged_step(t: Task, path: Path) -> list[dict]:
-    doc = app_roles.read_doc(path, t.k)
-    if not isinstance(doc, dict) or doc.get("status") != export.STAGED:
+def _destination(t: Task) -> str:
+    return gate1.require_gate1_approved(t)["destination_path"]
+
+
+def _manifest(t: Task) -> dict:
+    doc = app_roles.trusted_doc(t, t.k / export.STAGE / export.MANIFEST)
+    valid = isinstance(doc, dict) and not schema.validate(doc, state.load_schema(export.MANIFEST_KIND))
+    return doc if valid else {}
+
+
+def _staged_step(t: Task, doc: dict) -> list[dict]:
+    if doc.get("status") != export.STAGED:
         return []
-    argv = ["export", "--task", str(t.c), "--dest", gate1.require_gate1_approved(t)["destination_path"]]
-    return [action("export", None, None, argv, "operator")]
-
-
-def _failed_export(t: Task, path: Path) -> bool:
-    doc = app_roles.read_doc(path, t.k)
-    return isinstance(doc, dict) and doc.get("status") == export.FAILED
+    return [action("export", None, None, ["export", "--task", str(t.c), "--dest", _destination(t)], "operator")]
 
 
 def _units_passed(board: Board) -> bool:
     return any(s == "passed" for u, s in board.states.items() if u != app_roles.SCAFFOLD)
 
 
-def _export_due(t: Task, path: Path) -> bool:
-    stamp = _mtime(path)
-    return stamp is None or stamp < (_mtime(t.c / REPORT) or 0)
+def _export_due(t: Task, doc: dict) -> bool:
+    if doc.get("status") in (None, export.FAILED):
+        return True
+    return app_roles.entry_ns(t, MANIFEST_REL) < app_roles.entry_ns(t, f"C/{REPORT}")
 
 
 def _export_step(board: Board) -> list[dict]:
     if not _units_passed(board):
         return []
-    path = board.t.k / export.STAGE / export.MANIFEST
-    if _export_due(board.t, path) or _failed_export(board.t, path):
+    doc = _manifest(board.t)
+    if _export_due(board.t, doc):
         return [action("export", None, None, ["export", "--task", str(board.t.c)])]
-    return _staged_step(board.t, path)
+    return _staged_step(board.t, doc)
 
 
 def _compare_step(t: Task) -> list[dict]:
-    doc = app_roles.read_doc(t.k / export.STAGE / export.MANIFEST, t.k)
-    exported = isinstance(doc, dict) and doc.get("status") == export.EXPORTED
-    dest = doc.get("destination") if exported else None
-    if not isinstance(dest, str):
+    if _manifest(t).get("status") != export.EXPORTED:
         return []
-    argv = ["compare", str(t.c / CAPABILITIES), str(Path(dest) / export.CAPABILITIES)]
+    argv = ["compare", str(t.c / CAPABILITIES), str(Path(_destination(t)) / export.CAPABILITIES)]
     return [{**action("compare", None, None, argv), "again": AGAIN}]
 
 
@@ -469,27 +484,36 @@ def _latest_observers(workers: list[dict]) -> list[dict]:
     return [latest[run] for run in sorted(latest)]
 
 
-def _plan_pending(t: Task, w: dict) -> bool:
-    plan = t.c / "runs" / f"{w['run_id']}.json"
-    digest = _file_sha(plan, t.c / "runs")
-    bound = w["state"] == "done" and digest is not None and digest == w.get("plan_sha256")
-    return bound and not _consumed(t, digest)
+def _pending_plan(t: Task, w: dict) -> bytes | None:
+    if w["state"] != "done":
+        return None
+    try:
+        data = app_roles.read_plain(t.c / "runs" / f"{w['run_id']}.json", t.c / "runs")
+    except app_scan.ArtifactError:
+        return None
+    digest = app_roles.sha256(data)
+    return data if digest == w.get("plan_sha256") and not _consumed(t, digest) else None
 
 
-def _ports(t: Task, plan: Path) -> list:
-    doc = app_roles.read_doc(plan, t.c / "runs")
+def _ports(data: bytes) -> list:
+    try:
+        doc = app_scan.parse_json(data, "plan")
+    except app_scan.ArtifactError:
+        return []
     ports = doc.get("loopback_ports", []) if isinstance(doc, dict) else None
     return ports if isinstance(ports, list) else []
 
 
-def _observe_step(t: Task, w: dict) -> dict:
+def _observe_step(t: Task, w: dict, data: bytes) -> dict:
     plan = t.c / "runs" / f"{w['run_id']}.json"
-    step = action("observe-run", None, None, ["observe-run", "--task", str(t.c), "--plan", str(plan)], "operator")
-    return {**step, "plan_sha256": w["plan_sha256"], "loopback_ports": _ports(t, plan)}
+    argv = ["observe-run", "--task", str(t.c), "--plan", str(plan), "--plan-sha256", w["plan_sha256"]]
+    return {**action("observe-run", None, None, argv, "operator"), "plan_sha256": w["plan_sha256"],
+            "loopback_ports": _ports(data)}
 
 
 def observer_actions(t: Task, workers: list[dict]) -> list[dict]:
-    return [_observe_step(t, w) for w in _latest_observers(workers) if _plan_pending(t, w)]
+    pending = ((w, _pending_plan(t, w)) for w in _latest_observers(workers))
+    return [_observe_step(t, w, data) for w, data in pending if data is not None]
 
 
 def gate_state(t: Task) -> tuple[str, dict | None]:
@@ -606,7 +630,7 @@ def _entry_point(t: Task) -> bool:
 
 
 def _observer_spawn(t: Task, workers: list[dict]) -> list[dict]:
-    busy = any(w["role"] == "observer" and w["state"] != "error" for w in workers)
+    busy = any(w["state"] != "error" for w in _latest_observers(workers))
     if busy or _web(t) is not None or not _entry_point(t):
         return []
     return [action("spawn-observer", None, None, ["spawn", "observer", "--task", str(t.c), "--run-id", OBSERVER_RUN])]

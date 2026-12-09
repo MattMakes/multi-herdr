@@ -36,6 +36,7 @@ HORCH_ENV = "APP_RECREATE_HORCH"
 SPAWN_TIMEOUT = 300
 READ_LIMIT = app_scan.MAX_ARTIFACT_BYTES
 LOG_LIMIT = 64 * READ_LIMIT
+ROLE_RESERVE = 64 * 1024
 SNAPSHOT_LIMIT = authority.MAX_BYTES
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 STATUS_KEYS = {"role", "status", "outputs", "error"}
@@ -137,17 +138,6 @@ def _tree_entries(root: Path):
         yield from (os.path.join(folder, name) for name in names + links)
 
 
-def _rows(t: Task, prefix: str) -> list[dict]:
-    root = t.k / prefix
-    return [{"path": prefix + Path(os.path.relpath(p, root)).as_posix(), "sha256": _entry_digest(p)}
-            for p in _tree_entries(root)]
-
-
-def clean_rows(t: Task, unit: str) -> list[dict]:
-    prefixes = ["out/"] if unit == SCAFFOLD else [f"units/{unit}/out/", "out/"]
-    return sorted((r for prefix in prefixes for r in _rows(t, prefix)), key=lambda r: r["path"])
-
-
 def entry_ns(t: Task, rel: str) -> int:
     try:
         return (state.authority_root(t) / authority.DIGESTS / f"{rel}{authority.SUFFIX}").stat().st_mtime_ns
@@ -175,10 +165,19 @@ def fresh_record(t: Task, unit: str, deps: list[str]) -> bool:
     return entry_ns(t, f"C/units/{unit}/{VERIFY}") > max(stamps + upstream + [_reviewed_ns(t, unit)])
 
 
-def _file_pairs(rows) -> list | None:
-    if not isinstance(rows, list):
+def unit_rows(t: Task, unit: str) -> list[dict] | None:
+    from . import gate2
+    loaded = gate2.load_unit(t, unit)
+    if loaded.tree.problems or loaded.scaffold.problems:
         return None
-    return [{"path": r.get("path"), "sha256": r.get("sha256")} if isinstance(r, dict) else None for r in rows]
+    return gate2.file_rows(loaded)
+
+
+def _review_current(t: Task, unit: str) -> bool:
+    try:
+        return review_bound(t, unit, read_plain(t.k / "units" / unit / REPORTS["reviewer"], t.k))
+    except app_scan.ArtifactError:
+        return False
 
 
 def upstream_passed(t: Task, unit: str, deps: list[str]) -> bool:
@@ -187,12 +186,16 @@ def upstream_passed(t: Task, unit: str, deps: list[str]) -> bool:
     record = trusted_doc(t, t.c / "units" / unit / VERIFY)
     if not isinstance(record, dict) or record.get("status") != "passed":
         return False
-    return _file_pairs(record.get("files")) == clean_rows(t, unit) and fresh_record(t, unit, deps)
+    rows = unit_rows(t, unit)
+    return rows is not None and record.get("files") == rows and fresh_record(t, unit, deps) and _review_current(t, unit)
 
 
-def current_pass(t: Task, unit: str, layer: dict[str, list[str]]) -> bool:
-    deps = layer.get(unit, [])
-    return upstream_passed(t, unit, deps) and all(current_pass(t, d, layer) for d in deps)
+def current_pass(t: Task, unit: str, layer: dict[str, list[str]], seen: dict[str, bool] | None = None) -> bool:
+    seen = {} if seen is None else seen
+    if unit not in seen:
+        deps = layer.get(unit, [])
+        seen[unit] = upstream_passed(t, unit, deps) and all(current_pass(t, d, layer, seen) for d in deps)
+    return seen[unit]
 
 
 def clean_tree(t: Task, unit: str) -> str:
@@ -525,7 +528,8 @@ def _observer_section(t: Task, c: Claim) -> list[str]:
             f"Write 1 observation plan as JSON to {plan_path}.",
             "Its keys: argv (required, a list of strings), timeout_seconds, max_output_bytes, loopback_ports, workdir.",
             "The operator runs the plan outside the fleet sandboxes with this command:", "",
-            f"    recreate observe-run --task {shlex.quote(str(t.c))} --plan {shlex.quote(str(plan_path))}", ""]
+            f"    recreate observe-run --task {shlex.quote(str(t.c))} --plan {shlex.quote(str(plan_path))} "
+            "--plan-sha256 <the plan_sha256 that recreate next prints>", ""]
 
 
 def _asset_section(t: Task, c: Claim) -> list[str]:
@@ -742,8 +746,8 @@ def _ready_contract(t: Task, c: Claim, units: list[str], deps: list[str]) -> Non
 
 
 def _upstream(t: Task, unit: str, deps: list[str]) -> None:
-    layer = plan(t, gate1.require_gate1_approved(t))["deps"]
-    waiting = [d for d in deps if not current_pass(t, d, layer)]
+    layer, seen = plan(t, gate1.require_gate1_approved(t))["deps"], {}
+    waiting = [d for d in deps if not current_pass(t, d, layer, seen)]
     if waiting:
         raise TaskError(f"refused: upstream unit {', '.join(waiting)} has not passed GATE 2, or its GATE 2 "
                         f"record is older than its inputs; unit {unit} waits for it")
@@ -915,9 +919,17 @@ def append_line(t: Task, line: dict) -> None:
     fd = os.open(log_path(t), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "ab") as f:
         if os.fstat(fd).st_size + len(data) > LOG_LIMIT:
-            raise TaskError(f"refused: {LOG} would pass its read limit of {LOG_LIMIT} bytes; "
-                            "move it out of the authority root to start a new role log")
+            raise TaskError(f"refused: {LOG} would pass its read limit of {LOG_LIMIT} bytes")
         f.write(data)
+
+
+def _require_room(t: Task) -> None:
+    path = log_path(t)
+    size = path.stat().st_size if path.exists() else 0
+    running = sum(1 for w in workers(t) if w["state"] == "running")
+    if size + (running + 1) * ROLE_RESERVE > LOG_LIMIT:
+        raise TaskError(f"refused: {LOG} has no room for 1 more role and the end records of {running} active "
+                        f"role(s); its limit is {LOG_LIMIT} bytes, and this task cannot start more roles")
 
 
 def ends_path(t: Task, worker_id: str) -> Path:
@@ -1109,16 +1121,24 @@ def spawn(t: Task, c: Claim) -> dict:
     with state.transition(t), locked(t):
         check_claim(c)
         require_free(t, c)
+        _require_room(t)
         b = compose(t, c)
         publish(t, b)
         return _launch(t, b)
 
 
-def task_of(status: Path) -> Task:
+def _task_root(status: Path) -> Path | None:
     for folder in status.parents:
         if folder.parent.name in tasklib.SIDES and (folder.parent.parent / "contaminated" / folder.name).is_dir():
-            return state.load(str(folder.parent.parent / "contaminated" / folder.name))
-    raise RoleError(BAD_RESULT, f"not a status file of an app-recreate task: {status}")
+            return folder.parent.parent / "contaminated" / folder.name
+    return None
+
+
+def task_of(paths: tuple[Path, Path]) -> Task:
+    root = _task_root(paths[1]) or _task_root(paths[0])
+    if root is None:
+        raise RoleError(BAD_RESULT, f"not a status file of an app-recreate task: {paths[1]}")
+    return state.load(str(root))
 
 
 def _running(t: Task, paths: tuple[Path, ...]) -> dict:
@@ -1420,7 +1440,7 @@ def status_paths(raw: str) -> tuple[Path, Path]:
 
 def role_result(raw: str) -> dict:
     paths = status_paths(raw)
-    t = task_of(paths[0])
+    t = task_of(paths)
     with state.transition(t), locked(t):
         w, doc, problems = _settle(t, paths)
     if problems:

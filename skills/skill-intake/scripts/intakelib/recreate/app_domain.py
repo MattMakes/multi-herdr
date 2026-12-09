@@ -35,7 +35,8 @@ SET_KEYS = {("writer", None): "contract", ("writer", SCAFFOLD): "scaffold", ("re
 GATE_FILES = ("inventory.json", "fingerprints.json", "asset-manifest.json", "asset-slots.json", "capabilities.json",
               "graph.json", "gate1-packet.json")
 GATE_RECORDS = tuple(f"C/{name}" for name in GATE_FILES) + (
-    "C/units/*/verify.json", "K/handoff/**", "K/context.json", "K/contract-record.json", "K/units/*/fixes.json")
+    "C/units/*/verify.json", "K/handoff/**", "K/context.json", "K/contract-record.json", "K/units/*/fixes.json",
+    "K/standin/bundle.json")
 CONTROLLER = ("C/task.json", "C/report.md", "C/report.json", "C/sweep/acquire.jsonl", "C/sweep/app-triage.json",
               "C/runs/r-*/**")
 ADDED_ONLY = ("C/briefs/**", "D/briefs/**", "K/briefs/**", "C/units/*/briefs/*", "D/units/*/briefs/*",

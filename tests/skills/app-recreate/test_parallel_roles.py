@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -436,7 +437,7 @@ class BriefTest(ParallelRolesTest):
         text = Path(start["brief"]).read_text(encoding="utf-8")
         plan = self.c / "runs" / "smoke.json"
         self.assertIn(f"- {plan}", text)
-        self.assertIn(f"recreate observe-run --task {self.c} --plan {plan}", text)
+        self.assertIn(f"recreate observe-run --task {self.c} --plan {plan} --plan-sha256 <", text)
         self.assertIn("Mode: brokered", text)
 
     def test_clean_briefs_name_only_clean_paths(self) -> None:
@@ -866,7 +867,7 @@ class StatusTest(ParallelRolesTest):
 
     def observe_step(self, plan: Path) -> dict:
         step = self.action("observe-run", None, "observe-run", "--task", str(self.c), "--plan", str(plan),
-                           actor="operator")
+                           "--plan-sha256", sha256(plan), actor="operator")
         return {**step, "plan_sha256": sha256(plan), "loopback_ports": []}
 
     def observe_steps(self) -> list[dict]:
@@ -1050,6 +1051,34 @@ class RoleLogTest(ParallelRolesTest):
         self.assertEqual(app_roles.log_path(self.task).stat().st_size, size)
         self.assertEqual(len(app_roles.workers(self.task)), 1)
 
+    def test_a_role_starts_only_with_room_in_the_log_to_settle(self) -> None:
+        self.spawn("analyst", "--unit", CART)
+        size = app_roles.log_path(self.task).stat().st_size
+        with mock.patch.dict(os.environ, self.env()), mock.patch.object(app_roles, "LOG_LIMIT", 2 * size + 8):
+            with self.assertRaises(app_roles.TaskError) as caught:
+                app_roles.spawn(self.task, app_roles.Claim("analyst", STOCK))
+        self.assertIn("room", str(caught.exception))
+        self.assertEqual(len(app_roles.workers(self.task)), 1)
+        limit = size + 2 * app_roles.ROLE_RESERVE
+        with mock.patch.dict(os.environ, self.env()), mock.patch.object(app_roles, "LOG_LIMIT", limit):
+            stock = app_roles.spawn(self.task, app_roles.Claim("analyst", STOCK))
+            write(Path(stock["status_file"]), {"role": "analyst", "status": "ok",
+                                               "outputs": [str(self.write_draft(STOCK, "pending"))], "error": None})
+            self.assertEqual(app_roles.role_result(stock["status_file"])["status"], "ok")
+        self.assertEqual([w["state"] for w in app_roles.workers(self.task)], ["running", "done"])
+
+
+class PassMemoTest(unittest.TestCase):
+    def test_each_unit_is_checked_once_on_a_graph_of_splits_and_joins(self) -> None:
+        layer, last = {"u0": []}, "u0"
+        for n in range(1, 13):
+            layer.update({f"a{n}": [last], f"b{n}": [last], f"j{n}": [f"a{n}", f"b{n}"]})
+            last = f"j{n}"
+        calls = []
+        with mock.patch.object(app_roles, "upstream_passed", lambda t, unit, deps: calls.append(unit) or True):
+            self.assertTrue(app_roles.current_pass(None, last, layer))
+        self.assertEqual(sorted(calls), sorted(layer))
+
 
 class StatusPathTest(ParallelRolesTest):
     def test_a_symlinked_status_file_ends_the_claim_with_an_error(self) -> None:
@@ -1058,6 +1087,18 @@ class StatusPathTest(ParallelRolesTest):
         status = Path(start["status_file"])
         status.parent.mkdir(parents=True, exist_ok=True)
         status.symlink_to(other)
+        r = self.cli("role-result", status)
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn("unreadable status file", r.stderr)
+        self.assertEqual(self.status()["active"], [])
+
+    def test_a_status_folder_linked_out_of_the_task_ends_the_claim_with_an_error(self) -> None:
+        start = self.spawn("analyst", "--unit", CART)
+        status = Path(start["status_file"])
+        outside = self.tmp / "outside-status"
+        write(outside / status.name, {"role": "analyst", "status": "ok", "outputs": [], "error": None})
+        status.parent.parent.mkdir(parents=True, exist_ok=True)
+        status.parent.symlink_to(outside, target_is_directory=True)
         r = self.cli("role-result", status)
         self.assertEqual(r.returncode, 12, r.stderr)
         self.assertIn("unreadable status file", r.stderr)
