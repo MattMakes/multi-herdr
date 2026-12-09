@@ -54,8 +54,10 @@ before the GATE 1 decision. The edits file (schema `capability-edits`) holds
 | `rules` | `behaviors` (Given, when, then) and `acceptance_criteria` |
 | `add` | `kind`, `title`, `summary`, `captures`: capture ids (`w-` and 16 hex) |
 
-Run `graph` again after it. When a GATE 1 packet exists, run `triage` again
-too. A task with a decision is closed to edits. Exit 0, 1 or 2.
+The op `add` needs a valid `web-capture` record of this task for each capture
+id: `C/runs/<capture-id>/capture.json` with its record in A. Run `graph` again
+after it. When a GATE 1 packet exists, run `triage` again too. A task with a
+decision in O is closed to edits. Exit 0, 1 or 2.
 
 ### graph
 
@@ -108,6 +110,8 @@ The decision file is a JSON object (schema `gate1-decision`):
 | Key | Rule |
 | --- | --- |
 | `proceed` | required, `true` or `false` |
+| `packet_sha256` | required for `proceed` true: the `packet_sha256` that the last `triage` printed |
+| `task_id` | optional; when it is given, it must be the id of this task |
 | `capabilities` | `{"<capability_id>": "build" \| "later" \| "never"}`, every capability once, at least 1 `build` |
 | `destination_path` | absolute, not in any multi-herdr checkout or the state base |
 | `target_language` | optional; the default is the primary language of the source |
@@ -115,15 +119,19 @@ The decision file is a JSON object (schema `gate1-decision`):
 | `allowed_dependencies` | required for `approved-list`, not allowed for `stdlib-only` |
 | `acknowledged_findings` | every finding id in the packet's `acknowledge` list |
 
-With `proceed` false, only `proceed` is needed.
+With `proceed` false, only `proceed` is needed. A stop needs no current
+packet, so the operator can stop while the auditor runs or after the audit log
+changed. A recorded stop is final.
 
-`gate1 --decision` also refuses:
+`gate1 --decision` also refuses an approval in these cases:
 
-- when `C/sweep/audit.jsonl` differs from `audit.sha256` of the packet. Run
-  `triage` again;
-- a `build` capability that depends on a `later` or `never` capability;
-- a capability with a reserved id, `scaffold` or `standin`;
-- an approval while an auditor role runs. A stop stays possible.
+- `packet_sha256` is not the digest of the current `C/gate1-packet.json`;
+- `C/sweep/audit.jsonl`, `C/capabilities.json` or `C/graph.json` differs
+  from the digest in the packet. Run `graph` and `triage` again;
+- a `build` capability depends on a `later` or `never` capability;
+- a capability has a reserved id, `scaffold` or `standin`;
+- an auditor role runs;
+- a build role started. After that, `gate1` records only a stop.
 
 ## Roles
 
@@ -142,7 +150,7 @@ only writes the brief.
 | `observer` | `--run-id ID` | an acquired task |
 | `auditor` | none | an acquired task; run it after the first `triage` |
 | `analyst` | `--unit U` | GATE 1 approved, U marked `build` |
-| `sanitizer` | `--unit U` | the same; `U` can also be `standin` |
+| `sanitizer` | `--unit U` | the same, and a passed `scan` of each current file of `D/drafts/U/`; `U` can also be `standin`, which needs a draft from `standin build` |
 | `writer` (contract) | none | a handed-off unit |
 | `writer` (unit) | `--unit U`, `--fix` for a fix run | U handed off, contract recorded, each upstream unit passed GATE 2 |
 | `reviewer` | `--unit U` | the same as the writer of the unit |
@@ -164,8 +172,9 @@ and the files that changed while the role ran. It closes the role. Run it for
 each DONE line. Until then the scope stays busy.
 
 Exit 0, 2, 12 a bad result. A change outside the role's write paths is a
-**domain incident**. It is recorded under `C`, and the unit or the whole task
-stops. When a pane ended with no result, `status` lists the `close` command
+**domain incident**. It is recorded in `A/incidents/`, with a copy under `C`
+for the reader, and the unit or the whole task stops. A copy under `C` with no
+record in A also stops the task. When a pane ended with no result, `status` lists the `close` command
 of that role. Run it to free the scope.
 
 ### status and next
@@ -204,7 +213,10 @@ is staged, it lists `export --dest D` for the operator.
 
 `recreate scan --task C <file>...` runs the leakage scan on files in `D` or
 `K`. Exit 0 clean, 1 a leak, 2. `next` lists it for each draft before the
-sanitizer of that draft starts. A pass on a draft is recorded in `A`.
+sanitizer of that draft starts, and again after the draft changes. A pass on a
+draft is recorded in `A` with the digest of the draft. `spawn sanitizer
+--unit U` refuses when a file of `D/drafts/U/` has no passed scan of its
+current bytes.
 
 ### handoff
 
@@ -235,39 +247,90 @@ Exit 0, 1 invalid, 2.
 `recreate verify --task C [--unit U]... [--timeout S] [--config FILE]` and the
 limit flags of `copied-check`. Without `--unit` it checks every handed-off
 unit. It writes `C/units/<U>/verify.json` (schema `unit-verify`) with 6
-checks:
+checks, and a 7th check for a replayed unit:
 
 | Check | What passes |
 | --- | --- |
 | `handoff-integrity` | the handed-off spec did not change |
-| `domain-snapshot` | no domain incident is open |
+| `domain-snapshot` | no domain incident is open in A or in the copy under C |
 | `reviewer-coverage` | `review.json` is the report of the last done reviewer, of these files; `verdicts` has `pass` for each behavior and scenario, and `scenarios` has `pass` for each scenario |
 | `security-resweep` | the clean files have no threat and no high or critical finding |
 | `copied-text` | no copied text, and each file is text that it can read |
-| `sandbox-execution` | each test command of `review.json` passes in an OS sandbox and runs more than 0 tests |
+| `sandbox-execution` | each test command of `review.json` passes in an OS sandbox, runs more than 0 tests, and the result lines name a `pass` for each required id |
+| `standin-replay` | only for a unit with an `http` test seam without `"replay": "none"`: each scenario of the bundle whose `units` names the unit replays `passed` |
 
 No test command runs when `handoff-integrity`, `domain-snapshot` or
-`security-resweep` failed. A program in a test command is a name on `PATH`, or
-a path in the clean files or a system folder.
+`security-resweep` failed.
 
-`--timeout` is 1 to 3600 seconds per command, default 300. A test command
-starts in `K/units/<U>/out/`. See [threat model](threat-model.md) for the
-sandbox.
+`--timeout` is 1 to 3600 seconds per command, default 300. A test command of
+a unit starts in `K/units/<U>/out/`. A test command of `scaffold` starts in
+`K/out/`. See [threat model](threat-model.md) for the sandbox.
+
+#### Result lines
+
+GATE 2 gives each test command the variable `RECREATE_RESULTS`. It names a
+new, empty file. The test commands append 1 JSON line for each `behavior_id`
+and each `scenario_id` of the handed-off spec: `{"id": "<id>", "result":
+"pass"}` or `{"id": "<id>", "result": "fail"}`. For `scaffold`, they append 1
+line with the id `scaffold`. The check fails for 0 lines, a line that is not
+such an object, an unknown id, 2 different results for 1 id, a missing id, a
+`fail` or a file over 1 MiB. When `RECREATE_RESULTS` is not set, the tests
+write no result file.
+
+#### Programs and toolchains
+
+A program in a test command is in the clean files, or in a system folder on
+`PATH`. The system folders on macOS are `/usr`, `/bin`, `/sbin`, `/System`,
+`/Library`, `/Applications/Xcode.app`, `/private/etc`, `/private/var/db`,
+`/private/var/select`, `/opt/homebrew` and `/dev`. On Linux they are `/usr`,
+`/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/etc` and `/opt`. GATE 2 grants
+no other runtime folder. So a toolchain in the home folder (pyenv, nvm,
+rustup) does not run.
+
+To run such a toolchain, the operator writes `O/toolchains.json`:
+`{"read_roots": ["/abs/folder", ...]}`. No file means no grant. The grant is
+read-only and exact. The run `PATH` keeps only its entries inside the system
+folders and the approved folders. GATE 2 refuses the file, and gives each
+unit an `error` row, when a folder:
+
+- is not an absolute real path (a symlink, a `.` or `..` part), or is not a
+  folder;
+- is the home folder or holds it;
+- holds or is inside a root of the state base, a credential folder of the
+  operator or the source input;
+- holds or is inside a place that can hold credentials, such as `~/.ssh`,
+  `~/.aws`, `~/.config`, `~/.cargo`, `~/.gem` or `~/.local/state`;
+- holds a file with a credential name (`.netrc`, `.npmrc`, `.pypirc`,
+  `.git-credentials`, `credentials`, `credentials.toml`, `credentials.json`,
+  `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`) that is not an empty regular
+  file, or a folder that cannot be read.
+
+GATE 2 checks the file at each run. For example,
+`~/.rustup/toolchains/<name>` and `~/.nvm/versions/node/<version>` can be
+approved, and `~/.cargo` cannot. Put the toolchain `bin` folder on `PATH`.
+The same grant applies to the integration checks of `export`.
+
+#### Stand-in replay
 
 For a unit with an `http` test seam that does not say `"replay": "none"`,
-`verify` serves `K/standin/bundle.json`, sets `RECREATE_STANDIN_URL` and
-replays each scenario of the bundle. The record names each scenario with its
-status and its missing steps. A scenario with a step that the replay cannot
-check is `incomplete`. `incomplete` is not a pass, and the report shows the
-missing steps.
+`verify` serves `K/standin/bundle.json` and sets `RECREATE_STANDIN_URL`. It
+replays only the scenarios whose `units` list names the unit. A unit with no
+such scenario is `unverified`. The record names each scenario with its status
+and its missing steps. A scenario with a step that the replay cannot check is
+`incomplete`. `incomplete` is not a pass, and the report shows the missing
+steps. A scenario of another unit does not change the result of this unit.
 
 On Linux, `verify` runs this server inside the `bwrap` sandbox of each test
 command. `recreate standin test` has no Linux sandbox: it exits 2 without
 `--no-sandbox`. A reviewer who cannot run a test command does not report it as
 passed.
 
-A unit other than `scaffold` waits until `scaffold` has a `passed` or
-`unverified` record of the current `K/out/`. Its row then says `waiting`, and
+#### Waiting rows
+
+When `K/out/` holds files, a unit other than `scaffold` waits until
+`scaffold` has a `passed` or `unverified` record whose files equal the current
+`K/out/`. A unit also waits until each upstream unit has a current `passed`
+record of its current files. A waiting unit gets the row `waiting`, and
 `verify` writes no record. An internal failure on 1 unit gives the row
 `error`, also with no record.
 

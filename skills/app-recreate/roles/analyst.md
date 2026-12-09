@@ -33,7 +33,9 @@ required, and no other key is allowed except `provenance` and `review`:
 - `unknowns`: what you did not observe or could not decide.
 - `asset_refs`: `[{"slot_id", "use"}]`. Your brief lists the clean slot id of
   each source asset. Use only those clean ids.
-- `public_contract`: only names that must match for compatibility.
+- `public_contract`: only names that must match for compatibility. A name
+  crosses only when the operator lists the exact name. Each other name fails
+  the leakage scan.
 - `example_payloads`: `[{"payload_id", "description", "format",
   "direction", "data"}]`, with your own data.
 - `scenarios`: `[{"scenario_id", "title", "behavior_ids", "steps",

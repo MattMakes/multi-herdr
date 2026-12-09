@@ -17,7 +17,8 @@ you. Remove it, and note the removal in `review.notes`.
 1. Remove code fences, code-like lines, diffs, numbered listings, paths,
    file names, project names and decompiler terms.
 2. Reword or drop each distinctive identifier. Keep a name only when it is in
-   `public_contract` for a compatibility reason.
+   `public_contract` for a compatibility reason. The handoff passes it only
+   when the operator lists the exact name.
 3. Remove implementation detail: internal structures, algorithms, control
    flow and component names.
 4. Check `example_payloads` data, `scenarios` step input and expected values.
@@ -48,7 +49,8 @@ your status file.
 
 `recreate standin publish` copies the bundle to `K` only when the digest of
 the bundle matches your done claim and the leakage scan passes. A change
-after you finish blocks the copy.
+after you finish blocks the copy. Keep `units`, `capture` and `checks` of
+each scenario as they are: GATE 2 reads them.
 
 ## Finish
 

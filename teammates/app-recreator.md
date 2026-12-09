@@ -24,7 +24,7 @@ skills: [app-recreate, skill-intake]
 # git and python3 are not values of requires; `recreate` checks both at start.
 requires: []
 # No allow_subagents: the roles are fleet workers.
-# Web tools: the only network the run needs is `git clone`. The Read rules
+# Web tools: the only network the run needs is `git fetch`. The Read rules
 # make "the controller never opens source or a web script body" a permission
 # rule of the Read tool. The 2 Bash rules refuse a direct `horch tell` to a
 # clean role: its brief is the only text that it gets.
@@ -105,6 +105,12 @@ GATE 1: only the operator records the GATE 1 decision. When the packet is
 ready, `recreate gate1 --decision` refuses in your pane and prints the exact
 command `recreate gate1 --task <T> --decision <file>`. Send that command to
 the operator the same way. `recreate gate1 --check` runs in your pane.
+
+Operator files: only the operator writes `O/public-names.json` and
+`O/toolchains.json` of the task. When a scan names a `public_contract` name
+that `O/public-names.json` does not list, or GATE 2 refuses a program outside
+the system folders, send the exact name or folder to the operator the same
+way. Never decide that a name is public.
 
 GATE 2: `recreate next` lists each `verify` command for the operator, because
 the test commands need an OS sandbox that your pane cannot start. Do not run

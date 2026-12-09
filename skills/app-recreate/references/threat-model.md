@@ -23,8 +23,9 @@ the other sides:
 - `recreate handoff` moves a spec, after the sanitizer approved it and the
   leakage scan passed.
 - `recreate standin publish` moves the stand-in bundle. It needs GATE 1, a
+  last `standin build` that ended `built` with the same declared secrets, a
   done sanitizer claim on unit `standin` that holds the digest of the draft,
-  and a passed leakage scan.
+  and a passed leakage scan. A build that finds a leak writes no draft to D.
 
 A clean role never reads `C` or `D`. A brief for a clean role names only `K`
 paths.
@@ -65,16 +66,22 @@ Known limits:
 The scan refuses paths of `C` and `D`, source file paths, the name or revision
 of the source, source identifiers, sampled token runs of the source, code
 fences, diffs, decompiler terms and unredacted secrets. A name in
-`public_contract` passes only the identifier rule, and only as the whole
-name. The typed data of `example_payloads` and `scenarios` gets the data
-rules, not the prose rules. The wall of a web capture holds its script
-identifiers, token runs and source map paths. An incomplete wall refuses the
-handoff. No component proves that a public name is public on the outside app.
+`public_contract` passes only the identifier rule, only as the whole name, and
+only when the operator lists that exact name in `O/public-names.json`. The
+scan never splits a public name into words, so a part of a public name gets
+no exemption. The stand-in build exempts a public name only for an endpoint
+that an `http-route` item in `public_contract` of a handed-off spec matches. The typed data of
+`example_payloads` and `scenarios` gets the data rules, not the prose rules.
+The wall of a web capture holds its script identifiers, token runs and source
+map paths. An incomplete wall refuses the handoff. The operator decides that
+a name is public. No component proves it.
 
 ## Sandboxed runner
 
 `recreate observe-run --task C --plan C/runs/<name>.json` runs 1 command of
-the outside app. A direct run takes `-- <program> [args...]` with
+the outside app. It runs a plan only when the last observer of run `<name>`
+ended `done`, and the plan bytes have the digest that the observer result
+holds. A direct run takes `-- <program> [args...]` with
 `--timeout`, `--max-output-bytes`, `--loopback-port N` (repeat it) and
 `--workdir`. `--secrets-file` redacts declared secrets from the tails, `argv`
 and errors in `run.json`. `--probe` prints the mode that works on this host.
@@ -83,8 +90,10 @@ The sandbox (`sandbox-exec` on macOS, `bwrap` on Linux):
 
 - denies the network; a loopback port permits `127.0.0.1` on that port only,
   on macOS only;
-- permits reads of an allowlist only: the system folders, the install folder
-  of the program, `C/quarantine`, and `cwd/` and `tmp/` of the run;
+- permits reads of an allowlist only: the system folders, `C/quarantine`,
+  and `cwd/` and `tmp/` of the run. It grants no install folder of the
+  program, so the program must be in a system folder or in `C/quarantine`. A
+  program that does not resolve before the launch is refused with exit 2;
 - hides the state base and the credential folders of the operator;
 - permits writes only in `C/runs/<run-id>/cwd/` and `tmp/`. The logs and
   `run.json` are outside the write area of the app;
@@ -92,7 +101,8 @@ The sandbox (`sandbox-exec` on macOS, `bwrap` on Linux):
 - ends every process of the run at the end, at the time limit and at the
   output limit, also a process that left the process group.
 
-Exit 0 when cleanup succeeded, 1 when cleanup failed, 2 caller mistake, 13
+Exit 0 when cleanup succeeded, 1 when cleanup failed or the sandbox did not
+start the program (status `launch_error`), 2 caller mistake, 13
 refused because no OS sandbox works here or the sandbox refuses the run
 policy. Nothing runs without a sandbox, and a refusal leaves no run folder.
 
@@ -120,8 +130,9 @@ base64 forms). The marker is `[REDACTED:<kind>]`. Input and output are inside
 ## GATE 2 sandbox
 
 `recreate verify` runs the test commands of the internal app, not of the
-outside app. They read only the system folders, the program, a read-only copy
-of the clean files and a temporary folder. They have no network, no `C` or `D`
+outside app. They read only the system folders, the folders that the
+operator approves in `O/toolchains.json`, a read-only copy of the clean files
+and a temporary folder. They have no network, no `C` or `D`
 and a temporary `HOME`. Their output stops at 64 MiB. With no OS sandbox
 nothing runs, and the unit is `unverified`.
 
@@ -135,8 +146,20 @@ its own browser context (`disposeOnDetach: true`). The client refuses
 Subresources of other origins load. See
 [web observation](web-observation.md).
 
-Known limit: `APP_RECREATE_CHROME` names any executable file. `recreate` does
-not check that it is Google Chrome.
+`recreate` runs only an installed Google Chrome: a file whose resolved path is
+`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`,
+`/opt/google/chrome/google-chrome` or `/opt/google/chrome/chrome`. This
+applies to `APP_RECREATE_CHROME` and to the default search. Before it reuses
+the Chrome of `horch browser endpoint`, it checks with `ps` that the pid runs
+one of these paths with 1 profile and with popup blocking on. Else it exits 1
+with `chrome_refused`.
+
+Known limits:
+
+- The `ps` check reads `argv[0]`. A local process that fakes its `argv[0]`
+  passes it.
+- An explicit endpoint (`--endpoint`, `APP_RECREATE_CDP_ENDPOINT`) is not
+  checked. It stays the choice of the operator and the test seam.
 
 ## Assets and licences
 

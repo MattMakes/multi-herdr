@@ -27,8 +27,9 @@ plan, `C/runs/<run-id>.json`, and the operator runs it with
 | `workdir` | the start folder, relative to `C/quarantine/`, for example `src` | an empty run folder |
 
 The plan file is at most 64 KiB. The run has no external network. It gets a
-scrubbed environment. It reads only the system folders, the install folder of
-its program, `C/quarantine/` and its own run folders. It writes only to
+scrubbed environment. It reads only the system folders, `C/quarantine/` and
+its own run folders. So the program must be in a system folder or in
+`C/quarantine/`. `observe-run` refuses another program. It writes only to
 `cwd/` and `tmp/` of its run folder `C/runs/r-<16 hex>/`. Do not plan an
 install step, a download or a build that needs the network.
 
@@ -39,7 +40,8 @@ input from a file or an argument.
 
 After the operator ran a plan, the run folder holds `run.json` (schema
 `observation-run`), `stdout.log` and `stderr.log`. The logs are not redacted.
-The tails in `run.json` are redacted. Read the tails. When you need a whole
+The tails in `run.json` are redacted. Status `launch_error` means that the
+sandbox did not start the program. Read the tails. When you need a whole
 log, ask the controller to run `recreate redact` on it first.
 
 ## Finish

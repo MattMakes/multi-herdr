@@ -93,7 +93,7 @@ so do not use plain mode for a run with role workers.
 | `report` | final report | 0, 2 |
 | `export` | passed units to a git repository | 0, 1 git failed, 2, 3 staged, 5 integrity, 6 integration |
 | `compare` | compare 2 capability lists | 0, 2 |
-| `observe-run` | 1 sandboxed run of the outside app (operator) | 0, 1 cleanup failed, 2, 13 no sandbox |
+| `observe-run` | 1 sandboxed run of the outside app (operator) | 0, 1 cleanup failed or launch error, 2, 13 no sandbox |
 | `redact` | remove secrets from an artifact on `C` | 0, 2 |
 | `browser` | `probe`, `session-check`, `stop` | 0, 1 browser failure, 2 |
 | `web` | `capture`, `scenario`, `har`, `bundle`, `sourcemap` | 0, 1 failure, 2 |
@@ -109,22 +109,28 @@ end your turn.
 
 1. `recreate acquire <source> [--ref R]`. The source is a local folder, a
    `.zip`, `.tar`, `.tar.gz` or `.tgz` archive, or a git URL (`https://`,
-   `ssh://`, `git@host:path` or `file://`). A git source is cloned shallow
-   with hooks, symlinks, submodules and LFS smudge off. For a web app with no
-   source, run `acquire <origin> --web --allow-origin <origin>`.
+   `ssh://`, `git@host:path` or `file://`). A git source is fetched with
+   `git init` and `git fetch --depth 1`, with hooks, symlinks, submodules and
+   LFS smudge off. For a web app with no source, run
+   `acquire <origin> --web --allow-origin <origin>`.
 2. `recreate capabilities --task C`, then `recreate graph --task C`. To
    correct the list, use `curate`, then `graph` again. A web task starts with
    an empty list: capture the pages, then `curate` adds each capability.
-3. Spawn an `auditor` for the risks that the sweep cannot see. `next` lists
-   it before `triage`.
-4. `recreate triage --task C`. Exit 4 aborts the run: report and stop.
+   `capabilities` again keeps the curated list.
+3. `recreate triage --task C`. It writes the scanner findings and the GATE 1
+   packet. Exit 4 aborts the run: report and stop.
+4. Spawn an `auditor` for the risks that the sweep cannot see. It starts from
+   the scanner findings of step 3. An auditor that ends `error` is not an
+   audit: `next` lists the auditor again. When the auditor is done, run
+   `triage` again. `next` lists each of these steps in this order.
 5. **GATE 1 (operator): stop.** Show the operator the capability list, the
    licence report of every package, the asset slots, the security findings
    (and the `acknowledge` list), the dependency cycles, the primary language,
    the coverage section and the auditor entries (`audit.entries`). Ask for the
    decision: proceed or stop, `build`, `later` or `never` per capability, the
    target language, the destination folder and the dependency policy. Never
-   choose for the operator. Write the answers to a file. The operator runs
+   choose for the operator. Write the answers to a file, with the
+   `packet_sha256` that the last `triage` printed. The operator runs
    `recreate gate1 --task C --decision FILE`. Exit 4 means the operator
    stopped.
 6. Run the role loop (below). For each unit it goes: analyst, `scan`,
@@ -170,15 +176,21 @@ then lists the `observe-run` command **(operator)**.
 
 For a web app, see [web observation](references/web-observation.md). When a
 unit has an `http` test seam without `"replay": "none"`, make the stand-in
-backend before its writer starts:
+backend before its writer starts. `next` lists each step with its full
+arguments. Run the entry from `next`:
 
-1. `recreate standin build` writes a draft to `D`.
-2. `recreate spawn sanitizer --unit standin` checks the draft.
-3. `recreate standin publish` copies it to `K/standin/bundle.json`.
+1. `recreate standin build --task C --scenario FILE...` writes a draft to
+   `D`. It needs 1 or more `--scenario` or `--capture` inputs. A leak writes
+   no draft.
+2. `recreate spawn sanitizer --task C --unit standin` checks the draft.
+3. `recreate standin publish --task C` copies it to `K/standin/bundle.json`.
 
 The brief of a writer or a reviewer of that unit names the bundle and the
-`recreate standin test` command. GATE 2 replays each scenario of the bundle.
-A scenario with a step that the replay cannot check is `incomplete`, and
+`recreate standin test` command. A scenario counts for a unit only when its
+`units` list names that unit. `standin build` sets `units` from the name of
+the scenario file, when that name is a capability id. GATE 2 replays only the
+scenarios of the unit. A unit with no such scenario is `unverified`. A
+scenario with a step that the replay cannot check is `incomplete`, and
 `incomplete` is not a pass.
 
 ## Acquire caps and file roles

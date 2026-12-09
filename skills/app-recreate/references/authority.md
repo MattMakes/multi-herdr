@@ -31,6 +31,8 @@ bytes that `recreate` wrote, and the time.
 | `C/task.json` | `acquire`, `capabilities`, `triage`, `gate1` |
 | `C/sweep/acquire.jsonl`, `C/inventory.json`, `C/asset-manifest.json` | `acquire` |
 | `C/fingerprints.json` | `acquire`, `web` (adds the scripts and map paths of a capture) |
+| `C/runs/<capture-id>/capture.json` | `web capture`, `web scenario`, `web har`, `web bundle` |
+| `C/runs/<run-id>/run.json` | `observe-run` |
 | `C/capabilities.json` | `capabilities`, `curate`, `graph` |
 | `C/graph.json` | `graph` |
 | `C/sweep/app-triage.json`, `C/gate1-packet.json` | `triage` |
@@ -40,6 +42,17 @@ bytes that `recreate` wrote, and the time.
 | `K/contract-record.json` | `contract` |
 | `K/units/<unit>/fixes.json` | `verify` only |
 | `C/units/<unit>/verify.json` | `verify` |
+| `C/report.json`, `C/report.md` | `report` |
+| `K/export-stage/export-manifest.json` | `export` |
+
+Only the operator writes O. A file in O needs no record:
+
+- `O/gate1-decision.json`: `recreate gate1 --decision` writes it.
+- `O/public-names.json`: `{"public_names": [...]}`, at most 500 names. A
+  `public_contract` name passes the leakage scan only when this list holds
+  the exact name. A damaged file fails every scan.
+- `O/toolchains.json`: the folders that GATE 2 can read for a toolchain. See
+  [process](process.md).
 
 `K/contract.json` is a writer file. `K/contract-record.json` holds its
 SHA-256, so a later change to the contract is refused.
@@ -53,6 +66,11 @@ These records are in A and have no copy in C, D or K:
   `recreate` resolves `--unit` through it.
 - `A/capabilities.lock`: the transition lock.
 - `A/scans/D/drafts/<unit>/<file>.json`: the passed scan of a draft.
+- `A/incidents/task/` and `A/incidents/units/<unit>/`: the domain incidents.
+  The copies under C are for the reader. A copy under C with no record in A
+  also halts the task.
+- The state of the last `standin build` and the digest of its declared
+  secrets.
 
 ## Transitions
 
@@ -115,9 +133,16 @@ refuses when O holds a decision.
 ## Known limits
 
 - A role sandbox opens the side root of every task, not 1 task folder. The
-  teammate file is static and cannot name the task. A role can write C, D or
-  K of another task. That task then gets an incident at its next
-  `role-result`. The fix needs a change to `horch spawn`.
+  teammate file is static and cannot name the task. So a role can write C, D
+  or K of another task. The fix needs per-task write roots in `horch spawn`.
+  Detection of such a write is partial:
+  - A file with a record in A: the next gate or `role-result` of that task
+    finds the changed digest and refuses the file.
+  - A file with no record in A: `role-result` of that task compares the
+    snapshots of its own role only. It finds the write only when the write
+    falls between the start and the end of a role of that task.
+  - A write before any role of that task starts is in both snapshots. No
+    check finds it.
 - The controller sandbox allows writes to the whole state base, so a Bash
   command of the controller can write A. The persona tells the controller to
   write the state base only through `recreate`. No check finds a controller

@@ -53,11 +53,24 @@ The export puts `out/<path>` at `<path>` in the internal app. So:
 
 GATE 2 runs the tests from `K/units/<unit>/out/` in a sandbox with no network
 and a temporary `HOME`. A test writes only under `$TMPDIR`. A command that
-runs 0 tests fails. A test of an
-`http` seam takes the server address from `RECREATE_STANDIN_URL`. For such a
-unit, your brief names `K/standin/bundle.json`. `recreate standin publish`
-wrote it after a sanitizer checked it. Do not change it. Run each test
-command with `recreate standin test --bundle K/standin/bundle.json -- <test command>`.
+runs 0 tests fails. The program of a test command is in the clean files or in
+a system folder on `PATH`. A toolchain in the home folder runs only when the
+operator approves its folder.
+
+GATE 2 gives each test command the variable `RECREATE_RESULTS`, the path of
+an empty file. Make your tests append 1 JSON line to that file for each
+`behavior_id` and each `scenario_id` of the spec:
+`{"id": "<id>", "result": "pass"}` or `{"id": "<id>", "result": "fail"}`.
+When `RECREATE_RESULTS` is not set, the tests write no result file. GATE 2
+fails the unit for a missing id, an unknown id, 2 results for 1 id or a
+`fail`.
+
+A unit with an `http` test seam that does not say `"replay": "none"` is
+replayed. For such a unit, your brief names `K/standin/bundle.json` and the
+`recreate standin test` command. A test takes the server address from
+`RECREATE_STANDIN_URL`. `recreate standin publish` wrote the bundle after a
+sanitizer checked it. Do not change it. Run each test command with
+`recreate standin test --bundle K/standin/bundle.json -- <test command>`.
 
 Write your own words and your own structure. A copied-text check compares
 your files with a source that you never saw.
@@ -71,6 +84,8 @@ clean base of the internal app. It has no spec. Read `K/context.json` and
 1. Write the project manifest and the entry file that the contract names
    under `K/out/`. Each other unit reads `K/out/` and does not change it.
 2. Add a test that the scaffold builds or starts, and run it from `K/out/`.
+   When `RECREATE_RESULTS` is set, the test appends 1 line with the id
+   `scaffold`: `{"id": "scaffold", "result": "pass"}`.
 3. Write `K/units/scaffold/report.json` as in "Finish", with `unit`
    `scaffold`, `spec_id` `spec-scaffold`, and each changed file as
    `out/<file>`.
@@ -90,9 +105,11 @@ never holds the text that your lines resembled. Do not ask for that text.
 ## Finish
 
 1. Unit and scaffold jobs: write `K/units/<unit>/report.json` (schema
-   `unit-report`): `role` `writer`, `unit`, `spec_id`, `status` (`complete`, `partial` or
-   `blocked`), `changed_files` (each as `units/<unit>/out/<file>`) and
-   `verification` (`[{"argv", "exit_code", "summary"?}]`). `questions` and
+   `unit-report`): `role` `writer`, `unit`, `spec_id`, `status` (`complete`,
+   `partial` or `blocked`), `changed_files` and `verification`
+   (`[{"argv", "exit_code", "summary"?}]`). Write each changed file of a unit
+   as `units/<unit>/out/<file>`, and each changed file of the scaffold as
+   `out/<file>`. `questions` and
    `scenarios` are optional. A writer report has no verdict.
 2. Write the status file with exactly these keys:
    `{"role": "writer", "status": "ok" | "error", "outputs": [<absolute paths

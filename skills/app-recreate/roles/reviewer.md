@@ -48,15 +48,24 @@ Write `K/units/<unit>/review.json` (schema `unit-report`):
 
 GATE 2 runs each `argv` again, with no shell, from `K/units/<unit>/out/`, in a
 sandbox with no network. So record commands that work there, with relative
-paths. The program is a name on `PATH`, or a path in the clean files. A
-command that runs 0 tests fails. The commands get a temporary `HOME` and write
-only under `$TMPDIR`. A test of an `http` seam takes the server address from
-`RECREATE_STANDIN_URL`. For such a unit, your brief names
-`K/standin/bundle.json`. Run each test command with
-`recreate standin test --bundle K/standin/bundle.json -- <test command>`, and
-record the test command alone in `verification`. GATE 2 also replays the
-scenarios of the bundle. A scenario that the replay cannot check in full is
-`incomplete`, and the unit does not pass.
+paths. The program is in the clean files or in a system folder on `PATH`. A
+toolchain in the home folder runs only when the operator approves its folder.
+A command that runs 0 tests fails. The commands get a temporary `HOME` and
+write only under `$TMPDIR`.
+
+GATE 2 gives each command the variable `RECREATE_RESULTS`. The tests must
+append 1 line `{"id": "<id>", "result": "pass" | "fail"}` to that file for
+each `behavior_id` and each `scenario_id` of the spec. Check that they do. A
+missing id, an unknown id, 2 results for 1 id or a `fail` fails the unit.
+
+A unit with an `http` test seam that does not say `"replay": "none"` is
+replayed. For such a unit, your brief names `K/standin/bundle.json`. A test
+takes the server address from `RECREATE_STANDIN_URL`. Run each test command
+with `recreate standin test --bundle K/standin/bundle.json -- <test command>`,
+and record the test command alone in `verification`. GATE 2 also replays the
+scenarios of the bundle that name the unit. A scenario that the replay cannot
+check in full is `incomplete`, and the unit does not pass. When you cannot run
+a test command, do not report it as passed.
 
 ## The scaffold unit
 
@@ -72,7 +81,8 @@ Read `K/context.json`, `K/contract.json`, `K/out/` and
 4. Write `K/units/scaffold/review.json` as above, with `unit` `scaffold`,
    `spec_id` `spec-scaffold`, `changed_files` `[]` and `verdicts` `[]`.
    `verdict` is `pass` only when the checks and the tests pass. GATE 2 runs
-   each `argv` from `K/out/`.
+   each `argv` from `K/out/`. The tests must append 1 result line with the id
+   `scaffold` to the file of `RECREATE_RESULTS`.
 
 ## Finish
 

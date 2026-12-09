@@ -3,17 +3,20 @@
 ## Export
 
 `recreate export --task C [--dest DIR]` writes the units that passed GATE 2 to
-a standalone git repository. The default destination is `destination_path` of
-the GATE 1 decision. It never pushes. The operator owns the repository.
+a standalone git repository. The destination is `destination_path` of the
+GATE 1 decision in O. A `--dest` with another path is refused with exit 2. It
+never pushes. The operator owns the repository.
 
 Before it writes, it checks:
 
-- the task has no unresolved task-level domain incident. A halted task stops
-  the export with exit 2;
+- the task has no unresolved task-level domain incident, and an exported unit
+  has no unit incident. A halted task stops the export with exit 2;
 - each unit is marked `build`, and its `verify.json` passes the schema
   `unit-verify`, names this task and this unit, and says `passed`. The record
   counts only when it is newer than the unit spec, the contract record, the
-  stand-in bundle, the records of its upstream units and its last review;
+  stand-in bundle, the records of its upstream units and its last review. A
+  unit whose GATE 2 pass is not current stops the export with exit 5. A unit
+  whose upstream unit is not exported is not exported either;
 - each file has the SHA-256 of that record, is a regular file of at most
   1,000,000 bytes, and no other file or unreadable folder is in the unit
   folders or in `K/out/`. Each passed record lists the same `K/out/` files;
@@ -49,6 +52,11 @@ folder, outside every multi-herdr checkout and the state base:
   `recreate/<task id>`. When the tree is already the result, or that branch
   already holds the same tree, it reports `unchanged` and makes no commit.
 
+A `.git/index.lock` in the destination stops the export with exit 2. The 3
+metadata files of an earlier export count only in the form that an export
+writes: known fields, clean ids, and text that passes the leakage scan of the
+task. Other content stops the export with exit 2.
+
 The export runs no git hook, filter or fsmonitor, and it reads no system or
 global git config. It refuses a repository whose config sets `filter.*`,
 `include.*` or `includeIf.*`. It writes each file through real folders only:
@@ -82,15 +90,18 @@ commits. The `integration` field of the manifest holds the result:
 1 export runs at a time for each task and for each destination. A second
 export stops with exit 2.
 
-A verified copy of the tree and `export-manifest.json` stay in
-`K/export-stage/`. The manifest lists the files, their modes, the planned
-removals and the integration result. It holds no path of C or D.
+`K/export-stage/` holds `export-manifest.json` and `tree/`. `tree/` holds a
+verified copy of each new and generated file of this export. The manifest
+lists the files, their modes, the planned removals, the integration result
+and its excluded paths, and in `retained` each earlier file that stays in the
+repository but is not in `tree/`. `export` records the manifest in A. It holds
+no path of C or D.
 
 | Exit | Meaning |
 | --- | --- |
 | 0 | exported, or unchanged |
 | 1 | git failed |
-| 2 | refused: a halted task, no unit passed, a bad destination, uncommitted changes, a git config that runs a program, the branch exists with another tree, another export runs, an owner conflict, an unsafe path, a failed write, or a person changed a file that the export writes or removes |
+| 2 | refused: a halted task, no unit passed, a bad destination, a `--dest` other than the GATE 1 destination, a `.git/index.lock`, earlier metadata that an export did not write, uncommitted changes, a git config that runs a program, the branch exists with another tree, another export runs, an owner conflict, an unsafe path, a failed write, or a person changed a file that the export writes or removes |
 | 3 | staged: this pane cannot write the destination |
 | 5 | integrity failure |
 | 6 | integration failure: a contract command fails on the exported tree |
@@ -120,8 +131,13 @@ behaviors that differ give unknown_coverage, not changed. The behaviors of an
 exported list come from the unit specs, so their words differ from the outside
 list.
 
-`--map` is a JSON object `{"<outside_id>": "<internal_id>"}` for ids that
-differ. 2 outside ids must not map to 1 internal id.
+Compare matches 2 capabilities by `clean_id`. Each capability needs a valid
+`clean_id`, and 1 list must not hold 1 `clean_id` 2 times. Else compare exits
+2. 2 lists of 1 state base give a capability the same `clean_id`. When 0 rows
+match, the stderr hint names `--map`.
+
+`--map` is a JSON object `{"<outside_id>": "<internal_id>"}` for pairs that
+`clean_id` does not match. 2 outside ids must not map to 1 internal id.
 
 A map entry whose internal id is not in the inside list is refused with exit
 2. An input over 16 MiB, a repeated key or an invalid Unicode value is refused
