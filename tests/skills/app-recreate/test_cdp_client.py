@@ -1460,10 +1460,10 @@ class EndpointTest(CdpTestCase):
         profile = self.tmp / name
         profile.mkdir()
         (profile / "DevToolsActivePort").write_text(f"{server.port}\n/devtools/browser/mock\n")
-        proc = subprocess.Popen([argv0, "-c", "import time; time.sleep(60)", "--headless", f"--user-data-dir={profile}", *flags],
-                                executable=sys.executable, start_new_session=True)
+        proc = subprocess.Popen([argv0, "-c", "sleep 60; exit 0", "--headless", f"--user-data-dir={profile}", *flags],
+                                executable="/bin/sh", start_new_session=True)
         self.addCleanup(proc.wait, 30)
-        self.addCleanup(proc.kill)
+        self.addCleanup(os.killpg, proc.pid, signal.SIGKILL)
         return {"ws_url": server.ws_url, "port": server.port, "pid": proc.pid, "profile": str(profile)}, proc
 
     def horch_printing(self, found: dict) -> tuple[str, Path]:
