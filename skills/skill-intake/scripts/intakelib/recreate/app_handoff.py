@@ -492,9 +492,10 @@ def _encode(clean: dict) -> bytes:
     return (json.dumps(clean, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def _role_runs(task: Task) -> tuple[bool, list[dict]]:
-    fleet = tasklib.fleet_mode()
-    return fleet, app_roles.workers(task) if fleet else []
+def _approval_evidence(task: Task) -> tuple[bool, list[dict], Approvals]:
+    if tasklib.fleet_mode():
+        return True, app_roles.workers(task), Approvals(frozenset(), None)
+    return False, [], operator_approvals(task)
 
 
 def _bounded(unit: str, clean: dict) -> bytes:
@@ -523,8 +524,7 @@ class HandoffRun:
         self.task, self.decision, self.slots = task, approved.doc, slots
         self.decision_sha256 = approved.sha256
         self.plan = plan(task, self.decision)
-        self.fleet, self.workers = _role_runs(task)
-        self.approvals = Approvals(frozenset(), None) if self.fleet else operator_approvals(task)
+        self.fleet, self.workers, self.approvals = _approval_evidence(task)
         self.package = read_package(task)
         self.dropped = self.carry()
         self.staged: dict[str, bytes] = {}
