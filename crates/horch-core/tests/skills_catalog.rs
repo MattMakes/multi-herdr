@@ -33,10 +33,13 @@ const REPO_ORIGINAL: &[&str] = &[
     "blender-rigging",
     "blender-ue-pipeline",
     "cargo-mutants",
+    "change-impact-map",
+    "characterization-tests",
     "comment-pruning",
     "complexity-sweep",
     "creative-council",
     "data-migrations",
+    "ddd-balance",
     "decision-options",
     "game-highlight-reel",
     "game-juice",
@@ -77,9 +80,11 @@ const REPO_ORIGINAL: &[&str] = &[
     "rust-perf",
     "rust-testing",
     "rust-unsafe-review",
+    "safe-swap",
     "schema-design-graph",
     "schema-design-nosql",
     "schema-design-relational",
+    "seams-and-dependency-breaking",
     "ship-run",
     "sound-sourcing",
     "system-design",
@@ -413,6 +418,7 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
     "blender-time-of-day",
     "blender-video-editing",
     "blender-weather-fx",
+    "ddd-orchestrate",
     "design-system",
     "hark",
     "incremental-game-design",
@@ -458,9 +464,14 @@ fn skills_bundled_text_only() {
     }
 }
 
+const ALLOWED_LICENCE_FILES: &[&str] = &["ddd-orchestrate/scripts/vendor/elkjs/LICENSE"];
+
 #[test]
 fn skills_bundled_no_licence_files() {
     for (path, _) in BUNDLED_SKILL_FILES {
+        if ALLOWED_LICENCE_FILES.contains(path) {
+            continue;
+        }
         let name = path.rsplit('/').next().unwrap().to_ascii_uppercase();
         assert!(
             !["LICENSE", "LICENCE", "NOTICE", "COPYING"]

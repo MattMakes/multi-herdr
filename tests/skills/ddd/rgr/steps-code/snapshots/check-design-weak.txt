@@ -1,0 +1,19 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+10 warning(s):
+  W [billing] design.md: no 'module layout' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: no 'application services' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: no 'ports' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: no 'adapters' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: no 'domain events' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: no 'read models' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: no 'persistence' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: no 'tests' heading in ddd/09-code/billing/design.md
+  W [billing] design.md: placeholder text (\bTBD\b) left in ddd/09-code/billing/design.md
+  W [billing] design.md: ddd/09-code/billing/design.md is only 14 characters — is it a real design?
+
+RESULT: OK
+--- stderr

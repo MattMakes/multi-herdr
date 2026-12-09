@@ -58,6 +58,7 @@ the ONLY channel - your output is not otherwise watched):
   ledger while you work, so the orchestrator can see what this session is
   doing and has done.
 - horch skills read <id> [<file>] - print a skill that is not in your bundle.
+- horch skills path <id> [--script <rel>] - print a stable path to a skill or its script.
 - Send QUESTION: with a recommended option. If the decision is reversible,
   continue with that option and say so. If it is not reversible, say so,
   do independent work meanwhile, then end your turn. Never shut down with

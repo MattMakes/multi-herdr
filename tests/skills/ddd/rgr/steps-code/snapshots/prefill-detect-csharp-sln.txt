@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+{
+  "root": "<ROOT>",
+  "language": "csharp",
+  "framework": null,
+  "orm": null,
+  "bus": null,
+  "test_framework": "xunit",
+  "evidence": [
+    "App.sln"
+  ],
+  "src_dirs": [],
+  "test_dirs": [],
+  "hint": null
+}
+--- stderr

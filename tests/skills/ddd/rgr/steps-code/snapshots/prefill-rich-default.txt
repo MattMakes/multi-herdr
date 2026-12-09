@@ -1,0 +1,285 @@
+exit 0
+--- stdout
+# ddd-code pre-fill — Meal-kit subscription
+workspace
+  `<ROOT>/ddd`
+  · mode auto · depth light · scale_target {"deployables_min": 1, "deployables_max": 3, "teams": 1, "notes":
+  "solo dev"}
+repo: language=None framework=None orm=None bus=None tests=None src_dirs=[] (evidence: none — no source
+  detected) · stack named in README.md: python/fastapi — counts as an instruction (medium confidence)
+**Missing upstream artifacts:** balance — follow modes.md §0.
+Briefs:
+  `<ROOT>/ddd/09-code/.prefill/<context>.md`
+  — read one at a time, core first. `--context <id>` regenerates one (`--print` echoes it); `--format json`
+  prints the facts. ddd code check removes the folder once the deliverable passes.
+
+| context | type | pattern | deployable | cmds/evs/aggs | edges in/out | warn | brief |
+|---|---|---|---|---|---|---|---|
+| `subscriptions` | core | event-sourced-domain-model | `app` +web | 2/2/1 | 2/1 | 1 | 4.3 KB |
+| `fulfilment` | supporting | active-record | `warehouse` | 2/2/1 | 2/3 | - | 3.8 KB |
+| `billing` | generic | transaction-script | `warehouse` | 2/1/0 | 2/2 | 1 | 4.3 KB |
+
+1 edge(s) in-process across deployables (see the briefs' Warnings).
+Upstream notes addressed to ddd-code that name no single context:
+- [decompose N2] (other) Use one database for all
+System-wide quality attributes:
+- availability (medium): 99.5%
+--- stderr
+--- .prefill
+## billing.md
+# Billing (`billing`) — generic, pattern **transaction-script**, sourcing buy
+Deployable `warehouse` (service, data store own) · team `solo` · canvas
+  `ddd/08-define/billing/bounded-context-canvas.md`
+Aggregates needed: **NO — use cases + persistence only**. Purpose: Billing takes the money for a chosen week:
+  whenever meals are chosen it charges the household's card through Stripe and tells the rest of the system
+  the week is paid. It owns no product rules — a failed charge is reported back to subscriptions, which
+  decides what to do. Domain roles: execution-context. Scenarios: S1.
+Subdomains: `billing` generic/transaction-script — Charging a card weekly is a solved problem (Stripe,
+  commodity evolution); it moves no goal on its own, so buy the provider and keep our side a transaction scri…
+**Warning:** edge subscriptions → billing 'meals-chosen' is in-process (flow F1 step 2) but they sit in
+  different deployables (app / warehouse) — needs a bus/HTTP transport: record an assumption and an open
+  question for ddd-connect
+
+## Commands owned
+| id | actor | produces | description |
+|---|---|---|---|
+| charge-week |  | week-charged |  |
+| charge-card |  |  | Billing asks the payment provider to charge the subscriber's card for the week |
+
+## Events owned
+| id | pivotal | data | triggered_by |
+|---|---|---|---|
+| week-charged | no | subscriptionId, week, amount | charge-week |
+
+## Aggregate candidates (discover) — root = discover id, pascal-cased
+_none_
+
+## Policies
+Runs here (when → then):
+| id | when | when_owned_by | then | kind |
+|---|---|---|---|---|
+| charge-on-choice | meals-chosen | subscriptions | charge-week | automatic |
+Feeds elsewhere (owned event → their command):
+| id | when | then | in_contexts |
+|---|---|---|---|
+| pack-on-charge | week-charged | pack-box | fulfilment |
+
+## Message edges (one row per message; every producer → consumer edge keeps its own transport; `response` steps folded away)
+Transport per edge: flow step > integration decision of the relationship > deployables. Only an in-process edge across
+deployables is a problem (see Warnings); mixed transports on one context are normal.
+### Inbound
+| id | kind | from: via (basis) | delivery | payload | source |
+|---|---|---|---|---|---|
+| meals-chosen | event | subscriptions: in-process (flow F1 step 2) | at-least-once | subscriptionId, week, recipeIds | connect |
+| charge-failed | event | stripe: ? (no flow step) | at-least-once |  | connect |
+### Outbound
+| id | kind | to: via (basis) | delivery | payload | source |
+|---|---|---|---|---|---|
+| week-charged | event | fulfilment: message-bus (flow F1 step 4) | at-least-once | subscriptionId, week | connect |
+| charge-card | command | stripe: http (flow F1 step 3) | sync | subscriptionId, week, amount, currency | connect |
+
+Command transports in: none in flows (human actors → assume http) · external systems we call (→ gateway port):
+  stripe · external systems that initiate a command/event toward us (→ callbacks port): stripe
+
+## Read models
+Local (owned by this context — become `read_models[]`, fill `source_events`):
+_none_
+Queries this context sends to others (→ driven gateway port, not a local read model):
+_none_
+
+## Relationships & integration mechanism
+| id | role | other | pattern | mechanism |
+|---|---|---|---|---|
+| R1 | downstream | subscriptions | customer-supplier | in-process-call |
+| R2 | upstream | fulfilment | published-language | async-events |
+
+## Language here
+- **Box** — …
+## Business decisions (canvas)
+- A week is charged exactly once, on meals-chosen; retries are idempotent on subscriptionId+week
+- A declined card pauses the subscription and releases the week
+## Quality attributes (this context; system-wide ones are in the index)
+_none_
+
+## Hotspots near owned events/commands
+| id | kind | near | text |
+|---|---|---|---|
+| H1 | unclear | week-charged | What happens if payment fails after meals are chosen? |
+
+## Coupling concerns
+| id | severity | text |
+|---|---|---|
+| CC9 | high | billing waits on stripe |
+
+## Upstream notes addressed to ddd-code that name this context
+- [decompose N1] (decision) billing must stay a transaction script — a `decision` note wins: a command it
+  vetoes as aggregate material becomes an application service with `handled_by: "transaction-script"`
+## fulfilment.md
+# Fulfilment (`fulfilment`) — supporting, pattern **active-record**, sourcing build
+Deployable `warehouse` (service, data store own) · team `solo` · canvas
+  `ddd/08-define/fulfilment/bounded-context-canvas.md`
+Aggregates needed: **NO — use cases + persistence only**. Purpose: Fulfilment turns a paid week into a
+  physical box: it builds the picking list, packs the box in the warehouse and hands it to the courier with
+  tracking, so the household gets what it chose. It never queries subscriptions; everything it needs arrives
+  on week-charged. Domain roles: execution-context. Scenarios: S1.
+Subdomains: `fulfilment` supporting/active-record — Packing and shipping must work but a competitor's box
+  arrives just as well; supporting, active-record CRUD over boxes and picking lists, with a possible move t…
+
+## Commands owned
+| id | actor | produces | description |
+|---|---|---|---|
+| pack-box | packer | box-packed |  |
+| ship-box | packer | box-shipped |  |
+
+## Events owned
+| id | pivotal | data | triggered_by |
+|---|---|---|---|
+| box-packed | yes | boxId | pack-box |
+| box-shipped | yes | boxId, tracking | ship-box |
+
+## Aggregate candidates (discover) — root = discover id, pascal-cased
+| id | name | root | handles | emits | outside_this_context | note |
+|---|---|---|---|---|---|---|
+| box | Box | Box | pack-box, ship-box | box-packed, box-shipped |  |  |
+
+## Policies
+Runs here (when → then):
+| id | when | when_owned_by | then | kind |
+|---|---|---|---|---|
+| pack-on-charge | week-charged | billing | pack-box | automatic |
+Feeds elsewhere (owned event → their command):
+_none_
+
+## Message edges (one row per message; every producer → consumer edge keeps its own transport; `response` steps folded away)
+Transport per edge: flow step > integration decision of the relationship > deployables. Only an in-process edge across
+deployables is a problem (see Warnings); mixed transports on one context are normal.
+### Inbound
+| id | kind | from: via (basis) | delivery | payload | source |
+|---|---|---|---|---|---|
+| week-charged | event | billing: message-bus (flow F1 step 4) | at-least-once | subscriptionId, week | connect |
+| delivered | event | courier: ? (no flow step) |  | boxId | define-canvas |
+### Outbound
+| id | kind | to: via (basis) | delivery | payload | source |
+|---|---|---|---|---|---|
+| recipe-details | query | subscriptions: message-bus (different deployables warehouse → app) | sync | recipeIds | connect |
+| box-shipped | event | subscriptions: message-bus (different deployables warehouse → app) |  | boxId | define-canvas |
+| ship-label | command | courier: ? (no flow step) |  |  | flow F2 |
+
+Command transports in: none in flows (human actors → assume http) · external systems we call (→ gateway port):
+  courier · external systems that initiate a command/event toward us (→ callbacks port): courier
+
+## Read models
+Local (owned by this context — become `read_models[]`, fill `source_events`):
+_none_
+Queries this context sends to others (→ driven gateway port, not a local read model):
+| id | to: via (basis) | payload |
+|---|---|---|
+| recipe-details | subscriptions: message-bus (different deployables warehouse → app) | recipeIds |
+
+## Relationships & integration mechanism
+| id | role | other | pattern | mechanism |
+|---|---|---|---|---|
+| R2 | downstream | billing | published-language | async-events |
+
+## Language here
+- **Box** — the packed physical parcel
+## Business decisions (canvas)
+- A box is packed only for a charged week
+- A box is shipped only after it is packed; tracking is recorded on shipment
+## Quality attributes (this context; system-wide ones are in the index)
+_none_
+
+## Hotspots near owned events/commands
+_none_
+
+## Coupling concerns
+_none_
+
+## subscriptions.md
+# Subscriptions (`subscriptions`) — core, pattern **event-sourced-domain-model**, sourcing build
+Deployable `app` (modular-monolith, data store own) · team `solo` · runtime also hosted by frontend `web` →
+  module_path = shared domain package, deployable stays `app`, `also_compiled_into` (contract §4.8) · canvas
+  `ddd/08-define/subscriptions/bounded-context-canvas.md`
+Aggregates needed: **yes**. Purpose: Subscriptions decides which meals each household receives each week and
+  keeps the standing order alive: it opens, pauses and cancels subscriptions and locks a week's choice before
+  the cutoff, so that households keep choosing (G1). It does not charge the card (billing) or pack the box
+  (fulfilment). Domain roles: execution-context. Scenarios: S1.
+Subdomains: `subscriptions` core/event-sourced-domain-model — G1 (grow active subscribers) is won or lost on
+  how easily a household chooses and changes its weekly meals; no off-the-shelf subscription product models
+  cut-of…
+**Warning:** edge subscriptions → billing 'meals-chosen' is in-process (flow F1 step 2) but they sit in
+  different deployables (app / warehouse) — needs a bus/HTTP transport: record an assumption and an open
+  question for ddd-connect
+
+## Commands owned
+| id | actor | produces | description |
+|---|---|---|---|
+| start-subscription | subscriber | subscription-started |  |
+| choose-meals | subscriber | meals-chosen |  |
+
+## Events owned
+| id | pivotal | data | triggered_by |
+|---|---|---|---|
+| subscription-started | yes | subscriptionId | start-subscription |
+| meals-chosen | no | subscriptionId, week, recipeIds | choose-meals |
+
+## Aggregate candidates (discover) — root = discover id, pascal-cased
+| id | name | root | handles | emits | outside_this_context | note |
+|---|---|---|---|---|---|---|
+| subscription | Subscription | Subscription | start-subscription, choose-meals | subscription-started, meals-chosen |  |  |
+
+## Policies
+Runs here (when → then):
+_none_
+Feeds elsewhere (owned event → their command):
+| id | when | then | in_contexts |
+|---|---|---|---|
+| charge-on-choice | meals-chosen | charge-week | billing |
+
+## Message edges (one row per message; every producer → consumer edge keeps its own transport; `response` steps folded away)
+Transport per edge: flow step > integration decision of the relationship > deployables. Only an in-process edge across
+deployables is a problem (see Warnings); mixed transports on one context are normal.
+### Inbound
+| id | kind | from: via (basis) | delivery | payload | source |
+|---|---|---|---|---|---|
+| choose-meals | command | subscriber: http (flow F1 step 1) | sync | subscriptionId, week, recipeIds | connect |
+| recipe-details | query | fulfilment: message-bus (different deployables warehouse → app) | sync | recipeIds | connect |
+### Outbound
+| id | kind | to: via (basis) | delivery | payload | source |
+|---|---|---|---|---|---|
+| meals-chosen | event | billing: in-process (flow F1 step 2) | at-least-once | subscriptionId, week, recipeIds | connect |
+
+Command transports in: http, message-bus · external systems we call (→ gateway port): - · external systems
+  that initiate a command/event toward us (→ callbacks port): none
+
+## Read models
+Local (owned by this context — become `read_models[]`, fill `source_events`):
+| id | name | informs | used_by |
+|---|---|---|---|
+| weekly-menu | Weekly menu | choose-meals | subscriber |
+| recipe-details | recipe-details |  | fulfilment |
+Queries this context sends to others (→ driven gateway port, not a local read model):
+_none_
+
+## Relationships & integration mechanism
+| id | role | other | pattern | mechanism |
+|---|---|---|---|---|
+| R1 | upstream | billing | customer-supplier | in-process-call |
+
+## Language here
+- **Box** — the menu choice for a week
+- **Subscription** — A customer's standing weekly order
+## Business decisions (canvas)
+- A week can be chosen once; a second choice for the same week is rejected
+- Choices lock at the weekly cutoff; after it, default meals are assigned
+## Quality attributes (this context; system-wide ones are in the index)
+| attribute | requirement | priority | scenario |
+|---|---|---|---|
+| consistency | A week is chosen at most once | high | Double submit |
+
+## Hotspots near owned events/commands
+_none_
+
+## Coupling concerns
+_none_
+

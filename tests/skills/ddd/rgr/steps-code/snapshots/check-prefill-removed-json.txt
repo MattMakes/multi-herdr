@@ -1,0 +1,12 @@
+exit 0
+--- stdout
+{
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "notes": [],
+  "removed_prefill": "<ROOT>/ddd/09-code/.prefill"
+}
+--- stderr
+--- .prefill
+(absent)

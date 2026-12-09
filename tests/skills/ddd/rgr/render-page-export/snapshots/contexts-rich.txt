@@ -1,0 +1,944 @@
+[
+  {
+    "id": "subscriptions",
+    "name": "Subscriptions",
+    "decompose": {
+      "id": "subscriptions",
+      "name": "Subscriptions",
+      "subdomains": [
+        "subscriptions"
+      ],
+      "owns_events": [
+        "subscription-started",
+        "meals-chosen"
+      ],
+      "owns_commands": [
+        "start-subscription",
+        "choose-meals"
+      ],
+      "owns_aggregates": [
+        "subscription"
+      ],
+      "terms": [
+        {
+          "term": "Box",
+          "meaning_here": "the menu choice for a week"
+        }
+      ],
+      "independent_service_check": {
+        "sense_check": "yes",
+        "brand": "yes",
+        "revenue": "yes",
+        "cost_tracking": "yes",
+        "data": "yes",
+        "user_personas": "yes",
+        "cognitive_load": "yes",
+        "verdict": "candidate"
+      },
+      "rationale": "Core"
+    },
+    "define": {
+      "context": "subscriptions",
+      "purpose": "Subscriptions decides which meals each household receives each week and keeps the standing order alive: it opens, pauses and cancels subscriptions and locks a week's choice before the cutoff, so that households keep choosing (G1). It does not charge the card (billing) or pack the box (fulfilment).",
+      "strategic_classification": {
+        "domain": "core",
+        "business_model": "revenue-generator",
+        "evolution": "custom"
+      },
+      "domain_roles": [
+        "execution-context"
+      ],
+      "inbound": [
+        {
+          "collaborator": "subscriber",
+          "relationship": "user-interaction",
+          "messages": [
+            {
+              "id": "choose-meals",
+              "kind": "command"
+            }
+          ]
+        }
+      ],
+      "outbound": [
+        {
+          "collaborator": "billing",
+          "relationship": "customer-supplier",
+          "messages": [
+            {
+              "id": "meals-chosen",
+              "kind": "event"
+            }
+          ]
+        }
+      ],
+      "ubiquitous_language": [
+        {
+          "term": "Box",
+          "definition": "…"
+        }
+      ],
+      "business_decisions": [
+        "A week can be chosen once; a second choice for the same week is rejected",
+        "Choices lock at the weekly cutoff; after it, default meals are assigned"
+      ],
+      "assumptions": [
+        "[define A1] Fixture: metrics are illustrative targets"
+      ],
+      "verification_metrics": [
+        "Business (G1): active subscriptions grow month on month; weekly choice completed by >90% of active households before cutoff",
+        "Boundary: zero cross-module reads of subscription tables from billing/fulfilment (CI check)"
+      ],
+      "open_questions": [],
+      "canvas_path": "ddd/08-define/subscriptions/bounded-context-canvas.md",
+      "domain_roles_rationale": "Execution context: it owns the subscription aggregate and takes the household's commands directly; the weekly cutoff is enforced here, not downstream."
+    },
+    "code": {
+      "context": "subscriptions",
+      "implementation_pattern": "domain-model",
+      "deployable": "app",
+      "module_path": "src/subscriptions",
+      "aggregates": [
+        {
+          "id": "subscription",
+          "name": "Subscription",
+          "root_entity": "Subscription",
+          "entities": [
+            "WeekChoice"
+          ],
+          "value_objects": [
+            "Week",
+            "RecipeId"
+          ],
+          "invariants": [
+            "A week is chosen at most once",
+            "Choices lock at cutoff"
+          ],
+          "commands": [
+            "start-subscription",
+            "choose-meals"
+          ],
+          "events": [
+            "subscription-started",
+            "meals-chosen"
+          ],
+          "state_transitions": [
+            "active→paused→active",
+            "active→cancelled"
+          ],
+          "canvas_path": "ddd/09-code/subscriptions/aggregate-canvas-subscription.md"
+        }
+      ],
+      "domain_services": [],
+      "application_services": [
+        {
+          "name": "StartSubscription",
+          "command": "start-subscription",
+          "description": "Opens a household's subscription"
+        },
+        {
+          "name": "ChooseMeals",
+          "command": "choose-meals",
+          "description": "Locks a week's meals before cutoff"
+        }
+      ],
+      "ports": [
+        {
+          "name": "SubscriptionCommands",
+          "kind": "driving",
+          "description": "HTTP controller for start-subscription / choose-meals"
+        },
+        {
+          "name": "SubscriptionRepository",
+          "kind": "driven",
+          "description": "load/save the aggregate"
+        },
+        {
+          "name": "EventPublisher",
+          "kind": "driven",
+          "description": "publishes subscription-started / meals-chosen via the outbox"
+        }
+      ],
+      "adapters": [
+        {
+          "port": "SubscriptionCommands",
+          "implementation": "HttpSubscriptionController"
+        },
+        {
+          "port": "SubscriptionRepository",
+          "implementation": "PostgresSubscriptionRepository"
+        },
+        {
+          "port": "EventPublisher",
+          "implementation": "OutboxEventPublisher"
+        }
+      ],
+      "read_models": [
+        {
+          "name": "WeeklyMenu",
+          "source_events": [
+            "meals-chosen"
+          ]
+        }
+      ],
+      "tests": [
+        {
+          "invariant": "A week is chosen at most once",
+          "test": "choosing twice for the same week is rejected"
+        },
+        {
+          "invariant": "Choices lock at cutoff",
+          "test": "choose-meals after the week's cutoff is rejected"
+        },
+        {
+          "invariant": "contract: meals-chosen",
+          "test": "meals-chosen v1 carries subscriptionId, week, recipeIds and nothing else"
+        },
+        {
+          "invariant": "contract: subscription-started",
+          "test": "subscription-started v1 carries subscriptionId and nothing else"
+        }
+      ],
+      "design_path": "ddd/09-code/subscriptions/design.md"
+    },
+    "team": {
+      "id": "solo",
+      "name": "Founder",
+      "type": "stream-aligned",
+      "size": 1,
+      "owns_contexts": [
+        "subscriptions",
+        "billing",
+        "fulfilment"
+      ],
+      "cognitive_load": "ok",
+      "notes": ""
+    },
+    "deployables": [
+      {
+        "id": "app",
+        "name": "Meal-kit app",
+        "kind": "modular-monolith",
+        "contexts": [
+          "subscriptions",
+          "billing"
+        ],
+        "team": "solo",
+        "data_store": "own",
+        "independent_deploy": true,
+        "rationale": "One team, one deploy"
+      }
+    ],
+    "classification": "core",
+    "pattern": "domain-model",
+    "color": {
+      "slot": "amber",
+      "index": 1,
+      "fill": "#fbeed7",
+      "stroke": "#c4811b",
+      "ink": "#7a4d0b"
+    },
+    "entry": {
+      "id": "subscriptions",
+      "key": "decompose:bounded_contexts:subscriptions",
+      "step": "decompose",
+      "collection": "bounded_contexts",
+      "path": "decompose.bounded_contexts[0]",
+      "idKey": "id",
+      "object": {
+        "id": "subscriptions",
+        "name": "Subscriptions",
+        "subdomains": [
+          "subscriptions"
+        ],
+        "owns_events": [
+          "subscription-started",
+          "meals-chosen"
+        ],
+        "owns_commands": [
+          "start-subscription",
+          "choose-meals"
+        ],
+        "owns_aggregates": [
+          "subscription"
+        ],
+        "terms": [
+          {
+            "term": "Box",
+            "meaning_here": "the menu choice for a week"
+          }
+        ],
+        "independent_service_check": {
+          "sense_check": "yes",
+          "brand": "yes",
+          "revenue": "yes",
+          "cost_tracking": "yes",
+          "data": "yes",
+          "user_personas": "yes",
+          "cognitive_load": "yes",
+          "verdict": "candidate"
+        },
+        "rationale": "Core"
+      },
+      "referencedBy": [],
+      "also": []
+    }
+  },
+  {
+    "id": "billing",
+    "name": "Billing",
+    "decompose": {
+      "id": "billing",
+      "name": "Billing",
+      "subdomains": [
+        "billing"
+      ],
+      "owns_events": [
+        "week-charged"
+      ],
+      "owns_commands": [
+        "charge-week",
+        "charge-card"
+      ],
+      "owns_aggregates": [],
+      "terms": [],
+      "independent_service_check": {
+        "verdict": "merge"
+      },
+      "rationale": "Thin wrapper"
+    },
+    "define": {
+      "context": "billing",
+      "purpose": "Billing takes the money for a chosen week: whenever meals are chosen it charges the household's card through Stripe and tells the rest of the system the week is paid. It owns no product rules — a failed charge is reported back to subscriptions, which decides what to do.",
+      "strategic_classification": {
+        "domain": "generic",
+        "business_model": "cost-reducer",
+        "evolution": "commodity"
+      },
+      "domain_roles": [
+        "execution-context"
+      ],
+      "inbound": [
+        {
+          "collaborator": "subscriptions",
+          "relationship": "customer-supplier",
+          "messages": [
+            {
+              "id": "meals-chosen",
+              "kind": "event"
+            }
+          ]
+        }
+      ],
+      "outbound": [
+        {
+          "collaborator": "fulfilment",
+          "relationship": "published-language",
+          "messages": [
+            {
+              "id": "week-charged",
+              "kind": "event"
+            }
+          ]
+        }
+      ],
+      "ubiquitous_language": [
+        {
+          "term": "Box",
+          "definition": "…"
+        }
+      ],
+      "business_decisions": [
+        "A week is charged exactly once, on meals-chosen; retries are idempotent on subscriptionId+week",
+        "A declined card pauses the subscription and releases the week"
+      ],
+      "assumptions": [
+        "[define A1] Fixture: metrics are illustrative targets"
+      ],
+      "verification_metrics": [
+        "Business: failed charges retried and resolved within 24h for >95% of weeks",
+        "Boundary: every Stripe call goes through the PaymentGateway ACL (fitness test)"
+      ],
+      "open_questions": [],
+      "canvas_path": "ddd/08-define/billing/bounded-context-canvas.md",
+      "domain_roles_rationale": "Execution context around a bought capability: it reacts to meals-chosen and executes the charge through the Stripe ACL; no model of its own beyond the charge record."
+    },
+    "code": {
+      "context": "billing",
+      "implementation_pattern": "transaction-script",
+      "deployable": "app",
+      "module_path": "src/billing",
+      "aggregates": [],
+      "domain_services": [],
+      "application_services": [
+        {
+          "name": "ChargeWeek",
+          "command": "charge-week",
+          "description": "Policy handler: on meals-chosen, charge the week"
+        },
+        {
+          "name": "ChargeCard",
+          "command": "charge-card",
+          "description": "Calls Stripe through the ACL"
+        }
+      ],
+      "ports": [
+        {
+          "name": "BillingEventHandlers",
+          "kind": "driving",
+          "description": "in-process subscriber to meals-chosen"
+        },
+        {
+          "name": "PaymentGateway",
+          "kind": "driven",
+          "description": "ACL around Stripe (charge-card)"
+        },
+        {
+          "name": "EventPublisher",
+          "kind": "driven",
+          "description": "publishes week-charged via the outbox"
+        }
+      ],
+      "adapters": [
+        {
+          "port": "PaymentGateway",
+          "implementation": "StripePaymentGateway"
+        },
+        {
+          "port": "EventPublisher",
+          "implementation": "OutboxEventPublisher"
+        }
+      ],
+      "read_models": [],
+      "tests": [
+        {
+          "invariant": "contract: week-charged",
+          "test": "week-charged v1 carries subscriptionId, week and nothing else"
+        },
+        {
+          "invariant": "idempotent: meals-chosen",
+          "test": "handling the same meals-chosen twice charges once"
+        }
+      ],
+      "design_path": "ddd/09-code/billing/design.md"
+    },
+    "team": {
+      "id": "solo",
+      "name": "Founder",
+      "type": "stream-aligned",
+      "size": 1,
+      "owns_contexts": [
+        "subscriptions",
+        "billing",
+        "fulfilment"
+      ],
+      "cognitive_load": "ok",
+      "notes": ""
+    },
+    "deployables": [
+      {
+        "id": "app",
+        "name": "Meal-kit app",
+        "kind": "modular-monolith",
+        "contexts": [
+          "subscriptions",
+          "billing"
+        ],
+        "team": "solo",
+        "data_store": "own",
+        "independent_deploy": true,
+        "rationale": "One team, one deploy"
+      }
+    ],
+    "classification": "generic",
+    "pattern": "transaction-script",
+    "color": {
+      "slot": "moss",
+      "index": 4,
+      "fill": "#e2f1e5",
+      "stroke": "#2f8a4d",
+      "ink": "#1c5a31"
+    },
+    "entry": {
+      "id": "billing",
+      "key": "decompose:bounded_contexts:billing",
+      "step": "decompose",
+      "collection": "bounded_contexts",
+      "path": "decompose.bounded_contexts[1]",
+      "idKey": "id",
+      "object": {
+        "id": "billing",
+        "name": "Billing",
+        "subdomains": [
+          "billing"
+        ],
+        "owns_events": [
+          "week-charged"
+        ],
+        "owns_commands": [
+          "charge-week",
+          "charge-card"
+        ],
+        "owns_aggregates": [],
+        "terms": [],
+        "independent_service_check": {
+          "verdict": "merge"
+        },
+        "rationale": "Thin wrapper"
+      },
+      "referencedBy": [],
+      "also": []
+    }
+  },
+  {
+    "id": "fulfilment",
+    "name": "Fulfilment",
+    "decompose": {
+      "id": "fulfilment",
+      "name": "Fulfilment",
+      "subdomains": [
+        "fulfilment"
+      ],
+      "owns_events": [
+        "box-packed",
+        "box-shipped"
+      ],
+      "owns_commands": [
+        "pack-box",
+        "ship-box"
+      ],
+      "owns_aggregates": [
+        "box"
+      ],
+      "terms": [
+        {
+          "term": "Box",
+          "meaning_here": "the packed physical parcel"
+        }
+      ],
+      "independent_service_check": {
+        "verdict": "candidate"
+      },
+      "rationale": "Different actor and language"
+    },
+    "define": {
+      "context": "fulfilment",
+      "purpose": "Fulfilment turns a paid week into a physical box: it builds the picking list, packs the box in the warehouse and hands it to the courier with tracking, so the household gets what it chose. It never queries subscriptions; everything it needs arrives on week-charged.",
+      "strategic_classification": {
+        "domain": "supporting",
+        "business_model": "cost-reducer",
+        "evolution": "custom"
+      },
+      "domain_roles": [
+        "execution-context"
+      ],
+      "inbound": [
+        {
+          "collaborator": "billing",
+          "relationship": "published-language",
+          "messages": [
+            {
+              "id": "week-charged",
+              "kind": "event"
+            }
+          ]
+        }
+      ],
+      "outbound": [],
+      "ubiquitous_language": [
+        {
+          "term": "Box",
+          "definition": "…"
+        }
+      ],
+      "business_decisions": [
+        "A box is packed only for a charged week",
+        "A box is shipped only after it is packed; tracking is recorded on shipment"
+      ],
+      "assumptions": [
+        "[define A1] Fixture: metrics are illustrative targets"
+      ],
+      "verification_metrics": [
+        "Business: boxes packed within 12h of week-charged for >99% of weeks; mis-picks <0.5%",
+        "Boundary: fulfilment reads recipe/picking data only from the week-charged payload or its own projection"
+      ],
+      "open_questions": [],
+      "canvas_path": "ddd/08-define/fulfilment/bounded-context-canvas.md",
+      "domain_roles_rationale": "Execution context: packers act on it directly and it owns the physical box's lifecycle; it consumes week-charged and never queries subscriptions."
+    },
+    "code": {
+      "context": "fulfilment",
+      "implementation_pattern": "active-record",
+      "deployable": "warehouse",
+      "module_path": "src/fulfilment",
+      "aggregates": [],
+      "domain_services": [],
+      "application_services": [
+        {
+          "name": "PackBox",
+          "command": "pack-box",
+          "description": "Creates the box with its picking list"
+        },
+        {
+          "name": "ShipBox",
+          "command": "ship-box",
+          "description": "Hands the box to the courier"
+        }
+      ],
+      "ports": [
+        {
+          "name": "FulfilmentEventHandlers",
+          "kind": "driving",
+          "description": "message-bus subscriber to week-charged"
+        },
+        {
+          "name": "PackerCommands",
+          "kind": "driving",
+          "description": "HTTP for pack-box / ship-box"
+        },
+        {
+          "name": "BoxRepository",
+          "kind": "driven",
+          "description": "active records for boxes"
+        },
+        {
+          "name": "CourierGateway",
+          "kind": "driven",
+          "description": "adapter to the courier API"
+        },
+        {
+          "name": "EventPublisher",
+          "kind": "driven",
+          "description": "publishes box-packed / box-shipped"
+        }
+      ],
+      "adapters": [
+        {
+          "port": "BoxRepository",
+          "implementation": "PostgresBoxRepository"
+        },
+        {
+          "port": "CourierGateway",
+          "implementation": "HttpCourierGateway"
+        },
+        {
+          "port": "EventPublisher",
+          "implementation": "OutboxEventPublisher"
+        }
+      ],
+      "read_models": [],
+      "tests": [
+        {
+          "invariant": "contract: box-packed",
+          "test": "box-packed v1 carries boxId and nothing else"
+        },
+        {
+          "invariant": "contract: box-shipped",
+          "test": "box-shipped v1 carries boxId, tracking and nothing else"
+        },
+        {
+          "invariant": "idempotent: week-charged",
+          "test": "handling the same week-charged twice packs one box"
+        }
+      ],
+      "design_path": "ddd/09-code/fulfilment/design.md"
+    },
+    "team": {
+      "id": "solo",
+      "name": "Founder",
+      "type": "stream-aligned",
+      "size": 1,
+      "owns_contexts": [
+        "subscriptions",
+        "billing",
+        "fulfilment"
+      ],
+      "cognitive_load": "ok",
+      "notes": ""
+    },
+    "deployables": [
+      {
+        "id": "warehouse",
+        "name": "Warehouse service",
+        "kind": "service",
+        "contexts": [
+          "fulfilment"
+        ],
+        "team": "solo",
+        "data_store": "own",
+        "independent_deploy": true,
+        "rationale": "Runs on the warehouse network with different uptime/latency needs than the customer app; integrated by async events (week-charged) so the app never blocks on it"
+      }
+    ],
+    "classification": "supporting",
+    "pattern": "active-record",
+    "color": {
+      "slot": "rose",
+      "index": 3,
+      "fill": "#fbe5ea",
+      "stroke": "#c8405f",
+      "ink": "#8a2540"
+    },
+    "entry": {
+      "id": "fulfilment",
+      "key": "decompose:bounded_contexts:fulfilment",
+      "step": "decompose",
+      "collection": "bounded_contexts",
+      "path": "decompose.bounded_contexts[2]",
+      "idKey": "id",
+      "object": {
+        "id": "fulfilment",
+        "name": "Fulfilment",
+        "subdomains": [
+          "fulfilment"
+        ],
+        "owns_events": [
+          "box-packed",
+          "box-shipped"
+        ],
+        "owns_commands": [
+          "pack-box",
+          "ship-box"
+        ],
+        "owns_aggregates": [
+          "box"
+        ],
+        "terms": [
+          {
+            "term": "Box",
+            "meaning_here": "the packed physical parcel"
+          }
+        ],
+        "independent_service_check": {
+          "verdict": "candidate"
+        },
+        "rationale": "Different actor and language"
+      },
+      "referencedBy": [],
+      "also": []
+    }
+  },
+  {
+    "id": "drift",
+    "name": "drift",
+    "decompose": {
+      "id": "drift",
+      "subdomains": [
+        "nothing",
+        "billing"
+      ]
+    },
+    "team": null,
+    "deployables": [],
+    "classification": "generic",
+    "pattern": "transaction-script",
+    "color": {
+      "slot": "moss",
+      "index": 4,
+      "fill": "#e2f1e5",
+      "stroke": "#2f8a4d",
+      "ink": "#1c5a31"
+    },
+    "entry": {
+      "id": "drift",
+      "key": "decompose:bounded_contexts:drift",
+      "step": "decompose",
+      "collection": "bounded_contexts",
+      "path": "decompose.bounded_contexts[3]",
+      "idKey": "id",
+      "object": {
+        "id": "drift",
+        "subdomains": [
+          "nothing",
+          "billing"
+        ]
+      },
+      "referencedBy": [],
+      "also": []
+    }
+  },
+  {
+    "id": "loose",
+    "name": "Loose Ends",
+    "define": {
+      "context": "loose",
+      "name": "Loose Ends",
+      "purpose": "Holds what fits nowhere",
+      "domain_roles": [
+        "draft"
+      ],
+      "business_decisions": [
+        "Keep it small"
+      ],
+      "verification_metrics": [
+        "Nobody calls it"
+      ],
+      "inbound": [
+        {
+          "collaborator": "subscriber",
+          "messages": [
+            {
+              "id": "poke"
+            }
+          ]
+        },
+        "not a record"
+      ],
+      "outbound": [
+        {
+          "collaborator": "billing",
+          "relationship": "conformist",
+          "messages": [
+            {
+              "id": "bill",
+              "kind": "event"
+            }
+          ]
+        }
+      ],
+      "ubiquitous_language": [
+        {
+          "term": "End",
+          "definition": "A thing left over"
+        },
+        {
+          "term": "Bare"
+        }
+      ],
+      "canvas_path": "elsewhere/loose.md"
+    },
+    "code": {
+      "context": "loose",
+      "implementation_pattern": "transaction-script",
+      "domain_services": [
+        {
+          "name": "Pricer",
+          "command": "price-box",
+          "description": "Prices a box"
+        },
+        "not a record"
+      ],
+      "application_services": [
+        {
+          "name": "Checkout"
+        }
+      ],
+      "ports": [
+        {
+          "name": "Clock",
+          "kind": "driving"
+        },
+        {
+          "name": "Mailer",
+          "kind": "driven",
+          "description": "Sends mail"
+        }
+      ],
+      "adapters": [
+        {
+          "port": "Clock",
+          "implementation": "SystemClock"
+        },
+        {
+          "port": "Clock",
+          "implementation": "FakeClock"
+        }
+      ],
+      "read_models": [
+        {
+          "name": "Menu",
+          "source_events": [
+            "menu-published"
+          ]
+        }
+      ],
+      "tests": [
+        {
+          "invariant": "one box a week",
+          "test": "test_one_box"
+        }
+      ],
+      "design_path": "ddd/09-code/loose/design.md"
+    },
+    "team": {
+      "id": "loners",
+      "owns_contexts": [
+        "loose"
+      ]
+    },
+    "deployables": [],
+    "classification": null,
+    "pattern": "transaction-script",
+    "color": {
+      "slot": "amber",
+      "index": 1,
+      "fill": "#fbeed7",
+      "stroke": "#c4811b",
+      "ink": "#7a4d0b"
+    },
+    "entry": {
+      "id": "loose",
+      "key": "define:canvases:loose",
+      "step": "define",
+      "collection": "canvases",
+      "path": "define.canvases[3]",
+      "idKey": "context",
+      "object": {
+        "context": "loose",
+        "name": "Loose Ends",
+        "purpose": "Holds what fits nowhere",
+        "domain_roles": [
+          "draft"
+        ],
+        "business_decisions": [
+          "Keep it small"
+        ],
+        "verification_metrics": [
+          "Nobody calls it"
+        ],
+        "inbound": [
+          {
+            "collaborator": "subscriber",
+            "messages": [
+              {
+                "id": "poke"
+              }
+            ]
+          },
+          "not a record"
+        ],
+        "outbound": [
+          {
+            "collaborator": "billing",
+            "relationship": "conformist",
+            "messages": [
+              {
+                "id": "bill",
+                "kind": "event"
+              }
+            ]
+          }
+        ],
+        "ubiquitous_language": [
+          {
+            "term": "End",
+            "definition": "A thing left over"
+          },
+          {
+            "term": "Bare"
+          }
+        ],
+        "canvas_path": "elsewhere/loose.md"
+      },
+      "referencedBy": [
+        {
+          "step": "organise",
+          "path": "organise.teams[1].owns_contexts[0]"
+        }
+      ],
+      "also": [
+        "code:contexts:loose"
+      ]
+    }
+  }
+]

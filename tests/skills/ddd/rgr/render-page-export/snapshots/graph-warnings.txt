@@ -1,0 +1,110 @@
+{
+  "warnings": [
+    "deployable empty wraps no known bounded context; no boundary written",
+    "not deployed anywhere: gamma",
+    "message ghost: alpha -> phantom names a party that is not a context, actor or external system; skipped"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "alpha",
+        "type": "backend",
+        "label": "Context alpha"
+      },
+      {
+        "id": "beta",
+        "type": "backend",
+        "label": "Context beta"
+      },
+      {
+        "id": "gamma",
+        "type": "backend",
+        "label": "Context gamma"
+      },
+      {
+        "id": "zeta-store",
+        "type": "database",
+        "label": "Zeta data",
+        "sublabel": "own data store"
+      },
+      {
+        "id": "stripe",
+        "type": "external",
+        "label": "Stripe",
+        "sublabel": "external system"
+      },
+      {
+        "id": "subscriber",
+        "type": "external",
+        "label": "Subscriber",
+        "sublabel": "actor"
+      }
+    ],
+    "groups": [
+      {
+        "id": "dep-beta-box",
+        "label": "Beta box",
+        "members": [
+          "beta"
+        ]
+      },
+      {
+        "id": "dep-zeta",
+        "label": "Zeta",
+        "members": [
+          "alpha",
+          "zeta-store"
+        ]
+      }
+    ],
+    "boundaries": [
+      {
+        "kind": "region",
+        "label": "Beta box",
+        "wraps": [
+          "beta"
+        ]
+      },
+      {
+        "kind": "region",
+        "label": "Zeta",
+        "wraps": [
+          "alpha",
+          "zeta-store"
+        ]
+      }
+    ],
+    "connections": [
+      {
+        "id": "ask",
+        "from": "subscriber",
+        "to": "beta",
+        "label": "Ask",
+        "variant": "default"
+      },
+      {
+        "id": "card",
+        "from": "beta",
+        "to": "stripe",
+        "label": "Card",
+        "variant": "default"
+      },
+      {
+        "id": "fan-to-beta",
+        "from": "alpha",
+        "to": "beta",
+        "label": "Fan out",
+        "variant": "dashed"
+      },
+      {
+        "id": "fan-to-gamma",
+        "from": "alpha",
+        "to": "gamma",
+        "label": "Fan out",
+        "variant": "dashed"
+      }
+    ],
+    "title": "Meal-kit subscription",
+    "stepCount": 9
+  }
+}

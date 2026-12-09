@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+{
+  "root": "<ROOT>",
+  "language": "python",
+  "framework": null,
+  "orm": null,
+  "bus": null,
+  "test_framework": "unittest",
+  "evidence": [
+    "pyproject.toml/requirements.txt"
+  ],
+  "src_dirs": [],
+  "test_dirs": [],
+  "hint": null
+}
+--- stderr

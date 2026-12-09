@@ -1,0 +1,16 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 2  scaffold.generated=False
+
+3 error(s):
+  E [subscriptions] aggregate 'ghost' canvas_path must be 'ddd/09-code/subscriptions/aggregate-canvas-ghost.md' (got 'wrong.md')
+  E [subscriptions] aggregate 'ghost' has no invariants — protect something or drop the aggregate
+  E [subscriptions] aggregate 'ghost' handles no commands
+
+2 warning(s):
+  W [subscriptions] aggregate 'ghost' has no state_transitions — even 'created→active→closed' makes the lifecycle explicit
+  W [subscriptions] aggregate 'ghost' was not a discover candidate nor in decompose.owns_aggregates — fine if justified in the canvas
+
+RESULT: FAIL
+--- stderr

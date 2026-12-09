@@ -1,0 +1,261 @@
+rc=0
+--- stdout
+wrote flows[].mermaid for 2 flow(s) → <ddd>/05-connect/connect.json
+--- stderr
+=== connect.json
+{
+  "schema_version": 1,
+  "step": "connect",
+  "produced_by": "ddd-connect",
+  "produced_at": "2026-08-29T10:00:00Z",
+  "mode": "auto",
+  "depth": "light",
+  "inputs": [
+    "ddd/04-strategize/strategize.json",
+    "ddd/03-decompose/decompose.json"
+  ],
+  "assumptions": [
+    {
+      "id": "A1",
+      "text": "Assumed",
+      "confidence": "low"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q1",
+      "text": "Blocking?",
+      "blocking": true,
+      "owner": "ops"
+    },
+    {
+      "id": "Q2",
+      "text": "Open"
+    }
+  ],
+  "plain_words": {
+    "what": "  ",
+    "decided": "We split it.",
+    "assumed": "",
+    "riskiest": "Double charge."
+  },
+  "flows": [
+    {
+      "id": "F1",
+      "name": "Aliases and options",
+      "scenario": "S1",
+      "summary": "Every party kind and every arrow.",
+      "policies": [
+        "P1",
+        "P2"
+      ],
+      "failure_paths": [
+        "card declined",
+        "box lost"
+      ],
+      "notes": "Flow notes here.",
+      "steps": [
+        {
+          "seq": 2,
+          "from": "clerk",
+          "to": "end",
+          "message": "count",
+          "kind": "query",
+          "sync": true,
+          "via": "http",
+          "when": "night shift"
+        },
+        {
+          "seq": 1,
+          "from": "subscriber",
+          "to": "subscriptions",
+          "message": "choose-meals",
+          "kind": "command",
+          "sync": true,
+          "via": "http",
+          "note": "a; b #c\nd"
+        },
+        {
+          "seq": 3,
+          "from": "end",
+          "to": "clerk",
+          "message": "count",
+          "kind": "response",
+          "sync": true,
+          "when": "night shift"
+        },
+        {
+          "seq": 4,
+          "from": "9lives",
+          "to": "a-b",
+          "message": "odd",
+          "kind": "event",
+          "sync": true,
+          "via": "file",
+          "when": "day"
+        },
+        {
+          "seq": 5,
+          "from": "a_b",
+          "to": "",
+          "message": "odder",
+          "kind": "response",
+          "sync": false,
+          "via": "file"
+        },
+        {
+          "seq": 6,
+          "from": "billing",
+          "to": "stripe",
+          "message": "charge-card",
+          "kind": "command",
+          "sync": false,
+          "via": "message-bus",
+          "when": "day"
+        },
+        {
+          "seq": 7,
+          "from": "stripe",
+          "to": "billing",
+          "message": "charge-card",
+          "kind": "event",
+          "sync": false,
+          "via": null
+        }
+      ],
+      "mermaid": "sequenceDiagram\n  autonumber\n  actor subscriber as Subscriber\n  participant subscriptions as Subscriptions\n  actor clerk as Clerk\n  participant end_ as End#59; of #35;line (external)\n  participant p_9lives as 9lives\n  participant a_b as a-b\n  participant a_b2 as a_b\n  participant p as \n  participant billing as Billing\n  participant stripe as Stripe (external)\n  subscriber->>subscriptions: choose-meals (command via http)\n  Note over subscriber,subscriptions: a#59; b #35;c d\n  opt night shift\n    clerk->>end_: count (query via http)\n    end_-->>clerk: count (response via ?)\n  end\n  opt day\n    p_9lives->>a_b: odd (event via file)\n  end\n  a_b2--)p: odder (response via file)\n  opt day\n    billing-)stripe: charge-card (command via message-bus)\n  end\n  stripe-)billing: charge-card (event via ?)"
+    },
+    {
+      "id": "F2",
+      "name": "Derived",
+      "scenario": null,
+      "steps": [
+        {
+          "seq": 1,
+          "from": "packer",
+          "to": "fulfilment",
+          "message": "pack",
+          "kind": "command",
+          "sync": true,
+          "via": "in-process"
+        }
+      ],
+      "mermaid": "sequenceDiagram\n  autonumber\n  actor packer as Packer\n  participant fulfilment as Fulfilment\n  packer->>fulfilment: pack (command via in-process)"
+    }
+  ],
+  "messages": [
+    {
+      "id": "count",
+      "kind": "query",
+      "producer": "clerk",
+      "consumers": [
+        "end"
+      ],
+      "delivery": "sync",
+      "version": 2,
+      "idempotency": "safe",
+      "response_payload": [
+        "n",
+        "at"
+      ],
+      "description": "How many boxes",
+      "channels": [
+        {
+          "via": "file",
+          "sync": true,
+          "delivery": "sync",
+          "note": "nightly"
+        },
+        {
+          "via": "http"
+        }
+      ]
+    },
+    {
+      "id": "odd",
+      "kind": "event",
+      "producer": "9lives",
+      "consumers": []
+    }
+  ],
+  "integration_patterns": [
+    {
+      "relationship": "R1",
+      "mechanism": "in-process-call",
+      "rationale": "Same deployable"
+    },
+    {
+      "relationship": "R2",
+      "mechanism": "async-events",
+      "rationale": "Fulfilment may lag"
+    }
+  ],
+  "coupling_concerns": [
+    {
+      "id": "CC1",
+      "text": "Recipes",
+      "contexts": [
+        "subscriptions",
+        "fulfilment"
+      ],
+      "severity": "high",
+      "smell": "data-hungry",
+      "flows": [
+        "F1"
+      ],
+      "mitigation": "publish recipe ids",
+      "saga_candidate": true
+    },
+    {
+      "id": "CC2",
+      "text": "Plain",
+      "contexts": [],
+      "severity": "low"
+    }
+  ],
+  "parties": [
+    {
+      "id": "clerk",
+      "name": "Clerk",
+      "kind": "actor",
+      "description": "Counts boxes"
+    },
+    {
+      "id": "end",
+      "name": "End; of #line",
+      "kind": "external-system"
+    }
+  ],
+  "sagas": [
+    {
+      "id": "SG1",
+      "name": "Charge then pack",
+      "style": "orchestration",
+      "owner": "billing",
+      "trigger": "meals-chosen",
+      "steps": [
+        "charge",
+        "pack"
+      ],
+      "compensations": [
+        "refund"
+      ],
+      "timeouts": "24h"
+    },
+    {
+      "id": "SG2",
+      "name": "Bare"
+    }
+  ],
+  "deprecated": [
+    {
+      "id": "F0",
+      "collection": "flows",
+      "reason": "merged",
+      "since": "2026-01-01"
+    },
+    {
+      "id": "M0"
+    }
+  ]
+}

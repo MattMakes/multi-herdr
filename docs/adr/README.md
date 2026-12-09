@@ -262,3 +262,10 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0192](0192-the-tuning-bench-never-changes-the-running-game.md) The tuning bench never changes the running game
 - [0193](0193-video-frames-and-audio-are-computed-from-exact-time.md) Video frames and audio are computed from exact time
 - [0194](0194-video-scripts-drive-headless-chrome-with-bounded-starts-and-stops.md) Video scripts drive headless Chrome with bounded starts and stops
+
+## DDD runs
+
+- [0199](0199-the-coupling-balance-point-is-step-07-and-upstream-steps-07-to-09-become-08-to-10.md) The coupling balance point is step 07, and upstream steps 07 to 09 become 08 to 10
+- [0200](0200-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md) Khononov's balance rule decides coupling conflicts, and the step thresholds stay smells
+- [0201](0201-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md) Named bundle exemptions ship the DDD tooling without weakening skill guardrails
+- [0202](0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md) DDD steps 08 to 10 fan out per bounded context

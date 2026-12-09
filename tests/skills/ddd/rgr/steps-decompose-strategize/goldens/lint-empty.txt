@@ -1,0 +1,4 @@
+rc=1
+--- stdout
+ERROR classifications missing or empty
+--- stderr

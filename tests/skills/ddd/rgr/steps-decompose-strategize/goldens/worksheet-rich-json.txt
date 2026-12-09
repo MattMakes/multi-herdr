@@ -1,0 +1,517 @@
+rc=0
+--- stdout
+{
+  "ddd_dir": "<ddd>",
+  "project": "Meal-kit subscription",
+  "mode": null,
+  "depth": null,
+  "scale_target": {
+    "deployables_min": 1,
+    "deployables_max": 3,
+    "teams": 1,
+    "users": "10k",
+    "notes": "solo dev"
+  },
+  "context_band": {
+    "floor": 1,
+    "aim_min": 2,
+    "aim_max": 6,
+    "basis": "deployables 1\u20133"
+  },
+  "upstream_notes": [
+    {
+      "from": "understand",
+      "id": "N1",
+      "kind": "language",
+      "text": "Box differs"
+    },
+    {
+      "from": "discover",
+      "id": "N1",
+      "kind": "boundary",
+      "text": "Stripe speaks its own words"
+    }
+  ],
+  "timeline": [
+    {
+      "phase": "subscribing",
+      "name": "Subscribing",
+      "events": [
+        {
+          "id": "subscription-started",
+          "sequence": 10,
+          "actor": "subscriber",
+          "triggered_by": "start-subscription",
+          "pivotal": true
+        }
+      ]
+    },
+    {
+      "phase": "choosing",
+      "name": "Choosing meals",
+      "events": [
+        {
+          "id": "meals-chosen",
+          "sequence": 20,
+          "actor": "subscriber",
+          "triggered_by": "choose-meals",
+          "pivotal": false
+        },
+        {
+          "id": "week-charged",
+          "sequence": 25,
+          "actor": "stripe",
+          "triggered_by": "charge-week",
+          "pivotal": false
+        },
+        {
+          "id": "week-closed",
+          "sequence": 26,
+          "actor": "clock",
+          "triggered_by": null,
+          "pivotal": false
+        }
+      ]
+    },
+    {
+      "phase": "fulfilling",
+      "name": "Fulfilling",
+      "events": [
+        {
+          "id": "box-packed",
+          "sequence": 30,
+          "actor": "packer",
+          "triggered_by": "pack-box",
+          "pivotal": true
+        },
+        {
+          "id": "box-shipped",
+          "sequence": 40,
+          "actor": "courier",
+          "triggered_by": "ship-box",
+          "pivotal": true
+        }
+      ]
+    }
+  ],
+  "events_without_known_phase": [
+    "refund-issued"
+  ],
+  "swimlanes": {
+    "subscriber": {
+      "events": [
+        "subscription-started",
+        "meals-chosen"
+      ],
+      "commands": [
+        "start-subscription",
+        "choose-meals"
+      ]
+    },
+    "stripe": {
+      "events": [
+        "week-charged",
+        "refund-issued"
+      ],
+      "commands": []
+    },
+    "clock": {
+      "events": [
+        "week-closed"
+      ],
+      "commands": [
+        "close-week"
+      ]
+    },
+    "packer": {
+      "events": [
+        "box-packed"
+      ],
+      "commands": [
+        "pack-box"
+      ]
+    },
+    "courier": {
+      "events": [
+        "box-shipped"
+      ],
+      "commands": [
+        "ship-box"
+      ]
+    },
+    "(none)": {
+      "events": [],
+      "commands": [
+        "charge-week",
+        "refund"
+      ]
+    }
+  },
+  "aggregate_candidates": [
+    {
+      "id": "subscription",
+      "handles": [
+        "start-subscription",
+        "choose-meals"
+      ],
+      "emits": [
+        "subscription-started",
+        "meals-chosen"
+      ]
+    },
+    {
+      "id": "box",
+      "handles": [
+        "pack-box",
+        "ship-box"
+      ],
+      "emits": [
+        "box-packed",
+        "box-shipped"
+      ]
+    }
+  ],
+  "not_in_any_aggregate": {
+    "events": [
+      "week-charged",
+      "week-closed",
+      "refund-issued"
+    ],
+    "commands": [
+      "charge-week",
+      "close-week",
+      "refund"
+    ]
+  },
+  "policies": [
+    {
+      "id": "charge-on-choice",
+      "kind": "automatic",
+      "when": "meals-chosen",
+      "when_phase": "choosing",
+      "when_actor": "subscriber",
+      "then": [
+        {
+          "command": "charge-week",
+          "produces": [
+            "week-charged"
+          ],
+          "phases": [
+            "choosing"
+          ],
+          "actors": [
+            "stripe"
+          ]
+        }
+      ],
+      "crosses": [
+        "actor"
+      ],
+      "hint": "relationship candidate: owner of the 'when' event is UPSTREAM of the owner of the 'then' command"
+    },
+    {
+      "id": "pack-on-charge",
+      "kind": "automatic",
+      "when": "week-charged",
+      "when_phase": "choosing",
+      "when_actor": "stripe",
+      "then": [
+        {
+          "command": "pack-box",
+          "produces": [
+            "box-packed"
+          ],
+          "phases": [
+            "fulfilling"
+          ],
+          "actors": [
+            "packer"
+          ]
+        }
+      ],
+      "crosses": [
+        "actor",
+        "phase"
+      ],
+      "hint": "relationship candidate: owner of the 'when' event is UPSTREAM of the owner of the 'then' command"
+    },
+    {
+      "id": "ship-on-pack",
+      "kind": "automatic",
+      "when": "box-packed",
+      "when_phase": "fulfilling",
+      "when_actor": "packer",
+      "then": [
+        {
+          "command": "ship-box",
+          "produces": [
+            "box-shipped",
+            "unknown-event"
+          ],
+          "phases": [
+            "fulfilling"
+          ],
+          "actors": [
+            "courier"
+          ]
+        },
+        {
+          "command": "missing-command",
+          "produces": [],
+          "phases": [],
+          "actors": []
+        }
+      ],
+      "crosses": [
+        "actor"
+      ],
+      "hint": "relationship candidate: owner of the 'when' event is UPSTREAM of the owner of the 'then' command"
+    },
+    {
+      "id": "close-quietly",
+      "kind": "automatic",
+      "when": "week-closed",
+      "when_phase": "choosing",
+      "when_actor": "clock",
+      "then": [
+        {
+          "command": "close-week",
+          "produces": [
+            "week-closed"
+          ],
+          "phases": [
+            "choosing"
+          ],
+          "actors": [
+            "clock"
+          ]
+        }
+      ],
+      "crosses": [],
+      "hint": "no phase/actor change \u2014 check against your contexts (it can still cross a context boundary)"
+    },
+    {
+      "id": "on-ghost",
+      "kind": null,
+      "when": "ghost-event",
+      "when_phase": null,
+      "when_actor": null,
+      "then": [
+        {
+          "command": "pack-box",
+          "produces": [
+            "box-packed"
+          ],
+          "phases": [
+            "fulfilling"
+          ],
+          "actors": [
+            "packer"
+          ]
+        }
+      ],
+      "crosses": [],
+      "hint": "no phase/actor change \u2014 check against your contexts (it can still cross a context boundary)"
+    }
+  ],
+  "commands_without_actor": [
+    {
+      "id": "charge-week",
+      "produces": [
+        "week-charged"
+      ],
+      "hint": "policy-driven (actor null): own it in the context that owns its produced event(s)"
+    },
+    {
+      "id": "refund",
+      "produces": [],
+      "hint": "policy-driven (actor null): own it in the context that owns its produced event(s)"
+    }
+  ],
+  "external_systems": [
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "events_acted": [
+        "week-charged",
+        "refund-issued"
+      ],
+      "commands_acted": [],
+      "terms": [
+        "Charge"
+      ],
+      "hint": "evidence: acts on 2 event(s) / 0 command(s), named by terms ['Charge'] \u2014 a wrapper context only if these carry their own language or a distinct actor drives them; otherwise an adapter inside the context that owns them (record `wraps` there)"
+    },
+    {
+      "id": "courier",
+      "name": "Courier",
+      "events_acted": [
+        "box-shipped"
+      ],
+      "commands_acted": [
+        "ship-box"
+      ],
+      "terms": [
+        "Parcel"
+      ],
+      "hint": "evidence: acts on 1 event(s) / 1 command(s), named by terms ['Parcel'] \u2014 a wrapper context only if these carry their own language or a distinct actor drives them; otherwise an adapter inside the context that owns them (record `wraps` there)"
+    },
+    {
+      "id": "clock",
+      "name": "Clock",
+      "events_acted": [
+        "week-closed"
+      ],
+      "commands_acted": [
+        "close-week"
+      ],
+      "terms": [],
+      "hint": "time trigger, not a system to wrap \u2014 own each command where its produced event lives (the scheduler is infrastructure)"
+    },
+    {
+      "id": "ledgerly",
+      "name": "Ledgerly",
+      "events_acted": [],
+      "commands_acted": [],
+      "terms": [],
+      "hint": "no evidence on the storm \u2014 an adapter inside the context that calls it, not a context of its own (record it in that context's `wraps`)"
+    }
+  ],
+  "existing_systems": [
+    {
+      "name": "Stripe",
+      "role": "payments",
+      "will": "integrate",
+      "hint": "see external 'stripe' above \u2014 same evidence rule"
+    },
+    {
+      "name": "Courier",
+      "role": "delivery",
+      "will": "replace",
+      "hint": "being replaced but acts on the storm as 'courier' \u2014 a big-ball-of-mud context only while other contexts must integrate with it live; imported once and retired \u2192 not on the map"
+    },
+    {
+      "name": "OldCRM",
+      "role": "customers",
+      "will": "replace",
+      "hint": "being replaced; no evidence it acts on the storm \u2014 import once and retire: not on the map (log an assumption)"
+    },
+    {
+      "name": "Spreadsheet",
+      "role": "menus",
+      "will": "ignore",
+      "hint": "not on the map"
+    },
+    {
+      "name": "Mailer",
+      "role": "email",
+      "will": "integrate",
+      "hint": "not on the storm \u2014 no evidence; an adapter inside the context that uses it unless it has its own language or actor"
+    },
+    {
+      "name": "Archive",
+      "role": "storage",
+      "will": "keep",
+      "hint": ""
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "cap-subscription-management",
+      "name": "Subscription management",
+      "evolution": "product",
+      "description": "Sign up, pause, cancel"
+    },
+    {
+      "id": "cap-menu-planning",
+      "name": "Menu planning",
+      "evolution": "custom",
+      "description": "Weekly menu and choices"
+    },
+    {
+      "id": "cap-fulfilment",
+      "name": "Fulfilment",
+      "evolution": "custom",
+      "description": "Pack and ship boxes"
+    }
+  ],
+  "regulatory_constraints": [
+    {
+      "id": "C1",
+      "kind": "regulatory",
+      "text": "Food safety labelling"
+    }
+  ],
+  "glossary_seeds": [
+    {
+      "term": "Subscription",
+      "definition": "A standing weekly order",
+      "avoid": [
+        "plan"
+      ],
+      "context": null
+    },
+    {
+      "term": "Charge",
+      "definition": "Money taken",
+      "avoid": [],
+      "context": "stripe"
+    },
+    {
+      "term": "Parcel",
+      "definition": "What the courier carries",
+      "avoid": [],
+      "context": null
+    }
+  ],
+  "hotspots": [
+    {
+      "id": "H1",
+      "kind": "unclear",
+      "near": "week-charged",
+      "near_phase": "choosing",
+      "text": "Payment fails?",
+      "hint": ""
+    },
+    {
+      "id": "H2",
+      "kind": "conflict",
+      "near": "box-packed",
+      "near_phase": "fulfilling",
+      "text": "Box means two things",
+      "hint": "possible language clash \u2014 a boundary?"
+    }
+  ],
+  "read_models": [
+    {
+      "id": "weekly-menu",
+      "informs": "choose-meals",
+      "used_by": "subscriber"
+    }
+  ],
+  "coverage_checklist": {
+    "events": [
+      "box-packed",
+      "box-shipped",
+      "meals-chosen",
+      "refund-issued",
+      "subscription-started",
+      "week-charged",
+      "week-closed"
+    ],
+    "commands": [
+      "charge-week",
+      "choose-meals",
+      "close-week",
+      "pack-box",
+      "refund",
+      "ship-box",
+      "start-subscription"
+    ],
+    "aggregates": [
+      "box",
+      "subscription"
+    ]
+  }
+}
+--- stderr

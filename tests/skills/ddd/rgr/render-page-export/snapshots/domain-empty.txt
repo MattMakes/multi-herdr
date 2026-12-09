@@ -1,0 +1,9 @@
+{
+  "id": "domain",
+  "title": "The domain, as a tree",
+  "lede": "Every context, what it owns and how it is built.",
+  "body": "<p class=\"x-empty\">Nothing here yet: step 3 (decompose) draws the bounded contexts this tree starts from.</p>",
+  "html": "<section id=\"domain\" class=\"ddd-x x-domain\" data-count=\"0\" data-empty><header class=\"x-head\"><h2>The domain, as a tree</h2><p class=\"x-lede\">Every context, what it owns and how it is built.</p></header><p class=\"x-empty\">Nothing here yet: step 3 (decompose) draws the bounded contexts this tree starts from.</p></section>",
+  "count": 0,
+  "empty": true
+}

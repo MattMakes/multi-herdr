@@ -14,6 +14,8 @@ rules:
     justification: record progress in the session ledger
   - pattern: '"horch", "skills", "read"'
     justification: read a catalog skill that the bundle does not hold
+  - pattern: '"horch", "skills", "path"'
+    justification: print a stable path to a bundled skill or its script
   - pattern: '"horch", "done"'
     justification: mark session done and close own pane
   # The task ledger is outside the sandbox's writable roots, so each ledger

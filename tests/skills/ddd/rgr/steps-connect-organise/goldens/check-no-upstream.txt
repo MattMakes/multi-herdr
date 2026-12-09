@@ -1,0 +1,5 @@
+rc=0
+--- stdout
+  info  1 flow(s) for depth None — expected 4–7; fine only if the system has fewer boundary-crossing scenarios
+RESULT: OK — 0 error(s), 0 warning(s), 1 note(s)
+--- stderr

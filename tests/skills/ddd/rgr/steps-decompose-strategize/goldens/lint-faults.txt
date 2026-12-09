@@ -1,0 +1,52 @@
+rc=1
+--- stdout
+ERROR strategize: subdomain 'z' from decompose.json is not classified
+ERROR strategize: classified 'y' is not a subdomain in decompose.json
+ERROR strategize: subdomain 'g' classified more than once
+ERROR strategize: g: business_differentiation must be a number 0-10 (got 'x')
+ERROR strategize: g: model_complexity must be a number 0-10 (got -1)
+ERROR strategize: h: business_differentiation must be a number 0-10 (got 11)
+WARN  strategize: core_domains ['a'] != subdomains typed core ['a', 'd', 'e', 'f', 'i'] — set core_domains = ['a', 'd', 'e', 'f', 'i']
+WARN  strategize: 4 decisive cores ['d', 'e', 'f', 'i'] but scale_target.teams = 1 — one core per stream-aligned team is the healthy shape: demote one (log the assumption) or say which team owns both in a notes_for_downstream entry for organise
+WARN  strategize: a: core with differentiation 5 — core needs >= 7 (or 6 with complexity >= 6 and a goal); re-score or demote to supporting
+WARN  strategize: a: core sourced as buy — never buy or outsource the core; build (vendor components are fine, the model is ours)
+WARN  strategize: a: genesis evolution but sourcing=buy — nothing to buy yet; this is an experiment/bet
+WARN  strategize: a: core with transaction-script — rules will scatter; use domain-model (or active-record only if complexity <= 3)
+WARN  strategize: a: core with low investment — the core gets the best people and the modelling time
+WARN  strategize: a: rationale too thin (4 chars) — name the goal (or that none applies), the alternative the customer has today (or 'no alternative known') and the rule that fired
+WARN  strategize: a: future_direction missing (required at depth standard)
+WARN  strategize: b: generic with differentiation 5 — if customers pick us for this it is not generic
+WARN  strategize: b: generic but sourcing=build — buy/open-source unless a constraint forbids it (say which)
+WARN  strategize: b: commodity evolution but sourcing=build — commodity means buy the utility
+WARN  strategize: b: generic with domain-model — integrate, don't model; use transaction-script glue
+WARN  strategize: b: generic with high investment — integration only
+WARN  strategize: b: goal_ids ['G9'] are not understand goals ['G1']
+WARN  strategize: b: future_direction missing (required at depth standard)
+WARN  strategize: c: supporting with differentiation 8 — core in disguise? promote or lower the score
+WARN  strategize: c: supporting with complexity 8 — suspect supporting: accidental complexity to reduce, or a hidden core
+WARN  strategize: c: supporting with event sourcing — over-engineering; active-record or transaction-script
+WARN  strategize: c: event-sourced but history_is_asset is false — set history_is_asset: true with the need in the rationale, or use domain-model
+WARN  strategize: c: sourcing=open-source with event-sourced-domain-model — you do not model a vendor's problem
+WARN  strategize: c: goal_ids must be a list of goal ids ([] = no goal applies), got 'G1'
+WARN  strategize: d: core with complexity 9 on active-record — invariants belong in an aggregate; use domain-model
+WARN  strategize: d: rationale does not reference an understand goal (G1, G2, …) — add goal_ids: ["G1"] (or [] for none), or say 'no goal applies' in the rationale
+WARN  strategize: d: evolution_rationale must be a string
+WARN  strategize: d: evolution missing (required at depth standard)
+WARN  strategize: f: event-sourced but history_is_asset is unset and the rationale names no audit/money/temporal/analytics need — set history_is_asset: true with the need in the rationale, or use domain-model
+WARN  strategize: f: rationale does not reference an understand goal (G1, G2, …) — add goal_ids: ["G1"] (or [] for none), or say 'no goal applies' in the rationale
+WARN  strategize: g: rationale too thin (0 chars) — name the goal (or that none applies), the alternative the customer has today (or 'no alternative known') and the rule that fired
+WARN  strategize: g: evolution missing (required at depth standard)
+WARN  strategize: g: future_direction missing (required at depth standard)
+WARN  strategize: h: supporting with differentiation 11 — core in disguise? promote or lower the score
+WARN  strategize: h: rationale too thin (0 chars) — name the goal (or that none applies), the alternative the customer has today (or 'no alternative known') and the rule that fired
+WARN  strategize: h: evolution missing (required at depth standard)
+WARN  strategize: h: future_direction missing (required at depth standard)
+WARN  strategize: y: evolution missing (required at depth standard)
+WARN  strategize: y: future_direction missing (required at depth standard)
+WARN  strategize: bets is empty — record at least one big bet (or state that there is none and why)
+WARN  strategize: chart_mermaid missing or not a quadrantChart — run ddd strategize render <ddd-dir> --update-json
+WARN  strategize: inputs does not list ddd/03-decompose/decompose.json
+NOTE  strategize: a: core with complexity 3 — short-term or hidden core; keep the architecture light and name the next core in future_direction
+NOTE  strategize: e: history_is_asset is true but pattern is domain-model — event-sourced-domain-model would fit; otherwise set history_is_asset: false
+lint: 6 error(s), 40 warning(s), 2 note(s); 11 subdomains, core = ['a', 'd', 'e', 'f', 'i'], decisive = ['d', 'e', 'f', 'i']
+--- stderr

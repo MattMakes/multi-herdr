@@ -1,0 +1,6 @@
+ddd-code deliverable check: <DDD_DIR>
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+removed <DDD_DIR>/09-code/.prefill (pre-fill briefs are scaffolding; ddd code prefill regenerates them)
+
+RESULT: OK

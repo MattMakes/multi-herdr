@@ -1,0 +1,11 @@
+Coverage before: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Node v24.10.0. 40 tests, 40 pass. No test file loads an area file, so the report does not list them; each has 0 coverage.
+
+file                                              | line % | branch % | funcs %
+steps/ddd-connect/inputs.mjs                      |   0.00 |     0.00 |    0.00
+steps/ddd-connect/render.mjs                      |   0.00 |     0.00 |    0.00
+steps/ddd-organise/brief.mjs                      |   0.00 |     0.00 |    0.00
+steps/ddd-organise/check.mjs                      |   0.00 |     0.00 |    0.00
+steps/ddd-organise/mermaid.mjs                    |   0.00 |     0.00 |    0.00
+steps/ddd-organise/organise-lib.mjs               |   0.00 |     0.00 |    0.00
+

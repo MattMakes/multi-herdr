@@ -13,7 +13,7 @@ phase: plan
 # sends the approved scripts through the video pipeline. Both orchestrators
 # name it; it belongs to no phase.
 skills: [orchestrate, ship-run, grill]
-available_skills: [decision-options, game-overhaul-brief, make-videos, skill-creator]
+available_skills: [ddd-orchestrate, decision-options, game-overhaul-brief, make-videos, skill-creator]
 model: fable
 effort: medium
 compact_window: 300000

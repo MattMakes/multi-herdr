@@ -1,0 +1,6 @@
+{
+  "base": "empty",
+  "files": {
+    "manifest.json": { "project": "missing" }
+  }
+}

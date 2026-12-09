@@ -1,0 +1,11 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Commit: 6f2d1d2c8. Result: 40 tests, 40 pass, 0 fail.
+The coverage table has no row for an area file: no test loads an area file in the test process.
+The upstream golden harness (tests/skills/ddd/upstream/golden.mjs) runs the area commands as child processes, but it is not a .test.mjs file, so the check does not run it.
+
+file | line % | branch % | funcs %
+skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs | 0.00 | 0.00 | 0.00
+skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs | 0.00 | 0.00 | 0.00
+skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs | 0.00 | 0.00 | 0.00
+skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs | 0.00 | 0.00 | 0.00
+skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs | 0.00 | 0.00 | 0.00

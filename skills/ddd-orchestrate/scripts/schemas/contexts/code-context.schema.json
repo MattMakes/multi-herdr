@@ -1,0 +1,484 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "ddd/contexts/code-context.schema.json",
+  "title": "code context partial",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "context",
+    "produced_at",
+    "context_spec",
+    "assumptions",
+    "open_questions",
+    "decisions",
+    "notes_for_downstream"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer"
+    },
+    "context": {
+      "type": "string"
+    },
+    "produced_at": {
+      "type": "string"
+    },
+    "context_spec": {
+      "type": "object",
+      "properties": {
+        "context": {
+          "type": "string"
+        },
+        "implementation_pattern": {
+          "type": "string",
+          "enum": [
+            "transaction-script",
+            "active-record",
+            "domain-model",
+            "event-sourced-domain-model"
+          ]
+        },
+        "deployable": {
+          "type": "string"
+        },
+        "module_path": {
+          "type": "string"
+        },
+        "aggregates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "root_entity": {
+                "type": "string"
+              },
+              "entities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "value_objects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "invariants": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "commands": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "state_transitions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "canvas_path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "root_entity",
+              "invariants",
+              "commands",
+              "events"
+            ]
+          }
+        },
+        "domain_services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "responsibility": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "application_services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "driving",
+                  "driven"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ]
+          }
+        },
+        "adapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "port": {
+                "type": "string"
+              },
+              "implementation": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "port",
+              "implementation"
+            ]
+          }
+        },
+        "read_models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "source_events": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "invariant": {
+                "type": "string"
+              },
+              "test": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "invariant",
+              "test"
+            ]
+          }
+        },
+        "design_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "implementation_pattern",
+        "deployable",
+        "module_path",
+        "aggregates",
+        "application_services",
+        "ports"
+      ]
+    },
+    "language": {
+      "type": "string"
+    },
+    "framework": {
+      "type": "string"
+    },
+    "architecture_style": {
+      "type": "string",
+      "enum": [
+        "hexagonal",
+        "onion",
+        "clean",
+        "vertical-slice",
+        "layered"
+      ]
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "confidence"
+        ]
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "owner": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "blocking"
+        ]
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^D\\d+$"
+          },
+          "question": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "boundary",
+              "ownership",
+              "classification",
+              "sourcing",
+              "topology",
+              "integration",
+              "foundation"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "pros": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "cons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "risks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "diagram": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "summary"
+              ]
+            }
+          },
+          "chosen": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "would_flip_if": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "made_by": {
+            "type": "string",
+            "enum": [
+              "strategist",
+              "user",
+              "step"
+            ]
+          },
+          "records": {
+            "type": "object",
+            "properties": {
+              "assumption": {
+                "type": "string"
+              },
+              "open_question": {
+                "type": "string"
+              }
+            }
+          },
+          "supersedes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "kind",
+          "options"
+        ]
+      }
+    },
+    "notes_for_downstream": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "language",
+              "boundary",
+              "process",
+              "risk",
+              "decision",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "for"
+        ]
+      }
+    },
+    "deprecated": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "collection": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ]
+      }
+    }
+  }
+}

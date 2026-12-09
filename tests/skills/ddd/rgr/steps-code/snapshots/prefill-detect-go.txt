@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+{
+  "root": "<ROOT>",
+  "language": "go",
+  "framework": "gin",
+  "orm": "gorm",
+  "bus": null,
+  "test_framework": "testing + testify",
+  "evidence": [
+    "go.mod"
+  ],
+  "src_dirs": [],
+  "test_dirs": [],
+  "hint": null
+}
+--- stderr

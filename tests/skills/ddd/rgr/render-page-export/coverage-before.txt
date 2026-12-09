@@ -1,0 +1,19 @@
+Coverage before: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Node v24.10.0. Commit f7c6bb6d4. 135 tests, 135 pass.
+export/blueprint.mjs and page/page.js are not in the report: no test loads them, so each has 0 coverage. page.js runs only in a browser.
+
+file                         | line % | branch % | funcs %
+explorers/artifacts.mjs      |    100 |    90.18 |    93.1
+explorers/contracts.mjs      |  95.22 |    52.14 |      92
+explorers/decisions.mjs      |  88.55 |    70.63 |    87.5
+explorers/domain.mjs         |  97.17 |    55.56 |   97.56
+explorers/everything.mjs     |    100 |       50 |     100
+explorers/html.mjs           |    100 |    83.45 |   97.62
+explorers/index.mjs          |    100 |    64.29 |     100
+explorers/stores.mjs         |  84.43 |    45.07 |   84.62
+page/balance.mjs             |    100 |    71.43 |     100
+page/css.mjs                 |    100 |    83.33 |     100
+page/sections.mjs            |    100 |    54.69 |     100
+page/worklist.mjs            |    100 |    76.54 |     100
+export/blueprint.mjs         |   0.00 |     0.00 |    0.00
+page/page.js                 |   0.00 |     0.00 |    0.00

@@ -438,6 +438,7 @@ pub(crate) fn requirement_problems(
         Requirement::Rust,
         Requirement::GitLfs,
         Requirement::Docker,
+        Requirement::Node,
     ]
     .into_iter()
     .filter_map(|requirement| {
@@ -482,6 +483,7 @@ fn problems_for(
         Requirement::GitLfs => {
             git_lfs_problem(path, pathext, git).or_else(|| project.and_then(lfs_rule_problem))
         }
+        Requirement::Node => node_problem(path, pathext),
     };
     let lfs = (requirement == Requirement::Godot && project.is_some_and(godot_lfs_rules))
         .then(|| git_lfs_problem(path, pathext, git))
@@ -618,6 +620,46 @@ fn antigravity_problem(
             bin.display()
         )
     })
+}
+
+const NODE_MIN_MAJOR: u32 = 18;
+const NODE_NEED: &str = "Install Node.js 18 or newer (https://nodejs.org or `brew install node`).";
+
+fn node_problem(path: Option<&OsStr>, pathext: Option<&str>) -> Option<String> {
+    let Some(bin) = process::which(path, pathext, "node") else {
+        return Some(format!("node not found on PATH. {NODE_NEED}"));
+    };
+    let mut cmd = Command::new(&bin);
+    cmd.arg("--version");
+    for key in horch_core::harness::launch::FORBIDDEN_ENV {
+        cmd.env_remove(key);
+    }
+    let out = match cmd.output() {
+        Ok(out) => out,
+        Err(e) => return Some(format!("could not run {}: {e}. {NODE_NEED}", bin.display())),
+    };
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if !out.status.success() {
+        return Some(format!(
+            "`node --version` failed ({}). {NODE_NEED}{}",
+            out.status,
+            said("node", &combined)
+        ));
+    }
+    match parse_semver(&combined) {
+        None => Some(format!(
+            "`node --version` did not report a version (needed Node.js 18 or newer). {NODE_NEED}{}",
+            said("node", &combined)
+        )),
+        Some((major, minor, patch)) if major < NODE_MIN_MAJOR => Some(format!(
+            "node {major}.{minor}.{patch} is too old. {NODE_NEED}"
+        )),
+        Some(_) => None,
+    }
 }
 
 fn said(tool: &str, text: &str) -> String {
@@ -1739,6 +1781,132 @@ mod tests {
         assert_eq!(godot_version("warning: x\n5.0.dev1.custom\n"), Some((5, 0)));
         assert_eq!(godot_version("3.6.stable\n"), Some((3, 6)));
         assert_eq!(godot_version("Godot Engine\n"), None);
+    }
+
+    fn roster_requiring_node() -> Roster {
+        let mut r = Roster::builtin().unwrap();
+        r.insert_for_test(Teammate {
+            name: "node-test".into(),
+            brief_description: "Node".into(),
+            requires: vec![Requirement::Node],
+            ..Teammate::default()
+        });
+        r
+    }
+
+    fn fake_node(version: &str, code: i32) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n[ \"$1\" = --version ] || exit 99\n\
+             echo '{version}'\nexit {code}\n"
+        );
+        assert!(
+            crate::test_support::write_warmed(&dir.path().join("node"), &script, &["warm"])
+                .status
+                .success()
+        );
+        dir
+    }
+
+    fn node_problems(roster: &Roster, path: &Path) -> Vec<String> {
+        requirement_problems(
+            roster,
+            Some(path.as_os_str()),
+            None,
+            HostTools::default(),
+            Path::new("git"),
+            None,
+        )
+        .into_iter()
+        .filter(|p| p.starts_with("node "))
+        .collect()
+    }
+
+    #[test]
+    fn node_is_not_checked_unless_an_offered_teammate_needs_it() {
+        let empty = tempfile::tempdir().unwrap();
+        let facts = |names: [&str; 2]| {
+            Roster::builtin()
+                .unwrap()
+                .with_project_facts(horch_core::roster::ProjectFacts::from_names(names))
+        };
+        assert!(node_problems(&facts(["Cargo.toml", "src"]), empty.path()).is_empty());
+
+        let problems = node_problems(&facts(["Cargo.toml", "ddd"]), empty.path());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("ddd-"), "{}", problems[0]);
+        assert!(problems[0].contains("node not found"), "{}", problems[0]);
+        assert!(
+            problems[0].contains("https://nodejs.org"),
+            "{}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn missing_node_is_reported_with_an_install_hint() {
+        let empty = tempfile::tempdir().unwrap();
+        let problems = node_problems(&roster_requiring_node(), empty.path());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("node-test"), "{}", problems[0]);
+        assert!(problems[0].contains("node not found"), "{}", problems[0]);
+        assert!(
+            problems[0].contains("Node.js 18 or newer"),
+            "{}",
+            problems[0]
+        );
+        assert!(
+            problems[0].contains("https://nodejs.org"),
+            "{}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn node_below_18_is_reported() {
+        let old = fake_node("v16.20.2", 0);
+        let problems = node_problems(&roster_requiring_node(), old.path());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("16.20.2"), "{}", problems[0]);
+        assert!(
+            problems[0].contains("Node.js 18 or newer"),
+            "{}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn node_without_a_version_or_failing_is_reported() {
+        let odd = fake_node("hello", 0);
+        let problems = node_problems(&roster_requiring_node(), odd.path());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("did not report a version"),
+            "{}",
+            problems[0]
+        );
+        assert!(problems[0].contains("node said: hello"), "{}", problems[0]);
+
+        let failing = fake_node("broken install", 3);
+        let problems = node_problems(&roster_requiring_node(), failing.path());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("node --version"), "{}", problems[0]);
+        assert!(
+            problems[0].contains("node said: broken install"),
+            "{}",
+            problems[0]
+        );
+    }
+
+    #[test]
+    fn node_18_or_newer_is_fine() {
+        for version in ["v18.0.0", "v22.12.0"] {
+            let dir = fake_node(version, 0);
+            assert!(
+                node_problems(&roster_requiring_node(), dir.path()).is_empty(),
+                "{version}"
+            );
+        }
     }
 
     fn roster_requiring_rust() -> Roster {

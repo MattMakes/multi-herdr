@@ -4,6 +4,8 @@ mod brief;
 mod broker_client;
 #[path = "channel.rs"]
 mod channel;
+#[path = "ddd_fleet_gate1.rs"]
+mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]
 mod doctor_extras_reviewer;
 #[path = "doctor_extras_watchdog.rs"]

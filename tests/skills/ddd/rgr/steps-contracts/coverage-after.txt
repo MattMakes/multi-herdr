@@ -1,0 +1,11 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Tests: 93 passed, 0 failed.
+
+File         Line %  Branch %  Function %
+check.mjs     94.76     90.00       97.47
+lib.mjs       94.22     85.48       95.28
+prefill.mjs   95.97     87.86       95.60
+render.mjs    99.30     80.34       98.21
+
+Area line coverage went from 80.93% to 95.81%, weighted by the line count of each file.
+Upstream contracts goldens: 21 of 21 variants matched.

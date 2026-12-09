@@ -1,0 +1,64 @@
+{
+  "base": "mealkit",
+  "files": {
+    "manifest.json": { "title": null },
+    "01-understand/understand.json": {
+      "existing_systems": [
+        { "name": "Stripe", "role": "payments", "will": "integrate" },
+        { "name": "Spreadsheet", "role": "menus planning", "will": "replace" }
+      ]
+    },
+    "03-decompose/decompose.json": {
+      "subdomains": [
+        { "id": "subscriptions", "name": "Subscriptions" },
+        { "id": "billing", "name": "Billing | Invoices" },
+        { "id": "fulfilment", "name": "Fulfilment" },
+        { "id": "payments", "name": "Payments", "events": ["week-charged"] },
+        { "id": "routing", "name": "42 routing" },
+        { "id": "labels", "name": "Labels" },
+        { "id": "menus", "name": "Menus", "description": "the planning sheet" },
+        { "id": "misc", "name": "Misc" },
+        { "id": "ops", "name": "Ops" }
+      ],
+      "bounded_contexts": [
+        { "id": "subscriptions", "subdomains": ["subscriptions", "payments"] },
+        { "id": "billing", "subdomains": ["billing"] },
+        { "id": "fulfilment", "subdomains": ["fulfilment", "routing", "labels"], "wraps": ["courier", "dhl"] },
+        { "id": "ops", "subdomains": ["ops", "menus", "misc"] },
+        { "id": "empty", "subdomains": ["not-classified"] }
+      ],
+      "relationships": [
+        { "id": "R1", "upstream": "billing", "downstream": "subscriptions", "pattern": "conformist" },
+        { "id": "R2", "upstream": "subscriptions", "downstream": "fulfilment", "pattern": "customer-supplier" },
+        { "id": "R3", "upstream": "billing", "downstream": "nowhere", "pattern": "conformist" },
+        { "id": "R4", "upstream": "empty", "downstream": "subscriptions", "pattern": "conformist" },
+        { "id": "R5", "upstream": "billing", "downstream": "billing", "pattern": "conformist" }
+      ]
+    },
+    "04-strategize/strategize.json": {
+      "summary": "  Where the effort goes.  ",
+      "plain_words": { "what": "", "decided": "Subscriptions is core.", "assumed": " ", "riskiest": "Wrong core." },
+      "investment_summary": "Spend on subscriptions.",
+      "wardley_narrative": " Billing is a commodity. ",
+      "deprecated": [{ "subdomain": "legacy", "reason": "folded | gone" }],
+      "assumptions": [],
+      "open_questions": [{ "id": "Q1", "text": "Who owns routing?", "blocking": true }],
+      "notes_for_downstream": [{ "id": "N1", "text": "line one\nline two" }, { "id": "N2", "for": ["connect", "code"], "kind": "risk", "text": "t" }],
+      "bets": [
+        { "id": "B1", "text": "Choice UX drives retention", "risk": "unvalidated", "validate_by": "A/B test", "subdomains": ["subscriptions"] },
+        { "id": "B2", "text": "Plain bet" }
+      ],
+      "classifications": [
+        { "subdomain": "subscriptions", "type": "core", "business_differentiation": 8, "model_complexity": 6, "evolution": "custom", "sourcing": "build", "implementation_pattern": "domain-model", "investment": "high", "rationale": "G1", "goal_ids": ["G1"], "evolution_rationale": "new", "purpose_alignment": "differentiating", "chart_pattern": "decisive core" },
+        { "subdomain": "billing", "type": "generic", "business_differentiation": 1, "model_complexity": 2, "sourcing": "buy", "implementation_pattern": "transaction-script", "investment": "low", "goal_ids": [] },
+        { "subdomain": "fulfilment", "type": "supporting", "business_differentiation": 4, "model_complexity": 4, "sourcing": "build", "implementation_pattern": "active-record", "investment": "medium" },
+        { "subdomain": "payments", "type": "generic", "business_differentiation": 4, "model_complexity": 4, "sourcing": "open-source", "implementation_pattern": "transaction-script" },
+        { "subdomain": "routing", "type": "supporting", "business_differentiation": 4, "model_complexity": 4, "sourcing": "build", "implementation_pattern": "event-sourced-domain-model" },
+        { "subdomain": "labels", "type": "generic", "business_differentiation": "x", "model_complexity": 12.5, "sourcing": "buy", "implementation_pattern": "transaction-script" },
+        { "subdomain": "menus", "type": "generic", "business_differentiation": 1, "model_complexity": 2, "sourcing": "buy" },
+        { "subdomain": "misc", "type": "mystery", "business_differentiation": 1.25, "model_complexity": 1.25, "sourcing": "buy" },
+        { "subdomain": "ops", "type": "supporting", "business_differentiation": 0, "model_complexity": 0, "implementation_pattern": "weird" }
+      ]
+    }
+  }
+}
