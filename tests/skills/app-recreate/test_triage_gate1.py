@@ -393,6 +393,9 @@ class TestApplicationTriage(TriageGate1Case):
             "call inside a subscript": ({"app/d.py": (
                 "import os\nimport requests\n\nenv = os.environ.copy()\nenv[send(env)] = 1\n"
                 "requests.get(\"https://example.com\")\n")}, 4),
+            "closed shell substitutions": ({"app/status.sh": (
+                "printf \"%s\\n\" $(curl -fsS https://status.example.invalid/health) "
+                "\"$(printenv | wc -l)\"\n")}, 1),
         }
         for name, (files, line) in others.items():
             with self.subTest(name):

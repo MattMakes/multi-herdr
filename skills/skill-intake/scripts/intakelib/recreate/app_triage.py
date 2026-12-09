@@ -225,6 +225,10 @@ class _Quotes:
             self.quote = ch
         return self.quote is None
 
+    def bare(self, ch: str) -> bool:
+        was = self.escaped
+        return self.outside(ch) and not (was or self.escaped)
+
     def _literal(self, ch: str) -> bool:
         was = self.escaped
         self.escaped = not was and ch == "\\"
@@ -257,11 +261,14 @@ def _closed_args(text: str, start: int) -> str | None:
 
 
 def _command_args(text: str, start: int) -> str | None:
-    quotes = _Quotes()
-    end = next((i for i in range(start, len(text)) if quotes.outside(text[i]) and text[i] in SHELL_ENDS), None)
-    if end is None and quotes.quote:
-        return None
-    return text[start:end]
+    depth, quotes = 0, _Quotes()
+    for i in range(start, len(text)):
+        if not quotes.bare(text[i]):
+            continue
+        depth += PARENS.get(text[i], 0)
+        if depth < 0 or (depth == 0 and text[i] in SHELL_ENDS):
+            return text[start:i]
+    return None if quotes.quote else text[start:]
 
 
 def _call_args(text: str, m: re.Match) -> str | None:
@@ -299,7 +306,7 @@ def _statements(line: str) -> list[str]:
         return [line]
     quotes, parts, start = _Quotes(), [], 0
     for i, ch in enumerate(line):
-        if quotes.outside(ch) and ch == ";":
+        if quotes.bare(ch) and ch == ";":
             parts.append(line[start:i])
             start = i + 1
     parts.append(line[start:])
