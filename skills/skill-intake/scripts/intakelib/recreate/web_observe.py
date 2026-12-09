@@ -550,10 +550,6 @@ def checked_artifact(rel: str, data: dict, kind: str) -> bytes:
     return body
 
 
-def write_artifact(c: Path, rel: str, data: dict, kind: str) -> None:
-    runner.write_under(c, rel, checked_artifact(rel, data, kind))
-
-
 def _read_regular(fd: int, limit: int) -> bytes:
     with os.fdopen(fd, "rb") as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
@@ -1045,7 +1041,7 @@ def _check_navigations(steps: list[dict], allow: cdp.Allowlist) -> None:
 def _check_shape(doc) -> None:
     if not isinstance(doc, dict) or set(doc) - {"name", "storage_seed", "steps"}:
         raise _field_error("scenario", "must be an object with name, steps and an optional storage_seed")
-    if not isinstance(doc.get("name"), str) or not NAME.match(doc["name"]):
+    if not isinstance(doc.get("name"), str) or not NAME.fullmatch(doc["name"]):
         raise _field_error("name", "must be 1 to 100 letters, digits, '.', '_' or '-'")
 
 
@@ -1836,5 +1832,8 @@ def scenario_record(plan: LivePlan, name: str, result: LiveResult) -> dict:
             "status": "passed" if passed(capture, result.steps) else "failed", "steps": result.steps,
             "teardown": {"disposed": result.disposed}, "coverage_unknowns": capture["coverage_unknowns"]}
     record = redacted(data, plan.out.declared, Counter(), Counter())
-    write_artifact(plan.out.c, f"runs/{capture['capture_id']}/scenario.json", record, "scenario")
+    rel = f"runs/{capture['capture_id']}/scenario.json"
+    body = checked_artifact(rel, record, "scenario")
+    with state.transition(plan.out.task):
+        authority.record(plan.out.task, plan.out.c / rel, body)
     return record

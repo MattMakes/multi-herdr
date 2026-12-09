@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from base import RecreateTestCase, write_files
+from intakelib import index
 from intakelib.recreate import acquire_app, app_scan, authority, cdp, sourcemap, state, web_observe
 from test_cdp_client import ALLOWED, MockCdp, wait_for
 
@@ -627,6 +628,62 @@ class BundleImportTest(WebCase):
         self.assertIn("src/main.js", prints["paths"])
         self.assertTrue(prints["coverage"]["complete"])
 
+    def test_a_lone_surrogate_in_map_content_keeps_the_import(self):
+        self.record_prints()
+        source_map = ('{"version": 3, "sources": ["src/main.js"], "names": [], "mappings": "AAAA", '
+                      '"sourcesContent": ["var walrusSurrogateHolder = \\"\\ud800\\";\\n"]}')
+        root = write_files(self.tmp / "surrogate", {"dist/app.js": "var a;\n//# sourceMappingURL=app.js.map\n",
+                                                    "dist/app.js.map": source_map})
+        r = self.web("bundle", "--task", str(self.c), "--bundle", str(root))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        capture = self.capture_of(json.loads(r.stdout))
+        self.assertEqual(capture["scripts"][0]["source_map"]["status"], "decoded")
+        self.assertIn("walrusSurrogateHolder", self.prints()["identifiers"])
+
+    def test_map_originals_are_stored_on_c_so_every_fingerprint_has_a_readable_reference(self):
+        self.record_prints()
+        original = "".join(f"export function walrusOriginal{i}(alpha, beta) {{ return alpha * {i} + beta; }}\n"
+                           for i in range(40))
+        source_map = json.dumps({"version": 3, "sources": ["src/main.ts"], "names": [], "mappings": "AAAA",
+                                 "sourcesContent": [original]})
+        root = write_files(self.tmp / "originals", {"dist/app.js": "var a;\n//# sourceMappingURL=app.js.map\n",
+                                                    "dist/app.js.map": source_map})
+        capture = web_observe.import_bundle(self.out(), str(root))
+        [script] = capture["scripts"]
+        [stored] = script["originals"]
+        self.assertEqual(stored["name"], "src/main.ts")
+        self.assertTrue(stored["path"].startswith(f"runs/{capture['capture_id']}/scripts/"))
+        body = (self.c / stored["path"]).read_bytes()
+        self.assertEqual((hashlib.sha256(body).hexdigest(), len(body)), (stored["sha256"], stored["bytes"]))
+        references = set()
+        for path in [script["path"], stored["path"]]:
+            references |= index.shingles((self.c / path).read_text(encoding="utf-8"))
+        wanted = set(self.prints()["shingles"])
+        self.assertGreater(len(wanted), 0)
+        self.assertEqual(wanted - references, set())
+
+    def test_an_invalid_map_url_leaves_the_coverage_incomplete(self):
+        self.record_prints()
+        root = write_files(self.tmp / "badurl", {"a.js": "var a;\n//# sourceMappingURL=http://[bad/a.js.map\n"})
+        capture = web_observe.import_bundle(self.out(), str(root))
+        self.assertEqual(capture["scripts"][0]["source_map"]["error"], "url_invalid")
+        prints = self.prints()
+        self.assertFalse(prints["coverage"]["complete"])
+        self.assertIsNotNone(app_scan.coverage_problem(prints))
+
+    def test_a_merged_fingerprint_record_over_the_read_limit_keeps_the_last_trusted_record(self):
+        self.record_prints()
+        before = self.prints()
+        names = "".join(f"var walrusName{i} = {i};\n" for i in range(200))
+        root = write_files(self.tmp / "large", {"a.js": names})
+        limit = len(json.dumps(before, indent=2)) + 200
+        with patch.object(authority, "MAX_BYTES", limit):
+            with self.assertRaises(web_observe.WebError) as caught:
+                web_observe.import_bundle(self.out(), str(root))
+        self.assertEqual(caught.exception.code, "fingerprints_too_large")
+        self.assertEqual(self.prints(), before)
+        self.assertEqual(list((self.c / "runs").glob("*/capture.json")), [])
+
     def test_a_capture_is_published_only_after_the_fingerprint_commit(self):
         authority.record(self.t, self.c / "fingerprints.json", {"identifiers": [], "shingles": []})
         (self.c / "fingerprints.json").write_text('{"identifiers": [], "shingles": [], "x": 1}')
@@ -769,6 +826,42 @@ class HarImportTest(WebCase):
         self.assertEqual(sorted(rows), ["DELETE", "GET"])
         self.assertEqual(rows["DELETE"]["redirects"], [])
         self.assertEqual(rows["GET"]["redirects"], [{"url": ALLOWED + "/form", "status": 303, "method": "POST"}])
+
+    def test_two_requests_a_redirect_could_lead_to_are_kept_apart_and_reported(self):
+        capture = self.import_entries([
+            self.exchange(ALLOWED + "/form", "POST", 303, "/result"),
+            self.exchange(ALLOWED + "/result", "GET"),
+            self.exchange(ALLOWED + "/result", "GET"),
+        ])
+        rows = [(tx["method"], tx["url"], tx["redirects"]) for tx in capture["http"]]
+        self.assertEqual(sorted(rows, key=str), sorted([("POST", ALLOWED + "/form", []),
+                                                        ("GET", ALLOWED + "/result", []),
+                                                        ("GET", ALLOWED + "/result", [])], key=str))
+        self.assertIn({"kind": "redirect", "value": ALLOWED + "/result", "reason": web_observe.REDIRECT_REASON},
+                      capture["coverage_unknowns"])
+
+    def test_a_script_the_export_left_without_its_body_leaves_the_coverage_incomplete(self):
+        authority.record(self.t, self.c / "fingerprints.json", acquire_app.Fingerprints().as_json())
+        self.import_entries([
+            self.exchange(ALLOWED + "/a.js", content={"mimeType": "application/javascript", "size": 50}),
+            self.exchange(ALLOWED + "/b.js", content={"mimeType": "application/javascript", "text": "var b;\n"}),
+        ])
+        prints = json.loads(authority.check(self.t, self.c / "fingerprints.json"))
+        self.assertFalse(prints["coverage"]["complete"])
+        self.assertIn({"path": ALLOWED + "/a.js", "reason": "body_missing"}, prints["coverage"]["omitted"])
+
+    def test_discovered_routes_are_charged_at_their_full_written_size(self):
+        hrefs = "".join(f'<a href="/{"r" * 300}{i}">x</a>' for i in range(12))
+        path = self.tmp / "routes.har"
+        path.write_text(json.dumps({"log": {"entries": [
+            self.exchange(ALLOWED + "/home", content={"mimeType": "text/html", "text": hrefs})]}}))
+        out = web_observe.Output(self.t, [])
+        with patch.object(web_observe, "CAPTURE_BUDGET", 4800):
+            capture = web_observe.import_har(out, str(path), cdp.Allowlist([ALLOWED]), [ALLOWED])
+        routes = [u for u in capture["coverage_unknowns"] if u["kind"] == "route"]
+        written = len(json.dumps(capture["routes"])) + len(json.dumps(routes))
+        self.assertLess(written, 4800)
+        self.assertGreater(capture["omitted"].get("capture_budget", 0), 0)
 
     def test_a_redirect_without_a_follower_is_kept_and_reported(self):
         capture = self.import_entries([self.exchange(ALLOWED + "/a", "GET", 302, "/b")])
@@ -1124,6 +1217,23 @@ class LiveCaptureTest(WebCase):
             ("Page.frameNavigated", {"frame": {"id": "F1", "url": ALLOWED + "/home", "loaderId": "L2"}})]
         r = self.capture(mock)
         self.assertEqual(r.returncode, 1, r.stderr)
+        capture = self.capture_of(json.loads(r.stdout))
+        self.assertIn({"kind": "document", "url": ALLOWED + "/home"}, [
+            {"kind": n["kind"], "url": n["url"]} for n in capture["navigations"]])
+
+    def test_events_the_client_queue_dropped_fail_the_capture(self):
+        mock = WebMock(self)
+        with patch.object(cdp, "MAX_EVENTS", 3):
+            plan = web_observe.LivePlan(web_observe.Output(self.t, []), mock.server.ws_url,
+                                        cdp.Allowlist([ALLOWED]), [ALLOWED],
+                                        [{"action": "navigate", "url": ALLOWED + "/"}], None, 5.0)
+            result = web_observe.observe_live(plan)
+        self.assertGreater(result.capture["lost"], 0)
+        self.assertEqual(result.steps[0]["error"]["code"], "events_lost")
+        self.assertFalse(web_observe.passed(result.capture, result.steps))
+        coverage = json.loads(authority.check(self.t, self.c / "fingerprints.json"))["coverage"]
+        self.assertFalse(coverage["complete"])
+        self.assertIn("events_lost", [o["reason"] for o in coverage["omitted"]])
 
     def test_a_malformed_link_in_the_dom_keeps_the_snapshot(self):
         mock = WebMock(self)
@@ -1315,6 +1425,40 @@ class ScenarioTest(WebCase):
         self.assertEqual(record["status"], "failed")
         self.assertIn({"what": "origin", "code": "origin_refused"}, capture["failures"])
 
+    def test_a_page_load_refused_during_step_evidence_stops_the_next_action(self):
+        mock = WebMock(self)
+        mock.events_on["Network.getCookies"] = [("Fetch.requestPaused", {
+            "requestId": "P4", "request": {"url": "http://evil.test/early"}, "resourceType": "Document",
+            "frameId": "F1"})]
+        r = self.run_scenario(mock, {"name": "early", "steps": [
+            {"action": "navigate", "url": ALLOWED + "/"},
+            {"action": "click", "selector": "#ok"},
+        ]})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        record, _ = self.result(r)
+        self.assertEqual([s["status"] for s in record["steps"]], ["failed", "cancelled"])
+        self.assertEqual(record["steps"][0]["error"]["code"], "origin_refused")
+        clicks = [c for c in mock.commands("Runtime.evaluate") if ".click()" in c["params"]["expression"]]
+        self.assertEqual(clicks, [])
+
+    def test_a_scenario_is_recorded_in_the_authority_root(self):
+        mock = WebMock(self)
+        r = self.run_scenario(mock, {"name": "recorded", "steps": [{"action": "navigate", "url": ALLOWED + "/"}]})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        path = self.c / json.loads(r.stdout)["scenario"]
+        self.assertEqual(authority.trusted(self.t, path).doc["name"], "recorded")
+        path.write_text(path.read_text().replace('"passed"', '"failed"'))
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.trusted(self.t, path)
+
+    def test_a_name_with_a_final_newline_is_refused_before_chrome(self):
+        mock = WebMock(self)
+        r = self.run_scenario(mock, {"name": "ok\n", "steps": [{"action": "navigate", "url": ALLOWED + "/"}]})
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("scenario_invalid", r.stderr)
+        self.assertEqual(mock.server.upgrades, 0)
+        self.assertEqual(list((self.c / "runs").glob("*/capture.json")), [])
+
     def test_a_browser_error_text_is_not_kept_in_the_step_message(self):
         mock = WebMock(self)
         mock.failing = {"Runtime.evaluate"}
@@ -1440,17 +1584,16 @@ class ScenarioTest(WebCase):
                   "status": "passed", "steps": [step], "teardown": {"disposed": True}, "coverage_unknowns": [],
                   "redaction": {"redacted": True, "count": 0, "kinds": {}}}
         with self.assertRaises(state.SchemaFailure):
-            web_observe.write_artifact(self.c, "bad.json", record, "scenario")
+            web_observe.checked_artifact("bad.json", record, "scenario")
         for status, evidence in (("cancelled", web_observe._empty_evidence()), ("failed", None)):
             with self.subTest(status=status):
                 bad = {**record, "steps": [{**step, "status": status, "error": None, "evidence": evidence}]}
                 self.assertEqual(self.schema_errors(bad, "scenario"), [])
                 with self.assertRaises(state.SchemaFailure):
-                    web_observe.write_artifact(self.c, "bad.json", bad, "scenario")
+                    web_observe.checked_artifact("bad.json", bad, "scenario")
         shot = {"seq": 1, "step": None, "path": None, "sha256": None, "width": None, "height": None, "error": None}
         with self.assertRaises(state.SchemaFailure):
-            web_observe.write_artifact(self.c, "bad.json", {**self.minimal_capture(), "screenshots": [shot]},
-                                       "web-capture")
+            web_observe.checked_artifact("bad.json", {**self.minimal_capture(), "screenshots": [shot]}, "web-capture")
         self.assertFalse((self.c / "bad.json").exists())
 
     def minimal_capture(self) -> dict:
