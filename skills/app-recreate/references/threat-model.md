@@ -105,6 +105,13 @@ The sandbox (`sandbox-exec` on macOS, `bwrap` on Linux):
 - ends every process of the run at the end, at the time limit and at the
   output limit, also a process that left the process group.
 
+On Linux a denial gives other errors than on macOS: an unlisted path or a path
+in a hidden folder does not exist (`ENOENT`), a hidden file reads as empty, a
+write outside `cwd/` and `tmp/` fails with
+`EROFS`, `127.0.0.1` is the empty loopback of the run's own network namespace
+(`ECONNREFUSED`), and an external address is `ENETUNREACH`. `bwrap` also sets
+`PWD` to the start folder of the run.
+
 Exit 0 when cleanup succeeded, 1 when cleanup failed or the sandbox did not
 start the program (status `launch_error`), 2 caller mistake, 13
 refused because no OS sandbox works here or the sandbox refuses the run
