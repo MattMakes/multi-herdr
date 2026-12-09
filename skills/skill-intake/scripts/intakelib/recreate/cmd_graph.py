@@ -64,8 +64,11 @@ def _declared_only(capabilities: list[dict], earlier: _Earlier) -> list[dict]:
 
 def _graph(t: task.Task, capabilities: list[dict]) -> dict:
     inventory = _require(t, "inventory.json", "run recreate acquire first")
-    doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"], _declared_only(capabilities, _earlier(t)),
-                        anchor=t.c)
+    try:
+        doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"],
+                            _declared_only(capabilities, _earlier(t)), anchor=t.c)
+    except graph.SourceChanged as e:
+        raise TaskError(f"refused: {e}") from None
     doc["task_id"] = t.id
     return doc
 

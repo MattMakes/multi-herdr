@@ -335,6 +335,16 @@ class ImportGraphTest(RecreateTestCase):
         self.assertEqual(doc["summary"]["edges"], 0)
         self.assertEqual(doc["files"]["unread"], sorted(n["path"] for n in doc["files"]["nodes"]))
 
+    def test_graph_refuses_a_quarantine_file_that_changed_after_acquire(self):
+        c = self.acquired(DAG, [capability("core", ["core/"])])
+        target = c / "quarantine" / "src" / "core" / "models.py"
+        target.chmod(0o600)
+        target.write_text("import store.db\n", encoding="utf-8")
+        r = self.run_recreate("graph", "--task", str(c))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("core/models.py in the quarantine differs from its inventory record", r.stderr)
+        self.assertFalse((c / "graph.json").exists())
+
     def test_graph_refuses_a_task_with_a_gate1_decision(self):
         c = self.acquired(DAG, [capability("core", ["core/"])])
         self.graph(c)
@@ -607,6 +617,50 @@ class ResolveTest(unittest.TestCase):
                 capability("app", ["app/"])]
         units = {u["capability_id"]: (u["depends_on"], u["wave"]) for u in self.analyze(files, caps)["units"]["nodes"]}
         self.assertEqual(units["app"], (["init", "util"], 2))
+
+    def test_python_initializers_come_from_the_root_of_the_module(self):
+        files = tree(self.root, {"pkg/__init__.py": "", "src/pkg/mod.py": "", "main.py": "import pkg.mod\n"})
+        self.assertEqual(self.deps(self.analyze(files), "main.py"), ["src/pkg/mod.py"])
+
+    def test_a_missing_python_leaf_is_unresolved_beside_its_package(self):
+        files = tree(self.root, {"pkg/__init__.py": "", "main.py": "import pkg.missing\n"})
+        node = next(n for n in self.analyze(files)["files"]["nodes"] if n["path"] == "main.py")
+        self.assertEqual((node["depends_on"], node["unresolved"]), ([], 1))
+
+    def test_a_symbol_of_the_own_package_keeps_its_initializer(self):
+        files = tree(self.root, {"pkg/__init__.py": "REGISTRY = {}\n", "pkg/main.py": "from pkg import REGISTRY\n"})
+        caps = [capability("init", ["pkg/__init__.py"]), capability("app", ["pkg/main.py"])]
+        doc = self.analyze(files, caps)
+        self.assertEqual(self.deps(doc, "pkg/main.py"), ["pkg/__init__.py"])
+        units = {u["capability_id"]: (u["depends_on"], u["wave"]) for u in doc["units"]["nodes"]}
+        self.assertEqual(units, {"init": ([], 1), "app": (["init"], 2)})
+
+    def test_a_dense_valid_line_is_read_by_the_graph(self):
+        files = tree(self.root, {"local.py": "", "main.py": "import local\nrows = [" + ", ".join(["record"] * 200) + "]\n"})
+        doc = self.analyze(files)
+        self.assertEqual(self.deps(doc, "main.py"), ["local.py"])
+        self.assertEqual(doc["files"]["unread"], [])
+
+    def test_a_source_file_that_differs_from_its_inventory_record_refuses_the_graph(self):
+        from intakelib.recreate import graph
+
+        files = tree(self.root, {"pkg/util.py": "", "a.py": "import pkg.util\n"})
+        (self.root / "a.py").write_text("import other\n", encoding="utf-8")
+        with self.assertRaises(graph.SourceChanged) as caught:
+            self.analyze(files)
+        self.assertIn("a.py", str(caught.exception))
+
+    def test_many_disjoint_cycles_serialize_in_linear_time(self):
+        from intakelib.recreate import graph
+
+        n = 10000
+        edges = {f"{k}{side}": {f"{k}{other}"} for k in range(n) for side, other in (("a", "b"), ("b", "a"))}
+        layer = graph.layers(sorted(edges), edges)
+        start = time.monotonic()
+        rows = graph._cycle_rows("files", layer)
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertEqual(len(rows), n)
+        self.assertEqual(rows[0], {"level": "files", "members": ["0a", "0b"], "breaks": [{"from": "0b", "to": "0a"}]})
 
     def test_require_of_the_parent_folder_resolves_the_root_index(self):
         files = tree(self.root, {"index.js": "", "src/a.js": 'require("..");\n'})

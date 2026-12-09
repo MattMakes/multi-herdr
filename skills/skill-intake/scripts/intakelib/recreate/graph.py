@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import posixpath
 import re
@@ -19,6 +20,10 @@ JS_SUFFIX = re.compile(r"\.(?:js|jsx|mjs|cjs)$")
 SHELL_VAR_PREFIX = re.compile(r"^\$(?:\{[^}]*\}|\w+|\((?:[^()]|\([^()]*\))*\))/(.+)$")
 RUST_ROOT_FILES = ("mod.rs", "lib.rs", "main.rs")
 PY_INIT = "__init__.py"
+
+
+class SourceChanged(ValueError):
+    pass
 
 
 def _dir(path: str) -> str:
@@ -81,15 +86,13 @@ def _read_fd(fd: int) -> bytes | None:
         return fh.read(MAX_FILE_BYTES + 1)
 
 
-def _read(root: Tree, rel: str) -> str | None:
+def _read(root: Tree, rel: str) -> bytes | None:
     parts = _parts(rel)
     try:
         data = _read_fd(_open_beneath(root, parts)) if parts else None
     except OSError:
         return None
-    if data is None or len(data) > MAX_FILE_BYTES:
-        return None
-    return data.decode("utf-8", errors="replace")
+    return None if data is None or len(data) > MAX_FILE_BYTES else data
 
 
 def _family(language: str) -> str:
@@ -183,36 +186,39 @@ def _py_candidates(base: str, path: str) -> list[str | None]:
     return [stem + ".py", _plus(stem, "__init__.py")] if stem else ["__init__.py"]
 
 
-def _py_module(ix: _Index, bases: list[str | None], path: str) -> list[str]:
-    for base in bases:
-        hit = ix.first(_py_candidates(base, path)) if base is not None else []
-        if hit:
-            return hit
-    return []
-
-
 def _py_target(module: str, src: str) -> tuple[list[str | None], str]:
     level = len(module) - len(module.lstrip("."))
     bases = [_up(_dir(src), level - 1)] if level else list(dict.fromkeys(["", "src", _dir(src)]))
     return bases, module[level:].replace(".", "/")
 
 
-def _py_names(ix: _Index, bases: list[str | None], path: str, names: str) -> list[str]:
-    return [p for name in names.split(",") if name for p in _py_module(ix, bases, _plus(path, name))]
+class _PyHit(NamedTuple):
+    base: str
+    named: list[str]
+    module: list[str]
+    symbols: bool
 
 
-def _py_init(ix: _Index, bases: list[str | None], path: str) -> list[str]:
+def _py_in(ix: _Index, base: str, path: str, names: list[str]) -> _PyHit | None:
+    named = [ix.first(_py_candidates(base, _plus(path, name))) for name in names]
+    module = ix.first(_py_candidates(base, path))
+    found = [p for hit in named for p in hit]
+    if not (found or module):
+        return None
+    return _PyHit(base, found, module, not names or not all(named))
+
+
+def _py_root(ix: _Index, bases: list[str | None], path: str, names: list[str]) -> _PyHit | None:
     for base in bases:
-        stem = _join(base, path) if base is not None else None
-        hit = ix.first([_plus(stem, PY_INIT)]) if stem is not None else []
+        hit = _py_in(ix, base, path, names) if base is not None else None
         if hit:
             return hit
-    return []
+    return None
 
 
-def _py_packages(ix: _Index, bases: list[str | None], path: str) -> list[str]:
+def _py_packages(ix: _Index, base: str, path: str) -> list[str]:
     segments = path.split("/") if path else []
-    return [p for k in range(1, len(segments)) for p in _py_init(ix, bases, "/".join(segments[:k]))]
+    return [p for k in range(1, len(segments)) for p in ix.first([_plus(_plus(base, "/".join(segments[:k])), PY_INIT)])]
 
 
 def _own_package(target: str, src: str) -> bool:
@@ -220,17 +226,17 @@ def _own_package(target: str, src: str) -> bool:
     return posixpath.basename(target) == PY_INIT and (not folder or src.startswith(folder + "/"))
 
 
-def _py_found(ix: _Index, bases: list[str | None], path: str, names: str) -> list[str]:
-    return [*_py_names(ix, bases, path, names), *_py_module(ix, bases, path), *_py_packages(ix, bases, path)]
-
-
-def _py_from(ix: _Index, bases: list[str | None], path: str, names: str, src: str) -> list[str]:
-    return [p for p in dict.fromkeys(_py_found(ix, bases, path, names)) if not _own_package(p, src)]
+def _py_edges(ix: _Index, hit: _PyHit, path: str, src: str) -> list[str]:
+    inferred = [*([] if hit.symbols else hit.module), *_py_packages(ix, hit.base, path)]
+    kept = [p for p in inferred if not _own_package(p, src)]
+    return list(dict.fromkeys([*hit.named, *(hit.module if hit.symbols else []), *kept]))
 
 
 def _r_py(ix: _Index, spec: str, src: str) -> list[str]:
     module, names = spec.split(":", 1)
-    return _py_from(ix, *_py_target(module, src), names, src)
+    bases, path = _py_target(module, src)
+    hit = _py_root(ix, bases, path, [name for name in names.split(",") if name])
+    return _py_edges(ix, hit, path, src) if hit else []
 
 
 def _rs_self_dir(src: str) -> str:
@@ -515,7 +521,11 @@ def layers(nodes: list[str], edges: dict[str, set[str]]) -> dict:
 def _node_text(root: Tree, record: dict) -> str | None:
     if record.get("sha256") is None or record.get("bytes", 0) > MAX_FILE_BYTES:
         return None
-    return _read(root, record["path"])
+    data = _read(root, record["path"])
+    if data is not None and hashlib.sha256(data).hexdigest() != record["sha256"]:
+        raise SourceChanged(f"{record['path']} in the quarantine differs from its inventory record; "
+                            "the graph reads only the acquired bytes")
+    return None if data is None else data.decode("utf-8", errors="replace")
 
 
 def _scan_one(language: str, text: str | None) -> tokenizer.Scan | None:
@@ -719,10 +729,20 @@ def _file_graph(root: Tree, files: list[dict]) -> FileGraph:
     return FileGraph(nodes, edges, misses, [p for p in sorted(nodes) if p not in scans])
 
 
+def _breaks_by_cycle(section: dict) -> dict[int, list[dict]]:
+    index = {node: k for k, members in enumerate(section["cycles"]) for node in members}
+    grouped: dict[int, list[dict]] = defaultdict(list)
+    for b in section["breaks"]:
+        k = index.get(b["from"])
+        if k is not None and index.get(b["to"]) == k:
+            grouped[k].append(b)
+    return grouped
+
+
 def _cycle_rows(level: str, section: dict) -> list[dict]:
-    return [{"level": level, "members": members,
-             "breaks": [b for b in section["breaks"] if b["from"] in members and b["to"] in members]}
-            for members in section["cycles"]]
+    grouped = _breaks_by_cycle(section)
+    return [{"level": level, "members": members, "breaks": grouped[k]}
+            for k, members in enumerate(section["cycles"])]
 
 
 def analyze(root: Path, files: list[dict], capabilities: list[dict], anchor: Path | None = None) -> dict:
