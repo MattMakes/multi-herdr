@@ -1627,6 +1627,42 @@ class IsolationTest(StandinTestCase):
         self.assertEqual(cli.returncode, 143, err)
         self.assertFalse(alive(pid, 5.0))
 
+    def terminated_at(self, name: str, timeout: float) -> list[subprocess.Popen]:
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        started = []
+        original_start, original_teardown = cmd_standin._start, cmd_standin.runner.teardown
+
+        def terminate(point: str) -> None:
+            if point == name:
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        def start(*args) -> subprocess.Popen:
+            proc = original_start(*args)
+            started.append(proc)
+            self.addCleanup(stop, proc.pid)
+            terminate("after-start")
+            return proc
+
+        def teardown(*args) -> None:
+            terminate("before-teardown")
+            original_teardown(*args)
+
+        args = mock.Mock(bundle=str(self.bundle_path), no_sandbox=True, timeout=timeout,
+                         argv=["--", sys.executable, "-c", "import time; time.sleep(60)"])
+        with mock.patch.object(cmd_standin.sandbox, "kind", return_value=None), \
+                mock.patch.object(cmd_standin, "_start", side_effect=start), \
+                mock.patch.object(cmd_standin.runner, "teardown", side_effect=teardown):
+            self.assertEqual(cmd_standin._test(args), cmd_standin.TERMINATED_EXIT)
+        return started
+
+    def test_sigterm_while_the_test_command_starts_or_ends_leaves_no_child(self) -> None:
+        self.built()
+        for name, timeout in (("after-start", 30.0), ("before-teardown", 1.0)):
+            with self.subTest(name):
+                started = self.terminated_at(name, timeout)
+                self.assertEqual(len(started), 1)
+                self.assertIsNotNone(started[0].poll())
+
     def test_a_timed_out_test_command_leaves_no_child(self) -> None:
         self.built()
         pid_file = self.tmp / "child.pid"

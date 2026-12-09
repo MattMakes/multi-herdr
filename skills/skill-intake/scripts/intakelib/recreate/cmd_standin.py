@@ -14,6 +14,7 @@ import tempfile
 import threading
 import traceback
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -595,16 +596,46 @@ def run_marks(folder: str) -> tuple[str, str]:
     return deny, allow
 
 
+class Stop:
+    def __init__(self) -> None:
+        self.held = False
+        self.pending = False
+
+    def handle(self, signum, frame) -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if not self.held:
+            raise KeyboardInterrupt
+        self.pending = True
+
+    @contextmanager
+    def hold(self):
+        self.held = True
+        try:
+            yield
+        finally:
+            self.held = False
+        if self.pending:
+            self.pending = False
+            raise KeyboardInterrupt
+
+
+STOP = Stop()
+
+
 def _run_test(run: TestRun, port: int) -> int:
     with tempfile.TemporaryDirectory(prefix="standin-test-") as tmp, \
             tempfile.TemporaryDirectory(prefix="standin-marks-") as folder:
         tmp, marks = os.path.realpath(tmp), run_marks(folder)
-        proc = _start(run, tmp, port, marks)
+        procs = []
         try:
-            return _wait(proc, run.timeout)
+            with STOP.hold():
+                procs.append(_start(run, tmp, port, marks))
+            return _wait(procs[0], run.timeout)
         finally:
-            runner.teardown(proc, marks)
-            proc.wait()
+            with STOP.hold():
+                for proc in procs:
+                    runner.teardown(proc, marks)
+                    proc.wait()
 
 
 def _serve_for(bundle: dict, run: TestRun) -> tuple[str, int]:
@@ -634,7 +665,7 @@ def _print_test(run: TestRun, url: str, code: int) -> None:
 def _test(args) -> int:
     bundle = load_bundle(args.bundle)
     run = _test_run(args)
-    signal.signal(signal.SIGTERM, _interrupt_once)
+    signal.signal(signal.SIGTERM, STOP.handle)
     try:
         url, code = _serve_for(bundle, run)
     except KeyboardInterrupt:
@@ -645,11 +676,6 @@ def _test(args) -> int:
 
 
 def _interrupt(signum, frame) -> None:
-    raise KeyboardInterrupt
-
-
-def _interrupt_once(signum, frame) -> None:
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
