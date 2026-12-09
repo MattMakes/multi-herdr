@@ -15,6 +15,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 from base import (REPO, RECREATE, RecreateTestCase, approvals_file, approve_drafts, bind, decision_file, load_schema,
                   operator_decision)
@@ -51,12 +52,16 @@ DECISION = {"proceed": True, "target_language": "python", "destination_path": "/
             "dependency_policy": "stdlib-only", "allowed_dependencies": [], "capabilities": DECISIONS}
 WEB_PATH = "webpack/src/hiddenModule.ts"
 UNICODE_PATH = "src/K" + chr(0xE4) + "sse/z" + chr(0xE4) + "hlung.js"
+LONG_PATH = "docs/one two three four five six seven eight nine.md"
+LONG_TOP_NAME = "a b c d e f g h i j.txt"
 SOURCE_PATHS = ("src/cart/totals.js", "assets/brand/logo-mark.png", "rules.py", "ui/Cart View.py",
-                UNICODE_PATH, "src/O'Brien.js", "deploy_widgets", "Makefile", "widget_core/sum.py")
+                UNICODE_PATH, "src/O'Brien.js", "deploy_widgets", "Makefile", "widget_core/sum.py", "ReadMeFirst",
+                LONG_PATH, LONG_TOP_NAME)
 DEEP_PREFIX = "a/" * 40
 PERCENT_ENTITY = "%26%2396%3B" * 3
 PERCENT_IDENTIFIER = "".join(f"%{b:02X}" for b in LEAKED_ID.encode())
 ENCODED_PERCENT_LEAK = base64.b64encode(f"the helper is {PERCENT_IDENTIFIER} in the code".encode()).decode()
+FULLWIDTH_ID = "".join(chr(ord(ch) + 0xFEE0) for ch in LEAKED_ID)
 INVENTORY = {
     "task_id": TASK_ID,
     "source": {"kind": "git", "input": SOURCE_URL + ".git", "url": SOURCE_URL, "ref": None, "commit": COMMIT,
@@ -154,6 +159,11 @@ PROSE_LEAKS = [
     ("base64-of-percent-identifier", f"the blob {ENCODED_PERCENT_LEAK} is sent", "identifiers"),
     ("capability-id", "the cart-totals part sums the lines", "source-name"),
     ("source-folder-name", "the widget_core part sums the lines", "source-name"),
+    ("camel-case-top-name", "run ReadMeFirst first", "source-path"),
+    ("long-spaced-path", f"the notes are in {LONG_PATH} today", "source-path"),
+    ("long-spaced-top-name", f"the notes are in {LONG_TOP_NAME} today", "source-path"),
+    ("percent-fullwidth-identifier", f"the tool calls {quote(FULLWIDTH_ID)} once", "identifiers"),
+    ("entity-zero-width-identifier", "the tool calls computeCart&#8203;Total_v2 once", "identifiers"),
 ]
 PAYLOAD_LEAKS = [
     ("identifier-key", DATA, {LEAKED_ID: 1}, "identifiers"),
@@ -670,6 +680,20 @@ class HandoffLeakageTest(HandoffCase):
                 small, large = self.scan_seconds(*shape(10_000)), self.scan_seconds(*shape(80_000))
                 self.assertLess(large, 16 * small + 0.5, (small, large))
 
+    def path_scan_seconds(self, depth: int) -> float:
+        files = [*INVENTORY["files"], {**INVENTORY["files"][0], "path": "a/" * depth + "x.js"}]
+        bind(self.c, self.c / "inventory.json", {**INVENTORY, "files": files})
+        task = self.task()
+        started = time.perf_counter()
+        findings = app_scan.scan_clean_text("a/" * 20_000, task)
+        elapsed = time.perf_counter() - started
+        self.assertNotIn("source-path", {f.check for f in findings})
+        return elapsed
+
+    def test_path_scan_time_grows_at_most_linearly_with_the_inventory_depth(self) -> None:
+        shallow, deep = self.path_scan_seconds(8), self.path_scan_seconds(64)
+        self.assertLess(deep, 16 * shallow + 0.5, (shallow, deep))
+
     def test_symlinked_handoff_folder_is_refused(self) -> None:
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()
@@ -849,6 +873,10 @@ class HandoffLeakageTest(HandoffCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("inventory", r.stderr)
 
+    def test_a_damaged_public_names_file_fails_a_generic_scan(self) -> None:
+        self.approve_names(b"{")
+        self.assert_scan_blocks(write(self.k / "notes" / "plain.json", {"note": "a total"}), "public-names")
+
     def test_generic_json_keys_are_scanned(self) -> None:
         for label, doc, check in (("identifier", {LEAKED_ID: 1}, "identifiers"),
                                   ("path", {"src/cart/totals.js": 2}, "source-path")):
@@ -1002,6 +1030,19 @@ class HandoffLeakageTest(HandoffCase):
         self.assertFalse(app_scan.draft_scan_passed(self.task(), STOCK))
         self.assertFalse(app_scan.draft_scan_passed(self.task(), PRICE))
 
+    def test_only_a_current_failed_scan_is_a_rejection(self) -> None:
+        task = self.task()
+        self.assertFalse(app_scan.draft_scan_rejected(task, CART))
+        leaky = self.leaky_draft()
+        self.assertFalse(app_scan.draft_scan_rejected(task, CART))
+        self.assertEqual(self.cli("scan", leaky).returncode, 1)
+        self.assertTrue(app_scan.draft_scan_rejected(task, CART))
+        self.draft(make_spec(CART))
+        self.assertFalse(app_scan.draft_scan_rejected(task, CART))
+        self.assertEqual(self.cli("scan", leaky).returncode, 0)
+        self.assertEqual((app_scan.draft_scan_rejected(task, CART), app_scan.draft_scan_passed(task, CART)),
+                         (False, True))
+
 
 class HandoffGenerationTest(HandoffCase):
     def test_contract_holds_the_transition_lock_while_it_validates(self) -> None:
@@ -1117,6 +1158,80 @@ class HandoffGenerationTest(HandoffCase):
         self.assertEqual(self.published(), before)
         self.assertEqual(app_handoff.verify_package(self.task()), [])
 
+    def handoff_with(self, record, unit: str = CART) -> tuple[list[str], list[str]]:
+        with mock.patch.object(authority, "record", record):
+            return app_handoff.handoff(self.task(), [str(self.draft(self.round_spec(unit, 1)))])
+
+    def assert_lost_unit_leaves_the_package(self, lost: str) -> None:
+        done, failures = app_handoff.handoff(self.task(), [str(self.draft(self.round_spec(STOCK, 2)))])
+        self.assertEqual(done, [STOCK], failures)
+        named = [f for f in failures if f.startswith(f"{lost}: ") and "hand off its draft again" in f]
+        self.assertEqual(len(named), 1, failures)
+        self.assertEqual([i["unit_id"] for i in self.package()["items"]], [STOCK])
+        self.assertEqual(app_handoff.verify_package(self.task()), [])
+        self.assertNotIn("refused", app_handoff.generation(self.task()))
+        self.assertFalse(self.handed_off(lost).exists())
+
+    def test_a_missing_retained_spec_leaves_the_package_by_name(self) -> None:
+        self.handoff_ok(make_spec(CART), make_spec(STOCK))
+        self.handed_off(CART).unlink()
+        self.assert_lost_unit_leaves_the_package(CART)
+
+    def test_the_next_handoff_repairs_a_persistent_write_failure(self) -> None:
+        self.handoff_ok(make_spec(CART), make_spec(STOCK))
+        original, seen = authority.record, set()
+
+        def full_disk(t, path, data):
+            if path.name in ("context.json", "package.json") or path in seen:
+                raise OSError(28, "No space left on device")
+            seen.add(path)
+            return original(t, path, data)
+
+        done, failures = self.handoff_with(full_disk)
+        self.assertEqual(done, [])
+        self.assertIn("the restore failed for K/handoff/", failures[0])
+        self.assert_lost_unit_leaves_the_package(CART)
+
+    def test_the_next_handoff_repairs_an_interrupted_publication(self) -> None:
+        self.handoff_ok(make_spec(CART), make_spec(STOCK))
+        original = authority.record
+
+        def killed(t, path, data):
+            if path.name == "context.json":
+                raise KeyboardInterrupt
+            return original(t, path, data)
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.handoff_with(killed)
+        self.assert_lost_unit_leaves_the_package(CART)
+
+    def test_a_restore_error_does_not_stop_the_restore_of_the_other_files(self) -> None:
+        self.handoff_ok(make_spec(CART))
+        before = self.published()
+        original, seen = authority.record, set()
+
+        def failing(t, path, data):
+            if path.name == "package.json" or (path.name == "spec.json" and path in seen):
+                raise OSError(28, "No space left on device")
+            seen.add(path)
+            return original(t, path, data)
+
+        done, failures = self.handoff_with(failing)
+        self.assertEqual(done, [])
+        self.assertIn(f"K/handoff/{CART}/spec.json", failures[0])
+        self.assertEqual(self.published()["context.json"], before["context.json"])
+
+    def test_a_package_that_fails_its_record_starts_a_new_package(self) -> None:
+        self.handoff_ok(make_spec(CART), make_spec(STOCK))
+        package = self.k / "handoff" / "package.json"
+        package.write_text(package.read_text() + " ")
+        r = self.cli("handoff", self.draft(self.round_spec(STOCK, 1)))
+        self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, [STOCK]), r.stderr)
+        self.assertIn("this handoff starts a new package", r.stderr)
+        self.assertEqual([i["unit_id"] for i in self.package()["items"]], [STOCK])
+        self.assertEqual(app_handoff.verify_package(self.task()), [])
+        self.assertFalse(self.handed_off(CART).exists())
+
     def test_missing_asset_manifest_is_refused(self) -> None:
         spec = make_spec(CART)
         spec["asset_refs"] = []
@@ -1231,6 +1346,20 @@ class SpecRulesTest(HandoffCase):
         draft = self.draft(spec)
         self.assert_scan_blocks(draft, "schema")
         self.assert_scan_blocks(draft, "identifiers")
+
+    def test_a_draft_spec_without_a_shape_field_fails_its_scan(self) -> None:
+        for field in ("behaviors", "unit"):
+            with self.subTest(field):
+                spec = make_spec(CART)
+                del spec[field]
+                draft = self.draft(spec, CART)
+                self.assert_scan_blocks(draft, "schema")
+                self.assertFalse(app_scan.draft_scan_passed(self.task(), CART))
+
+    def test_another_draft_file_gets_the_generic_scan(self) -> None:
+        notes = write(self.d / "drafts" / CART / "notes.json", {"note": "the total of 1 order"})
+        r = self.cli("scan", notes)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 class PlainApprovalTest(HandoffCase):

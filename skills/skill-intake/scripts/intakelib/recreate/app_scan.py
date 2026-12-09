@@ -737,18 +737,28 @@ def _scan_doc(task: Task, rel: str) -> dict:
     return doc if isinstance(doc, dict) else {}
 
 
-def _scan_current(task: Task, path: Path) -> bool:
+def _scan_result(task: Task, path: Path) -> bool | None:
     try:
         raw = read_artifact(path, task, (task.d / "drafts",))
     except (ArtifactError, TaskError):
-        return False
+        return None
     doc = _scan_doc(task, f"D/drafts/{path.parent.name}/{path.name}")
-    return doc.get("passed") is True and doc.get("sha256") == hashlib.sha256(raw).hexdigest()
+    result = doc.get("passed")
+    current = doc.get("sha256") == hashlib.sha256(raw).hexdigest()
+    return result if current and isinstance(result, bool) else None
+
+
+def _draft_files(task: Task, unit: str) -> list[Path]:
+    folder = task.d / "drafts" / unit
+    if folder.is_symlink() or not folder.is_dir():
+        return []
+    return sorted(folder.iterdir())
 
 
 def draft_scan_passed(task: Task, unit: str) -> bool:
-    folder = task.d / "drafts" / unit
-    if folder.is_symlink() or not folder.is_dir():
-        return False
-    entries = sorted(folder.iterdir())
-    return bool(entries) and all(_scan_current(task, p) for p in entries)
+    entries = _draft_files(task, unit)
+    return bool(entries) and all(_scan_result(task, p) is True for p in entries)
+
+
+def draft_scan_rejected(task: Task, unit: str) -> bool:
+    return any(_scan_result(task, p) is False for p in _draft_files(task, unit))
