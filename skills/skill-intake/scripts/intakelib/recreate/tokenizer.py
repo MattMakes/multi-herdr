@@ -25,6 +25,10 @@ WORK_PER_TOKEN = 32
 WORK_FLOOR = 65536
 MAX_NESTING = 64
 CONTROL_WORDS = frozenset(("if", "while", "for", "with"))
+BRACE_VALUE_WORDS = JS_KEYWORDS - {"do", "else"}
+BLOCK_BEFORE = frozenset(("", ";", "{", "}", ")", ">"))
+EXPORT_DECLARATIONS = frozenset(("let", "const", "var", "function", "class", "default", "async", "enum",
+                                 "interface", "abstract", "declare", "namespace", "module"))
 
 
 class ScanLimit(ValueError):
@@ -118,6 +122,8 @@ class _Lexer:
         self.pending: list[re.Pattern] = []
         self.parens: list[bool] = []
         self.control_ends: set[int] = set()
+        self.braces: list[bool] = []
+        self.value_ends: set[int] = set()
         self.significant = (-1, -1)
         self.line_end = -1
         self.budget = WORK_PER_TOKEN * len(text) + WORK_FLOOR
@@ -143,9 +149,9 @@ class _Lexer:
         return self.line_end - i + 1
 
     def by_rule(self, i: int) -> int | None:
-        for rx, handler in self.rules.get(self.text[i], ()):
+        for rx, handler, wide in self.rules.get(self.text[i], ()):
             m = rx.match(self.text, i)
-            self.spend(m.end() - i + 1 if m else self.rest_of_line(i))
+            self.spend(m.end() - i + 1 if m else self.rest_of_line(i) if wide else 1)
             end = handler(self, m) if m else None
             if end is not None:
                 return end
@@ -180,6 +186,16 @@ class _Lexer:
             self.parens.append(last[0] == "w" and last[1] in CONTROL_WORDS and not member)
         elif c == ")" and self.parens and self.parens.pop():
             self.control_ends.add(i)
+        elif c == "{":
+            self.braces.append(self.opens_value())
+        elif c == "}" and self.braces and self.braces.pop():
+            self.value_ends.add(i)
+
+    def opens_value(self) -> bool:
+        kind, value = self.last()[0][:2]
+        if kind == "w":
+            return value in BRACE_VALUE_WORDS
+        return kind == "o" and value not in BLOCK_BEFORE
 
     def emit(self, kind: str, value: str, start: int, end: int) -> int:
         if kind != "n":
@@ -194,6 +210,8 @@ class _Lexer:
             return member or value not in JS_KEYWORDS
         if value == ")":
             return start not in self.control_ends
+        if value == "}":
+            return start in self.value_ends
         return kind in VALUE_KINDS or value == "]"
 
     def newline(self, i: int) -> int:
@@ -326,11 +344,13 @@ def _template(lexer: _Lexer, m: re.Match) -> int:
     return lexer.emit("s" if fixed else "t", lexer.text[m.end():stop], m.start(), min(stop + 1, len(lexer.text)))
 
 
-def _ruby_percent(lexer: _Lexer, m: re.Match) -> int | None:
+def _ruby_operand(lexer: _Lexer, m: re.Match) -> bool:
     spaced = m.start() > 0 and lexer.text[m.start() - 1].isspace()
-    if lexer.after_value() and not spaced:
-        return None
-    return _percent_body(lexer, m)
+    return spaced or not lexer.after_value()
+
+
+def _ruby_percent(lexer: _Lexer, m: re.Match) -> int | None:
+    return _percent_body(lexer, m) if _ruby_operand(lexer, m) else None
 
 
 def _percent_body(lexer: _Lexer, m: re.Match) -> int:
@@ -358,6 +378,10 @@ def _heredoc(indent: str, tail: str, plain: str = ""):
         lexer.pending.append(re.compile(lead + re.escape(m.group("word")) + tail))
         return lexer.emit("s", "", m.start(), m.end())
     return handler
+
+
+def _ruby_plain_heredoc(lexer: _Lexer, m: re.Match) -> int | None:
+    return RUBY_HEREDOC(lexer, m) if _ruby_operand(lexer, m) else None
 
 
 def _shell_comment(lexer: _Lexer, m: re.Match) -> int | None:
@@ -404,11 +428,15 @@ def _php_close(lexer: _Lexer, m: re.Match) -> int:
 
 def _rules(*entries) -> dict:
     table: dict[str, list] = {}
-    for keys, pattern, handler in entries:
+    for keys, pattern, handler, *wide in entries:
         rx = re.compile(pattern, re.S | re.M)
         for key in keys:
-            table.setdefault(key, []).append((rx, handler))
+            table.setdefault(key, []).append((rx, handler, bool(wide)))
     return table
+
+
+RUBY_HEREDOC = _heredoc("[ \t]*", LINE_END)
+WIDE = True
 
 
 SLASH_COMMENTS = (("/", r"//", _line_comment), ("/", r"/\*", _block("*/")))
@@ -423,7 +451,7 @@ C_INCLUDE = ("#", r"#[ \t]*include(?:[ \t]|/\*.*?\*/)*(?:<([^>\n]*)>)?", _c_incl
 
 JS_RULES = _rules(
     *SLASH_COMMENTS,
-    ("/", r"/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[A-Za-z]*", _js_regex),
+    ("/", r"/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[A-Za-z]*", _js_regex, WIDE),
     DOUBLE, SINGLE, ("`", "`", _template),
 )
 LANG_RULES = {
@@ -440,7 +468,7 @@ LANG_RULES = {
     "go": _rules(*SLASH_COMMENTS, ("`", "`", _string(Quote("`", False, True))), DOUBLE, CHAR),
     "java": _rules(*SLASH_COMMENTS, TRIPLE, DOUBLE, CHAR),
     "kotlin": _rules(*NESTED_COMMENTS, ('"', '"""', _string(Quote('"""', False, True))), DOUBLE, CHAR),
-    "swift": _rules(*NESTED_COMMENTS, ("#", r"#(#*)\"", _delimiter('"#', "")), TRIPLE, DOUBLE),
+    "swift": _rules(*NESTED_COMMENTS, ("#", r"#(#*)\"", _delimiter('"#', ""), WIDE), TRIPLE, DOUBLE),
     "c": _rules(*SLASH_COMMENTS, C_INCLUDE, DOUBLE, CHAR),
     "cpp": _rules(
         *SLASH_COMMENTS, C_INCLUDE,
@@ -449,16 +477,17 @@ LANG_RULES = {
     ),
     "csharp": _rules(
         *SLASH_COMMENTS,
-        ("$@", r"\$*@\$*\"", _string(Quote('"', False, True, True))),
-        ('$"', r"\$*(\"{3,})", _delimiter("", "")),
-        ("$", r"\$+\"", _string(Quote('"'))),
+        ("$@", r"\$*@\$*\"", _string(Quote('"', False, True, True)), WIDE),
+        ('$"', r"\$*(\"{3,})", _delimiter("", ""), WIDE),
+        ("$", r"\$+\"", _string(Quote('"')), WIDE),
         DOUBLE, CHAR,
     ),
     "ruby": _rules(
         ("#", "#", _line_comment),
         ("=", r"^=begin\b", _block("\n=end")),
         ("<", r"<<(?P<indent>[~-])(['\"]?)(?P<word>[A-Za-z_]\w*)\2", _heredoc("[ \t]*", LINE_END)),
-        ("<", r"<<(?P<indent>)(['\"]?)(?P<word>[A-Z_][A-Z0-9_]*)\2", _heredoc("[ \t]*", LINE_END)),
+        ("<", r"<<(?P<indent>)(['\"]?)(?P<word>[A-Z_][A-Z0-9_]*)\2(?!\w)", RUBY_HEREDOC),
+        ("<", r"<<(?P<indent>)(['\"]?)(?P<word>[A-Za-z_]\w*)\2", _ruby_plain_heredoc),
         ("%", r"%[qQwWiIr]?([(\[{<|!/])", _ruby_percent),
         MULTILINE_DOUBLE, MULTILINE_SINGLE, ("`", "`", _string(Quote("`", True, True))),
     ),
@@ -509,8 +538,15 @@ def _starts(toks: list[Token], i: int, extra: tuple[str, ...] = ()) -> bool:
     return i == 0 or toks[i - 1][0] == "n" or toks[i - 1][1] in (";", *extra)
 
 
+def _before_lines(toks: list[Token], i: int) -> int:
+    while _kind(toks, i) == "n":
+        _spend(toks, 1)
+        i -= 1
+    return i
+
+
 def _member(toks: list[Token], i: int) -> bool:
-    return _val(toks, i - 1) in (".", "->", "::", ":")
+    return _val(toks, i - 1) in (".", "->", "::", ":") or _val(toks, _before_lines(toks, i - 1)) == "."
 
 
 def _word(toks: list[Token], i: int, value: str) -> bool:
@@ -611,7 +647,7 @@ def _js_call(toks: list[Token], i: int) -> str | None:
     j = _skip_lines(toks, i + 1)
     if _val(toks, i) != "(" or _kind(toks, j) != "s":
         return None
-    return toks[j][1] if _val(toks, _skip_lines(toks, j + 1)) == ")" else None
+    return toks[j][1] if _val(toks, _skip_lines(toks, j + 1)) in (")", ",") else None
 
 
 def _js_source(toks: list[Token], k: int, seen: bool) -> str | None:
@@ -623,14 +659,19 @@ def _js_clause_token(tok: Token, depth: int) -> bool:
     return tok[0] in ("w", "n") or tok[1] in JS_CLAUSE_MARKS or tok[1] in JS_BRACES or (tok[0] == "s" and depth > 0)
 
 
+def _js_clause_ends(tok: Token, depth: int, closed: bool) -> bool:
+    return not _js_clause_token(tok, depth) or (closed and depth == 0 and tok[0] != "n")
+
+
 def _js_from(toks: list[Token], i: int) -> str | None:
-    seen, depth = False, 0
+    seen, depth, closed = False, 0, False
     for k in range(i, len(toks)):
         _spend(toks, 1)
         source = _js_source(toks, k, seen)
-        if source is not None or not _js_clause_token(toks[k], depth):
+        if source is not None or _js_clause_ends(toks[k], depth, closed):
             return source
         depth += JS_BRACES.get(toks[k][1], 0)
+        closed = closed or (depth == 0 and toks[k][1] == "}")
         seen = seen or toks[k][0] != "n"
     return None
 
@@ -643,7 +684,8 @@ def _js_import(toks: list[Token], i: int) -> str | None:
 
 
 def _js_export(toks: list[Token], i: int) -> str | None:
-    return _js_from(toks, _skip_lines(toks, i))
+    j = _skip_lines(toks, i)
+    return None if _val(toks, j) in EXPORT_DECLARATIONS else _js_from(toks, j)
 
 
 def _js_require(toks: list[Token], i: int) -> str | None:

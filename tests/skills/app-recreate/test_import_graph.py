@@ -538,6 +538,34 @@ class TokenizerTest(unittest.TestCase):
             with self.assertRaises(tokenizer.ScanLimit):
                 tokenizer.scan("rust", text)
 
+    def test_division_after_an_object_literal_is_not_a_regex(self):
+        for text in ('const a = { x: 8 } / 2; require("./real"); n / 3;\n',
+                     'const a = { x: 8 }\n/ 2; require("./real"); n / 3;\n'):
+            with self.subTest(text=text):
+                self.assertEqual(self.refs("javascript", text), [("js", "./real")])
+        self.assertEqual(self.refs("javascript", 'if (ok) { go(); }\n/require("./fake")/.test(s);\n'), [])
+        self.assertEqual(self.refs("javascript", 'function f() {}\n/require("./fake")/.test(s);\n'), [])
+
+    def test_javascript_import_readers_stop_at_the_statement(self):
+        self.assertEqual(self.refs("javascript", 'export {}\nlet from\n"./fake"\n'), [])
+        self.assertEqual(self.refs("javascript", 'export let from\n"./fake"\n'), [])
+        self.assertEqual(self.refs("javascript", 'obj.\nrequire("./fake");\n'), [])
+        self.assertEqual(self.refs("javascript", 'const o = { a:\n  require("./real") };\n'), [("js", "./real")])
+        self.assertEqual(self.refs("javascript", 'const d = import("./data.json", { with: { type: "json" } });\n'),
+                         [("js", "./data.json")])
+
+    def test_ruby_plain_heredoc_accepts_a_lowercase_delimiter(self):
+        for word in ("text", "Text"):
+            with self.subTest(word=word):
+                text = f'x = <<{word}\nrequire_relative "body"\n{word}\nrequire_relative "real"\n'
+                self.assertEqual(self.refs("ruby", text), [("rb-rel", "real")])
+        shifted = 'n = 1<<bits\nrequire_relative "real"\nbits\nrequire_relative "after"\n'
+        self.assertEqual(self.refs("ruby", shifted), [("rb-rel", "after"), ("rb-rel", "real")])
+
+    def test_a_dense_valid_line_stays_inside_the_lexing_budget(self):
+        text = "import local\nrows = [" + ", ".join(["record"] * 200) + "]\n"
+        self.assertEqual(self.refs("python", text), [("py", "local:")])
+
     def test_unclosed_clauses_hit_the_work_limit(self):
         from intakelib.recreate import tokenizer
 
