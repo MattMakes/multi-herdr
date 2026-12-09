@@ -71,7 +71,9 @@ VERDICT_NOTES = {FLOW: "the environment reaches a network call", UNKNOWN: "the f
 VALUE, ENV_ARG = "\x01", "\x02"
 ROUNDS, SPAWN_WINDOW, MAX_LINE = 64, 5, 10000
 QUOTES = frozenset("\"'`")
+STRING_QUOTES = ("\"", "'")
 PARENS = {"(": 1, ")": -1}
+CLOSERS = {")": ("(", "$("), "`": "`"}
 SHELL_ENDS = frozenset("&|;")
 ENV_KEYWORD = re.compile(r"(^|[(,{])\s*env\s*(?:=(?!=)|:)\s*")
 SPAWN = re.compile(
@@ -152,8 +154,14 @@ def _names_pattern(names: set[str]) -> re.Pattern | None:
     )
 
 
+def _env_value(m: re.Match) -> str:
+    text = m.group()
+    openers = CLOSERS.get(text[-1])
+    return VALUE + text[-1] if openers and not text.startswith(openers) else VALUE
+
+
 def _mark(text: str, names: re.Pattern | None) -> str:
-    text = sweep.WHOLE_ENV.sub(VALUE, text)
+    text = sweep.WHOLE_ENV.sub(_env_value, text)
     return names.sub(VALUE, text) if names else text
 
 
@@ -271,22 +279,27 @@ def _command_args(text: str, start: int) -> str | None:
             depth += PARENS.get(text[i], 0)
             if _command_end(depth, text[i]):
                 return text[start:i]
-    return None if quotes.quote else text[start:]
+    return None if quotes.quote in STRING_QUOTES else text[start:]
 
 
-def _call_args(text: str, m: re.Match) -> str | None:
-    quote = _quote_at(text, m.start())
-    text = text[:_string_end(text, m.start(), quote)] if quote else text
+def _args(text: str, m: re.Match) -> str | None:
     if m.group().endswith("("):
         return _closed_args(text, m.end())
     return _command_args(text, m.start())
+
+
+def _call_args(text: str, m: re.Match) -> list[str | None]:
+    quote = _quote_at(text, m.start())
+    cut = text[:_string_end(text, m.start(), quote)] if quote else text
+    in_substitution = quote == "\"" and "$(" in text[:m.start()]
+    return [_args(t, m) for t in ([cut, text] if in_substitution else [cut])]
 
 
 def _direct(line: str, names: re.Pattern | None) -> str | None:
     marked = _mark(line, names)
     if VALUE not in marked:
         return CONTAINED
-    args = [_call_args(marked, m) for m in NETWORK_CALL.finditer(marked)]
+    args = [a for m in NETWORK_CALL.finditer(marked) for a in _call_args(marked, m)]
     if any(VALUE in a for a in args if a is not None):
         return FLOW
     return UNKNOWN if None in args else None
@@ -304,12 +317,21 @@ def _spawn_near(lines: list[tuple[int, str]]) -> list[bool]:
     return [any(hits[max(0, i - SPAWN_WINDOW):i + 1]) for i in range(len(lines))]
 
 
+def _substitution_depth(depth: int, line: str, i: int) -> int:
+    if line[i] == "(" and (depth or line[i - 1:i] == "$"):
+        return depth + 1
+    return depth - 1 if line[i] == ")" and depth else depth
+
+
 def _statements(line: str) -> list[str]:
     if len(line) > MAX_LINE:
         return [line]
-    quotes, parts, start = _Quotes(), [], 0
+    quotes, parts, start, depth = _Quotes(), [], 0, 0
     for i, ch in enumerate(line):
-        if quotes.bare(ch) and ch == ";":
+        if not quotes.bare(ch):
+            continue
+        depth = _substitution_depth(depth, line, i)
+        if ch == ";" and not depth:
             parts.append(line[start:i])
             start = i + 1
     parts.append(line[start:])
@@ -347,6 +369,20 @@ def environment_flow(lines: list[tuple[int, str]]) -> str:
     return UNKNOWN
 
 
+def _shell_text(text: str) -> str:
+    quotes, out = _Quotes(), []
+    for ch in text:
+        ch = "_" if ch == "\\" and quotes.quote == "'" else ch
+        quotes.outside(ch)
+        out.append(ch)
+    return "".join(out)
+
+
+def _readings(lines: list[tuple[int, str]]) -> list[list[tuple[int, str]]]:
+    shell = [(n, _shell_text(t)) for n, t in lines]
+    return [lines] if shell == lines else [lines, shell]
+
+
 def _has_network(unit) -> bool:
     return any(NETWORK_CALL.search(t) for _, t in unit.lines)
 
@@ -355,7 +391,7 @@ def _unit_verdict(unit, others_network: bool) -> str | None:
     if not any(sweep.WHOLE_ENV.search(t) for _, t in unit.lines):
         return None
     if _has_network(unit):
-        return environment_flow(unit.lines)
+        return _worst([environment_flow(r) for r in _readings(unit.lines)])
     return UNKNOWN if others_network and not unit.inline else None
 
 
