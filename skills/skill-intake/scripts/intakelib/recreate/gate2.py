@@ -1058,10 +1058,10 @@ class Reported(NamedTuple):
     problems: list[str]
 
 
-def _result_of(raw: str) -> tuple[str, str] | None:
+def _result_of(raw: bytes) -> tuple[str, str] | None:
     try:
-        doc = json.loads(raw)
-    except (ValueError, RecursionError):
+        doc = app_scan.parse_json(raw, "a result line")
+    except app_scan.ArtifactError:
         return None
     shaped = isinstance(doc, dict) and set(doc) == {"id", "result"} and isinstance(doc["id"], str)
     return (doc["id"], doc["result"]) if shaped and doc["result"] in RESULT_VALUES else None
@@ -1075,7 +1075,7 @@ def _merge(found: dict[str, str], problems: list[str], item: str, result: str) -
 def parse_results(body: bytes) -> Reported:
     found: dict[str, str] = {}
     problems: list[str] = []
-    rows = [r for r in body.decode("utf-8", "replace").splitlines() if r.strip()]
+    rows = [r for r in body.splitlines() if r.strip()]
     for n, raw in enumerate(rows, 1):
         pair = _result_of(raw)
         if pair is None:

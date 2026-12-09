@@ -1575,6 +1575,21 @@ class ResultsTest(unittest.TestCase):
                 self.assertEqual(notes, ["result line 1 is not a JSON object with only an id and a result pass or "
                                          "fail"])
 
+    def test_line_that_repeats_a_member_fails(self) -> None:
+        for bad in (b'{"id": "b1", "result": "fail", "result": "pass"}\n',
+                    b'{"id": "zz", "id": "b1", "result": "pass"}\n'):
+            with self.subTest(bad=bad):
+                notes = self.problems(bad + self.lines(("b1", "pass"), ("s1", "pass")))
+                self.assertIn("result line 1 is not a JSON object with only an id and a result pass or fail", notes)
+
+    def test_line_that_is_not_utf_8_fails(self) -> None:
+        for bad in (b'{"id": "b1", "result": "pass"}\xff\n', b'{"id": "b1\xc3", "result": "pass"}\n',
+                    b'{"id": "b1\\ud800", "result": "pass"}\n'):
+            with self.subTest(bad=bad):
+                notes = self.problems(bad + self.lines(("b1", "pass"), ("s1", "pass")))
+                self.assertEqual(notes, ["result line 1 is not a JSON object with only an id and a result pass or "
+                                         "fail"])
+
     def test_unknown_id_fails(self) -> None:
         notes = self.problems(self.lines(("b1", "pass"), ("s1", "pass"), ("zz", "pass")))
         self.assertEqual(notes, ["the result lines name 1 unknown id(s): zz"])
