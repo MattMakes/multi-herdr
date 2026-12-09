@@ -997,9 +997,11 @@ class TreeScan:
         else:
             self.quiet[rel] = path, item
 
-    def runnable(self, targets: set[str]) -> None:
+    def runnable(self, targets: set[str], broken: list[str]) -> None:
         for rel in sorted(targets & self.quiet.keys()):
             self.fingerprint(rel, *self.quiet[rel])
+        for rel in broken:
+            self.prints.omit(rel, "entry_manifest_unread")
 
     def fingerprint(self, rel: str, path: Path, item: dict) -> None:
         text = read_text(path, self.read_cap) if item["sha256"] is not None else None
@@ -1101,7 +1103,7 @@ def _scanned(root: Path, read_cap: int, entry_targets) -> TreeScan:
     scan = TreeScan(read_cap)
     for entry in walk(root):
         scan.visit(*entry)
-    scan.runnable(entry_targets(root, scan.files, read_cap))
+    scan.runnable(*entry_targets(root, scan.files, read_cap))
     return scan
 
 

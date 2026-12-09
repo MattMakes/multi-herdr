@@ -427,9 +427,10 @@ def entries(files: list[dict], ctx: dict) -> tuple[list[Entry], list[str]]:
     return found, broken
 
 
-def entry_targets(root: Path, files: list[dict], read_cap: int) -> set[str]:
+def entry_targets(root: Path, files: list[dict], read_cap: int) -> tuple[set[str], list[str]]:
     ctx = {"root": root, "read_cap": read_cap, "languages": {f["path"]: f["language"] for f in files}}
-    return {e.target for e in entries(files, ctx)[0] if e.target and e.kind != "script"}
+    found, broken = entries(files, ctx)
+    return {e.target for e in found if e.target and e.kind != "script"}, broken
 
 
 def _unplaced_line(e: Entry, roles: dict[str, str]) -> str | None:

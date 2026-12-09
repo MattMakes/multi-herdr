@@ -846,6 +846,18 @@ class InventoryTest(RecreateTestCase):
         self.assertIn({"path": "bin/example", "reason": "unread"}, prints["coverage"]["omitted"])
         self.assertFalse(prints["coverage"]["complete"])
 
+    def test_an_entry_manifest_without_its_declarations_makes_coverage_partial(self):
+        declared = json.dumps({"name": "example", "bin": {"example": "bin/example"}, "description": "x" * 400})
+        for label, manifest in (("over the read cap", declared), ("not valid JSON", "{\"bin\": ")):
+            with self.subTest(label):
+                prints = self.prints({"package.json": manifest,
+                                      "bin/example": "#!/usr/bin/env node\nfunction hiddenBannerRoutine() {}\n"},
+                                     "--max-read-bytes", "300")
+                self.assertNotIn("hiddenBannerRoutine", prints["identifiers"])
+                self.assertIn({"path": "package.json", "reason": "entry_manifest_unread"},
+                              prints["coverage"]["omitted"])
+                self.assertFalse(prints["coverage"]["complete"])
+
     def test_a_lone_surrogate_in_fingerprinted_text_is_replaced(self):
         from intakelib.recreate import acquire_app
 
