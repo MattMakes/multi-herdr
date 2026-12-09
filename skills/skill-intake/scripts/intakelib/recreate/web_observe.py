@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .. import schema, task
 from ..task import Task, TaskError
-from . import acquire_app, authority, cdp, redact, runner, sourcemap, state
+from . import acquire_app, app_scan, authority, cdp, redact, runner, sourcemap, state
 
 BODY_LIMIT = 64 << 10
 FRAME_LIMIT = 4 << 10
@@ -614,7 +614,9 @@ def read_input(path: str, limit: int) -> bytes:
 
 def read_json_input(path: str, limit: int, code: str):
     try:
-        return json.loads(read_input(path, limit))
+        doc = json.loads(read_input(path, limit))
+        app_scan.require_shallow(doc)
+        return doc
     except (ValueError, UnicodeDecodeError) as e:
         raise WebError(code, f"{path} is not JSON: {e}") from None
     except RecursionError:

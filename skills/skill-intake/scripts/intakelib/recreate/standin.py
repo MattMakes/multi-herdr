@@ -76,7 +76,9 @@ def _unique_members(pairs: list) -> dict:
 
 def parsed(text):
     try:
-        return json.loads(text, object_pairs_hook=_unique_members)
+        value = json.loads(text, object_pairs_hook=_unique_members)
+        app_scan.require_shallow(value)
+        return value
     except (TypeError, ValueError, RecursionError):
         return UNPARSED
 

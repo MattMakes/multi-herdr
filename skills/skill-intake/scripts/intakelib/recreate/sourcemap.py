@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from ..task import TaskError
+from . import app_scan
 
 BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 DIGITS = {ch: value for value, ch in enumerate(BASE64)}
@@ -199,7 +200,9 @@ def _load(data: bytes):
     if len(data) > MAX_MAP_BYTES:
         raise SourceMapError("oversize", f"the source map is larger than {MAX_MAP_BYTES} bytes")
     try:
-        return json.loads(data)
+        doc = json.loads(data)
+        app_scan.require_shallow(doc)
+        return doc
     except (ValueError, UnicodeDecodeError) as e:
         raise _invalid(f"the source map is not JSON: {e}") from None
     except RecursionError:

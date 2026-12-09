@@ -898,7 +898,9 @@ def _unique(pairs: list) -> dict:
 
 def _parse_dest(data: bytes, where: str):
     try:
-        return json.loads(data, object_pairs_hook=_unique)
+        doc = json.loads(data, object_pairs_hook=_unique)
+        app_scan.require_shallow(doc)
+        return doc
     except (ValueError, UnicodeDecodeError, RecursionError) as err:
         raise ExportRefused(f"{where} is not valid JSON: {err}") from None
 

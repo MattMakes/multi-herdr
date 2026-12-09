@@ -10,7 +10,7 @@ from typing import Callable
 
 from .. import schema
 from ..task import Task, TaskError
-from . import app_triage, capabilities, gate1, state
+from . import app_scan, app_triage, capabilities, gate1, state
 
 EDITS_SCHEMA = "capability-edits"
 MAX_EDITS_BYTES = 1 << 20
@@ -308,7 +308,9 @@ def _rules(caps: dict, edit: dict, ctx: Context) -> str:
 
 def _capture_doc(body: bytes):
     try:
-        return json.loads(body, object_pairs_hook=_no_duplicates)
+        doc = json.loads(body, object_pairs_hook=_no_duplicates)
+        app_scan.require_shallow(doc)
+        return doc
     except (ValueError, RecursionError, CurateRefused):
         return None
 

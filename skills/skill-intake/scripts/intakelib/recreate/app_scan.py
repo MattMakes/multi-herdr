@@ -674,15 +674,14 @@ def read_artifact(path: Path, task: Task, roots: tuple[Path, ...]) -> bytes:
         os.close(fd)
 
 
-def _depth_ok(value) -> bool:
-    stack = [(value, 1)]
+def require_shallow(doc) -> None:
+    stack = [(doc, 1)]
     while stack:
         item, depth = stack.pop()
         if depth > MAX_DEPTH:
-            return False
+            raise ValueError(f"the document nests deeper than {MAX_DEPTH} levels")
         children = item.values() if isinstance(item, dict) else item if isinstance(item, list) else ()
-        stack.extend((v, depth + 1) for v in children)
-    return True
+        stack.extend((child, depth + 1) for child in children)
 
 
 def _decode(raw: bytes, name: str) -> str:
@@ -703,8 +702,10 @@ def _texts(data):
 
 
 def _checked(data, name: str):
-    if not _depth_ok(data):
-        raise ArtifactError(f"{name} nests deeper than {MAX_DEPTH} levels")
+    try:
+        require_shallow(data)
+    except ValueError:
+        raise ArtifactError(f"{name} nests deeper than {MAX_DEPTH} levels") from None
     if any(SURROGATE_RE.search(s) for s in _texts(data)):
         raise ArtifactError(f"{name} holds a string with a lone surrogate, which is not Unicode text")
     return data

@@ -13,7 +13,7 @@ from typing import Callable, NamedTuple
 
 from .. import index
 from ..task import TaskError
-from . import acquire_app, tokenizer
+from . import acquire_app, app_scan, tokenizer
 
 SCHEMA_VERSION = 1
 CONTAINERS = frozenset(("src", "lib", "app", "apps", "pkg", "internal", "cmd", "source", "services", "packages",
@@ -366,6 +366,7 @@ def _npm_scripts(manifest: str, data: dict) -> list[Declared]:
 
 def _npm_entries(manifest: str, text: str) -> list[Declared]:
     data = json.loads(text)
+    app_scan.require_shallow(data)
     if not isinstance(data, dict):
         raise ValueError("not an object")
     return [*_npm_bins(manifest, data), *_npm_main(manifest, data), *_npm_scripts(manifest, data)]
@@ -514,6 +515,7 @@ def _broken_unknowns(broken: list[str]) -> list[str]:
 def _package_name(rel: str, text: str) -> object:
     if rel == "package.json":
         data = json.loads(text)
+        app_scan.require_shallow(data)
         return str(data.get("name") or "").rsplit("/", 1)[-1] if isinstance(data, dict) else None
     data = tomllib.loads(text)
     return (data.get("project") or data.get("package") or {}).get("name")

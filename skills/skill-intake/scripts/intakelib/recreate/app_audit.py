@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 
 from .. import evidence, sweep, task
-from . import acquire_app
+from . import acquire_app, app_scan
 
 FOLDER, NAME = "sweep", "audit.jsonl"
 LOG = f"{FOLDER}/{NAME}"
@@ -188,7 +188,9 @@ def _unique(pairs: list[tuple[str, object]]) -> dict:
 
 def _parse(raw: str, n: int):
     try:
-        return json.loads(raw, object_pairs_hook=_unique)
+        row = json.loads(raw, object_pairs_hook=_unique)
+        app_scan.require_shallow(row)
+        return row
     except _RepeatedKey as e:
         raise _line_problem(n, f"it repeats the key {e}") from None
     except (ValueError, RecursionError) as e:

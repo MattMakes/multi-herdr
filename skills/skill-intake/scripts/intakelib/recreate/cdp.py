@@ -22,7 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+from . import app_scan
+
+GUID ="258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 64 * 1024 * 1024
 MAX_QUEUED_BYTES = MAX_MESSAGE
 MAX_FRAGMENTS = 1024
@@ -388,6 +390,7 @@ def _no_constant(name: str):
 def _json_object(data: str | bytes, code: str) -> dict:
     try:
         value = json.loads(data, object_pairs_hook=_unique, parse_constant=_no_constant)
+        app_scan.require_shallow(value)
     except (ValueError, RecursionError):
         raise CdpError(code, "the endpoint sent malformed JSON") from None
     if not isinstance(value, dict):

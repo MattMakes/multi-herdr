@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import schema
 from ..task import TaskError
-from . import state
+from . import app_scan, state
 
 LIST_KIND = "capability-list"
 REPORT_KIND = "capability-compare"
@@ -20,7 +20,6 @@ QUOTES = frozenset('"`')
 UNCHANGED, CHANGED, UNKNOWN = "unchanged", "changed", "unknown_coverage"
 EXPORTED = "internal"
 MAX_INPUT_BYTES = 16 * 1024 * 1024
-MAX_DEPTH = 64
 
 
 class _Duplicate(ValueError):
@@ -53,20 +52,10 @@ def _bytes(path: Path) -> bytes:
     return data
 
 
-def _require_shallow(doc) -> None:
-    stack = [(doc, 1)]
-    while stack:
-        item, depth = stack.pop()
-        if depth > MAX_DEPTH:
-            raise ValueError(f"the document nests deeper than {MAX_DEPTH} levels")
-        children = item.values() if isinstance(item, dict) else item if isinstance(item, list) else ()
-        stack.extend((child, depth + 1) for child in children)
-
-
 def _decode(path: Path, data: bytes):
     try:
         doc = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys)
-        _require_shallow(doc)
+        app_scan.require_shallow(doc)
         json.dumps(doc, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError) as e:
         raise TaskError(f"{path} is not valid JSON: {str(e)[:200]}") from None

@@ -6,7 +6,7 @@ import stat
 from pathlib import Path
 
 from .. import task
-from . import app_audit, app_roles, app_triage, authority, capabilities, cmd_acquire, state
+from . import app_audit, app_roles, app_scan, app_triage, authority, capabilities, cmd_acquire, state
 
 APPROVED, STOPPED = "approved", "stopped"
 NOT_BUILT = ("later", "never")
@@ -90,6 +90,7 @@ def _decision_bytes(p: Path) -> bytes:
 def read_decision(path: str) -> dict:
     try:
         data = json.loads(_decision_bytes(Path(path)), object_pairs_hook=_no_duplicates)
+        app_scan.require_shallow(data)
     except (ValueError, RecursionError) as e:
         raise Gate1Refused(f"the decision file is not valid JSON: {e}") from None
     if not isinstance(data, dict):

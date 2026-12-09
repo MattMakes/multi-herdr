@@ -30,6 +30,7 @@ from typing import NamedTuple
 
 from .. import acquire, evidence, index, licensing, supply
 from ..acquire import BadSource, Caps, Refused, Skipped
+from . import app_scan
 
 MB = 1024 * 1024
 APP_CAPS = Caps(total_bytes=1024 * MB, files=200_000, file_bytes=100 * MB, depth=64)
@@ -1067,6 +1068,7 @@ def _manifest_error(root: Path, item: dict, read_cap: int) -> str | None:
         return "the manifest is not read: it is over the read cap or binary"
     try:
         data = parse(text) if parse else {}
+        app_scan.require_shallow(data)
     except (ValueError, RecursionError):
         return "the manifest does not parse"
     return None if isinstance(data, dict) else "the manifest is not an object"
@@ -1260,6 +1262,7 @@ def _text_value(value) -> str | None:
 
 def _json_licence(text: str) -> str | None:
     data = json.loads(text)
+    app_scan.require_shallow(data)
     return _text_value(data.get("license")) if isinstance(data, dict) else None
 
 
