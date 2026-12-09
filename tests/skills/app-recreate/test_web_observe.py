@@ -856,11 +856,11 @@ class HarImportTest(WebCase):
         path.write_text(json.dumps({"log": {"entries": [
             self.exchange(ALLOWED + "/home", content={"mimeType": "text/html", "text": hrefs})]}}))
         out = web_observe.Output(self.t, [])
-        with patch.object(web_observe, "CAPTURE_BUDGET", 4800):
+        with patch.object(web_observe, "CAPTURE_BUDGET", 9000):
             capture = web_observe.import_har(out, str(path), cdp.Allowlist([ALLOWED]), [ALLOWED])
         routes = [u for u in capture["coverage_unknowns"] if u["kind"] == "route"]
-        written = len(json.dumps(capture["routes"])) + len(json.dumps(routes))
-        self.assertLess(written, 4800)
+        written = len(json.dumps(capture["http"])) + len(json.dumps(capture["routes"])) + len(json.dumps(routes))
+        self.assertLess(written, 9000)
         self.assertGreater(capture["omitted"].get("capture_budget", 0), 0)
 
     def test_a_redirect_without_a_follower_is_kept_and_reported(self):

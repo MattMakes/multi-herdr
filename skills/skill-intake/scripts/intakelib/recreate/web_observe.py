@@ -328,6 +328,10 @@ class Coverage:
                 "coverage_unknowns": unknowns}
 
 
+def _route_size(found: str) -> int:
+    return len(json.dumps(found)) + len(json.dumps({"kind": "route", "value": found, "reason": ROUTE_REASON}))
+
+
 class Recorder:
     def __init__(self, source: str, origins: list[str], allow, capture_id: str, declared: list[str]):
         self.allow = allow
@@ -358,7 +362,7 @@ class Recorder:
         return self.fits([], size)
 
     def _cover(self, found: str | None, target: set[str]) -> None:
-        if found and found not in target and self.charge(len(found)):
+        if found and found not in target and self.charge(_route_size(found)):
             target.add(found)
 
     def _append(self, rows: list, record: dict) -> dict | None:
