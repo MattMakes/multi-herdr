@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from base import RECREATE, RecreateTestCase, bind, operator_decision
+from base import RECREATE, RecreateTestCase, approve_drafts, bind, operator_decision
 from intakelib import index
 from intakelib.recreate import app_roles, state
 
@@ -270,7 +270,9 @@ class Gate2Case(RecreateTestCase):
         self.approve()
         for unit in BUILD:
             self.write_draft(unit)
-        r = self.cli("handoff", "--task", self.c, *[self.d / "drafts" / u / "spec.json" for u in BUILD])
+        drafts = [self.d / "drafts" / u / "spec.json" for u in BUILD]
+        approve_drafts(self.c, *drafts)
+        r = self.cli("handoff", "--task", self.c, *drafts)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.bind_contract()
         for unit in BUILD:

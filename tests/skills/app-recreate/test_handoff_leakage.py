@@ -16,7 +16,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from base import REPO, RECREATE, RecreateTestCase, bind, decision_file, load_schema, operator_decision
+from base import (REPO, RECREATE, RecreateTestCase, approvals_file, approve_drafts, bind, decision_file, load_schema,
+                  operator_decision)
 from intakelib import index
 from intakelib.recreate import app_handoff, app_roles, app_scan, authority, cmd_contract, state
 
@@ -350,8 +351,13 @@ class HandoffCase(RecreateTestCase):
                 "@C_DSLASH@": c.replace("/", "//"), "@C_DOT@": c.replace("/", "/./"),
                 "@C_BSLASH@": c.replace("/", "\\"), "@CART@": CART, "@RECEIPT@": RECEIPT}
 
-    def draft(self, spec: dict, unit: str | None = None) -> Path:
+    def unapproved(self, spec: dict, unit: str | None = None) -> Path:
         return write(self.d / "drafts" / (unit or spec["unit"]["unit_id"]) / "spec.json", spec)
+
+    def draft(self, spec: dict, unit: str | None = None) -> Path:
+        path = self.unapproved(spec, unit)
+        approve_drafts(self.c, path)
+        return path
 
     def cli(self, command: str, *args, env: dict | None = None) -> subprocess.CompletedProcess:
         return self.run_recreate(command, "--task", str(self.c), *map(str, args), env=env)
@@ -882,6 +888,7 @@ class HandoffLeakageTest(HandoffCase):
         path = self.d / "drafts" / CART / "spec.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(spec, separators=(",", ":")), encoding="utf-8")
+        approve_drafts(self.c, path)
         r = self.cli("handoff", path)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("larger than", r.stderr)
@@ -1224,6 +1231,87 @@ class SpecRulesTest(HandoffCase):
         draft = self.draft(spec)
         self.assert_scan_blocks(draft, "schema")
         self.assert_scan_blocks(draft, "identifiers")
+
+
+class PlainApprovalTest(HandoffCase):
+    def approvals(self, doc) -> Path:
+        path = approvals_file(self.c)
+        path.write_bytes(doc if isinstance(doc, bytes) else json.dumps(doc).encode())
+        return path
+
+    def entry(self, draft: Path, unit: str = CART) -> dict:
+        return {"unit": unit, "sha256": hashlib.sha256(draft.read_bytes()).hexdigest()}
+
+    def assert_not_approved(self, draft: Path, *words: str) -> str:
+        r = self.cli("handoff", draft)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(json.loads(r.stdout)["handed_off"], [])
+        self.assertFalse(self.handed_off(CART).exists())
+        for word in ("O/draft-approvals.json", *words):
+            self.assertIn(word, r.stderr)
+        return r.stderr
+
+    def test_no_approval_file_is_rejected(self) -> None:
+        draft = self.unapproved(make_spec(CART))
+        digest = self.entry(draft)["sha256"]
+        stderr = self.assert_not_approved(draft, digest)
+        entry = json.dumps({"unit": CART, "sha256": digest})
+        self.assertIn(f"REJECTED {CART}: O/draft-approvals.json does not list {entry}; ", stderr)
+        self.assertEqual(self.quarantined(), [])
+
+    def test_an_approval_of_other_bytes_or_another_unit_is_rejected(self) -> None:
+        draft = self.unapproved(make_spec(CART))
+        entries = {"other-digest": {"unit": CART, "sha256": "0" * 64},
+                   "other-unit": self.entry(draft, STOCK), "empty": None}
+        for label, entry in entries.items():
+            with self.subTest(label):
+                self.approvals({"approved": [entry] if entry else []})
+                self.assert_not_approved(draft, self.entry(draft)["sha256"])
+
+    def test_a_draft_changed_after_the_approval_is_rejected(self) -> None:
+        draft = self.draft(make_spec(CART))
+        draft.write_text(draft.read_text().replace("zero", "nothing"))
+        self.assert_not_approved(draft, self.entry(draft)["sha256"])
+
+    def test_a_damaged_approval_file_is_a_refusal_with_its_reason(self) -> None:
+        draft = self.unapproved(make_spec(CART))
+        good = self.entry(draft)
+        damaged = {"not-json": (b"{", "not valid JSON"), "not-an-object": ([good], "not a JSON object"),
+                   "other-key": ({"approved": [good], "names": []}, "1 key"),
+                   "not-a-list": ({"approved": good}, "1 key"),
+                   "extra-field": ({"approved": [{**good, "by": "analyst"}]}, "unit and sha256"),
+                   "short-digest": ({"approved": [{**good, "sha256": good["sha256"][:63]}]}, "unit and sha256"),
+                   "upper-digest": ({"approved": [{**good, "sha256": good["sha256"].upper()}]}, "unit and sha256"),
+                   "number-unit": ({"approved": [{**good, "unit": 7}]}, "unit and sha256"),
+                   "repeated": ({"approved": [good, good]}, "2 times"),
+                   "repeated-key": (b'{"approved": [], "approved": []}', "repeats the key")}
+        for label, (doc, reason) in damaged.items():
+            with self.subTest(label):
+                self.approvals(doc)
+                self.assert_not_approved(draft, "is damaged", reason)
+
+    def test_a_linked_approval_file_is_a_refusal(self) -> None:
+        draft = self.unapproved(make_spec(CART))
+        real = write(self.tmp / "approvals.json", {"approved": [self.entry(draft)]})
+        approvals_file(self.c).symlink_to(real)
+        self.assert_not_approved(draft, "is damaged")
+
+    def test_the_exact_approved_digest_publishes(self) -> None:
+        draft = self.unapproved(make_spec(CART))
+        self.approvals({"approved": [{"unit": STOCK, "sha256": "0" * 64}, self.entry(draft)]})
+        r = self.cli("handoff", draft)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.handed_off(CART).is_file())
+
+    def test_status_prints_the_unit_and_digest_to_approve(self) -> None:
+        draft = self.unapproved(make_spec(CART))
+        digest = self.entry(draft)["sha256"]
+        rows = self.ok("status", "--task", str(self.c))["drafts"]
+        self.assertIn({"unit": CART, "sha256": digest, "approved": False}, rows)
+        self.approvals({"approved": [self.entry(draft)]})
+        rows = self.ok("status", "--task", str(self.c))["drafts"]
+        self.assertIn({"unit": CART, "sha256": digest, "approved": True}, rows)
+        self.assertEqual([r["unit"] for r in rows], [CART])
 
 
 class FleetHandoffTest(HandoffCase):

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..task import MANIFEST, Task, TaskError
-from . import app_domain, app_roles, app_scan, app_triage, authority, export, gate1, gate2, standin, state
+from . import app_domain, app_handoff, app_roles, app_scan, app_triage, authority, export, gate1, gate2, standin, state
 
 HELP = "print the unit states, the dependency waves, the active role workers and the next runnable actions"
 MAX_REVIEWS = 3
@@ -643,7 +643,8 @@ def _unit_report(t: Task, decision: dict | None, workers: list[dict]) -> tuple[d
     plan = app_roles.plan(t, decision)
     contract = app_roles.contract_state(t, plan["units"])
     board = Board(t, plan, workers, app_roles.handed_off(t), contract, _rejected(t))
-    return _titled_report(board, app_roles.unit_titles(t))
+    units, steps = _titled_report(board, app_roles.unit_titles(t))
+    return {**units, **app_handoff.plain_drafts(t, plan["units"])}, steps
 
 
 def _titled_report(board: Board, titles: dict[str, str]) -> tuple[dict, list[dict]]:

@@ -30,10 +30,69 @@ DRAFT_ROLES = ("analyst", "sanitizer")
 VALUE_OPS = ("equals", "not-equals", "contains", "gte", "lte", "length", "type")
 JSON_TYPES = ("string", "number", "integer", "boolean", "object", "array", "null")
 ASSET_MANIFEST = "asset-manifest.json"
+APPROVALS = "draft-approvals.json"
+HEX = frozenset("0123456789abcdef")
 
 
 class Rejected(Exception):
     pass
+
+
+class Approvals(NamedTuple):
+    pairs: frozenset
+    problem: str | None
+
+
+def _digest(value) -> bool:
+    return isinstance(value, str) and len(value) == 64 and set(value) <= HEX
+
+
+def _approval_entry(entry) -> bool:
+    if not isinstance(entry, dict) or set(entry) != {"unit", "sha256"}:
+        return False
+    return isinstance(entry["unit"], str) and _digest(entry["sha256"])
+
+
+def _approvals_problem(doc: dict) -> str | None:
+    entries = doc.get("approved")
+    if set(doc) != {"approved"} or not isinstance(entries, list):
+        return "it must be a JSON object with 1 key, approved, that holds a list"
+    if not all(map(_approval_entry, entries)):
+        return "each entry must be an object with only unit and sha256, and sha256 has 64 lowercase hex characters"
+    pairs = [(e["unit"], e["sha256"]) for e in entries]
+    return "it lists an entry 2 times" if len(set(pairs)) != len(pairs) else None
+
+
+def _approvals_doc(task: Task) -> dict:
+    path = state.operator_root(task) / APPROVALS
+    return authority.trusted(task, path).doc if os.path.lexists(path) else {"approved": []}
+
+
+def operator_approvals(task: Task) -> Approvals:
+    try:
+        doc = _approvals_doc(task)
+    except TaskError as e:
+        return Approvals(frozenset(), f"O/{APPROVALS} is damaged ({e})")
+    problem = _approvals_problem(doc)
+    if problem:
+        return Approvals(frozenset(), f"O/{APPROVALS} is damaged: {problem}")
+    return Approvals(frozenset((e["unit"], e["sha256"]) for e in doc["approved"]), None)
+
+
+def _draft_row(task: Task, unit: str, approved: frozenset) -> list[dict]:
+    try:
+        raw = app_roles.read_plain(task.d / "drafts" / unit / SPEC_FILE, task.d / "drafts")
+    except app_scan.ArtifactError:
+        return []
+    digest = hashlib.sha256(raw).hexdigest()
+    return [{"unit": unit, "sha256": digest, "approved": (unit, digest) in approved}]
+
+
+def plain_drafts(task: Task, units: list[str]) -> dict:
+    if tasklib.fleet_mode():
+        return {}
+    approved = operator_approvals(task).pairs
+    return {"drafts": [row for unit in units for row in _draft_row(task, unit, approved)]}
 
 
 class Generation(NamedTuple):
@@ -358,8 +417,21 @@ def _sanitizer_problem(runs: list[dict], draft: Draft) -> str | None:
     return _last_run_problem(runs[-1] if runs else {}, draft)
 
 
+def _operator_problem(run: HandoffRun, draft: Draft) -> str | None:
+    if run.approvals.problem:
+        return run.approvals.problem
+    digest = _sha256(draft.raw)
+    if (draft.unit, digest) in run.approvals.pairs:
+        return None
+    path = state.operator_root(run.task) / APPROVALS
+    return (f'O/{APPROVALS} does not list {{"unit": "{draft.unit}", "sha256": "{digest}"}}; '
+            f"the operator adds that entry to the approved list of {path}")
+
+
 def _not_sanitized(run: HandoffRun, draft: Draft) -> str | None:
-    return _sanitizer_problem(_draft_runs(run, draft.unit), draft) if run.fleet else None
+    if run.fleet:
+        return _sanitizer_problem(_draft_runs(run, draft.unit), draft)
+    return _operator_problem(run, draft)
 
 
 def _unknown_slots(run: HandoffRun, draft: Draft) -> str | None:
@@ -452,6 +524,7 @@ class HandoffRun:
         self.decision_sha256 = approved.sha256
         self.plan = plan(task, self.decision)
         self.fleet, self.workers = _role_runs(task)
+        self.approvals = Approvals(frozenset(), None) if self.fleet else operator_approvals(task)
         self.package = read_package(task)
         self.dropped = self.carry()
         self.staged: dict[str, bytes] = {}

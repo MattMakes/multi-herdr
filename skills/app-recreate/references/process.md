@@ -180,7 +180,9 @@ of that role. Run it to free the scope.
 ### status and next
 
 `recreate status --task C` prints the GATE 1 state, each unit with its state
-and wave, the active roles and `next`. `recreate next --task C` prints only
+and wave, the active roles and `next`. In plain mode it also prints `drafts`:
+the `unit`, `sha256` and `approved` of each `D/drafts/<unit>/spec.json`.
+`recreate next --task C` prints only
 `next`: each entry has an `actor` (`controller` or `operator`), a `step` and
 an `argv`. `next` is empty when a task incident halted the run. Exit 0 or 2.
 
@@ -226,7 +228,13 @@ current bytes.
 `K/context.json` and `C/asset-slots.json`. It needs an approved GATE 1 and a
 `review.status` of `approved`. In fleet mode, the last analyst or sanitizer
 run of the unit must be a done sanitizer that ended on the bytes of the
-draft. `unit_id` and `capability_id` of the spec are the clean id, and
+draft. In plain mode, the operator approves the exact bytes of each draft in
+`O/draft-approvals.json`:
+`{"approved": [{"unit": "<unit>", "sha256": "<SHA-256 of the draft file>"}]}`.
+`recreate status` prints the unit and the digest of each draft in `drafts`.
+Handoff reads the file at each run. A missing file approves nothing. A
+damaged or linked file refuses every draft with its reason. A draft that
+changed after the approval is refused. `unit_id` and `capability_id` of the spec are the clean id, and
 `depends_on` equals the plan from `C/graph.json`. The scan refuses a task
 whose fingerprint coverage is not complete. A draft that leaks is copied to
 `D/quarantine-cr/` with an incident record.

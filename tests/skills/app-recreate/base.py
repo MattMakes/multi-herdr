@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import os
 import shutil
@@ -90,6 +91,24 @@ def operator_decision(c: Path, decision: dict) -> Path:
     path = decision_file(c)
     state.private_root(path.parent)
     path.write_text(json.dumps(decision, indent=2), encoding="utf-8")
+    return path
+
+
+def approvals_file(c: Path) -> Path:
+    from intakelib.recreate import state
+
+    path = state.operator_root(state.load(str(c))) / "draft-approvals.json"
+    state.private_root(path.parent)
+    return path
+
+
+def approve_drafts(c: Path, *drafts: Path) -> Path:
+    path = approvals_file(c)
+    doc = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"approved": []}
+    for draft in drafts:
+        entry = {"unit": draft.parent.name, "sha256": hashlib.sha256(draft.read_bytes()).hexdigest()}
+        doc["approved"] += [] if entry in doc["approved"] else [entry]
+    path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
     return path
 
 

@@ -20,7 +20,8 @@ each trusted file.
 Data moves one way: `C` to `D` to `K`. Only 2 commands write to `K` from
 the other sides:
 
-- `recreate handoff` moves a spec, after the sanitizer approved it and the
+- `recreate handoff` moves a spec, after the sanitizer (fleet mode) or the
+  operator in `O/draft-approvals.json` (plain mode) approved its bytes and the
   leakage scan passed.
 - `recreate standin publish` moves the stand-in bundle. It needs GATE 1, a
   last `standin build` that ended `built` with the same declared secrets, a

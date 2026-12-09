@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from base import FLEET_ENV, REPO, RecreateTestCase, git, git_repo, load_schema, write_files
+from base import FLEET_ENV, REPO, RecreateTestCase, approve_drafts, git, git_repo, load_schema, write_files
 
 from intakelib.recreate import authority, export, gate2, runner, state
 
@@ -182,6 +182,7 @@ class PipelineCase(RecreateTestCase):
         drafts = [write(self.d / "drafts" / cart / "spec.json", spec("cart", cart, [], 0)),
                   write(self.d / "drafts" / receipts / "spec.json", spec("receipts", receipts, [cart], 1))]
         self.must("scan", *map(str, drafts))
+        approve_drafts(self.c, *drafts)
         self.must("handoff", *map(str, drafts))
         write(self.k / "contract.json", contract(self.units, test))
         self.must("contract")
@@ -542,6 +543,7 @@ class TestIntegrity(PipelineCase):
         drafts = [write(self.d / "drafts" / cart / "spec.json", spec("cart", cart, [], 0)),
                   write(self.d / "drafts" / receipts / "spec.json", spec("receipts", receipts, [], 1))]
         self.must("scan", *map(str, drafts))
+        approve_drafts(self.c, *drafts)
         self.must("handoff", *map(str, drafts))
         write(self.k / "contract.json", contract(self.units, None))
         self.must("contract")

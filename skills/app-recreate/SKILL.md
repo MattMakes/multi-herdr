@@ -69,7 +69,10 @@ A fleet pane is in fleet mode, so `recreate` refuses `--base` there. Set
 `SKILL_INTAKE_MODE=plain` to force plain mode, for example for a trial run
 with its own `--base`. The only values are `fleet` and `plain`. The role
 sandboxes of the fleet open only the fleet base, and `spawn` needs fleet mode,
-so do not use plain mode for a run with role workers.
+so do not use plain mode for a run with role workers. In plain mode,
+`handoff` needs the operator to approve the SHA-256 of each draft in
+`O/draft-approvals.json`; `status` prints it (see
+[process](references/process.md)).
 
 ## Commands
 

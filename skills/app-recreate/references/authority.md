@@ -54,6 +54,8 @@ Only the operator writes O. A file in O needs no record:
   the exact name. A damaged file fails every scan.
 - `O/toolchains.json`: the folders that GATE 2 can read for a toolchain. See
   [process](process.md).
+- `O/draft-approvals.json`: in plain mode, the SHA-256 of each draft that
+  `handoff` can move. See [process](process.md).
 
 `K/contract.json` is a writer file. `K/contract-record.json` holds its
 SHA-256, so a later change to the contract is refused.

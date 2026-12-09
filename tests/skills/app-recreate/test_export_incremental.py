@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from base import RecreateTestCase, bind, git, git_repo, write_files
+from base import RecreateTestCase, approve_drafts, bind, git, git_repo, write_files
 from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, committed, file_row, verify_record
 
 from intakelib.recreate import export, state
@@ -137,6 +137,7 @@ class IncrementalCase(RecreateTestCase):
         drafts = [write(base / "drafts" / c.name / "drafts" / self.unit(cap) / "spec.json", spec(cap, self.units))
                   for cap in caps]
         self.must(c, "scan", *map(str, drafts))
+        approve_drafts(c, *drafts)
         self.must(c, "handoff", *map(str, drafts))
         k = base / "clean" / c.name
         write(k / "contract.json", contract(caps, self.units))
