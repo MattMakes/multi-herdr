@@ -254,6 +254,14 @@ def _index_width(rows: int, bits: int) -> int:
     return 2 if rows < 1 << bits else 4
 
 
+def _table_starts(at: int, sizes: dict[int, int], rows: dict[int, int]) -> tuple[dict[int, int], int]:
+    starts = {}
+    for table in sorted(rows):
+        starts[table] = at
+        at += sizes[table] * rows[table]
+    return starts, at
+
+
 class Tables:
     def __init__(self, stream: bytes) -> None:
         _, _, _, heaps, _, valid, _ = _unpack(stream, "<IBBBBQQ", 0)
@@ -287,11 +295,8 @@ class Tables:
     def _place(self, at: int) -> None:
         self.columns = {table: self._columns(table) for table in sorted(self.rows)}
         self.sizes = {table: sum(w for _, w in columns) for table, columns in self.columns.items()}
-        self.starts = {}
-        for table in sorted(self.rows):
-            self.starts[table] = at
-            at += self.sizes[table] * self.rows[table]
-        if at > len(self.stream):
+        self.starts, end = _table_starts(at, self.sizes, self.rows)
+        if end > len(self.stream):
             raise _damaged("the tables run past the end of the #~ stream")
 
     def _row_at(self, table: int, rid: int) -> int:
