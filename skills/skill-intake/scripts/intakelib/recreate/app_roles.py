@@ -56,6 +56,7 @@ ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
 END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns", "own_sha256", "plan_sha256")
 VERIFY = "verify.json"
 HASH_BLOCK = 1 << 20
+RECORD_READERS = ("analyst", "observer", "auditor")
 
 
 @dataclass(frozen=True)
@@ -411,30 +412,56 @@ def role_file(role: str) -> Path:
     return ROLE_FILES / f"{role}.md"
 
 
-def _analysis_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
-    from . import (capture_import, cmd_apk, cmd_app_graph, cmd_apple_bundle, cmd_binary, cmd_compare_bundle,
-                   cmd_contracts, cmd_dotnet, cmd_electron, cmd_endpoints, cmd_flow, cmd_obligations,
-                   cmd_observe_compare, cmd_routes, cmd_runtime_reconcile, cmd_trace, cmd_unbundle, cmd_unknowns,
-                   cmd_unpack, compare_versions, contracts, evidence, scenario_compare, standin_probe, unpack,
-                   web_listeners, web_record)
-    every, run = ("analyst", "observer", "auditor"), "runs/*/"
-    return ((cmd_unpack.RECORD, every), (f"quarantine/{unpack.KEEP}", every), (cmd_apk.RECORD, every),
-            (cmd_apple_bundle.RECORD, every), (cmd_electron.RECORD, every), (cmd_dotnet.RECORD, every),
-            (cmd_binary.RECORD, every), (cmd_flow.FLOW, every), (cmd_app_graph.RECORD, every),
-            (cmd_trace.RECORD, ("analyst", "auditor")), (cmd_trace.EDITS, ("analyst",)),
-            (cmd_routes.RECORD, every), (cmd_routes.EDITS, ("analyst",)), (cmd_contracts.RECORD, every),
-            (contracts.EDITS_FILE, ("analyst",)), (cmd_endpoints.RECORD, every), (cmd_unbundle.FOLDER, every),
-            (cmd_compare_bundle.RECORD, every), (compare_versions.OWN, every), (cmd_runtime_reconcile.RECORD, every),
-            (cmd_observe_compare.FOLDER, every), (scenario_compare.FOLDER, every), (standin_probe.RECORD_REL, every),
-            (evidence.RECORD, ("observer", "auditor")), (cmd_obligations.RECORD, ("analyst", "observer")),
-            (cmd_unknowns.LEDGER, every), (run + web_listeners.RECORD, ("auditor",)),
-            (run + web_record.RECORD, ("auditor",)), (run + web_record.CAPTURE, ("auditor",)),
-            (run + capture_import.RECORD, ("auditor",)), (run + evidence.RECORDS["scenario"], ("auditor",)),
-            (run + "a11y", ("auditor",)), (run + evidence.RECORDS["run"], ("auditor",)))
+def _every_reader(*names: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    return tuple((name, RECORD_READERS) for name in names)
+
+
+def _package_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import cmd_apk, cmd_apple_bundle, cmd_electron, cmd_unpack, unpack
+    return _every_reader(cmd_unpack.RECORD, f"quarantine/{unpack.KEEP}", cmd_apk.RECORD, cmd_apple_bundle.RECORD,
+                         cmd_electron.RECORD)
+
+
+def _compiled_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import cmd_binary, cmd_dotnet
+    return _every_reader(cmd_dotnet.RECORD, cmd_binary.RECORD)
+
+
+def _code_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import cmd_app_graph, cmd_endpoints, cmd_flow, cmd_unbundle
+    return _every_reader(cmd_flow.FLOW, cmd_app_graph.RECORD, cmd_endpoints.RECORD, cmd_unbundle.FOLDER)
+
+
+def _curated_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import cmd_contracts, cmd_routes, cmd_trace, contracts
+    return (*_every_reader(cmd_routes.RECORD, cmd_contracts.RECORD), (cmd_trace.RECORD, ("analyst", "auditor")),
+            *((name, ("analyst",)) for name in (cmd_trace.EDITS, cmd_routes.EDITS, contracts.EDITS_FILE)))
+
+
+def _comparison_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import cmd_compare_bundle, cmd_observe_compare, cmd_runtime_reconcile, compare_versions, scenario_compare
+    from . import standin_probe
+    return _every_reader(cmd_compare_bundle.RECORD, compare_versions.OWN, cmd_runtime_reconcile.RECORD,
+                         cmd_observe_compare.FOLDER, scenario_compare.FOLDER, standin_probe.RECORD_REL)
+
+
+def _evidence_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import cmd_obligations, cmd_unknowns, evidence
+    return ((evidence.RECORD, ("observer", "auditor")), (cmd_obligations.RECORD, ("analyst", "observer")),
+            (cmd_unknowns.LEDGER, RECORD_READERS))
+
+
+def _run_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import capture_import, evidence, web_listeners, web_record
+    names = (web_listeners.RECORD, web_record.RECORD, web_record.CAPTURE, capture_import.RECORD,
+             evidence.RECORDS["scenario"], "a11y", evidence.RECORDS["run"])
+    return tuple((f"runs/*/{name}", ("auditor",)) for name in names)
 
 
 def _records_of(t: Task, role: str) -> list[Path]:
-    return [t.c / rel for rel, roles in _analysis_records() if role in roles]
+    rows = (*_package_records(), *_compiled_records(), *_code_records(), *_curated_records(), *_comparison_records(),
+            *_evidence_records(), *_run_records())
+    return [t.c / rel for rel, roles in rows if role in roles]
 
 
 def _observer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
