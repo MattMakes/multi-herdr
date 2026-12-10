@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.7 - 2026-12-10
+
 - `recreate verify` now passes a web unit whose scenario checks the page:
   a DOM assert step counts when a current `scenario-compare` record shows it
   the same on the outside and the internal app. A current `standin-probe`
