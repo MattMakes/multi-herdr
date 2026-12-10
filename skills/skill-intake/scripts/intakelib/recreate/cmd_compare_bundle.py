@@ -228,12 +228,17 @@ def _header(t: task.Task, w: task.Task, inventory: dict, shipped: _Shipped) -> d
             "source": _source_meta(inventory), "captures": shipped.captures, "limits": _limits()}
 
 
+def _finished(result: dict, not_compared: int, unknowns: list[str]) -> dict:
+    result["summary"]["not_compared"] = not_compared
+    result["unknowns"] += unknowns
+    return result
+
+
 def _record(t: task.Task, w: task.Task, inventory: dict, shipped: _Shipped, budget: _Budget) -> dict:
     sources = _source_rows(t, inventory["files"], budget)
-    result = compare_bundle.compare(sources, shipped.read(w, budget))
-    result["summary"]["not_compared"] = len(inventory["files"]) - len(sources)
-    result["unknowns"] += shipped.unknowns
-    return {**_header(t, w, inventory, shipped), **result}
+    return {**_header(t, w, inventory, shipped),
+            **_finished(compare_bundle.compare(sources, shipped.read(w, budget)),
+                        len(inventory["files"]) - len(sources), shipped.unknowns)}
 
 
 def _compare(t: task.Task, w: task.Task) -> dict:

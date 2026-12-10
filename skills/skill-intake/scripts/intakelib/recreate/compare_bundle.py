@@ -218,10 +218,13 @@ def _item_row(i: int, item: dict, ctx: _Context) -> dict:
     return _scored_item(base, ctx.side.toks[i], ctx.side.marks[i], ctx.other)
 
 
+def _contexts(items: list[dict], links: _Links, src: _Side, ship: _Side) -> tuple[_Context, _Context]:
+    return (_Context(_path_links(links, items), src, _union(ship.marks.values())),
+            _Context(_item_links(links), ship, _union(src.marks.values())))
+
+
 def _rows(sources: list[dict], items: list[dict], links: _Links) -> tuple[list[dict], list[dict]]:
-    src, ship = _sides(sources, items)
-    files = _Context(_path_links(links, items), src, _union(ship.marks.values()))
-    shipped = _Context(_item_links(links), ship, _union(src.marks.values()))
+    files, shipped = _contexts(items, links, *_sides(sources, items))
     return ([_source_row(i, row, files) for i, row in enumerate(sources)],
             [_item_row(i, item, shipped) for i, item in enumerate(items)])
 
