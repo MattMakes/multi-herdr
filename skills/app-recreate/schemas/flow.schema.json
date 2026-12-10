@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate static JavaScript flow (C/flow.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "summary", "files", "unread", "functions", "bindings", "calls", "unknowns", "globals"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "summary": {
+      "type": "object",
+      "required": ["files", "unread", "functions", "bindings", "calls", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"$ref": "#/$defs/count"},
+        "unread": {"$ref": "#/$defs/count"},
+        "functions": {"$ref": "#/$defs/count"},
+        "bindings": {"$ref": "#/$defs/count"},
+        "calls": {"$ref": "#/$defs/count"},
+        "unknowns": {"$ref": "#/$defs/count"}
+      }
+    },
+    "files": {
+      "description": "Each JavaScript file that the run traced. mode esm: the file has an import or export statement or ends .mjs; commonjs: it ends .cjs; script: any other file, whose top-level names other scripts can change.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "mode"],
+        "additionalProperties": false,
+        "properties": {"path": {"$ref": "#/$defs/path"}, "mode": {"enum": ["esm", "commonjs", "script"]}}
+      }
+    },
+    "unread": {
+      "description": "Each file that the run did not trace, with the reason and the line where the reason starts. Its names give no edge.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "reason", "line"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"$ref": "#/$defs/path"},
+          "reason": {"enum": ["typescript", "jsx", "too-large", "not-readable", "work-limit", "nesting", "unbalanced", "unsupported"]},
+          "line": {"type": ["integer", "null"], "minimum": 1}
+        }
+      }
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "file", "line", "column", "name", "kind", "async", "generator", "parent", "params", "returns", "calls", "callers", "callers_complete", "captures"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "file": {"$ref": "#/$defs/path"},
+          "line": {"$ref": "#/$defs/line"},
+          "column": {"$ref": "#/$defs/line"},
+          "name": {"type": ["string", "null"]},
+          "kind": {"enum": ["declaration", "expression", "arrow", "method"]},
+          "async": {"type": "boolean"},
+          "generator": {"type": "boolean"},
+          "parent": {"$ref": "#/$defs/optional_id"},
+          "params": {"$ref": "#/$defs/ids"},
+          "returns": {"description": "Each return of the function. An empty list: the function returns undefined or throws.", "type": "array", "items": {"$ref": "#/$defs/value"}},
+          "calls": {"$ref": "#/$defs/ids"},
+          "callers": {"$ref": "#/$defs/ids"},
+          "callers_complete": {"description": "true only when every caller is in callers: the function is called once at its place, or each name that holds it is only called, never exported, read or passed on.", "type": "boolean"},
+          "captures": {"description": "The bindings declared outside the function that its code or nested code reads or writes.", "$ref": "#/$defs/ids"}
+        }
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "file", "line", "column", "name", "kind", "function", "exported", "sources", "uses", "gaps"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "file": {"$ref": "#/$defs/path"},
+          "line": {"$ref": "#/$defs/line"},
+          "column": {"$ref": "#/$defs/line"},
+          "name": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["var", "let", "const", "function", "class", "param", "catch", "import"]},
+          "function": {"$ref": "#/$defs/optional_id"},
+          "exported": {"type": "boolean"},
+          "sources": {"description": "Where the value of the binding comes from.", "type": "array", "items": {"$ref": "#/$defs/value"}},
+          "uses": {"description": "Where the binding is read, written, called or passed.", "type": "array", "items": {"$ref": "#/$defs/use"}},
+          "gaps": {
+            "description": "The reasons why sources can be incomplete.",
+            "type": "array",
+            "items": {"enum": ["eval", "with", "arguments", "shared-top-level", "unknown-callers"]}
+          }
+        }
+      }
+    },
+    "calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "file", "line", "column", "kind", "callee", "in", "binding", "target", "reason", "args"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "file": {"$ref": "#/$defs/path"},
+          "line": {"$ref": "#/$defs/line"},
+          "column": {"$ref": "#/$defs/line"},
+          "kind": {"enum": ["plain", "member", "new", "tag", "iife", "computed", "expression", "import"]},
+          "callee": {"type": ["string", "null"]},
+          "in": {"$ref": "#/$defs/optional_id"},
+          "binding": {"$ref": "#/$defs/optional_id"},
+          "target": {"$ref": "#/$defs/optional_id"},
+          "reason": {
+            "description": "Why target is null, or with a target, the condition under which it holds.",
+            "enum": [null, "global", "dynamic", "parameter", "import", "not-a-function", "unknown-value", "several-values", "class", "member", "computed", "callee-expression", "shared-top-level"]
+          },
+          "args": {"type": "array", "items": {"$ref": "#/$defs/value"}}
+        }
+      }
+    },
+    "unknowns": {
+      "description": "Each dynamic form that the analysis cannot follow, at its place.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "file", "line", "column", "form", "in"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "file": {"$ref": "#/$defs/path"},
+          "line": {"$ref": "#/$defs/line"},
+          "column": {"$ref": "#/$defs/line"},
+          "form": {"enum": ["eval", "function-constructor", "with", "computed-call", "dynamic-import", "string-timer", "template", "arguments"]},
+          "in": {"$ref": "#/$defs/optional_id"}
+        }
+      }
+    },
+    "globals": {
+      "description": "Each name that no declaration of its file binds, with the count of its references.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "name", "uses"],
+        "additionalProperties": false,
+        "properties": {"file": {"$ref": "#/$defs/path"}, "name": {"type": "string", "minLength": 1}, "uses": {"$ref": "#/$defs/count"}}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "line": {"type": "integer", "minimum": 1},
+    "path": {"type": "string", "minLength": 1},
+    "id": {"type": "string", "pattern": "^(?:fn|b|call|u):[^\\n\\r]+$(?!\\n)"},
+    "optional_id": {"type": ["string", "null"], "pattern": "^(?:fn|b|call|u):[^\\n\\r]+$(?!\\n)"},
+    "ids": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+    "value": {
+      "description": "A value summary. ref names the binding, function or call that the value is; reads lists the bindings that an expression names.",
+      "type": "object",
+      "required": ["kind", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["none", "literal", "binding", "global", "function", "class", "call", "expression", "import", "unknown", "caught", "spread"]},
+        "line": {"$ref": "#/$defs/line"},
+        "ref": {"$ref": "#/$defs/id"},
+        "reads": {"$ref": "#/$defs/ids"},
+        "name": {"type": "string", "minLength": 1},
+        "module": {"type": "string"},
+        "via": {"enum": ["init", "assign", "compound", "update", "default", "argument", "destructure", "iteration", "import", "declaration", "catch"]},
+        "call": {"$ref": "#/$defs/id"}
+      }
+    },
+    "use": {
+      "type": "object",
+      "required": ["kind", "line", "column"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["call", "argument", "assigned", "stored", "returned", "exported", "read", "written", "iterated", "destructured"]},
+        "line": {"$ref": "#/$defs/line"},
+        "column": {"$ref": "#/$defs/line"},
+        "ref": {"$ref": "#/$defs/optional_id"},
+        "index": {"$ref": "#/$defs/count"}
+      }
+    }
+  }
+}

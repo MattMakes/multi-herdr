@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate declared API contracts: C/contracts.json, the OpenAPI 3.x and GraphQL SDL operations of the quarantine",
+  "type": "object",
+  "required": ["schema_version", "task_id", "documents", "openapi", "graphql", "groups", "proposals", "summary",
+               "limits", "truncated", "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"$ref": "#/$defs/text"},
+    "documents": {"type": "array", "items": {"$ref": "#/$defs/document"}},
+    "openapi": {
+      "type": "object",
+      "required": ["operations"],
+      "additionalProperties": false,
+      "properties": {"operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}}}
+    },
+    "graphql": {
+      "type": "object",
+      "required": ["roots", "operations", "types"],
+      "additionalProperties": false,
+      "properties": {
+        "roots": {
+          "type": "object",
+          "required": ["query", "mutation", "subscription"],
+          "additionalProperties": false,
+          "properties": {
+            "query": {"$ref": "#/$defs/maybe"},
+            "mutation": {"$ref": "#/$defs/maybe"},
+            "subscription": {"$ref": "#/$defs/maybe"}
+          }
+        },
+        "operations": {"type": "array", "items": {"$ref": "#/$defs/field"}},
+        "types": {"type": "array", "items": {"$ref": "#/$defs/sdl_type"}}
+      }
+    },
+    "groups": {"type": "array", "items": {"$ref": "#/$defs/group"}},
+    "proposals": {
+      "type": "object",
+      "required": ["edits_file", "edits"],
+      "additionalProperties": false,
+      "properties": {
+        "edits_file": {"enum": ["contracts-edits.json", null]},
+        "edits": {"type": "integer", "minimum": 0}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["documents", "read", "openapi_operations", "graphql_operations", "graphql_types", "groups",
+                   "proposed_edits"],
+      "additionalProperties": false,
+      "properties": {
+        "documents": {"$ref": "#/$defs/count"},
+        "read": {"$ref": "#/$defs/count"},
+        "openapi_operations": {"$ref": "#/$defs/count"},
+        "graphql_operations": {"$ref": "#/$defs/count"},
+        "graphql_types": {"$ref": "#/$defs/count"},
+        "groups": {"$ref": "#/$defs/count"},
+        "proposed_edits": {"$ref": "#/$defs/count"}
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": ["document_bytes", "documents", "operations", "depth"],
+      "additionalProperties": false,
+      "properties": {
+        "document_bytes": {"type": "integer", "minimum": 1},
+        "documents": {"type": "integer", "minimum": 1},
+        "operations": {"type": "integer", "minimum": 1},
+        "depth": {"type": "integer", "minimum": 1}
+      }
+    },
+    "truncated": {"type": "boolean"},
+    "unknowns": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "maybe": {"type": ["string", "null"], "minLength": 1},
+    "count": {"type": "integer", "minimum": 0},
+    "document": {
+      "type": "object",
+      "required": ["path", "kind", "format", "status", "reason", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"$ref": "#/$defs/text"},
+        "kind": {"enum": ["openapi", "graphql"]},
+        "format": {"enum": ["json", "yaml", "sdl"]},
+        "status": {"enum": ["read", "not_read", "damaged"]},
+        "reason": {"$ref": "#/$defs/maybe"},
+        "version": {"type": ["string", "null"]}
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "required": ["name", "in", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "in": {"type": "string"},
+        "required": {"type": "boolean"}
+      }
+    },
+    "operation": {
+      "type": "object",
+      "required": ["document", "method", "path", "operation_id", "group", "group_source", "parameters",
+                   "unresolved_refs", "request_body", "responses"],
+      "additionalProperties": false,
+      "properties": {
+        "document": {"$ref": "#/$defs/text"},
+        "method": {"enum": ["get", "put", "post", "delete", "options", "head", "patch", "trace"]},
+        "path": {"type": "string"},
+        "operation_id": {"type": ["string", "null"]},
+        "group": {"type": "string"},
+        "group_source": {"enum": ["tag", "path", "root"]},
+        "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
+        "unresolved_refs": {"type": "array", "items": {"type": "string"}},
+        "request_body": {"type": "boolean"},
+        "responses": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["kind", "name", "arguments", "document"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["query", "mutation", "subscription"]},
+        "name": {"$ref": "#/$defs/text"},
+        "arguments": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "document": {"$ref": "#/$defs/text"}
+      }
+    },
+    "sdl_type": {
+      "type": "object",
+      "required": ["name", "kind", "document"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "kind": {"enum": ["type", "interface", "input", "enum", "union", "scalar"]},
+        "document": {"$ref": "#/$defs/text"}
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["group", "operations", "match", "capability_id"],
+      "additionalProperties": false,
+      "properties": {
+        "group": {"type": "string"},
+        "operations": {"type": "integer", "minimum": 1},
+        "match": {"enum": ["exact", "suffix", "ambiguous", "none"]},
+        "capability_id": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

@@ -4,6 +4,55 @@
 
 ## Unreleased
 
+- `recreate verify` now passes a web unit whose scenario checks the page:
+  a DOM assert step counts when a current `scenario-compare` record shows it
+  the same on the outside and the internal app. A current `standin-probe`
+  record that shows the stand-in answering an endpoint of the unit otherwise
+  than the live app stops the pass. `recreate status` shows both results of a
+  unit, and `recreate next` offers `scenario-compare` when a page check has no
+  current comparison.
+- The `recreate` briefs of the analyst, observer and auditor now name the
+  analysis records that each role reads, read only. The sanitizer, writer and
+  reviewer read none of them.
+- `recreate` has 26 new analysis commands. Each writes 1 record on the
+  contaminated side, and `recreate next` lists the ones that are due in
+  `analysis`. Inputs: `unpack` (nested packages), `apk`, `apple-bundle`,
+  `electron`, `dotnet` and `binary` read packaged and compiled apps without
+  running them, and `web-import` imports mitmproxy, Fiddler SAZ and HTTP/3
+  qlog captures with protobuf and gRPC bodies. Understanding the app: `flow`,
+  `app-graph`, `trace`, `routes`, `contracts`, `endpoints`, `unbundle`,
+  `compare-bundle`, `compare-versions` and `runtime-reconcile`. Recording and
+  replay: `web-record` (the operator works in 1 isolated tab),
+  `web-listeners`, `observe-compare` (with file and process effects in
+  `observe-run`), `scenario-compare` and `standin-probe`. Evidence and trust:
+  `evidence`, `obligations`, `unknowns` and `readiness`. `web scenario` can
+  send requests, save values and record the accessibility tree.
+  `standin build` lists each write that it does not model. `triage` holds a
+  malicious finding of a test, fixture or tooling file for acknowledgement at
+  GATE 1 and no longer aborts on a decode-then-run or credential finding
+  without a flow.
+- New skill `app-recreate`, with the teammates `app-recreator` and
+  `intake-observer`, for a clean-room rebuild of an outside app. Its
+  `recreate` tool quarantines a source repository or takes a web origin with
+  no source, lists its capabilities,
+  dependencies, licences and assets, and stops for the operator to choose what
+  to build. Role workers then rebuild each chosen capability from behavior
+  specs, behind a leakage wall between the source and the writers. It has
+  sandboxed observation with secret redaction, its own Chrome DevTools client
+  for web capture, a stand-in backend made from recorded traffic, and a
+  per-capability gate with a multi-layer copied-text check. Passed
+  capabilities go to a standalone git repository that you own, and
+  `recreate compare` shows what the outside app added since.
+- In plain mode, `recreate handoff` moves a draft only when the operator
+  lists its unit and SHA-256 in `O/draft-approvals.json`. `recreate status`
+  prints the digest of each draft to approve.
+- The Chrome DevTools client of `app-recreate` answers a close frame from
+  Chrome only after it holds the write lock, for at most 1 s. A close no
+  longer mixes its bytes into a message that another thread writes.
+- `python3 -B scripts/skill-intake/run_recreate_tests.py` runs the
+  `app-recreate` test suite in parallel, 1 process per test file, in about 3
+  minutes. The serial `unittest discover` command still works.
+
 ## v0.7.6 - 2026-12-09
 
 - The fleet runs Domain-Driven Design. Ask the orchestrator for a DDD run,

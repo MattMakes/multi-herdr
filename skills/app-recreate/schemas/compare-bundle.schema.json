@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "compare-bundle.schema.json",
+  "title": "A source tree compared with a shipped web bundle: C/compare-bundle.json",
+  "description": "Written by recreate compare-bundle on the contaminated side of the source task. It names source paths and outside names, so it never crosses the wall. The revision evidence is counts only.",
+  "type": "object",
+  "required": ["schema_version", "task_id", "web_task_id", "created", "source", "captures", "limits",
+               "source_files", "shipped", "revision_evidence", "summary", "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "web_task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "source": {
+      "type": "object",
+      "required": ["kind", "ref", "commit", "tree_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["local", "git", "archive"]},
+        "ref": {"type": ["string", "null"]},
+        "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$(?!\\n)"},
+        "tree_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+      }
+    },
+    "captures": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/capture_id"}
+    },
+    "limits": {
+      "type": "object",
+      "required": ["max_file_bytes", "max_total_bytes", "max_json_bytes", "shingle_tokens", "min_tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "max_file_bytes": {"type": "integer", "minimum": 0},
+        "max_total_bytes": {"type": "integer", "minimum": 0},
+        "max_json_bytes": {"type": "integer", "minimum": 0},
+        "shingle_tokens": {"type": "integer", "minimum": 1},
+        "min_tokens": {"type": "integer", "minimum": 1}
+      }
+    },
+    "source_files": {"type": "array", "items": {"$ref": "#/$defs/source_file"}},
+    "shipped": {"type": "array", "items": {"$ref": "#/$defs/shipped_item"}},
+    "revision_evidence": {
+      "type": "object",
+      "required": ["mapped", "identical", "changed", "absent", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "mapped": {"type": "integer", "minimum": 0},
+        "identical": {"type": "integer", "minimum": 0},
+        "changed": {"type": "integer", "minimum": 0},
+        "absent": {"type": "integer", "minimum": 0},
+        "note": {"type": "string", "minLength": 1}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["compared", "not_compared", "shipped", "changed", "not_shipped", "unknown", "shipped_items",
+                   "sourced", "partial", "no_source", "shipped_unknown"],
+      "additionalProperties": false,
+      "properties": {
+        "compared": {"type": "integer", "minimum": 0},
+        "not_compared": {"type": "integer", "minimum": 0},
+        "shipped": {"type": "integer", "minimum": 0},
+        "changed": {"type": "integer", "minimum": 0},
+        "not_shipped": {"type": "integer", "minimum": 0},
+        "unknown": {"type": "integer", "minimum": 0},
+        "shipped_items": {"type": "integer", "minimum": 0},
+        "sourced": {"type": "integer", "minimum": 0},
+        "partial": {"type": "integer", "minimum": 0},
+        "no_source": {"type": "integer", "minimum": 0},
+        "shipped_unknown": {"type": "integer", "minimum": 0}
+      }
+    },
+    "unknowns": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  },
+  "$defs": {
+    "capture_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "score": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "reason": {"type": ["string", "null"], "minLength": 1},
+    "source_file": {
+      "type": "object",
+      "required": ["path", "sha256", "status", "method", "confidence", "score", "shingles", "original", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+        "status": {"enum": ["shipped", "changed", "not-shipped", "unknown"]},
+        "method": {"enum": ["digest", "name", "shingle", null]},
+        "confidence": {"enum": ["exact", "high", "medium", "low", null]},
+        "score": {"$ref": "#/$defs/score"},
+        "shingles": {"type": ["integer", "null"], "minimum": 0},
+        "original": {"type": ["string", "null"]},
+        "reason": {"$ref": "#/$defs/reason"}
+      }
+    },
+    "shipped_item": {
+      "type": "object",
+      "required": ["capture_id", "kind", "name", "url", "path", "sha256", "vendor", "status", "method", "coverage",
+                   "source", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "capture_id": {"$ref": "#/$defs/capture_id"},
+        "kind": {"enum": ["original", "script"]},
+        "name": {"type": ["string", "null"]},
+        "url": {"type": "string"},
+        "path": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/scripts/[0-9a-f]{64}\\.(?:js|src)$(?!\\n)"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "vendor": {"type": "boolean"},
+        "status": {"enum": ["sourced", "partial", "no-source", "unknown"]},
+        "method": {"enum": ["digest", "name", "shingle", null]},
+        "coverage": {"$ref": "#/$defs/score"},
+        "source": {"type": ["string", "null"]},
+        "reason": {"$ref": "#/$defs/reason"}
+      }
+    }
+  }
+}

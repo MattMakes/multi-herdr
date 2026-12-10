@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate trace of 1 literal seed through the application graph (C/trace.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "inputs", "seed", "direction", "limits", "summary", "nodes", "edges",
+               "paths", "files", "unknowns", "edits"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "inputs": {
+      "description": "The SHA-256 of each record that the trace read, null for a record that it did not read.",
+      "type": "object",
+      "required": ["app_graph_sha256", "routes_sha256", "endpoints_sha256", "inventory_sha256", "capabilities_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "app_graph_sha256": {"$ref": "#/$defs/sha256"},
+        "routes_sha256": {"$ref": "#/$defs/optional_sha256"},
+        "endpoints_sha256": {"$ref": "#/$defs/optional_sha256"},
+        "inventory_sha256": {"$ref": "#/$defs/optional_sha256"},
+        "capabilities_sha256": {"$ref": "#/$defs/optional_sha256"}
+      }
+    },
+    "seed": {
+      "type": "object",
+      "required": ["kind", "value", "nodes"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["module", "channel", "route", "api", "string"]},
+        "value": {"type": "string", "minLength": 1, "maxLength": 512},
+        "nodes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}}
+      }
+    },
+    "direction": {"enum": ["outgoing", "incoming", "both"]},
+    "limits": {
+      "type": "object",
+      "required": ["depth", "max_nodes"],
+      "additionalProperties": false,
+      "properties": {
+        "depth": {"type": "integer", "minimum": 1, "maximum": 64},
+        "max_nodes": {"type": "integer", "minimum": 1, "maximum": 50000}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["seed_nodes", "nodes", "edges", "paths", "files", "unknowns", "truncated", "edits"],
+      "additionalProperties": false,
+      "properties": {
+        "seed_nodes": {"type": "integer", "minimum": 1},
+        "nodes": {"$ref": "#/$defs/count"},
+        "edges": {"$ref": "#/$defs/count"},
+        "paths": {"$ref": "#/$defs/count"},
+        "files": {"$ref": "#/$defs/count"},
+        "unknowns": {"$ref": "#/$defs/count"},
+        "truncated": {"type": "boolean"},
+        "edits": {"$ref": "#/$defs/count"}
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "name", "path", "seed", "reached"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/node_id"},
+          "kind": {"enum": ["module", "package", "entry", "chunk", "process", "ipc-channel", "native-binding"]},
+          "name": {"type": "string"},
+          "path": {"type": ["string", "null"]},
+          "seed": {"type": "boolean"},
+          "reached": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["direction", "hops"],
+              "additionalProperties": false,
+              "properties": {
+                "direction": {"$ref": "#/$defs/walk"},
+                "hops": {"type": "integer", "minimum": 0, "maximum": 64}
+              }
+            }
+          }
+        }
+      }
+    },
+    "edges": {
+      "description": "Each edge that the walk followed. A derived edge (ipc-served-by) joins a channel to a module that handles or listens to it.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "kind", "derived", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "from": {"$ref": "#/$defs/node_id"},
+          "to": {"$ref": "#/$defs/node_id"},
+          "kind": {"enum": ["import", "dynamic-import", "entry", "runs-in", "spawns", "preload", "ipc-handle",
+                            "ipc-send", "ipc-listen", "loads-native", "contains", "ipc-served-by"]},
+          "derived": {"type": "boolean"},
+          "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}}
+        }
+      }
+    },
+    "paths": {
+      "description": "1 shortest path from a seed node to each node that a walk reached, seed first.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["direction", "to", "nodes"],
+        "additionalProperties": false,
+        "properties": {
+          "direction": {"$ref": "#/$defs/walk"},
+          "to": {"$ref": "#/$defs/node_id"},
+          "nodes": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/node_id"}}
+        }
+      }
+    },
+    "files": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "node", "path", "line", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"enum": ["site", "unread", "unresolved", "truncated", "unplaced"]},
+          "node": {"type": ["string", "null"]},
+          "path": {"type": ["string", "null"]},
+          "line": {"type": ["integer", "null"], "minimum": 1},
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "edits": {
+      "description": "The edits file for recreate curate, or null when the run wrote none.",
+      "type": ["object", "null"],
+      "required": ["path", "sha256", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"const": "trace-edits.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "node_id": {"type": "string", "minLength": 1},
+    "walk": {"enum": ["outgoing", "incoming"]},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "optional_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "evidence": {
+      "type": "object",
+      "required": ["origin", "path", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "origin": {"type": "string", "pattern": "^(?:tree|w-[0-9a-f]{16})$(?!\\n)"},
+        "path": {"type": "string", "minLength": 1},
+        "line": {"type": ["integer", "null"], "minimum": 1}
+      }
+    }
+  }
+}

@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate unit behavior spec (D/drafts/<unit>/, then K/handoff/<unit>/spec.json without provenance and review)",
+  "type": "object",
+  "required": ["spec_id", "unit", "title", "summary", "behaviors", "state_model", "ui_surface", "test_seams",
+               "unknowns", "asset_refs", "public_contract", "example_payloads", "scenarios"],
+  "additionalProperties": false,
+  "properties": {
+    "spec_id": {"type": "string", "pattern": "^spec-[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "unit": {
+      "type": "object",
+      "required": ["unit_id", "capability_id", "depends_on", "wave"],
+      "additionalProperties": false,
+      "properties": {
+        "unit_id": {"$ref": "#/$defs/id"},
+        "capability_id": {"$ref": "#/$defs/id"},
+        "depends_on": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "wave": {"type": "integer", "minimum": 0, "maximum": 1000}
+      }
+    },
+    "title": {"$ref": "#/$defs/text"},
+    "summary": {"$ref": "#/$defs/text"},
+    "behaviors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["behavior_id", "given", "when", "then"],
+        "additionalProperties": false,
+        "properties": {
+          "behavior_id": {"$ref": "#/$defs/id"},
+          "given": {"$ref": "#/$defs/text"},
+          "when": {"$ref": "#/$defs/text"},
+          "then": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "state_model": {
+      "type": "object",
+      "required": ["entities", "transitions", "invariants"],
+      "additionalProperties": false,
+      "properties": {
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "fields"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"$ref": "#/$defs/name"},
+              "description": {"$ref": "#/$defs/text"},
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "type", "description"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {"$ref": "#/$defs/name"},
+                    "type": {"$ref": "#/$defs/text"},
+                    "description": {"$ref": "#/$defs/text"}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to", "trigger"],
+            "additionalProperties": false,
+            "properties": {
+              "from": {"$ref": "#/$defs/text"},
+              "to": {"$ref": "#/$defs/text"},
+              "trigger": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+        "invariants": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "ui_surface": {
+      "type": "object",
+      "required": ["screens"],
+      "additionalProperties": false,
+      "properties": {
+        "screens": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["screen_id", "purpose", "controls"],
+            "additionalProperties": false,
+            "properties": {
+              "screen_id": {"$ref": "#/$defs/id"},
+              "purpose": {"$ref": "#/$defs/text"},
+              "controls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["control_id", "kind", "label", "behavior"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "control_id": {"$ref": "#/$defs/id"},
+                    "kind": {"enum": ["button", "link", "text-input", "select", "checkbox", "toggle", "list",
+                                      "table", "form", "menu", "dialog", "canvas", "other"]},
+                    "label": {"$ref": "#/$defs/text"},
+                    "behavior": {"$ref": "#/$defs/text"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "test_seams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seam_id", "kind", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "seam_id": {"$ref": "#/$defs/id"},
+          "kind": {"$ref": "#/$defs/seam_kind"},
+          "description": {"$ref": "#/$defs/text"},
+          "replay": {"enum": ["standin", "none"]}
+        }
+      }
+    },
+    "unknowns": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "asset_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot_id", "use"],
+        "additionalProperties": false,
+        "properties": {
+          "slot_id": {"$ref": "#/$defs/slot_id"},
+          "use": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "public_contract": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "name", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"enum": ["cli-command", "cli-flag", "http-route", "event", "file-format", "env-var",
+                            "config-key", "library-api", "ui-route", "error-code", "other"]},
+          "name": {"type": "string", "minLength": 1, "maxLength": 200},
+          "description": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "example_payloads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["payload_id", "description", "format", "direction", "data"],
+        "additionalProperties": false,
+        "properties": {
+          "payload_id": {"$ref": "#/$defs/id"},
+          "description": {"$ref": "#/$defs/text"},
+          "format": {"enum": ["json", "text", "form", "csv", "lines"]},
+          "direction": {"enum": ["request", "response", "event", "stored", "input", "output"]},
+          "data": {}
+        }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scenario_id", "title", "behavior_ids", "steps", "expect"],
+        "additionalProperties": false,
+        "properties": {
+          "scenario_id": {"$ref": "#/$defs/id"},
+          "title": {"$ref": "#/$defs/text"},
+          "behavior_ids": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["action", "target"],
+              "additionalProperties": false,
+              "properties": {
+                "action": {"enum": ["run", "request", "send", "open", "click", "type", "select", "wait",
+                                    "write-file", "read-file", "reset"]},
+                "target": {"type": "string", "minLength": 1, "maxLength": 400},
+                "input": {}
+              }
+            }
+          },
+          "expect": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["subject", "op"],
+              "additionalProperties": false,
+              "properties": {
+                "subject": {"enum": ["status", "exit-code", "output", "body", "header", "state", "ui", "file",
+                                     "error", "event"]},
+                "path": {"type": "string", "maxLength": 400},
+                "op": {"enum": ["equals", "not-equals", "contains", "exists", "absent", "gte", "lte", "length",
+                                "type"]},
+                "value": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["unit_id"],
+      "additionalProperties": false,
+      "properties": {
+        "unit_id": {"$ref": "#/$defs/id"},
+        "runs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$(?!\\n)"}},
+        "behaviors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["behavior_id", "basis", "evidence"],
+            "additionalProperties": false,
+            "properties": {
+              "behavior_id": {"$ref": "#/$defs/id"},
+              "basis": {"enum": ["observed", "derived", "inferred", "unknown"]},
+              "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence_id"}},
+              "confidence": {"enum": ["high", "medium", "low"]}
+            }
+          }
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": ["reviewer", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "reviewer": {"const": "sanitizer"},
+        "status": {"enum": ["pending", "approved", "rejected"]},
+        "notes": {"type": "string"}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 4000},
+    "name": {"type": "string", "minLength": 1, "maxLength": 120},
+    "slot_id": {"type": "string", "pattern": "^(image|font|audio|video|copy)-[0-9a-f]{10}$(?!\\n)"},
+    "seam_kind": {"enum": ["cli", "http", "library", "ui", "file", "event", "storage"]},
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^(capture:w-[0-9a-f]{16}(#[1-9][0-9]{0,8})?|(scenario|run):[A-Za-z0-9][A-Za-z0-9_-]{0,63}|file:[^\\u0000\\n\\r]{1,1000})$(?!\\n)"
+    }
+  }
+}

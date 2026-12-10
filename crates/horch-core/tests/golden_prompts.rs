@@ -2062,6 +2062,42 @@ fn trf_46_orchestrator_blocks(expected: String, idle: bool) -> String {
     )
 }
 
+const SKILL_INTAKE_ONLY: &str = "Available task skills: skill-intake.";
+const INTAKE_ROLE_SKILLS: &str = "Available task skills: app-recreate, skill-intake.";
+
+fn intake_roles_also_serve_app_recreate(was: String) -> String {
+    assert_eq!(
+        was.matches(SKILL_INTAKE_ONLY).count(),
+        1,
+        "the 5 shared intake roles carry app-recreate as well, because app-recreator \
+         spawns them for app recreation tasks (docs/specs/recreate.md, decision 1)"
+    );
+    was.replace(SKILL_INTAKE_ONLY, INTAKE_ROLE_SKILLS)
+}
+
+const HARVEST_ONLY_WRITER: &str = "\
+Follow `roles/writer.md` of the `skill-intake` skill. Your task text names
+your brief file. Read it and do only what it says.
+";
+const BRIEF_SELECTS_THE_WRITER: &str = "\
+Your task text names your brief file. Read it first, and do only what it
+says. The brief selects your role file. A brief with a `Role file:` line is
+an app recreation: follow that file, `roles/writer.md` of the `app-recreate`
+skill. A brief with no `Role file:` line is a skill harvest: follow
+`roles/writer.md` of the `skill-intake` skill.
+";
+
+fn the_brief_selects_the_writer_playbook(was: String) -> String {
+    assert_eq!(
+        was.matches(HARVEST_ONLY_WRITER).count(),
+        1,
+        "a recreation writer followed the harvest playbook, because the shared \
+         persona named only skill-intake (review R12-F12); the brief now selects \
+         the role file"
+    );
+    was.replace(HARVEST_ONLY_WRITER, BRIEF_SELECTS_THE_WRITER)
+}
+
 #[test]
 fn the_report_worker_briefing_matches_its_golden() {
     let r = roster();
@@ -2076,7 +2112,12 @@ fn the_report_worker_briefing_matches_its_golden() {
         "test-host",
     )
     .unwrap();
-    assert_eq!(golden("worker-intake-writer-task"), got);
+    assert_eq!(
+        the_brief_selects_the_writer_playbook(intake_roles_also_serve_app_recreate(golden(
+            "worker-intake-writer-task"
+        ))),
+        got
+    );
 }
 
 const BROKER_BLOCK: &str = "\

@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate static Electron reading (C/electron.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "inventory_sha256", "summary", "apps", "fuses", "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "inventory_sha256": {
+      "description": "The SHA-256 of the C/inventory.json bytes that the reading checked.",
+      "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"
+    },
+    "summary": {
+      "type": "object",
+      "required": ["apps", "channels", "paired", "wires", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "apps": {"$ref": "#/$defs/count"},
+        "channels": {"$ref": "#/$defs/count"},
+        "paired": {"$ref": "#/$defs/count"},
+        "wires": {"$ref": "#/$defs/count"},
+        "unknowns": {"$ref": "#/$defs/count"}
+      }
+    },
+    "apps": {"type": "array", "items": {"$ref": "#/$defs/app"}},
+    "fuses": {
+      "type": "object",
+      "required": ["wires", "unread"],
+      "additionalProperties": false,
+      "properties": {
+        "wires": {"type": "array", "items": {"$ref": "#/$defs/wire"}},
+        "unread": {
+          "description": "The quarantine files that were not searched for the fuse wire: no digest in the inventory, or over the size limit.",
+          "type": "array", "items": {"$ref": "#/$defs/path"}
+        }
+      }
+    },
+    "unknowns": {
+      "description": "Each result that the reader could not determine.",
+      "type": "array", "items": {"type": "string", "minLength": 1}
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "path": {"type": "string", "minLength": 1},
+    "text": {"type": ["string", "null"]},
+    "app": {
+      "type": "object",
+      "required": ["root", "kind", "archive", "package", "main_entry", "preloads", "pages", "ipc", "scanned"],
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "description": "The quarantine path of the archive, or of the app folder (empty for the quarantine root).",
+          "type": "string"
+        },
+        "kind": {"enum": ["archive", "folder"]},
+        "archive": {"$ref": "#/$defs/archive"},
+        "package": {"$ref": "#/$defs/package"},
+        "main_entry": {
+          "type": "object",
+          "required": ["path", "declared", "found"],
+          "additionalProperties": false,
+          "properties": {
+            "path": {"type": ["string", "null"]},
+            "declared": {"type": "boolean"},
+            "found": {"type": "boolean"}
+          }
+        },
+        "preloads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "literal", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "file": {"$ref": "#/$defs/path"},
+              "literal": {"$ref": "#/$defs/text"},
+              "path": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+        "pages": {
+          "type": "object",
+          "required": ["files", "loads"],
+          "additionalProperties": false,
+          "properties": {
+            "files": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+            "loads": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["file", "method", "target"],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {"$ref": "#/$defs/path"},
+                  "method": {"enum": ["loadFile", "loadURL"]},
+                  "target": {"$ref": "#/$defs/text"}
+                }
+              }
+            }
+          }
+        },
+        "ipc": {
+          "type": "object",
+          "required": ["channels", "dynamic"],
+          "additionalProperties": false,
+          "properties": {
+            "channels": {"type": "array", "items": {"$ref": "#/$defs/channel"}},
+            "dynamic": {
+              "description": "IPC calls whose channel is not a string literal.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["file", "side", "method"],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {"$ref": "#/$defs/path"},
+                  "side": {"enum": ["main", "renderer"]},
+                  "method": {"$ref": "#/$defs/path"}
+                }
+              }
+            }
+          }
+        },
+        "scanned": {
+          "type": "object",
+          "required": ["files", "bytes", "skipped_dependencies", "unread"],
+          "additionalProperties": false,
+          "properties": {
+            "files": {"$ref": "#/$defs/count"},
+            "bytes": {"$ref": "#/$defs/count"},
+            "skipped_dependencies": {"$ref": "#/$defs/count"},
+            "unread": {"type": "array", "items": {"$ref": "#/$defs/path"}}
+          }
+        }
+      }
+    },
+    "archive": {
+      "description": "null for a folder app.",
+      "type": ["object", "null"],
+      "required": ["status", "reason", "members", "unpacked", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["read", "damaged", "over-limit", "unread"]},
+        "reason": {"$ref": "#/$defs/text"},
+        "members": {"$ref": "#/$defs/count"},
+        "unpacked": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/path"}}
+      }
+    },
+    "package": {
+      "description": "null when package.json at the app root is missing, unread or not valid.",
+      "type": ["object", "null"],
+      "required": ["name", "version", "main", "scripts"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "version": {"$ref": "#/$defs/text"},
+        "main": {"$ref": "#/$defs/text"},
+        "scripts": {
+          "description": "The scripts of package.json, listed and never run.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "command"],
+            "additionalProperties": false,
+            "properties": {"name": {"type": "string"}, "command": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "required": ["name", "main", "renderer", "paired"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "main": {"type": "array", "items": {"$ref": "#/$defs/site"}},
+        "renderer": {"type": "array", "items": {"$ref": "#/$defs/site"}},
+        "paired": {"type": "boolean"}
+      }
+    },
+    "site": {
+      "type": "object",
+      "required": ["file", "method"],
+      "additionalProperties": false,
+      "properties": {"file": {"$ref": "#/$defs/path"}, "method": {"$ref": "#/$defs/path"}}
+    },
+    "wire": {
+      "type": "object",
+      "required": ["file", "offset", "status", "version", "fuses"],
+      "additionalProperties": false,
+      "properties": {
+        "file": {"$ref": "#/$defs/path"},
+        "offset": {"$ref": "#/$defs/count"},
+        "status": {"enum": ["read", "invalid"]},
+        "version": {"type": ["integer", "null"], "minimum": 1},
+        "fuses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["index", "name", "state"],
+            "additionalProperties": false,
+            "properties": {
+              "index": {"$ref": "#/$defs/count"},
+              "name": {"$ref": "#/$defs/text"},
+              "state": {"enum": ["disabled", "enabled", "removed", "unknown"]}
+            }
+          }
+        }
+      }
+    }
+  }
+}

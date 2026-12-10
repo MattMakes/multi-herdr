@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate static reading of the Android packages of a task (C/apk.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "summary", "limits", "packages"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "summary": {
+      "type": "object",
+      "required": ["packages", "refused", "classes", "methods", "references"],
+      "additionalProperties": false,
+      "properties": {
+        "packages": {"$ref": "#/$defs/count"},
+        "refused": {"$ref": "#/$defs/count"},
+        "classes": {"$ref": "#/$defs/count"},
+        "methods": {"$ref": "#/$defs/count"},
+        "references": {"$ref": "#/$defs/count"}
+      }
+    },
+    "limits": {
+      "description": "The limits that this run applied.",
+      "type": "object",
+      "additionalProperties": {"type": "integer", "minimum": 1}
+    },
+    "packages": {"type": "array", "items": {"$ref": "#/$defs/package"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "name": {"type": ["string", "null"]},
+    "names": {"type": "array", "items": {"type": "string"}},
+    "scalar": {"type": ["integer", "string", "null"]},
+    "package": {
+      "type": "object",
+      "required": ["path", "sha256", "bytes", "status", "reason", "entries", "manifest", "dex", "classes",
+                   "references", "resources", "signing", "flutter", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+        "bytes": {"$ref": "#/$defs/count"},
+        "status": {"enum": ["read", "refused"]},
+        "reason": {"description": "Why the package is refused; null when it is read.", "type": ["string", "null"]},
+        "entries": {"type": ["integer", "null"], "minimum": 0},
+        "manifest": {"$ref": "#/$defs/manifest"},
+        "dex": {"type": "array", "items": {"$ref": "#/$defs/dex"}},
+        "classes": {"type": "array", "items": {"$ref": "#/$defs/class"}},
+        "references": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+        "resources": {"$ref": "#/$defs/resources"},
+        "signing": {"$ref": "#/$defs/signing"},
+        "flutter": {"$ref": "#/$defs/flutter"},
+        "unknowns": {
+          "description": "Each fact that the reader cannot determine, and each list that a limit cut.",
+          "$ref": "#/$defs/names"
+        }
+      }
+    },
+    "manifest": {
+      "description": "Null when the package has no manifest or the manifest is damaged.",
+      "type": ["object", "null"],
+      "required": ["package", "version_code", "version_name", "min_sdk", "target_sdk", "uses_permissions",
+                   "permissions", "components"],
+      "additionalProperties": false,
+      "properties": {
+        "package": {"$ref": "#/$defs/name"},
+        "version_code": {"$ref": "#/$defs/scalar"},
+        "version_name": {"$ref": "#/$defs/scalar"},
+        "min_sdk": {"$ref": "#/$defs/scalar"},
+        "target_sdk": {"$ref": "#/$defs/scalar"},
+        "uses_permissions": {"$ref": "#/$defs/names"},
+        "permissions": {"$ref": "#/$defs/names"},
+        "components": {"type": "array", "items": {"$ref": "#/$defs/component"}}
+      }
+    },
+    "component": {
+      "type": "object",
+      "required": ["kind", "name", "exported", "intent_filters"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["activity", "activity-alias", "service", "receiver", "provider"]},
+        "name": {"$ref": "#/$defs/name"},
+        "exported": {"type": ["boolean", "null"]},
+        "intent_filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["actions", "categories", "data"],
+            "additionalProperties": false,
+            "properties": {
+              "actions": {"$ref": "#/$defs/names"},
+              "categories": {"$ref": "#/$defs/names"},
+              "data": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "string"}}}
+            }
+          }
+        }
+      }
+    },
+    "dex": {
+      "type": "object",
+      "required": ["entry", "version", "status", "classes", "methods", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "entry": {"type": "string", "minLength": 1},
+        "version": {"$ref": "#/$defs/name"},
+        "status": {"enum": ["read", "damaged"]},
+        "classes": {"$ref": "#/$defs/count"},
+        "methods": {"$ref": "#/$defs/count"},
+        "reason": {"$ref": "#/$defs/name"}
+      }
+    },
+    "class": {
+      "type": "object",
+      "required": ["name", "superclass", "interfaces", "access_flags", "methods"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "superclass": {"$ref": "#/$defs/name"},
+        "interfaces": {"$ref": "#/$defs/names"},
+        "access_flags": {"$ref": "#/$defs/count"},
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "descriptor", "access_flags", "code_units"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string"},
+              "descriptor": {"type": "string"},
+              "access_flags": {"$ref": "#/$defs/count"},
+              "code_units": {"$ref": "#/$defs/count"}
+            }
+          }
+        }
+      }
+    },
+    "reference": {
+      "type": "object",
+      "required": ["from", "to", "count", "to_defined"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {"type": "string"},
+        "to": {"type": "string"},
+        "count": {"type": "integer", "minimum": 1},
+        "to_defined": {"type": "boolean"}
+      }
+    },
+    "resources": {
+      "type": ["object", "null"],
+      "required": ["table", "packages", "files"],
+      "additionalProperties": false,
+      "properties": {
+        "table": {"type": "boolean"},
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "types"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"$ref": "#/$defs/count"},
+              "name": {"type": "string"},
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "entries"],
+                  "additionalProperties": false,
+                  "properties": {"name": {"$ref": "#/$defs/name"}, "entries": {"$ref": "#/$defs/count"}}
+                }
+              }
+            }
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "bytes"],
+            "additionalProperties": false,
+            "properties": {"path": {"type": "string", "minLength": 1}, "bytes": {"$ref": "#/$defs/count"}}
+          }
+        }
+      }
+    },
+    "signing": {
+      "type": ["object", "null"],
+      "required": ["schemes", "certificates", "verified"],
+      "additionalProperties": false,
+      "properties": {
+        "schemes": {"type": "array", "items": {"enum": ["v1", "v2", "v3", "v3.1"]}},
+        "certificates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scheme", "entry", "sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "scheme": {"enum": ["v1", "v2", "v3", "v3.1"]},
+              "entry": {"$ref": "#/$defs/name"},
+              "sha256": {"$ref": "#/$defs/sha256"}
+            }
+          }
+        },
+        "verified": {"description": "Always false: the reader does not verify a signature.", "const": false}
+      }
+    },
+    "flutter": {
+      "type": ["object", "null"],
+      "required": ["detected", "evidence"],
+      "additionalProperties": false,
+      "properties": {"detected": {"type": "boolean"}, "evidence": {"$ref": "#/$defs/names"}}
+    }
+  }
+}
