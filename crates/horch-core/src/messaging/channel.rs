@@ -45,12 +45,15 @@ pub struct ServeOptions {
 pub enum SendError {
     NotDelivered(anyhow::Error),
     Unconfirmed(anyhow::Error),
+    Refused(anyhow::Error),
 }
 
 impl std::fmt::Display for SendError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotDelivered(error) | Self::Unconfirmed(error) => error.fmt(formatter),
+            Self::NotDelivered(error) | Self::Unconfirmed(error) | Self::Refused(error) => {
+                error.fmt(formatter)
+            }
         }
     }
 }
@@ -58,7 +61,9 @@ impl std::fmt::Display for SendError {
 impl std::error::Error for SendError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::NotDelivered(error) | Self::Unconfirmed(error) => error.source(),
+            Self::NotDelivered(error) | Self::Unconfirmed(error) | Self::Refused(error) => {
+                error.source()
+            }
         }
     }
 }
@@ -115,7 +120,7 @@ fn request(socket: &Path, value: &Value, timeout: Duration) -> std::result::Resu
             "channel relay closed without an answer"
         )))
     } else {
-        Err(SendError::NotDelivered(anyhow!(answer.to_owned())))
+        Err(SendError::Refused(anyhow!(answer.to_owned())))
     }
 }
 
@@ -1256,7 +1261,9 @@ mod tests {
     }
 
     fn root_kind(error: &SendError) -> Option<std::io::ErrorKind> {
-        let (SendError::NotDelivered(error) | SendError::Unconfirmed(error)) = error;
+        let (SendError::NotDelivered(error)
+        | SendError::Unconfirmed(error)
+        | SendError::Refused(error)) = error;
         error
             .root_cause()
             .downcast_ref::<std::io::Error>()
@@ -1286,7 +1293,7 @@ mod tests {
     }
 
     #[test]
-    fn arc_30_send_reports_not_delivered_on_error_answer() {
+    fn arc_30_send_reports_refused_on_error_answer() {
         let socket = socket_path(&temp_root(), "rejected");
         fs::create_dir_all(socket.parent().expect("socket parent")).expect("create parent");
         let listener = UnixListener::bind(&socket).expect("bind test listener");
@@ -1301,7 +1308,7 @@ mod tests {
                 .expect("write answer");
         });
         let result = send(&socket, "worker", "hello", SEND_TIMEOUT);
-        assert!(matches!(result, Err(SendError::NotDelivered(_))));
+        assert!(matches!(result, Err(SendError::Refused(_))));
         server.join().expect("server thread");
     }
 
