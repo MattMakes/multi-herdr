@@ -65,37 +65,42 @@ def channel_seeds(graph: dict, seed: str) -> Found:
     return Found([n["id"] for n in graph["nodes"] if n["kind"] == "ipc-channel" and n["name"] == seed], [])
 
 
-def _chunks(graph: dict) -> dict[str, str]:
-    return {n["path"]: n["id"] for n in graph["nodes"] if n["kind"] == "chunk" and n.get("path")}
+class Site(NamedTuple):
+    origin: str
+    path: str
+    line: int | None
 
 
-def _site_node(graph_ids: set[str], chunks: dict[str, str], origin: str, path: str) -> str | None:
-    if origin == "tree":
-        nid = f"module:tree:{path}"
-        return nid if nid in graph_ids else None
-    return chunks.get(path)
+class SiteIndex:
+    def __init__(self, graph: dict):
+        self.ids = {n["id"] for n in graph["nodes"]}
+        self.chunks = {n["path"]: n["id"] for n in graph["nodes"] if n["kind"] == "chunk" and n.get("path")}
+
+    def node(self, site: Site) -> str | None:
+        if site.origin != "tree":
+            return self.chunks.get(site.path)
+        nid = f"module:tree:{site.path}"
+        return nid if nid in self.ids else None
 
 
-def site_seeds(graph: dict, sites: list[tuple[str, str, int | None]]) -> Found:
-    graph_ids, chunks = {n["id"] for n in graph["nodes"]}, _chunks(graph)
-    nodes, unknowns = set(), []
-    for origin, path, line in sites:
-        nid = _site_node(graph_ids, chunks, origin, path)
-        if nid:
-            nodes.add(nid)
-        else:
-            unknowns.append(unknown("site", "the seed is found here, but the graph has no node for this file",
-                                    path=path, line=line))
-    return Found(sorted(nodes), unknowns)
+def _site_unknown(site: Site) -> dict:
+    return unknown("site", "the seed is found here, but the graph has no node for this file",
+                   path=site.path, line=site.line)
 
 
-def route_sites(routes: dict, seed: str) -> list[tuple[str, str, int | None]]:
-    return [(r["source"]["origin"], r["source"]["path"], r["source"]["line"])
+def site_seeds(graph: dict, sites: list[Site]) -> Found:
+    index = SiteIndex(graph)
+    named = [(index.node(s), s) for s in sites]
+    return Found(sorted({nid for nid, _ in named if nid}), [_site_unknown(s) for nid, s in named if not nid])
+
+
+def route_sites(routes: dict, seed: str) -> list[Site]:
+    return [Site(r["source"]["origin"], r["source"]["path"], r["source"]["line"])
             for r in routes["routes"] if r["pattern"] == seed]
 
 
-def api_sites(endpoints: dict, seed: str) -> list[tuple[str, str, int | None]]:
-    return [(s["source"], s["file"], s["line"]) for e in endpoints["endpoints"] if e["template"] == seed
+def api_sites(endpoints: dict, seed: str) -> list[Site]:
+    return [Site(s["source"], s["file"], s["line"]) for e in endpoints["endpoints"] if e["template"] == seed
             for s in e["sites"]]
 
 
@@ -103,16 +108,15 @@ def tree_modules(graph: dict) -> list[dict]:
     return [n for n in graph["nodes"] if n["kind"] == "module" and n.get("origin") == "tree" and n.get("path")]
 
 
+def _unread(node: dict) -> dict:
+    return unknown("unread", "the text of this module was not read, so the seed can be in it",
+                   node=node["id"], path=node["path"])
+
+
 def string_seeds(graph: dict, seed: str, read: Callable[[str], str | None]) -> Found:
-    nodes, unknowns = [], []
-    for node in sorted(tree_modules(graph), key=lambda n: n["id"]):
-        text = read(node["path"])
-        if text is None:
-            unknowns.append(unknown("unread", "the text of this module was not read, so the seed can be in it",
-                                    node=node["id"], path=node["path"]))
-        elif seed in text:
-            nodes.append(node["id"])
-    return Found(nodes, unknowns)
+    texts = [(n, read(n["path"])) for n in sorted(tree_modules(graph), key=lambda n: n["id"])]
+    return Found([n["id"] for n, text in texts if text is not None and seed in text],
+                 [_unread(n) for n, text in texts if text is None])
 
 
 def edges_of(graph: dict) -> list[Edge]:
@@ -186,8 +190,8 @@ def directions(direction: str) -> tuple[str, ...]:
 
 def walk(graph: dict, seeds: list[str], direction: str, limits: Limits) -> tuple[dict[str, Reach], bool]:
     edges, budget = edges_of(graph), Budget(limits.max_nodes, seeds)
-    reaches = {d: Walker(adjacency(edges, d), limits.depth, budget).run(seeds) for d in directions(direction)}
-    return reaches, budget.truncated
+    return ({d: Walker(adjacency(edges, d), limits.depth, budget).run(seeds) for d in directions(direction)},
+            budget.truncated)
 
 
 def _node_row(node: dict, reaches: dict[str, Reach], seeds: set[str]) -> dict:
@@ -290,13 +294,21 @@ def _grouped(files: list[str], owners: dict[str, str]) -> dict[str, list[str]]:
     return out
 
 
-def propose(files: list[str], caps: list[dict], kind: str) -> tuple[list[dict], list[dict]]:
-    owners, by_id = _owners(caps), {c["capability_id"]: c for c in caps}
+def _splits(grouped: dict[str, list[str]], caps: list[dict], kind: str) -> list[dict]:
+    by_id = {c["capability_id"]: c for c in caps}
     ids = Ids(set(by_id), kind)
-    edits = [_split(by_id[cid], held, ids, kind) for cid, held in sorted(_grouped(files, owners).items())]
-    unplaced = [unknown("unplaced", "no capability holds this file, so no edit moves it", path=p)
-                for p in files if p not in owners]
-    return [e for e in edits if e], unplaced
+    edits = [_split(by_id[cid], held, ids, kind) for cid, held in sorted(grouped.items())]
+    return [e for e in edits if e]
+
+
+def _unplaced(files: list[str], owners: dict[str, str]) -> list[dict]:
+    return [unknown("unplaced", "no capability holds this file, so no edit moves it", path=p)
+            for p in files if p not in owners]
+
+
+def propose(files: list[str], caps: list[dict], kind: str) -> tuple[list[dict], list[dict]]:
+    owners = _owners(caps)
+    return _splits(_grouped(files, owners), caps, kind), _unplaced(files, owners)
 
 
 def page_count(doc: dict, size: int) -> int:

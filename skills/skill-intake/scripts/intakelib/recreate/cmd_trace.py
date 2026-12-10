@@ -19,7 +19,11 @@ MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 MAX_SEED = 512
 KINDS = ("module", "channel", "route", "api", "string")
-RANGES = (("depth", 1, 64), ("max_nodes", 1, 50000), ("page", 1, 1_000_000), ("page_size", 1, 1000))
+NUMBERS = (("depth", 16, 1, 64, "the most hops from a seed node"),
+           ("max_nodes", 5000, 1, 50000, "stop the walk at this many nodes"),
+           ("page", 1, 1, 1_000_000, "the page of paths, nodes and edges to print"),
+           ("page_size", 100, 1, 1000, "the rows of each list on 1 page"))
+BODY = ("nodes", "edges", "paths", "files", "unknowns")
 AUTHOR = "recreate trace"
 SOURCES = {"app-graph.json": ("app-graph", "app-graph"), "routes.json": ("routes", "routes"),
            "endpoints.json": ("endpoints", "endpoints"), "inventory.json": ("app-inventory", "acquire"),
@@ -33,18 +37,20 @@ def add_arguments(p) -> None:
     p.add_argument("--seed", required=True, help="the literal seed, matched exactly")
     p.add_argument("--direction", choices=("outgoing", "incoming", "both"), default="outgoing",
                    help="follow edges from the seed, to the seed, or both walks")
-    p.add_argument("--depth", type=int, default=16, help="the most hops from a seed node (1 to 64)")
-    p.add_argument("--max-nodes", type=int, default=5000, help="stop the walk at this many nodes (1 to 50000)")
-    p.add_argument("--page", type=int, default=1, help="the page of paths, nodes and edges to print")
-    p.add_argument("--page-size", type=int, default=100, help="the rows of each list on 1 page (1 to 1000)")
+    for name, default, low, high, text in NUMBERS:
+        p.add_argument(_flag(name), type=int, default=default, help=f"{text} ({low} to {high})")
     p.add_argument("--edits", action="store_true", help="also write C/trace-edits.json for recreate curate")
     p.add_argument("--json", action="store_true", help="print 1 page of the trace, not the summary")
 
 
+def _flag(name: str) -> str:
+    return "--" + name.replace("_", "-")
+
+
 def _check_args(args) -> None:
-    for name, low, high in RANGES:
+    for name, _, low, high, _ in NUMBERS:
         if not low <= getattr(args, name) <= high:
-            raise TaskError(f"--{name.replace('_', '-')} must be {low} to {high}")
+            raise TaskError(f"{_flag(name)} must be {low} to {high}")
     if not 1 <= len(args.seed) <= MAX_SEED or "\n" in args.seed or "\r" in args.seed:
         raise TaskError(f"--seed must be 1 to {MAX_SEED} characters with no line break")
 
@@ -122,20 +128,31 @@ def _inputs(t: task.Task, args) -> Inputs:
     return Inputs(graph.doc, extra, caps, _digests(graph, args.kind, extra, caps))
 
 
-def _found(t: task.Task, args, given: Inputs) -> trace.Found:
-    graph, seed = given.graph, args.seed
-    if args.kind == "module":
-        return trace.module_seeds(graph, seed)
-    if args.kind == "channel":
-        return trace.channel_seeds(graph, seed)
-    if args.kind == "string":
-        return trace.string_seeds(graph, seed, Reader(t, given.extra.doc).read)
-    sites = trace.route_sites if args.kind == "route" else trace.api_sites
-    return trace.site_seeds(graph, sites(given.extra.doc, seed))
+def _modules(t: task.Task, given: Inputs, seed: str) -> trace.Found:
+    return trace.module_seeds(given.graph, seed)
+
+
+def _channels(t: task.Task, given: Inputs, seed: str) -> trace.Found:
+    return trace.channel_seeds(given.graph, seed)
+
+
+def _strings(t: task.Task, given: Inputs, seed: str) -> trace.Found:
+    return trace.string_seeds(given.graph, seed, Reader(t, given.extra.doc).read)
+
+
+def _routes(t: task.Task, given: Inputs, seed: str) -> trace.Found:
+    return trace.site_seeds(given.graph, trace.route_sites(given.extra.doc, seed))
+
+
+def _apis(t: task.Task, given: Inputs, seed: str) -> trace.Found:
+    return trace.site_seeds(given.graph, trace.api_sites(given.extra.doc, seed))
+
+
+FINDERS = {"module": _modules, "channel": _channels, "string": _strings, "route": _routes, "api": _apis}
 
 
 def _seeds(t: task.Task, args, given: Inputs) -> trace.Found:
-    found = _found(t, args, given)
+    found = FINDERS[args.kind](t, given, args.seed)
     if not found.nodes:
         raise TaskError(f"refused: the {args.kind} seed names no node of the graph "
                         f"({len(found.unknowns)} match(es) outside the graph)")
@@ -160,17 +177,26 @@ def _summary(seeds: list[str], body: dict, edits: int) -> dict:
             "truncated": body["truncated"], "edits": edits}
 
 
+def _proposed(given: Inputs, body: dict, kind: str) -> list[dict]:
+    if not given.caps:
+        return []
+    edits, unplaced = trace.propose(body["files"], given.caps.doc["capabilities"], kind)
+    body["unknowns"] += unplaced
+    return edits
+
+
+def _head(t: task.Task, args, given: Inputs, found: trace.Found) -> dict:
+    return {"schema_version": 1, "task_id": t.id, "inputs": given.digests,
+            "seed": {"kind": args.kind, "value": args.seed, "nodes": found.nodes}, "direction": args.direction,
+            "limits": {"depth": args.depth, "max_nodes": args.max_nodes}}
+
+
 def _traced(t: task.Task, args, given: Inputs) -> Traced:
     found = _seeds(t, args, given)
     body = _walked(given.graph, args, found)
-    edits, unplaced = trace.propose(body["files"], given.caps.doc["capabilities"], args.kind) if given.caps else ([], [])
-    body["unknowns"] += unplaced
-    truncated = body.pop("truncated")
-    doc = {"schema_version": 1, "task_id": t.id, "inputs": given.digests,
-           "seed": {"kind": args.kind, "value": args.seed, "nodes": found.nodes}, "direction": args.direction,
-           "limits": {"depth": args.depth, "max_nodes": args.max_nodes},
-           "summary": _summary(found.nodes, {**body, "truncated": truncated}, len(edits)), **body, "edits": None}
-    return Traced(doc, edits)
+    edits = _proposed(given, body, args.kind)
+    return Traced({**_head(t, args, given, found), "summary": _summary(found.nodes, body, len(edits)),
+                   **{k: body[k] for k in BODY}, "edits": None}, edits)
 
 
 def _edits_doc(edits: list[dict]) -> dict | None:
@@ -218,15 +244,18 @@ def _page(doc: dict, args) -> dict:
         raise TaskError(f"refused: {e}") from None
 
 
+def _show(c: Path, doc: dict, view: dict | None) -> None:
+    print(json.dumps({"record": str(c / RECORD), **view}, indent=2, sort_keys=True) if view else _brief(c, doc))
+    print(_summary_line(doc["summary"]), file=sys.stderr)
+
+
 def _publish(t: task.Task, traced: Traced, args) -> int:
     view = _page(traced.doc, args)
     failure = _write(t, traced.doc, _edits_doc(traced.edits))
     if failure:
         print(f"recreate trace: internal error: {failure}", file=sys.stderr)
         return 1
-    out = {"record": str(t.c / RECORD), **view} if args.json else None
-    print(json.dumps(out, indent=2, sort_keys=True) if out else _brief(t.c, traced.doc))
-    print(_summary_line(traced.doc["summary"]), file=sys.stderr)
+    _show(t.c, traced.doc, view if args.json else None)
     return 0
 
 
