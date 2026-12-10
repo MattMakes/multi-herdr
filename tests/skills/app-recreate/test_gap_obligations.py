@@ -324,6 +324,20 @@ class LimitTest(LedgerCase):
         self.assertEqual(len(reasons), 3)
         self.assertIn("2 more unknown", reasons[-1])
 
+    def test_evidence_rows_over_the_limit_are_counted_but_not_listed(self) -> None:
+        self.bind_capture(CAPTURE_A, exchange(1, "GET", ORIGIN + "/api/items", 200))
+        self.bind_capture(CAPTURE_B, exchange(1, "GET", ORIGIN + "/api/items", 200))
+        with mock.patch.object(obligations, "MAX_EVIDENCE_ROWS", 1):
+            self.in_process()
+        [found] = self.kind(self.ledger(), "http")
+        self.assertEqual((len(found["evidence"]), found["evidence_count"]), (1, 2))
+
+    def test_a_long_unknown_reason_is_cut_to_the_limit(self) -> None:
+        self.bind_capabilities(capability("price-list", [], unknowns=["y" * 900]))
+        with mock.patch.object(obligations, "MAX_REASON_CHARS", 50):
+            self.in_process()
+        self.assertEqual(len(self.ledger()["unknowns"][0]["reason"]), 50)
+
     def test_a_long_claim_is_cut_to_the_limit(self) -> None:
         self.bind_capabilities(capability("price-list", ["x" * 900]))
         [found] = self.kind(self.obligations(), "behavior")
@@ -432,6 +446,14 @@ class OwnerTest(OwnerCase):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 cmd_obligations.run(argparse.Namespace(task=str(self.c), json=False))
         self.assertIn("larger than 10 bytes", self.ledger()["problems"][0])
+
+    def test_a_handed_off_spec_changed_after_its_authority_entry_is_refused(self) -> None:
+        self.claim(CART, ["b1"])
+        spec = self.k / "handoff" / CART / "spec.json"
+        spec.write_text(spec.read_text(encoding="utf-8").replace("Order totals", "Order sums"), encoding="utf-8")
+        r = self.cli("obligations", "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("changed after the recreate step", r.stderr)
 
     def test_a_contradicted_obligation_is_not_closed_by_a_claim(self) -> None:
         self.bind_run(RUN_B, exit_code=5)
