@@ -649,7 +649,7 @@ def _shot_problems(shots: list) -> list[str]:
 
 def _tree_problems(steps: list) -> list[str]:
     return [f"steps[{i}]: a passed a11y step has no a11y evidence" for i, s in enumerate(steps)
-            if s["action"] == "a11y" and s["status"] == "passed" and "a11y" not in (s["evidence"] or {})]
+            if s.get("action") == "a11y" and s["status"] == "passed" and "a11y" not in (s["evidence"] or {})]
 
 
 INVARIANTS = {"scenario": lambda d: _step_problems(d["steps"]) + _tree_problems(d["steps"]),"web-capture": lambda d: _shot_problems(d["screenshots"])}
