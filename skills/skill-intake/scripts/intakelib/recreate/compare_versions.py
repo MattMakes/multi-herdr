@@ -83,9 +83,8 @@ def _section(reason: str | None, **body) -> dict:
 
 
 def _pair(new: Side, old: Side, name: str, kind: str | None) -> tuple[dict | None, dict | None, str | None]:
-    new_doc, new_reason = new.read(name, kind)
-    old_doc, old_reason = old.read(name, kind)
-    return new_doc, old_doc, new_reason or old_reason
+    reads = [side.read(name, kind) for side in (new, old)]
+    return reads[0][0], reads[1][0], reads[0][1] or reads[1][1]
 
 
 def _blind_prefix(path: str, prefixes: list[str]) -> bool:
@@ -117,10 +116,10 @@ def _in_one(path: str, other: dict, label: str) -> tuple[str, str | None]:
 
 
 def _file_status(path: str, sides: tuple[dict, dict], digests: tuple[dict, dict]) -> tuple[str, str | None]:
-    (new, old), (nf, of) = sides, digests
+    nf, of = digests
     if path in nf and path in of:
         return _in_both(path, nf[path], of[path])
-    return _in_one(path, old, "old") if path in nf else _in_one(path, new, "new")
+    return _in_one(path, sides[1], "old") if path in nf else _in_one(path, sides[0], "new")
 
 
 def _empty_inventory() -> dict:
@@ -164,17 +163,25 @@ def _graph_unknown(src: str, views: tuple) -> str | None:
     return None
 
 
+def _view(label: str, graph: dict) -> tuple[str, dict[str, set[str]], set[str]]:
+    return label, _nodes(graph), set(graph["files"]["unread"])
+
+
+def _diff_source(out: dict, src: str, views: tuple) -> None:
+    reason = _graph_unknown(src, views)
+    if reason:
+        out["unknown"].append({"path": src, "reason": reason})
+        return
+    new_deps, old_deps = views[0][1][src], views[1][1][src]
+    out["edges_added"] += _edges(src, new_deps - old_deps)
+    out["edges_removed"] += _edges(src, old_deps - new_deps)
+
+
 def compare_graphs(new: dict, old: dict) -> dict:
     out: dict = {"edges_added": [], "edges_removed": [], "unknown": []}
-    nn, on = _nodes(new), _nodes(old)
-    views = (("new", nn, set(new["files"]["unread"])), ("old", on, set(old["files"]["unread"])))
-    for src in sorted(set(nn) | set(on)):
-        reason = _graph_unknown(src, views)
-        if reason:
-            out["unknown"].append({"path": src, "reason": reason})
-            continue
-        out["edges_added"] += _edges(src, nn[src] - on[src])
-        out["edges_removed"] += _edges(src, on[src] - nn[src])
+    views = (_view("new", new), _view("old", old))
+    for src in sorted(set(views[0][1]) | set(views[1][1])):
+        _diff_source(out, src, views)
     return out
 
 

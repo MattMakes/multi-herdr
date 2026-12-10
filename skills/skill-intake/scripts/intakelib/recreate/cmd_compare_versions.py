@@ -37,17 +37,28 @@ def _brief(new: compare_versions.Side, doc: dict) -> str:
                                **doc["summary"]})
 
 
-def _publish(new: compare_versions.Side, doc: dict, full: bool) -> int:
+def _schema_failure(path, doc: dict) -> str | None:
     try:
-        state.validate(new.t.c / compare_versions.OWN, doc, compare_versions.KIND)
+        state.validate(path, doc, compare_versions.KIND)
     except state.SchemaFailure as e:
-        print(f"recreate compare-versions: internal error: {e}", file=sys.stderr)
+        return str(e)
+    return None
+
+
+def _summary_line(s: dict) -> str:
+    return (f"recreate compare-versions: {s['files_added']} added, {s['files_removed']} removed, "
+            f"{s['files_changed']} changed, {s['unknown']} unknown")
+
+
+def _publish(new: compare_versions.Side, doc: dict, full: bool) -> int:
+    path = new.t.c / compare_versions.OWN
+    failure = _schema_failure(path, doc)
+    if failure:
+        print(f"recreate compare-versions: internal error: {failure}", file=sys.stderr)
         return 1
-    authority.record(new.t, new.t.c / compare_versions.OWN, doc)
+    authority.record(new.t, path, doc)
     print(json.dumps(doc, indent=2, sort_keys=True) if full else _brief(new, doc))
-    s = doc["summary"]
-    print(f"recreate compare-versions: {s['files_added']} added, {s['files_removed']} removed, "
-          f"{s['files_changed']} changed, {s['unknown']} unknown", file=sys.stderr)
+    print(_summary_line(doc["summary"]), file=sys.stderr)
     return 0
 
 
