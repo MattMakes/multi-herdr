@@ -392,10 +392,9 @@ def _write(plan: web_observe.LivePlan, data: dict) -> tuple[str, dict]:
 
 def _probed(plan: web_observe.LivePlan, request: Request, recorder: web_observe.Recorder,
             store: web_observe.Scripts) -> tuple[Probe, bool]:
-    observer = web_observe.Observer(recorder)
-    tab = web_observe.open_observed(plan.ws_url, plan.allow, plan.timeout, observer)
+    tab = web_observe.open_observed(plan.ws_url, plan.allow, plan.timeout, web_observe.Observer(recorder))
     with tab:
-        probe = Probe(web_observe.Session(tab, recorder, observer, plan), request)
+        probe = Probe(web_observe.Session(tab, recorder, tab.observer, plan), request)
         probe.run()
         web_observe._final(probe.session, store)
     return probe, tab.disposed
