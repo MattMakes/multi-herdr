@@ -59,8 +59,48 @@ its scenario after it and before the next write to the same record.
   the record. The write is confirmed and `stateful`.
 - A write endpoint with 1 contradicted write is not `stateful`, even when
   another write of it is confirmed. Before this change it was `stateful`.
+  When later reads of the resource depend on that write, the replay check
+  then drops the resource, and its other write endpoints get
+  `replay-mismatch`.
+- A bundle check refuses a `withheld` list that lacks a withheld write
+  endpoint, repeats one, names a `stateful` or an unknown endpoint, or pairs
+  a cause with another reason or hint. A bundle without the list passes.
 
-## Not done (design)
+## Use
 
-- No write clock: the stand-in does not order state by recorded time.
-- A side effect is not modeled. It is only a reason.
+1. The operator runs `recreate standin build --task C --capture <capture>`
+   (or `--scenario`).
+2. The analyst or the operator reads `coverage.withheld` in the report.
+   Each `hint` says what to record again with `recreate web`.
+3. The operator records the flow again and builds again. The list gets
+   shorter as writes are confirmed.
+
+Example entry:
+
+```json
+{"endpoint": "e2", "origin": "origin-1", "method": "POST", "template": "/api/notes",
+ "reason": "no-observation", "cause": "no-observation",
+ "hint": "no later read shows the record; record a read of the item path or of the collection after the write"}
+```
+
+## Limits
+
+- The side-effect rule compares whole response bodies. A body that changes
+  on each read (a clock, a counter) marks the last write before it with
+  `side-effect`.
+- A list read that does not hold a created record is `not-shown`, not
+  `contradicted`, because the list can be 1 page.
+- The rules see only the recorded exchanges. The cause names the first rule
+  that matches, not every rule.
+
+## Not done
+
+- No write clock: the stand-in does not order state by recorded time. The
+  gap asks for it, but the replay serves 1 scenario at a time in order, and
+  this task changes no serving code.
+- A side effect is not modeled. It is only a reason: modeling it needs a
+  rule that links 2 resources, and 1 recording does not show the rule.
+- A confirmed write with a side effect stays `stateful` and is not listed.
+  The other path then replays its recorded responses.
+- `standin build` prints no summary line for the list on stderr.
+  `cmd_standin.py` belongs to another task; the requests file holds the line.
