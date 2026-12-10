@@ -749,9 +749,12 @@ def _create_contradicted(res: Resource, ident: str, window: list[Exchange], x: E
     return _item_gone(res, ident, window)
 
 
+def _shown_conflict(views: list[tuple[bool, object]], body) -> bool:
+    return any(present and _conflicts(record, body) for present, record in views)
+
+
 def _update_contradicted(res: Resource, ident: str, window: list[Exchange], x: Exchange) -> bool:
-    shown = _views(res, ident, window)
-    return _item_gone(res, ident, window) or any(p and _conflicts(r, x.request_json) for p, r in shown)
+    return _item_gone(res, ident, window) or _shown_conflict(_views(res, ident, window), x.request_json)
 
 
 def _delete_contradicted(res: Resource, ident: str, window: list[Exchange], x: Exchange) -> bool:
@@ -789,14 +792,16 @@ def _write_problem(res: Resource, store: dict, x: Exchange) -> str | None:
     return None if present else "unknown-state"
 
 
+def _unconfirmed(res: Resource, op: str, x: Exchange, window: list[Exchange]) -> str:
+    if CONTRADICTS[op](res, res.write_ident(x), window, x):
+        return "contradicted"
+    return "not-shown" if _views(res, res.write_ident(x), window) else "no-observation"
+
+
 def observed(res: Resource, op: str, x: Exchange, later: list[Exchange]) -> str:
     if confirmed(res, op, x, later):
         return CONFIRMED
-    ident = res.write_ident(x)
-    window = _window(res, ident, later)
-    if CONTRADICTS[op](res, ident, window, x):
-        return "contradicted"
-    return "not-shown" if _views(res, ident, window) else "no-observation"
+    return _unconfirmed(res, op, x, _window(res, res.write_ident(x), later))
 
 
 PROBLEMS = {"read": _read_problem, "create": _create_problem, "update": _write_problem, "delete": _write_problem}
@@ -1034,18 +1039,25 @@ def _resource_cause(res: Resource, cause: str, verdicts: dict) -> dict:
 Causes = dict[tuple[str, str, str], set[str]]
 
 
+def _modeled(res: Resource, walk: Walk) -> Model | None:
+    writes = walk.stateful_writes()
+    if not writes:
+        return None
+    ops = operations(res)
+    return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, writes))
+
+
+def _walked(res: Resource, walk: Walk) -> tuple[Model | None, Causes]:
+    if walk.problem:
+        return None, _resource_cause(res, walk.problem, walk.verdicts)
+    return _modeled(res, walk), walk.verdicts
+
+
 def model(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str]) -> tuple[Model | None, Causes]:
     cause = _unmodelable(res)
     if cause:
         return None, _resource_cause(res, cause, {})
-    walk = _walk_all(res, scenarios, names)
-    if walk.problem:
-        return None, _resource_cause(res, walk.problem, walk.verdicts)
-    writes = walk.stateful_writes()
-    if not writes:
-        return None, walk.verdicts
-    ops = operations(res)
-    return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, writes)), walk.verdicts
+    return _walked(res, _walk_all(res, scenarios, names))
 
 
 def _numbered(kept: list[Model]) -> list[Model]:
@@ -1091,13 +1103,20 @@ class Effects:
         self.write: tuple[int, Exchange] | None = None
         self.found: Causes = {}
 
+    def _changed(self, prior: tuple[int, str] | None, x: Exchange) -> bool:
+        before = prior is not None and self.write is not None and prior[0] < self.write[0]
+        return before and prior[1] != x.response
+
+    def _blame(self, x: Exchange) -> None:
+        write = self.write[1]
+        if x.template not in _own_paths(write):
+            self.found[write.endpoint_key] = {"side-effect"}
+
     def _read(self, i: int, x: Exchange) -> None:
         prior = self.last.get((x.origin, x.target))
         self.last[(x.origin, x.target)] = (i, x.response)
-        if self.write is None or prior is None or prior[0] > self.write[0] or prior[1] == x.response:
-            return
-        if x.template not in _own_paths(self.write[1]):
-            self.found[self.write[1].endpoint_key] = {"side-effect"}
+        if self._changed(prior, x):
+            self._blame(x)
 
     def add(self, i: int, x: Exchange) -> None:
         if _writes_ok(x):
@@ -1154,9 +1173,13 @@ def withheld(found: Survey, endpoints: list[dict], causes: Causes) -> list[dict]
     return [_withheld_entry(e, _cause(e, causes, plain)) for e in endpoints if _withholds(e)]
 
 
-def coverage(found: Survey, stateful: set, causes: Causes) -> dict:
+def _endpoints(found: Survey, stateful: set) -> list[dict]:
     replays = Counter(x.endpoint_key for x in found.exchanges if x.endpoint_key not in stateful or x.queried)
-    endpoints = [_endpoint_entry(key, ep, stateful, replays) for key, ep in found.endpoints.items()]
+    return [_endpoint_entry(key, ep, stateful, replays) for key, ep in found.endpoints.items()]
+
+
+def coverage(found: Survey, stateful: set, causes: Causes) -> dict:
+    endpoints = _endpoints(found, stateful)
     counts = Counter(e["mode"] for e in endpoints)
     return {"endpoints": endpoints, "exclusions": found.exclusions, "counts": {m: counts[m] for m in MODES},
             "withheld": withheld(found, endpoints, causes)}
@@ -1416,15 +1439,22 @@ def _withheld_error(endpoints: dict, entry: dict) -> str | None:
     return f"the withheld entry of endpoint {entry['endpoint']} does not match a withheld write or its cause"
 
 
+def _listed_errors(endpoints: dict, entries: list[dict]) -> list[str]:
+    errors = [e for e in (_withheld_error(endpoints, w) for w in entries) if e]
+    return errors + _repeated("withheld endpoint", (w["endpoint"] for w in entries))
+
+
+def _unlisted_errors(endpoints: dict, entries: list[dict]) -> list[str]:
+    listed = {w["endpoint"] for w in entries}
+    return [f"the withheld list lacks the write endpoint {i}" for i, e in endpoints.items()
+            if _withholds(e) and i not in listed]
+
+
 def _withheld_errors(coverage_: dict) -> list[str]:
     if "withheld" not in coverage_:
         return []
     endpoints = {e["endpoint_id"]: e for e in coverage_["endpoints"]}
-    listed = [w["endpoint"] for w in coverage_["withheld"]]
-    errors = [e for e in (_withheld_error(endpoints, w) for w in coverage_["withheld"]) if e]
-    errors += _repeated("withheld endpoint", listed)
-    return errors + [f"the withheld list lacks the write endpoint {i}" for i, e in endpoints.items()
-                     if _withholds(e) and i not in listed]
+    return _listed_errors(endpoints, coverage_["withheld"]) + _unlisted_errors(endpoints, coverage_["withheld"])
 
 
 def reference_errors(bundle: dict) -> list[str]:
