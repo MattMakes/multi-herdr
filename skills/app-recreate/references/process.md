@@ -421,13 +421,30 @@ reference file over the read limit makes the result unverified. Exit 0 pass,
 
 These commands read material on C and write 1 record on C, with its record
 in A. No gate reads their records, and no record crosses the wall. The
-analyst and the observer read the records under `C/runs/`. Each other record
-is a tool of the operator and the controller in this version: no role brief
-can read it. The
-controller reads its stdout summary, and gives a role its findings in its own
-words. Run each command when its condition holds. `recreate next --task C`
+brief of the analyst, the observer and the auditor names each record that
+its work reads, read only (table below). The sanitizer, the writer and the
+reviewer read none. The controller reads the stdout summary of each command.
+Run each command when its condition holds. `recreate next --task C`
 lists the offered commands in `analysis`: each entry is optional and never
 blocks a step of `next`.
+
+### Role read access
+
+| Record | Analyst | Observer | Auditor |
+| --- | --- | --- | --- |
+| `unpack.json`, `quarantine/unpack/`, `apk.json`, `apple-bundle.json`, `electron.json`, `dotnet.json`, `binary.json` | yes | yes | yes |
+| `flow.json`, `app-graph.json`, `routes.json`, `contracts.json`, `endpoints.json`, `unbundle/` | yes | yes | yes |
+| `compare-bundle.json`, `compare-versions.json`, `runtime-reconcile.json`, `observe-compare/`, `scenario-compare/`, `standin/probe.json`, `unknowns.json` | yes | yes | yes |
+| `trace.json` | yes | no | yes |
+| `trace-edits.json`, `route-edits.json`, `contracts-edits.json` | yes | no | no |
+| `evidence.json` | no | yes | yes |
+| `obligations.json` | yes | yes | no |
+| `runs/` | the folder | the folder | `listeners.json`, `web-record.json`, `capture.json`, `web-import.json`, `scenario.json`, `a11y/`, `run.json` of each run folder |
+| `D/standin/bundle.json` | yes | no | no |
+
+Each path is on C unless it names D. The auditor reads no run log and no
+script body: they are not redacted. The controller applies an edits file
+with `curate`; the analyst only reads it.
 
 ### Inputs
 
@@ -456,7 +473,7 @@ blocks a step of `next`.
 - `recreate web-import --task C --format mitmproxy|saz|qlog --input FILE
   --allow-origin ORIGIN`: the operator holds a capture in another format. It
   writes a `capture.json` as `web har` does, and `web-import.json` beside it,
-  in `C/runs/<capture-id>/`. The analyst reads both. Not offered: `next`
+  in `C/runs/<capture-id>/`. The analyst and the auditor read both. Not offered: `next`
   cannot know the file. See [web-import](gap-web-import.md).
 
 ### Understanding the app
@@ -507,12 +524,12 @@ blocks a step of `next`.
 - `recreate web-record --task C --allow-origin ORIGIN --url URL --seconds N
   [--secrets-file FILE]` **(operator)**: a sign-in or a page that a scenario
   cannot script. A person works in 1 isolated Chrome tab. It writes a capture
-  and `C/runs/<capture-id>/web-record.json`, which the analyst and the
-  observer read. Not offered. See [web record](gap-web-record.md).
+  and `C/runs/<capture-id>/web-record.json`, which the analyst, the
+  observer and the auditor read. Not offered. See [web record](gap-web-record.md).
 - `recreate web-listeners --task C --allow-origin ORIGIN --url URL --selector
   SEL --click`: to map a visible control to its code. It writes
-  `C/runs/<capture-id>/listeners.json`, which the analyst and the observer
-  read. Not offered: the selector is a choice. See
+  `C/runs/<capture-id>/listeners.json`, which the analyst, the observer and
+  the auditor read. Not offered: the selector is a choice. See
   [web listeners](gap-web-listeners.md).
 - `recreate observe-compare --task C --left RUN --right RUN`: 2 runs of
   `observe-run`, which now records `effects` in `run.json`. It writes

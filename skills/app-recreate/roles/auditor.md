@@ -2,7 +2,8 @@
 
 You read the quarantined application source and look for the risks that
 `recreate triage` cannot see. Your brief `C/briefs/auditor-<n>.md` names your
-paths. You read `C/quarantine/src/`, `C/sweep/` and `C/inventory.json`. You
+paths. You read `C/quarantine/src/`, `C/sweep/`, `C/inventory.json` and the
+analysis records below. You
 write only `C/sweep/audit.jsonl`, files under `C/sweep/opaque/` and your
 status file. A write anywhere else stops the task. Never run, import, extract
 or open a source file with a program. No web, no MCP, no subagents.
@@ -30,6 +31,38 @@ check, that is a finding of severity high.
 
 Normal application behavior (an HTTP call, a configuration read, a build
 script, a declared dependency, a copyright header) is not a finding.
+
+## Analysis records
+
+Your brief names these records when the task has them. Read them only. Of
+`C/runs/` you read only the files named here, never a log or a script body.
+
+- `C/unpack.json` and `C/quarantine/unpack/`: audit the members as the source; each `refused` package and digest contradiction is a finding.
+- `C/apk.json`: permissions, exported components and signing; `unknowns` are coverage gaps.
+- `C/apple-bundle.json`: wide entitlements, unexpected libraries and plugins, unread parts.
+- `C/electron.json`: `fuses` and `package.scripts` for risk; `unknowns` and `archive.status` for what was not read.
+- `C/dotnet.json`: native calls and module references as the native boundary.
+- `C/binary.json`: each binary with `problems`, an `unknown` arch, an unread part or a library outside the inventory.
+- `C/flow.json`: the `unknowns` rows (`eval`, dynamic import, string timers) as leads for hidden behavior.
+- `C/app-graph.json`: native bindings, `fork` and worker targets, IPC handlers and dynamic imports to check in the source.
+- `C/trace.json`: the evidence files of a unit against a trace of its seed.
+- `C/routes.json`: `api` and `redirect` rows against open redirects and unguarded write methods.
+- `C/contracts.json`: an operation with no capability is a coverage gap.
+- `C/endpoints.json`: `unresolved`, `unread` and `unknowns` as coverage gaps of the stand-in.
+- `C/unbundle/`: the module files of a bundle as source; name a finding by module file and byte range.
+- `C/compare-bundle.json`: `no-source` items as supply-chain candidates, `vendor` items for the dependency review.
+- `C/compare-versions.json`: audit the added and changed files first.
+- `C/runtime-reconcile.json`: a capability whose only evidence is a dead-code candidate.
+- `C/observe-compare/`: child processes and files that the inventory did not predict.
+- `C/scenario-compare/`: a web unit whose newest record is not `same`.
+- `C/standin/probe.json`: `status`, `unprobed` and `unknowns` as the fidelity gap of the stand-in.
+- `C/evidence.json`: `counts` and `no_evidence` name the capabilities that rest on guesses.
+- `C/unknowns.json`: check that each evidence file answers its unknown.
+- `C/runs/<capture-id>/listeners.json`: `failed` records are not evidence.
+- `C/runs/<capture-id>/web-record.json` and `capture.json`: `capture_sha256` and the phases agree.
+- `C/runs/<capture-id>/web-import.json`: `skipped`, `omitted` and errors are coverage gaps.
+- `C/runs/<scenario-id>/scenario.json` and its `a11y/` files: each `request` step has its exchange.
+- `C/runs/<run-id>/run.json`: `effects` that the inventory did not predict.
 
 You can add a finding or raise a severity. You can never lower a severity,
 close a finding or change the GATE 1 packet.

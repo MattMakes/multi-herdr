@@ -13,7 +13,7 @@ each trusted file.
 
 | Side | Holds | Who can read it |
 | --- | --- | --- |
-| `C` contaminated | quarantine, inventory, capability list, runs | auditor, observer, analyst, controller (not the quarantine) |
+| `C` contaminated | quarantine, inventory, capability list, runs, analysis records | auditor, observer, analyst (each its brief list, [read access](process.md#role-read-access)), controller (not the quarantine) |
 | `D` drafts | unit spec drafts | analyst, sanitizer |
 | `K` clean | handed-off specs, contract, unit files | writer, reviewer |
 
@@ -55,6 +55,8 @@ Known limits:
   option before the role name is not refused. `horch tell` has no
   leakage scan.
 - A role sandbox opens the side root of every task, not 1 task folder.
+- The observer can put a symbolic link in its run folder under `C/runs/`, which the analyst brief names. No
+  check refuses it, and no live check shows that the Read tool resolves the link before its denies.
 - No check finds who starts `intake-observer`. A teammate with an empty
   `spawn_only` list can start it.
 - `standin test` refuses on a host with no usable OS sandbox, unless the

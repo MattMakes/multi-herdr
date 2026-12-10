@@ -327,7 +327,6 @@ Each command reads material on `C` and writes 1 record on `C`, with its record i
   - `readiness`: runs the analysis steps 2 times on each journey and checks that a changed or stale record is refused.
   - `triage` gives each finding a path class. A malicious finding in a test, fixture or tooling file does not abort the triage: GATE 1 holds it as a high finding, and the operator acknowledges it by its id in `acknowledged_findings`. A malicious finding in product, docs or unknown code still aborts with exit 4.
 - **Not done**:
-  - Role read access to the new records: the C-side role read lists do not hold `C/unpack.json`, `C/quarantine/unpack/`, `C/apk.json`, `C/apple-bundle.json`, `C/electron.json`, `C/dotnet.json`, `C/binary.json`, `C/flow.json`, `C/app-graph.json`, `C/trace.json`, `C/routes.json`, `C/contracts.json`, `C/endpoints.json`, `C/unbundle/`, `C/compare-bundle.json`, `C/compare-versions.json`, `C/runtime-reconcile.json`, `C/observe-compare/`, `C/scenario-compare/`, `C/standin/probe.json`, `C/evidence.json`, `C/obligations.json` and `C/unknowns.json`. The auditor cannot read `C/runs/`. These records are tools of the operator and the controller.
   - No gate reads an analysis record: GATE 2 does not read `scenario-compare` or `standin-probe` records, and `standin replay` has no page check.
   - The leakage wall holds no identifier of the `apk`, `apple-bundle` or `electron` records.
   - No decompiler: `binary`, `dotnet`, `apk` and `apple-bundle` give no pseudocode, no disassembly and no method bodies. Names are not demangled.

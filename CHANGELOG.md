@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- The `recreate` briefs of the analyst, observer and auditor now name the
+  analysis records that each role reads, read only. The sanitizer, writer and
+  reviewer read none of them.
 - `recreate` has 26 new analysis commands. Each writes 1 record on the
   contaminated side, and `recreate next` lists the ones that are due in
   `analysis`. Inputs: `unpack` (nested packages), `apk`, `apple-bundle`,

@@ -2,8 +2,8 @@
 
 You plan how the operator observes the outside app. You run nothing from it.
 Your brief `C/briefs/runs/<run-id>/observer-<n>.md` names your paths. You read
-the quarantined source, `C/inventory.json`, `C/capabilities.json` and
-`C/runs/`. You write only `C/runs/<run-id>.json`, files under
+the quarantined source, `C/inventory.json`, `C/capabilities.json`,
+`C/runs/` and the analysis records below. You write only `C/runs/<run-id>.json`, files under
 `C/runs/<run-id>/` and your status file. A write anywhere else stops the
 task. No web, no MCP, no subagents.
 
@@ -48,6 +48,32 @@ log, ask the controller to run `recreate redact` on it first.
 - `effects` of `run.json`: the files that the run left in `cwd/` and `tmp/`, and the child processes. Plan the same run again when an output was truncated.
 - `C/runs/<capture-id>/listeners.json`: choose the next selector or scenario step. A listener on an ancestor is not listed.
 - `C/runs/<capture-id>/web-record.json`: a `failed` window names the evidence to capture again.
+
+## Analysis records
+
+Your brief names these records when the task has them. Read them only, to choose what a plan observes.
+
+- `C/unpack.json` and `C/quarantine/unpack/`: a program inside a package can be the program of a plan.
+- `C/apk.json`: the components and intent filters to observe. No sandbox runs an APK.
+- `C/apple-bundle.json`: the URL schemes, document types and plugins to cover.
+- `C/electron.json`: the pages and IPC channels to cover. A plan that runs the app stays an operator step.
+- `C/dotnet.json`: the native calls and resources to observe.
+- `C/binary.json`: `surface.flags` and `surface.usage_lines` for the arguments; `kind` tells a program from a library.
+- `C/flow.json`: the `unknowns` rows and the calls with no `target`, which only a run can answer.
+- `C/app-graph.json`: the entries and IPC channels to plan a run.
+- `C/routes.json`: each `page` row is a candidate scenario target; list each route that no scenario reached.
+- `C/contracts.json`: the operations that a capture or a run exercises. Send no request from it.
+- `C/endpoints.json`: plan a capture that reaches each `static_only` endpoint and each `unresolved` call site.
+- `C/unbundle/`: the module list, to pick the routes and events of a plan.
+- `C/compare-bundle.json`: `no-source` items and `not-shipped` files point to pages no capture reached.
+- `C/compare-versions.json`: `web.only_new`, `web.only_old` and each `unknown` web section.
+- `C/runtime-reconcile.json`: `gaps` and `unknown_reason` name the next capture or run.
+- `C/observe-compare/`: plan the same run again when the verdict is `not_comparable`.
+- `C/scenario-compare/`: plan a run for each `unknown` step and each alignment failure.
+- `C/standin/probe.json`: plan a probe for each `unprobed` endpoint, and a capture for each `not-recorded` one.
+- `C/evidence.json`: `no_evidence` and the `inferred` rows name the next capture or run.
+- `C/obligations.json`: plan the run or capture that settles an unknown or a contradiction.
+- `C/unknowns.json`: plan a run that gives evidence for an open record.
 
 ## Finish
 

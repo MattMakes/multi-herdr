@@ -70,6 +70,34 @@ Copy no path, name, field text, line or digest of these records into a draft.
 - The `request` exchanges and the a11y files of a scenario: describe the create, read, update and delete behavior and the page structure.
 - `effects` of `C/runs/<run-id>/run.json`: the exit status and the files that a run made, as behavior that the spec keeps.
 
+## Analysis records
+
+Your brief names these records when the task has them. Read them only. Copy no path, name, string, field text
+or digest of a record into a draft. An edits file is applied by the controller with `curate`, never by you.
+
+- `C/unpack.json` and `C/quarantine/unpack/`: the behavior inside a packed archive, and its extracted members.
+- `C/apk.json`: entry capabilities from the components, intent filters and permissions.
+- `C/apple-bundle.json`: entry points, document handling, extensions and permissions.
+- `C/electron.json`: the main and renderer sides and the IPC contract, as behavior.
+- `C/dotnet.json`: types, native calls and resources, as behavior.
+- `C/binary.json`: exports, flags and usage lines as leads; a lead that no observation confirms is an unknown.
+- `C/flow.json`: what a function takes and gives; each `unknowns` row of the unit's files is an open question.
+- `C/app-graph.json`: the entry points, the process of each module, the IPC channels and native bindings.
+- `C/trace.json` and `C/trace-edits.json`: the evidence files of a capability from a seed.
+- `C/routes.json` and `C/route-edits.json`: capability boundaries; `page` and `api` rows as evidence.
+- `C/contracts.json` and `C/contracts-edits.json`: the operations of the unit (method, path, parameters, statuses).
+- `C/endpoints.json`: each `static_only` endpoint is an API call with no recorded answer: an unknown.
+- `C/unbundle/`: the module files of a bundle; check each file digest against its record.
+- `C/compare-bundle.json`: spec the units whose files ship first.
+- `C/compare-versions.json`: the units of an earlier task that need new behavior rules.
+- `C/runtime-reconcile.json`: leave out a capability whose only evidence is a dead-code candidate.
+- `C/observe-compare/`: the exit status and files that a spec must keep.
+- `C/scenario-compare/`: each `different` or `unknown` step is an unknown or an open behavior.
+- `C/standin/probe.json`: each `differs` and `not-served` endpoint is an unknown of the unit that uses it.
+- `C/obligations.json`: write behaviors and scenarios for the open obligations, and `D/drafts/<unit>/claims.json`.
+- `C/unknowns.json`: put each open record of your capability in `unknowns`, or answer it in the draft.
+- `D/standin/bundle.json`: `coverage.withheld` names the writes that the stand-in does not model.
+
 ## Finish
 
 1. Write the status file that your brief names, with exactly these keys:
