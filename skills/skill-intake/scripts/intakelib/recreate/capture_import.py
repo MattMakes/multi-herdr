@@ -69,20 +69,27 @@ def _location(status: int | None, headers: list[dict]) -> str | None:
     return found if found and status and 300 <= status < 400 else None
 
 
+def _check_depth(depth: int) -> None:
+    if depth > app_scan.MAX_DEPTH:
+        raise _invalid(f"the flow file nests deeper than {app_scan.MAX_DEPTH} levels")
+
+
 class _Tnet:
     def __init__(self, data: bytes):
         self.data = data
 
-    def value(self, pos: int, depth: int) -> tuple[object, int]:
-        if depth > app_scan.MAX_DEPTH:
-            raise _invalid(f"the flow file nests deeper than {app_scan.MAX_DEPTH} levels")
+    def span(self, pos: int) -> tuple[int, int]:
         colon = self.data.find(b":", pos, pos + 13)
-        if colon < 0 or not self.data[pos:colon].isdigit():
-            raise _invalid(f"the flow file is damaged at byte {pos}")
-        end = colon + 1 + int(self.data[pos:colon])
+        digits = self.data[pos:colon] if colon >= 0 else b""
+        end = colon + 1 + int(digits) if digits.isdigit() else len(self.data)
         if end >= len(self.data):
-            raise _invalid(f"the flow file is truncated at byte {pos}")
-        return self.typed(self.data[end:end + 1], colon + 1, end, depth), end + 1
+            raise _invalid(f"the flow file is damaged or truncated at byte {pos}")
+        return colon + 1, end
+
+    def value(self, pos: int, depth: int) -> tuple[object, int]:
+        _check_depth(depth)
+        start, end = self.span(pos)
+        return self.typed(self.data[end:end + 1], start, end, depth), end + 1
 
     def typed(self, kind: bytes, start: int, end: int, depth: int) -> object:
         payload = self.data[start:end]
@@ -193,18 +200,29 @@ def _ws_frames(websocket) -> list[dict]:
     return [f for f in frames if f is not None]
 
 
-def _mitm_row(flow) -> Row:
-    if not isinstance(flow, dict) or flow.get("type") not in ("http", b"http"):
-        return None, "flow_invalid" if not isinstance(flow, dict) else "flow_type"
+def _flow_skip(flow) -> str | None:
+    if not isinstance(flow, dict):
+        return "flow_invalid"
+    return None if flow.get("type") in ("http", b"http") else "flow_type"
+
+
+def _flow_entry(flow: dict) -> Row:
+    if flow.get("response") is None:
+        return None, "no_response"
+    request, response = _mitm_request(flow["request"]), _mitm_response(flow["response"])
+    return HarEntry(**request, **response, frames=_ws_frames(flow.get("websocket"))), None
+
+
+def _http_flow(flow: dict) -> Row:
     try:
-        request = _mitm_request(flow["request"])
-        response = flow.get("response")
-        parsed = None if response is None else _mitm_response(response)
+        return _flow_entry(flow)
     except (KeyError, TypeError, ValueError, AttributeError):
         return None, "flow_invalid"
-    if parsed is None:
-        return None, "no_response"
-    return HarEntry(**request, **parsed, frames=_ws_frames(flow.get("websocket"))), None
+
+
+def _mitm_row(flow) -> Row:
+    skip = _flow_skip(flow)
+    return (None, skip) if skip else _http_flow(flow)
 
 
 def parse_mitmproxy(data: bytes) -> list[Row]:
@@ -231,19 +249,31 @@ def _member(archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> byte
     return raw
 
 
-def _saz_members(archive: zipfile.ZipFile) -> dict[int, dict[str, bytes]]:
+def _saz_infos(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, int, str]]:
     infos = archive.infolist()
     if len(infos) > MAX_MEMBERS:
         raise WebError("input_too_large", f"the SAZ archive holds more than {MAX_MEMBERS} members")
-    found: dict[int, dict[str, bytes]] = {}
-    budget = SAZ_TOTAL
-    for info in infos:
-        match = SAZ_NAME.match(info.filename)
-        if match:
-            raw = _member(archive, info, min(MEMBER_LIMIT, budget))
-            budget -= len(raw)
-            found.setdefault(int(match.group(1)), {})[match.group(2)] = raw
-    return found
+    matches = ((info, SAZ_NAME.match(info.filename)) for info in infos)
+    return [(info, int(m.group(1)), m.group(2)) for info, m in matches if m]
+
+
+class _Members:
+    def __init__(self, archive: zipfile.ZipFile):
+        self.archive = archive
+        self.left = SAZ_TOTAL
+        self.found: dict[int, dict[str, bytes]] = {}
+
+    def read(self, info: zipfile.ZipInfo, number: int, side: str) -> None:
+        raw = _member(self.archive, info, min(MEMBER_LIMIT, self.left))
+        self.left -= len(raw)
+        self.found.setdefault(number, {})[side] = raw
+
+
+def _saz_members(archive: zipfile.ZipFile) -> dict[int, dict[str, bytes]]:
+    members = _Members(archive)
+    for info, number, side in _saz_infos(archive):
+        members.read(info, number, side)
+    return members.found
 
 
 def _message(raw: bytes) -> tuple[str, list[dict], bytes] | None:
@@ -257,20 +287,28 @@ def _message(raw: bytes) -> tuple[str, list[dict], bytes] | None:
     return start, _pairs((k.strip(), v.strip()) for k, _, v in rows), body
 
 
+def _chunk_size(data: bytes, pos: int) -> tuple[int, int]:
+    end = data.find(b"\r\n", pos)
+    size = int(data[pos:end].split(b";")[0], 16) if end >= 0 else -1
+    if size < 0:
+        raise ValueError("bad chunk size")
+    return size, end + 2
+
+
+def _chunk(data: bytes, pos: int) -> tuple[bytes, int]:
+    size, start = _chunk_size(data, pos)
+    if size and data[start + size:start + size + 2] != b"\r\n":
+        raise ValueError("bad chunk end")
+    return data[start:start + size], start + size + 2
+
+
 def _dechunk(data: bytes) -> bytes:
-    parts, pos = [], 0
-    while True:
-        end = data.find(b"\r\n", pos)
-        size = int(data[pos:end].split(b";")[0], 16) if end >= 0 else -1
-        if size < 0:
-            raise ValueError("bad chunk size")
-        pos = end + 2
-        if size == 0:
-            return b"".join(parts)
-        if data[pos + size:pos + size + 2] != b"\r\n":
-            raise ValueError("bad chunk end")
-        parts.append(data[pos:pos + size])
-        pos += size + 2
+    parts = []
+    chunk, pos = _chunk(data, 0)
+    while chunk:
+        parts.append(chunk)
+        chunk, pos = _chunk(data, pos)
+    return b"".join(parts)
 
 
 def _inflate(data: bytes, coding: str) -> bytes:
@@ -288,20 +326,27 @@ def _codings(headers: list[dict]) -> list[str]:
     return [c for c in reversed(found) if c and c != "identity"]
 
 
-def _decoded_body(headers: list[dict], body: bytes) -> tuple[bytes | None, str | None]:
-    codings = _codings(headers)
-    if any(c not in CODINGS for c in codings):
-        return None, "encoding_unsupported"
+def _unwrap(transfer: str, body: bytes, codings: list[str]) -> bytes:
+    body = _dechunk(body) if "chunked" in transfer.lower() else body
+    for coding in codings:
+        body = _inflate(body, coding)
+    return body
+
+
+def _unwrapped(transfer: str, body: bytes, codings: list[str]) -> tuple[bytes | None, str | None]:
     try:
-        if "chunked" in _header(headers, "transfer-encoding").lower():
-            body = _dechunk(body)
-        for coding in codings:
-            body = _inflate(body, coding)
+        return _unwrap(transfer, body, codings), None
     except protobuf_wire.TooLarge:
         return None, "body_too_large"
     except (ValueError, zlib.error):
         return None, "body_invalid"
-    return body, None
+
+
+def _decoded_body(headers: list[dict], body: bytes) -> tuple[bytes | None, str | None]:
+    codings = _codings(headers)
+    if any(c not in CODINGS for c in codings):
+        return None, "encoding_unsupported"
+    return _unwrapped(_header(headers, "transfer-encoding"), body, codings)
 
 
 def _request_line(start: str) -> tuple[str, str] | None:
@@ -317,18 +362,24 @@ def _status_line(start: str) -> int | None:
     return int(parts[1]) if ok else None
 
 
+def _target_skip(line: tuple[str, str] | None) -> str | None:
+    if line is None:
+        return "message_invalid"
+    if line[0].upper() == "CONNECT":
+        return "tunnel"
+    return None if line[1].lower().startswith(("http://", "https://")) else "url_relative"
+
+
+def _request_fields(line: tuple[str, str], headers: list[dict], raw_body: bytes) -> dict:
+    body, _ = _decoded_body(headers, raw_body)
+    return {"url": line[1], "method": line[0][:16], "request_headers": headers, "request_body": body or None}
+
+
 def _saz_request(raw: bytes | None) -> tuple[dict | None, str | None]:
     message = _message(raw) if raw is not None else None
     line = _request_line(message[0]) if message else None
-    if line is None:
-        return None, "message_invalid"
-    method, target = line
-    if method.upper() == "CONNECT":
-        return None, "tunnel"
-    if not target.lower().startswith(("http://", "https://")):
-        return None, "url_relative"
-    body, _ = _decoded_body(message[1], message[2])
-    return {"url": target, "method": method[:16], "request_headers": message[1], "request_body": body or None}, None
+    skip = _target_skip(line)
+    return (None, skip) if skip else (_request_fields(line, message[1], message[2]), None)
 
 
 def _saz_response(raw: bytes | None) -> tuple[dict | None, str | None]:
@@ -414,6 +465,24 @@ def _qlog_chunk(side: _Side, raw) -> None:
         side.failure = side.failure or "body_missing"
 
 
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _event_kind(name) -> int | None:
+    prefix, _, kind = str(name).partition(":")
+    return QLOG_KINDS.get(kind) if prefix in QLOG_PREFIXES else None
+
+
+def _frame_event(event: dict) -> tuple[int, int, dict, object] | None:
+    kind = _event_kind(event.get("name", ""))
+    data = _dict(event.get("data"))
+    if kind is None or not isinstance(data.get("stream_id"), int):
+        return None
+    frame = _dict(data.get("frame"))
+    return data["stream_id"], kind, frame, data.get("raw", frame.get("raw"))
+
+
 class _Streams:
     def __init__(self, sides: tuple[str, str]):
         self.sides = sides
@@ -424,12 +493,10 @@ class _Streams:
         if not isinstance(event, dict):
             self.skipped.append("event_form")
             return
-        prefix, _, kind = str(event.get("name", "")).partition(":")
-        data = event.get("data") if isinstance(event.get("data"), dict) else {}
-        frame = data.get("frame") if isinstance(data.get("frame"), dict) else {}
-        stream = data.get("stream_id")
-        if prefix in QLOG_PREFIXES and kind in QLOG_KINDS and isinstance(stream, int):
-            self.frame(stream, self.sides[QLOG_KINDS[kind]], frame, data.get("raw", frame.get("raw")))
+        found = _frame_event(event)
+        if found is not None:
+            stream, kind, frame, raw = found
+            self.frame(stream, self.sides[kind], frame, raw)
 
     def frame(self, stream: int, side_name: str, frame: dict, raw) -> None:
         kind = frame.get("frame_type")
@@ -537,15 +604,17 @@ class _Decoded:
             self.rows.append(row)
 
 
+def _entry_rows(e: HarEntry, seq: int | None, entry: int, schema) -> list[dict]:
+    parts = ((body.direction, protobuf_wire.decode_body(body, schema)) for body in _bodies(e))
+    return [{"seq": seq, "entry": entry, "direction": side, **part} for side, part in parts if part is not None]
+
+
 def _decode_all(rows: list[Row], recorder: _Linked, schema) -> _Decoded:
     found = _Decoded()
     for entry, (e, _) in enumerate(rows):
-        if e is None or not recorder.allows(e.url):
-            continue
-        for body in _bodies(e):
-            part = protobuf_wire.decode_body(body, schema)
-            if part is not None:
-                found.add({"seq": recorder.seqs.get(entry), "entry": entry, "direction": body.direction, **part})
+        if e is not None and recorder.allows(e.url):
+            for row in _entry_rows(e, recorder.seqs.get(entry), entry, schema):
+                found.add(row)
     return found
 
 
@@ -556,22 +625,31 @@ class _Input:
     rows: list[Row]
 
 
-def _record(out: web_observe.Output, req: Request, source: _Input, recorder: _Linked) -> tuple[dict, bytes]:
-    decoded = _decode_all(source.rows, recorder, req.schema)
+def _input_fields(source: _Input) -> dict:
     skipped = Counter(reason for _, reason in source.rows if reason)
-    data = {"capture_id": recorder.capture_id, "task_id": out.task_id, "created": task.now(), "format": source.fmt,
-            "input_sha256": hashlib.sha256(source.data).hexdigest(), "input_bytes": len(source.data),
-            "capture": f"runs/{recorder.capture_id}/capture.json", "exchanges": len(source.rows),
-            "skipped": dict(sorted(skipped.items())), "schema": protobuf_wire.summary(req.schema),
-            "decoded": decoded.rows, "omitted": dict(sorted(decoded.omitted.items()))}
-    doc = web_observe.redacted(data, out.declared, Counter(), Counter())
-    rel = f"runs/{recorder.capture_id}/{RECORD}"
-    state.validate(out.c / rel, doc, "web-import")
-    body = redact.serialize(doc)
+    return {"format": source.fmt, "input_sha256": hashlib.sha256(source.data).hexdigest(),
+            "input_bytes": len(source.data), "exchanges": len(source.rows), "skipped": dict(sorted(skipped.items()))}
+
+
+def _record_data(out: web_observe.Output, req: Request, source: _Input, recorder: _Linked) -> dict:
+    decoded = _decode_all(source.rows, recorder, req.schema)
+    return {"capture_id": recorder.capture_id, "task_id": out.task_id, "created": task.now(),
+            "capture": f"runs/{recorder.capture_id}/capture.json", **_input_fields(source),
+            "schema": protobuf_wire.summary(req.schema), "decoded": decoded.rows,
+            "omitted": dict(sorted(decoded.omitted.items()))}
+
+
+def _limited(body: bytes) -> bytes:
     if len(body) > web_observe.ARTIFACT_LIMIT:
-        raise WebError("record_too_large", f"{rel} would hold {len(body)} bytes; the limit is "
+        raise WebError("record_too_large", f"{RECORD} would hold {len(body)} bytes; the limit is "
                        f"{web_observe.ARTIFACT_LIMIT}")
-    return doc, body
+    return body
+
+
+def _checked(out: web_observe.Output, data: dict) -> tuple[dict, bytes]:
+    doc = web_observe.redacted(data, out.declared, Counter(), Counter())
+    state.validate(out.c / RECORD, doc, "web-import")
+    return doc, _limited(redact.serialize(doc))
 
 
 def _read(req: Request) -> _Input:
@@ -582,16 +660,25 @@ def _read(req: Request) -> _Input:
     return _Input(req.fmt, data, rows)
 
 
-def import_capture(out: web_observe.Output, req: Request) -> tuple[dict, dict]:
-    source = _read(req)
-    recorder = _Linked(req.origins, req.allow.allows, out.declared)
+def _scripts(out: web_observe.Output, recorder: _Linked, rows: list[Row]) -> web_observe.Scripts:
     har = web_observe.HarImport(recorder)
-    for entry, (e, _) in enumerate(source.rows):
+    for entry, (e, _) in enumerate(rows):
         recorder.feed(har, entry, e)
     store = web_observe.Scripts(out.c, recorder.capture_id)
     har.close(store)
-    record, body = _record(out, req, source, recorder)
-    capture = web_observe.write_capture(out, recorder, store)
+    return store
+
+
+def _store_record(out: web_observe.Output, capture_id: str, body: bytes) -> None:
     with state.transition(out.task):
-        authority.record(out.task, out.c / record["capture"].replace("capture.json", RECORD), body)
+        authority.record(out.task, out.c / "runs" / capture_id / RECORD, body)
+
+
+def import_capture(out: web_observe.Output, req: Request) -> tuple[dict, dict]:
+    source = _read(req)
+    recorder = _Linked(req.origins, req.allow.allows, out.declared)
+    store = _scripts(out, recorder, source.rows)
+    record, body = _checked(out, _record_data(out, req, source, recorder))
+    capture = web_observe.write_capture(out, recorder, store)
+    _store_record(out, recorder.capture_id, body)
     return capture, record

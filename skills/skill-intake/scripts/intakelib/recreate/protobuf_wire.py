@@ -22,10 +22,14 @@ TOKEN = re.compile(r"""\s+|//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\
                    r"""|\.?[A-Za-z_][A-Za-z0-9_.]*|-?[0-9][0-9A-Za-z_.+-]*|[{}\[\]()<>;=,:]""", re.S)
 SKIPPED = frozenset({"/", " ", "\t", "\n", "\r", "\f", "\v"})
 INT_TOKEN = re.compile(r"^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)$")
+OCTAL = re.compile(r"^0[0-7]+$")
+ENUM_VALUE = re.compile(r"^-?(0[xX][0-9a-fA-F]+|[0-9]+)$")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TYPE_NAME = re.compile(r"^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 LABELS = frozenset({"optional", "required", "repeated"})
 SKIP_STATEMENTS = frozenset({"option", "reserved", "extensions"})
+MESSAGE_WORDS = {"message": "nested", "enum": "nested", "option": "statement", "reserved": "statement",
+                 "extensions": "statement", "extend": "block", "oneof": "oneof", ";": "empty"}
 VARINT_SCALARS = {
     "int32": lambda v: _signed(v, 64), "int64": lambda v: _signed(v, 64), "uint32": lambda v: v & 0xFFFFFFFF,
     "uint64": lambda v: v, "sint32": lambda v: (v >> 1) ^ -(v & 1), "sint64": lambda v: (v >> 1) ^ -(v & 1),
@@ -35,6 +39,7 @@ FIXED_SCALARS = {
     "fixed64": (1, "<Q"), "sfixed64": (1, "<q"), "double": (1, "<d"),
     "fixed32": (5, "<I"), "sfixed32": (5, "<i"), "float": (5, "<f"),
 }
+FIXED_SIZES = {1: 8, 5: 4}
 LEN_SCALARS = frozenset({"string", "bytes"})
 SCALARS = frozenset(VARINT_SCALARS) | frozenset(FIXED_SCALARS) | LEN_SCALARS
 GRPC_TYPES = {
@@ -123,6 +128,28 @@ def tokens(text: str) -> list[str]:
     return found
 
 
+def _field_number(word: str) -> int:
+    if not INT_TOKEN.match(word):
+        raise ProtoError(f"{word!r} is not a field number")
+    return int(word, 8) if OCTAL.match(word) else int(word, 0)
+
+
+def _enum_number(word: str) -> int:
+    if not ENUM_VALUE.match(word):
+        raise ProtoError(f"{word!r} is not an enum value")
+    return int(word, 16) if "x" in word.lower() else int(word)
+
+
+def _place(message: Message, found: Field) -> None:
+    if found.number in message.fields or not 0 < found.number < 1 << 29:
+        raise ProtoError(f"{message.name} has a bad or repeated field number {found.number}")
+    message.fields[found.number] = found
+
+
+def _bracket(word: str) -> int:
+    return (word in ("(", "[", "{")) - (word in (")", "]", "}"))
+
+
 class _Parser:
     def __init__(self, schema: Schema, words: list[str]):
         self.schema = schema
@@ -157,38 +184,27 @@ class _Parser:
             raise ProtoError(f"{word!r} is not a type name")
         return word
 
-    def number(self) -> int:
-        word = self.take()
-        if not INT_TOKEN.match(word):
-            raise ProtoError(f"{word!r} is not a field number")
-        return int(word, 0) if not word.startswith("0") or word.lower().startswith("0x") else int(word, 8)
-
     def skip_statement(self) -> None:
-        depth = 0
-        while True:
-            word = self.take()
-            depth += (word in "([{") - (word in ")]}")
-            if word == ";" and depth == 0:
-                return
+        depth = _bracket(self.take())
+        while depth or self.words[self.pos - 1] != ";":
+            depth += _bracket(self.take())
             if depth < 0:
                 raise ProtoError("unbalanced brackets in a statement")
 
     def skip_block(self) -> None:
         while self.take() != "{":
             pass
-        depth = 1
+        self.skip_until(1, "{", "}")
+
+    def skip_until(self, depth: int, opener: str, closer: str) -> None:
         while depth:
             word = self.take()
-            depth += (word == "{") - (word == "}")
+            depth += (word == opener) - (word == closer)
 
     def skip_options(self) -> None:
         if self.peek() == "[":
-            depth = 0
-            while True:
-                word = self.take()
-                depth += (word == "[") - (word == "]")
-                if depth == 0:
-                    return
+            self.take()
+            self.skip_until(1, "[", "]")
 
     def file(self) -> None:
         while self.peek() is not None:
@@ -236,27 +252,39 @@ class _Parser:
 
     def message_item(self, message: Message, depth: int) -> None:
         word = self.take()
-        if word in ("message", "enum"):
-            self.declaration(word, message.name, depth + 1)
-        elif word in SKIP_STATEMENTS:
-            self.skip_statement()
-        elif word == "extend":
-            self.skip_block()
-        elif word == "oneof":
-            self.oneof(message)
-        elif word != ";":
-            self.field(message, word)
+        action = MESSAGE_WORDS.get(word, "field")
+        getattr(self, f"item_{action}")(message, word, depth)
+
+    def item_nested(self, message: Message, word: str, depth: int) -> None:
+        self.declaration(word, message.name, depth + 1)
+
+    def item_statement(self, message: Message, word: str, depth: int) -> None:
+        self.skip_statement()
+
+    def item_block(self, message: Message, word: str, depth: int) -> None:
+        self.skip_block()
+
+    def item_oneof(self, message: Message, word: str, depth: int) -> None:
+        self.oneof(message)
+
+    def item_empty(self, message: Message, word: str, depth: int) -> None:
+        return None
+
+    def item_field(self, message: Message, word: str, depth: int) -> None:
+        self.field(message, word)
 
     def oneof(self, message: Message) -> None:
         self.name()
         self.expect("{")
         while self.peek() != "}":
-            word = self.take()
-            if word == "option":
-                self.skip_statement()
-            elif word != ";":
-                self.field(message, word)
+            self.oneof_item(message, self.take())
         self.take()
+
+    def oneof_item(self, message: Message, word: str) -> None:
+        if word == "option":
+            self.skip_statement()
+        elif word != ";":
+            self.field(message, word)
 
     def field(self, message: Message, word: str) -> None:
         repeated = word == "repeated"
@@ -272,20 +300,25 @@ class _Parser:
         if found.kind != "map" and not TYPE_NAME.match(found.type):
             raise ProtoError(f"{found.type!r} is not a type name")
         found.name = self.name()
-        self.expect("=")
-        found.number = self.number()
+        found.number = self.assigned()
         self.skip_options()
         self.expect(";")
-        if found.number in message.fields or not 0 < found.number < 1 << 29:
-            raise ProtoError(f"{message.name} has a bad or repeated field number {found.number}")
-        message.fields[found.number] = found
+        _place(message, found)
 
-    def map_field(self, message: Message) -> None:
+    def assigned(self) -> int:
+        self.expect("=")
+        return _field_number(self.take())
+
+    def map_types(self) -> tuple[str, str]:
         self.expect("<")
         key = self.type_name()
         self.expect(",")
         value = self.type_name()
         self.expect(">")
+        return key, value
+
+    def map_field(self, message: Message) -> None:
+        key, value = self.map_types()
         entry = Message(f"{message.name}.<map>")
         entry.fields = {1: Field("key", 1, key, False, message.name), 2: Field("value", 2, value, False, message.name)}
         self.add_field(message, Field("", 0, "<map>", True, message.name, kind="map", entry=entry))
@@ -302,14 +335,13 @@ class _Parser:
     def enum_item(self, values: dict[int, str]) -> None:
         word = self.take()
         if word in SKIP_STATEMENTS:
-            return self.skip_statement()
-        if word == ";":
-            return None
+            self.skip_statement()
+        elif word != ";":
+            self.enum_value(values, word)
+
+    def enum_value(self, values: dict[int, str], word: str) -> None:
         self.expect("=")
-        number = self.take()
-        if not re.match(r"^-?(0[xX][0-9a-fA-F]+|[0-9]+)$", number):
-            raise ProtoError(f"{number!r} is not an enum value")
-        values.setdefault(int(number, 0) if "x" in number.lower() else int(number), word)
+        values.setdefault(_enum_number(self.take()), word)
         self.skip_options()
         self.expect(";")
 
@@ -324,16 +356,17 @@ class _Parser:
     def service_item(self, service: str, scope: str) -> None:
         word = self.take()
         if word == "option":
-            return self.skip_statement()
-        if word == ";":
-            return None
-        if word != "rpc":
+            self.skip_statement()
+        elif word == "rpc":
+            self.rpc(service, scope)
+        elif word != ";":
             raise ProtoError(f"unexpected {word!r} in service {service}")
+
+    def rpc(self, service: str, scope: str) -> None:
         method = self.name()
         given = self.rpc_type()
         self.expect("returns")
-        returned = self.rpc_type()
-        self.schema.pending_rpcs.append((f"/{service}/{method}", scope, given, returned))
+        self.schema.pending_rpcs.append((f"/{service}/{method}", scope, given, self.rpc_type()))
         if self.peek() == "{":
             self.skip_block()
         else:
@@ -348,36 +381,69 @@ class _Parser:
         return name
 
 
-def _lookup(schema: Schema, name: str, scope: str) -> str | None:
-    if name.startswith("."):
-        return name[1:] if name[1:] in schema.messages or name[1:] in schema.enums else None
+def _scopes(scope: str) -> list[str]:
     parts = scope.split(".") if scope else []
-    for cut in range(len(parts), -1, -1):
-        candidate = ".".join(parts[:cut] + [name])
-        if candidate in schema.messages or candidate in schema.enums:
-            return candidate
-    return None
+    return [".".join(parts[:cut]) for cut in range(len(parts), -1, -1)]
+
+
+def _candidates(name: str, scope: str) -> list[str]:
+    if name.startswith("."):
+        return [name[1:]]
+    return [f"{prefix}.{name}" if prefix else name for prefix in _scopes(scope)]
+
+
+def _declared(schema: Schema, name: str) -> bool:
+    return name in schema.messages or name in schema.enums
+
+
+def _lookup(schema: Schema, name: str, scope: str) -> str | None:
+    return next((c for c in _candidates(name, scope) if _declared(schema, c)), None)
+
+
+def _kind(schema: Schema, target: str | None) -> str:
+    if target is None:
+        return "unresolved"
+    return "message" if target in schema.messages else "enum"
+
+
+def _resolve_named(schema: Schema, found: Field) -> None:
+    found.target = _lookup(schema, found.type, found.scope)
+    found.kind = _kind(schema, found.target)
+    if found.target is None:
+        schema.unresolved.add(found.type)
 
 
 def _resolve_field(schema: Schema, found: Field) -> None:
     if found.kind == "map":
-        for inner in found.entry.fields.values():
-            _resolve_field(schema, inner)
-        return
-    if found.type in SCALARS:
-        return
-    target = _lookup(schema, found.type, found.scope)
-    found.target = target
-    found.kind = "unresolved" if target is None else "message" if target in schema.messages else "enum"
+        _resolve_fields(schema, found.entry)
+    elif found.type not in SCALARS:
+        _resolve_named(schema, found)
+
+
+def _resolve_fields(schema: Schema, message: Message) -> None:
+    for found in message.fields.values():
+        _resolve_field(schema, found)
+
+
+def _rpc_side(schema: Schema, name: str, scope: str) -> str:
+    target = _lookup(schema, name, scope)
     if target is None:
-        schema.unresolved.add(found.type)
+        schema.unresolved.add(name)
+    return target or name.lstrip(".")
 
 
 def _resolve_rpcs(schema: Schema) -> None:
     for path, scope, given, returned in schema.pending_rpcs:
-        found = (_lookup(schema, given, scope), _lookup(schema, returned, scope))
-        schema.unresolved.update(name for name, target in zip((given, returned), found) if target is None)
-        schema.rpcs[path] = (found[0] or given.lstrip("."), found[1] or returned.lstrip("."))
+        schema.rpcs[path] = (_rpc_side(schema, given, scope), _rpc_side(schema, returned, scope))
+
+
+def _parse_file(schema: Schema, name: str, text: str) -> None:
+    if len(text.encode("utf-8", "surrogatepass")) > PROTO_LIMIT:
+        raise ProtoError(f"{name} is larger than {PROTO_LIMIT} bytes")
+    try:
+        _Parser(schema, tokens(text)).file()
+    except ProtoError as e:
+        raise ProtoError(f"{name}: {e}") from None
 
 
 def parse_proto(files: list[tuple[str, str]]) -> Schema:
@@ -385,15 +451,9 @@ def parse_proto(files: list[tuple[str, str]]) -> Schema:
         raise ProtoError(f"give at most {MAX_PROTO_FILES} .proto files")
     schema = Schema(files=len(files))
     for name, text in files:
-        if len(text.encode("utf-8", "surrogatepass")) > PROTO_LIMIT:
-            raise ProtoError(f"{name} is larger than {PROTO_LIMIT} bytes")
-        try:
-            _Parser(schema, tokens(text)).file()
-        except ProtoError as e:
-            raise ProtoError(f"{name}: {e}") from None
+        _parse_file(schema, name, text)
     for message in schema.messages.values():
-        for found in message.fields.values():
-            _resolve_field(schema, found)
+        _resolve_fields(schema, message)
     _resolve_rpcs(schema)
     return schema
 
@@ -410,10 +470,9 @@ def _varint(data: bytes, pos: int) -> tuple[int, int]:
     for shift in range(MAX_VARINT):
         if pos >= len(data):
             raise WireError("wire_invalid")
-        byte = data[pos]
+        value |= (data[pos] & 0x7F) << (7 * shift)
         pos += 1
-        value |= (byte & 0x7F) << (7 * shift)
-        if not byte & 0x80:
+        if not data[pos - 1] & 0x80:
             return value & 0xFFFFFFFFFFFFFFFF, pos
     raise WireError("wire_invalid")
 
@@ -424,15 +483,27 @@ def _take(data: bytes, pos: int, size: int) -> tuple[bytes, int]:
     return data[pos:pos + size], pos + size
 
 
+def _sized(data: bytes, pos: int) -> tuple[bytes, int]:
+    size, pos = _varint(data, pos)
+    return _take(data, pos, size)
+
+
 def _payload(data: bytes, pos: int, wire: int) -> tuple[object, int]:
     if wire == 0:
         return _varint(data, pos)
     if wire == 2:
-        size, pos = _varint(data, pos)
-        return _take(data, pos, size)
-    if wire in (1, 5):
-        return _take(data, pos, 8 if wire == 1 else 4)
+        return _sized(data, pos)
+    if wire in FIXED_SIZES:
+        return _take(data, pos, FIXED_SIZES[wire])
     raise WireError("group_unsupported" if wire in (3, 4) else "wire_invalid")
+
+
+def _field_at(data: bytes, pos: int) -> tuple[tuple[int, int, object], int]:
+    key, pos = _varint(data, pos)
+    if key >> 3 == 0:
+        raise WireError("wire_invalid")
+    value, pos = _payload(data, pos, key & 7)
+    return (key >> 3, key & 7, value), pos
 
 
 def read_fields(data: bytes) -> list[tuple[int, int, object]]:
@@ -440,12 +511,8 @@ def read_fields(data: bytes) -> list[tuple[int, int, object]]:
     while pos < len(data):
         if len(found) >= MAX_FIELDS:
             raise WireError("too_many_fields")
-        key, pos = _varint(data, pos)
-        number, wire = key >> 3, key & 7
-        if number == 0:
-            raise WireError("wire_invalid")
-        value, pos = _payload(data, pos, wire)
-        found.append((number, wire, value))
+        item, pos = _field_at(data, pos)
+        found.append(item)
     return found
 
 
@@ -468,7 +535,8 @@ def _wire_value(wire: int, raw: object) -> object:
     return int.from_bytes(raw, "little")
 
 
-def _unknown(number: int, name: str | None, wire: int, raw: object, reason: str) -> dict:
+def _unknown(item: tuple[int, int, object], name: str | None, reason: str) -> dict:
+    number, wire, raw = item
     return {"field": number, "name": name, "wire": WIRE_NAMES[wire], "value": _wire_value(wire, raw),
             "reason": reason}
 
@@ -486,78 +554,66 @@ def _fixed(kind: str, raw: bytes) -> object:
     return _json_float(value) if isinstance(value, float) else value
 
 
-def _packed(kind: str, raw: bytes) -> list:
-    if kind in VARINT_SCALARS:
-        values, pos = [], 0
-        while pos < len(raw):
-            value, pos = _varint(raw, pos)
-            values.append(VARINT_SCALARS[kind](value))
-        return values
-    size = 8 if FIXED_SCALARS[kind][0] == 1 else 4
+def _packed_varints(kind: str, raw: bytes) -> list:
+    values, pos = [], 0
+    while pos < len(raw):
+        value, pos = _varint(raw, pos)
+        values.append(VARINT_SCALARS[kind](value))
+    return values
+
+
+def _packed_fixed(kind: str, raw: bytes) -> list:
+    size = FIXED_SIZES[FIXED_SCALARS[kind][0]]
     if len(raw) % size:
         raise _Mismatch("packed_invalid")
     return [_fixed(kind, raw[i:i + size]) for i in range(0, len(raw), size)]
 
 
-def _scalar(kind: str, wire: int, raw: object, repeated: bool) -> object:
-    if kind in LEN_SCALARS:
-        return _text_scalar(kind, wire, raw)
-    if wire == 2 and repeated:
-        return _packed(kind, raw)
+def _packed(kind: str, raw: bytes) -> list:
+    return _packed_varints(kind, raw) if kind in VARINT_SCALARS else _packed_fixed(kind, raw)
+
+
+def _number(kind: str, wire: int, raw: object) -> object:
     expected = 0 if kind in VARINT_SCALARS else FIXED_SCALARS[kind][0]
     if wire != expected:
         raise _Mismatch("wire_mismatch")
     return VARINT_SCALARS[kind](raw) if wire == 0 else _fixed(kind, raw)
 
 
-def _text_scalar(kind: str, wire: int, raw: object) -> object:
-    if wire != 2:
-        raise _Mismatch("wire_mismatch")
-    if kind == "bytes":
-        return blob(raw)
+def _string(raw: bytes) -> str:
     text = _utf8(raw)
     if text is None:
         raise _Mismatch("utf8_invalid")
     return text
 
 
-def _enum(schema: Schema, found: Field, wire: int, raw: object) -> object:
-    names = schema.enums[found.target]
+def _text_scalar(kind: str, wire: int, raw: object) -> object:
+    if wire != 2:
+        raise _Mismatch("wire_mismatch")
+    return blob(raw) if kind == "bytes" else _string(raw)
+
+
+def _scalar(kind: str, wire: int, raw: object, repeated: bool) -> object:
+    if kind in LEN_SCALARS:
+        return _text_scalar(kind, wire, raw)
+    return _packed(kind, raw) if wire == 2 and repeated else _number(kind, wire, raw)
+
+
+def _enum(names: dict[int, str], found: Field, wire: int, raw: object) -> object:
     values = _scalar("int32", wire, raw, found.repeated)
     if isinstance(values, list):
         return [names.get(v, v) for v in values]
     return names.get(values, values)
 
 
-def _nested(schema: Schema, message: Message, wire: int, raw: object, depth: int) -> dict:
-    if wire != 2:
-        raise _Mismatch("wire_mismatch")
-    try:
-        return _decode(raw, schema, message, depth + 1)
-    except WireError as e:
-        if e.code in FATAL:
-            raise
-        raise _Mismatch("message_invalid") from None
-
-
-def _map_entry(schema: Schema, found: Field, wire: int, raw: object, depth: int) -> dict:
-    entry = _nested(schema, found.entry, wire, raw, depth)
-    fields = entry["fields"]
-    key = fields.get("key", "")
+def _map_entry(entry: dict) -> dict:
+    key = entry["fields"].get("key", "")
     shown = ("true" if key else "false") if isinstance(key, bool) else str(key)
-    return {shown: fields.get("value")}
+    return {shown: entry["fields"].get("value")}
 
 
-def _value(schema: Schema, found: Field, wire: int, raw: object, depth: int) -> object:
-    if found.kind == "unresolved":
-        raise _Mismatch("type_unresolved")
-    if found.kind == "message":
-        return _nested(schema, schema.messages[found.target], wire, raw, depth)
-    if found.kind == "enum":
-        return _enum(schema, found, wire, raw)
-    if found.kind == "map":
-        return _map_entry(schema, found, wire, raw, depth)
-    return _scalar(found.type, wire, raw, found.repeated)
+def _escalated(error: WireError) -> Exception:
+    return error if error.code in FATAL else _Mismatch("message_invalid")
 
 
 def _store(out: dict, found: Field, value: object) -> None:
@@ -572,32 +628,68 @@ def _store(out: dict, found: Field, value: object) -> None:
         fields.setdefault(found.name, []).append(value)
 
 
-def _apply(out: dict, schema: Schema, found: Field, item: tuple[int, int, object], depth: int) -> None:
-    number, wire, raw = item
-    try:
-        value = _value(schema, found, wire, raw, depth)
-    except _Mismatch as e:
-        out["unknown"].append(_unknown(number, found.name, wire, raw, e.reason))
-        return
-    _store(out, found, value)
+class _Decoder:
+    def __init__(self, schema: Schema | None, depth: int):
+        self.schema = schema
+        self.depth = depth
 
+    def message(self, data: bytes, message: Message | None) -> dict:
+        if self.depth > MAX_NESTING:
+            raise WireError("too_deep")
+        out: dict = {"fields": {}, "unknown": []}
+        for item in read_fields(data):
+            self.field(out, message, item)
+        return out
 
-def _decode(data: bytes, schema: Schema | None, message: Message | None, depth: int) -> dict:
-    if depth > MAX_NESTING:
-        raise WireError("too_deep")
-    out: dict = {"fields": {}, "unknown": []}
-    for number, wire, raw in read_fields(data):
-        found = message.fields.get(number) if message else None
+    def field(self, out: dict, message: Message | None, item: tuple[int, int, object]) -> None:
+        found = message.fields.get(item[0]) if message else None
         if found is None:
-            out["unknown"].append(_unknown(number, None, wire, raw, "field_unknown" if message else "no_type"))
+            out["unknown"].append(_unknown(item, None, "field_unknown" if message else "no_type"))
         else:
-            _apply(out, schema, found, (number, wire, raw), depth)
-    return out
+            self.known(out, found, item)
+
+    def known(self, out: dict, found: Field, item: tuple[int, int, object]) -> None:
+        try:
+            _store(out, found, VALUE_READERS[found.kind](self, found, item[1], item[2]))
+        except _Mismatch as e:
+            out["unknown"].append(_unknown(item, found.name, e.reason))
+
+    def nested(self, message: Message, wire: int, raw: object) -> dict:
+        if wire != 2:
+            raise _Mismatch("wire_mismatch")
+        try:
+            return _Decoder(self.schema, self.depth + 1).message(raw, message)
+        except WireError as e:
+            raise _escalated(e) from None
+
+
+def _message_value(decoder: _Decoder, found: Field, wire: int, raw: object) -> object:
+    return decoder.nested(decoder.schema.messages[found.target], wire, raw)
+
+
+def _enum_value(decoder: _Decoder, found: Field, wire: int, raw: object) -> object:
+    return _enum(decoder.schema.enums[found.target], found, wire, raw)
+
+
+def _map_value(decoder: _Decoder, found: Field, wire: int, raw: object) -> object:
+    return _map_entry(decoder.nested(found.entry, wire, raw))
+
+
+def _scalar_value(decoder: _Decoder, found: Field, wire: int, raw: object) -> object:
+    return _scalar(found.type, wire, raw, found.repeated)
+
+
+def _unresolved_value(decoder: _Decoder, found: Field, wire: int, raw: object) -> object:
+    raise _Mismatch("type_unresolved")
+
+
+VALUE_READERS = {"message": _message_value, "enum": _enum_value, "map": _map_value, "scalar": _scalar_value,
+                 "unresolved": _unresolved_value}
 
 
 def decode(data: bytes, schema: Schema | None, type_name: str | None) -> dict:
     message = schema.messages[type_name] if schema is not None and type_name is not None else None
-    return _decode(data, schema, message, 0)
+    return _Decoder(schema, 0).message(data, message)
 
 
 @dataclass
@@ -610,15 +702,19 @@ class Frame:
     error: str | None = None
 
 
-def _expanded(payload: bytes, coding: str) -> tuple[bytes | None, str | None]:
-    if coding != "gzip":
-        return None, "compression_unsupported"
+def _gunzip(payload: bytes) -> tuple[bytes | None, str | None]:
     try:
         return expand(payload, 31, FRAME_LIMIT), None
     except TooLarge:
         return None, "body_too_large"
     except zlib.error:
         return None, "compression_invalid"
+
+
+def _expanded(payload: bytes, coding: str) -> tuple[bytes | None, str | None]:
+    if coding != "gzip":
+        return None, "compression_unsupported"
+    return _gunzip(payload)
 
 
 def _frame(index: int, flags: int, payload: bytes, coding: str) -> Frame:
@@ -628,19 +724,26 @@ def _frame(index: int, flags: int, payload: bytes, coding: str) -> Frame:
     return found
 
 
+def _frame_size(data: bytes, pos: int) -> int | None:
+    size = int.from_bytes(data[pos + 1:pos + 5], "big")
+    return size if len(data) - pos >= 5 and size <= len(data) - pos - 5 else None
+
+
+def _next_frame(data: bytes, pos: int, index: int, coding: str) -> tuple[Frame, int]:
+    if index >= MAX_FRAMES:
+        return Frame(index, error="frame_limit"), len(data)
+    size = _frame_size(data, pos)
+    if size is None:
+        return Frame(index, size=len(data) - pos, error="frame_truncated"), len(data)
+    return _frame(index, data[pos], data[pos + 5:pos + 5 + size], coding), pos + 5 + size
+
+
 def read_frames(data: bytes, coding: str) -> list[Frame]:
     found: list[Frame] = []
     pos = 0
     while pos < len(data):
-        if len(found) >= MAX_FRAMES:
-            found.append(Frame(len(found), error="frame_limit"))
-            break
-        size = int.from_bytes(data[pos + 1:pos + 5], "big")
-        if len(data) - pos < 5 or size > len(data) - pos - 5:
-            found.append(Frame(len(found), size=len(data) - pos, error="frame_truncated"))
-            break
-        found.append(_frame(len(found), data[pos], data[pos + 5:pos + 5 + size], coding))
-        pos += 5 + size
+        frame, pos = _next_frame(data, pos, len(found), coding)
+        found.append(frame)
     return found
 
 
@@ -654,43 +757,55 @@ def _text_frames(data: bytes, coding: str) -> list[Frame]:
 
 def _media(content_type: str) -> tuple[str, dict[str, str]]:
     head, *params = content_type.split(";")
-    found = {}
-    for param in params:
-        key, _, value = param.partition("=")
-        found[key.strip().lower()] = value.strip().strip('"').lstrip(".")
-    return head.strip().lower(), found
+    pairs = (param.partition("=") for param in params)
+    return head.strip().lower(), {k.strip().lower(): v.strip().strip('"').lstrip(".") for k, _, v in pairs}
 
 
-def _rpc_type(schema: Schema | None, path: str, direction: str) -> tuple[str | None, str | None, str | None]:
+def _typed(name: str | None, source: str | None, unknown: str | None) -> dict:
+    return {"type": name, "type_source": source, "unknown": unknown}
+
+
+def _known_type(schema: Schema, name: str, source: str) -> dict:
+    return _typed(name, source, None) if name in schema.messages else _typed(None, None, "type_not_in_schema")
+
+
+def _rpc_type(schema: Schema | None, path: str, direction: str) -> dict:
     if schema is None:
-        return None, None, "no_schema"
+        return _typed(None, None, "no_schema")
     rpc = schema.rpcs.get(path)
     if rpc is None:
-        return None, None, "rpc_unknown"
-    name = rpc[0] if direction == "request" else rpc[1]
-    return (name, "rpc", None) if name in schema.messages else (None, None, "type_not_in_schema")
+        return _typed(None, None, "rpc_unknown")
+    return _known_type(schema, rpc[0] if direction == "request" else rpc[1], "rpc")
 
 
-def _param_type(schema: Schema | None, params: dict[str, str]) -> tuple[str | None, str | None, str | None]:
+def _param_type(schema: Schema | None, params: dict[str, str]) -> dict:
     if schema is None:
-        return None, None, "no_schema"
+        return _typed(None, None, "no_schema")
     name = next((params[k] for k in TYPE_PARAMS if params.get(k)), None)
     if name is None:
-        return None, None, "type_unknown"
-    return (name, "content-type", None) if name in schema.messages else (None, None, "type_not_in_schema")
+        return _typed(None, None, "type_unknown")
+    return _known_type(schema, name, "content-type")
+
+
+def _frame_row(frame: Frame) -> dict:
+    return {"index": frame.index, "compressed": frame.compressed, "trailer": frame.trailer, "bytes": frame.size,
+            "message": None, "text": None, "error": frame.error}
+
+
+def _frame_content(frame: Frame, schema: Schema | None, type_name: str | None) -> dict:
+    if frame.trailer:
+        return {"text": frame.payload.decode("utf-8", "replace")}
+    try:
+        return {"message": decode(frame.payload, schema, type_name)}
+    except WireError as e:
+        return {"error": e.code}
 
 
 def _message_row(frame: Frame, schema: Schema | None, type_name: str | None) -> dict:
-    row = {"index": frame.index, "compressed": frame.compressed, "trailer": frame.trailer, "bytes": frame.size,
-           "message": None, "text": None, "error": frame.error}
-    if frame.payload is None or frame.error:
-        return row
-    if frame.trailer:
-        return {**row, "text": frame.payload.decode("utf-8", "replace")}
-    try:
-        return {**row, "message": decode(frame.payload, schema, type_name)}
-    except WireError as e:
-        return {**row, "error": e.code}
+    row = _frame_row(frame)
+    if frame.payload is not None and not frame.error:
+        row.update(_frame_content(frame, schema, type_name))
+    return row
 
 
 @dataclass(frozen=True)
@@ -710,14 +825,21 @@ def _frames(framing: str, body: Body) -> list[Frame]:
     return read_frames(body.data, body.coding)
 
 
+def _framing(content_type: str) -> str | None:
+    media = _media(content_type)[0]
+    return "protobuf" if media in PROTO_TYPES else GRPC_TYPES.get(media)
+
+
+def _body_type(framing: str, body: Body, schema: Schema | None) -> dict:
+    if framing == "protobuf":
+        return _param_type(schema, _media(body.content_type)[1])
+    return _rpc_type(schema, body.path, body.direction)
+
+
 def decode_body(body: Body, schema: Schema | None) -> dict | None:
-    media, params = _media(body.content_type)
-    framing = "protobuf" if media in PROTO_TYPES else GRPC_TYPES.get(media)
+    framing = _framing(body.content_type)
     if framing is None:
         return None
-    if framing == "protobuf":
-        type_name, source, unknown = _param_type(schema, params)
-    else:
-        type_name, source, unknown = _rpc_type(schema, body.path, body.direction)
-    messages = [_message_row(f, schema, type_name) for f in _frames(framing, body)]
-    return {"framing": framing, "type": type_name, "type_source": source, "unknown": unknown, "messages": messages}
+    typed = _body_type(framing, body, schema)
+    messages = [_message_row(f, schema, typed["type"]) for f in _frames(framing, body)]
+    return {"framing": framing, **typed, "messages": messages}
