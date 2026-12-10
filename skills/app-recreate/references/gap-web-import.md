@@ -56,10 +56,10 @@ network.
 ## Use
 
 The controller or the operator runs it after `recreate acquire`, on a web
-task or a source task, when a capture exists only in one of these formats or
-when a HAR capture holds gRPC or protobuf bodies that a `.proto` file
-explains. The analyst and the auditor read `web-import.json` beside
-`capture.json`. Neither record leaves C.
+task or a source task, when a capture exists only in one of these formats.
+Give `--proto` when the app talks gRPC, gRPC-web or protobuf and the operator
+has its `.proto` files. The analyst and the auditor read `web-import.json`
+beside `capture.json`. Neither record leaves C.
 
 Example:
 
