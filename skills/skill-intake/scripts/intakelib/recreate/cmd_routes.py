@@ -208,8 +208,8 @@ def _analyze(t: task.Task, args, given: Inputs) -> tuple[dict, list[dict]]:
     found = _found(t, args, given)
     groups = routes.grouped(found.scan.rows)
     edits = routes.propose(groups, given.caps["capabilities"])
-    summary = _summary(found, len(groups), len(edits))
-    return {**_head(t, args, given), "summary": summary, **_body(found, groups, args.max_routes)}, edits
+    return {**_head(t, args, given), "summary": _summary(found, len(groups), len(edits)),
+            **_body(found, groups, args.max_routes)}, edits
 
 
 def _edits_doc(edits: list[dict]) -> dict | None:
