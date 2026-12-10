@@ -38,6 +38,13 @@ def _read(t: task.Task, wanted: list[str]) -> dict:
     return {"task_id": t.id, **doc}
 
 
+def _report(path, doc: dict, full: bool) -> None:
+    s = doc["summary"]
+    print(json.dumps(doc, indent=2, sort_keys=True) if full else json.dumps({"artifact": str(path), **s}))
+    print(f"recreate apple-bundle: {s['bundles']} bundles, {s['read']} read, {s['unknowns']} unknowns",
+          file=sys.stderr)
+
+
 def _publish(t: task.Task, doc: dict, full: bool) -> int:
     path = t.c / RECORD
     try:
@@ -46,10 +53,7 @@ def _publish(t: task.Task, doc: dict, full: bool) -> int:
         print(f"recreate apple-bundle: internal error: {e}", file=sys.stderr)
         return 1
     authority.record(t, path, doc)
-    print(json.dumps(doc, indent=2, sort_keys=True) if full else json.dumps({"artifact": str(path), **doc["summary"]}))
-    s = doc["summary"]
-    print(f"recreate apple-bundle: {s['bundles']} bundles, {s['read']} read, {s['unknowns']} unknowns",
-          file=sys.stderr)
+    _report(path, doc, full)
     return 0
 
 

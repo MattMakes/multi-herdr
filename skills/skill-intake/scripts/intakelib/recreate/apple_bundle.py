@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import lzma
+import math
 import os
 import plistlib
 import re
@@ -52,7 +53,7 @@ PLUGIN_PLISTS = ("Info.plist", "Contents/Info.plist")
 FAT = {0xCAFEBABE: ">IIIII", 0xCAFEBABF: ">IIQQII"}
 THIN = {0xFEEDFACE: 32, 0xFEEDFACF: 64}
 DYLIBS = {0xC: "load", 0x80000018: "weak", 0x8000001F: "reexport", 0x20: "lazy", 0x80000023: "upward"}
-SEGMENTS = {0x1: ("<16sIIIIiiII", "<16s16sIIIIIIIII"), 0x19: ("<16sQQQQiiII", "<16s16sQQIIIIIIII")}
+SEGMENTS = {0x1: ("16sIIIIiiII", "16s16sIIIIIIIII"), 0x19: ("16sQQQQiiII", "16s16sQQIIIIIIII")}
 OBJC_SECTIONS = {b"__objc_classname": "objc_classes", b"__objc_methname": "objc_selectors"}
 CPUS = {7: "x86", 0x01000007: "x86_64", 12: "arm", 0x0100000C: "arm64", 0x0200000C: "arm64_32", 18: "ppc",
         0x01000012: "ppc64"}
@@ -93,16 +94,28 @@ def _dicts(value) -> list[dict]:
     return [i for i in value if isinstance(i, dict)] if isinstance(value, list) else []
 
 
+def _same(value):
+    return value
+
+
+def _finite(value: float) -> float | None:
+    return value if math.isfinite(value) else None
+
+
+def _json_list(value: list) -> list:
+    return [_json_value(v) for v in value]
+
+
+def _json_dict(value: dict) -> dict:
+    return {k: _json_value(v) for k, v in value.items() if _clean(k) is not None}
+
+
+JSON_KINDS = ((bool, _same), (int, _same), (float, _finite), (str, _clean), (list, _json_list), (dict, _json_dict))
+
+
 def _json_value(value):
-    if isinstance(value, str):
-        return _clean(value)
-    if isinstance(value, (bool, int)) or (isinstance(value, float) and value == value and abs(value) != float("inf")):
-        return value
-    if isinstance(value, list):
-        return [_json_value(v) for v in value]
-    if isinstance(value, dict):
-        return {k: _json_value(v) for k, v in value.items() if _clean(k) is not None}
-    return None
+    convert = next((f for kind, f in JSON_KINDS if isinstance(value, kind)), None)
+    return convert(value) if convert else None
 
 
 def _parts(rel: str) -> list[str] | None:
@@ -364,13 +377,18 @@ def entitlements(src, own: dict[str, int], unknowns: list[str]) -> list[dict]:
     return found
 
 
+def _group_key(rel: str, kinds: dict[str, str]) -> tuple[str, str] | None:
+    parts = rel.split("/")
+    at = next((i for i, p in enumerate(parts) if _suffix(p) in kinds), None)
+    return None if at is None else ("/".join(parts[:at + 1]), kinds[_suffix(parts[at])])
+
+
 def _grouped(own: dict[str, int], kinds: dict[str, str]) -> dict[tuple[str, str], int]:
     groups: dict[tuple[str, str], int] = defaultdict(int)
     for rel, size in own.items():
-        parts = rel.split("/")
-        at = next((i for i, p in enumerate(parts) if _suffix(p) in kinds), None)
-        if at is not None:
-            groups[("/".join(parts[:at + 1]), kinds[_suffix(parts[at])])] += size
+        key = _group_key(rel, kinds)
+        if key:
+            groups[key] += size
     return groups
 
 
@@ -458,14 +476,22 @@ def _read_at(f, offset: int, count: int, end: int) -> bytes:
     return data
 
 
-def _fat_slices(f, size: int, magic: int) -> list[Slice]:
+def _fat_count(f, size: int) -> int:
     count = struct.unpack(">I", _read_at(f, 4, 4, size))[0]
     if count > MAX_SLICES:
         raise OverLimit(f"more than {MAX_SLICES} slices")
-    fmt = FAT[magic]
+    return count
+
+
+def _fat_entries(f, size: int, fmt: str, count: int) -> list[Slice]:
     width = struct.calcsize(fmt)
     table = _read_at(f, 8, count * width, size)
-    slices = [Slice(*struct.unpack_from(fmt, table, n * width)[2:4]) for n in range(count)]
+    return [Slice(*struct.unpack_from(fmt, table, n * width)[2:4]) for n in range(count)]
+
+
+def _fat_slices(f, size: int) -> list[Slice]:
+    magic = struct.unpack(">I", _read_at(f, 0, 4, size))[0]
+    slices = _fat_entries(f, size, FAT[magic], _fat_count(f, size))
     if any(s.base + s.length > size for s in slices):
         raise Damaged("a slice lies outside the file")
     return slices
@@ -493,23 +519,39 @@ def _dylib(body: bytes, endian: str, kind: str) -> tuple[dict | None, int]:
     return {"name": names.found[0], "kind": kind, "embedded": None}, 0
 
 
-def _sections(body: bytes, endian: str, formats: tuple[str, str]) -> list[tuple[str, int, int]]:
-    head, sect = (endian + f[1:] for f in formats)
-    at = 8 + struct.calcsize(head)
-    if len(body) < at:
+class Section(NamedTuple):
+    key: str
+    offset: int
+    size: int
+
+
+def _nsects(body: bytes, head: str) -> int:
+    if len(body) < 8 + struct.calcsize(head):
         raise Damaged("a segment load command is shorter than its header")
-    nsects = struct.unpack_from(head, body, 8)[-2]
-    width = struct.calcsize(sect)
-    if at + nsects * width > len(body):
+    return struct.unpack_from(head, body, 8)[-2]
+
+
+def _section_rows(body: bytes, head: str, sect: str) -> list[tuple]:
+    start, width, count = 8 + struct.calcsize(head), struct.calcsize(sect), _nsects(body, head)
+    if start + count * width > len(body):
         raise Damaged("the sections of a segment lie outside their load command")
-    rows = [struct.unpack_from(sect, body, at + n * width) for n in range(nsects)]
-    return [(OBJC_SECTIONS[r[0].rstrip(b"\0")], r[4], r[3]) for r in rows if r[0].rstrip(b"\0") in OBJC_SECTIONS]
+    return [struct.unpack_from(sect, body, start + n * width) for n in range(count)]
+
+
+def _objc_section(row: tuple) -> Section | None:
+    key = OBJC_SECTIONS.get(row[0].rstrip(b"\0"))
+    return None if key is None else Section(key, row[4], row[3])
+
+
+def _sections(body: bytes, endian: str, formats: tuple[str, str]) -> list[Section]:
+    rows = _section_rows(body, endian + formats[0], endian + formats[1])
+    return [s for s in map(_objc_section, rows) if s]
 
 
 class _Commands:
     def __init__(self) -> None:
         self.libraries: list[dict] = []
-        self.sections: list[tuple[str, int, int]] = []
+        self.sections: list[Section] = []
         self.omitted = 0
 
     def add(self, cmd: int, body: bytes, endian: str) -> None:
@@ -521,17 +563,30 @@ class _Commands:
             self.sections += _sections(body, endian, SEGMENTS[cmd])
 
 
+def _command_at(cmds: bytes, at: int, endian: str) -> tuple[int, int]:
+    if at + 8 > len(cmds):
+        raise Damaged("a load command lies outside the load command table")
+    cmd, size = struct.unpack_from(endian + "II", cmds, at)
+    if size < 8 or at + size > len(cmds):
+        raise Damaged("a load command has a size outside the load command table")
+    return cmd, size
+
+
 def load_commands(cmds: bytes, ncmds: int, endian: str) -> _Commands:
     found, at = _Commands(), 0
     for _ in range(ncmds):
-        if at + 8 > len(cmds):
-            raise Damaged("a load command lies outside the load command table")
-        cmd, size = struct.unpack_from(endian + "II", cmds, at)
-        if size < 8 or at + size > len(cmds):
-            raise Damaged("a load command has a size outside the load command table")
+        cmd, size = _command_at(cmds, at, endian)
         found.add(cmd, cmds[at:at + size], endian)
         at += size
     return found
+
+
+class Header(NamedTuple):
+    endian: str
+    bits: int
+    cpu: int
+    ncmds: int
+    sizeofcmds: int
 
 
 def _endian(raw: bytes) -> tuple[str, int]:
@@ -542,47 +597,74 @@ def _endian(raw: bytes) -> tuple[str, int]:
     raise Damaged("a slice does not start with a Mach-O header")
 
 
-def _header(f, s: Slice) -> tuple[str, int, int, bytes, int]:
+def _header(f, s: Slice) -> Header:
     end = s.base + s.length
     endian, bits = _endian(_read_at(f, s.base, 4, end))
-    width = 28 if bits == 32 else 32
-    _, cpu, _, _, ncmds, sizeofcmds, _ = struct.unpack(endian + "IiiIIII", _read_at(f, s.base, 28, end))
-    if ncmds > MAX_COMMANDS:
+    fields = struct.unpack(endian + "IiiIIII", _read_at(f, s.base, 28, end))
+    return Header(endian, bits, fields[1] & 0xFFFFFFFF, fields[4], fields[5])
+
+
+def _command_table(f, s: Slice, h: Header) -> bytes:
+    if h.ncmds > MAX_COMMANDS:
         raise OverLimit(f"more than {MAX_COMMANDS} load commands")
-    if sizeofcmds > MAX_COMMAND_BYTES:
+    if h.sizeofcmds > MAX_COMMAND_BYTES:
         raise OverLimit(f"load commands over {MAX_COMMAND_BYTES} bytes")
-    return endian, bits, cpu & 0xFFFFFFFF, _read_at(f, s.base + width, sizeofcmds, end), ncmds
+    start = s.base + (28 if h.bits == 32 else 32)
+    return _read_at(f, start, h.sizeofcmds, s.base + s.length)
 
 
-def _section_names(f, s: Slice, sections: list[tuple[str, int, int]]) -> dict[str, Names]:
+def _section_blob(f, s: Slice, section: Section) -> Names:
+    if section.size > MAX_SECTION_BYTES:
+        raise OverLimit(f"an Objective-C name section over {MAX_SECTION_BYTES} bytes")
+    return plain_names(_read_at(f, s.base + section.offset, section.size, s.base + s.length))
+
+
+def _section_names(f, s: Slice, sections: list[Section]) -> dict[str, Names]:
     out = {key: Names([], 0) for key in OBJC_SECTIONS.values()}
-    for key, offset, size in sections:
-        if size > MAX_SECTION_BYTES:
-            raise OverLimit(f"an Objective-C name section over {MAX_SECTION_BYTES} bytes")
-        names = plain_names(_read_at(f, s.base + offset, size, s.base + s.length))
-        out[key] = Names(out[key].found + names.found, out[key].omitted + names.omitted)
+    for section in sections:
+        names = _section_blob(f, s, section)
+        out[section.key] = Names(out[section.key].found + names.found, out[section.key].omitted + names.omitted)
     return out
 
 
-def read_slice(f, s: Slice) -> dict:
-    endian, bits, cpu, cmds, ncmds = _header(f, s)
-    found = load_commands(cmds, ncmds, endian)
-    names = _section_names(f, s, found.sections)
+def _slice_doc(h: Header, found: _Commands, names: dict[str, Names]) -> dict:
     omitted = found.omitted + sum(n.omitted for n in names.values())
-    return {"cpu": CPUS.get(cpu, f"cpu-{cpu}"), "bits": bits, "libraries": found.libraries,
+    return {"cpu": CPUS.get(h.cpu, f"cpu-{h.cpu}"), "bits": h.bits, "libraries": found.libraries,
             **{key: n.found for key, n in names.items()}, "omitted": omitted}
 
 
+def read_slice(f, s: Slice) -> dict:
+    h = _header(f, s)
+    found = load_commands(_command_table(f, s, h), h.ncmds, h.endian)
+    return _slice_doc(h, found, _section_names(f, s, found.sections))
+
+
+def _magic_kind(head: bytes) -> str:
+    word = head.ljust(4, b"\0")
+    big, little = struct.unpack(">I", word)[0], struct.unpack("<I", word)[0]
+    if big in FAT:
+        return "fat"
+    return "mach-o" if {big, little} & THIN.keys() else "not-mach-o"
+
+
+def _fat_read(f, size: int) -> list[dict]:
+    return [read_slice(f, s) for s in _fat_slices(f, size)]
+
+
+def _thin_read(f, size: int) -> list[dict]:
+    return [read_slice(f, Slice(0, size))]
+
+
+def _no_slices(f, size: int) -> list[dict]:
+    return []
+
+
+READERS = {"fat": _fat_read, "mach-o": _thin_read, "not-mach-o": _no_slices}
+
+
 def read_executable(f, size: int) -> tuple[str, list[dict]]:
-    head = f.read(4)
-    if len(head) < 4:
-        return "not-mach-o", []
-    magic = struct.unpack(">I", head)[0]
-    if magic in FAT:
-        return "fat", [read_slice(f, s) for s in _fat_slices(f, size, magic)]
-    if magic in THIN or struct.unpack("<I", head)[0] in THIN:
-        return "mach-o", [read_slice(f, Slice(0, size))]
-    return "not-mach-o", []
+    kind = _magic_kind(f.read(4))
+    return kind, READERS[kind](f, size)
 
 
 def _embedded(name: str, found: list[dict]) -> str | None:
@@ -628,24 +710,33 @@ def _executable_name(info: dict, unknowns: list[str]) -> str | None:
     return name
 
 
-def _executable_path(base: str, lay: str, info: dict | None, src, unknowns: list[str]) -> str | None:
-    name = _executable_name(info, unknowns) if info is not None else None
+class Ctx(NamedTuple):
+    src: object
+    layout: str
+    base: str
+    unknowns: list[str]
+
+
+def _executable_path(ctx: Ctx, info: dict | None) -> str | None:
+    name = _executable_name(info, ctx.unknowns) if info is not None else None
     if name is None:
         return None
-    rel = f"{base}MacOS/{name}" if lay == "macos" else name
-    if rel not in src.sizes:
-        unknowns.append(f"the main executable {rel} is not in the bundle")
+    rel = f"{ctx.base}MacOS/{name}" if ctx.layout == "macos" else name
+    if rel not in ctx.src.sizes:
+        ctx.unknowns.append(f"the main executable {rel} is not in the bundle")
         return None
     return rel
 
 
-def executable(src, base: str, lay: str, info: dict | None, found: list[dict], unknowns: list[str]) -> dict | None:
-    rel = _executable_path(base, lay, info, src, unknowns)
-    if rel is None:
-        return None
-    fmt, slices = _executable_body(src, rel, unknowns)
+def _executable_doc(ctx: Ctx, rel: str, found: list[dict]) -> dict:
+    fmt, slices = _executable_body(ctx.src, rel, ctx.unknowns)
     _resolve(slices, found)
-    return {"path": rel, "bytes": src.sizes[rel], "format": fmt, "slices": slices}
+    return {"path": rel, "bytes": ctx.src.sizes[rel], "format": fmt, "slices": slices}
+
+
+def executable(ctx: Ctx, info: dict | None, found: list[dict]) -> dict | None:
+    rel = _executable_path(ctx, info)
+    return None if rel is None else _executable_doc(ctx, rel, found)
 
 
 class _Graph:
@@ -690,11 +781,11 @@ def empty_bundle(path: str, source: str, status: str) -> dict:
             "graph": {"nodes": [], "edges": []}, "unknowns": []}
 
 
-def _info_part(src, lay: str, base: str, unknowns: list[str]) -> dict | None:
-    if lay == "unknown":
-        unknowns.append("the bundle has no Info.plist")
+def _info_part(ctx: Ctx) -> dict | None:
+    if ctx.layout == "unknown":
+        ctx.unknowns.append("the bundle has no Info.plist")
         return None
-    return plist_or_unknown(src, f"{base}Info.plist", unknowns)
+    return plist_or_unknown(ctx.src, f"{ctx.base}Info.plist", ctx.unknowns)
 
 
 def _info_fields(info: dict | None) -> dict:
@@ -703,19 +794,26 @@ def _info_fields(info: dict | None) -> dict:
             "document_types": document_types(doc)}
 
 
+def _resource_fields(ctx: Ctx) -> dict:
+    own = own_files(ctx.src.sizes, ctx.base)
+    return {"entitlements": entitlements(ctx.src, own, ctx.unknowns),
+            "strings": strings_tables(ctx.src, own, ctx.unknowns), "interface_files": interface_files(own),
+            "asset_catalogs": asset_catalogs(own, ctx.unknowns), "resources": resources(own)}
+
+
+def _code_fields(ctx: Ctx, info: dict | None) -> dict:
+    found = frameworks(ctx.src, ctx.base, ctx.unknowns)
+    return {"frameworks": found, "plugins": plugins(ctx.src, ctx.base, ctx.unknowns),
+            "executable": executable(ctx, info, found)}
+
+
 def read_bundle(src, path: str, source: str) -> dict:
-    unknowns: list[str] = []
-    lay, base = layout(src.sizes)
-    info = _info_part(src, lay, base, unknowns)
-    own = own_files(src.sizes, base)
-    found = frameworks(src, base, unknowns)
-    bundle = {**empty_bundle(path, source, "read"), "layout": lay, **_info_fields(info),
-              "entitlements": entitlements(src, own, unknowns), "strings": strings_tables(src, own, unknowns),
-              "interface_files": interface_files(own), "asset_catalogs": asset_catalogs(own, unknowns),
-              "frameworks": found, "plugins": plugins(src, base, unknowns),
-              "executable": executable(src, base, lay, info, found, unknowns), "resources": resources(own)}
+    ctx = Ctx(src, *layout(src.sizes), [])
+    info = _info_part(ctx)
+    bundle = {**empty_bundle(path, source, "read"), "layout": ctx.layout, **_info_fields(info),
+              **_resource_fields(ctx), **_code_fields(ctx, info)}
     bundle["graph"] = app_graph(bundle)
-    bundle["unknowns"] = [*unknowns, NOT_READ]
+    bundle["unknowns"] = [*ctx.unknowns, NOT_READ]
     return bundle
 
 
@@ -736,13 +834,17 @@ def discover(files: list[dict]) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
-def choose(found: dict[str, str], wanted: list[str]) -> dict[str, str]:
-    if not found:
-        raise BundleRefused("no .app folder or .ipa file in the inventory")
+def _known(found: dict[str, str], wanted: list[str]) -> dict[str, str]:
     unknown = [w for w in wanted if w not in found]
     if unknown:
         raise BundleRefused(f"{unknown[0]} is not a bundle of the inventory; bundles: {', '.join(list(found)[:20])}")
-    chosen = {w: found[w] for w in wanted} if wanted else found
+    return {w: found[w] for w in wanted} if wanted else found
+
+
+def choose(found: dict[str, str], wanted: list[str]) -> dict[str, str]:
+    if not found:
+        raise BundleRefused("no .app folder or .ipa file in the inventory")
+    chosen = _known(found, wanted)
     if len(chosen) > MAX_BUNDLES:
         raise BundleRefused(f"the inventory holds more than {MAX_BUNDLES} bundles; pick at most {MAX_BUNDLES} "
                             "with --bundle")
@@ -753,15 +855,19 @@ def _safe_name(name: str) -> bool:
     return not name.startswith("/") and "\\" not in name and "\0" not in name and ".." not in name.split("/")
 
 
+def _entry_problem(info: zipfile.ZipInfo, caps: Caps) -> tuple[str, str] | None:
+    problems = (("ACQ-01", "an encrypted entry", bool(info.flag_bits & 1)),
+                ("ACQ-01", f"an unsupported compression method {info.compress_type}",
+                 info.compress_type not in acquire_app.ZIP_METHODS),
+                ("ACQ-01", "an entry with an unsafe path", not _safe_name(info.filename)),
+                ("ACQ-04", f"an entry over {caps.file_bytes} bytes", info.file_size > caps.file_bytes))
+    return next(((rule, reason) for rule, reason, bad in problems if bad), None)
+
+
 def _check_entry(info: zipfile.ZipInfo, caps: Caps) -> None:
-    if info.flag_bits & 1:
-        raise Refused("ACQ-01", "an encrypted entry", info.filename)
-    if info.compress_type not in acquire_app.ZIP_METHODS:
-        raise Refused("ACQ-01", f"an unsupported compression method {info.compress_type}", info.filename)
-    if not _safe_name(info.filename):
-        raise Refused("ACQ-01", "an entry with an unsafe path", info.filename)
-    if info.file_size > caps.file_bytes:
-        raise Refused("ACQ-04", f"an entry over {caps.file_bytes} bytes", info.filename)
+    problem = _entry_problem(info, caps)
+    if problem:
+        raise Refused(*problem, info.filename)
 
 
 def check_ipa(zf: zipfile.ZipFile, caps: Caps) -> None:
@@ -820,9 +926,13 @@ def summary(bundles: list[dict]) -> dict:
             "unknowns": sum(len(b["unknowns"]) for b in bundles)}
 
 
+def _read_one(root: Path, files: list[dict], path: str, kind: str) -> list[dict]:
+    if kind == "ipa":
+        return _ipa_bundles(root, next(f for f in files if f["path"] == path))
+    return [_folder_bundle(root, path, files)]
+
+
 def read_all(root: Path, files: list[dict], wanted: list[str]) -> dict:
-    by_path = {f["path"]: f for f in files}
-    bundles = []
-    for path, kind in choose(discover(files), wanted).items():
-        bundles += _ipa_bundles(root, by_path[path]) if kind == "ipa" else [_folder_bundle(root, path, files)]
+    chosen = choose(discover(files), wanted)
+    bundles = [b for path, kind in chosen.items() for b in _read_one(root, files, path, kind)]
     return {"bundles": bundles, "summary": summary(bundles)}
