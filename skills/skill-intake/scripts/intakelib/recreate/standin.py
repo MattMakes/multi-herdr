@@ -792,16 +792,16 @@ def _write_problem(res: Resource, store: dict, x: Exchange) -> str | None:
     return None if present else "unknown-state"
 
 
-def _unconfirmed(res: Resource, op: str, x: Exchange, window: list[Exchange]) -> str:
-    if CONTRADICTS[op](res, res.write_ident(x), window, x):
+def _unconfirmed(res: Resource, x: Exchange, window: list[Exchange]) -> str:
+    if CONTRADICTS[res.op(x)](res, res.write_ident(x), window, x):
         return "contradicted"
     return "not-shown" if _views(res, res.write_ident(x), window) else "no-observation"
 
 
-def observed(res: Resource, op: str, x: Exchange, later: list[Exchange]) -> str:
-    if confirmed(res, op, x, later):
+def observed(res: Resource, x: Exchange, later: list[Exchange]) -> str:
+    if confirmed(res, res.op(x), x, later):
         return CONFIRMED
-    return _unconfirmed(res, op, x, _window(res, res.write_ident(x), later))
+    return _unconfirmed(res, x, _window(res, res.write_ident(x), later))
 
 
 PROBLEMS = {"read": _read_problem, "create": _create_problem, "update": _write_problem, "delete": _write_problem}
@@ -921,7 +921,7 @@ class Walk:
             self._failed(op, x)
             return
         changes = self._changes(store, op, x)
-        self.verdict(x, observed(self.res, op, x, steps[i + 1:]) if changes else "no-change")
+        self.verdict(x, observed(self.res, x, steps[i + 1:]) if changes else "no-change")
         getattr(self, f"_{op}")(store, x)
 
     def stateful_writes(self) -> set[tuple[str, str]]:
