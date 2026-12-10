@@ -6,6 +6,8 @@ import struct
 import zipfile
 import zlib
 from collections import Counter
+from itertools import accumulate
+from typing import NamedTuple
 
 MAX_ENTRIES = 65536
 MAX_ENTRY_BYTES = 64 * 1024 * 1024
@@ -46,6 +48,11 @@ WIDE = {2: (0x02, 0x05, 0x08, 0x13, 0x15, 0x16, 0x19, 0x1A, 0x1C, 0x1F, 0x20, 0x
             *range(0x74, 0x79), 0xFC, 0xFD),
         4: (0xFA, 0xFB), 5: (0x18,)}
 WIDTHS = bytes(next((w for w, ops in WIDE.items() if op in ops), 1) for op in range(256))
+POOL_HEAD = struct.Struct("<HHIIIII")
+ELEMENT = struct.Struct("<16xIIHHH")
+CLASS_DEF = struct.Struct("<8I")
+DEX_HEAD = struct.Struct("<8xI20xI4xI")
+TABLES = (("strings", 4), ("types", 4), ("protos", 12), ("fields", 8), ("methods", 8), ("classes", 32))
 
 
 class PackageRefused(ValueError):
@@ -77,6 +84,11 @@ def _u32(b: bytes, at: int) -> int:
 def _need(ok: bool, reason: str) -> None:
     if not ok:
         raise Damaged(reason)
+
+
+def _refuse(ok: bool, reason: str) -> None:
+    if not ok:
+        raise PackageRefused(reason)
 
 
 def _check_info(info: zipfile.ZipInfo) -> None:
@@ -112,17 +124,19 @@ class _Archive:
         except DECODE_ERRORS as e:
             raise PackageRefused(f"{info.filename} cannot be decoded ({type(e).__name__})") from None
 
+    def _spend(self, name: str, size: int) -> None:
+        _refuse(size <= MAX_ENTRY_BYTES, f"{name} decodes to more than {MAX_ENTRY_BYTES} bytes")
+        self.left -= size
+        _refuse(self.left >= 0, f"the package needs more than {MAX_READ_BYTES} decoded bytes")
+
+    def _take(self, info: zipfile.ZipInfo) -> bytes:
+        data = self._decode(info)
+        self._spend(info.filename, len(data))
+        return data
+
     def read(self, name: str) -> bytes | None:
         info = self.files.get(name)
-        if info is None:
-            return None
-        data = self._decode(info)
-        if len(data) > MAX_ENTRY_BYTES:
-            raise PackageRefused(f"{name} decodes to more than {MAX_ENTRY_BYTES} bytes")
-        self.left -= len(data)
-        if self.left < 0:
-            raise PackageRefused(f"the package needs more than {MAX_READ_BYTES} decoded bytes")
-        return data
+        return None if info is None else self._take(info)
 
 
 def _chunks(b: bytes, start: int, end: int):
@@ -134,36 +148,49 @@ def _chunks(b: bytes, start: int, end: int):
         at += size
 
 
-def _length(b: bytes, at: int, wide: int) -> tuple[int, int]:
-    first = b[at] if wide == 1 else _u16(b, at)
-    high = 0x80 if wide == 1 else 0x8000
-    if first & high:
-        rest = b[at + 1] if wide == 1 else _u16(b, at + 2)
-        return ((first & (high - 1)) << (8 * wide)) | rest, at + 2 * wide
-    return first, at + wide
+def _len8(b: bytes, at: int) -> tuple[int, int]:
+    n = b[at]
+    return (((n & 0x7F) << 8) | b[at + 1], at + 2) if n & 0x80 else (n, at + 1)
+
+
+def _len16(b: bytes, at: int) -> tuple[int, int]:
+    n = _u16(b, at)
+    return (((n & 0x7FFF) << 16) | _u16(b, at + 2), at + 4) if n & 0x8000 else (n, at + 2)
 
 
 def _utf8(b: bytes, at: int) -> str:
-    _, at = _length(b, at, 1)
-    n, at = _length(b, at, 1)
+    _, at = _len8(b, at)
+    n, at = _len8(b, at)
     _need(at + n <= len(b), "a string runs past its pool")
     return b[at:at + n].decode("utf-8", "replace")
 
 
 def _utf16(b: bytes, at: int) -> str:
-    n, at = _length(b, at, 2)
+    n, at = _len16(b, at)
     _need(at + 2 * n <= len(b), "a string runs past its pool")
     return b[at:at + 2 * n].decode("utf-16-le", "replace")
 
 
+class _PoolHead(NamedTuple):
+    kind: int
+    header: int
+    size: int
+    count: int
+    styles: int
+    flags: int
+    start: int
+
+
+def _pool_strings(pool: bytes, head: _PoolHead) -> list[str]:
+    decode = _utf8 if head.flags & 0x100 else _utf16
+    return [decode(pool, head.start + o) for o in struct.unpack_from(f"<{head.count}I", pool, head.header)]
+
+
 def string_pool(b: bytes, at: int) -> list[str]:
-    _need(_u16(b, at) == CHUNK_POOL, "a string pool is missing")
-    size, count, flags, start = _u32(b, at + 4), _u32(b, at + 8), _u32(b, at + 16), _u32(b, at + 20)
-    _need(at + size <= len(b) and count <= size // 4, "the string pool does not fit")
-    pool = b[at:at + size]
-    offsets = struct.unpack_from(f"<{count}I", pool, _u16(b, at + 2))
-    decode = _utf8 if flags & 0x100 else _utf16
-    return [decode(pool, start + o) for o in offsets]
+    head = _PoolHead(*POOL_HEAD.unpack_from(b, at))
+    _need(head.kind == CHUNK_POOL, "a string pool is missing")
+    _need(at + head.size <= len(b) and head.count <= head.size // 4, "the string pool does not fit")
+    return _pool_strings(b[at:at + head.size], head)
 
 
 def _int32(data: int) -> int:
@@ -177,6 +204,14 @@ VALUES = {
     0x11: lambda strings, data: data,
     0x01: lambda strings, data: f"@0x{data:08x}",
 }
+
+
+class _Element(NamedTuple):
+    ns: int
+    name: int
+    first: int
+    step: int
+    count: int
 
 
 class _Xml:
@@ -201,15 +236,18 @@ class _Xml:
         else:
             node["attrs"][name] = convert(self.strings, _u32(self.b, a + 16))
 
-    def start(self, at: int) -> None:
+    def _admit(self) -> None:
         _need(self.strings is not None, "an element comes before the string pool")
         self.elements += 1
         _need(self.elements <= MAX_XML_ELEMENTS and len(self.stack) <= MAX_XML_DEPTH,
               "the manifest is over its element or depth limit")
-        node = {"tag": self.strings[_u32(self.b, at + 20)], "attrs": {}, "kids": []}
-        base, step, count = at + 16 + _u16(self.b, at + 24), _u16(self.b, at + 26), _u16(self.b, at + 28)
-        for i in range(count):
-            self._attr(node, base + i * step)
+
+    def start(self, at: int) -> None:
+        self._admit()
+        e = _Element(*ELEMENT.unpack_from(self.b, at))
+        node = {"tag": self.strings[e.name], "attrs": {}, "kids": []}
+        for i in range(e.count):
+            self._attr(node, at + 16 + e.first + i * e.step)
         self.stack[-1]["kids"].append(node)
         self.stack.append(node)
 
@@ -263,15 +301,19 @@ def _component(node: dict) -> dict:
             "intent_filters": [_intent_filter(k) for k in _kids(node, "intent-filter")]}
 
 
+def _versions(root: dict) -> dict:
+    attrs, sdk = root["attrs"], _first(root, "uses-sdk")["attrs"]
+    return {"package": _text(attrs.get("package")), "version_code": _scalar(attrs.get("versionCode")),
+            "version_name": _scalar(attrs.get("versionName")), "min_sdk": _scalar(sdk.get("minSdkVersion")),
+            "target_sdk": _scalar(sdk.get("targetSdkVersion"))}
+
+
 def manifest_facts(roots: list[dict]) -> dict:
     found = [r for r in roots if r["tag"] == "manifest"]
     _need(len(found) == 1, "the document has no single manifest element")
-    root = found[0]
-    attrs, sdk, app = root["attrs"], _first(root, "uses-sdk")["attrs"], _first(root, "application")
-    return {"package": _text(attrs.get("package")), "version_code": _scalar(attrs.get("versionCode")),
-            "version_name": _scalar(attrs.get("versionName")), "min_sdk": _scalar(sdk.get("minSdkVersion")),
-            "target_sdk": _scalar(sdk.get("targetSdkVersion")),
-            "uses_permissions": _names(root, PERMISSION_USES), "permissions": _names(root, ("permission",)),
+    app = _first(found[0], "application")
+    return {**_versions(found[0]), "uses_permissions": _names(found[0], PERMISSION_USES),
+            "permissions": _names(found[0], ("permission",)),
             "components": [_component(k) for k in app["kids"] if k["tag"] in COMPONENTS]}
 
 
@@ -282,11 +324,7 @@ def _xml_notes(xml: _Xml) -> list[str]:
     return notes
 
 
-def _manifest(archive: _Archive, notes: list[str]) -> dict | None:
-    raw = archive.read(MANIFEST)
-    if raw is None:
-        notes.append(f"the package has no {MANIFEST}")
-        return None
+def _parsed(raw: bytes, notes: list[str]) -> dict | None:
     xml = _Xml(raw)
     try:
         facts = manifest_facts(xml.parse())
@@ -295,6 +333,13 @@ def _manifest(archive: _Archive, notes: list[str]) -> dict | None:
         return None
     notes.extend(_xml_notes(xml))
     return facts
+
+
+def _manifest(archive: _Archive, notes: list[str]) -> dict | None:
+    raw = archive.read(MANIFEST)
+    if raw is None:
+        notes.append(f"the package has no {MANIFEST}")
+    return None if raw is None else _parsed(raw, notes)
 
 
 def _mutf8(raw: bytes) -> str:
@@ -335,21 +380,46 @@ class _Listing:
         self.cut = self.cut or other.cut
 
 
+def _check_dex_header(b: bytes) -> None:
+    _need(len(b) >= 0x70 and b[:4] == b"dex\n" and b[7] == 0, "the header is not a DEX header")
+    checksum, size, order = DEX_HEAD.unpack_from(b)
+    _need(zlib.adler32(b[12:]) == checksum, "the checksum differs")
+    _need(size == len(b), "the file size differs from its header")
+    _need(order == 0x12345678, "the byte order is not little-endian")
+
+
+def _dex_table(b: bytes, at: int, width: int) -> tuple[int, int]:
+    size, off = _u32(b, at), _u32(b, at + 4)
+    _need(off + size * width <= len(b), "a table runs past the file")
+    return size, off
+
+
+def _dex_tables(b: bytes) -> dict[str, tuple[int, int]]:
+    return {name: _dex_table(b, 56 + 8 * i, width) for i, (name, width) in enumerate(TABLES)}
+
+
+def _payload_width(b: bytes, unit: int, at: int) -> int | None:
+    sizers = {0x0100: lambda: _u16(b, at + 2) * 2 + 4, 0x0200: lambda: _u16(b, at + 2) * 4 + 2,
+              0x0300: lambda: (_u16(b, at + 2) * _u32(b, at + 4) + 1) // 2 + 4}
+    sizer = sizers.get(unit)
+    return sizer() if sizer else None
+
+
+class _ClassDef(NamedTuple):
+    cls: int
+    flags: int
+    sup: int
+    interfaces: int
+    source: int
+    annotations: int
+    data: int
+    statics: int
+
+
 class _Dex:
     def __init__(self, b: bytes, budget: _Listing) -> None:
-        self.b, self.budget, self.cache = b, budget, {}
-        _need(len(b) >= 0x70 and b[:4] == b"dex\n" and b[7] == 0, "the header is not a DEX header")
-        _need(zlib.adler32(b[12:]) == _u32(b, 8), "the checksum differs")
-        _need(_u32(b, 32) == len(b), "the file size differs from its header")
-        _need(_u32(b, 40) == 0x12345678, "the byte order is not little-endian")
-        self.tables = {name: self._table(56 + 8 * i, width)
-                       for i, (name, width) in enumerate((("strings", 4), ("types", 4), ("protos", 12),
-                                                          ("fields", 8), ("methods", 8), ("classes", 32)))}
-
-    def _table(self, at: int, width: int) -> tuple[int, int]:
-        size, off = _u32(self.b, at), _u32(self.b, at + 4)
-        _need(off + size * width <= len(self.b), "a table runs past the file")
-        return size, off
+        _check_dex_header(b)
+        self.b, self.budget, self.cache, self.tables = b, budget, {}, _dex_tables(b)
 
     def _row(self, table: str, i: int, width: int) -> int:
         size, off = self.tables[table]
@@ -381,73 +451,79 @@ class _Dex:
         return self.type(_u16(self.b, row)), self.string(_u32(self.b, row + 4)), self.descriptor(_u16(self.b, row + 2))
 
     def _width(self, unit: int, at: int) -> int:
-        if unit == 0x0100:
-            return _u16(self.b, at + 2) * 2 + 4
-        if unit == 0x0200:
-            return _u16(self.b, at + 2) * 4 + 2
-        if unit == 0x0300:
-            return (_u16(self.b, at + 2) * _u32(self.b, at + 4) + 1) // 2 + 4
-        return WIDTHS[unit & 0xFF]
+        payload = _payload_width(self.b, unit, at)
+        return WIDTHS[unit & 0xFF] if payload is None else payload
+
+    def _span(self, code: int) -> tuple[int, int]:
+        n = _u32(self.b, code + 12)
+        _need(code + 16 + 2 * n <= len(self.b), "a method body runs past the file")
+        return code + 16, n
+
+    def _step(self, start: int, pc: int, n: int, found: list[int]) -> int:
+        at = start + 2 * pc
+        unit = _u16(self.b, at)
+        if unit & 0xFF in INVOKES:
+            _need(pc + 1 < n, "an invoke instruction runs past its method")
+            found.append(_u16(self.b, at + 2))
+        return pc + self._width(unit, at)
 
     def invoked(self, code: int) -> list[int]:
-        n, start = _u32(self.b, code + 12), code + 16
-        _need(start + 2 * n <= len(self.b), "a method body runs past the file")
+        start, n = self._span(code)
         found, pc = [], 0
         while pc < n:
-            unit = _u16(self.b, start + 2 * pc)
-            if unit & 0xFF in INVOKES:
-                _need(pc + 1 < n, "an invoke instruction runs past its method")
-                found.append(_u16(self.b, start + 2 * pc + 2))
-            pc += self._width(unit, start + 2 * pc)
+            pc = self._step(start, pc, n, found)
         _need(pc == n, "an instruction runs past its method")
         return found
 
-    def _method(self, owner: str, idx: int, flags: int, code: int) -> dict:
-        if self.budget.full("methods"):
-            self._cut("methods")
-        _, name, descriptor = self.method_id(idx)
+    def _refs(self, owner: str, code: int) -> None:
         for target in self.invoked(code) if code else ():
             self.budget.refs[(owner, self.method_id(target)[0])] += 1
+
+    def _method(self, owner: str, row: tuple[int, int, int]) -> dict:
+        if self.budget.full("methods"):
+            self._cut("methods")
+        self._refs(owner, row[2])
         self.budget.methods += 1
-        return {"name": name, "descriptor": descriptor, "access_flags": flags,
-                "code_units": _u32(self.b, code + 12) if code else 0}
+        ident = self.method_id(row[0])
+        return {"name": ident[1], "descriptor": ident[2], "access_flags": row[1],
+                "code_units": _u32(self.b, row[2] + 12) if row[2] else 0}
 
     def _cut(self, what: str) -> None:
         limit = MAX_METHODS if what == "methods" else MAX_CLASSES
         self.budget.cut = f"the classes are cut at the limit of {limit} {what}"
         raise _Cut
 
-    def _methods(self, owner: str, at: int, count: int, out: list[dict]) -> int:
-        idx = 0
+    def _ulebs(self, at: int, count: int) -> tuple[list[int], int]:
+        values = []
         for _ in range(count):
-            diff, at = _uleb(self.b, at)
-            flags, at = _uleb(self.b, at)
-            code, at = _uleb(self.b, at)
-            idx += diff
-            out.append(self._method(owner, idx, flags, code))
-        return at
+            value, at = _uleb(self.b, at)
+            values.append(value)
+        return values, at
+
+    def _method_rows(self, at: int, count: int) -> tuple[list[tuple[int, int, int]], int]:
+        v, at = self._ulebs(at, 3 * count)
+        return list(zip(accumulate(v[0::3]), v[1::3], v[2::3])), at
 
     def _class_data(self, owner: str, at: int, out: list[dict]) -> None:
-        sizes = []
-        for _ in range(4):
-            n, at = _uleb(self.b, at)
-            sizes.append(n)
-        for _ in range(2 * (sizes[0] + sizes[1])):
-            _, at = _uleb(self.b, at)
-        at = self._methods(owner, at, sizes[2], out)
-        self._methods(owner, at, sizes[3], out)
+        sizes, at = self._ulebs(at, 4)
+        _, at = self._ulebs(at, 2 * (sizes[0] + sizes[1]))
+        direct, at = self._method_rows(at, sizes[2])
+        virtual, _ = self._method_rows(at, sizes[3])
+        for row in direct + virtual:
+            out.append(self._method(owner, row))
+
+    def _class_entry(self, d: _ClassDef) -> dict:
+        return {"name": self.type(d.cls), "superclass": None if d.sup == NONE else self.type(d.sup),
+                "interfaces": self.type_list(d.interfaces), "access_flags": d.flags, "methods": []}
 
     def _class(self, k: int) -> None:
         if self.budget.full("classes"):
             self._cut("classes")
-        row = self._row("classes", k, 32)
-        name, sup = self.type(_u32(self.b, row)), _u32(self.b, row + 8)
-        entry = {"name": name, "superclass": None if sup == NONE else self.type(sup),
-                 "interfaces": self.type_list(_u32(self.b, row + 12)), "access_flags": _u32(self.b, row + 4),
-                 "methods": []}
+        d = _ClassDef(*CLASS_DEF.unpack_from(self.b, self._row("classes", k, 32)))
+        entry = self._class_entry(d)
         self.budget.classes.append(entry)
-        if _u32(self.b, row + 24):
-            self._class_data(name, _u32(self.b, row + 24), entry["methods"])
+        if d.data:
+            self._class_data(entry["name"], d.data, entry["methods"])
 
     def read(self) -> None:
         for k in range(self.tables["classes"][0]):
@@ -508,12 +584,23 @@ def _code(archive: _Archive, notes: list[str]) -> dict:
     return {"dex": rows, "classes": total.classes, "references": _references(total, notes)}
 
 
+def _type_name(types: list[str], tid: int) -> str | None:
+    return types[tid - 1] if 0 < tid <= len(types) else None
+
+
+def _type_specs(b: bytes, start: int, end: int, types: list[str]) -> list[dict]:
+    return [{"name": _type_name(types, b[c + 8]), "entries": _u32(b, c + 12)}
+            for kind, c, _ in _chunks(b, start, end) if kind == CHUNK_TYPE_SPEC]
+
+
+def _package_name(b: bytes, at: int) -> str:
+    return b[at + 12:at + 268].decode("utf-16-le", "replace").split("\0")[0]
+
+
 def _table_package(b: bytes, at: int, size: int) -> dict:
     types = string_pool(b, at + _u32(b, at + 268))
-    rows = [{"name": types[b[c + 8] - 1] if 0 < b[c + 8] <= len(types) else None, "entries": _u32(b, c + 12)}
-            for kind, c, _ in _chunks(b, at + _u16(b, at + 2), at + size) if kind == CHUNK_TYPE_SPEC]
-    name = b[at + 12:at + 268].decode("utf-16-le", "replace").split("\0")[0]
-    return {"id": _u32(b, at + 8), "name": name, "types": rows}
+    return {"id": _u32(b, at + 8), "name": _package_name(b, at),
+            "types": _type_specs(b, at + _u16(b, at + 2), at + size, types)}
 
 
 def resource_table(b: bytes) -> list[dict]:
@@ -550,27 +637,37 @@ def _der(b: bytes, at: int) -> tuple[int, int, int]:
     return tag, at, at + n
 
 
-def _der_children(b: bytes, start: int, end: int) -> list[tuple[int, int, int, int]]:
+class _Node(NamedTuple):
+    tag: int
+    at: int
+    body: int
+    end: int
+
+
+def _der_children(b: bytes, start: int, end: int) -> list[_Node]:
     out, at = [], start
     while at < end:
         tag, body, stop = _der(b, at)
-        out.append((tag, at, body, stop))
+        out.append(_Node(tag, at, body, stop))
         at = stop
     return out
 
 
+def _sequence(b: bytes, at: int) -> tuple[int, int]:
+    tag, body, end = _der(b, at)
+    _need(tag == 0x30, "a DER value is not a sequence")
+    return body, end
+
+
+def _signed_data(b: bytes) -> tuple[int, int]:
+    outer = _der_children(b, *_sequence(b, 0))
+    _need(len(outer) >= 2 and outer[1].tag == 0xA0, "no signed data")
+    return _sequence(b, outer[1].body)
+
+
 def pkcs7_certificates(b: bytes) -> list[bytes]:
-    tag, body, end = _der(b, 0)
-    _need(tag == 0x30, "not a DER sequence")
-    outer = _der_children(b, body, end)
-    _need(len(outer) >= 2 and outer[1][0] == 0xA0, "no signed data")
-    tag, body, end = _der(b, outer[1][2])
-    _need(tag == 0x30, "the signed data is not a sequence")
-    sets = [c for c in _der_children(b, body, end) if c[0] == 0xA0]
-    if not sets:
-        return []
-    _, _, start, stop = sets[0]
-    return [b[at:end] for _, at, _, end in _der_children(b, start, stop)]
+    sets = [c for c in _der_children(b, *_signed_data(b)) if c.tag == 0xA0]
+    return [b[c.at:c.end] for c in _der_children(b, sets[0].body, sets[0].end)] if sets else []
 
 
 def _lp(b: bytes, at: int = 0) -> bytes:
@@ -614,20 +711,27 @@ def _directory_offset(f) -> int | None:
     return None if offset == NONE or offset < 32 else offset
 
 
-def signing_block(f) -> list[tuple[int, bytes]]:
-    cd = _directory_offset(f)
-    if cd is None:
-        return []
+def _block_size(f, cd: int) -> int | None:
     f.seek(cd - 24)
     footer = f.read(24)
     if footer[8:] != BLOCK_MAGIC:
-        return []
+        return None
     size = struct.unpack_from("<Q", footer)[0]
     _need(24 <= size <= min(cd - 8, MAX_ENTRY_BYTES), "the block size does not fit")
+    return size
+
+
+def _block_bytes(f, cd: int, size: int) -> bytes:
     f.seek(cd - size - 8)
     block = f.read(size + 8)
     _need(struct.unpack_from("<Q", block)[0] == size, "the two sizes of the block differ")
-    return _block_pairs(block)
+    return block
+
+
+def signing_block(f) -> list[tuple[int, bytes]]:
+    cd = _directory_offset(f)
+    size = None if cd is None else _block_size(f, cd)
+    return [] if size is None else _block_pairs(_block_bytes(f, cd, size))
 
 
 def _cert_rows(scheme: str, entry: str | None, certs: list[bytes]) -> list[dict]:
@@ -663,12 +767,11 @@ def _block(f, notes: list[str]) -> tuple[list[str], list[dict]]:
 
 
 def _signing(f, archive: _Archive, notes: list[str]) -> dict:
-    v1_schemes, v1_rows = _v1(archive, notes)
-    block_schemes, block_rows = _block(f, notes)
-    schemes = [s for s in SCHEME_ORDER if s in {*v1_schemes, *block_schemes}]
-    if not schemes:
-        notes.append("the package has no signature")
-    return {"schemes": schemes, "certificates": v1_rows + block_rows, "verified": False}
+    parts = [_v1(archive, notes), _block(f, notes)]
+    found = {s for p in parts for s in p[0]}
+    schemes = [s for s in SCHEME_ORDER if s in found]
+    notes.extend([] if schemes else ["the package has no signature"])
+    return {"schemes": schemes, "certificates": [row for p in parts for row in p[1]], "verified": False}
 
 
 def _flutter_file(name: str) -> bool:
@@ -681,12 +784,14 @@ def _flutter(archive: _Archive) -> dict:
     return {"detected": detected, "evidence": evidence[:MAX_FLUTTER_EVIDENCE]}
 
 
+def _facts(f, archive: _Archive, entries: int) -> dict:
+    notes: list[str] = []
+    doc = {"entries": entries, "manifest": _manifest(archive, notes)}
+    doc.update(_code(archive, notes))
+    doc.update(resources=_resources(archive, notes), signing=_signing(f, archive, notes), flutter=_flutter(archive))
+    return {**doc, "unknowns": notes}
+
+
 def read(f) -> dict:
     with _open_zip(f) as zf:
-        archive, notes = _Archive(zf), []
-        manifest = _manifest(archive, notes)
-        code = _code(archive, notes)
-        resources = _resources(archive, notes)
-        signing = _signing(f, archive, notes)
-        return {"entries": len(zf.infolist()), "manifest": manifest, **code, "resources": resources,
-                "signing": signing, "flutter": _flutter(archive), "unknowns": notes}
+        return _facts(f, _Archive(zf), len(zf.infolist()))

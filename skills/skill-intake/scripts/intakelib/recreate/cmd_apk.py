@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import sys
+from functools import reduce
 
 from ..task import TaskError
 from . import android_package, app_scan, app_triage, authority, capabilities, state
@@ -14,6 +15,8 @@ RECORD = "apk.json"
 MAX_APKS = 32
 MAX_APK_BYTES = 1 << 30
 CHUNK = 1 << 20
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 EMPTY = {"entries": None, "manifest": None, "dex": [], "classes": [], "references": [], "resources": None,
          "signing": None, "flutter": None, "unknowns": []}
 
@@ -41,17 +44,25 @@ def _apks(inventory: dict) -> list[dict]:
     return found
 
 
-def _open_beneath(root, rel: str) -> int:
+def _parts(rel: str) -> list[str]:
     parts = rel.split("/")
     if any(p in ("", ".", "..") for p in parts):
         raise OSError("an unsafe path")
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    return parts
+
+
+def _descend(fd: int, part: str) -> int:
     try:
-        for part in parts[:-1]:
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = nxt
-        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        return os.open(part, DIR_FLAGS, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _open_beneath(root, rel: str) -> int:
+    parts = _parts(rel)
+    fd = reduce(_descend, parts[:-1], os.open(root, DIR_FLAGS))
+    try:
+        return os.open(parts[-1], FILE_FLAGS, dir_fd=fd)
     finally:
         os.close(fd)
 
@@ -120,16 +131,27 @@ def _summary_line(s: dict) -> str:
             f"{s['references']} references")
 
 
-def _publish(t, doc: dict, full: bool) -> int:
+def _schema_failure(t, doc: dict) -> str | None:
     try:
         state.validate(t.c / RECORD, doc, "apk")
     except state.SchemaFailure as e:
-        print(f"recreate apk: internal error: {e}", file=sys.stderr)
-        return 1
-    authority.record(t, t.c / RECORD, doc)
+        return str(e)
+    return None
+
+
+def _show(t, doc: dict, full: bool) -> None:
     brief = {"artifact": str(t.c / RECORD), **doc["summary"]}
     print(json.dumps(doc, indent=2, sort_keys=True) if full else capabilities.brief(brief))
     print(_summary_line(doc["summary"]), file=sys.stderr)
+
+
+def _publish(t, doc: dict, full: bool) -> int:
+    failure = _schema_failure(t, doc)
+    if failure:
+        print(f"recreate apk: internal error: {failure}", file=sys.stderr)
+        return 1
+    authority.record(t, t.c / RECORD, doc)
+    _show(t, doc, full)
     return 3 if doc["summary"]["refused"] else 0
 
 
