@@ -932,7 +932,10 @@ def _read_one(root: Path, files: list[dict], path: str, kind: str) -> list[dict]
     return [_folder_bundle(root, path, files)]
 
 
+def _read_chosen(root: Path, files: list[dict], chosen: dict[str, str]) -> list[dict]:
+    return [b for path, kind in chosen.items() for b in _read_one(root, files, path, kind)]
+
+
 def read_all(root: Path, files: list[dict], wanted: list[str]) -> dict:
-    chosen = choose(discover(files), wanted)
-    bundles = [b for path, kind in chosen.items() for b in _read_one(root, files, path, kind)]
+    bundles = _read_chosen(root, files, choose(discover(files), wanted))
     return {"bundles": bundles, "summary": summary(bundles)}
