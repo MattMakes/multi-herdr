@@ -290,6 +290,54 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
   - Support matching by stable `capability_id` plus an optional mapping table so internal capabilities keep full independence from outside naming.
   - Write no selection file (ADR 0209). The summary names the `only_outside` capabilities, and the operator marks them at the GATE 1 of a new task.
 
+### 11. Analysis commands
+
+Each command reads material on `C` and writes 1 record on `C`, with its record in `A`. No gate reads these records, and nothing of them crosses the wall. `recreate next` lists the commands that are due in `analysis`; each entry is optional. The reference of each command is `skills/app-recreate/references/gap-<name>.md`.
+
+- **Inputs**:
+  - `unpack`: lists nested packages (zip, jar, wheel, tar, gzip, asar) with a SHA-256 for each member, and extracts them on request.
+  - `apk`: reads Android packages: manifest, DEX classes and method references, resources, certificate digests, Flutter files.
+  - `apple-bundle`: reads `.app` and `.ipa` bundles: property lists, strings, interface files, Mach-O linked libraries and Objective-C names.
+  - `electron`: reads an Electron app: archive, `package.json`, main entry, preloads, pages, IPC channels, fuses.
+  - `dotnet`: reads the metadata and the CIL call targets of managed .NET assemblies.
+  - `binary`: reads ELF, Mach-O and PE files: sections, symbols, linked libraries, imports, exports, strings, build notes.
+  - `web-import`: imports mitmproxy, Fiddler SAZ and HTTP/3 qlog captures, and decodes protobuf, gRPC and gRPC-web bodies.
+- **Understanding the app**:
+  - `flow`: the static data flow, calls, returns and closures of JavaScript files, and the dynamic forms it cannot follow.
+  - `app-graph`: the semantic graph of a JavaScript or TypeScript app: modules, packages, entries, chunks, processes, IPC channels, native bindings.
+  - `trace`: follows 1 literal seed through the application graph, and can write a split edit for `curate`.
+  - `routes`: the route patterns that the code suggests, with capability proposals for `curate`.
+  - `contracts`: the operations of OpenAPI 3.x JSON and GraphQL SDL files, with rule proposals for `curate`.
+  - `endpoints`: the HTTP call sites of the code, paired with the recorded requests.
+  - `unbundle`: splits a minified JavaScript bundle into module files with byte-range provenance.
+  - `compare-bundle`: which source files the captured web app ships, and which shipped code has no source.
+  - `compare-versions`: compares 2 acquired revisions of the outside app by inventory, import graph, captures and records.
+  - `runtime-reconcile`: matches the known scripts and modules with the captures and runs, and marks dead-code candidates.
+- **Recording and replay**:
+  - `web-record`: records a web app while the operator works in 1 isolated tab.
+  - `web-listeners`: the event listeners of 1 element and the functions that 1 click runs.
+  - `observe-compare`: compares 2 sandboxed runs: exit status, normalized output, file effects. `observe-run` records `effects`.
+  - `scenario-compare`: compares a run of 1 web scenario on the outside app with a run on the internal app, step by step.
+  - `standin-probe`: measures the stand-in against probe recordings of the live app that did not build it.
+  - `web scenario` has the steps `request`, `save` and `a11y`. `standin build` lists each write that it does not model in `coverage.withheld`, with a reason and a hint, next to the 3 modes.
+- **Evidence and trust**:
+  - `evidence`: checks the basis (observed, derived, inferred, unknown) and the evidence ids of each behavior.
+  - `obligations`: derives the required claims from the evidence, and shows which unit owns and closes each one.
+  - `unknowns`: keeps the residual unknowns as records with revisions, and closes one only with trusted evidence.
+  - `readiness`: runs the analysis steps 2 times on each journey and checks that a changed or stale record is refused.
+  - `triage` gives each finding a path class. A malicious finding in a test, fixture or tooling file does not abort the triage: GATE 1 holds it as a high finding, and the operator acknowledges it by its id in `acknowledged_findings`. A malicious finding in product, docs or unknown code still aborts with exit 4.
+- **Not done**:
+  - Role read access to the new records: the C-side role read lists do not hold `C/unpack.json`, `C/quarantine/unpack/`, `C/apk.json`, `C/apple-bundle.json`, `C/electron.json`, `C/dotnet.json`, `C/binary.json`, `C/flow.json`, `C/app-graph.json`, `C/trace.json`, `C/routes.json`, `C/contracts.json`, `C/endpoints.json`, `C/unbundle/`, `C/compare-bundle.json`, `C/compare-versions.json`, `C/runtime-reconcile.json`, `C/observe-compare/`, `C/scenario-compare/`, `C/standin/probe.json`, `C/evidence.json`, `C/obligations.json` and `C/unknowns.json`. These records are tools of the operator and the controller. Records under `C/runs/` and `C/sweep/` are readable.
+  - No gate reads an analysis record: GATE 2 does not read `scenario-compare` or `standin-probe` records, and `standin replay` has no page check.
+  - The leakage wall holds no identifier of the `apk`, `apple-bundle` or `electron` records.
+  - No decompiler: `binary`, `dotnet`, `apk` and `apple-bundle` give no pseudocode, no disassembly and no method bodies. Names are not demangled.
+  - `contracts` reads no Swagger 2.0, no OpenAPI YAML and no external `$ref`. `routes` and `endpoints` read literals only and join no mounted router prefix. `flow` reads no TypeScript or JSX, and follows no member call and no call across files.
+  - `unbundle` restores no name and splits no scope-hoisted bundle without markers. `compare-bundle` maps no source-map position.
+  - `observe-compare` sees no changed or removed file and no process on Linux. `standin-probe` compares a numeric clock by value.
+  - `web-import` decodes no `br` or `zstd` body and no HAR input, and its capture `source` stays `har`. `web-record` records no operator key. `web-listeners` lists no ancestor listener.
+  - `evidence`: no step writes `behavior_evidence` into the capability list. `obligations` and `unknowns` check ids and digests, not meaning.
+  - `status` and `next` read the records of a task without `authority.check`.
+
 ## Testing Decisions
 
 - **External behavior only at the 3 defined seams**: All tests run through the 3 defined seams (isolated `python3 -I -B` CLI harness, Rust `intake_roster`/`skills_catalog` tests, and loopback CDP debugger endpoint) and assert CLI stdout JSON, stderr summaries, exit codes, persisted artifact schemas, filesystem and git repository state, trust-wall/redaction invariants, loopback CDP messages, loopback HTTP replay responses, and Rust roster launch configs — never private helpers, internal submodules, or implementation details.
@@ -319,8 +367,8 @@ Every behavior is verified at exactly 3 high-level seams — 2 existing seams re
 ## Out of Scope
 
 - **Terminal programs without source code**: Deferred by the operator to a later wave (target kind 3).
-- **Native binaries, managed-code assemblies, Android packages/devices, firmware, and desktop GUI applications**: Excluded because they require decompilers, device bridges, or container/VM runtimes forbidden by the operator's policy.
-- **Electron applications, semantic data-flow graphs, and full AST/module graphs**: Deferred to later waves (to be built in-house when prioritized).
+- **Rebuilding native binaries, managed-code assemblies, Android packages/devices, firmware, and desktop GUI applications**: Excluded because they require decompilers, device bridges, or container/VM runtimes forbidden by the operator's policy. The static readers of section 11 only read these formats.
+- **Full AST/module graphs**: Deferred. `flow` and `app-graph` of section 11 give a static JavaScript data flow and module graph.
 - **Exact-output, exact-layout, or exact-pixel equality with the outside app**: Rejected; similarity is measured strictly by capability behavior and passing capability tests.
 - **An MCP server, external agent-client registration/setup, standalone release packaging, and third-party disassembler/analysis provider plumbing**: Not needed because the fleet runs through its own CLI and task ledger, and external analysis providers are forbidden.
 - **Copying outside media, fonts, audio, or product copy**: Assets are never copied from the outside app; only an asset manifest is emitted for the operator to fulfill.

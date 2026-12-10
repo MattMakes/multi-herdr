@@ -4,6 +4,23 @@
 
 ## Unreleased
 
+- `recreate` has 26 new analysis commands. Each writes 1 record on the
+  contaminated side, and `recreate next` lists the ones that are due in
+  `analysis`. Inputs: `unpack` (nested packages), `apk`, `apple-bundle`,
+  `electron`, `dotnet` and `binary` read packaged and compiled apps without
+  running them, and `web-import` imports mitmproxy, Fiddler SAZ and HTTP/3
+  qlog captures with protobuf and gRPC bodies. Understanding the app: `flow`,
+  `app-graph`, `trace`, `routes`, `contracts`, `endpoints`, `unbundle`,
+  `compare-bundle`, `compare-versions` and `runtime-reconcile`. Recording and
+  replay: `web-record` (the operator works in 1 isolated tab),
+  `web-listeners`, `observe-compare` (with file and process effects in
+  `observe-run`), `scenario-compare` and `standin-probe`. Evidence and trust:
+  `evidence`, `obligations`, `unknowns` and `readiness`. `web scenario` can
+  send requests, save values and record the accessibility tree.
+  `standin build` lists each write that it does not model. `triage` holds a
+  malicious finding of a test, fixture or tooling file for acknowledgement at
+  GATE 1 and no longer aborts on a decode-then-run or credential finding
+  without a flow.
 - New skill `app-recreate`, with the teammates `app-recreator` and
   `intake-observer`, for a clean-room rebuild of an outside app. Its
   `recreate` tool quarantines a source repository or takes a web origin with

@@ -151,6 +151,61 @@ The folder `O` of a recreation task. It holds the GATE 1 decision, the
 approved public names and the approved toolchain folders. Only the operator
 writes it.
 
+**Analysis record**:
+The 1 record on `C` that an analysis command of `recreate` writes, such as
+`C/flow.json`. No gate reads it, and nothing of it crosses the wall.
+
+**Application graph**:
+The static graph of a JavaScript or TypeScript app in `C/app-graph.json`:
+modules, packages, entries, chunks, processes, IPC channels and native
+bindings, each edge with its file and line.
+
+**Seed**:
+The literal text (a module, a channel, a route, an API path or a string) that
+`recreate trace` follows through the application graph.
+
+**Behavior basis**:
+How a behavior is known: `observed`, `derived`, `inferred` or `unknown`.
+`recreate evidence` checks it and the evidence ids that it cites.
+
+**Obligation**:
+A claim that the evidence of a capability requires a unit to make and a GATE
+2 pass to close, in `C/obligations.json`.
+
+**Residual unknown**:
+1 record of `C/unknowns.json`: an open question with revisions, closed only
+with a trusted evidence file.
+
+**Withheld write**:
+A write endpoint that the stand-in serves by static replay, because no later
+read in the recording confirms it. `coverage.withheld` lists it with a reason
+and a hint.
+
+**Probe recording**:
+A capture or scenario of the live app that `standin build` did not read.
+`recreate standin-probe` measures the stand-in against it.
+
+**Page check**:
+A DOM assert step that `recreate scenario-compare` finds the same on the
+outside app and the internal app.
+
+**Run effects**:
+The files, child processes and wall time of 1 `observe-run` run, in
+`effects` of its `run.json`.
+
+**Dead-code candidate**:
+A file or bundle script that no capture or run loaded, marked
+`dead_candidate` in `C/runtime-reconcile.json`. It is not evidence of a
+capability.
+
+**Path class**:
+The kind of file that a triage finding is in: `product`, `test`, `fixture`,
+`tooling`, `docs` or `unknown`.
+
+**Held finding**:
+A malicious finding in a test, fixture or tooling file. GATE 1 holds it as a
+high finding until the operator acknowledges its id.
+
 ## Liveness
 
 **Checkin**:
