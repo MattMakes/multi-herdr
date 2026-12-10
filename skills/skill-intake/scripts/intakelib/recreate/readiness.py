@@ -28,6 +28,7 @@ RECREATE = state.SKILLS_ROOT / "app-recreate" / "scripts" / "recreate.py"
 HEX = re.compile(rb"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 TIME = re.compile(rb"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:[+-]\d\d:\d\d|Z)")
 NO_TASK = "acquire printed no task_dir of a task in the state base"
+SAME_BYTES = "the earlier record equals the current record, or no earlier record was read"
 OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 PUT_FLAGS = os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW
 
@@ -62,6 +63,18 @@ class Context(NamedTuple):
     base: Path
     base_args: list[str]
     timeout: int
+
+
+class Walk(NamedTuple):
+    journey: Journey
+    ctx: Context
+    probes: bool
+
+
+class Swap(NamedTuple):
+    path: Path
+    current: bytes
+    bad: bytes
 
 
 @dataclass
@@ -237,8 +250,10 @@ def _acquired_task(outcome: Outcome, ctx: Context) -> Task | None:
     return t if t.base == ctx.base else None
 
 
-def _stage_args(stage: str, j: Journey, run: Run, ctx: Context) -> list[str]:
-    return [str(j.source), *ctx.base_args] if stage == "acquire" else ["--task", str(run.task.c)]
+def _stage_args(stage: str, run: Run, walk: Walk) -> list[str]:
+    if stage == "acquire":
+        return [str(walk.journey.source), *walk.ctx.base_args]
+    return ["--task", str(run.task.c)]
 
 
 def _put(path: Path, body: bytes) -> None:
@@ -246,10 +261,14 @@ def _put(path: Path, body: bytes) -> None:
         f.write(body)
 
 
-def _probe_row(probe: Probe, result: str, outcome: Outcome | None, detail: str | None = None) -> dict:
+def _probe_row(probe: Probe, result: str, code: int | None, detail: str | None) -> dict:
     return {"kind": probe.kind, "path": f"C/{probe.record}", "stage": probe.stage, "result": result,
-            "exit": outcome.code if outcome else None,
-            "detail": detail if detail is not None else (outcome.detail if outcome and result != "pass" else None)}
+            "exit": code, "detail": detail}
+
+
+def _judged_row(probe: Probe, outcome: Outcome) -> dict:
+    result = judge_probe(outcome, f"C/{probe.record}")
+    return _probe_row(probe, result, outcome.code, None if result == "pass" else outcome.detail)
 
 
 def _bad_bytes(probe: Probe, run: Run, current: bytes) -> bytes | None:
@@ -259,22 +278,29 @@ def _bad_bytes(probe: Probe, run: Run, current: bytes) -> bytes | None:
     return None if stale is None or stale == current else stale
 
 
-def run_probe(probe: Probe, j: Journey, run: Run, ctx: Context) -> dict:
+def _swap(probe: Probe, run: Run) -> Swap | None:
     path = run.task.c / probe.record
+    current = authority.check(run.task, path)
+    bad = _bad_bytes(probe, run, current)
+    return None if bad is None else Swap(path, current, bad)
+
+
+def _under(swap: Swap, stage: str, args: list[str], timeout: int) -> Outcome:
+    _put(swap.path, swap.bad)
     try:
-        current = authority.check(run.task, path)
+        return run_stage(stage, args, timeout)
+    finally:
+        _put(swap.path, swap.current)
+
+
+def run_probe(probe: Probe, run: Run, walk: Walk) -> dict:
+    try:
+        swap = _swap(probe, run)
     except TaskError as e:
         return _probe_row(probe, "fail", None, evidence.escape(f"before the probe: {e}"))
-    bad = _bad_bytes(probe, run, current)
-    if bad is None:
-        return _probe_row(probe, "unknown", None, "the earlier record equals the current record, or no earlier "
-                                                   "record was read")
-    _put(path, bad)
-    try:
-        outcome = run_stage(probe.stage, _stage_args(probe.stage, j, run, ctx), ctx.timeout)
-    finally:
-        _put(path, current)
-    return _probe_row(probe, judge_probe(outcome, f"C/{probe.record}"), outcome)
+    if swap is None:
+        return _probe_row(probe, "unknown", None, SAME_BYTES)
+    return _judged_row(probe, _under(swap, probe.stage, _stage_args(probe.stage, run, walk), walk.ctx.timeout))
 
 
 def _snapshot(stage: str, run: Run) -> None:
@@ -285,35 +311,36 @@ def _snapshot(stage: str, run: Run) -> None:
             continue
 
 
-def _probes_before(stage: str, j: Journey, run: Run, ctx: Context) -> None:
-    run.probes += [run_probe(p, j, run, ctx) for p in PROBES if p.stage == stage]
+def _after_acquire(outcome: Outcome, run: Run, walk: Walk) -> Outcome:
+    run.task = _acquired_task(outcome, walk.ctx)
+    return outcome if run.task or outcome.code else Outcome(None, "", NO_TASK)
 
 
-def _step(stage: str, j: Journey, run: Run, ctx: Context, probes: bool) -> Outcome:
-    if probes and run.task is not None:
-        _probes_before(stage, j, run, ctx)
-    outcome = run_stage(stage, _stage_args(stage, j, run, ctx), ctx.timeout)
-    if stage == "acquire":
-        run.task = _acquired_task(outcome, ctx)
-        outcome = outcome if run.task or outcome.code else Outcome(None, "", NO_TASK)
-    if probes and outcome.code == 0 and run.task is not None:
+def _step(stage: str, run: Run, walk: Walk) -> Outcome:
+    if walk.probes and run.task is not None:
+        run.probes += [run_probe(p, run, walk) for p in PROBES if p.stage == stage]
+    outcome = run_stage(stage, _stage_args(stage, run, walk), walk.ctx.timeout)
+    outcome = _after_acquire(outcome, run, walk) if stage == "acquire" else outcome
+    if walk.probes and outcome.code == 0:
         _snapshot(stage, run)
     return outcome
 
 
-def run_once(j: Journey, ctx: Context, probes: bool) -> Run:
+def _going(run: Run) -> bool:
+    return not run.stages or (run.stages[-1]["exit"] == 0 and run.stages[-1]["expected"] == 0)
+
+
+def run_once(walk: Walk) -> Run:
     run = Run()
-    going = True
-    for stage, expected in zip(STAGES, _expected(j)):
-        outcome = _step(stage, j, run, ctx, probes) if going else None
+    for stage, expected in zip(STAGES, _expected(walk.journey)):
+        outcome = _step(stage, run, walk) if _going(run) else None
         run.stages.append(_stage_row(stage, expected, outcome))
-        going = going and outcome is not None and outcome.code == 0 and expected == 0
     return run
 
 
 def _probe_rows(run: Run) -> list[dict]:
     done = {(p["kind"], p["path"], p["stage"]): p for p in run.probes}
-    return [done.get((p.kind, f"C/{p.record}", p.stage)) or _probe_row(p, "not-run", None) for p in PROBES]
+    return [done.get((p.kind, f"C/{p.record}", p.stage)) or _probe_row(p, "not-run", None, None) for p in PROBES]
 
 
 def _root(t: Task, rel: str) -> Path:
@@ -352,17 +379,20 @@ def _missing(first: Task | None, second: Task | None) -> str | None:
     return f"run {' and run '.join(gone)} made no task" if gone else None
 
 
+def _compare(a: dict[str, str], b: dict[str, str]) -> dict:
+    differences = sorted(rel for rel in set(a) | set(b) if a.get(rel) != b.get(rel))
+    return {"result": "fail" if differences else "pass", "reason": None, "differences": differences,
+            "records": [{"path": rel, "sha256": a[rel]} for rel in sorted(a)]}
+
+
 def determinism(first: Task | None, second: Task | None) -> dict:
     missing = _missing(first, second)
     if missing:
         return _unknown(missing)
     try:
-        a, b = fingerprint(first), fingerprint(second)
+        return _compare(fingerprint(first), fingerprint(second))
     except TaskError as e:
         return _unknown(evidence.escape(str(e)))
-    differences = sorted(rel for rel in set(a) | set(b) if a.get(rel) != b.get(rel))
-    return {"result": "fail" if differences else "pass", "reason": None, "differences": differences,
-            "records": [{"path": rel, "sha256": a[rel]} for rel in sorted(a)]}
 
 
 def _passed(runs: list[Run], probes: list[dict], det: dict) -> bool:
@@ -372,7 +402,7 @@ def _passed(runs: list[Run], probes: list[dict], det: dict) -> bool:
 
 
 def run_journey(j: Journey, ctx: Context) -> dict:
-    runs = [run_once(j, ctx, probes=False), run_once(j, ctx, probes=True)]
+    runs = [run_once(Walk(j, ctx, False)), run_once(Walk(j, ctx, True))]
     probes = _probe_rows(runs[1])
     det = determinism(runs[0].task, runs[1].task)
     return {"name": j.name, "source": evidence.escape(str(j.source)), "passed": _passed(runs, probes, det),

@@ -30,19 +30,30 @@ def _document(t: task.Task, digest: str, ctx: readiness.Context, items: list[dic
             "timeout": ctx.timeout, "passed": all(i["passed"] for i in items), "journeys": items}
 
 
-def _publish(t: task.Task, doc: dict) -> int:
-    path = t.c / RECORD
+def _write(t: task.Task, doc: dict) -> str | None:
     try:
-        state.validate(path, doc, "readiness")
+        state.validate(t.c / RECORD, doc, "readiness")
     except state.SchemaFailure as e:
-        print(f"recreate readiness: internal error: {e}", file=sys.stderr)
-        return 1
+        return str(e)
     with state.transition(t):
-        authority.record(t, path, doc)
+        authority.record(t, t.c / RECORD, doc)
+    return None
+
+
+def _report(t: task.Task, doc: dict) -> None:
     for item in doc["journeys"]:
         print(readiness.summary_line(item), file=sys.stderr)
-    print(json.dumps({"task_dir": str(t.c), "record": str(path), "passed": doc["passed"],
-                      "journeys": {i["name"]: i["passed"] for i in doc["journeys"]}}, indent=2, sort_keys=True))
+    verdicts = {i["name"]: i["passed"] for i in doc["journeys"]}
+    print(json.dumps({"task_dir": str(t.c), "record": str(t.c / RECORD), "passed": doc["passed"],
+                      "journeys": verdicts}, indent=2, sort_keys=True))
+
+
+def _publish(t: task.Task, doc: dict) -> int:
+    failure = _write(t, doc)
+    if failure:
+        print(f"recreate readiness: internal error: {failure}", file=sys.stderr)
+        return 1
+    _report(t, doc)
     return 0 if doc["passed"] else EXIT_FAILED
 
 
