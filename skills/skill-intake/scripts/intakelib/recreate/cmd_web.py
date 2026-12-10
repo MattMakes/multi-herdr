@@ -152,7 +152,7 @@ def _check_task_origins(t, urls: list[str]) -> None:
 def _plan(args, steps: list[dict], seed: dict | None) -> web_observe.LivePlan:
     allow = cdp.Allowlist(args.allow_origin)
     t = state.load(args.task)
-    _check_task_origins(t, list(args.allow_origin) + [s["url"] for s in steps if s["action"] == "navigate"])
+    _check_task_origins(t, list(args.allow_origin) + web_observe.step_urls(steps))
     out = web_observe.Output(t, redact.load_secrets_file(args.secrets_file))
     return web_observe.LivePlan(out, "", allow, list(args.allow_origin), steps, seed, args.timeout)
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import hashlib
 import itertools
 import json
@@ -60,7 +61,7 @@ IHDR_HEAD = b"\x00\x00\x00\x0dIHDR"
 EMPTY_SHOT = {"path": None, "sha256": None, "width": None, "height": None, "error": None}
 SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")
 CALLER_CODES = frozenset({"usage", "scenario_invalid", "input_invalid", "input_too_large", "origin_refused"})
-ACTIONS = frozenset({"navigate", "click", "input", "wait"})
+ACTIONS = frozenset({"navigate", "click", "input", "wait", "request", "save"})
 EVIDENCE_CODES = (None, "evidence_missing", "events_lost")
 ROUTE_REASON = "discovered in the observed pages; no navigation reached it"
 ENTRY_REASON = "offline bundle import; no scenario ran this entry point"
@@ -77,7 +78,11 @@ INPUT_JS = ("(function(s,v){var e=document.querySelector(s);if(!e)return false;e
             "return true})(%s,%s)")
 EXISTS_JS = "document.querySelector(%s)!==null"
 TEXT_JS = "(function(s){var e=document.querySelector(s);return e?e.textContent:null})(%s)"
-ITEM_JS = "(function(a,k){return (a==='local'?localStorage:sessionStorage).getItem(k)})(%s,%s)"
+REQUEST_JS = ("(function(u,m,h,b,n){return fetch(u,{method:m,headers:h,body:b,credentials:'same-origin'})"
+              ".then(function(r){return r.text().then(function(t){"
+              "return {status:r.status,size:t.length,body:t.slice(0,n)}})})})(%s,%s,%s,%s,%s)")
+INDEX_TOKEN = re.compile(r"0|[1-9][0-9]*")
+ITEM_JS ="(function(a,k){return (a==='local'?localStorage:sessionStorage).getItem(k)})(%s,%s)"
 SEED_JS = ("(function(seed,origins){if(origins.indexOf(location.origin)<0)return;"
            "[['local',localStorage],['session',sessionStorage]].forEach(function(p){"
            "Object.entries(seed[p[0]]||{}).forEach(function(kv){if(p[1].getItem(kv[0])===null)p[1].setItem(kv[0],kv[1]);});"
@@ -88,19 +93,35 @@ STEP_FIELDS = {
     "input": {"selector": str, "value": str},
     "wait": {"selector": str, "ms": int, "timeout_ms": int},
     "assert": {"selector": str, "text": str, "request": str, "status": int, "storage": dict},
+    "request": {"url": str, "method": str, "headers": dict, "body": str, "status": int},
+    "save": {"name": str, "json": str, "selector": str},
+    "a11y": {},
 }
 COMMON_FIELDS = {"action": str, "screenshot": bool}
-REQUIRED = {"navigate": ("url",), "click": ("selector",), "input": ("selector", "value")}
-ONE_OF = {"wait": ("selector", "ms"), "assert": ("selector", "request", "storage")}
+REQUIRED = {"navigate": ("url",), "click": ("selector",), "input": ("selector", "value"), "request": ("url",),
+            "save": ("name",)}
+ONE_OF = {"wait": ("selector", "ms"), "assert": ("selector", "request", "storage"), "save": ("json", "selector")}
 MODE_FIELDS = {
     ("wait", "selector"): {"action", "screenshot", "selector", "timeout_ms"},
     ("wait", "ms"): {"action", "screenshot", "ms"},
     ("assert", "selector"): {"action", "screenshot", "selector", "text"},
     ("assert", "request"): {"action", "screenshot", "request", "status"},
     ("assert", "storage"): {"action", "screenshot", "storage"},
+    ("save", "json"): {"action", "screenshot", "name", "json"},
+    ("save", "selector"): {"action", "screenshot", "name", "selector"},
 }
-MAY_BE_EMPTY = frozenset({"value", "equals"})
+MAY_BE_EMPTY = frozenset({"value", "equals", "body", "json"})
 BOUNDS = {"ms": (0, 10000), "timeout_ms": (1, 30000), "status": (100, 599)}
+LONG_FIELDS = {"body": 65536}
+METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
+NO_BODY = frozenset({"GET", "HEAD"})
+MAX_HEADERS = 32
+HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$")
+SAVE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+REFERENCE = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]{0,63})\}\}")
+NO_REFERENCE = frozenset({"action", "name", "json", "method"})
+SHOWN_PROBLEMS = 20
+URL_ACTIONS = ("navigate", "request")
 MAX_STEPS = 200
 MAX_STRING = 2048
 MAX_SEED = 1000
@@ -111,6 +132,7 @@ class WebError(TaskError):
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
         self.code = code
+        self.detail = message
 
     @property
     def caller_mistake(self) -> bool:
@@ -625,7 +647,12 @@ def _shot_problems(shots: list) -> list[str]:
             for i, s in enumerate(shots) if {s[k] is None for k in fields} != {s["error"] is not None}]
 
 
-INVARIANTS = {"scenario": lambda d: _step_problems(d["steps"]), "web-capture": lambda d: _shot_problems(d["screenshots"])}
+def _tree_problems(steps: list) -> list[str]:
+    return [f"steps[{i}]: a passed a11y step has no a11y evidence" for i, s in enumerate(steps)
+            if s["action"] == "a11y" and s["status"] == "passed" and "a11y" not in (s["evidence"] or {})]
+
+
+INVARIANTS = {"scenario": lambda d: _step_problems(d["steps"]) + _tree_problems(d["steps"]),"web-capture": lambda d: _shot_problems(d["screenshots"])}
 
 
 def checked_artifact(rel: str, data: dict, kind: str) -> bytes:
@@ -1061,8 +1088,9 @@ def _typed(value, kind: type) -> bool:
 
 def _check_length(where: str, key: str, value) -> None:
     low = 0 if key in MAY_BE_EMPTY else 1
-    if isinstance(value, str) and not low <= len(value) <= MAX_STRING:
-        raise _field_error(where, f"must hold {low} to {MAX_STRING} characters")
+    high = LONG_FIELDS.get(key, MAX_STRING)
+    if isinstance(value, str) and not low <= len(value) <= high:
+        raise _field_error(where, f"must hold {low} to {high} characters")
 
 
 def _check_bound(where: str, key: str, value) -> None:
@@ -1104,7 +1132,37 @@ def _check_step(index: int, step) -> dict:
     _check_presence(where, action, step)
     if "storage" in step:
         _check_storage(where, step["storage"])
+    if action in KIND_CHECKS:
+        KIND_CHECKS[action](where, step)
     return step
+
+
+def _check_headers(where: str, value: dict) -> None:
+    if len(value) > MAX_HEADERS:
+        raise _field_error(f"{where}.headers", f"must hold at most {MAX_HEADERS} headers")
+    for name, text in value.items():
+        if not HEADER_NAME.fullmatch(name) or not isinstance(text, str) or len(text) > MAX_STRING:
+            raise _field_error(f"{where}.headers", f"needs header names and string values of at most {MAX_STRING} characters")
+
+
+def _check_request(where: str, step: dict) -> None:
+    method = step.get("method", "GET")
+    if method not in METHODS:
+        raise _field_error(f"{where}.method", f"must be one of {', '.join(METHODS)}")
+    if "body" in step and method in NO_BODY:
+        raise _field_error(f"{where}.body", "is not allowed on a GET or HEAD request")
+    if "headers" in step:
+        _check_headers(where, step["headers"])
+
+
+def _check_save(where: str, step: dict) -> None:
+    if not SAVE_NAME.fullmatch(step["name"]):
+        raise _field_error(f"{where}.name", "must be a letter or '_', then up to 63 letters, digits or '_'")
+    if "json" in step and not (step["json"] == "" or step["json"].startswith("/")):
+        raise _field_error(f"{where}.json", "must be an RFC 6901 pointer: empty, or starting with '/'")
+
+
+KIND_CHECKS = {"request": _check_request, "save": _check_save}
 
 
 def _check_presence(where: str, action: str, step: dict) -> None:
@@ -1139,10 +1197,61 @@ def check_seed(value, where: str = "storage_seed") -> dict:
     return {area: _check_area(f"{where}.{area}", value.get(area, {})) for area in ("local", "session")}
 
 
+def _refuse(code: str, problems: list[str]) -> None:
+    shown = "; ".join(problems[:SHOWN_PROBLEMS])
+    more = len(problems) - SHOWN_PROBLEMS
+    raise WebError(code, f"{len(problems)} problem(s): {shown}" + (f"; and {more} more" if more > 0 else ""))
+
+
+def step_urls(steps: list[dict]) -> list[str]:
+    return [REFERENCE.sub("x", step["url"]) for step in steps if step["action"] in URL_ACTIONS]
+
+
 def _check_navigations(steps: list[dict], allow: cdp.Allowlist) -> None:
-    for index, step in enumerate(steps):
-        if step["action"] == "navigate" and not allow.allows(step["url"]):
-            raise WebError("origin_refused", f"steps[{index}].url is not in the origin allowlist")
+    problems = [f"steps[{index}].url is not in the origin allowlist" for index, step in enumerate(steps)
+                if step["action"] in URL_ACTIONS and not allow.allows(REFERENCE.sub("x", step["url"]))]
+    if problems:
+        _refuse("origin_refused", problems)
+
+
+def _texts(step: dict) -> list[tuple[str, str]]:
+    rows: list[tuple[str, str]] = []
+    for key, value in step.items():
+        if key in NO_REFERENCE:
+            continue
+        if isinstance(value, dict):
+            rows += [(f"{key}.{inner}", text) for inner, text in value.items() if isinstance(text, str)]
+        elif isinstance(value, str):
+            rows.append((key, value))
+    return rows
+
+
+@dataclass
+class Seen:
+    actions: set = field(default_factory=set)
+    saved: set = field(default_factory=set)
+
+
+def _order_problems(where: str, step: dict, seen: Seen) -> list[str]:
+    problems = [f"{where}.{key}: {{{{{name}}}}} is not saved by an earlier save step"
+                for key, text in _texts(step) for name in REFERENCE.findall(text) if name not in seen.saved]
+    action = step["action"]
+    if action == "request" and "navigate" not in seen.actions:
+        problems.append(f"{where}: a request step needs an earlier navigate step")
+    if action == "save" and "json" in step and "request" not in seen.actions:
+        problems.append(f"{where}: a save step with json needs an earlier request step")
+    seen.actions.add(action)
+    if action == "save":
+        seen.saved.add(step["name"])
+    return problems
+
+
+def _problems_of(index: int, step, seen: Seen) -> list[str]:
+    try:
+        _check_step(index, step)
+    except WebError as e:
+        return [e.detail]
+    return _order_problems(f"steps[{index}]", step, seen)
 
 
 def _check_shape(doc) -> None:
@@ -1155,7 +1264,11 @@ def _check_shape(doc) -> None:
 def _check_steps(steps) -> list[dict]:
     if not isinstance(steps, list) or not 0 < len(steps) <= MAX_STEPS:
         raise _field_error("steps", f"must be a list of 1 to {MAX_STEPS} steps")
-    return [_check_step(i, step) for i, step in enumerate(steps)]
+    seen = Seen()
+    problems = [problem for i, step in enumerate(steps) for problem in _problems_of(i, step, seen)]
+    if problems:
+        _refuse("scenario_invalid", problems)
+    return steps
 
 
 def check_scenario(doc, allow: cdp.Allowlist) -> tuple[str, list[dict], dict | None]:
@@ -1465,6 +1578,75 @@ class LivePlan:
     timeout: float
 
 
+@dataclass(frozen=True)
+class Response:
+    status: int
+    body: str
+    cut: bool
+
+
+@dataclass(frozen=True)
+class Tree:
+    rel: str
+    body: bytes
+    nodes: int
+    truncated: bool
+
+    @property
+    def summary(self) -> dict:
+        return {"path": self.rel, "sha256": hashlib.sha256(self.body).hexdigest(), "nodes": self.nodes,
+                "truncated": self.truncated}
+
+
+def _response(reply) -> Response:
+    reply = reply if isinstance(reply, dict) else {}
+    status, text, size = reply.get("status"), reply.get("body"), reply.get("size")
+    if not (_typed(status, int) and isinstance(text, str) and _typed(size, int)):
+        raise StepFailure("request_failed", "the page returned no usable response")
+    return Response(status, text, size > len(text))
+
+
+def _child(node, token: str):
+    if isinstance(node, dict) and token in node:
+        return node[token]
+    if isinstance(node, list) and INDEX_TOKEN.fullmatch(token) and int(token) < len(node):
+        return node[int(token)]
+    raise StepFailure("save_failed", "the response has no value at the pointer")
+
+
+def _pointed(doc, pointer: str):
+    node = doc
+    for token in pointer.split("/")[1:]:
+        node = _child(node, token.replace("~1", "/").replace("~0", "~"))
+    return node
+
+
+def _usable(value) -> str:
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise StepFailure("save_failed", "the value is not a string or a number")
+    text = value if isinstance(value, str) else json.dumps(value)
+    if not 0 < len(text) <= MAX_STRING:
+        raise StepFailure("save_failed", f"the value must hold 1 to {MAX_STRING} characters")
+    return text
+
+
+def _filled(text: str, saved: dict[str, str], encode: bool) -> str:
+    quote = functools.partial(urllib.parse.quote, safe="") if encode else str
+    return REFERENCE.sub(lambda m: quote(saved[m.group(1)]), text)
+
+
+def _filled_field(key: str, value, saved: dict[str, str]):
+    if key in NO_REFERENCE:
+        return value
+    if isinstance(value, dict):
+        return {inner: _filled(text, saved, False) if isinstance(text, str) else text for inner, text in value.items()}
+    return _filled(value, saved, key == "url") if isinstance(value, str) else value
+
+
+def _with_values(step: dict, saved: dict[str, str]) -> dict:
+    return {key: _filled_field(key, value, saved) for key, value in step.items()}
+
+
 def _storage_pairs(entries) -> list[dict]:
     rows = entries if isinstance(entries, list) else []
     return [{"name": str(e[0]), "value": str(e[1])} for e in rows if isinstance(e, list) and len(e) == 2]
@@ -1480,6 +1662,9 @@ class Session:
         self.reported = False
         self.lost_at = 0
         self.blocked = 0
+        self.saved: dict[str, str] = {}
+        self.response: Response | None = None
+        self.trees: dict[int, Tree] = {}
 
     def seed(self, seed: dict) -> None:
         self.recorder.data["storage"]["seeded"] = {area: _storage_pairs(list(map(list, seed[area].items())))
@@ -1560,11 +1745,67 @@ class Session:
             return None
         return {"code": "events_lost", "message": "the browser client dropped events during the step; its evidence is not complete"}
 
+    def _request(self, step: dict) -> None:
+        args = (step["url"], step.get("method", "GET"), step.get("headers", {}), step.get("body"), BODY_LIMIT)
+        try:
+            reply = self.tab.evaluate(REQUEST_JS % tuple(json.dumps(arg) for arg in args))
+        except cdp.CdpError as e:
+            if e.code != "script":
+                raise
+            raise StepFailure("request_failed", "the page could not send the request") from None
+        self.response = _response(reply)
+        wanted = step.get("status", self.response.status)
+        if wanted != self.response.status:
+            raise StepFailure("status_mismatch", f"the response status is {self.response.status}, not {wanted}")
+
+    def _save(self, step: dict) -> None:
+        found = self._json_value(step["json"]) if "json" in step else self._element_text(step["selector"])
+        self.saved[step["name"]] = _usable(found)
+
+    def _json_value(self, pointer: str):
+        if self.response is None or self.response.cut:
+            raise StepFailure("save_failed", "the last request step has no complete response body")
+        try:
+            doc = json.loads(self.response.body)
+            app_scan.require_shallow(doc)
+        except (ValueError, RecursionError):
+            raise StepFailure("save_failed", "the response body is not JSON") from None
+        return _pointed(doc, pointer)
+
+    def _element_text(self, selector: str) -> str:
+        text = self.tab.evaluate(TEXT_JS % json.dumps(selector))
+        if not isinstance(text, str):
+            raise StepFailure("element_missing", f"no element matches {selector}")
+        return text.strip()
+
+    def _a11y(self, step: dict) -> None:
+        try:
+            reply = self.tab.send("Accessibility.getFullAXTree", {"depth": DOM_DEPTH})
+        except cdp.CdpError:
+            raise StepFailure("a11y_failed", "the browser did not return the accessibility tree") from None
+        nodes = reply.get("nodes")
+        found = (row for row in map(self._ax_row, nodes if isinstance(nodes, list) else []) if row)
+        rows = list(itertools.islice(found, DOM_NODES + 1))
+        doc = {"url": self.location(), "nodes": rows[:DOM_NODES], "truncated": len(rows) > DOM_NODES}
+        rel = f"runs/{self.recorder.capture_id}/a11y/{self.recorder.step}.json"
+        self.trees[self.recorder.step] = Tree(rel, redact.serialize(doc), len(doc["nodes"]), doc["truncated"])
+
+    def _ax_text(self, value) -> str | None:
+        text = value.get("value") if isinstance(value, dict) else None
+        return self.recorder.text.clip(text, NODE_TEXT) if isinstance(text, str) else None
+
+    def _ax_row(self, node) -> dict | None:
+        if not isinstance(node, dict) or node.get("ignored") is True or not isinstance(node.get("nodeId"), str):
+            return None
+        parent = node.get("parentId")
+        return {"id": node["nodeId"][:64], "parent": parent[:64] if isinstance(parent, str) else None,
+                "role": self._ax_text(node.get("role")), "name": self._ax_text(node.get("name"))}
+
     def act(self, step: dict) -> None:
         self.lost_at = self.recorder.data["lost"]
         actions = {"navigate": self._navigate, "click": self._click, "input": self._input, "wait": self._wait,
-                   "assert": self._assert}
-        actions[step["action"]](step)
+                   "assert": self._assert, "request": self._request, "save": self._save, "a11y": self._a11y}
+        actions[step["action"]](_with_values(step, self.saved))
         self.location()
 
     def _document(self) -> dict:
@@ -1754,6 +1995,8 @@ def _refusal_and_evidence(session: Session, step: dict, marks: dict[str, int]) -
 def run_step(session: Session, index: int, step: dict) -> dict:
     session.recorder.step = index
     error, evidence = _judged(session, step, _marks(session.recorder))
+    if index in session.trees:
+        evidence["a11y"] = session.trees[index].summary
     return _outcome(index, step, "failed" if error else "passed", error, evidence)
 
 
@@ -1934,6 +2177,7 @@ class LiveResult:
     capture: dict
     steps: list[dict]
     disposed: bool
+    trees: list[Tree] = field(default_factory=list)
 
 
 def passed(capture: dict, steps: list[dict]) -> bool:
@@ -1945,10 +2189,11 @@ def observe_live(plan: LivePlan) -> LiveResult:
     observer = Observer(recorder)
     store = Scripts(plan.out.c, recorder.capture_id)
     tab = open_observed(plan.ws_url, plan.allow, plan.timeout, observer)
+    session = Session(tab, recorder, observer, plan)
     with tab:
-        steps = _live_session(Session(tab, recorder, observer, plan), store)
+        steps = _live_session(session, store)
     capture = write_capture(plan.out, recorder, store)
-    return LiveResult(capture, steps, tab.disposed)
+    return LiveResult(capture, steps, tab.disposed, list(session.trees.values()))
 
 
 def scenario_record(plan: LivePlan, name: str, result: LiveResult) -> dict:
@@ -1958,11 +2203,13 @@ def scenario_record(plan: LivePlan, name: str, result: LiveResult) -> dict:
             "status": "passed" if passed(capture, result.steps) else "failed", "steps": result.steps,
             "teardown": {"disposed": result.disposed}, "coverage_unknowns": capture["coverage_unknowns"]}
     record = redacted(data, plan.out.declared, Counter(), Counter())
-    _record_scenario(plan.out, f"runs/{capture['capture_id']}/scenario.json", record)
+    _record_scenario(plan.out, f"runs/{capture['capture_id']}/scenario.json", record, result.trees)
     return record
 
 
-def _record_scenario(out: Output, rel: str, record: dict) -> None:
+def _record_scenario(out: Output, rel: str, record: dict, trees: list[Tree]) -> None:
     body = checked_artifact(rel, record, "scenario")
     with state.transition(out.task):
+        for tree in trees:
+            authority.record(out.task, out.c / tree.rel, tree.body)
         authority.record(out.task, out.c / rel, body)
