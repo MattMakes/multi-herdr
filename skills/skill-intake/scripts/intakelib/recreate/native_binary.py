@@ -26,10 +26,11 @@ MAX_COMMENTS = 16
 HEAD_BYTES = 4096
 NO_DECOMPILER = ("The record holds no pseudocode, no disassembly, no call graph and no cross-references: "
                  "the reader is static and has no decompiler")
+MACHO_EXPORTS = "Mach-O: exports come from the symbol table only; the export trie is not read"
 FORMAT_UNKNOWNS = {
     "elf": "ELF: an import names no library, because the dynamic symbol table does not bind a symbol to a library",
-    "mach-o": "Mach-O: exports come from the symbol table only; the export trie is not read",
-    "mach-o-fat": "Mach-O: exports come from the symbol table only; the export trie is not read",
+    "mach-o": MACHO_EXPORTS,
+    "mach-o-fat": MACHO_EXPORTS,
     "pe": "PE: the COFF symbol table is not read, so symbols is null",
 }
 STRING_RUN = re.compile(rb"[\x20-\x7e\t]{%d,}" % MIN_STRING)
@@ -37,13 +38,15 @@ FLAG = re.compile(r"(?<![\w-])--?[A-Za-z][A-Za-z0-9-]{0,40}(?![\w-])")
 USAGE = "usage:"
 PARTS = ("sections", "segments", "symbols", "libraries", "imports", "exports")
 KEPT_PARTS = ("libraries", "imports", "exports")
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
 ELF_MACHINES = {3: "x86", 62: "x86_64", 40: "arm", 183: "arm64", 243: "riscv", 8: "mips", 20: "ppc", 21: "ppc64"}
 ELF_KINDS = {1: "object", 2: "executable", 3: "shared-object", 4: "core"}
 ELF_HEADER = {64: "HHIQQQIHHHHHH", 32: "HHIIIIIHHHHHH"}
 ELF_SECTION = {64: "IIQQQQIIQQ", 32: "IIIIIIIIII"}
-ELF_SEGMENT = {64: "IIQQQQQQ", 32: "IIIIIIII"}
-ELF_SYMBOL = {64: "IBBHQQ", 32: "IIIBBH"}
+ELF_SEGMENT = {64: ("IIQQQQQQ", (0, 2, 5, 1)), 32: ("IIIIIIII", (0, 1, 4, 6))}
+ELF_SYMBOL = {64: ("IBBHQQ", (0, 1, 2, 3)), 32: ("IIIBBH", (0, 3, 4, 5))}
 ELF_DYNAMIC = {64: "qQ", 32: "iI"}
 ELF_SEGMENT_NAMES = {1: "load", 2: "dynamic", 3: "interp", 4: "note", 6: "phdr", 7: "tls", 0x6474E550: "gnu-eh-frame",
                      0x6474E551: "gnu-stack", 0x6474E552: "gnu-relro"}
@@ -53,14 +56,16 @@ SHT_SYMTAB, SHT_DYNAMIC, SHT_NOTE, SHT_NOBITS, SHT_DYNSYM = 2, 6, 7, 8, 11
 SHF_EXECINSTR, PF_X = 4, 1
 STT_SECTION, STT_FILE = 3, 4
 DT_NEEDED, DT_SONAME = 1, 14
+NOTE_HEAD = 12
 
 MACHO_THIN = {0xFEEDFACE: (32, True), 0xFEEDFACF: (64, True), 0xCEFAEDFE: (32, False), 0xCFFAEDFE: (64, False)}
 MACHO_CPUS = {7: "x86", 0x01000007: "x86_64", 12: "arm", 0x0100000C: "arm64", 0x0200000C: "arm64_32", 18: "ppc",
               0x01000012: "ppc64"}
 MACHO_KINDS = {1: "object", 2: "executable", 4: "core", 6: "shared-library", 8: "bundle"}
-FAT = {0xCAFEBABE: ("iiIII", 20), 0xCAFEBABF: ("iiQQII", 32)}
-SEGMENT = {64: (0x19, "16sQQQQiiII", 72, "16s16sQQIIIIIIII", 80), 32: (0x1, "16sIIIIiiII", 56, "16s16sIIIIIIIII", 68)}
-NLIST = {64: "IBBHQ", 32: "IBBHI"}
+FAT_MAGIC, FAT_MAGIC_64 = 0xCAFEBABE, 0xCAFEBABF
+FAT = {FAT_MAGIC: ("iiIII", 20), FAT_MAGIC_64: ("iiQQII", 32)}
+NLIST = {64: ("IBBHQ", 16), 32: ("IBBHI", 12)}
+MACH_HEADER_SIZE = {64: 32, 32: 28}
 LC_SYMTAB, LC_ID_DYLIB, LC_UUID, LC_SOURCE_VERSION, LC_BUILD_VERSION = 0x2, 0xD, 0x1B, 0x2A, 0x32
 DYLIB_COMMANDS = {0xC, 0x20, 0x80000018, 0x8000001F, 0x80000023}
 VERSION_MIN = {0x24: "macos", 0x25: "ios", 0x2F: "tvos", 0x30: "watchos"}
@@ -70,14 +75,16 @@ ZEROFILL = {0x1, 0xC, 0x12}
 INSTRUCTIONS = 0x80000400
 MH_TWOLEVEL = 0x80
 N_STAB, N_TYPE, N_EXT, N_UNDF, N_SECT = 0xE0, 0x0E, 0x01, 0x0, 0xE
+VM_EXECUTE = 4
 
 PE_MACHINES = {0x14C: "x86", 0x8664: "x86_64", 0xAA64: "arm64", 0x1C0: "arm", 0x1C4: "arm", 0x200: "ia64"}
 PE_OPTIONAL = {0x10B: (32, 96), 0x20B: (64, 112)}
-PE_THUNK = {32: ("I", 4, 1 << 31), 64: ("Q", 8, 1 << 63)}
 SUBSYSTEMS = {1: "native", 2: "windows-gui", 3: "console", 7: "posix-console", 9: "windows-ce",
               10: "efi-application", 11: "efi-boot-driver", 12: "efi-runtime-driver", 13: "efi-rom", 14: "xbox",
               16: "windows-boot"}
 IMAGE_DLL, IMAGE_EXECUTABLE, SCN_EXECUTE = 0x2000, 0x0002, 0x20000000
+MAX_DIRECTORIES = 16
+DESCRIPTOR = 20
 
 
 class Unreadable(ValueError):
@@ -122,17 +129,20 @@ class Reader:
         self.check(offset, size)
         return self.data[self.start + offset:self.start + offset + size]
 
+    def _end(self, low: int, high: int) -> int:
+        end = self.data.find(b"\0", low, high)
+        if end < 0:
+            raise Unreadable("a name has no end inside its string table")
+        if end - low <= MAX_NAME:
+            return end
+        self.cut += 1
+        return low + MAX_NAME
+
     def text(self, table: Table, index: int) -> str:
         if not 0 <= index < table.size:
             raise Unreadable(f"the name index {index:#x} is outside its string table")
         low = self.start + table.offset + index
-        end = self.data.find(b"\0", low, self.start + table.offset + table.size)
-        if end < 0:
-            raise Unreadable("a name has no end inside its string table")
-        if end - low > MAX_NAME:
-            self.cut += 1
-            end = low + MAX_NAME
-        return self.data[low:end].decode("utf-8", errors="replace")
+        return self.data[low:self._end(low, low - index + table.size)].decode("utf-8", errors="replace")
 
 
 def bounded(count: int, limit: int, what: str) -> int:
@@ -141,12 +151,16 @@ def bounded(count: int, limit: int, what: str) -> int:
     return count
 
 
-def entries(r: Reader, fmt: str, offset: int, stride: int, count: int) -> list[tuple]:
+def entries(r: Reader, fmt: str, place: Table, stride: int) -> list[tuple]:
     need = struct.calcsize(r.order + fmt)
     if stride < need:
         raise Unreadable(f"the entry size {stride} is smaller than {need}")
-    r.check(offset, stride * count)
-    return [r.unpack(fmt, offset + n * stride) for n in range(count)]
+    r.check(place.offset, stride * place.size)
+    return [r.unpack(fmt, place.offset + n * stride) for n in range(place.size)]
+
+
+def pick(values: tuple, fields: tuple) -> tuple:
+    return tuple(values[i] for i in fields)
 
 
 def new_slice(arch: str, machine: int, bits: int | None, little: bool | None, kind: str) -> dict:
@@ -183,10 +197,6 @@ def symbol_summary(total: int, defined: int, functions: list[str]) -> dict:
             "truncated": len(functions) > MAX_KEPT}
 
 
-def rows(areas: list[Area]) -> list[dict]:
-    return [a._asdict() for a in areas]
-
-
 def fixed(raw: bytes) -> str:
     return raw.split(b"\0", 1)[0].decode("utf-8", errors="replace")
 
@@ -199,6 +209,10 @@ def note(kind: str, value: str) -> dict:
     return {"kind": kind, "value": value}
 
 
+def _name(r: Reader, names: Table, index: int) -> str:
+    return r.text(names, index) if index else ""
+
+
 class ElfHeader(NamedTuple):
     kind: int
     machine: int
@@ -209,6 +223,12 @@ class ElfHeader(NamedTuple):
     shentsize: int
     shnum: int
     shstrndx: int
+    bits: int
+
+
+class Elf(NamedTuple):
+    r: Reader
+    h: ElfHeader
 
 
 class Section(NamedTuple):
@@ -229,6 +249,21 @@ class Symbol(NamedTuple):
     shndx: int
 
 
+class NoteHead(NamedTuple):
+    at: int
+    namesz: int
+    descsz: int
+    kind: int
+
+    @property
+    def desc_at(self) -> int:
+        return self.at + NOTE_HEAD + _align4(self.namesz)
+
+    @property
+    def end(self) -> int:
+        return self.desc_at + _align4(self.descsz)
+
+
 def _elf_reader(data: bytes) -> tuple[Reader, int]:
     ident = data[4:6].ljust(2, b"\0")
     bits = {1: 32, 2: 64}.get(ident[0])
@@ -238,35 +273,52 @@ def _elf_reader(data: bytes) -> tuple[Reader, int]:
     return Reader(data, little), bits
 
 
-def _elf_header(r: Reader, bits: int) -> ElfHeader:
+def _elf_open(data: bytes) -> Elf:
+    r, bits = _elf_reader(data)
     f = r.unpack(ELF_HEADER[bits], 16)
-    return ElfHeader(f[0], f[1], f[4], f[5], f[8], f[9], f[10], f[11], f[12])
+    return Elf(r, ElfHeader(*pick(f, (0, 1, 4, 5, 8, 9, 10, 11, 12)), bits))
 
 
-def _elf_sections(r: Reader, bits: int, h: ElfHeader) -> list[Section]:
+def _elf_section(r: Reader, names: Table, e: tuple) -> Section:
+    s = Section(r.text(names, e[0]), *pick(e, (1, 2, 4, 5, 6, 9)))
+    r.check(s.offset, 0 if s.kind == SHT_NOBITS else s.size)
+    return s
+
+
+def _elf_section_names(r: Reader, raw: list[tuple], index: int) -> Table:
+    if index >= len(raw):
+        raise Unreadable("the section name table index is outside the section table")
+    return r.check(raw[index][4], raw[index][5])
+
+
+def _elf_sections(elf_file: Elf) -> list[Section]:
+    r, h = elf_file
     if h.shnum == 0:
         return []
-    raw = entries(r, ELF_SECTION[bits], h.shoff, h.shentsize, bounded(h.shnum, MAX_TABLE, "sections"))
-    if h.shstrndx >= len(raw):
-        raise Unreadable("the section name table index is outside the section table")
-    names = r.check(raw[h.shstrndx][4], raw[h.shstrndx][5])
-    found = [Section(r.text(names, e[0]), e[1], e[2], e[4], e[5], e[6], e[9]) for e in raw]
-    for s in found:
-        r.check(s.offset, 0 if s.kind == SHT_NOBITS else s.size)
-    return found
+    raw = entries(r, ELF_SECTION[h.bits], Table(h.shoff, bounded(h.shnum, MAX_TABLE, "sections")), h.shentsize)
+    names = _elf_section_names(r, raw, h.shstrndx)
+    return [_elf_section(r, names, e) for e in raw]
 
 
-def _elf_segment(r: Reader, bits: int, e: tuple) -> dict:
-    kind, offset, size, flags = (e[0], e[2], e[5], e[1]) if bits == 64 else (e[0], e[1], e[4], e[6])
+def _elf_segment(r: Reader, values: tuple) -> dict:
+    kind, offset, size, flags = values
     r.check(offset, size)
     return Area(ELF_SEGMENT_NAMES.get(kind, "other"), offset, size, bool(flags & PF_X))._asdict()
 
 
-def _elf_segments(r: Reader, bits: int, h: ElfHeader, notes: list[dict]) -> list[dict]:
-    count = bounded(h.phnum, MAX_TABLE, "segments")
-    found = [_elf_segment(r, bits, e) for e in entries(r, ELF_SEGMENT[bits], h.phoff, h.phentsize, count)]
-    notes += [note("interpreter", r.text(r.check(s["offset"], s["size"]), 0)) for s in found if s["name"] == "interp"]
-    return found
+def _elf_segments(elf_file: Elf) -> list[dict]:
+    r, h = elf_file
+    fmt, fields = ELF_SEGMENT[h.bits]
+    raw = entries(r, fmt, Table(h.phoff, bounded(h.phnum, MAX_TABLE, "segments")), h.phentsize)
+    return [_elf_segment(r, pick(e, fields)) for e in raw]
+
+
+def _interpreters(r: Reader, segments: list[dict]) -> list[dict]:
+    return [note("interpreter", r.text(r.check(s["offset"], s["size"]), 0)) for s in segments if s["name"] == "interp"]
+
+
+def _first(sections: list[Section], kind: int) -> Section | None:
+    return next((s for s in sections if s.kind == kind), None)
 
 
 def _linked(r: Reader, sections: list[Section], table: Section) -> Table:
@@ -276,19 +328,26 @@ def _linked(r: Reader, sections: list[Section], table: Section) -> Table:
     return r.check(linked.offset, linked.size)
 
 
-def _elf_symbol(r: Reader, bits: int, names: Table, e: tuple) -> Symbol:
-    name, info, other, shndx = (e[0], e[1], e[2], e[3]) if bits == 64 else (e[0], e[3], e[4], e[5])
-    return Symbol(r.text(names, name) if name else "", info >> 4, info & 0xF, other, shndx)
+def _count(r: Reader, fmt: str, table: Section) -> tuple[Table, int]:
+    stride = table.entsize or struct.calcsize(r.order + fmt)
+    return Table(table.offset, bounded(table.size // stride, MAX_SYMBOL_ENTRIES, "table entries")), stride
 
 
-def _elf_symbols(r: Reader, bits: int, sections: list[Section], kind: int) -> list[Symbol]:
-    table = next((s for s in sections if s.kind == kind), None)
+def _elf_symbol(r: Reader, names: Table, values: tuple) -> Symbol:
+    return Symbol(_name(r, names, values[0]), values[1] >> 4, values[1] & 0xF, values[2], values[3])
+
+
+def _read_symbols(elf_file: Elf, names: Table, table: Section) -> list[Symbol]:
+    r = elf_file.r
+    fmt, fields = ELF_SYMBOL[elf_file.h.bits]
+    return [_elf_symbol(r, names, pick(e, fields)) for e in entries(r, fmt, *_count(r, fmt, table))[1:]]
+
+
+def _elf_symbols(elf_file: Elf, sections: list[Section], kind: int) -> list[Symbol]:
+    table = _first(sections, kind)
     if table is None:
         return []
-    names = _linked(r, sections, table)
-    stride = table.entsize or struct.calcsize(r.order + ELF_SYMBOL[bits])
-    count = bounded(table.size // stride, MAX_SYMBOL_ENTRIES, "symbol entries")
-    return [_elf_symbol(r, bits, names, e) for e in entries(r, ELF_SYMBOL[bits], table.offset, stride, count)[1:]]
+    return _read_symbols(elf_file, _linked(elf_file.r, sections, table), table)
 
 
 def _elf_summary(symbols: list[Symbol]) -> dict:
@@ -310,16 +369,22 @@ def _elf_imports(dynamic: list[Symbol]) -> list[dict]:
     return [{"library": None, "name": s.name} for s in dynamic if s.shndx == 0 and s.name]
 
 
-def _elf_dynamic(r: Reader, bits: int, sections: list[Section], notes: list[dict]) -> list[str]:
-    table = next((s for s in sections if s.kind == SHT_DYNAMIC), None)
+def _live(entry: tuple) -> bool:
+    return entry[0] != 0
+
+
+def _dynamic_entries(elf_file: Elf, table: Section) -> list[tuple]:
+    fmt = ELF_DYNAMIC[elf_file.h.bits]
+    return list(itertools.takewhile(_live, entries(elf_file.r, fmt, *_count(elf_file.r, fmt, table))))
+
+
+def _dynamic_strings(elf_file: Elf, sections: list[Section]) -> list[tuple[int, str]]:
+    table = _first(sections, SHT_DYNAMIC)
     if table is None:
         return []
-    names = _linked(r, sections, table)
-    stride = struct.calcsize(r.order + ELF_DYNAMIC[bits])
-    count = bounded(table.size // stride, MAX_SYMBOL_ENTRIES, "dynamic entries")
-    live = list(itertools.takewhile(lambda e: e[0] != 0, entries(r, ELF_DYNAMIC[bits], table.offset, stride, count)))
-    notes += [note("soname", r.text(names, v)) for tag, v in live if tag == DT_SONAME]
-    return [r.text(names, v) for tag, v in live if tag == DT_NEEDED]
+    names = _linked(elf_file.r, sections, table)
+    tagged = [e for e in _dynamic_entries(elf_file, table) if e[0] in (DT_NEEDED, DT_SONAME)]
+    return [(tag, elf_file.r.text(names, value)) for tag, value in tagged]
 
 
 def _align4(n: int) -> int:
@@ -329,10 +394,10 @@ def _align4(n: int) -> int:
 def _gnu_note(r: Reader, kind: int, desc: bytes) -> dict | None:
     if kind == 3:
         return note("build-id", desc.hex())
-    if kind == 1 and len(desc) >= 16:
-        os_id, major, minor, patch = struct.unpack_from(r.order + "IIII", desc)
-        return note("abi-tag", f"{ELF_ABI_OS.get(os_id, f'unknown ({os_id})')} {major}.{minor}.{patch}")
-    return None
+    if kind != 1 or len(desc) < 16:
+        return None
+    os_id, major, minor, patch = struct.unpack_from(r.order + "IIII", desc)
+    return note("abi-tag", f"{ELF_ABI_OS.get(os_id, f'unknown ({os_id})')} {major}.{minor}.{patch}")
 
 
 def _note(r: Reader, name: bytes, kind: int, desc: bytes) -> dict:
@@ -340,15 +405,19 @@ def _note(r: Reader, name: bytes, kind: int, desc: bytes) -> dict:
     return found or note("note", f"{fixed(name)} type {kind}")
 
 
+def _note_at(r: Reader, at: int, end: int) -> tuple[dict, int]:
+    head = NoteHead(at, *r.unpack("III", at))
+    if head.end > end:
+        raise Unreadable(f"the note at {at:#x} runs past the end of its section")
+    name = r.raw(at + NOTE_HEAD, head.namesz)
+    return _note(r, name, head.kind, r.raw(head.desc_at, head.descsz)), head.end
+
+
 def _note_entries(r: Reader, s: Section) -> list[dict]:
     found, at, end = [], s.offset, s.offset + s.size
-    while at + 12 <= end and len(found) < MAX_TABLE:
-        namesz, descsz, kind = r.unpack("III", at)
-        desc_at = at + 12 + _align4(namesz)
-        at = desc_at + _align4(descsz)
-        if at > end:
-            raise Unreadable(f"a note runs past the end of the section {s.name}")
-        found.append(_note(r, r.raw(desc_at - _align4(namesz), namesz), kind, r.raw(desc_at, descsz)))
+    while at + NOTE_HEAD <= end and len(found) < MAX_TABLE:
+        entry, at = _note_at(r, at, end)
+        found.append(entry)
     return found
 
 
@@ -357,46 +426,65 @@ def _comments(r: Reader, s: Section) -> list[dict]:
     return [note("comment", t[:MAX_NAME].decode("utf-8", errors="replace")) for t in texts]
 
 
+def _section_notes(r: Reader, s: Section) -> list[dict]:
+    if s.kind == SHT_NOTE:
+        return _note_entries(r, s)
+    return _comments(r, s) if s.name == ".comment" and s.kind != SHT_NOBITS else []
+
+
 def _elf_notes(r: Reader, sections: list[Section]) -> list[dict]:
-    found = []
-    for s in sections:
-        if s.kind == SHT_NOTE:
-            found += _note_entries(r, s)
-        elif s.name == ".comment" and s.kind != SHT_NOBITS:
-            found += _comments(r, s)
-    return found
+    return [n for s in sections for n in _section_notes(r, s)]
 
 
-def _elf_symbol_parts(r: Reader, bits: int, part: dict, sections: list[Section]) -> None:
-    static = guarded(part, "static symbols", lambda: _elf_symbols(r, bits, sections, SHT_SYMTAB))
-    dynamic = guarded(part, "dynamic symbols", lambda: _elf_symbols(r, bits, sections, SHT_DYNSYM))
+def _elf_symbol_parts(elf_file: Elf, part: dict, sections: list[Section]) -> None:
+    static = guarded(part, "static symbols", lambda: _elf_symbols(elf_file, sections, SHT_SYMTAB))
+    dynamic = guarded(part, "dynamic symbols", lambda: _elf_symbols(elf_file, sections, SHT_DYNSYM))
     source = static if static else dynamic
     part["symbols"] = None if source is None else _elf_summary(source)
     if dynamic is not None:
         part["imports"], part["exports"] = _elf_imports(dynamic), _elf_exports(dynamic)
 
 
-def _elf_tables(r: Reader, bits: int, part: dict, sections: list[Section]) -> None:
+def _elf_libraries(part: dict, tagged: list[tuple[int, str]] | None) -> None:
+    if tagged is not None:
+        part["libraries"] = [text for tag, text in tagged if tag == DT_NEEDED]
+        part["notes"] += [note("soname", text) for tag, text in tagged if tag == DT_SONAME]
+
+
+def _elf_tables(elf_file: Elf, part: dict, sections: list[Section]) -> None:
     if not sections:
         part["problems"].append("symbols: the file has no section header table; the reader does not rebuild the "
                                 "dynamic table from the program headers")
         return
-    _elf_symbol_parts(r, bits, part, sections)
-    part["libraries"] = guarded(part, "libraries", lambda: _elf_dynamic(r, bits, sections, part["notes"]))
-    part["notes"] += guarded(part, "notes", lambda: _elf_notes(r, sections)) or []
+    _elf_symbol_parts(elf_file, part, sections)
+    _elf_libraries(part, guarded(part, "libraries", lambda: _dynamic_strings(elf_file, sections)))
+    part["notes"] += guarded(part, "notes", lambda: _elf_notes(elf_file.r, sections)) or []
+
+
+def _elf_slice(elf_file: Elf) -> dict:
+    h = elf_file.h
+    kind = ELF_KINDS.get(h.kind, "other")
+    return new_slice(ELF_MACHINES.get(h.machine, "unknown"), h.machine, h.bits, elf_file.r.order == "<", kind)
+
+
+def _elf_rows(sections: list[Section]) -> list[dict]:
+    return [Area(s.name, s.offset, s.size, bool(s.flags & SHF_EXECINSTR))._asdict() for s in sections]
+
+
+def _elf_segment_part(elf_file: Elf, part: dict) -> None:
+    part["segments"] = guarded(part, "segments", lambda: _elf_segments(elf_file))
+    part["notes"] += guarded(part, "notes", lambda: _interpreters(elf_file.r, part["segments"] or [])) or []
 
 
 def elf(data: bytes) -> list[dict]:
-    r, bits = _elf_reader(data)
-    h = _elf_header(r, bits)
-    part = new_slice(ELF_MACHINES.get(h.machine, "unknown"), h.machine, bits, r.order == "<",
-                     ELF_KINDS.get(h.kind, "other"))
-    sections = guarded(part, "sections", lambda: _elf_sections(r, bits, h))
-    part["segments"] = guarded(part, "segments", lambda: _elf_segments(r, bits, h, part["notes"]))
+    elf_file = _elf_open(data)
+    part = _elf_slice(elf_file)
+    sections = guarded(part, "sections", lambda: _elf_sections(elf_file))
+    _elf_segment_part(elf_file, part)
     if sections is not None:
-        part["sections"] = [Area(s.name, s.offset, s.size, bool(s.flags & SHF_EXECINSTR))._asdict() for s in sections]
-        _elf_tables(r, bits, part, sections)
-    return [finish(part, r)]
+        part["sections"] = _elf_rows(sections)
+        _elf_tables(elf_file, part, sections)
+    return [finish(part, elf_file.r)]
 
 
 class MachHeader(NamedTuple):
@@ -405,13 +493,23 @@ class MachHeader(NamedTuple):
     ncmds: int
     sizeofcmds: int
     flags: int
-    size: int
+    bits: int
+
+    @property
+    def size(self) -> int:
+        return MACH_HEADER_SIZE[self.bits]
 
 
 class Command(NamedTuple):
     cmd: int
     offset: int
     size: int
+
+
+class Mach(NamedTuple):
+    r: Reader
+    h: MachHeader
+    commands: list[Command]
 
 
 class MachSymbol(NamedTuple):
@@ -421,26 +519,42 @@ class MachSymbol(NamedTuple):
     desc: int
 
 
-class MachLayout(NamedTuple):
-    segments: list[dict]
-    sections: list[Area]
+class Symtab(NamedTuple):
+    symoff: int
+    nsyms: int
+    stroff: int
+    strsize: int
+
+
+class SegmentShape(NamedTuple):
+    cmd: int
+    fmt: str
+    head: int
+    section_fmt: str
+    section_size: int
+
+
+SEGMENT = {64: SegmentShape(0x19, "16sQQQQiiII", 72, "16s16sQQIIIIIIII", 80),
+           32: SegmentShape(0x1, "16sIIIIiiII", 56, "16s16sIIIIIIIII", 68)}
 
 
 def _mach_header(r: Reader, bits: int) -> MachHeader:
-    _magic, cpu, _sub, kind, ncmds, sizeofcmds, flags = r.unpack("IiiIIII", 0)
-    return MachHeader(cpu, kind, ncmds, sizeofcmds, flags, 32 if bits == 64 else 28)
+    return MachHeader(*pick(r.unpack("IiiIIII", 0), (1, 3, 4, 5, 6)), bits)
+
+
+def _command(r: Reader, at: int, end: int) -> Command:
+    cmd, size = r.unpack("II", at)
+    if size < 8 or size % 4 or at + size > end:
+        raise Unreadable(f"the load command at {at:#x} has the size {size}, which does not fit its table")
+    return Command(cmd, at, size)
 
 
 def _commands(r: Reader, h: MachHeader) -> list[Command]:
-    bounded(h.ncmds, MAX_LOAD_COMMANDS, "load commands")
     end = h.size + r.check(h.size, h.sizeofcmds).size
     found, at = [], h.size
-    for _ in range(h.ncmds):
-        cmd, size = r.unpack("II", at)
-        if size < 8 or size % 4 or at + size > end:
-            raise Unreadable(f"the load command at {at:#x} has the size {size}, which does not fit its table")
-        found.append(Command(cmd, at, size))
-        at += size
+    for _ in range(bounded(h.ncmds, MAX_LOAD_COMMANDS, "load commands")):
+        found.append(_command(r, at, end))
+        at += found[-1].size
     return found
 
 
@@ -462,43 +576,49 @@ def _mach_section(r: Reader, s: tuple) -> Area:
     return Area(f"{fixed(s[1])},{fixed(s[0])}", s[4], s[3], bool(s[8] & INSTRUCTIONS))
 
 
-def _mach_sections(r: Reader, c: Command, count: int, bits: int) -> list[Area]:
-    _cmd, _fmt, head, fmt, size = SEGMENT[bits]
-    if head + count * size > c.size:
+def _mach_sections(mach: Mach, c: Command, count: int) -> list[Area]:
+    shape = SEGMENT[mach.h.bits]
+    if shape.head + count * shape.section_size > c.size:
         raise Unreadable(f"the segment at {c.offset:#x} lists more sections than it holds")
-    return [_mach_section(r, r.unpack(fmt, c.offset + head + n * size)) for n in range(count)]
+    starts = (c.offset + shape.head + n * shape.section_size for n in range(count))
+    return [_mach_section(mach.r, mach.r.unpack(shape.section_fmt, at)) for at in starts]
 
 
-def _segments(r: Reader, bits: int, commands: list[Command]) -> MachLayout:
-    kind, fmt = SEGMENT[bits][:2]
-    segments, sections = [], []
-    for c in (c for c in commands if c.cmd == kind):
-        seg = _fields(r, c, fmt)
-        r.check(seg[3], seg[4])
-        segments.append(Area(fixed(seg[0]), seg[3], seg[4], bool(seg[6] & 4))._asdict())
-        sections += _mach_sections(r, c, seg[7], bits)
-    bounded(len(segments), MAX_TABLE, "segments")
+def _segment(mach: Mach, c: Command) -> tuple[dict, list[Area]]:
+    seg = _fields(mach.r, c, SEGMENT[mach.h.bits].fmt)
+    mach.r.check(seg[3], seg[4])
+    row = Area(fixed(seg[0]), seg[3], seg[4], bool(seg[6] & VM_EXECUTE))._asdict()
+    return row, _mach_sections(mach, c, seg[7])
+
+
+def _segments(mach: Mach) -> tuple[list[dict], list[dict]]:
+    found = [_segment(mach, c) for c in mach.commands if c.cmd == SEGMENT[mach.h.bits].cmd]
+    sections = [a._asdict() for _, areas in found for a in areas]
+    bounded(len(found), MAX_TABLE, "segments")
     bounded(len(sections), MAX_TABLE, "sections")
-    return MachLayout(segments, sections)
+    return [row for row, _ in found], sections
 
 
-def _dylibs(r: Reader, commands: list[Command]) -> list[str]:
-    return [_command_text(r, c, _fields(r, c, "I")[0]) for c in commands if c.cmd in DYLIB_COMMANDS]
+def _dylibs(mach: Mach) -> list[str]:
+    r = mach.r
+    return [_command_text(r, c, _fields(r, c, "I")[0]) for c in mach.commands if c.cmd in DYLIB_COMMANDS]
 
 
 def _uuid_note(r: Reader, c: Command) -> list[dict]:
     return [note("uuid", str(uuid.UUID(bytes=bytes(_fields(r, c, "16s")[0]))))]
 
 
+def _platform_notes(platform: str, minos: int, sdk: int) -> list[dict]:
+    return [note("platform", platform), note("min-os", _version(minos)), note("sdk", _version(sdk))]
+
+
 def _build_notes(r: Reader, c: Command) -> list[dict]:
     platform, minos, sdk = _fields(r, c, "III")
-    return [note("platform", PLATFORMS.get(platform, f"unknown ({platform})")), note("min-os", _version(minos)),
-            note("sdk", _version(sdk))]
+    return _platform_notes(PLATFORMS.get(platform, f"unknown ({platform})"), minos, sdk)
 
 
 def _min_notes(r: Reader, c: Command) -> list[dict]:
-    minos, sdk = _fields(r, c, "II")
-    return [note("platform", VERSION_MIN[c.cmd]), note("min-os", _version(minos)), note("sdk", _version(sdk))]
+    return _platform_notes(VERSION_MIN[c.cmd], *_fields(r, c, "II"))
 
 
 def _id_notes(r: Reader, c: Command) -> list[dict]:
@@ -509,7 +629,7 @@ def _id_notes(r: Reader, c: Command) -> list[dict]:
 
 def _source_note(r: Reader, c: Command) -> list[dict]:
     v = _fields(r, c, "Q")[0]
-    parts = [v >> 40, (v >> 30) & 0x3FF, (v >> 20) & 0x3FF, (v >> 10) & 0x3FF, v & 0x3FF]
+    parts = [v >> 40] + [(v >> shift) & 0x3FF for shift in (30, 20, 10, 0)]
     return [note("source-version", ".".join(map(str, parts)))]
 
 
@@ -517,19 +637,26 @@ NOTE_READERS = {LC_UUID: _uuid_note, LC_BUILD_VERSION: _build_notes, LC_ID_DYLIB
                 LC_SOURCE_VERSION: _source_note, **dict.fromkeys(VERSION_MIN, _min_notes)}
 
 
-def _macho_notes(r: Reader, commands: list[Command]) -> list[dict]:
-    return [n for c in commands if c.cmd in NOTE_READERS for n in NOTE_READERS[c.cmd](r, c)]
+def _macho_notes(mach: Mach) -> list[dict]:
+    return [n for c in mach.commands if c.cmd in NOTE_READERS for n in NOTE_READERS[c.cmd](mach.r, c)]
 
 
-def _nlist(r: Reader, bits: int, commands: list[Command]) -> list[MachSymbol]:
-    table = next((c for c in commands if c.cmd == LC_SYMTAB), None)
+def _mach_symbol(r: Reader, names: Table, e: tuple) -> MachSymbol:
+    return MachSymbol(_name(r, names, e[0]), e[1], e[2], e[3])
+
+
+def _read_nlist(mach: Mach, t: Symtab) -> list[MachSymbol]:
+    names = mach.r.check(t.stroff, t.strsize)
+    fmt, stride = NLIST[mach.h.bits]
+    raw = entries(mach.r, fmt, Table(t.symoff, bounded(t.nsyms, MAX_SYMBOL_ENTRIES, "symbol entries")), stride)
+    return [_mach_symbol(mach.r, names, e) for e in raw if not e[1] & N_STAB]
+
+
+def _nlist(mach: Mach) -> list[MachSymbol]:
+    table = next((c for c in mach.commands if c.cmd == LC_SYMTAB), None)
     if table is None:
         return []
-    symoff, nsyms, stroff, strsize = _fields(r, table, "IIII")
-    names = r.check(stroff, strsize)
-    stride = struct.calcsize(r.order + NLIST[bits])
-    found = entries(r, NLIST[bits], symoff, stride, bounded(nsyms, MAX_SYMBOL_ENTRIES, "symbol entries"))
-    return [MachSymbol(r.text(names, e[0]) if e[0] else "", e[1], e[2], e[3]) for e in found if not e[1] & N_STAB]
+    return _read_nlist(mach, Symtab(*_fields(mach.r, table, "IIII")))
 
 
 def _section_kind(sections: list[Area], s: MachSymbol) -> str:
@@ -560,42 +687,62 @@ def _macho_imports(symbols: list[MachSymbol], libraries: list[str] | None, flags
     return [{"library": _library(s, libraries, twolevel), "name": s.name} for s in symbols if _external(s, True)]
 
 
-def _macho_symbol_parts(r: Reader, bits: int, h: MachHeader, commands: list[Command], part: dict) -> None:
-    sections = part["sections"]
-    symbols = guarded(part, "symbols", lambda: _nlist(r, bits, commands))
-    if symbols is None:
-        return
-    areas = [Area(**s) for s in sections]
+def _macho_exports(symbols: list[MachSymbol], areas: list[Area]) -> list[dict]:
+    return [{"name": s.name, "kind": _section_kind(areas, s)} for s in symbols if _external(s, False)]
+
+
+def _macho_symbol_fields(mach: Mach, part: dict, symbols: list[MachSymbol], areas: list[Area]) -> None:
     part["symbols"] = _macho_summary(symbols, areas)
-    part["exports"] = [{"name": s.name, "kind": _section_kind(areas, s)} for s in symbols if _external(s, False)]
-    part["imports"] = guarded(part, "imports", lambda: _macho_imports(symbols, part["libraries"], h.flags))
+    part["exports"] = _macho_exports(symbols, areas)
+    part["imports"] = guarded(part, "imports", lambda: _macho_imports(symbols, part["libraries"], mach.h.flags))
 
 
-def _macho_parts(r: Reader, bits: int, h: MachHeader, commands: list[Command], part: dict) -> None:
-    layout = guarded(part, "sections", lambda: _segments(r, bits, commands))
-    part["libraries"] = guarded(part, "libraries", lambda: _dylibs(r, commands))
-    part["notes"] = guarded(part, "notes", lambda: _macho_notes(r, commands)) or []
+def _macho_symbol_parts(mach: Mach, part: dict) -> None:
+    symbols = guarded(part, "symbols", lambda: _nlist(mach))
+    if symbols is not None:
+        _macho_symbol_fields(mach, part, symbols, [Area(**s) for s in part["sections"]])
+
+
+def _macho_parts(mach: Mach, part: dict) -> None:
+    layout = guarded(part, "sections", lambda: _segments(mach))
+    part["libraries"] = guarded(part, "libraries", lambda: _dylibs(mach))
+    part["notes"] = guarded(part, "notes", lambda: _macho_notes(mach)) or []
     if layout is not None:
-        part["segments"], part["sections"] = layout.segments, rows(layout.sections)
-        _macho_symbol_parts(r, bits, h, commands, part)
+        part["segments"], part["sections"] = layout
+        _macho_symbol_parts(mach, part)
 
 
-def _thin(data: bytes, start: int, end: int) -> dict:
+def _thin_reader(data: bytes, start: int, end: int) -> tuple[Reader, int]:
     magic = int.from_bytes(data[start:start + 4], "little") if end - start >= 4 else 0
     if magic not in MACHO_THIN:
         raise Unreadable("the data holds no thin Mach-O header")
     bits, little = MACHO_THIN[magic]
-    r = Reader(data, little, start, end)
+    return Reader(data, little, start, end), bits
+
+
+def _mach_slice(r: Reader, h: MachHeader) -> dict:
+    kind = MACHO_KINDS.get(h.kind, "other")
+    return new_slice(MACHO_CPUS.get(h.cpu, "unknown"), h.cpu, h.bits, r.order == "<", kind)
+
+
+def _thin(data: bytes, start: int, end: int) -> dict:
+    r, bits = _thin_reader(data, start, end)
     h = _mach_header(r, bits)
-    part = new_slice(MACHO_CPUS.get(h.cpu, "unknown"), h.cpu, bits, little, MACHO_KINDS.get(h.kind, "other"))
+    part = _mach_slice(r, h)
     commands = guarded(part, "load commands", lambda: _commands(r, h))
     if commands is not None:
-        _macho_parts(r, bits, h, commands, part)
+        _macho_parts(Mach(r, h, commands), part)
     return finish(part, r)
 
 
 def macho(data: bytes) -> list[dict]:
     return [_thin(data, 0, len(data))]
+
+
+def _broken_slice(cpu: int, problem: Unreadable) -> dict:
+    part = new_slice(MACHO_CPUS.get(cpu, "unknown"), cpu, None, None, "unknown")
+    part["problems"].append(f"slice: {problem}")
+    return part
 
 
 def _fat_slice(data: bytes, entry: tuple) -> dict:
@@ -604,17 +751,14 @@ def _fat_slice(data: bytes, entry: tuple) -> dict:
         Reader(data, False).check(offset, size)
         return _thin(data, offset, offset + size)
     except Unreadable as e:
-        part = new_slice(MACHO_CPUS.get(cpu, "unknown"), cpu, None, None, "unknown")
-        part["problems"].append(f"slice: {e}")
-        return part
+        return _broken_slice(cpu, e)
 
 
 def fat(data: bytes) -> list[dict]:
     r = Reader(data, False)
     magic, count = r.unpack("II", 0)
     fmt, size = FAT[magic]
-    bounded(count, MAX_FAT_SLICES, "slices")
-    return [_fat_slice(data, r.unpack(fmt, 8 + n * size)) for n in range(count)]
+    return [_fat_slice(data, r.unpack(fmt, 8 + n * size)) for n in range(bounded(count, MAX_FAT_SLICES, "slices"))]
 
 
 class PeSection(NamedTuple):
@@ -652,6 +796,15 @@ class ExportTable(NamedTuple):
     ordinals: int
 
 
+class Thunk(NamedTuple):
+    fmt: str
+    width: int
+    flag: int
+
+
+PE_THUNK = {32: Thunk("I", 4, 1 << 31), 64: Thunk("Q", 8, 1 << 63)}
+
+
 def pe_offset(head: bytes) -> int | None:
     if head[:2] != b"MZ" or len(head) < 64:
         return None
@@ -665,37 +818,50 @@ def _pe_kind(flags: int) -> str:
     return "executable" if flags & IMAGE_EXECUTABLE else "other"
 
 
-def _pe_header(r: Reader, at: int) -> PeHeader:
-    machine, count, stamp, _sym, _nsym, optsize, flags = r.unpack("HHIIIHH", at + 4)
-    magic = r.unpack("H", at + 24)[0]
+def _pe_optional(r: Reader, at: int) -> tuple[int, int]:
+    magic = r.unpack("H", at)[0]
     if magic not in PE_OPTIONAL:
         raise Unreadable(f"the optional header magic {magic:#x} is not PE32 or PE32+")
-    bits, directories = PE_OPTIONAL[magic]
-    return PeHeader(machine, count, stamp, at + 24, optsize, flags, bits, directories)
+    return PE_OPTIONAL[magic]
+
+
+def _pe_header(r: Reader, at: int) -> PeHeader:
+    coff = r.unpack("HHIIIHH", at + 4)
+    return PeHeader(*coff[:3], at + 24, coff[5], coff[6], *_pe_optional(r, at + 24))
+
+
+def _pair(values: tuple) -> str:
+    return f"{values[0]}.{values[1]}"
 
 
 def _pe_notes(r: Reader, h: PeHeader) -> list[dict]:
-    major, minor = r.unpack("BB", h.optional + 2)
-    os_major, os_minor, image_major, image_minor = r.unpack("HHHH", h.optional + 40)
+    versions = r.unpack("HHHH", h.optional + 40)
     subsystem = r.unpack("H", h.optional + 68)[0]
-    return [note("linker-version", f"{major}.{minor}"), note("os-version", f"{os_major}.{os_minor}"),
-            note("image-version", f"{image_major}.{image_minor}"),
+    return [note("linker-version", _pair(r.unpack("BB", h.optional + 2))), note("os-version", _pair(versions[:2])),
+            note("image-version", _pair(versions[2:])),
             note("subsystem", SUBSYSTEMS.get(subsystem, f"unknown ({subsystem})")), note("coff-timestamp", str(h.stamp))]
 
 
 def _pe_section(r: Reader, s: tuple) -> PeSection:
     r.check(s[4], s[3])
-    return PeSection(fixed(s[0]), s[2], s[1], s[4], s[3], s[9])
+    return PeSection(fixed(s[0]), *pick(s, (2, 1, 4, 3, 9)))
+
+
+def _pe_directories(r: Reader, h: PeHeader) -> list[tuple]:
+    table = h.optional + h.directories
+    count = min(r.unpack("I", table - 4)[0], MAX_DIRECTORIES)
+    if h.directories + 8 * count > h.optsize:
+        raise Unreadable("the data directories do not fit the optional header")
+    return [r.unpack("II", table + 8 * n) for n in range(count)]
+
+
+def _pe_sections(r: Reader, h: PeHeader) -> list[PeSection]:
+    starts = (h.optional + h.optsize + 40 * n for n in range(bounded(h.sections, MAX_TABLE, "sections")))
+    return [_pe_section(r, r.unpack("8sIIIIIIHHI", at)) for at in starts]
 
 
 def _pe_image(r: Reader, h: PeHeader) -> PeImage:
-    count = min(r.unpack("I", h.optional + h.directories - 4)[0], 16)
-    if h.directories + 8 * count > h.optsize:
-        raise Unreadable("the data directories do not fit the optional header")
-    directories = [r.unpack("II", h.optional + h.directories + 8 * n) for n in range(count)]
-    start = h.optional + h.optsize
-    found = [r.unpack("8sIIIIIIHHI", start + 40 * n) for n in range(bounded(h.sections, MAX_TABLE, "sections"))]
-    return PeImage(r, h.bits, [_pe_section(r, s) for s in found], directories)
+    return PeImage(r, h.bits, _pe_sections(r, h), _pe_directories(r, h))
 
 
 def _area(image: PeImage, rva: int) -> Table:
@@ -724,41 +890,58 @@ def _directory(image: PeImage, n: int) -> tuple:
     return image.directories[n] if n < len(image.directories) else (0, 0)
 
 
-def _thunk_name(image: PeImage, value: int, flag: int) -> str:
-    if value & flag:
-        return f"#{value & 0xFFFF}"
-    return _name_at(image, (value & 0x7FFFFFFF) + 2)
+def _thunk(image: PeImage, rva: int) -> str | None:
+    shape = PE_THUNK[image.bits]
+    value = _word(image, shape.fmt, rva)
+    if value == 0:
+        return None
+    return f"#{value & 0xFFFF}" if value & shape.flag else _name_at(image, (value & 0x7FFFFFFF) + 2)
 
 
 def _pe_thunks(image: PeImage, library: str, rva: int, used: int) -> list[dict]:
-    fmt, width, flag = PE_THUNK[image.bits]
     found = []
     while True:
         bounded(used + len(found), MAX_SYMBOL_ENTRIES, "import entries")
-        value = _word(image, fmt, rva + width * len(found))
-        if value == 0:
+        name = _thunk(image, rva + PE_THUNK[image.bits].width * len(found))
+        if name is None:
             return found
-        found.append({"library": library, "name": _thunk_name(image, value, flag)})
+        found.append({"library": library, "name": name})
+
+
+def _descriptor(image: PeImage, rva: int, n: int) -> tuple | None:
+    desc = image.r.unpack("IIIII", _at(image, rva + DESCRIPTOR * n, DESCRIPTOR))
+    return desc if any(desc) else None
+
+
+def _descriptors(image: PeImage, rva: int) -> list[tuple]:
+    found = []
+    for n in range(MAX_TABLE):
+        desc = _descriptor(image, rva, n)
+        if desc is None:
+            return found
+        found.append(desc)
+    raise Unreadable(f"the import table holds more than {MAX_TABLE} libraries")
+
+
+def _import_table(image: PeImage, rva: int) -> tuple[list[str], list[dict]]:
+    libraries, found = [], []
+    for desc in _descriptors(image, rva):
+        libraries.append(_name_at(image, desc[3]))
+        found += _pe_thunks(image, libraries[-1], desc[0] or desc[4], len(found))
+    return libraries, found
 
 
 def _pe_imports(image: PeImage) -> tuple[list[str], list[dict]]:
     rva = _directory(image, 1)[0]
-    libraries, found = [], []
-    for n in range(MAX_TABLE if rva else 0):
-        desc = image.r.unpack("IIIII", _at(image, rva + 20 * n, 20))
-        if not any(desc):
-            return libraries, found
-        libraries.append(_name_at(image, desc[3]))
-        found += _pe_thunks(image, libraries[-1], desc[0] or desc[4], len(found))
-    if rva:
-        raise Unreadable(f"the import table holds more than {MAX_TABLE} libraries")
-    return libraries, found
+    return _import_table(image, rva) if rva else ([], [])
+
+
+def _holder(image: PeImage, rva: int) -> PeSection | None:
+    return next((s for s in image.sections if s.va <= rva < s.va + max(s.vsize, s.rawsize)), None)
 
 
 def _pe_target_kind(image: PeImage, table: ExportTable, target: int) -> str:
-    if table.own.offset <= target < table.own.offset + table.own.size:
-        return "unknown"
-    holder = next((s for s in image.sections if s.va <= target < s.va + max(s.vsize, s.rawsize)), None)
+    holder = None if table.own.offset <= target < table.own.offset + table.own.size else _holder(image, target)
     if holder is None:
         return "unknown"
     return "function" if holder.flags & SCN_EXECUTE else "data"
@@ -772,13 +955,15 @@ def _pe_export(image: PeImage, table: ExportTable, n: int) -> dict:
     return {"name": name, "kind": _pe_target_kind(image, table, _word(image, "I", table.functions + 4 * index))}
 
 
+def _export_table(image: PeImage, rva: int, size: int) -> list[dict]:
+    e = image.r.unpack("IIHHIIIIIII", _at(image, rva, 40))
+    table = ExportTable(Table(rva, size), e[6], *e[8:11])
+    return [_pe_export(image, table, n) for n in range(bounded(e[7], MAX_SYMBOL_ENTRIES, "export names"))]
+
+
 def _pe_exports(image: PeImage) -> list[dict]:
     rva, size = _directory(image, 0)
-    if rva == 0:
-        return []
-    e = image.r.unpack("IIHHIIIIIII", _at(image, rva, 40))
-    table = ExportTable(Table(rva, size), e[6], e[8], e[9], e[10])
-    return [_pe_export(image, table, n) for n in range(bounded(e[7], MAX_SYMBOL_ENTRIES, "export names"))]
+    return _export_table(image, rva, size) if rva else []
 
 
 def _pe_parts(image: PeImage, part: dict) -> None:
@@ -789,10 +974,14 @@ def _pe_parts(image: PeImage, part: dict) -> None:
     part["exports"] = guarded(part, "exports", lambda: _pe_exports(image))
 
 
+def _pe_slice(h: PeHeader) -> dict:
+    return new_slice(PE_MACHINES.get(h.machine, "unknown"), h.machine, h.bits, True, _pe_kind(h.flags))
+
+
 def pe(data: bytes) -> list[dict]:
     r = Reader(data, True)
     h = _pe_header(r, pe_offset(data))
-    part = new_slice(PE_MACHINES.get(h.machine, "unknown"), h.machine, h.bits, True, _pe_kind(h.flags))
+    part = _pe_slice(h)
     part["notes"] = guarded(part, "notes", lambda: _pe_notes(r, h)) or []
     image = guarded(part, "sections", lambda: _pe_image(r, h))
     if image is not None:
@@ -800,43 +989,63 @@ def pe(data: bytes) -> list[dict]:
     return [finish(part, r)]
 
 
+def _is_elf(head: bytes) -> bool:
+    return head[:4] == b"\x7fELF"
+
+
+def _is_thin(head: bytes) -> bool:
+    return len(head) >= 4 and int.from_bytes(head[:4], "little") in MACHO_THIN
+
+
+def _is_fat(head: bytes) -> bool:
+    magic = int.from_bytes(head[:4], "big")
+    return magic == FAT_MAGIC_64 or (magic == FAT_MAGIC and 1 <= int.from_bytes(head[4:8], "big") <= MAX_FAT_SLICES)
+
+
+def _is_pe(head: bytes) -> bool:
+    return pe_offset(head) is not None
+
+
 PARSERS = {"elf": elf, "mach-o": macho, "mach-o-fat": fat, "pe": pe}
+DETECTORS = (("elf", _is_elf), ("mach-o", _is_thin), ("mach-o-fat", _is_fat), ("pe", _is_pe))
 
 
 def detect(head: bytes) -> str | None:
-    if head[:4] == b"\x7fELF":
-        return "elf"
-    if len(head) >= 4 and int.from_bytes(head[:4], "little") in MACHO_THIN:
-        return "mach-o"
-    if head[:4] == b"\xca\xfe\xba\xbf" or (head[:4] == b"\xca\xfe\xba\xbe" and
-                                          1 <= int.from_bytes(head[4:8], "big") <= MAX_FAT_SLICES):
-        return "mach-o-fat"
-    return "pe" if pe_offset(head) is not None else None
+    return next((name for name, test in DETECTORS if test(head)), None)
 
 
 def strings(data: bytes) -> dict:
     found, cut = {}, 0
     for m in STRING_RUN.finditer(data):
-        run = m.group()
-        cut += len(run) > MAX_STRING
-        text = run[:MAX_STRING].decode("ascii")
+        cut += len(m.group()) > MAX_STRING
+        text = m.group()[:MAX_STRING].decode("ascii")
         if text not in found and len(found) >= MAX_STRINGS:
             return {"items": list(found), "truncated": True, "cut": cut}
         found[text] = None
     return {"items": list(found), "truncated": False, "cut": cut}
 
 
-def _open(src: Path, rel: str) -> int:
+def _plain(rel: str) -> list[str]:
     parts = rel.split("/")
     if any(p in ("", ".", "..") for p in parts):
         raise OSError(0, "not a plain relative path")
-    fd = os.open(src, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    return parts
+
+
+def _step(fd: int, name: str) -> int:
     try:
-        for part in parts[:-1]:
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = nxt
-        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        return os.open(name, DIR_FLAGS, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _open(src: Path, rel: str) -> int:
+    parts = _plain(rel)
+    fd = os.open(src, DIR_FLAGS)
+    for name in parts[:-1]:
+        fd = _step(fd, name)
+    try:
+        return os.open(parts[-1], FILE_FLAGS, dir_fd=fd)
     finally:
         os.close(fd)
 
@@ -872,15 +1081,32 @@ def read_binary(src: Path, record: dict, kind: str) -> dict:
     return entry
 
 
+def _export_names(slices: list[dict]) -> set[str]:
+    return {e["name"] for s in slices for e in s["exports"] or ()}
+
+
+def _library_names(slices: list[dict]) -> set[str]:
+    return {name for s in slices for name in s["libraries"] or ()}
+
+
+def _flags(texts: list[str]) -> set[str]:
+    return {f for t in texts for f in FLAG.findall(t)}
+
+
+def _usage_lines(texts: list[str]) -> set[str]:
+    return {t.strip() for t in texts if t.strip().lower().startswith(USAGE)}
+
+
+def _capped(lists: dict[str, set[str]]) -> dict:
+    return {**{k: sorted(v)[:MAX_KEPT] for k, v in lists.items()},
+            "truncated": any(len(v) > MAX_KEPT for v in lists.values())}
+
+
 def _surface(binaries: list[dict]) -> dict:
     slices = [s for b in binaries for s in b["slices"]]
     texts = [t for b in binaries for t in b["strings"]["items"]]
-    lists = {"exports": {e["name"] for s in slices for e in s["exports"] or ()},
-             "libraries": {name for s in slices for name in s["libraries"] or ()},
-             "flags": {f for t in texts for f in FLAG.findall(t)},
-             "usage_lines": {t.strip() for t in texts if t.strip().lower().startswith(USAGE)}}
-    return {**{k: sorted(v)[:MAX_KEPT] for k, v in lists.items()},
-            "truncated": any(len(v) > MAX_KEPT for v in lists.values())}
+    return _capped({"exports": _export_names(slices), "libraries": _library_names(slices), "flags": _flags(texts),
+                    "usage_lines": _usage_lines(texts)})
 
 
 def _with_problems(b: dict) -> bool:
@@ -900,13 +1126,12 @@ class _Scan:
         if record["bytes"] > MAX_BINARY_BYTES:
             self.unknowns.append(f"{record['path']}: {record['bytes']} bytes is over the limit of {MAX_BINARY_BYTES}; "
                                  "the reader did not read it")
-            self.unread += 1
-            return True
-        if len(self.binaries) >= MAX_BINARIES:
+        elif len(self.binaries) >= MAX_BINARIES:
             self.over_count += 1
-            self.unread += 1
-            return True
-        return False
+        else:
+            return False
+        self.unread += 1
+        return True
 
     def visit(self, record: dict) -> None:
         if record["sha256"] is None:
@@ -922,17 +1147,19 @@ class _Scan:
             lines.append(f"{self.no_digest} inventory files have no SHA-256; the reader did not open them")
         if self.over_count:
             lines.append(f"{self.over_count} binaries over the limit of {MAX_BINARIES} are not read")
-        lines += dict.fromkeys(FORMAT_UNKNOWNS[f] for f in sorted({b["format"] for b in self.binaries}))
-        return lines
+        return lines + list(dict.fromkeys(FORMAT_UNKNOWNS[b["format"]] for b in self.binaries))
+
+    def _summary(self, surface: dict) -> dict:
+        found = self.binaries
+        return {"binaries": len(found), "slices": sum(len(b["slices"]) for b in found),
+                "with_problems": sum(1 for b in found if _with_problems(b)), "unread": self.unread,
+                "exports": len(surface["exports"]), "libraries": len(surface["libraries"]),
+                "strings": sum(len(b["strings"]["items"]) for b in found)}
 
     def result(self) -> dict:
         surface = _surface(self.binaries)
-        summary = {"binaries": len(self.binaries), "slices": sum(len(b["slices"]) for b in self.binaries),
-                   "with_problems": sum(1 for b in self.binaries if _with_problems(b)), "unread": self.unread,
-                   "exports": len(surface["exports"]), "libraries": len(surface["libraries"]),
-                   "strings": sum(len(b["strings"]["items"]) for b in self.binaries)}
-        return {"schema_version": SCHEMA_VERSION, "summary": summary, "binaries": self.binaries, "surface": surface,
-                "unknowns": self._unknowns()}
+        return {"schema_version": SCHEMA_VERSION, "summary": self._summary(surface), "binaries": self.binaries,
+                "surface": surface, "unknowns": self._unknowns()}
 
 
 def analyze(src: Path, files: list[dict]) -> dict:

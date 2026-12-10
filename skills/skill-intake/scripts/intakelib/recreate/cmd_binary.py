@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 from .. import task
 from ..task import TaskError
@@ -42,16 +43,27 @@ def _summary_line(s: dict) -> str:
             f"{s['unread']} unread")
 
 
-def _publish(t: task.Task, doc: dict, full: bool) -> int:
-    path = t.c / RECORD
+def _schema_failure(path: Path, doc: dict) -> str | None:
     try:
         state.validate(path, doc, "binary")
     except state.SchemaFailure as e:
-        print(f"recreate binary: internal error: {e}", file=sys.stderr)
+        return str(e)
+    return None
+
+
+def _output(path: Path, doc: dict, full: bool) -> str:
+    return json.dumps(doc, indent=2, sort_keys=True) if full else capabilities.brief({"artifact": str(path),
+                                                                                       **doc["summary"]})
+
+
+def _publish(t: task.Task, doc: dict, full: bool) -> int:
+    path = t.c / RECORD
+    failure = _schema_failure(path, doc)
+    if failure:
+        print(f"recreate binary: internal error: {failure}", file=sys.stderr)
         return 1
     authority.record(t, path, doc)
-    print(json.dumps(doc, indent=2, sort_keys=True) if full else capabilities.brief({"artifact": str(path),
-                                                                                      **doc["summary"]}))
+    print(_output(path, doc, full))
     print(_summary_line(doc["summary"]), file=sys.stderr)
     return 0
 
