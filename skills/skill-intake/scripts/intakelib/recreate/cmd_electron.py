@@ -48,12 +48,16 @@ def _publish(t: task.Task, doc: dict, full: bool) -> int:
         print(f"recreate electron: internal error: {e}", file=sys.stderr)
         return 1
     authority.record(t, t.c / RECORD, doc)
-    print(json.dumps(doc, indent=2, sort_keys=True) if full
-          else capabilities.brief({"artifact": str(t.c / RECORD), **doc["summary"]}))
+    _report(t, doc, full)
+    return 0
+
+
+def _report(t: task.Task, doc: dict, full: bool) -> None:
     s = doc["summary"]
+    print(json.dumps(doc, indent=2, sort_keys=True) if full
+          else capabilities.brief({"artifact": str(t.c / RECORD), **s}))
     print(f"recreate electron: {s['apps']} apps, {s['channels']} channels ({s['paired']} paired), "
           f"{s['wires']} fuse wires, {s['unknowns']} unknowns", file=sys.stderr)
-    return 0
 
 
 def run(args) -> int:

@@ -100,13 +100,17 @@ def _u32(body: bytes, at: int) -> int:
     return struct.unpack_from("<I", body, at)[0]
 
 
-def _header_doc(raw: bytes) -> dict:
+def _parsed_header(raw: bytes):
     try:
-        doc = json.loads(raw.decode("utf-8"))
+        return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as e:
         raise Damaged(f"the archive header is not JSON ({e})") from None
     except RecursionError:
         raise OverLimit("the archive header nests too deep") from None
+
+
+def _header_doc(raw: bytes) -> dict:
+    doc = _parsed_header(raw)
     try:
         app_scan.require_shallow(doc)
     except ValueError as e:
@@ -116,7 +120,7 @@ def _header_doc(raw: bytes) -> dict:
     return doc
 
 
-def _header(body: bytes) -> tuple[dict, int]:
+def _header_size(body: bytes) -> int:
     if _u32(body, 0) != 4:
         raise Damaged("the archive does not start with a size record of 4 bytes")
     size = _u32(body, 4)
@@ -124,6 +128,11 @@ def _header(body: bytes) -> tuple[dict, int]:
         raise OverLimit(f"the archive header is over {MAX_HEADER_BYTES} bytes")
     if 8 + size > len(body):
         raise Damaged("the archive header runs past the end of the file")
+    return size
+
+
+def _header(body: bytes) -> tuple[dict, int]:
+    size = _header_size(body)
     length = _u32(body, 12)
     if 8 + length > size:
         raise Damaged("the header text runs past the header record")
@@ -160,12 +169,16 @@ class _Walk:
             for name, node in folder.items():
                 self.entry(prefix + _plain_name(name), node)
 
-    def entry(self, path: str, node) -> None:
+    def counted(self, path: str, node) -> dict:
         self.count += 1
         if self.count > MAX_MEMBERS:
             raise OverLimit(f"the archive has more than {MAX_MEMBERS} members")
         if not isinstance(node, dict):
             raise Damaged(f"the archive member {path} is not an object")
+        return node
+
+    def entry(self, path: str, raw) -> None:
+        node = self.counted(path, raw)
         if isinstance(node.get("files"), dict):
             self.stack.append((path + "/", node["files"]))
         elif "link" in node:
@@ -203,24 +216,38 @@ def _member(archive: Archive, path: str) -> bytes:
     return archive.data[offset:offset + size]
 
 
-def _open_beneath(q: Path, rel: str) -> int:
-    parts = rel.split("/")
-    fd = os.open(q, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+def _open_dir(name, fd: int | None) -> int:
+    return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+
+
+def _descend(fd: int, part: str) -> int:
     try:
-        for part in parts[:-1]:
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = nxt
+        return _open_dir(part, fd)
+    finally:
+        os.close(fd)
+
+
+def _open_beneath(q: Path, parts: list[str]) -> int:
+    fd = _open_dir(q, None)
+    for part in parts[:-1]:
+        fd = _descend(fd, part)
+    try:
         return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
     finally:
         os.close(fd)
 
 
-def _open_file(q: Path, rel: str):
-    if any(p in ("", ".", "..") for p in rel.split("/")):
+def _plain_parts(rel: str) -> list[str]:
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts):
         raise SourceChanged(f"{rel} is not a plain path in the quarantine")
+    return parts
+
+
+def _open_file(q: Path, rel: str):
+    parts = _plain_parts(rel)
     try:
-        fh = os.fdopen(_open_beneath(q, rel), "rb")
+        fh = os.fdopen(_open_beneath(q, parts), "rb")
     except OSError as e:
         raise SourceChanged(f"{rel} in the quarantine cannot be read ({e.strerror})") from None
     if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
@@ -242,16 +269,25 @@ def read_verified(q: Path, record: dict) -> bytes:
     return data
 
 
-def _wire(buf: bytes, at: int, offset: int, name: str) -> dict:
+def _wire_body(buf: bytes, at: int) -> tuple[int, bytes] | None:
     head = at + len(SENTINEL)
     version, length = (buf[head], buf[head + 1]) if head + 2 <= len(buf) else (0, 0)
     body = buf[head + 2:head + 2 + length]
-    if not 1 <= version <= MAX_WIRE_VERSION or length == 0 or len(body) < length:
-        return {"file": name, "offset": offset, "status": "invalid", "version": None, "fuses": []}
+    valid = 1 <= version <= MAX_WIRE_VERSION and 0 < length == len(body)
+    return (version, body) if valid else None
+
+
+def _fuse_rows(version: int, body: bytes) -> list[dict]:
     names = FUSES_V1 if version == 1 else ()
-    fuses = [{"index": i, "name": names[i] if i < len(names) else None, "state": STATES.get(b, "unknown")}
-             for i, b in enumerate(body)]
-    return {"file": name, "offset": offset, "status": "read", "version": version, "fuses": fuses}
+    return [{"index": i, "name": names[i] if i < len(names) else None, "state": STATES.get(b, "unknown")}
+            for i, b in enumerate(body)]
+
+
+def _wire(buf: bytes, at: int, offset: int, name: str) -> dict:
+    found = _wire_body(buf, at)
+    if found is None:
+        return {"file": name, "offset": offset, "status": "invalid", "version": None, "fuses": []}
+    return {"file": name, "offset": offset, "status": "read", "version": found[0], "fuses": _fuse_rows(*found)}
 
 
 class _WireScan:
@@ -443,18 +479,29 @@ class _Scanner:
         self.scan.loads.extend({"file": path, "method": m, "target": t} for m, t in facts.loads)
 
 
-def _ipc(calls: list[tuple[str, str, str, str | None]]) -> dict:
-    channels: dict[str, dict] = {}
-    dynamic = []
-    for file, side, method, name in calls:
+class _Channels:
+    def __init__(self) -> None:
+        self.channels: dict[str, dict] = {}
+        self.dynamic: list[dict] = []
+
+    def add(self, file: str, side: str, method: str, name: str | None) -> None:
         site = {"file": file, "method": method}
         if name is None:
-            dynamic.append({**site, "side": side})
-            continue
-        entry = channels.setdefault(name, {"name": name, "main": [], "renderer": []})
+            self.dynamic.append({**site, "side": side})
+            return
+        entry = self.channels.setdefault(name, {"name": name, "main": [], "renderer": []})
         entry[side] += [] if site in entry[side] else [site]
-    rows = [{**c, "paired": bool(c["main"] and c["renderer"])} for _, c in sorted(channels.items())]
-    return {"channels": rows, "dynamic": dynamic}
+
+    def doc(self) -> dict:
+        rows = [{**c, "paired": bool(c["main"] and c["renderer"])} for _, c in sorted(self.channels.items())]
+        return {"channels": rows, "dynamic": self.dynamic}
+
+
+def _ipc(calls: list[tuple[str, str, str, str | None]]) -> dict:
+    channels = _Channels()
+    for call in calls:
+        channels.add(*call)
+    return channels.doc()
 
 
 def _describe(app: AppFiles, unknowns: list[str]) -> dict:
@@ -475,17 +522,19 @@ def _readable(record: dict, limit: int) -> bool:
     return record["sha256"] is not None and record["bytes"] <= limit
 
 
-def _archive_app(q: Path, record: dict, unknowns: list[str]) -> AppFiles:
-    path = record["path"]
+def _load_archive(q: Path, record: dict) -> Archive:
     if _readable(record, MAX_ARCHIVE_BYTES):
-        archive = read_archive(read_verified(q, record))
-    else:
-        archive = Archive("unread", f"the inventory holds no digest of it, or it is over {MAX_ARCHIVE_BYTES} bytes",
-                          {}, [], [], b"")
+        return read_archive(read_verified(q, record))
+    reason = f"the inventory holds no digest of it, or it is over {MAX_ARCHIVE_BYTES} bytes"
+    return Archive("unread", reason, {}, [], [], b"")
+
+
+def _archive_app(q: Path, record: dict, unknowns: list[str]) -> AppFiles:
+    archive = _load_archive(q, record)
     if archive.status != "read":
-        unknowns.append(f"{path}: the archive is {archive.status}: {archive.reason}")
+        unknowns.append(f"{record['path']}: the archive is {archive.status}: {archive.reason}")
     sizes = {p: size for p, (_, size) in archive.members.items()}
-    return AppFiles(path, "archive", _archive_doc(archive), sizes, partial(_member, archive), [])
+    return AppFiles(record["path"], "archive", _archive_doc(archive), sizes, partial(_member, archive), [])
 
 
 def _uses_electron(rel: str, doc: dict) -> bool:
@@ -497,9 +546,13 @@ def _folder_bytes(q: Path, records: dict[str, dict], rel: str) -> bytes:
     return read_verified(q, records[rel])
 
 
-def _folder_files(q: Path, root: str, files: list[dict]) -> AppFiles:
+def _inside(root: str, files: list[dict]) -> dict[str, dict]:
     prefix = root + "/" if root else ""
-    inside = {f["path"][len(prefix):]: f for f in files if f["path"].startswith(prefix)}
+    return {f["path"][len(prefix):]: f for f in files if f["path"].startswith(prefix)}
+
+
+def _folder_files(q: Path, root: str, files: list[dict]) -> AppFiles:
+    inside = _inside(root, files)
     sizes = {rel: f["bytes"] for rel, f in inside.items() if f["sha256"] is not None}
     unread = [rel for rel, f in inside.items() if f["sha256"] is None]
     return AppFiles(root, "folder", None, sizes, partial(_folder_bytes, q, inside), unread)
@@ -532,13 +585,18 @@ def _search(q: Path, record: dict) -> tuple[list[dict], bool]:
     return wires, more
 
 
-def _fuses(q: Path, files: list[dict], unknowns: list[str]) -> dict:
+def _search_all(q: Path, records: list[dict], unknowns: list[str]) -> list[dict]:
     wires: list[dict] = []
-    unread = sorted(f["path"] for f in files if not _readable(f, MAX_BINARY_BYTES))
-    for record in (f for f in files if _readable(f, MAX_BINARY_BYTES)):
+    for record in records:
         found, more = _search(q, record)
         wires += found
         unknowns += [f"{record['path']}: more than {MAX_WIRES} fuse wires; the rest are not listed"] if more else []
+    return wires
+
+
+def _fuses(q: Path, files: list[dict], unknowns: list[str]) -> dict:
+    wires = _search_all(q, [f for f in files if _readable(f, MAX_BINARY_BYTES)], unknowns)
+    unread = sorted(f["path"] for f in files if not _readable(f, MAX_BINARY_BYTES))
     if unread:
         unknowns.append(f"{len(unread)} files were not searched for the fuse wire: see fuses.unread")
     return {"wires": wires, "unread": unread}
