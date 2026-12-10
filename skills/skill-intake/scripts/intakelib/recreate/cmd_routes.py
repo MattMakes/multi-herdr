@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import sys
@@ -54,12 +55,17 @@ def _parsed(name: str, body: bytes, kind: str) -> dict:
         raise TaskError(f"refused: {name} is damaged: {e}") from None
 
 
-def _input(t: task.Task, name: str, kind: str, hint: str) -> tuple[dict, str]:
+class Loaded(NamedTuple):
+    doc: dict
+    sha256: str
+
+
+def _input(t: task.Task, name: str, kind: str, hint: str) -> Loaded:
     path = t.c / name
     if not path.is_file():
         raise TaskError(f"no {name} in {t.c}; {hint}")
     body = authority.check(t, path, retry=False)
-    return _parsed(name, body, kind), hashlib.sha256(body).hexdigest()
+    return Loaded(_parsed(name, body, kind), hashlib.sha256(body).hexdigest())
 
 
 def _capture(t: task.Task, cid: str) -> dict:
@@ -89,15 +95,20 @@ class Reader:
         except TaskError:
             return None
 
+    def _fetch(self, stored: dict, rel: str) -> bytes | None:
+        return None if stored["bytes"] > self.limit else self._body(rel)
+
     def read(self, origin: str, path: str, stored: dict, rel: str) -> Source | None:
-        if stored["bytes"] > self.limit:
-            return self._skip(origin, path, "too-large")
-        body = self._body(rel)
+        body = self._fetch(stored, rel)
         if body is None:
-            return self._skip(origin, path, "unreadable")
-        if hashlib.sha256(body).hexdigest() != stored["sha256"]:
-            raise TaskError(f"refused: {path} {_DIFFERS[origin]}")
-        return Source(origin, path, body.decode("utf-8", errors="replace"))
+            return self._skip(origin, path, "too-large" if stored["bytes"] > self.limit else "unreadable")
+        return _checked(Source(origin, path, body.decode("utf-8", errors="replace")), body, stored["sha256"])
+
+
+def _checked(src: Source, body: bytes, sha256: str) -> Source:
+    if hashlib.sha256(body).hexdigest() != sha256:
+        raise TaskError(f"refused: {src.path} {_DIFFERS[src.origin]}")
+    return src
 
 
 _DIFFERS = {"tree": "in the quarantine differs from its inventory record; routes reads only the acquired bytes",
@@ -139,16 +150,22 @@ def _scan(sources: Iterator[Source | None], first: list[dict], limit: int) -> Sc
     return Scan(rows[:limit], len(rows) > limit, counts["tree"], counts["script"])
 
 
-def _unknowns(scan: Scan, unread: list[dict], limit: int) -> list[str]:
+class Found(NamedTuple):
+    scan: Scan
+    unread: list[dict]
+
+
+def _unknowns(found: Found, limit: int) -> list[str]:
     out = [STATIC, PREFIX, DYNAMIC]
-    out += [f"{len(unread)} file(s) were not read, so their routes are not listed."] if unread else []
-    out += [f"The scan stopped at {limit} routes; later files were not read."] if scan.truncated else []
-    return out + ([NONE_FOUND] if not scan.rows else [])
+    out += [f"{len(found.unread)} file(s) were not read, so their routes are not listed."] if found.unread else []
+    out += [f"The scan stopped at {limit} routes; later files were not read."] if found.scan.truncated else []
+    return out + ([NONE_FOUND] if not found.scan.rows else [])
 
 
-def _summary(scan: Scan, groups: int, unread: int, edits: int) -> dict:
+def _summary(found: Found, groups: int, edits: int) -> dict:
+    scan = found.scan
     return {"routes": len(scan.rows), "groups": groups, "files": scan.files, "scripts": scan.scripts,
-            "unread": unread, "truncated": scan.truncated, "edits": edits}
+            "unread": len(found.unread), "truncated": scan.truncated, "edits": edits}
 
 
 class Inputs(NamedTuple):
@@ -158,27 +175,41 @@ class Inputs(NamedTuple):
     digests: dict
 
 
+def _digests(inventory: Loaded, caps: Loaded, captures: list[tuple[str, dict]]) -> dict:
+    return {"inventory_sha256": inventory.sha256, "capability_list_sha256": caps.sha256,
+            "captures": [c for c, _ in captures]}
+
+
 def _inputs(t: task.Task) -> Inputs:
-    inventory, inv_sha = _input(t, "inventory.json", "app-inventory", "run recreate acquire first")
-    caps, caps_sha = _input(t, "capabilities.json", "capability-list", "run recreate capabilities first")
+    inventory = _input(t, "inventory.json", "app-inventory", "run recreate acquire first")
+    caps = _input(t, "capabilities.json", "capability-list", "run recreate capabilities first")
     captures = _captures(t)
-    digests = {"inventory_sha256": inv_sha, "capability_list_sha256": caps_sha, "captures": [c for c, _ in captures]}
-    return Inputs(inventory, caps, captures, digests)
+    return Inputs(inventory.doc, caps.doc, captures, _digests(inventory, caps, captures))
+
+
+def _found(t: task.Task, args, given: Inputs) -> Found:
+    reader = Reader(t, args.max_file_bytes)
+    files = given.inventory["files"]
+    sources = itertools.chain(_tree(reader, files), _scripts(reader, given.captures))
+    return Found(_scan(sources, routes.unique(_file_rows(files)), args.max_routes), reader.unread)
+
+
+def _head(t: task.Task, args, given: Inputs) -> dict:
+    return {"schema_version": 1, "task_id": t.id, "inputs": given.digests,
+            "limits": {"max_file_bytes": args.max_file_bytes, "max_routes": args.max_routes}}
+
+
+def _body(found: Found, groups: dict, limit: int) -> dict:
+    return {"routes": found.scan.rows, "groups": [g.record(name) for name, g in groups.items()],
+            "unread": found.unread, "edits": None, "unknowns": _unknowns(found, limit)}
 
 
 def _analyze(t: task.Task, args, given: Inputs) -> tuple[dict, list[dict]]:
-    reader = Reader(t, args.max_file_bytes)
-    sources = (s for part in (_tree(reader, given.inventory["files"]), _scripts(reader, given.captures))
-               for s in part)
-    scan = _scan(sources, routes.unique(_file_rows(given.inventory["files"])), args.max_routes)
-    groups = routes.grouped(scan.rows)
+    found = _found(t, args, given)
+    groups = routes.grouped(found.scan.rows)
     edits = routes.propose(groups, given.caps["capabilities"])
-    doc = {"schema_version": 1, "task_id": t.id, "inputs": given.digests,
-           "limits": {"max_file_bytes": args.max_file_bytes, "max_routes": args.max_routes},
-           "summary": _summary(scan, len(groups), len(reader.unread), len(edits)), "routes": scan.rows,
-           "groups": [g.record(name) for name, g in groups.items()], "unread": reader.unread,
-           "edits": None, "unknowns": _unknowns(scan, reader.unread, args.max_routes)}
-    return doc, edits
+    summary = _summary(found, len(groups), len(edits))
+    return {**_head(t, args, given), "summary": summary, **_body(found, groups, args.max_routes)}, edits
 
 
 def _edits_doc(edits: list[dict]) -> dict | None:

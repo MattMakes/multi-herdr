@@ -173,19 +173,36 @@ def _group_value(m: re.Match, name: str) -> str | None:
     return m.groupdict().get(name)
 
 
-def _match_row(rule: Rule, m: re.Match, lines: Lines, where: tuple[str, str]) -> dict | None:
-    found = normalize(m.group("v"), m.group("q"), rule)
-    if found is None:
-        return None
-    pattern, confidence = found
-    method = _method(_group_value(m, "m"))
-    hint = _hint(rule, _group_value(m, "k"), lines.around(m.start(), m.end()))
-    source = _source(*where, lines.number(m.start()))
-    return _row(pattern, method, classify(rule, pattern, method, hint), confidence, rule.name, source)
+class Hit(NamedTuple):
+    rule: Rule
+    match: re.Match
+    lines: Lines
+    where: tuple[str, str]
+
+    def method(self) -> str | None:
+        return _method(_group_value(self.match, "m"))
+
+    def hint(self) -> str | None:
+        nearby = self.lines.around(self.match.start(), self.match.end())
+        return _hint(self.rule, _group_value(self.match, "k"), nearby)
+
+    def source(self) -> dict:
+        return _source(*self.where, self.lines.number(self.match.start()))
+
+
+def _hit_row(hit: Hit, pattern: str, confidence: str) -> dict:
+    method = hit.method()
+    kind = classify(hit.rule, pattern, method, hit.hint())
+    return _row(pattern, method, kind, confidence, hit.rule.name, hit.source())
+
+
+def _match_row(hit: Hit) -> dict | None:
+    found = normalize(hit.match.group("v"), hit.match.group("q"), hit.rule)
+    return _hit_row(hit, *found) if found else None
 
 
 def _rule_rows(rule: Rule, lines: Lines, where: tuple[str, str]) -> list[dict]:
-    rows = (_match_row(rule, m, lines, where) for m in rule.regex.finditer(lines.text))
+    rows = (_match_row(Hit(rule, m, lines, where)) for m in rule.regex.finditer(lines.text))
     return [r for r in rows if r]
 
 
@@ -325,18 +342,9 @@ def _kept_group(by: dict[str, list[str]]) -> str:
     return min(by, key=lambda g: (-len(by[g]), g))
 
 
-def _part(group: str, files: list[str], groups: dict[str, Group], ids: Ids) -> dict:
-    cid = ids.fresh(group)
-    groups[group].candidates.append(cid)
-    return {"capability_id": cid, "files": files, **_head(group, len(groups[group].rows))}
-
-
-def _split(cid: str, by: dict[str, list[str]], groups: dict[str, Group], ids: Ids) -> dict | None:
-    kept = _kept_group(by)
-    groups[kept].candidates.append(cid)
-    parts = [_part(g, files, groups, ids) for g, files in by.items() if g != kept]
+def _split_edit(cid: str, count: int, parts: list[dict]) -> dict | None:
     return {"op": "split", "capability_id": cid, "parts": parts,
-            "reason": f"the files of {cid} hold {len(by)} route groups"} if parts else None
+            "reason": f"the files of {cid} hold {count} route groups"} if parts else None
 
 
 def _target(group: Group, new: set[str]) -> str:
@@ -350,29 +358,47 @@ def _merge(name: str, group: Group, new: set[str]) -> dict | None:
             "reason": f"the route group {name} spans {len(rest) + 1} capabilities"} if rest else None
 
 
-def _add(name: str, group: Group, ids: Ids) -> dict:
-    cid = ids.fresh(name)
-    group.candidates.append(cid)
+def _add_edit(name: str, cid: str, group: Group) -> dict:
     return {"op": "add", "capability_id": cid, "kind": "feature", **_head(name, len(group.rows)),
             "captures": group.captures(), "reason": f"the route group {name} is found in stored scripts only"}
 
 
-def _splits(groups: dict[str, Group], caps: list[dict], ids: Ids) -> list[dict]:
-    by_cap = _by_capability(_file_groups(groups), _owners(caps))
-    return [e for e in (_split(cid, by, groups, ids) for cid, by in by_cap.items()) if e]
+def _present(edits) -> list[dict]:
+    return [e for e in edits if e]
 
 
-def _merges(groups: dict[str, Group], new: set[str]) -> list[dict]:
-    return [e for e in (_merge(n, g, new) for n, g in groups.items() if g.candidates) if e]
+class Proposer:
+    def __init__(self, groups: dict[str, Group], existing: set[str]):
+        self.groups = groups
+        self.ids = Ids(existing)
+        self.new: set[str] = set()
 
+    def _fresh(self, group: str) -> str:
+        cid = self.ids.fresh(group)
+        self.new.add(cid)
+        self.groups[group].candidates.append(cid)
+        return cid
 
-def _adds(groups: dict[str, Group], ids: Ids) -> list[dict]:
-    return [_add(n, g, ids) for n, g in groups.items() if not g.files() and g.captures()]
+    def _part(self, group: str, files: list[str]) -> dict:
+        return {"capability_id": self._fresh(group), "files": files, **_head(group, len(self.groups[group].rows))}
+
+    def _split(self, cid: str, by: dict[str, list[str]]) -> dict | None:
+        kept = _kept_group(by)
+        self.groups[kept].candidates.append(cid)
+        return _split_edit(cid, len(by), [self._part(g, files) for g, files in by.items() if g != kept])
+
+    def splits(self, by_cap: dict[str, dict[str, list[str]]]) -> list[dict]:
+        return _present(self._split(cid, by) for cid, by in by_cap.items())
+
+    def merges(self) -> list[dict]:
+        return _present(_merge(n, g, self.new) for n, g in self.groups.items() if g.candidates)
+
+    def adds(self) -> list[dict]:
+        return [_add_edit(n, self._fresh(n), g) for n, g in self.groups.items() if not g.files() and g.captures()]
 
 
 def propose(groups: dict[str, Group], caps: list[dict]) -> list[dict]:
-    existing = {c["capability_id"] for c in caps}
-    ids = Ids(existing)
-    splits = _splits(groups, caps, ids)
-    merges = _merges(groups, ids.taken - existing - capabilities.FOLDER_EXCLUDED_IDS)
-    return splits + merges + _adds(groups, ids)
+    proposer = Proposer(groups, {c["capability_id"] for c in caps})
+    splits = proposer.splits(_by_capability(_file_groups(groups), _owners(caps)))
+    merges = proposer.merges()
+    return splits + merges + proposer.adds()
