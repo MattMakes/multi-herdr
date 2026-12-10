@@ -1162,14 +1162,19 @@ def _tree(inputs: Inputs, unknowns: Unknowns) -> _Tree:
 
 
 def _all_modules(graph: Graph, inputs: Inputs, tree: _Tree) -> list[tuple[Module, str | None]]:
-    reader = CaptureReader(Root(inputs.c, ()), graph)
-    tree_paths = [m.path for m, _ in tree.modules]
-    found: list[tuple[Module, str | None]] = list(tree.modules)
-    for capture in sorted(inputs.captures, key=lambda c: c.capture_id):
-        graph.counts["captures"] += 1
-        own = _capture_modules(graph, capture.capture_id, reader.originals(capture), tree_paths)
-        found += [(m, None) for m in own]
-    return found
+    own = _captured_modules(CaptureReader(Root(inputs.c, ()), graph), inputs.captures,
+                            [m.path for m, _ in tree.modules])
+    return [*tree.modules, *((m, None) for m in own)]
+
+
+def _captured_modules(reader: CaptureReader, captures: list[Capture], tree_paths: list[str]) -> list[Module]:
+    ordered = sorted(captures, key=lambda c: c.capture_id)
+    return [m for capture in ordered for m in _one_capture(reader, capture, tree_paths)]
+
+
+def _one_capture(reader: CaptureReader, capture: Capture, tree_paths: list[str]) -> list[Module]:
+    reader.graph.counts["captures"] += 1
+    return _capture_modules(reader.graph, capture.capture_id, reader.originals(capture), tree_paths)
 
 
 def _is_page(record: dict) -> bool:
@@ -1208,6 +1213,11 @@ def _module_graph(graph: Graph, inputs: Inputs, tree: _Tree) -> Builder:
     return builder
 
 
+def _workspace_nodes(graph: Graph, workspaces: dict[str, Workspace]) -> None:
+    for name, ws in sorted(workspaces.items()):
+        graph.node(f"package:{name}", "package", name, builtin=False, workspace=True, path=ws.folder)
+
+
 def build(inputs: Inputs) -> dict:
     graph = Graph(Unknowns())
     tree = _tree(inputs, graph.unknowns)
@@ -1215,7 +1225,6 @@ def build(inputs: Inputs) -> dict:
         _gyp_bindings(graph, tree.files, record["path"])
     builder = _module_graph(graph, inputs, tree)
     _tree_entries(graph, builder, inputs, tree)
-    for name, ws in sorted(tree.workspaces.items()):
-        graph.node(f"package:{name}", "package", name, builtin=False, workspace=True, path=ws.folder)
+    _workspace_nodes(graph, tree.workspaces)
     processes(graph, builder.seeds)
     return _record(graph, _sources(inputs, tree.configs, tree.workspaces))
