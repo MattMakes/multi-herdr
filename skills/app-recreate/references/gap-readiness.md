@@ -62,3 +62,60 @@ and cut.
 Not in this design: the web commands, `observe-run`, and every step after
 GATE 1. Readiness writes nothing to D, K or O, and it keeps each journey
 task for inspection.
+
+## Use
+
+`recreate readiness --journeys FILE [--base DIR] [--timeout S]`
+
+The operator runs it after a change to `recreate`, and before the first run on
+a new kind of repository. A journey source is a local tree that the operator
+trusts as a test input, or a copy of a real repository. Readiness only reads
+it, through `acquire`, like a normal run.
+
+Example journeys file:
+
+```json
+{"schema_version": 1, "journeys": [
+  {"name": "ts-cli", "source": "/work/fixtures/ts-cli"},
+  {"name": "decode-run", "source": "/work/fixtures/decode-run", "expect": {"triage": 4}}
+]}
+```
+
+Output on stderr:
+
+```
+recreate readiness: ts-cli pass: stages 12/12, determinism pass, probes 5/5
+recreate readiness: decode-run pass: stages 8/8, determinism pass, probes 5/5
+```
+
+A journey passes when each stage that ran has its expected exit code in both
+runs, the determinism result is `pass`, and each probe is `pass` or
+`not-run`. A probe that is `unknown` or `fail` fails the journey. For a
+failed journey, read `C/readiness.json`: the `detail` of a stage or probe is
+its last stderr line, and `determinism.differences` names each record that
+differs. Then open the 2 journey tasks by their `task_id`.
+
+## Limits
+
+- `status` and `next` read their records without a refusal: a changed
+  `C/gate1-packet.json` makes `next` list `triage` again. So no probe runs
+  before `status` or `next`.
+- The normalization hides each ISO time in a record. A record that changes
+  only in a time value is equal for this check.
+- A determinism failure can come from run 2 alone, because its probes run
+  there. The 2 task ids let the operator compare the records by hand.
+- Each journey adds 2 tasks to the state base. Readiness deletes nothing.
+
+## Not done
+
+- Journeys that use a git URL or a web origin: readiness promises no network.
+  A local clone is a folder source.
+- Probes after `triage` (`gate1`, roles, `handoff`, `verify`): they need an
+  operator decision in O, and readiness never writes O.
+- A probe of an interrupted record (an A entry with `previous`): readiness
+  never writes A. The authority tests cover it.
+- A conformance fixture set that ships with the skill: the fixtures are in
+  `tests/skills/app-recreate/test_gap_readiness.py`, and a file in the skill
+  folder changes the skill digest. The integration task decides.
+- An entry in `recreate next`: readiness is an operator check, not a step of
+  a task. See the requests file of G-22.
