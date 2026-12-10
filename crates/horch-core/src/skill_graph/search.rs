@@ -15,7 +15,8 @@ const REVERSE_DEPENDS_ON: f64 = 0.5;
 const WHEN_MATCHED: f64 = 1.5;
 const WHEN_UNMATCHED: f64 = 0.5;
 const REASON_CUES: usize = 2;
-const REASON_SKILLS: usize = 3;
+const TEAMMATE_LINKS: usize = 3;
+const BRIEF_WEIGHT: f64 = 1.0;
 
 const STOP_WORDS: &[&str] = &[
     "a", "about", "after", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been",
@@ -23,7 +24,12 @@ const STOP_WORDS: &[&str] = &[
     "is", "it", "its", "me", "my", "no", "not", "of", "on", "or", "our", "should", "so", "some",
     "than", "that", "the", "their", "them", "then", "there", "these", "this", "those", "to", "too",
     "up", "us", "was", "we", "were", "what", "when", "where", "which", "while", "who", "why",
-    "will", "with", "would", "you", "your",
+    "will", "with", "would", "you", "your", "again", "against", "because", "before", "behind",
+    "being", "between", "both", "could", "did", "done", "during", "each", "every", "first", "had",
+    "he", "her", "here", "his", "just", "left", "made", "make", "may", "might", "more", "most",
+    "must", "new", "now", "only", "other", "out", "over", "own", "per", "same", "second", "she",
+    "shall", "still", "such", "they", "through", "under", "until", "used", "very", "via", "within",
+    "without", "yet",
 ];
 
 #[derive(Debug, Clone)]
@@ -59,6 +65,10 @@ pub struct ScoreBreakdown {
 impl ScoreBreakdown {
     pub fn total(&self) -> f64 {
         self.lexical + self.specificity + self.graph + self.persona + self.project
+    }
+
+    fn text(&self) -> f64 {
+        self.lexical + self.specificity
     }
 
     fn seed(&self) -> f64 {
@@ -118,6 +128,7 @@ pub fn tokenize(text: &str) -> Vec<String> {
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .map(|t| t.trim_matches('-'))
         .filter(|t| !t.is_empty() && !STOP_WORDS.contains(t))
+        .filter(|t| !t.bytes().all(|b| b.is_ascii_digit()))
         .map(str::to_owned)
         .collect()
 }
@@ -231,6 +242,7 @@ fn skill_cues(inputs: &Inputs, graph: &SkillGraph, id: &str) -> Vec<Cue> {
 struct Index {
     cues: BTreeMap<String, Vec<Cue>>,
     counts: BTreeMap<String, usize>,
+    phrases: BTreeMap<Vec<String>, usize>,
 }
 
 impl Index {
@@ -241,17 +253,39 @@ impl Index {
             .map(|id| (id.clone(), skill_cues(inputs, graph, id)))
             .collect();
         let mut counts = BTreeMap::new();
+        let mut phrases = BTreeMap::new();
         for skill in cues.values() {
             let words: BTreeSet<&String> = skill.iter().flat_map(|c| c.words.iter()).collect();
             for word in words {
                 *counts.entry(word.clone()).or_insert(0) += 1;
             }
+            let held: BTreeSet<&Vec<String>> = skill
+                .iter()
+                .filter(|c| c.kind.has_phrase() && c.phrase.len() >= 2)
+                .map(|c| &c.phrase)
+                .collect();
+            for phrase in held {
+                *phrases.entry(phrase.clone()).or_insert(0) += 1;
+            }
         }
-        Index { cues, counts }
+        Index {
+            cues,
+            counts,
+            phrases,
+        }
+    }
+
+    fn rarity(&self, holders: Option<&usize>) -> f64 {
+        let skills = self.cues.len() as f64;
+        holders.map_or(0.0, |n| (1.0 + skills / *n as f64).ln())
     }
 
     fn specificity(&self, word: &str) -> f64 {
-        self.counts.get(word).map_or(0.0, |n| 1.0 / *n as f64)
+        self.rarity(self.counts.get(word))
+    }
+
+    fn phrase_specificity(&self, phrase: &[String]) -> f64 {
+        self.rarity(self.phrases.get(phrase))
     }
 }
 
@@ -319,7 +353,7 @@ fn lexical(index: &Index, cues: &[Cue], query: &Query) -> Lexical {
     {
         let m = matches.entry(cue.label.as_str()).or_default();
         m.raw += cue.phrase.len() as f64;
-        m.weighted += cue.phrase.iter().map(|w| index.specificity(w)).sum::<f64>();
+        m.weighted += cue.kind.weight() * index.phrase_specificity(&cue.phrase);
         m.words.push(format!("\"{}\"", cue.phrase.join(" ")));
     }
     let mut out = Lexical::default();
@@ -328,6 +362,7 @@ fn lexical(index: &Index, cues: &[Cue], query: &Query) -> Lexical {
         out.weighted += m.weighted;
         out.reason.push((label.to_owned(), m));
     }
+    out.weighted /= query.words.len().max(1) as f64;
     out.reason
         .sort_by(|a, b| b.1.weighted.total_cmp(&a.1.weighted).then(a.0.cmp(&b.0)));
     out
@@ -450,12 +485,16 @@ fn arcs_of(graph: &SkillGraph) -> Vec<Arc> {
             }
         }
     }
+    let mut degree: BTreeMap<String, usize> = BTreeMap::new();
+    for (from, _, _) in keyed.keys() {
+        *degree.entry(from.clone()).or_insert(0) += 1;
+    }
     keyed
         .into_iter()
         .map(|((from, to, label), weight)| Arc {
+            weight: weight / degree[&from] as f64,
             from,
             to,
-            weight,
             label,
         })
         .collect()
@@ -539,7 +578,8 @@ fn propagate(graph: &SkillGraph, scored: &mut BTreeMap<String, Scored>) {
     for (id, s) in scored.iter_mut() {
         let one = first.get(id).copied().unwrap_or(0.0);
         let two = second.get(id).copied().unwrap_or(0.0);
-        s.components.graph = DAMPING * one + DAMPING * DAMPING * two;
+        let cap = s.components.seed().max(0.0);
+        s.components.graph = (DAMPING * one + DAMPING * DAMPING * two).clamp(-cap, cap);
         s.graph = inflow.remove(id);
     }
 }
@@ -561,7 +601,7 @@ fn skill_reason(s: &Scored) -> String {
 }
 
 fn is_candidate(s: &Scored) -> bool {
-    s.components.seed() > 0.0 || s.components.graph > 0.0
+    s.components.text() > 0.0
 }
 
 fn by_score<T>(
@@ -575,7 +615,11 @@ fn by_score<T>(
     }
 }
 
-fn skill_hits(scored: &BTreeMap<String, Scored>, limit: usize) -> Vec<SkillHit> {
+fn skill_hits(
+    graph: &SkillGraph,
+    scored: &BTreeMap<String, Scored>,
+    limit: usize,
+) -> Vec<SkillHit> {
     let mut hits: Vec<SkillHit> = scored
         .iter()
         .filter(|(_, s)| is_candidate(s))
@@ -589,7 +633,54 @@ fn skill_hits(scored: &BTreeMap<String, Scored>, limit: usize) -> Vec<SkillHit> 
         .collect();
     hits.sort_by(by_score(|h: &SkillHit| h.score, |h| &h.id));
     hits.truncate(limit);
+    add_prerequisites(graph, &mut hits, limit);
     hits
+}
+
+fn prerequisites<'g>(graph: &'g SkillGraph, id: &str) -> Vec<&'g str> {
+    graph
+        .skills
+        .get(id)
+        .and_then(|n| n.logic.as_ref())
+        .map(|logic| {
+            logic
+                .skill_links
+                .iter()
+                .filter(|e| e.edge_type == SkillEdgeType::DependsOn)
+                .map(|e| e.target.as_str())
+                .filter(|t| *t != id && graph.skills.contains_key(*t))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn add_prerequisites(graph: &SkillGraph, hits: &mut Vec<SkillHit>, limit: usize) {
+    let mut at = 0;
+    while at < hits.len() && hits.len() < limit {
+        let parent = hits[at].clone();
+        let needed = prerequisites(graph, &parent.id);
+        let share = DAMPING * parent.score / needed.len().max(1) as f64;
+        for target in needed {
+            if hits.len() < limit && hits.iter().all(|h| h.id != target) {
+                hits.push(prerequisite_hit(target, &parent.id, share));
+            }
+        }
+        at += 1;
+    }
+}
+
+fn prerequisite_hit(id: &str, parent: &str, share: f64) -> SkillHit {
+    let components = ScoreBreakdown {
+        graph: share,
+        ..ScoreBreakdown::default()
+    };
+    SkillHit {
+        node: skill_node(id),
+        id: id.to_owned(),
+        score: components.total(),
+        components,
+        reason: format!("prerequisite: depends_on: needed by {parent}"),
+    }
 }
 
 fn when_factor(link: &TeammateLink, query: &Query, project: Option<&ProjectFacts>) -> f64 {
@@ -616,60 +707,123 @@ fn when_factor(link: &TeammateLink, query: &Query, project: Option<&ProjectFacts
     }
 }
 
-fn teammate_hit(
-    graph: &SkillGraph,
-    name: &str,
-    scored: &BTreeMap<String, Scored>,
-    query: &Query,
-    project: Option<&ProjectFacts>,
-) -> Option<TeammateHit> {
-    let mut components = ScoreBreakdown::default();
-    let mut used: Vec<(f64, String)> = Vec::new();
-    for (skill, link) in strongest_links(graph, name) {
-        let Some(s) = scored.get(skill) else { continue };
+struct Briefs {
+    words: BTreeMap<String, BTreeSet<String>>,
+    counts: BTreeMap<String, usize>,
+}
+
+impl Briefs {
+    fn build(inputs: &Inputs) -> Briefs {
+        let words: BTreeMap<String, BTreeSet<String>> = inputs
+            .teammates
+            .iter()
+            .filter_map(|t| {
+                let teammate = crate::roster::parser::parse_teammate(&t.name, &t.text).ok()?;
+                let cue = Cue::new(CueKind::Text, String::new(), &teammate.brief_description);
+                Some((t.name.clone(), cue.words))
+            })
+            .collect();
+        let mut counts = BTreeMap::new();
+        for word in words.values().flatten() {
+            *counts.entry(word.clone()).or_insert(0) += 1;
+        }
+        Briefs { words, counts }
+    }
+
+    fn score(&self, name: &str, query: &Query) -> (f64, f64) {
+        let Some(words) = self.words.get(name) else {
+            return (0.0, 0.0);
+        };
+        let matched: Vec<&String> = query.words.iter().filter(|w| words.contains(*w)).collect();
+        let weighted: f64 = matched.iter().map(|w| 1.0 / self.counts[*w] as f64).sum();
+        (
+            matched.len() as f64,
+            BRIEF_WEIGHT * weighted / query.words.len().max(1) as f64,
+        )
+    }
+}
+
+struct Ranking<'a> {
+    graph: &'a SkillGraph,
+    scored: &'a BTreeMap<String, Scored>,
+    query: &'a Query,
+    project: Option<&'a ProjectFacts>,
+    briefs: &'a Briefs,
+}
+
+struct LinkUse {
+    total: f64,
+    components: ScoreBreakdown,
+    label: String,
+}
+
+fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
+    let mut used = Vec::new();
+    for (skill, link) in strongest_links(r.graph, name) {
+        let Some(s) = r.scored.get(skill).filter(|s| is_candidate(s)) else {
+            continue;
+        };
         let relevance = ScoreBreakdown {
             persona: 0.0,
             ..s.components
         };
-        let total = relevance.total();
-        if total <= 0.0 {
-            continue;
-        }
-        let factor = link_weight(link.link_type) * when_factor(link, query, project);
+        let factor = link_weight(link.link_type) * when_factor(link, r.query, r.project);
+        let mut components = ScoreBreakdown::default();
         components.add_scaled(&relevance, factor);
-        used.push((
-            total * factor,
-            format!("{skill} ({})", link_type_name(link.link_type)),
-        ));
+        used.push(LinkUse {
+            total: components.total(),
+            components,
+            label: format!("{skill} ({})", link_type_name(link.link_type)),
+        });
     }
+    used.sort_by(|a, b| {
+        b.total
+            .total_cmp(&a.total)
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    used.truncate(TEAMMATE_LINKS);
+    used
+}
+
+fn teammate_hit(r: &Ranking, name: &str) -> Option<TeammateHit> {
+    let used = link_uses(r, name);
+    let mut components = ScoreBreakdown::default();
+    for u in &used {
+        components.add_scaled(&u.components, 1.0);
+    }
+    let (raw, weighted) = r.briefs.score(name, r.query);
+    components.lexical += raw;
+    components.specificity += weighted - raw;
     let score = components.total();
     if score <= 0.0 {
         return None;
     }
-    used.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    let named: Vec<String> = used.into_iter().take(REASON_SKILLS).map(|u| u.1).collect();
+    let mut reason: Vec<String> = Vec::new();
+    if !used.is_empty() {
+        let named: Vec<&str> = used.iter().map(|u| u.label.as_str()).collect();
+        reason.push(format!("links {}", named.join(", ")));
+    }
+    if weighted > 0.0 {
+        reason.push("brief_description matches".to_owned());
+    }
     Some(TeammateHit {
         node: teammate_node(name),
         name: name.to_owned(),
         score,
         components,
-        reason: format!("links {}", named.join(", ")),
+        reason: reason.join("; "),
     })
 }
 
-fn teammate_hits(
-    graph: &SkillGraph,
-    scored: &BTreeMap<String, Scored>,
-    query: &Query,
-    request: &SearchRequest,
-) -> Vec<TeammateHit> {
-    let mut hits: Vec<TeammateHit> = graph
+fn teammate_hits(r: &Ranking, limit: usize) -> Vec<TeammateHit> {
+    let mut hits: Vec<TeammateHit> = r
+        .graph
         .teammates
         .keys()
-        .filter_map(|name| teammate_hit(graph, name, scored, query, request.project.as_ref()))
+        .filter_map(|name| teammate_hit(r, name))
         .collect();
     hits.sort_by(by_score(|h: &TeammateHit| h.score, |h| &h.name));
-    hits.truncate(request.teammate_limit);
+    hits.truncate(limit);
     hits
 }
 
@@ -684,8 +838,16 @@ pub fn search(inputs: &Inputs, request: &SearchRequest) -> Result<SearchResponse
     let query = Query::new(&request.query);
     let mut scored = seeds(&graph, &index, &query, request);
     propagate(&graph, &mut scored);
+    let briefs = Briefs::build(inputs);
+    let ranking = Ranking {
+        graph: &graph,
+        scored: &scored,
+        query: &query,
+        project: request.project.as_ref(),
+        briefs: &briefs,
+    };
     Ok(SearchResponse {
-        skills: skill_hits(&scored, request.skill_limit),
-        teammates: teammate_hits(&graph, &scored, &query, request),
+        skills: skill_hits(&graph, &scored, request.skill_limit),
+        teammates: teammate_hits(&ranking, request.teammate_limit),
     })
 }

@@ -129,9 +129,13 @@ impl Fixture {
     }
 
     fn teammate(&self, name: &str, front: &str) {
+        self.briefed_teammate(name, "A test teammate.", front);
+    }
+
+    fn briefed_teammate(&self, name: &str, brief: &str, front: &str) {
         std::fs::write(
             self.teammate_path(name),
-            format!("---\nname: {name}\nbrief_description: A test teammate.\nagent: claude\nmodel: opus\n{front}---\nbody\n"),
+            format!("---\nname: {name}\nbrief_description: {brief}\nagent: claude\nmodel: opus\n{front}---\nbody\n"),
         )
         .unwrap();
     }
@@ -1027,17 +1031,53 @@ fn search_tokenize_lowercases_keeps_hyphenated_ids_and_drops_stop_words() {
 }
 
 #[test]
-fn search_weights_a_cue_by_the_inverse_count_of_skills_that_hold_it() {
+fn search_tokenize_drops_digit_only_tokens_and_common_ticket_words() {
+    assert_eq!(
+        tokenize("Make the 11 new tests pass 2 times via x86 within 516"),
+        ["tests", "pass", "times", "x86"]
+    );
+}
+
+fn text_score(hit: &SkillHit) -> f64 {
+    hit.components.lexical + hit.components.specificity
+}
+
+#[test]
+fn search_weights_a_cue_by_the_log_inverse_share_of_skills_that_hold_it() {
     let f = Fixture::corpus();
     let response = f.query("review");
+    let rarity = (1.0_f64 + 8.0 / 3.0).ln();
     for id in ["code-review", "security-review", "audio-review"] {
-        let c = &hit(&response, id).components;
-        let weighted = c.lexical + c.specificity;
+        let h = hit(&response, id);
         assert!(
-            (weighted - c.lexical / 3.0).abs() < 1e-9,
-            "{id}: {c:?}: 3 skills hold \"review\""
+            (text_score(h) - h.components.lexical * rarity).abs() < 1e-9,
+            "{id}: {:?}: 3 of 8 skills hold \"review\"",
+            h.components
         );
     }
+}
+
+#[test]
+fn search_scores_a_query_by_the_share_of_its_words_that_match() {
+    let f = Fixture::corpus();
+    let alone = text_score(hit(&f.query("loudness"), "audio-review"));
+    let diluted = text_score(hit(&f.query("loudness xylophone quasar"), "audio-review"));
+    assert!(alone > 0.0);
+    assert!((diluted - alone / 3.0).abs() < 1e-9, "{alone} {diluted}");
+}
+
+#[test]
+fn search_scores_a_matched_id_phrase_by_how_few_skills_hold_the_phrase() {
+    let f = Fixture::corpus();
+    let response = f.query("code review");
+    assert_eq!(ids(&response)[0], "code-review", "{:?}", ids(&response));
+    let phrase = text_score(hit(&response, "code-review"));
+    let words_only = text_score(hit(&f.query("review code"), "code-review"));
+    let one_holder = 3.0 * (1.0_f64 + 8.0).ln() / 2.0;
+    assert!(
+        (phrase - words_only - one_holder).abs() < 1e-9,
+        "{phrase} {words_only}"
+    );
 }
 
 #[test]
@@ -1115,7 +1155,7 @@ fn chain() -> Fixture {
     let f = Fixture::new();
     f.described(
         "hub",
-        "The zebra skill.",
+        "The zebra okapi skill.",
         Some(&Logic {
             links: &[
                 ("specializes", "spec"),
@@ -1128,7 +1168,7 @@ fn chain() -> Fixture {
     );
     f.described(
         "sim",
-        "Sim.",
+        "An okapi skill.",
         Some(&Logic {
             links: &[("similar_to", "far")],
             ..logic("sim", "Sim.")
@@ -1136,7 +1176,7 @@ fn chain() -> Fixture {
     );
     f.described(
         "far",
-        "Far.",
+        "An okapi skill.",
         Some(&Logic {
             links: &[("similar_to", "beyond")],
             ..logic("far", "Far.")
@@ -1144,14 +1184,14 @@ fn chain() -> Fixture {
     );
     f.described(
         "child",
-        "Child.",
+        "An okapi skill.",
         Some(&Logic {
             links: &[("depends_on", "hub")],
             ..logic("child", "Child.")
         }),
     );
     for id in ["spec", "comp", "prereq", "beyond", "lone"] {
-        f.described(id, &format!("The {id} skill."), None);
+        f.described(id, "An okapi skill.", None);
     }
     f.teammate(
         "all",
@@ -1160,13 +1200,19 @@ fn chain() -> Fixture {
     f
 }
 
+fn seed_score(hit: &SkillHit) -> f64 {
+    hit.score - hit.components.graph
+}
+
 #[test]
-fn search_propagates_2_hops_through_each_link_type() {
+fn search_propagates_2_hops_through_each_link_type_among_text_matches() {
     let f = chain();
-    let response = f.query("zebra");
+    let response = f.query("zebra okapi");
     assert_eq!(ids(&response)[0], "hub");
     for id in ["spec", "comp", "sim", "prereq", "child", "far"] {
-        assert!(hit(&response, id).components.graph > 0.0, "{id}");
+        let h = hit(&response, id);
+        assert!(h.components.graph > 0.0, "{id}: {h:?}");
+        assert!(h.components.graph <= seed_score(h) + 1e-9, "{id}: {h:?}");
     }
     for (id, kind) in [
         ("spec", "specializes"),
@@ -1178,12 +1224,53 @@ fn search_propagates_2_hops_through_each_link_type() {
     let prereq = hit(&response, "prereq").score;
     let child = hit(&response, "child").score;
     assert!(prereq > child, "prerequisite {prereq} dependent {child}");
-    assert!(hit(&response, "sim").score > hit(&response, "far").score);
-    let missing: Vec<&str> = ids(&response)
-        .into_iter()
-        .filter(|id| ["beyond", "lone"].contains(id))
-        .collect();
-    assert!(missing.is_empty(), "3 hops or no link: {missing:?}");
+    assert_eq!(hit(&response, "lone").components.graph, 0.0);
+}
+
+#[test]
+fn search_returns_only_text_matches_and_names_a_prerequisite_in_a_free_slot() {
+    let f = chain();
+    let response = f.query("zebra");
+    assert_eq!(ids(&response), ["hub", "prereq"]);
+    let prereq = hit(&response, "prereq");
+    assert!(prereq.components.graph > 0.0, "{prereq:?}");
+    assert!(
+        prereq.reason.contains("prerequisite") && prereq.reason.contains("hub"),
+        "{}",
+        prereq.reason
+    );
+    let mut request = SearchRequest::new("zebra");
+    request.skill_limit = 1;
+    assert_eq!(ids(&f.search(&request)), ["hub"]);
+}
+
+fn hub_fixture() -> Fixture {
+    let f = Fixture::new();
+    let spokes: Vec<String> = (0..30).map(|n| format!("spoke-{n:02}")).collect();
+    let links: Vec<(&str, &str)> = spokes.iter().map(|s| ("similar_to", s.as_str())).collect();
+    f.described(
+        "hub",
+        "The kiwi skill.",
+        Some(&Logic {
+            links: &links,
+            ..logic("hub", "Hub.")
+        }),
+    );
+    for spoke in &spokes {
+        f.described(spoke, "The kiwi skill.", None);
+    }
+    f.described("solo", "The kiwi mango skill.", None);
+    f
+}
+
+#[test]
+fn search_caps_the_graph_term_so_text_decides_over_a_hub() {
+    let f = hub_fixture();
+    let response = f.query("kiwi mango");
+    assert_eq!(ids(&response)[0], "solo", "{:?}", ids(&response));
+    let hub = hit(&response, "hub");
+    assert!(hub.components.graph > 0.0, "{hub:?}");
+    assert!(hub.components.graph <= seed_score(hub) + 1e-9, "{hub:?}");
 }
 
 #[test]
@@ -1247,6 +1334,61 @@ fn search_project_matches_file_glob_links() {
     let teammates: Vec<&str> = response.teammates.iter().map(|t| t.name.as_str()).collect();
     let at = |name: &str| teammates.iter().position(|t| *t == name).unwrap();
     assert!(at("godot-dev") < at("unity-dev"), "{teammates:?}");
+}
+
+fn wide_and_narrow() -> Fixture {
+    let f = Fixture::new();
+    let wide: Vec<String> = (0..12).map(|n| format!("fruit-{n:02}")).collect();
+    for id in &wide {
+        f.described(id, "The plum skill.", None);
+    }
+    f.described("strong", "The plum pear skill.", None);
+    f.teammate("wide", &format!("skills: [{}]\n", wide.join(", ")));
+    f.teammate("narrow", "skills: [strong]\n");
+    f.briefed_teammate(
+        "durian-dev",
+        "Durian orchards and harvests.",
+        "skills: []\n",
+    );
+    f
+}
+
+fn teammate_names(response: &SearchResponse) -> Vec<&str> {
+    response.teammates.iter().map(|t| t.name.as_str()).collect()
+}
+
+#[test]
+fn search_scores_a_teammate_by_its_3_best_linked_skills() {
+    let f = wide_and_narrow();
+    let response = f.query("plum pear");
+    assert_eq!(
+        teammate_names(&response)[0],
+        "narrow",
+        "{:?}",
+        response.teammates
+    );
+    let wide = response
+        .teammates
+        .iter()
+        .find(|t| t.name == "wide")
+        .unwrap();
+    assert_eq!(
+        wide.reason.matches("(expects)").count(),
+        3,
+        "{}",
+        wide.reason
+    );
+}
+
+#[test]
+fn search_scores_a_teammate_by_its_brief_description() {
+    let f = wide_and_narrow();
+    let response = f.query("durian harvests");
+    assert!(response.skills.is_empty(), "{:?}", ids(&response));
+    assert_eq!(teammate_names(&response), ["durian-dev"]);
+    let t = &response.teammates[0];
+    assert!(t.reason.contains("brief_description"), "{}", t.reason);
+    assert!((t.score - t.components.total()).abs() < 1e-9, "{t:?}");
 }
 
 #[test]
@@ -1448,17 +1590,69 @@ fn load_first_adds_nothing_when_the_ticket_names_3_skills() {
     assert_eq!(got, names(&["tdd", "check", "debug"]));
 }
 
+const LADDER: [(&str, &str); 4] = [
+    ("first", "amber basil cedar dahlia ember fennel"),
+    ("second", "garnet hazel iris juniper"),
+    ("third", "kelp lotus"),
+    ("twin", "maple nutmeg olive pepper"),
+];
+
+fn ladder() -> Fixture {
+    let f = Fixture::new();
+    for (id, phrase) in LADDER {
+        let triggers = [(phrase, "a ticket asks", 0)];
+        f.described(
+            id,
+            "A ladder skill.",
+            Some(&Logic {
+                triggers: &triggers,
+                ..logic(id, "Do it.")
+            }),
+        );
+    }
+    for n in 0..80 {
+        f.described(&format!("filler-{n:02}"), "A filler skill.", None);
+    }
+    f
+}
+
 #[test]
 fn load_first_never_exceeds_3_skills() {
-    let f = Fixture::corpus();
-    let got = load_first(
-        &f,
-        &["tdd"],
-        "review the security audit and the code review and loudness normalization",
-        "token leak in logs, cyclomatic score, sound pass, review a pull request",
+    let f = ladder();
+    let title = [LADDER[0].1, LADDER[1].1, LADDER[2].1].join(" ");
+    assert_eq!(
+        load_first(&f, &[], &title, ""),
+        names(&["first", "second", "third"])
     );
+    let got = load_first(&f, &["tdd"], &title, "");
     assert_eq!(got.len(), LOAD_FIRST_MAX, "{got:?}");
-    assert_eq!(got[0], "tdd");
+    assert_eq!(got, names(&["tdd", "first", "second"]));
+}
+
+#[test]
+fn load_first_names_nothing_without_a_margin_over_the_next_hit() {
+    let f = ladder();
+    let tied = [LADDER[1].1, LADDER[3].1].join(" ");
+    assert!(load_first(&f, &[], &tied, "").is_empty());
+    let leader_then_tie = [LADDER[0].1, LADDER[1].1, LADDER[3].1].join(" ");
+    assert_eq!(load_first(&f, &[], &leader_then_tie, ""), names(&["first"]));
+}
+
+#[test]
+fn load_first_skips_a_skill_that_the_title_names_as_its_subject() {
+    let f = Fixture::corpus();
+    let snapshot = "The mix is too quiet or too loud.";
+    let plain = "Fix loudness normalization of the game audio";
+    assert_eq!(
+        load_first(&f, &[], plain, snapshot),
+        names(&["audio-review"])
+    );
+    for title in [
+        "Fix loudness normalization of the `audio-review` skill",
+        "Fix loudness normalization in audio-review",
+    ] {
+        assert!(load_first(&f, &[], title, snapshot).is_empty(), "{title}");
+    }
 }
 
 #[test]

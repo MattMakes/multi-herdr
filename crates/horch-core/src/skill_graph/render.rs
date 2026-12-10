@@ -4,11 +4,13 @@ use std::fmt::Write;
 use super::graph::{LinkType, SkillGraph};
 use super::loader::Inputs;
 use super::schema::{LinkClass, LogicGraph, Scene, SkillKind, SourceRef, Step, Topic};
-use super::search::{search, SearchRequest};
+use super::search::{search, tokenize, SearchRequest, SkillHit};
 use crate::roster::ProjectFacts;
 
 pub const LOAD_FIRST_MAX: usize = 3;
-pub const LOAD_FIRST_MIN_SCORE: f64 = 3.0;
+pub const LOAD_FIRST_MIN_SCORE: f64 = 1.8;
+const LOAD_FIRST_MARGIN: f64 = 0.5;
+const LOAD_FIRST_MIN_EVIDENCE: f64 = 4.0;
 pub const TRIGGER_MAX_LINES: usize = 12;
 pub const TRIGGER_MAX_BYTES: usize = 1600;
 const CONDITION_MAX_CHARS: usize = 120;
@@ -49,16 +51,41 @@ fn confident_matches(
             .map(|r| r.skills)
             .unwrap_or_default()
     };
-    let by_title = ask(title, LOAD_FIRST_MAX);
+    let by_title = ask(title, LOAD_FIRST_MAX + 1);
     let by_both: BTreeSet<String> = ask(&format!("{title}\n{snapshot}"), 10)
         .into_iter()
         .map(|h| h.id)
         .collect();
+    let subjects = subject_names(title);
     by_title
-        .into_iter()
-        .filter(|h| h.components.lexical >= LOAD_FIRST_MIN_SCORE && by_both.contains(&h.id))
-        .map(|h| h.id)
+        .iter()
+        .enumerate()
+        .take(LOAD_FIRST_MAX)
+        .take_while(|(at, h)| is_confident(h, by_title.get(at + 1)))
+        .map(|(_, h)| h.id.clone())
+        .filter(|id| by_both.contains(id) && !subjects.contains(id))
         .collect()
+}
+
+fn text_score(hit: &SkillHit) -> f64 {
+    hit.components.lexical + hit.components.specificity
+}
+
+fn is_confident(hit: &SkillHit, next: Option<&SkillHit>) -> bool {
+    let text = text_score(hit);
+    let next = next.map_or(0.0, text_score);
+    text >= LOAD_FIRST_MIN_SCORE
+        && hit.components.lexical >= LOAD_FIRST_MIN_EVIDENCE
+        && text - next >= LOAD_FIRST_MARGIN
+}
+
+fn subject_names(title: &str) -> BTreeSet<String> {
+    let quoted = title
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|name| name.trim().to_ascii_lowercase());
+    quoted.chain(tokenize(title)).collect()
 }
 
 struct TriggerCue<'a> {

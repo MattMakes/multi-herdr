@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- `horch skills search` ranks by the text of the query. A skill with no text match is not listed, links between skills only reorder near ties, and the claim names a skill in `LOAD FIRST` only when it leads the next match by a clear margin.
 - `hark critique --fast` no longer downloads the CLAP model. A critique
   that does not measure realness no longer loads the realness model.
 - The telemetry page no longer stays blank on its first load. The telemetry

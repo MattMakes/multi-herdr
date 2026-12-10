@@ -82,6 +82,8 @@ mod r_workspace_arrange;
 mod routing;
 #[path = "skill_graph.rs"]
 mod skill_graph;
+#[path = "skill_search_rank.rs"]
+mod skill_search_rank;
 #[path = "skills_catalog.rs"]
 mod skills_catalog;
 #[path = "status_parked_disk.rs"]
