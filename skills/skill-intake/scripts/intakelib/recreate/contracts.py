@@ -5,6 +5,7 @@ import json
 import os
 import re
 import stat
+from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -29,14 +30,17 @@ JSON_MARK = re.compile(rb'"(?:openapi|swagger)"\s*:')
 YAML_MARK = re.compile(rb"^openapi:[ \t]*['\"]?3\.", re.M)
 EDITS_FILE = "contracts-edits.json"
 AUTHOR = "recreate contracts"
+YAML_REASON = "an OpenAPI YAML document is listed and not read"
+SWAGGER_REASON = "Swagger 2.0 is not read"
 ROOT_KINDS = ("query", "mutation", "subscription")
 DEFAULT_ROOTS = {"query": "Query", "mutation": "Mutation", "subscription": "Subscription"}
 TYPE_KEYWORDS = frozenset(("type", "interface", "input", "enum", "union", "scalar"))
-TOP_KEYWORDS = TYPE_KEYWORDS | {"schema", "extend", "directive"}
+BODY_STOPS = TYPE_KEYWORDS | {"schema", "extend", "directive", "{"}
 SDL_TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|#[^\n]*|[A-Za-z_]\w*|\.\.\.|[^\s,]')
 NAME = re.compile(r"[A-Za-z_]\w*\Z")
 OPENERS = {"{": "}", "(": ")", "[": "]"}
 CLOSERS = frozenset(OPENERS.values())
+UNBALANCED = "the brackets do not balance"
 
 
 class SourceChanged(ValueError):
@@ -47,16 +51,24 @@ class _Damaged(ValueError):
     pass
 
 
-def _take(root: Path, rel: str, limit: int) -> bytes | None:
+def _safe_parts(rel: str) -> list[str] | None:
     parts = rel.split("/")
-    if any(p in ("", ".", "..") for p in parts):
-        return None
-    try:
-        fd = os.open(root.joinpath(*parts), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        return None
+    return None if any(p in ("", ".", "..") for p in parts) else parts
+
+
+def _regular(fd: int, limit: int) -> bytes | None:
     with os.fdopen(fd, "rb") as fh:
         return fh.read(limit) if stat.S_ISREG(os.fstat(fh.fileno()).st_mode) else None
+
+
+def _take(root: Path, rel: str, limit: int) -> bytes | None:
+    parts = _safe_parts(rel)
+    if parts is None:
+        return None
+    try:
+        return _regular(os.open(root.joinpath(*parts), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), limit)
+    except OSError:
+        return None
 
 
 def _load(root: Path, record: dict, limits: Limits) -> tuple[bytes, bool]:
@@ -73,6 +85,14 @@ def _entry(path: str, kind: str, fmt: str, status: str, reason: str | None = Non
     return {"path": path, "kind": kind, "format": fmt, "status": status, "reason": reason, "version": None}
 
 
+def _json_entry(path: str, status: str, reason: str | None = None) -> dict:
+    return _entry(path, "openapi", "json", status, reason)
+
+
+def _sdl_entry(path: str, status: str, reason: str | None = None) -> dict:
+    return _entry(path, "graphql", "sdl", status, reason)
+
+
 def _over(limits: Limits) -> str:
     return f"the document is over the size limit of {limits.document_bytes} bytes"
 
@@ -83,19 +103,21 @@ def _unique(pairs: list[tuple[str, object]]) -> dict:
     return dict(pairs)
 
 
+def _json_reason(e: Exception) -> str:
+    if isinstance(e, RecursionError):
+        return "the document nests deeper than the parser allows"
+    if isinstance(e, json.JSONDecodeError):
+        return f"not valid JSON: {e.msg} at line {e.lineno}"
+    return str(e)
+
+
 def _parse_json(data: bytes) -> object:
     try:
         doc = json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
         app_scan.require_shallow(doc)
-    except RecursionError:
-        raise _Damaged("the document nests deeper than the parser allows") from None
-    except UnicodeDecodeError:
-        raise _Damaged("the document is not UTF-8") from None
-    except json.JSONDecodeError as e:
-        raise _Damaged(f"not valid JSON: {e.msg} at line {e.lineno}") from None
-    except ValueError as e:
-        raise _Damaged(str(e)) from None
-    return doc
+        return doc
+    except (RecursionError, ValueError) as e:
+        raise _Damaged(_json_reason(e)) from None
 
 
 def _object(value, what: str) -> dict:
@@ -120,14 +142,21 @@ def _pointer(doc: dict, ref: str):
     return node
 
 
-def _resolve(doc: dict, node) -> tuple[dict | None, str | None]:
-    first = node.get("$ref") if isinstance(node, dict) else None
+def _is_ref(node) -> bool:
+    return isinstance(node, dict) and "$ref" in node
+
+
+def _follow(doc: dict, ref) -> object:
+    return _pointer(doc, ref) if isinstance(ref, str) and ref.startswith("#/") else None
+
+
+def _resolve(doc: dict, node: dict) -> tuple[dict | None, object]:
+    first = node.get("$ref")
     for _ in range(MAX_REF_HOPS + 1):
-        if not isinstance(node, dict) or "$ref" not in node:
-            return (node, None) if isinstance(node, dict) else (None, first)
-        ref = node["$ref"]
-        node = _pointer(doc, ref) if isinstance(ref, str) and ref.startswith("#/") else None
-    return None, first
+        if not _is_ref(node):
+            break
+        node = _follow(doc, node["$ref"])
+    return (node, None) if isinstance(node, dict) and not _is_ref(node) else (None, first)
 
 
 def _parameter(param: dict) -> dict:
@@ -145,17 +174,24 @@ class _Params(NamedTuple):
 def _collect(doc: dict, items, into: _Params, what: str) -> None:
     for raw in _array(items, what):
         param, ref = _resolve(doc, _object(raw, f"a parameter of {what}"))
-        if ref is not None:
+        if param is None:
             into.unresolved.append(str(ref))
             continue
         p = _parameter(param)
         into.found[(p["name"], p["in"])] = p
 
 
-def _parameters(doc: dict, item: dict, operation: dict, where: str) -> _Params:
+class _At(NamedTuple):
+    doc: dict
+    document: str
+    path: str
+    item: dict
+
+
+def _parameters(at: _At, operation: dict, where: str) -> _Params:
     out = _Params({}, [])
-    _collect(doc, item.get("parameters", []), out, where)
-    _collect(doc, operation.get("parameters", []), out, where)
+    _collect(at.doc, at.item.get("parameters", []), out, where)
+    _collect(at.doc, operation.get("parameters", []), out, where)
     return out
 
 
@@ -173,26 +209,32 @@ def _tags(operation: dict, where: str) -> list:
     return tags
 
 
-def _operation(ctx: tuple[dict, str], path: str, item: dict, method: str) -> dict:
-    doc, document = ctx
-    where = f"{method} {path}"
-    operation = _object(item[method], where)
-    params = _parameters(doc, item, operation, where)
-    group, source = _group(_tags(operation, where), path)
+def _naming(operation: dict, path: str, where: str) -> dict:
     op_id = operation.get("operationId")
-    return {"document": document, "method": method, "path": path,
-            "operation_id": op_id if isinstance(op_id, str) else None, "group": group, "group_source": source,
-            "parameters": list(params.found.values()), "unresolved_refs": params.unresolved,
-            "request_body": "requestBody" in operation,
-            "responses": sorted(str(k) for k in _object(operation.get("responses", {}), f"responses of {where}"))}
+    group, source = _group(_tags(operation, where), path)
+    return {"operation_id": op_id if isinstance(op_id, str) else None, "group": group, "group_source": source}
+
+
+def _shape(at: _At, operation: dict, where: str) -> dict:
+    params = _parameters(at, operation, where)
+    responses = _object(operation.get("responses", {}), f"responses of {where}")
+    return {"parameters": list(params.found.values()), "unresolved_refs": params.unresolved,
+            "request_body": "requestBody" in operation, "responses": sorted(map(str, responses))}
+
+
+def _operation(at: _At, method: str) -> dict:
+    where = f"{method} {at.path}"
+    operation = _object(at.item[method], where)
+    return {"document": at.document, "method": method, "path": at.path,
+            **_naming(operation, at.path, where), **_shape(at, operation, where)}
 
 
 def openapi_operations(doc: dict, document: str) -> list[dict]:
     paths = _object(doc.get("paths", {}), "paths")
     out = []
     for path in sorted(paths):
-        item = _object(paths[path], f"the path item {path}")
-        out += [_operation((doc, document), path, item, m) for m in METHODS if m in item]
+        at = _At(doc, document, path, _object(paths[path], f"the path item {path}"))
+        out += [_operation(at, m) for m in METHODS if m in at.item]
     return out
 
 
@@ -203,22 +245,30 @@ def _sdl_tokens(text: str) -> list[str]:
     return [t for t in tokens if not t.startswith(('"', "#"))]
 
 
+def _close(tokens: list[str], stack: list[int], match: dict[int, int], i: int) -> None:
+    if not stack or OPENERS[tokens[stack[-1]]] != tokens[i]:
+        raise _Damaged(UNBALANCED)
+    match[stack.pop()] = i
+
+
+def _open(stack: list[int], i: int, limit: int) -> None:
+    stack.append(i)
+    if len(stack) > limit:
+        raise _Damaged(f"the brackets nest deeper than {limit} levels")
+
+
 def _depths(tokens: list[str], limit: int) -> tuple[list[int], dict[int, int]]:
-    depth, stack, depths, match = 0, [], [], {}
+    stack: list[int] = []
+    depths: list[int] = []
+    match: dict[int, int] = {}
     for i, tok in enumerate(tokens):
         if tok in CLOSERS:
-            if not stack or OPENERS[tokens[stack[-1]]] != tok:
-                raise _Damaged("the brackets do not balance")
-            match[stack.pop()] = i
-            depth -= 1
-        depths.append(depth)
+            _close(tokens, stack, match, i)
+        depths.append(len(stack))
         if tok in OPENERS:
-            stack.append(i)
-            depth += 1
-            if depth > limit:
-                raise _Damaged(f"the brackets nest deeper than {limit} levels")
+            _open(stack, i, limit)
     if stack:
-        raise _Damaged("the brackets do not balance")
+        raise _Damaged(UNBALANCED)
     return depths, match
 
 
@@ -229,14 +279,13 @@ class _Sdl(NamedTuple):
 
 
 def _body(sdl: _Sdl, start: int) -> int | None:
-    for j in range(start, len(sdl.tokens)):
-        if sdl.depths[j] != 0:
-            continue
-        if sdl.tokens[j] == "{":
-            return j
-        if sdl.tokens[j] in TOP_KEYWORDS:
-            return None
-    return None
+    stops = (j for j in range(start, len(sdl.tokens)) if sdl.depths[j] == 0 and sdl.tokens[j] in BODY_STOPS)
+    j = next(stops, None)
+    return j if j is not None and sdl.tokens[j] == "{" else None
+
+
+def _inside(sdl: _Sdl, open_at: int) -> range:
+    return range(open_at + 1, sdl.match[open_at])
 
 
 def _is_name(sdl: _Sdl, i: int) -> bool:
@@ -245,7 +294,7 @@ def _is_name(sdl: _Sdl, i: int) -> bool:
 
 def _arguments(sdl: _Sdl, open_at: int) -> list[str]:
     level = sdl.depths[open_at] + 1
-    return [sdl.tokens[k] for k in range(open_at + 1, sdl.match[open_at])
+    return [sdl.tokens[k] for k in _inside(sdl, open_at)
             if sdl.depths[k] == level and _is_name(sdl, k) and sdl.tokens[k + 1] == ":"]
 
 
@@ -257,45 +306,48 @@ def _is_field(sdl: _Sdl, k: int, level: int) -> bool:
 def _fields(sdl: _Sdl, open_at: int) -> list[tuple[str, list[str]]]:
     level = sdl.depths[open_at] + 1
     return [(sdl.tokens[k], _arguments(sdl, k + 1) if sdl.tokens[k + 1] == "(" else [])
-            for k in range(open_at + 1, sdl.match[open_at]) if _is_field(sdl, k, level)]
+            for k in _inside(sdl, open_at) if _is_field(sdl, k, level)]
+
+
+def _is_pair(sdl: _Sdl, k: int) -> bool:
+    return sdl.tokens[k] in ROOT_KINDS and sdl.tokens[k + 1] == ":" and _is_name(sdl, k + 2)
 
 
 def _schema_roots(sdl: _Sdl, at: int) -> dict[str, str]:
     open_at = _body(sdl, at + 1)
-    if open_at is None:
-        return {}
-    pairs = [(sdl.tokens[k], sdl.tokens[k + 2]) for k in range(open_at + 1, sdl.match[open_at] - 2)
-             if sdl.tokens[k + 1] == ":" and _is_name(sdl, k + 2)]
-    return {kind: name for kind, name in pairs if kind in ROOT_KINDS}
+    found = [k for k in _inside(sdl, open_at) if _is_pair(sdl, k)] if open_at is not None else []
+    return {sdl.tokens[k]: sdl.tokens[k + 2] for k in found}
 
 
 class SdlFile(NamedTuple):
     types: list[tuple[str, str]]
     fields: dict[str, list[tuple[str, list[str]]]]
-    roots: dict[str, str] | None
+    roots: list[dict[str, str]]
 
 
-def _definition(sdl: _Sdl, i: int, extend: bool, out: SdlFile) -> None:
-    name = sdl.tokens[i + 1]
-    if not extend:
-        out.types.append((name, sdl.tokens[i]))
+def _definition(sdl: _Sdl, i: int, out: SdlFile) -> None:
+    keyword, name = sdl.tokens[i], sdl.tokens[i + 1]
+    if i == 0 or sdl.tokens[i - 1] != "extend":
+        out.types.append((name, keyword))
     open_at = _body(sdl, i + 2)
-    if open_at is not None and sdl.tokens[i] == "type":
+    if open_at is not None and keyword == "type":
         out.fields.setdefault(name, []).extend(_fields(sdl, open_at))
+
+
+def _top(sdl: _Sdl, i: int, out: SdlFile) -> None:
+    if sdl.tokens[i] == "schema":
+        out.roots.append(_schema_roots(sdl, i))
+    elif sdl.tokens[i] in TYPE_KEYWORDS and _is_name(sdl, i + 1):
+        _definition(sdl, i, out)
 
 
 def parse_sdl(text: str, limit: int) -> SdlFile:
     tokens = _sdl_tokens(text)
     sdl = _Sdl(tokens, *_depths(tokens, limit))
-    out, roots = SdlFile([], {}, None), None
-    for i, tok in enumerate(tokens):
-        if sdl.depths[i] != 0:
-            continue
-        if tok == "schema":
-            roots = {**(roots or {}), **_schema_roots(sdl, i)}
-        elif tok in TYPE_KEYWORDS and _is_name(sdl, i + 1):
-            _definition(sdl, i, i > 0 and tokens[i - 1] == "extend", out)
-    return out._replace(roots=roots)
+    out = SdlFile([], {}, [])
+    for i in (i for i, depth in enumerate(sdl.depths) if depth == 0):
+        _top(sdl, i, out)
+    return out
 
 
 def id_form(group: str) -> str:
@@ -333,54 +385,71 @@ def criterion(op: dict) -> str:
             f"and answers only the declared statuses {_statuses(op)}.")
 
 
-YAML_REASON = "an OpenAPI YAML document is listed and not read"
-
-
 class Found(NamedTuple):
     entry: dict
     operations: tuple = ()
     sdl: SdlFile | None = None
 
 
-def _openapi_found(path: str, doc: dict) -> Found | None:
-    if "openapi" not in doc:
-        return Found(_entry(path, "openapi", "json", "not_read", "Swagger 2.0 is not read")) if "swagger" in doc else None
-    version = doc["openapi"]
-    if not (isinstance(version, str) and version.startswith("3.")):
-        return Found(_entry(path, "openapi", "json", "not_read", f"OpenAPI version {str(version)[:32]!r} is not read"))
+def _version_reason(version) -> str:
+    return f"OpenAPI version {str(version)[:32]!r} is not read"
+
+
+def _operations_found(path: str, version: str, doc: dict) -> Found:
     try:
         operations = tuple(openapi_operations(doc, path))
     except _Damaged as e:
-        return Found(_entry(path, "openapi", "json", "damaged", str(e)))
-    return Found({**_entry(path, "openapi", "json", "read"), "version": version}, operations)
+        return Found(_json_entry(path, "damaged", str(e)))
+    return Found({**_json_entry(path, "read"), "version": version}, operations)
+
+
+def _openapi3(path: str, doc: dict) -> Found:
+    version = doc["openapi"]
+    if isinstance(version, str) and version.startswith("3."):
+        return _operations_found(path, version, doc)
+    return Found(_json_entry(path, "not_read", _version_reason(version)))
+
+
+def _openapi_found(path: str, doc: dict) -> Found | None:
+    if "openapi" in doc:
+        return _openapi3(path, doc)
+    return Found(_json_entry(path, "not_read", SWAGGER_REASON)) if "swagger" in doc else None
+
+
+def _parsed_json(path: str, data: bytes) -> Found | None:
+    try:
+        doc = _parse_json(data)
+    except _Damaged as e:
+        return Found(_json_entry(path, "damaged", str(e)))
+    return _openapi_found(path, doc) if isinstance(doc, dict) else None
 
 
 def _read_json(path: str, data: bytes, whole: bool, limits: Limits) -> Found | None:
     if not JSON_MARK.search(data):
         return None
-    if not whole:
-        return Found(_entry(path, "openapi", "json", "not_read", _over(limits)))
-    try:
-        doc = _parse_json(data)
-    except _Damaged as e:
-        return Found(_entry(path, "openapi", "json", "damaged", str(e)))
-    return _openapi_found(path, doc) if isinstance(doc, dict) else None
+    return _parsed_json(path, data) if whole else Found(_json_entry(path, "not_read", _over(limits)))
 
 
 def _read_yaml(path: str, data: bytes, whole: bool, limits: Limits) -> Found | None:
     return Found(_entry(path, "openapi", "yaml", "not_read", YAML_REASON)) if YAML_MARK.search(data) else None
 
 
-def _read_sdl(path: str, data: bytes, whole: bool, limits: Limits) -> Found:
-    if not whole:
-        return Found(_entry(path, "graphql", "sdl", "not_read", _over(limits)))
+def _utf8(data: bytes) -> str:
     try:
-        parsed = parse_sdl(data.decode("utf-8"), limits.depth)
+        return data.decode("utf-8")
     except UnicodeDecodeError:
-        return Found(_entry(path, "graphql", "sdl", "damaged", "the document is not UTF-8"))
+        raise _Damaged("the document is not UTF-8") from None
+
+
+def _parsed_sdl(path: str, data: bytes, limit: int) -> Found:
+    try:
+        return Found(_sdl_entry(path, "read"), sdl=parse_sdl(_utf8(data), limit))
     except _Damaged as e:
-        return Found(_entry(path, "graphql", "sdl", "damaged", str(e)))
-    return Found(_entry(path, "graphql", "sdl", "read"), sdl=parsed)
+        return Found(_sdl_entry(path, "damaged", str(e)))
+
+
+def _read_sdl(path: str, data: bytes, whole: bool, limits: Limits) -> Found:
+    return _parsed_sdl(path, data, limits.depth) if whole else Found(_sdl_entry(path, "not_read", _over(limits)))
 
 
 READERS = ((JSON_SUFFIXES, _read_json), (YAML_SUFFIXES, _read_yaml), (SDL_SUFFIXES, _read_sdl))
@@ -408,32 +477,38 @@ def _cut(items: list, limit: int) -> tuple[list, bool]:
 
 
 def _roots(found: list[Found]) -> dict:
-    declared = [f.sdl.roots for f in found if f.sdl.roots is not None]
+    declared = [roots for f in found for roots in f.sdl.roots]
     merged = {k: v for roots in declared for k, v in roots.items()} if declared else DEFAULT_ROOTS
     return {kind: merged.get(kind) for kind in ROOT_KINDS}
 
 
-def _sdl_parts(found: list[Found]) -> tuple[dict, dict]:
+def _types(found: list[Found]) -> list[dict]:
     types: dict[str, dict] = {}
+    for f in found:
+        for name, kind in f.sdl.types:
+            types.setdefault(name, {"name": name, "kind": kind, "document": f.entry["path"]})
+    return sorted(types.values(), key=lambda t: t["name"])
+
+
+def _owner_fields(found: list[Found]) -> dict[str, list]:
     fields: dict[str, list] = {}
     for f in found:
-        path = f.entry["path"]
-        for name, kind in f.sdl.types:
-            types.setdefault(name, {"name": name, "kind": kind, "document": path})
         for owner, rows in f.sdl.fields.items():
-            fields.setdefault(owner, []).extend((name, args, path) for name, args in rows)
-    return types, fields
+            fields.setdefault(owner, []).extend((name, args, f.entry["path"]) for name, args in rows)
+    return fields
+
+
+def _root_operations(roots: dict, fields: dict[str, list]) -> list[dict]:
+    ops = [{"kind": kind, "name": name, "arguments": args, "document": path}
+           for kind, root in roots.items() if root for name, args, path in fields.get(root, [])]
+    return sorted(ops, key=lambda o: (o["kind"], o["name"], o["document"]))
 
 
 def _graphql(found: list[Found], limit: int) -> tuple[dict, bool]:
     roots = _roots(found)
-    types, fields = _sdl_parts(found)
-    ops = sorted(({"kind": kind, "name": name, "arguments": args, "document": path}
-                  for kind, root in roots.items() if root for name, args, path in fields.get(root, [])),
-                 key=lambda o: (o["kind"], o["name"], o["document"]))
-    ops, ops_cut = _cut(ops, limit)
-    listed, types_cut = _cut(sorted(types.values(), key=lambda t: t["name"]), limit)
-    return {"roots": roots, "operations": ops, "types": listed}, ops_cut or types_cut
+    ops, ops_cut = _cut(_root_operations(roots, _owner_fields(found)), limit)
+    types, types_cut = _cut(_types(found), limit)
+    return {"roots": roots, "operations": ops, "types": types}, ops_cut or types_cut
 
 
 def _group_unknown(group: str, match: Match) -> str:
@@ -443,16 +518,11 @@ def _group_unknown(group: str, match: Match) -> str:
 
 
 def _groups(ops: list[dict], ids: list[str]) -> tuple[list[dict], list[str]]:
-    counts: dict[str, int] = {}
-    for op in ops:
-        counts[op["group"]] = counts.get(op["group"], 0) + 1
-    rows, unknowns = [], []
-    for group in sorted(counts):
-        match = match_group(group, ids)
-        rows.append({"group": group, "operations": counts[group], "match": match.kind,
-                     "capability_id": match.capability_id})
-        unknowns += [] if match.capability_id else [_group_unknown(group, match)]
-    return rows, unknowns
+    counts = Counter(op["group"] for op in ops)
+    matches = {group: match_group(group, ids) for group in sorted(counts)}
+    rows = [{"group": g, "operations": counts[g], "match": m.kind, "capability_id": m.capability_id}
+            for g, m in matches.items()]
+    return rows, [_group_unknown(g, m) for g, m in matches.items() if not m.capability_id]
 
 
 def _rules(cid: str, ops: list[dict]) -> dict:
@@ -466,17 +536,16 @@ def _rules(cid: str, ops: list[dict]) -> dict:
 def _edits(ops: list[dict], groups: list[dict]) -> dict | None:
     owner = {g["group"]: g["capability_id"] for g in groups if g["capability_id"]}
     by_cap: dict[str, list] = {}
-    for op in ops:
-        if op["group"] in owner:
-            by_cap.setdefault(owner[op["group"]], []).append(op)
+    for op in (op for op in ops if op["group"] in owner):
+        by_cap.setdefault(owner[op["group"]], []).append(op)
     edits = [_rules(cid, by_cap[cid]) for cid in sorted(by_cap)]
     return {"schema_version": 1, "author": AUTHOR, "edits": edits} if edits else None
 
 
 def _ref_unknowns(ops: list[dict]) -> list[str]:
-    counts: dict[str, int] = {}
+    counts = Counter()
     for op in ops:
-        counts[op["document"]] = counts.get(op["document"], 0) + len(op["unresolved_refs"])
+        counts[op["document"]] += len(op["unresolved_refs"])
     return [f"{path}: {n} $ref value(s) do not resolve inside the document"
             for path, n in sorted(counts.items()) if n]
 
@@ -486,37 +555,48 @@ class _Parts(NamedTuple):
     ops: list[dict]
     graphql: dict
     groups: list[dict]
+    group_unknowns: list[str]
     edits: dict | None
+
+
+def _edit_count(p: _Parts) -> int:
+    return len(p.edits["edits"]) if p.edits else 0
 
 
 def _summary(p: _Parts) -> dict:
     return {"documents": len(p.found), "read": sum(f.entry["status"] == "read" for f in p.found),
             "openapi_operations": len(p.ops), "graphql_operations": len(p.graphql["operations"]),
-            "graphql_types": len(p.graphql["types"]), "groups": len(p.groups),
-            "proposed_edits": len(p.edits["edits"]) if p.edits else 0}
+            "graphql_types": len(p.graphql["types"]), "groups": len(p.groups), "proposed_edits": _edit_count(p)}
 
 
 def _record(p: _Parts, unknowns: list[str], limits: Limits, truncated: bool) -> dict:
-    edits = len(p.edits["edits"]) if p.edits else 0
+    edits = _edit_count(p)
     return {"schema_version": 1, "documents": [f.entry for f in p.found], "openapi": {"operations": p.ops},
             "graphql": p.graphql, "groups": p.groups,
             "proposals": {"edits_file": EDITS_FILE if edits else None, "edits": edits},
             "summary": _summary(p), "limits": limits._asdict(), "truncated": truncated, "unknowns": unknowns}
 
 
-def _cut_unknowns(cuts: list[tuple[str, int, bool]]) -> list[str]:
-    return [f"the {what} limit of {n} cut the list" for what, n, hit in cuts if hit]
+def _sorted_operations(found: list[Found]) -> list[dict]:
+    return sorted((op for f in found for op in f.operations), key=lambda o: (o["path"], o["method"], o["document"]))
+
+
+def _parts(found: list[Found], ids: list[str], limits: Limits) -> tuple[_Parts, bool]:
+    ops, ops_cut = _cut(_sorted_operations(found), limits.operations)
+    graphql, sdl_cut = _graphql([f for f in found if f.sdl], limits.operations)
+    groups, group_unknowns = _groups(ops, ids)
+    return _Parts(found, ops, graphql, groups, group_unknowns, _edits(ops, groups)), ops_cut or sdl_cut
+
+
+def _unknowns(p: _Parts, cuts: list[tuple[str, int, bool]]) -> list[str]:
+    reasons = [f"{f.entry['path']}: {f.entry['reason']}" for f in p.found if f.entry["reason"]]
+    limits = [f"the {what} limit of {n} cut the list" for what, n, hit in cuts if hit]
+    return reasons + _ref_unknowns(p.ops) + p.group_unknowns + limits
 
 
 def analyze(root: Path, files: list[dict], capability_ids: list[str],
             limits: Limits = DEFAULT_LIMITS) -> tuple[dict, dict | None]:
     found, docs_cut = _documents(root, files, limits)
-    every = sorted((op for f in found for op in f.operations), key=lambda o: (o["path"], o["method"], o["document"]))
-    ops, ops_cut = _cut(every, limits.operations)
-    graphql, sdl_cut = _graphql([f for f in found if f.sdl], limits.operations)
-    groups, group_unknowns = _groups(ops, capability_ids)
-    parts = _Parts(found, ops, graphql, groups, _edits(ops, groups))
-    cuts = [("documents", limits.documents, docs_cut), ("operations", limits.operations, ops_cut or sdl_cut)]
-    unknowns = ([f"{f.entry['path']}: {f.entry['reason']}" for f in found if f.entry["reason"]]
-                + _ref_unknowns(ops) + group_unknowns + _cut_unknowns(cuts))
-    return _record(parts, unknowns, limits, docs_cut or ops_cut or sdl_cut), parts.edits
+    parts, ops_cut = _parts(found, capability_ids, limits)
+    cuts = [("documents", limits.documents, docs_cut), ("operations", limits.operations, ops_cut)]
+    return _record(parts, _unknowns(parts, cuts), limits, docs_cut or ops_cut), parts.edits

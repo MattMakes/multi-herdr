@@ -64,6 +64,12 @@ def _summary_line(s: dict) -> str:
             f"operations, {s['graphql_operations']} GraphQL operations, {s['proposed_edits']} proposed edits")
 
 
+def _publish(t: task.Task, doc: dict, full: bool) -> int:
+    print(json.dumps(doc, indent=2, sort_keys=True) if full else _brief(t, doc))
+    print(_summary_line(doc["summary"]), file=sys.stderr)
+    return 0
+
+
 def run(args) -> int:
     with state.transition(state.load(args.task)):
         t = state.load(args.task)
@@ -72,6 +78,4 @@ def run(args) -> int:
     if failure:
         print(f"recreate contracts: internal error: {failure}", file=sys.stderr)
         return 1
-    print(json.dumps(doc, indent=2, sort_keys=True) if args.json else _brief(t, doc))
-    print(_summary_line(doc["summary"]), file=sys.stderr)
-    return 0
+    return _publish(t, doc, args.json)
