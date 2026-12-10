@@ -1562,7 +1562,7 @@ class ContractTest(StandinTestCase):
         self.built()
         bundle = self.bundle()
         bundle.update(scenarios=[], static=[], resources=[])
-        bundle["coverage"].update(endpoints=[], exclusions=[])
+        bundle["coverage"].update(endpoints=[], exclusions=[], withheld=[])
         code, result = self.replay(write(self.k / "standin" / "empty.json", bundle))
         self.assertEqual(code, 2, result)
         self.assertIn("no scenario", result["stderr"])

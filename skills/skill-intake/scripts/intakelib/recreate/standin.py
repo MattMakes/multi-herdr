@@ -62,6 +62,41 @@ BROWSER_ACTION = "browser-action"
 BROWSER_ACTIONS = frozenset(("navigate", "click", "input", "wait"))
 FORM_RE = re.compile(r"[\w.~%+*\-]+(?:=[\w.~%+*\-]*)?(?:&[\w.~%+*\-]+(?:=[\w.~%+*\-]*)?)*", re.ASCII)
 WALL_REASONS = ("source-body", "unclassified-body")
+WRITE_VERBS = frozenset(("POST", "PUT", "PATCH", "DELETE"))
+WITHHELD = {
+    "unusable": ("other", "record this write again so that its exchange is complete; the endpoint reason names "
+                          "what was missing"),
+    "contradicted": ("contradicted", "a later read shows the opposite of this write; record the flow again and "
+                                     "check that the write succeeds before the read"),
+    "side-effect": ("side-effect", "this write changes another path, and the stand-in does not model that change; "
+                                   "record a read of the written record after the write"),
+    "replay-mismatch": ("other", "the built model did not replay the recorded responses of this resource; record "
+                                 "the flow again with 1 read after each write"),
+    "no-id-key": ("other", "no response of this resource has an id field; record a list or a create response that "
+                           "returns each record with its id"),
+    "mixed-shape": ("other", "the list responses of this resource have 2 shapes; record the list with the same "
+                             "filters in each scenario"),
+    "mixed-status": ("other", "1 operation of this resource answers with 2 success statuses; record each scenario "
+                              "with the same kind of request"),
+    "unknown-state": ("other", "a write or a read names a record that the recording never showed; record a read of "
+                               "the collection before the first write"),
+    "create-existing": ("other", "a create returns no id, or the id of a record that exists; record a create of a "
+                                 "new record"),
+    "error-branch": ("other", "the recording holds a failed write or read of a present record; record the failure "
+                              "in a scenario of its own"),
+    "not-shown": ("unconfirmed", "later reads show the record but not the change; record a read of the item path "
+                                 "after the write"),
+    "no-change": ("unconfirmed", "the update sends only values that the record already holds; record an update "
+                                 "that changes a value, then a read"),
+    "no-observation": ("no-observation", "no later read shows the record; record a read of the item path or of the "
+                                         "collection after the write"),
+    "failed": ("other", "every recorded write of this endpoint failed; record a write that succeeds, then a read"),
+    "queried": ("other", "every recorded write of this endpoint has a query string; record a write without a query "
+                         "string"),
+    "no-collection": ("other", "the path is not a collection, and not an item path that ends in an id; the stand-in "
+                               "replays its recorded responses in order"),
+}
+CONFIRMED = "confirmed"
 CHECKED, EXCLUDED, MISSING = "checked", "excluded", "missing"
 
 
@@ -701,6 +736,31 @@ def _deleted_seen(views: list, x: Exchange) -> bool:
 CONFIRMS = {"create": _created_seen, "update": _updated_seen, "delete": _deleted_seen}
 
 
+def _item_gone(res: Resource, ident: str, window: list[Exchange]) -> bool:
+    return any(res.op(y) == "read" and y.item_id() == ident and y.status in GONE for y in window)
+
+
+def _conflicts(record, body) -> bool:
+    return isinstance(record, dict) and isinstance(body, dict) and any(k in record and record[k] != v
+                                                                         for k, v in body.items())
+
+
+def _create_contradicted(res: Resource, ident: str, window: list[Exchange], x: Exchange) -> bool:
+    return _item_gone(res, ident, window)
+
+
+def _update_contradicted(res: Resource, ident: str, window: list[Exchange], x: Exchange) -> bool:
+    shown = _views(res, ident, window)
+    return _item_gone(res, ident, window) or any(p and _conflicts(r, x.request_json) for p, r in shown)
+
+
+def _delete_contradicted(res: Resource, ident: str, window: list[Exchange], x: Exchange) -> bool:
+    return any(present for present, _ in _views(res, ident, window))
+
+
+CONTRADICTS = {"create": _create_contradicted, "update": _update_contradicted, "delete": _delete_contradicted}
+
+
 def confirmed(res: Resource, op: str, x: Exchange, later: list[Exchange]) -> bool:
     ident = res.write_ident(x)
     if ident is None or x.status >= 400:
@@ -727,6 +787,16 @@ def _write_problem(res: Resource, store: dict, x: Exchange) -> str | None:
     if x.status >= 400:
         return "error-branch" if present else None
     return None if present else "unknown-state"
+
+
+def observed(res: Resource, op: str, x: Exchange, later: list[Exchange]) -> str:
+    if confirmed(res, op, x, later):
+        return CONFIRMED
+    ident = res.write_ident(x)
+    window = _window(res, ident, later)
+    if CONTRADICTS[op](res, ident, window, x):
+        return "contradicted"
+    return "not-shown" if _views(res, ident, window) else "no-observation"
 
 
 PROBLEMS = {"read": _read_problem, "create": _create_problem, "update": _write_problem, "delete": _write_problem}
@@ -770,7 +840,7 @@ def _changed_fields(prev: dict, body: dict, record: dict) -> dict:
 class Walk:
     def __init__(self, res: Resource) -> None:
         self.res = res
-        self.confirmed: set[tuple[str, str]] = set()
+        self.verdicts: dict[tuple[str, str, str], set[str]] = {}
         self.generated: dict[tuple[str, str], Generated] = {}
         self.initial: list[dict] = []
         self.problem: str | None = None
@@ -832,14 +902,26 @@ class Walk:
         prior, body = store.get(x.item_id()), x.request_json
         return isinstance(prior, dict) and isinstance(body, dict) and any(prior.get(k) != v for k, v in body.items())
 
+    def verdict(self, x: Exchange, cause: str) -> None:
+        self.verdicts.setdefault(x.endpoint_key, set()).add(cause)
+
+    def _failed(self, op: str | None, x: Exchange) -> None:
+        if op in WRITES and not self.problem:
+            self.verdict(x, "failed")
+
     def _step(self, store: dict, steps: list[Exchange], i: int) -> None:
         x = steps[i]
         op = self.res.op(x)
         if not self._judge(store, op, x):
+            self._failed(op, x)
             return
-        if self._changes(store, op, x) and confirmed(self.res, op, x, steps[i + 1:]):
-            self.confirmed.add((x.method, x.template))
+        changes = self._changes(store, op, x)
+        self.verdict(x, observed(self.res, op, x, steps[i + 1:]) if changes else "no-change")
         getattr(self, f"_{op}")(store, x)
+
+    def stateful_writes(self) -> set[tuple[str, str]]:
+        return {(m, t) for (_, m, t), found in self.verdicts.items() if CONFIRMED in found
+                and "contradicted" not in found}
 
     def scenario(self, scenario: str, steps: list[Exchange]) -> None:
         records = self.initial_records(steps)
@@ -915,8 +997,8 @@ def _scenarios(exchanges: list[Exchange]) -> dict[str, list[Exchange]]:
     return grouped
 
 
-def _stateful_keys(res: Resource, ops: dict, walk: Walk) -> set:
-    keys = set(walk.confirmed)
+def _stateful_keys(res: Resource, ops: dict, writes: set[tuple[str, str]]) -> set:
+    keys = set(writes)
     keys |= {("GET", res.collection)} if ops["list"] else set()
     keys |= {("GET", res.item)} if ops["read"] else set()
     return {(res.origin, m, t) for m, t in keys}
@@ -936,18 +1018,34 @@ def _resource_entry(res: Resource, walk: Walk, ops: dict) -> dict:
             "operations": ops, "generated": [g.entry(op, name) for (op, name), g in walk.generated.items()]}
 
 
-def _modelable(res: Resource) -> bool:
-    return res.id_key is not None and not res.mixed and not _mixed_status(res)
+def _unmodelable(res: Resource) -> str | None:
+    if res.id_key is None:
+        return "no-id-key"
+    if res.mixed:
+        return "mixed-shape"
+    return "mixed-status" if _mixed_status(res) else None
 
 
-def model(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str]) -> Model | None:
-    if not _modelable(res):
-        return None
+def _resource_cause(res: Resource, cause: str, verdicts: dict) -> dict:
+    keys = {x.endpoint_key for x in res.mine if res.op(x) in WRITES} | set(verdicts)
+    return {k: verdicts.get(k, set()) | {cause} for k in keys}
+
+
+Causes = dict[tuple[str, str, str], set[str]]
+
+
+def model(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str]) -> tuple[Model | None, Causes]:
+    cause = _unmodelable(res)
+    if cause:
+        return None, _resource_cause(res, cause, {})
     walk = _walk_all(res, scenarios, names)
-    if walk.problem or not walk.confirmed:
-        return None
+    if walk.problem:
+        return None, _resource_cause(res, walk.problem, walk.verdicts)
+    writes = walk.stateful_writes()
+    if not writes:
+        return None, walk.verdicts
     ops = operations(res)
-    return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, walk))
+    return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, writes)), walk.verdicts
 
 
 def _numbered(kept: list[Model]) -> list[Model]:
@@ -956,11 +1054,66 @@ def _numbered(kept: list[Model]) -> list[Model]:
     return kept
 
 
-def models(found: Survey, names: list[str], dropped: set[tuple[str, str]]) -> list[Model]:
+def _merged(parts) -> Causes:
+    merged: Causes = {}
+    for part in parts:
+        for key, found in part.items():
+            merged.setdefault(key, set()).update(found)
+    return merged
+
+
+def _fit(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str], dropped: set) -> tuple:
+    built, causes = model(res, scenarios, names)
+    if (res.origin, res.collection) in dropped:
+        return None, _resource_cause(res, "replay-mismatch", causes)
+    return built, causes
+
+
+def models(found: Survey, names: list[str], dropped: set[tuple[str, str]]) -> tuple[list[Model], Causes]:
     scenarios = _scenarios(found.exchanges)
-    built = (model(Resource(*p, found.exchanges), scenarios, names) for p in collections(found.exchanges)
-             if p not in dropped)
-    return _numbered([m for m in built if m is not None])
+    fits = [_fit(Resource(*p, found.exchanges), scenarios, names, dropped) for p in collections(found.exchanges)]
+    causes = _merged([side_effects(found.exchanges)] + [c for _, c in fits])
+    return _numbered([m for m, _ in fits if m is not None]), causes
+
+
+def _writes_ok(x: Exchange) -> bool:
+    return x.method in WRITE_VERBS and x.status < 400
+
+
+def _own_paths(x: Exchange) -> set[str]:
+    base = _base(x) or x.template
+    return {x.template, base, f"{base}/{_param(base.count('{id') + 1)}"}
+
+
+class Effects:
+    def __init__(self) -> None:
+        self.last: dict[tuple[str, str], tuple[int, str]] = {}
+        self.write: tuple[int, Exchange] | None = None
+        self.found: Causes = {}
+
+    def _read(self, i: int, x: Exchange) -> None:
+        prior = self.last.get((x.origin, x.target))
+        self.last[(x.origin, x.target)] = (i, x.response)
+        if self.write is None or prior is None or prior[0] > self.write[0] or prior[1] == x.response:
+            return
+        if x.template not in _own_paths(self.write[1]):
+            self.found[self.write[1].endpoint_key] = {"side-effect"}
+
+    def add(self, i: int, x: Exchange) -> None:
+        if _writes_ok(x):
+            self.write = (i, x)
+        elif x.method == "GET" and x.status < 400:
+            self._read(i, x)
+
+
+def side_effects(exchanges: list[Exchange]) -> Causes:
+    found: Causes = {}
+    for steps in _scenarios(exchanges).values():
+        effects = Effects()
+        for i, x in enumerate(steps):
+            effects.add(i, x)
+        found = _merged([found, effects.found])
+    return found
 
 
 def _mode(found: Endpoint, key: tuple, stateful: set) -> tuple[str, str | None]:
@@ -977,11 +1130,36 @@ def _endpoint_entry(key: tuple[str, str, str], found: Endpoint, stateful: set, r
             "mode": mode, "transactions": found.count, "static_replays": replays[key], "reason": reason}
 
 
-def coverage(found: Survey, stateful: set) -> dict:
+def _cause(entry: dict, causes: Causes, plain: set) -> str:
+    key = (entry["origin"], entry["method"], entry["template"])
+    if entry["mode"] == "unmodeled":
+        return "unusable"
+    found = causes.get(key, set())
+    first = next((c for c in WITHHELD if c in found), None)
+    return first or ("no-collection" if key in plain else "queried")
+
+
+def _withheld_entry(entry: dict, cause: str) -> dict:
+    reason, hint = WITHHELD[cause]
+    return {"endpoint": entry["endpoint_id"], "origin": entry["origin"], "method": entry["method"],
+            "template": entry["template"], "reason": reason, "cause": cause, "hint": hint}
+
+
+def _withholds(entry: dict) -> bool:
+    return entry["method"] in WRITE_VERBS and entry["mode"] != "stateful"
+
+
+def withheld(found: Survey, endpoints: list[dict], causes: Causes) -> list[dict]:
+    plain = {x.endpoint_key for x in found.exchanges if not x.queried}
+    return [_withheld_entry(e, _cause(e, causes, plain)) for e in endpoints if _withholds(e)]
+
+
+def coverage(found: Survey, stateful: set, causes: Causes) -> dict:
     replays = Counter(x.endpoint_key for x in found.exchanges if x.endpoint_key not in stateful or x.queried)
     endpoints = [_endpoint_entry(key, ep, stateful, replays) for key, ep in found.endpoints.items()]
     counts = Counter(e["mode"] for e in endpoints)
-    return {"endpoints": endpoints, "exclusions": found.exclusions, "counts": {m: counts[m] for m in MODES}}
+    return {"endpoints": endpoints, "exclusions": found.exclusions, "counts": {m: counts[m] for m in MODES},
+            "withheld": withheld(found, endpoints, causes)}
 
 
 def _static_entry(entries: dict, found: Survey, x: Exchange) -> dict:
@@ -1104,11 +1282,11 @@ class Draft:
     created: str
 
     def bundle(self, dropped: set[tuple[str, str]]) -> dict:
-        kept, found = models(self.found, self.names, dropped), self.found
+        (kept, causes), found = models(self.found, self.names, dropped), self.found
         stateful = set().union(*map(attrgetter("stateful"), kept))
         return {"format": FORMAT, "created": self.created, "origins": list(found.origins.values()) or ["origin-1"],
                 "resources": list(map(attrgetter("resource"), kept)), "static": static_entries(found, stateful),
-                "coverage": coverage(found, stateful),
+                "coverage": coverage(found, stateful, causes),
                 "scenarios": _scenario_entries(found, self.names, self.sources)}
 
 
@@ -1230,8 +1408,28 @@ def _identity_errors(bundle: dict) -> list[str]:
                                                                                  set(bundle["origins"]))]
 
 
+def _withheld_error(endpoints: dict, entry: dict) -> str | None:
+    found = endpoints.get(entry["endpoint"])
+    same = found is not None and all(found[k] == entry[k] for k in ("origin", "method", "template"))
+    if same and _withholds(found) and WITHHELD[entry["cause"]] == (entry["reason"], entry["hint"]):
+        return None
+    return f"the withheld entry of endpoint {entry['endpoint']} does not match a withheld write or its cause"
+
+
+def _withheld_errors(coverage_: dict) -> list[str]:
+    if "withheld" not in coverage_:
+        return []
+    endpoints = {e["endpoint_id"]: e for e in coverage_["endpoints"]}
+    listed = [w["endpoint"] for w in coverage_["withheld"]]
+    errors = [e for e in (_withheld_error(endpoints, w) for w in coverage_["withheld"]) if e]
+    errors += _repeated("withheld endpoint", listed)
+    return errors + [f"the withheld list lacks the write endpoint {i}" for i, e in endpoints.items()
+                     if _withholds(e) and i not in listed]
+
+
 def reference_errors(bundle: dict) -> list[str]:
     errors = [e for e in map(partial(_route_error, route_map(bundle)), bundle["coverage"]["endpoints"]) if e]
+    errors += _withheld_errors(bundle["coverage"])
     errors += [e for r in bundle["resources"] for e in _resource_errors(r)] + _static_errors(bundle)
     errors += _identity_errors(bundle)
     return errors + [e for s in bundle["scenarios"] for e in _check_errors(s) + _row_errors(s)]

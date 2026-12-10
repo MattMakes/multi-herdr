@@ -28,6 +28,11 @@
             "static-replay": {"type": "integer", "minimum": 0},
             "unmodeled": {"type": "integer", "minimum": 0}
           }
+        },
+        "withheld": {
+          "type": "array",
+          "description": "1 entry for each endpoint of method POST, PUT, PATCH or DELETE whose mode is not stateful: why the stand-in does not model the write, and what to record again. A bundle from before this list has no member withheld. references/gap-g15.md has the rule of each cause.",
+          "items": {"$ref": "#/$defs/withheld"}
         }
       }
     },
@@ -169,6 +174,39 @@
                             "truncated-body", "source-body", "unclassified-body", "redirect", "reserved-path",
                             "websocket", "failure",
                             "no confirmed write models this endpoint; recorded responses replay in order"]}
+      }
+    },
+    "withheld": {
+      "type": "object",
+      "required": ["endpoint", "origin", "method", "template", "reason", "cause", "hint"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {"$ref": "#/$defs/endpoint_id"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "method": {"enum": ["POST", "PUT", "PATCH", "DELETE"]},
+        "template": {"$ref": "#/$defs/template"},
+        "reason": {"enum": ["no-observation", "unconfirmed", "side-effect", "contradicted", "other"]},
+        "cause": {"enum": ["unusable", "contradicted", "side-effect", "replay-mismatch", "no-id-key", "mixed-shape",
+                           "mixed-status", "unknown-state", "create-existing", "error-branch", "not-shown",
+                           "no-change", "no-observation", "failed", "queried", "no-collection"]},
+        "hint": {"enum": [
+          "record this write again so that its exchange is complete; the endpoint reason names what was missing",
+          "a later read shows the opposite of this write; record the flow again and check that the write succeeds before the read",
+          "this write changes another path, and the stand-in does not model that change; record a read of the written record after the write",
+          "the built model did not replay the recorded responses of this resource; record the flow again with 1 read after each write",
+          "no response of this resource has an id field; record a list or a create response that returns each record with its id",
+          "the list responses of this resource have 2 shapes; record the list with the same filters in each scenario",
+          "1 operation of this resource answers with 2 success statuses; record each scenario with the same kind of request",
+          "a write or a read names a record that the recording never showed; record a read of the collection before the first write",
+          "a create returns no id, or the id of a record that exists; record a create of a new record",
+          "the recording holds a failed write or read of a present record; record the failure in a scenario of its own",
+          "later reads show the record but not the change; record a read of the item path after the write",
+          "the update sends only values that the record already holds; record an update that changes a value, then a read",
+          "no later read shows the record; record a read of the item path or of the collection after the write",
+          "every recorded write of this endpoint failed; record a write that succeeds, then a read",
+          "every recorded write of this endpoint has a query string; record a write without a query string",
+          "the path is not a collection, and not an item path that ends in an id; the stand-in replays its recorded responses in order"
+        ]}
       }
     },
     "exclusion_reason": {"enum": ["malformed", "bad-url", "unsupported-method", "no-response", "no-body", "binary-body",
