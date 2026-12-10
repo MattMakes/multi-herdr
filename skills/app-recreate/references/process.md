@@ -420,9 +420,10 @@ reference file over the read limit makes the result unverified. Exit 0 pass,
 ## Analysis commands
 
 These commands read material on C and write 1 record on C, with its record
-in A. No gate reads their records, and no record crosses the wall. A record
-outside `C/runs/`, `C/sweep/` and `C/inventory.json` is a tool of the
-operator and the controller in this version: no role brief can read it. The
+in A. No gate reads their records, and no record crosses the wall. The
+analyst and the observer read the records under `C/runs/`. Each other record
+is a tool of the operator and the controller in this version: no role brief
+can read it. The
 controller reads its stdout summary, and gives a role its findings in its own
 words. Run each command when its condition holds. `recreate next --task C`
 lists the offered commands in `analysis`: each entry is optional and never
