@@ -22,6 +22,7 @@ from base import (REPO, RECREATE, RecreateTestCase, approvals_file, approve_draf
                   operator_decision)
 from intakelib import index
 from intakelib.recreate import app_domain, app_handoff, app_roles, app_scan, authority, cmd_contract, state
+from test_parallel_roles import RECORD_GRANTS
 
 TASK_ID = "20261206-101500-a1b2c3"
 COMMIT = "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e"
@@ -1061,6 +1062,48 @@ class HandoffLeakageTest(HandoffCase):
         self.assertEqual(self.cli("scan", leaky).returncode, 0)
         self.assertEqual((app_scan.draft_scan_rejected(task, CART), app_scan.draft_scan_passed(task, CART)),
                          (False, True))
+
+
+class AnalysisRecordWallTest(HandoffCase):
+    def test_each_analysis_record_is_refused_as_a_draft(self) -> None:
+        for rel, _ in RECORD_GRANTS:
+            with self.subTest(rel):
+                record = write(self.c / rel, make_spec(CART))
+                self.assert_rejected(record)
+                self.assertFalse(self.handed_off(CART).exists())
+        self.assertEqual(self.quarantined(), [])
+
+    def test_a_draft_linked_to_each_analysis_record_is_refused(self) -> None:
+        link = self.d / "drafts" / CART / "spec.json"
+        link.parent.mkdir(parents=True)
+        for rel, _ in RECORD_GRANTS:
+            with self.subTest(rel):
+                record = write(self.c / rel, make_spec(CART))
+                link.unlink(missing_ok=True)
+                link.symlink_to(record)
+                self.assert_rejected(link)
+                self.assertFalse(self.handed_off(CART).exists())
+                self.assertEqual(self.cli("scan", record).returncode, 2)
+        self.assertEqual(self.quarantined(), [])
+
+    def test_each_analysis_record_path_in_a_draft_is_blocked_and_quarantined(self) -> None:
+        for rel, _ in RECORD_GRANTS:
+            with self.subTest(rel):
+                self.assert_leak(THEN, f"the tool reads @C@/{rel} first", "source-path")
+
+    def test_each_analysis_record_text_in_a_draft_is_blocked_and_quarantined(self) -> None:
+        for rel, _ in RECORD_GRANTS:
+            with self.subTest(rel):
+                body = {"record": f"@C@/{rel}", "files": [{"path": "src/cart/totals.js", "functions": [LEAKED_ID]}]}
+                self.assert_leak(DATA, body, "source-path")
+                self.assert_leak(THEN, json.dumps(body, indent=2), "identifiers")
+
+    def test_an_unrecorded_run_record_makes_the_wall_incomplete(self) -> None:
+        write(self.c / "runs" / "w-00000000000000c1" / "listeners.json", {"listeners": []})
+        r = self.cli("handoff", self.draft(make_spec(CART)))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("the leakage wall is incomplete", r.stdout)
+        self.assertFalse(self.handed_off(CART).exists())
 
 
 class HandoffGenerationTest(HandoffCase):
