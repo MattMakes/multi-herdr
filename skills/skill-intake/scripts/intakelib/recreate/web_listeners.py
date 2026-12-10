@@ -302,16 +302,22 @@ class Probe:
             self.action["error"] = {"code": e.code, "message": str(e)}
 
     def _covered_click(self) -> None:
-        self.send("Profiler.enable")
-        self.send("Profiler.startPreciseCoverage", COVERAGE)
-        self.send("Profiler.takePreciseCoverage")
+        for method, params in (("Profiler.enable", None), ("Profiler.startPreciseCoverage", COVERAGE),
+                               ("Profiler.takePreciseCoverage", None)):
+            self.send(method, params)
+        self._click()
+        time.sleep(self.request.settle_ms / 1000)
+        self.action["functions"] = self._functions(self._coverage())
+
+    def _click(self) -> None:
         step = web_observe.run_step(self.session, len(self.steps), {"action": "click", "selector": self.request.selector})
         self.steps.append(step)
         self.action.update(status=step["status"], error=step["error"])
-        time.sleep(self.request.settle_ms / 1000)
+
+    def _coverage(self) -> list[dict]:
         taken = self.send("Profiler.takePreciseCoverage").get("result")
         self.send("Profiler.stopPreciseCoverage")
-        self.action["functions"] = self._functions(_dicts(taken))
+        return _dicts(taken)
 
     def _functions(self, scripts: list[dict]) -> list[dict]:
         rows: list[dict] = []
@@ -348,10 +354,14 @@ def _passed(probe: Probe, capture: dict) -> bool:
     return probe.error is None and probe.element == "found" and action_ok and web_observe.passed(capture, probe.steps)
 
 
-def _data(plan: web_observe.LivePlan, probe: Probe, capture: dict, disposed: bool) -> dict:
+def _mark_stored(probe: Probe, capture: dict) -> None:
     stored = {row["sha256"] for row in capture["scripts"]}
     for location in probe.locations():
         location["stored"] = location["sha256"] in stored
+
+
+def _data(plan: web_observe.LivePlan, probe: Probe, capture: dict, disposed: bool) -> dict:
+    _mark_stored(probe, capture)
     capture_id = capture["capture_id"]
     return {"listeners_id": capture_id, "task_id": plan.out.task_id, "created": task.now(),
             "capture": f"runs/{capture_id}/capture.json", "url": web_observe.clean_url(plan.steps[0]["url"]),
@@ -380,17 +390,23 @@ def _write(plan: web_observe.LivePlan, data: dict) -> tuple[str, dict]:
     return rel, record
 
 
-def _session_probe(plan: web_observe.LivePlan, request: Request) -> tuple[Probe, dict, bool]:
-    recorder = web_observe.Recorder("live", plan.origins, plan.allow.allows, web_observe.new_capture_id(),
-                                    plan.out.declared)
+def _probed(plan: web_observe.LivePlan, request: Request, recorder: web_observe.Recorder,
+            store: web_observe.Scripts) -> tuple[Probe, bool]:
     observer = web_observe.Observer(recorder)
-    store = web_observe.Scripts(plan.out.c, recorder.capture_id)
     tab = web_observe.open_observed(plan.ws_url, plan.allow, plan.timeout, observer)
     with tab:
         probe = Probe(web_observe.Session(tab, recorder, observer, plan), request)
         probe.run()
         web_observe._final(probe.session, store)
-    return probe, web_observe.write_capture(plan.out, recorder, store), tab.disposed
+    return probe, tab.disposed
+
+
+def _session_probe(plan: web_observe.LivePlan, request: Request) -> tuple[Probe, dict, bool]:
+    recorder = web_observe.Recorder("live", plan.origins, plan.allow.allows, web_observe.new_capture_id(),
+                                    plan.out.declared)
+    store = web_observe.Scripts(plan.out.c, recorder.capture_id)
+    probe, disposed = _probed(plan, request, recorder, store)
+    return probe, web_observe.write_capture(plan.out, recorder, store), disposed
 
 
 def observe(plan: web_observe.LivePlan, request: Request) -> tuple[str, dict]:

@@ -10,13 +10,21 @@ DEFAULT_SETTLE_MS = 250
 
 
 def add_arguments(p) -> None:
+    _add_target(p)
+    _add_session(p)
+
+
+def _add_target(p) -> None:
     p.add_argument("--task", required=True, help="the task folder (C) that recreate acquire --web printed")
-    p.add_argument("--allow-origin", action="append", required=True, metavar="ORIGIN", help=cmd_web.ALLOW_HELP)
     p.add_argument("--url", required=True, help="the page to load; its origin must be allowed")
     p.add_argument("--selector", required=True, help="a CSS selector; the first element that matches it is inspected")
     p.add_argument("--click", action="store_true", help="also click the element and list the functions that ran")
     p.add_argument("--settle-ms", type=int, default=DEFAULT_SETTLE_MS,
                    help=f"milliseconds to wait after the click, 0 to {web_listeners.MAX_SETTLE_MS}")
+
+
+def _add_session(p) -> None:
+    p.add_argument("--allow-origin", action="append", required=True, metavar="ORIGIN", help=cmd_web.ALLOW_HELP)
     p.add_argument("--secrets-file", help="declared secrets: a JSON list of strings, or 1 per line")
     p.add_argument("--endpoint", help="loopback ws:// or http:// debugger URL; default: the shared Chrome")
     p.add_argument("--timeout", type=cmd_web._timeout, default=cdp.DEFAULT_TIMEOUT,
