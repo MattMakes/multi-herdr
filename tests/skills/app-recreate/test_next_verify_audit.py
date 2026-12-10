@@ -10,6 +10,8 @@ from unittest import mock
 
 from base import APP_SKILL, bind, write_files
 from intakelib.recreate import app_audit, app_domain, app_roles, authority, gate2, state
+from test_gap_scenario_compare import (CAND_ID, INSIDE, OUTSIDE, REF_ID, TWIN_ID, inside_capture, outside_capture,
+                                       run_steps, scenario)
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 from test_standin import ORIGIN, StandinTestCase, capture, clean_transactions, har, scenario_record
 from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case, capability
@@ -1075,6 +1077,37 @@ class ReplayGapTest(Gate2NextCase):
                                            {"scenario_id": "scenario-1", "step": 4, "reason": None,
                                             "close": "record the scenario again, then rebuild the stand-in"}])
 
+    def replay_status(self, counts: dict) -> dict:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.unverified([])
+        path = self.c / "units" / CART / "verify.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["checks"][0]["counts"] = counts
+        bind(self.c, path, doc)
+        return next(u for u in self.status()["units"] if u["unit"] == CART)
+
+    def test_the_unit_row_shows_the_page_checks_and_a_failed_fidelity(self) -> None:
+        row = self.replay_status({"pages_checked": 2, "pages_missing": 1, "endpoints": 3, "endpoints_measured": 2,
+                                  "endpoints_failed": 1})
+        self.assertEqual(row["replay"], {"pages_checked": 2, "pages_missing": 1, "fidelity": "failed"})
+
+    def test_the_unit_row_shows_a_measured_fidelity(self) -> None:
+        row = self.replay_status({"pages_checked": 0, "pages_missing": 0, "endpoints": 3, "endpoints_measured": 2,
+                                  "endpoints_failed": 0})
+        self.assertEqual(row["replay"]["fidelity"], "measured")
+
+    def test_the_unit_row_shows_a_fidelity_that_is_not_measured(self) -> None:
+        row = self.replay_status({"pages_checked": 0, "pages_missing": 0, "endpoints": 3, "endpoints_measured": 0,
+                                  "endpoints_failed": 0})
+        self.assertEqual(row["replay"]["fidelity"], "not measured")
+
+    def test_a_record_without_the_replay_counts_shows_no_replay_row(self) -> None:
+        row = self.replay_status({"passed": 1})
+        self.assertNotIn("replay", row)
+
 
 class DependencyClashTest(Gate2NextCase):
     def test_an_upstream_role_waits_while_a_dependent_reads_its_output(self) -> None:
@@ -1217,6 +1250,55 @@ class AnalysisOfferTest(TriageGate1Case):
         self.run_record(c, RUN_FOLDERS[0], 1000)
         self.assertEqual(self.offer(c, "observe-compare")["argv"][-4:],
                          ["--left", RUN_FOLDERS[0], "--right", RUN_FOLDERS[1]])
+
+    def web_task(self) -> Path:
+        c = self.make_task(PLAIN_APP)
+        manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
+        write(c / "task.json", {**manifest, "web": {"origin": OUTSIDE, "allowed_origins": [OUTSIDE, INSIDE]}})
+        return c
+
+    def web_run(self, c: Path, run_id: str, capture_doc: dict, steps: list[dict], created: str) -> Path:
+        task_id = state.load(str(c)).id
+        bind(c, c / "runs" / run_id / "capture.json", {**capture_doc, "capture_id": run_id, "task_id": task_id})
+        doc = {**scenario(run_id, run_id, steps), "task_id": task_id, "created": created}
+        return bind(c, c / "runs" / run_id / "scenario.json", doc)
+
+    def outside_run(self, c: Path) -> Path:
+        return self.web_run(c, REF_ID, outside_capture(), run_steps(OUTSIDE), "2026-12-09T10:00:00Z")
+
+    def inside_run(self, c: Path, run_id: str, created: str) -> Path:
+        return self.web_run(c, run_id, inside_capture(), run_steps(INSIDE, (6, 7)), created)
+
+    def test_an_outside_page_check_run_is_compared_with_the_newest_internal_run(self) -> None:
+        c = self.web_task()
+        reference = self.outside_run(c)
+        self.inside_run(c, CAND_ID, "2026-12-09T11:00:00Z")
+        newest = self.inside_run(c, TWIN_ID, "2026-12-09T12:00:00Z")
+        self.assertEqual(self.offer(c, "scenario-compare")["argv"],
+                         ["recreate", "scenario-compare", "--task", str(c), "--reference", str(reference),
+                          "--candidate", str(newest)])
+
+    def test_a_current_scenario_comparison_is_not_offered_again(self) -> None:
+        from intakelib.recreate import scenario_compare
+
+        c = self.web_task()
+        reference = self.outside_run(c)
+        candidate = self.inside_run(c, CAND_ID, "2026-12-09T11:00:00Z")
+        t = state.load(str(c))
+        doc = scenario_compare.compare(t, str(reference), str(candidate))
+        bind(c, scenario_compare.record_path(t, doc), doc)
+        self.assertNotIn("scenario-compare", self.steps(c))
+
+    def test_an_outside_run_without_an_internal_run_is_not_offered(self) -> None:
+        c = self.web_task()
+        self.outside_run(c)
+        self.assertNotIn("scenario-compare", self.steps(c))
+
+    def test_a_task_without_a_web_origin_gets_no_scenario_comparison(self) -> None:
+        c = self.make_task(PLAIN_APP)
+        self.outside_run(c)
+        self.inside_run(c, CAND_ID, "2026-12-09T11:00:00Z")
+        self.assertNotIn("scenario-compare", self.steps(c))
 
     def test_a_recorded_run_comparison_is_not_offered_again(self) -> None:
         c = self.make_task(PLAIN_APP)

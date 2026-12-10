@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
-from ..task import Task
-from . import app_roles, apple_bundle, authority, cmd_status, gate1, state, unpack
+from .. import schema
+from ..task import Task, TaskError
+from . import app_roles, apple_bundle, authority, cmd_status, gate1, scenario_compare, state, unpack
 
 HELP = "print only the next runnable actions of a task: operator steps first, then units in wave order"
 INVENTORY = "inventory.json"
@@ -16,6 +17,7 @@ GRAPH_LANGUAGES = ("javascript", "typescript")
 DOTNET_SUFFIXES = (".dll", ".exe", ".winmd", ".netmodule")
 CONTRACT_SUFFIXES = (".json", ".yaml", ".yml", ".graphql", ".graphqls", ".gql")
 COMPARED = "observe-compare"
+SCENARIO_COMPARE = scenario_compare.KIND
 
 
 def add_arguments(p) -> None:
@@ -218,6 +220,63 @@ def _compare_steps(f: Facts) -> list[dict]:
     return [cmd_status.action(COMPARED, None, None, argv)]
 
 
+class Run(NamedTuple):
+    path: Path
+    doc: dict
+
+
+def _scenario_runs(f: Facts) -> list[Run]:
+    rule = state.load_schema(scenario_compare.SCENARIO_KIND)
+    found = ((p, app_roles.trusted_doc(f.t, p)) for p in f.runs("scenario.json"))
+    return [Run(p, d) for p, d in found if isinstance(d, dict) and not schema.validate(d, rule)]
+
+
+def _navigations(run: Run) -> list[str | None]:
+    steps = run.doc["steps"]
+    return [scenario_compare.origin_of((s.get("inputs") or {}).get("url")) for s in steps if s["action"] == "navigate"]
+
+
+def _reference(run: Run, outside: str) -> bool:
+    return _navigations(run)[:1] == [outside] and any(map(scenario_compare.is_page_check, run.doc["steps"]))
+
+
+def _candidate(run: Run, outside: str) -> bool:
+    found = _navigations(run)
+    return bool(found) and bool(found[0]) and outside not in found
+
+
+def _created(run: Run) -> tuple[str, str]:
+    return run.doc["created"], str(run.path)
+
+
+def _newest_candidate(ref: Run, runs: list[Run], outside: str) -> Run | None:
+    found = [r for r in runs if r.doc["name"] == ref.doc["name"] and _candidate(r, outside)]
+    return max(found, key=_created, default=None)
+
+
+def _page_records(t: Task) -> tuple[str, set[str]] | None:
+    try:
+        return scenario_compare.web_origin(t), set(scenario_compare.page_verdicts(t).records)
+    except TaskError:
+        return None
+
+
+def _scenario_compare_offer(f: Facts, ref: Run, cand: Run) -> dict:
+    argv = [SCENARIO_COMPARE, "--task", str(f.t.c), "--reference", str(ref.path), "--candidate", str(cand.path)]
+    return cmd_status.action(SCENARIO_COMPARE, None, None, argv)
+
+
+def _scenario_compare_steps(f: Facts) -> list[dict]:
+    found = _page_records(f.t)
+    if found is None:
+        return []
+    outside, current = found
+    runs = _scenario_runs(f)
+    refs = [r for r in runs if _reference(r, outside) and r.path.relative_to(f.t.c).as_posix() not in current]
+    pairs = ((r, _newest_candidate(r, runs, outside)) for r in refs)
+    return [_scenario_compare_offer(f, r, c) for r, c in pairs if c]
+
+
 def _facts(t: Task) -> Facts | None:
     doc = app_roles.trusted_doc(t, t.c / INVENTORY)
     rows = doc.get("files") if isinstance(doc, dict) else None
@@ -232,7 +291,7 @@ def analysis_actions(t: Task) -> list[dict]:
     if f is None:
         return []
     due = [_offered(f, o) for o in OFFERS if o.wanted(f) and _stale(f, o)]
-    return due + _compare_steps(f)
+    return due + _compare_steps(f) + _scenario_compare_steps(f)
 
 
 def run(args) -> int:

@@ -28,6 +28,7 @@ RUN_INPUTS = (("scenario.json", "--scenario"), ("capture.json", "--capture"))
 AGAIN = "run it again at each new commit of the outside app"
 LAUNCH_ERROR = "launch_error"
 CLOSE_GAP = "record the scenario again, then rebuild the stand-in"
+REPLAY_COUNTS = frozenset(("pages_checked", "pages_missing", "endpoints_measured", "endpoints_failed"))
 REPORT_ROWS = ("capabilities", "scaffold")
 SECRETS_FILE = "<secrets-file>"
 MANIFEST_REL = f"K/{export.STAGE}/{export.MANIFEST}"
@@ -264,10 +265,27 @@ def _dicts(value) -> list[dict]:
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
-def _replay_rows(record) -> list[dict]:
+def _replay_check(record) -> dict:
     checks = _dicts(record.get("checks")) if isinstance(record, dict) else []
-    found = [c for c in checks if c.get("check") == gate2.REPLAY]
-    return _dicts(found[0].get("scenarios")) if found else []
+    return next((c for c in checks if c.get("check") == gate2.REPLAY), {})
+
+
+def _replay_rows(record) -> list[dict]:
+    return _dicts(_replay_check(record).get("scenarios"))
+
+
+def _fidelity(counts: dict) -> str:
+    if counts["endpoints_failed"]:
+        return "failed"
+    return "measured" if counts["endpoints_measured"] else "not measured"
+
+
+def replay_summary(record) -> dict | None:
+    counts = _replay_check(record).get("counts")
+    if not isinstance(counts, dict) or not REPLAY_COUNTS <= counts.keys():
+        return None
+    return {"pages_checked": counts["pages_checked"], "pages_missing": counts["pages_missing"],
+            "fidelity": _fidelity(counts)}
 
 
 def _missing_steps(row: dict) -> list[tuple]:
@@ -301,7 +319,9 @@ def unit_action(board: Board, unit: str, step: str) -> dict:
 
 
 def _row(board: Board, unit: str, state_: str) -> dict:
-    return {"unit": unit, "wave": board.plan["wave"][unit], "depends_on": board.plan["deps"][unit], "state": state_}
+    row = {"unit": unit, "wave": board.plan["wave"][unit], "depends_on": board.plan["deps"][unit], "state": state_}
+    replay = replay_summary(board.record(unit))
+    return {**row, "replay": replay} if replay else row
 
 
 def walk(board: Board) -> tuple[list[dict], list[dict]]:
