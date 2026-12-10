@@ -28,8 +28,6 @@ NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TYPE_NAME = re.compile(r"^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 LABELS = frozenset({"optional", "required", "repeated"})
 SKIP_STATEMENTS = frozenset({"option", "reserved", "extensions"})
-MESSAGE_WORDS = {"message": "nested", "enum": "nested", "option": "statement", "reserved": "statement",
-                 "extensions": "statement", "extend": "block", "oneof": "oneof", ";": "empty"}
 VARINT_SCALARS = {
     "int32": lambda v: _signed(v, 64), "int64": lambda v: _signed(v, 64), "uint32": lambda v: v & 0xFFFFFFFF,
     "uint64": lambda v: v, "sint32": lambda v: (v >> 1) ^ -(v & 1), "sint64": lambda v: (v >> 1) ^ -(v & 1),
@@ -252,8 +250,7 @@ class _Parser:
 
     def message_item(self, message: Message, depth: int) -> None:
         word = self.take()
-        action = MESSAGE_WORDS.get(word, "field")
-        getattr(self, f"item_{action}")(message, word, depth)
+        MESSAGE_ITEMS.get(word, _Parser.item_field)(self, message, word, depth)
 
     def item_nested(self, message: Message, word: str, depth: int) -> None:
         self.declaration(word, message.name, depth + 1)
@@ -379,6 +376,11 @@ class _Parser:
         name = self.type_name()
         self.expect(")")
         return name
+
+
+MESSAGE_ITEMS = {"message": _Parser.item_nested, "enum": _Parser.item_nested, "option": _Parser.item_statement,
+                 "reserved": _Parser.item_statement, "extensions": _Parser.item_statement,
+                 "extend": _Parser.item_block, "oneof": _Parser.item_oneof, ";": _Parser.item_empty}
 
 
 def _scopes(scope: str) -> list[str]:
