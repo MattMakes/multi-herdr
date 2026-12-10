@@ -5,6 +5,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from .. import task
 from ..task import TaskError
@@ -48,12 +49,11 @@ def _load(t: task.Task, path: Path, kind: str) -> tuple[dict, str]:
     return doc, hashlib.sha256(body).hexdigest()
 
 
-def _owned(t: task.Task, doc: dict, key: str, folder: str) -> dict:
-    if doc["task_id"] != t.id:
-        raise TaskError(f"refused: runs/{folder} holds a record of another task")
-    if doc[key] != folder:
-        raise TaskError(f"refused: the {key} of runs/{folder} is not its folder name")
-    return doc
+def _owned(doc: dict, expected: dict[str, str], folder: str) -> None:
+    for key, value in expected.items():
+        if doc[key] != value:
+            what = "holds a record of another task" if key == "task_id" else f"has a {key} that is not its folder name"
+            raise TaskError(f"refused: runs/{folder} {what}")
 
 
 def _recorded(t: task.Task) -> list[tuple[str, str]]:
@@ -64,11 +64,21 @@ def _recorded(t: task.Task) -> list[tuple[str, str]]:
     return found
 
 
+class _Kind(NamedTuple):
+    name: str
+    schema: str
+    key: str
+
+
+KINDS = {"capture": _Kind("capture.json", "web-capture", "capture_id"),
+         "run": _Kind("run.json", "observation-run", "run_id")}
+
+
 def _side(t: task.Task, kind: str, folder: str) -> tuple[dict, str]:
-    name, schema, key = (("capture.json", "web-capture", "capture_id") if kind == "capture"
-                         else ("run.json", "observation-run", "run_id"))
-    doc, digest = _load(t, t.c / "runs" / folder / name, schema)
-    return _owned(t, doc, key, folder), digest
+    spec = KINDS[kind]
+    loaded = _load(t, t.c / "runs" / folder / spec.name, spec.schema)
+    _owned(loaded[0], {"task_id": t.id, spec.key: folder}, folder)
+    return loaded
 
 
 def _graph(t: task.Task) -> tuple[dict | None, str | None]:
@@ -93,14 +103,22 @@ def _require_runs(inp: runtime_reconcile.Inputs) -> None:
                         "or observe-run first")
 
 
-def _build(t: task.Task) -> dict:
-    inventory, inventory_sha = _load(t, t.c / "inventory.json", "app-inventory")
-    graph, graph_sha = _graph(t)
+def _docs(sides: list[tuple[str, dict, str]], kind: str) -> list[dict]:
+    return [doc for k, doc, _ in sides if k == kind]
+
+
+def _inputs(t: task.Task) -> tuple[runtime_reconcile.Inputs, dict]:
+    inventory = _load(t, t.c / "inventory.json", "app-inventory")
+    graph = _graph(t)
     sides = [(kind, *_side(t, kind, folder)) for kind, folder in _recorded(t)]
-    inp = runtime_reconcile.Inputs(inventory, graph, [d for k, d, _ in sides if k == "capture"],
-                                   [d for k, d, _ in sides if k == "run"], _quarantine(t))
+    inp = runtime_reconcile.Inputs(inventory[0], graph[0], _docs(sides, "capture"), _docs(sides, "run"),
+                                   _quarantine(t))
+    return inp, {"inventory_sha256": inventory[1], "graph_sha256": graph[1], **_input_rows(sides)}
+
+
+def _build(t: task.Task) -> dict:
+    inp, inputs = _inputs(t)
     _require_runs(inp)
-    inputs = {"inventory_sha256": inventory_sha, "graph_sha256": graph_sha, **_input_rows(sides)}
     return {"schema_version": 1, "task_id": t.id, "created": task.now(), "inputs": inputs,
             **runtime_reconcile.reconcile(inp)}
 
@@ -115,12 +133,19 @@ def _summary_line(s: dict) -> str:
             f"{s['gaps']} gaps")
 
 
-def _publish(t: task.Task, doc: dict, full: bool) -> int:
-    path = t.c / RECORD
+def _schema_failure(path: Path, doc: dict) -> str | None:
     try:
         state.validate(path, doc, "runtime-reconcile")
     except state.SchemaFailure as e:
-        print(f"recreate runtime-reconcile: internal error: {e}", file=sys.stderr)
+        return str(e)
+    return None
+
+
+def _publish(t: task.Task, doc: dict, full: bool) -> int:
+    path = t.c / RECORD
+    failure = _schema_failure(path, doc)
+    if failure:
+        print(f"recreate runtime-reconcile: internal error: {failure}", file=sys.stderr)
         return 1
     authority.record(t, path, doc)
     print(json.dumps(doc, indent=2, sort_keys=True) if full else _brief(path, doc))

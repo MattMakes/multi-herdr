@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import NamedTuple
 
 KNOWN_ROLES = ("source", "generated")
@@ -63,15 +63,17 @@ def _digest_hits(ix: Lookup, script: dict) -> list[tuple[str, str]]:
     return own + [(p, "original") for o in script["originals"] for p in ix.by_sha.get(o["sha256"], ())]
 
 
+def _single(found: list[list[str]]) -> list[tuple[str, str]]:
+    return [(paths[0], "name") for paths in found if len(paths) == 1]
+
+
+def _several(found: list[list[str]]) -> list[str]:
+    return [p for paths in found if len(paths) > 1 for p in paths]
+
+
 def match(ix: Lookup, script: dict) -> Match:
-    hits, ambiguous, missed = _digest_hits(ix, script), [], 0
-    for name in _names(script):
-        found = ix.named(name)
-        if found is not None and len(found) == 1:
-            hits.append((found[0], "name"))
-        ambiguous += found if found and len(found) > 1 else []
-        missed += 1 if found == [] else 0
-    return Match(hits, ambiguous, missed)
+    found = [paths for paths in map(ix.named, _names(script)) if paths is not None]
+    return Match(_digest_hits(ix, script) + _single(found), _several(found), found.count([]))
 
 
 class Book:
@@ -187,21 +189,26 @@ def gaps(inp: Inputs, rows: list[dict]) -> list[dict]:
 
 class Context(NamedTuple):
     web_runs: bool
-    kinds: frozenset
+    gaps: list[dict]
+
+    def has(self, kind: str) -> bool:
+        return any(g["kind"] == kind for g in self.gaps)
 
 
-def verdict(state: str, is_file: bool, ctx: Context) -> tuple[bool | None, str | None]:
+UNSEEN = {"ambiguous": "ambiguous", "never_seen": "not-in-bundle"}
+
+
+def _blocker(is_file: bool, ctx: Context) -> str | None:
+    blocks = ((not ctx.web_runs, "no-web-run"), (ctx.has("capture"), "capture-gap"),
+              (is_file and ctx.has("attribution"), "attribution-gap"))
+    return next((why for on, why in blocks if on), None)
+
+
+def verdict(state: str, is_file: bool, ctx: Context) -> dict:
     if state == "loaded":
-        return False, None
-    if state != "bundled_only":
-        return None, "ambiguous" if state == "ambiguous" else "not-in-bundle"
-    if not ctx.web_runs:
-        return None, "no-web-run"
-    if "capture" in ctx.kinds:
-        return None, "capture-gap"
-    if is_file and "attribution" in ctx.kinds:
-        return None, "attribution-gap"
-    return True, None
+        return {"dead_candidate": False, "unknown_reason": None}
+    why = UNSEEN.get(state) or _blocker(is_file, ctx)
+    return {"dead_candidate": None if why else True, "unknown_reason": why}
 
 
 def _file_state(path: str, book: Book) -> str:
@@ -213,24 +220,23 @@ def _file_state(path: str, book: Book) -> str:
     return "bundled_only" if "bundle" in sides else "never_seen"
 
 
+def _imports(nodes: list[dict], tests: set[str]) -> Counter:
+    return Counter(dep for n in nodes if n["path"] not in tests for dep in n["depends_on"])
+
+
 def importers(inp: Inputs) -> dict[str, int] | None:
     if inp.graph is None:
         return None
-    tests = {f["path"] for f in inp.inventory["files"] if f["role"] == "test"}
     nodes = inp.graph["files"]["nodes"]
-    counts = dict.fromkeys((n["path"] for n in nodes), 0)
-    for n in nodes:
-        for dep in n["depends_on"] if n["path"] not in tests else ():
-            counts[dep] = counts.get(dep, 0) + 1
-    return counts
+    counts = _imports(nodes, {f["path"] for f in inp.inventory["files"] if f["role"] == "test"})
+    return {n["path"]: counts[n["path"]] for n in nodes}
 
 
 def _file_row(f: dict, book: Book, ctx: Context, counts: dict[str, int] | None) -> dict:
     state = _file_state(f["path"], book)
-    dead, why = verdict(state, True, ctx)
     return {"path": f["path"], "language": f["language"], "role": f["role"], "state": state,
-            "evidence": book.evidence.get(f["path"], []), "importers": None if counts is None else counts.get(f["path"]),
-            "dead_candidate": dead, "unknown_reason": why}
+            "evidence": book.evidence.get(f["path"], []), "importers": (counts or {}).get(f["path"]),
+            **verdict(state, True, ctx)}
 
 
 def file_rows(inp: Inputs, book: Book, ctx: Context) -> list[dict]:
@@ -248,14 +254,14 @@ def _bundle_index(inp: Inputs) -> dict[str, dict]:
     return out
 
 
+def _bundle_row(row: dict, seen: set[str], ctx: Context) -> dict:
+    state = "loaded" if row["sha256"] in seen else "bundled_only"
+    return {**row, "state": state, **verdict(state, False, ctx)}
+
+
 def bundle_rows(inp: Inputs, index: dict[str, dict], ctx: Context) -> list[dict]:
     seen = {s["sha256"] for c in _web(inp.captures) for s in c["scripts"]}
-    rows = []
-    for digest in sorted(index):
-        state = "loaded" if digest in seen else "bundled_only"
-        dead, why = verdict(state, False, ctx)
-        rows.append({**index[digest], "state": state, "dead_candidate": dead, "unknown_reason": why})
-    return rows
+    return [_bundle_row(index[digest], seen, ctx) for digest in sorted(index)]
 
 
 def _counts(rows: list[dict]) -> dict[str, int]:
@@ -273,9 +279,7 @@ def reconcile(inp: Inputs) -> dict:
     ix = Lookup(inp.inventory["files"])
     index = _bundle_index(inp)
     rows = unmatched(inp, ix, set(index))
-    found = gaps(inp, rows)
-    ctx = Context(bool(_web(inp.captures)), frozenset(g["kind"] for g in found))
+    ctx = Context(bool(_web(inp.captures)), gaps(inp, rows))
     doc = {"files": file_rows(inp, book_all(inp, ix), ctx), "bundle_scripts": bundle_rows(inp, index, ctx),
-           "unmatched_runtime": rows, "gaps": found}
-    doc["summary"] = summary(doc)
-    return doc
+           "unmatched_runtime": rows, "gaps": ctx.gaps}
+    return {**doc, "summary": summary(doc)}

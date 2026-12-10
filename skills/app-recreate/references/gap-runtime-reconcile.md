@@ -57,3 +57,58 @@ and SHA-256), `files`, `bundle_scripts`, `unmatched_runtime`, `gaps`,
 Exit codes: 0 recorded; 2 refusal (no inventory, no run input, a changed or
 missing record, an input over a limit, damaged or off-schema JSON); 1 the
 record fails its own schema.
+
+## Use
+
+The controller or the operator runs it after `acquire` and 1 or more runs
+(`web capture`, `web scenario`, `web har` or `observe-run`). A `web bundle`
+import of the shipped scripts makes `bundled_only` and dead-code candidates
+possible. Run `graph` first to get `importers`. Run it again after each new
+run: it writes the record again from all the inputs.
+
+Example:
+
+```
+recreate runtime-reconcile --task <C>
+{
+  "artifact": "<C>/runtime-reconcile.json",
+  "bundle_scripts": {"ambiguous": 0, "bundled_only": 1, "loaded": 1, "never_seen": 0},
+  "dead_candidates": 2,
+  "files": {"ambiguous": 0, "bundled_only": 1, "loaded": 3, "never_seen": 2},
+  "gaps": 0,
+  "unmatched_runtime": 0
+}
+```
+
+`--json` prints the full record. Standard error has 1 summary line.
+
+The analyst reads the record when it writes the capability list: a file or a
+bundle script with `dead_candidate: true` is not evidence of a capability.
+The record is a hint for a person or a role. It changes no capability.
+
+## Limits
+
+- 64 MiB for each JSON input, at most 1000 captures and runs.
+- `loaded` means that a run loaded the code. It does not prove that a
+  function of it ran. A bundle chunk loads all its modules.
+- A process run shows only the files in its `argv`. The modules that the
+  program imports are not seen, so a process run never makes a candidate.
+- A web capture sees only browser scripts. A file that no bundle holds, such
+  as server code, is `never_seen` with `unknown_reason` `not-in-bundle`.
+- A name matches by its path end. A build that renames folders matches
+  nothing, and its script is in `unmatched_runtime`.
+
+## Not done
+
+- Module-level trace of a process run: it needs a trace inside the OS
+  sandbox of `observe-run`, which records no file access today.
+- Execution coverage (functions or lines that ran): Chrome coverage is not
+  part of a capture, and no capture records it.
+- The app graph: no command writes one today. Only `C/graph.json` counts.
+- Reverse name match (a source name longer than the path): it matches
+  `node_modules/x/index.js` to `index.js` of the app and gives false loads.
+- A change of the capability list: the ticket keeps the list as it is. The
+  analyst or the operator removes a capability with `curate`.
+- Duplicate JSON keys in an input are not refused: the inputs are recorded
+  by `recreate` steps that write unique keys, and `authority.check` guards
+  their bytes.
