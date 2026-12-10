@@ -220,12 +220,15 @@ fn a_click_sends_sgr_press_and_release_at_one_based_coordinates() {
         r"stty -echo -icanon; echo ready; head -c 18 | tr '\033' E; echo; exec sleep 600",
     );
     session.until_line("ready");
-    session.apply(json!({"kind": "click", "row": 1, "column": 2}));
-    session.until_line("E[<0;3;2ME[<0;3;2m");
+    let clicked = session
+        .apply(json!({"kind": "click", "row": 1, "column": 2}))
+        .state
+        .clone();
     assert_eq!(
-        session.state()["last_action"],
+        clicked["last_action"],
         json!({"kind": "click", "row": 1, "column": 2})
     );
+    session.until_line("E[<0;3;2ME[<0;3;2m");
     session.shutdown();
 }
 
