@@ -36,6 +36,12 @@ class Bundle(NamedTuple):
     size: int
 
 
+class Job(NamedTuple):
+    bundle: Bundle
+    raw: bytes
+    folder: Path
+
+
 def _trusted(t: task.Task, path: Path, retry: bool = False) -> dict:
     doc = authority.trusted(t, path, retry=retry).doc
     try:
@@ -186,15 +192,15 @@ def _schema_failure(folder: Path, doc: dict) -> str | None:
     return None
 
 
-def _fresh(t: task.Task, bundle: Bundle, raw: bytes, folder: Path, full: bool) -> int:
-    result = unbundle.unbundle(raw)
-    doc = _doc(t, bundle, folder.name, raw, result)
-    failure = _schema_failure(folder, doc)
+def _fresh(t: task.Task, job: Job, full: bool) -> int:
+    result = unbundle.unbundle(job.raw)
+    doc = _doc(t, job.bundle, job.folder.name, job.raw, result)
+    failure = _schema_failure(job.folder, doc)
     if failure:
         print(f"recreate unbundle: internal error: {failure}", file=sys.stderr)
         return 1
-    _write(t, folder, doc, result, _wall(t, _prints(f"{FOLDER}/{folder.name}", raw, result)))
-    return _print(folder, doc, full, "done")
+    _write(t, job.folder, doc, result, _wall(t, _prints(f"{FOLDER}/{job.folder.name}", job.raw, result)))
+    return _print(job.folder, doc, full, "done")
 
 
 def _unbundle(t: task.Task, args) -> int:
@@ -204,7 +210,7 @@ def _unbundle(t: task.Task, args) -> int:
     earlier = _earlier(t, folder)
     if earlier is not None:
         return _print(folder, earlier, args.json, "already unbundled")
-    return _fresh(t, bundle, raw, folder, args.json)
+    return _fresh(t, Job(bundle, raw, folder), args.json)
 
 
 def run(args) -> int:

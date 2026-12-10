@@ -573,9 +573,13 @@ class _Budget:
         return f
 
 
+def _byte_ranges(offsets: dict[int, int], piece: Piece) -> list[tuple[int, int]]:
+    return [(offsets[a], offsets[b]) for a, b in piece.ranges]
+
+
 def _out_file(p: Parsed, offsets: dict[int, int], n: int, piece: Piece) -> OutFile:
-    ranges = [(offsets[a], offsets[b]) for a, b in piece.ranges]
-    return OutFile(_name(piece.kind, n), piece.kind, piece.key, ranges, format_piece(p, piece.ranges))
+    return OutFile(_name(piece.kind, n), piece.kind, piece.key, _byte_ranges(offsets, piece),
+                   format_piece(p, piece.ranges))
 
 
 def _files(p: Parsed, pieces: list[Piece]) -> list[OutFile]:
