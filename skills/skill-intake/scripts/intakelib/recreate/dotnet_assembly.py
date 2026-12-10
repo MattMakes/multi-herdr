@@ -139,14 +139,18 @@ class Image(NamedTuple):
         return _span(self.data, self.locate(rva, size), size)
 
 
-def _pe_offset(data: bytes) -> int:
-    if data[:2] != b"MZ":
-        raise Stop("not_pe", "the file has no MZ header")
-    (lfanew,) = _unpack(data, "<I", 0x3C)
+def _check_signature(data: bytes, lfanew: int) -> None:
     if lfanew + 24 > len(data):
         raise _damaged("the PE header offset points past the end of the file")
     if data[lfanew:lfanew + 4] != b"PE\0\0":
         raise Stop("not_pe", "the file has no PE signature")
+
+
+def _pe_offset(data: bytes) -> int:
+    if data[:2] != b"MZ":
+        raise Stop("not_pe", "the file has no MZ header")
+    (lfanew,) = _unpack(data, "<I", 0x3C)
+    _check_signature(data, lfanew)
     return lfanew
 
 
@@ -235,29 +239,42 @@ def _row_counts(stream: bytes, valid: int) -> dict[int, int]:
     return counts
 
 
+def _known_tables(valid: int) -> int:
+    if valid >> KNOWN_TABLES:
+        first = _lowest_bit(valid >> KNOWN_TABLES << KNOWN_TABLES)
+        raise Stop("unsupported", f"the table {first:#04x} is not a table of an assembly")
+    return valid
+
+
+def _heap_widths(flags: int) -> dict[str, int]:
+    return {heap: 4 if flags & bit else 2 for heap, bit in ((S, 1), (G, 2), (B, 4))}
+
+
+def _index_width(rows: int, bits: int) -> int:
+    return 2 if rows < 1 << bits else 4
+
+
 class Tables:
     def __init__(self, stream: bytes) -> None:
         _, _, _, heaps, _, valid, _ = _unpack(stream, "<IBBBBQQ", 0)
-        if valid >> KNOWN_TABLES:
-            first = _lowest_bit(valid >> KNOWN_TABLES << KNOWN_TABLES)
-            raise Stop("unsupported", f"the table {first:#04x} is not a table of an assembly")
         self.stream = stream
-        self.rows = _row_counts(stream, valid)
-        self.heap = {S: 4 if heaps & 1 else 2, G: 4 if heaps & 2 else 2, B: 4 if heaps & 4 else 2}
-        self.layout = self._layout(24 + 4 * len(self.rows))
+        self.rows = _row_counts(stream, _known_tables(valid))
+        self.heap = _heap_widths(heaps)
+        self._place(24 + 4 * len(self.rows))
 
     def count(self, table: int) -> int:
         return self.rows.get(table, 0)
+
+    def _coded_width(self, kind: str) -> int:
+        bits, targets = CODED[kind]
+        return _index_width(max(self.count(t) for t in targets if t is not None), 16 - bits)
 
     def _width(self, column) -> int:
         if isinstance(column, int):
             return column
         if isinstance(column, tuple):
-            return 2 if self.count(column[1]) < 1 << 16 else 4
-        if column in self.heap:
-            return self.heap[column]
-        bits, targets = CODED[column]
-        return 2 if max(self.count(t) for t in targets if t is not None) < 1 << (16 - bits) else 4
+            return _index_width(self.count(column[1]), 16)
+        return self.heap[column] if column in self.heap else self._coded_width(column)
 
     def _columns(self, table: int) -> tuple[tuple[int, int], ...]:
         at, out = 0, []
@@ -267,24 +284,25 @@ class Tables:
             at += width
         return tuple(out)
 
-    def _layout(self, at: int) -> dict[int, tuple[int, int, tuple]]:
-        layout = {}
+    def _place(self, at: int) -> None:
+        self.columns = {table: self._columns(table) for table in sorted(self.rows)}
+        self.sizes = {table: sum(w for _, w in columns) for table, columns in self.columns.items()}
+        self.starts = {}
         for table in sorted(self.rows):
-            columns = self._columns(table)
-            size = sum(w for _, w in columns)
-            layout[table] = (at, size, columns)
-            at += size * self.rows[table]
+            self.starts[table] = at
+            at += self.sizes[table] * self.rows[table]
         if at > len(self.stream):
             raise _damaged("the tables run past the end of the #~ stream")
-        return layout
 
-    def cell(self, table: int, rid: int, column: int) -> int:
+    def _row_at(self, table: int, rid: int) -> int:
         if not 1 <= rid <= self.count(table):
             raise _damaged(f"the row {rid} of table {table:#04x} is out of range")
-        start, size, columns = self.layout[table]
-        offset, width = columns[column]
-        at = start + size * (rid - 1) + offset
-        return int.from_bytes(self.stream[at:at + width], "little")
+        return self.starts[table] + self.sizes[table] * (rid - 1)
+
+    def cell(self, table: int, rid: int, column: int) -> int:
+        row = self._row_at(table, rid)
+        offset, width = self.columns[table][column]
+        return int.from_bytes(self.stream[row + offset:row + offset + width], "little")
 
 
 TYPE_FLAGS = ((0x20, "interface"), (0x80, "abstract"), (0x100, "sealed"))
@@ -296,18 +314,24 @@ NESTED_FIRST = 2
 PUBLIC = (1, 2)
 
 
-def _string(heap: bytes, index: int) -> str:
-    if index == 0:
-        return ""
+def _string_end(heap: bytes, index: int) -> int:
     if index >= len(heap):
         raise _damaged(f"the string index {index} is past the #Strings heap")
     end = heap.find(b"\0", index, index + MAX_NAME + 1)
     if end < 0:
         raise _damaged(f"a string is over {MAX_NAME} bytes or has no end")
+    return end
+
+
+def _utf8(raw: bytes) -> str:
     try:
-        return heap[index:end].decode("utf-8")
+        return raw.decode("utf-8")
     except UnicodeDecodeError:
         raise _damaged("a string is not UTF-8") from None
+
+
+def _string(heap: bytes, index: int) -> str:
+    return _utf8(heap[index:_string_end(heap, index)]) if index else ""
 
 
 def _flags(value: int, words) -> list[str]:
@@ -323,6 +347,10 @@ def _ranges(starts: list[int], total: int) -> list[range]:
     if any(not 1 <= s <= e <= total + 1 for s, e in zip(starts, ends)):
         raise _damaged("a member list is out of order or out of range")
     return [range(s, e) for s, e in zip(starts, ends)]
+
+
+def _tag_table(targets: tuple, tag: int) -> int | None:
+    return targets[tag] if tag < len(targets) else None
 
 
 def _owners(ranges: list[range], names: list[str]) -> dict[int, str]:
@@ -361,8 +389,8 @@ class Model:
 
     def coded(self, kind: str, value: int) -> tuple[int, int]:
         bits, targets = CODED[kind]
-        tag, rid = value & ((1 << bits) - 1), value >> bits
-        table = targets[tag] if tag < len(targets) else None
+        table = _tag_table(targets, value & ((1 << bits) - 1))
+        rid = value >> bits
         if table is None or not 1 <= rid <= self.t.count(table):
             raise _damaged(f"a {kind} coded index is out of range")
         return table, rid
@@ -383,36 +411,38 @@ class Model:
             return f"{self.typeref_name(scope >> 2, depth + 1)}/{name}"
         return _dotted(self.name(TYPEREF, rid, 2), name)
 
-    def type_name(self, value: int) -> str | None:
-        if value >> 2 == 0:
-            return None
-        table, rid = self.coded("tdor", value)
-        if table == TYPESPEC:
-            return None
-        return self.types[rid - 1] if table == TYPEDEF else self.typeref_name(rid)
+    def _typedef_at(self, rid: int) -> str:
+        return self.types[rid - 1]
 
-    def member_owner(self, value: int) -> str | None:
-        table, rid = self.coded("mrp", value)
-        if table == TYPEDEF:
-            return self.types[rid - 1]
-        if table == TYPEREF:
-            return self.typeref_name(rid)
-        if table == MODULEREF:
-            return self.name(MODULEREF, rid, 0)
-        return self.method_owner[rid] if table == METHOD else None
+    def _module_ref(self, rid: int) -> str:
+        return self.name(MODULEREF, rid, 0)
+
+    def owner_of(self, table: int, rid: int) -> str | None:
+        finders = {TYPEDEF: self._typedef_at, TYPEREF: self.typeref_name, MODULEREF: self._module_ref,
+                   METHOD: self.method_owner.get}
+        finder = finders.get(table)
+        return finder(rid) if finder else None
+
+    def type_name(self, value: int) -> str | None:
+        return self.owner_of(*self.coded("tdor", value)) if value >> 2 else None
+
+    def _method_call(self, rid: int, _depth: int) -> tuple[str | None, str]:
+        return self.method_owner[rid], self.name(METHOD, rid, 3)
+
+    def _member_call(self, rid: int, _depth: int) -> tuple[str | None, str]:
+        owner = self.owner_of(*self.coded("mrp", self.t.cell(MEMBERREF, rid, 0)))
+        return owner, self.name(MEMBERREF, rid, 1)
+
+    def _spec_call(self, rid: int, depth: int) -> tuple[str | None, str] | None:
+        target, row = self.coded("mdor", self.t.cell(METHODSPEC, rid, 0))
+        return self.call(target << 24 | row, depth + 1)
 
     def call(self, token: int, depth: int = 0) -> tuple[str | None, str] | None:
         table, rid = token >> 24, token & 0xFFFFFF
-        if not 1 <= rid <= self.t.count(table):
+        resolve = {METHOD: self._method_call, MEMBERREF: self._member_call, METHODSPEC: self._spec_call}.get(table)
+        if resolve is None or depth > 1 or not 1 <= rid <= self.t.count(table):
             return None
-        if table == METHOD:
-            return self.method_owner[rid], self.name(METHOD, rid, 3)
-        if table == MEMBERREF:
-            return self.member_owner(self.t.cell(MEMBERREF, rid, 0)), self.name(MEMBERREF, rid, 1)
-        if table == METHODSPEC and depth == 0:
-            target, row = self.coded("mdor", self.t.cell(METHODSPEC, rid, 0))
-            return self.call(target << 24 | row, 1)
-        return None
+        return resolve(rid, depth)
 
 
 def _code(image: Image, rva: int, size: int) -> bytes:
@@ -460,18 +490,28 @@ def _switch_size(code: bytes, pos: int) -> int:
     return 4 + 4 * targets
 
 
+def _operand_size(code: bytes, pos: int, size: int) -> int:
+    size = _switch_size(code, pos) if size == SWITCH else size
+    if size < 0:
+        raise BodyUnknown("an opcode does not decode", len(code))
+    if pos + size > len(code):
+        raise BodyUnknown("an operand runs past the end of the body", len(code))
+    return size
+
+
+def _instruction(code: bytes, pos: int) -> tuple[int, int | None]:
+    size, is_call, pos = _opcode(code, pos)
+    size = _operand_size(code, pos, size)
+    token = int.from_bytes(code[pos:pos + 4], "little") if is_call else None
+    return pos + size, token
+
+
 def _call_tokens(code: bytes) -> list[int]:
     pos, tokens = 0, []
     while pos < len(code):
-        size, is_call, pos = _opcode(code, pos)
-        size = _switch_size(code, pos) if size == SWITCH else size
-        if size < 0:
-            raise BodyUnknown("an opcode does not decode", len(code))
-        if pos + size > len(code):
-            raise BodyUnknown("an operand runs past the end of the body", len(code))
-        if is_call:
-            tokens.append(int.from_bytes(code[pos:pos + 4], "little"))
-        pos += size
+        pos, token = _instruction(code, pos)
+        if token is not None:
+            tokens.append(token)
     return tokens
 
 
@@ -578,16 +618,20 @@ def _surface(model: Model) -> dict:
             "resources": [_resource(model, r) for r in rows(0x28)]}
 
 
+def _table_stream(streams: dict[str, bytes]) -> bytes:
+    if "#-" in streams:
+        raise Stop("unsupported", "the uncompressed table stream #- is not read")
+    if "#~" not in streams:
+        raise _damaged("the metadata has no #~ stream")
+    return streams["#~"]
+
+
 def _metadata(data: bytes) -> dict:
     image, cli_rva = _image(data)
     meta = _metadata_bytes(image, cli_rva)
     version, at = _version(meta)
     streams = _streams(meta, at)
-    if "#-" in streams:
-        raise Stop("unsupported", "the uncompressed table stream #- is not read")
-    if "#~" not in streams:
-        raise _damaged("the metadata has no #~ stream")
-    model = Model(image, Tables(streams["#~"]), streams.get("#Strings", b""))
+    model = Model(image, Tables(_table_stream(streams)), streams.get("#Strings", b""))
     return {"runtime": version, **_surface(model), "unknowns": list(UNKNOWNS)}
 
 

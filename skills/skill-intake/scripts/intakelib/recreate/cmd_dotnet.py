@@ -26,7 +26,7 @@ def add_arguments(p) -> None:
     p.add_argument("--json", action="store_true", help="print the full record, not the summary")
 
 
-def _files(t: task.Task) -> list:
+def _inventory(t: task.Task):
     path = t.c / "inventory.json"
     if not os.path.lexists(path):
         raise TaskError(f"no inventory.json in {t.c}; run recreate acquire first")
@@ -35,8 +35,16 @@ def _files(t: task.Task) -> list:
         app_scan.require_shallow(doc)
     except ValueError as e:
         raise TaskError(f"refused: inventory.json is not usable ({e})") from None
+    return doc
+
+
+def _file_record(item) -> bool:
+    return isinstance(item, dict) and isinstance(item.get("path"), str)
+
+
+def _files(doc) -> list:
     files = doc.get("files") if isinstance(doc, dict) else None
-    if not isinstance(files, list) or not all(isinstance(f, dict) and isinstance(f.get("path"), str) for f in files):
+    if not isinstance(files, list) or not all(_file_record(f) for f in files):
         raise TaskError("refused: inventory.json has no list of file records")
     return files
 
@@ -79,34 +87,54 @@ def _closed(status: str, reason: str) -> dict:
     return {"status": status, "reason": reason, "metadata": None}
 
 
-def _assembly(t: task.Task, record: dict) -> dict:
-    head = {"path": record["path"], "sha256": record.get("sha256")}
-    if head["sha256"] is None:
-        return {**head, **_closed("unread", "the inventory has no digest: the file is over the read cap of acquire")}
+def _head(record: dict) -> dict:
+    return {"path": record["path"], "sha256": record.get("sha256")}
+
+
+def _not_read(record: dict) -> dict | None:
+    if record.get("sha256") is None:
+        return _closed("unread", "the inventory has no digest: the file is over the read cap of acquire")
     if record.get("bytes", 0) > dotnet_assembly.MAX_ASSEMBLY_BYTES:
-        return {**head, **_closed("over_limit", f"the file is over {dotnet_assembly.MAX_ASSEMBLY_BYTES} bytes")}
+        return _closed("over_limit", f"the file is over {dotnet_assembly.MAX_ASSEMBLY_BYTES} bytes")
+    return None
+
+
+def _acquired_bytes(t: task.Task, record: dict) -> bytes:
     data = _read(t, record["path"])
-    if hashlib.sha256(data).hexdigest() != head["sha256"]:
+    if hashlib.sha256(data).hexdigest() != record["sha256"]:
         raise TaskError(f"refused: {record['path']} in the quarantine differs from its inventory record; "
                         "the reader reads only the acquired bytes")
-    return {**head, **dotnet_assembly.read(data)}
+    return data
+
+
+def _assembly(t: task.Task, record: dict) -> dict:
+    closed = _not_read(record)
+    if closed is not None:
+        return {**_head(record), **closed}
+    return {**_head(record), **dotnet_assembly.read(_acquired_bytes(t, record))}
 
 
 def _skipped(record: dict) -> dict:
-    head = {"path": record["path"], "sha256": record.get("sha256")}
-    return {**head, **_closed("skipped", f"over the limit of {MAX_ASSEMBLIES} assemblies in 1 run")}
+    return {**_head(record), **_closed("skipped", f"over the limit of {MAX_ASSEMBLIES} assemblies in 1 run")}
+
+
+def _counts(entries: list[dict]) -> dict:
+    return {s: sum(1 for e in entries if e["status"] == s) for s in STATUSES}
+
+
+def _totals(found: list[dict]) -> dict:
+    types = [t for m in found for t in m["types"]]
+    methods = sum(len(t["methods"]) for t in types)
+    return {"types": len(types), "methods": methods, "pinvoke": sum(len(m["pinvoke"]) for m in found)}
 
 
 def _summary(entries: list[dict]) -> dict:
-    counts = {s: sum(1 for e in entries if e["status"] == s) for s in STATUSES}
     found = [e["metadata"] for e in entries if e["metadata"] is not None]
-    types = [t for m in found for t in m["types"]]
-    return {"candidates": len(entries), **counts, "types": len(types),
-            "methods": sum(len(t["methods"]) for t in types), "pinvoke": sum(len(m["pinvoke"]) for m in found)}
+    return {"candidates": len(entries), **_counts(entries), **_totals(found)}
 
 
 def _record(t: task.Task) -> dict:
-    candidates = _candidates(_files(t))
+    candidates = _candidates(_files(_inventory(t)))
     entries = [_assembly(t, r) for r in candidates[:MAX_ASSEMBLIES]]
     entries += [_skipped(r) for r in candidates[MAX_ASSEMBLIES:]]
     return {"schema_version": 1, "task_id": t.id, "created": task.now(), "summary": _summary(entries),
@@ -118,6 +146,12 @@ def _summary_line(s: dict) -> str:
             f"{s['methods']} methods, {s['pinvoke']} P/Invoke declarations")
 
 
+def _output(path, doc: dict, full: bool) -> str:
+    if full:
+        return json.dumps(doc, indent=2, sort_keys=True)
+    return capabilities.brief({"artifact": str(path), **doc["summary"]})
+
+
 def _publish(t: task.Task, doc: dict, full: bool) -> int:
     path = t.c / RECORD
     try:
@@ -126,8 +160,7 @@ def _publish(t: task.Task, doc: dict, full: bool) -> int:
         print(f"recreate dotnet: internal error: {e}", file=sys.stderr)
         return 1
     authority.record(t, path, doc)
-    print(json.dumps(doc, indent=2, sort_keys=True) if full else
-          capabilities.brief({"artifact": str(path), **doc["summary"]}))
+    print(_output(path, doc, full))
     print(_summary_line(doc["summary"]), file=sys.stderr)
     return 0
 
