@@ -5,6 +5,7 @@ import json
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from .. import schema
 from ..task import Task, TaskError
@@ -48,20 +49,37 @@ def _inventory(t: Task) -> list[dict]:
     return files
 
 
-def _capture_problem(t: Task, doc: dict) -> str | None:
+def _too_deep(t: Task, doc: dict) -> str | None:
     try:
         app_scan.require_shallow(doc)
     except ValueError as e:
         return str(e)
+    return None
+
+
+def _not_redacted(t: Task, doc: dict) -> str | None:
     flag = standin.unresolved_flag(doc)
-    if flag:
-        return f"it is not redacted ({flag}); run recreate redact on it first"
+    return f"it is not redacted ({flag}); run recreate redact on it first" if flag else None
+
+
+def _invalid(t: Task, doc: dict) -> str | None:
     errors = schema.validate(doc, state.load_schema(standin.CAPTURE_SCHEMA))
-    if errors:
-        return f"it fails {standin.CAPTURE_SCHEMA}.schema.json: {'; '.join(errors[:5])}"
-    if doc.get("task_id") != t.id:
-        return f"it belongs to task {doc.get('task_id')}, not to task {t.id}"
+    return f"it fails {standin.CAPTURE_SCHEMA}.schema.json: {'; '.join(errors[:5])}" if errors else None
+
+
+def _other_task(t: Task, doc: dict) -> str | None:
+    return None if doc.get("task_id") == t.id else f"it belongs to task {doc.get('task_id')}, not to task {t.id}"
+
+
+def _broken_record(t: Task, doc: dict) -> str | None:
     return standin.record_problem(doc, standin.CAPTURE_SCHEMA)
+
+
+CAPTURE_CHECKS = (_too_deep, _not_redacted, _invalid, _other_task, _broken_record)
+
+
+def _capture_problem(t: Task, doc: dict) -> str | None:
+    return next((p for p in (check(t, doc) for check in CAPTURE_CHECKS) if p), None)
 
 
 @dataclass(frozen=True)
@@ -98,6 +116,14 @@ def _checked_text(root: Path, rel: str, digest: str) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+class Input(NamedTuple):
+    root: Path
+    rel: str
+    source: str
+    size: int
+    digest: str | None
+
+
 @dataclass
 class Scan:
     used: int = 0
@@ -107,13 +133,13 @@ class Scan:
     read: dict = field(default_factory=lambda: {"tree": 0, "script": 0})
     truncated: bool = False
 
-    def admit(self, rel: str, source: str, size: int, digest: str | None) -> bool:
-        reason = _unread_reason(size, digest, self.used)
+    def admit(self, item: Input) -> bool:
+        reason = _unread_reason(item.size, item.digest, self.used)
         if reason:
-            self.unread.append({"file": rel, "source": source, "reason": reason})
+            self.unread.append({"file": item.rel, "source": item.source, "reason": reason})
             return False
-        self.used += size
-        self.read[source] += 1
+        self.used += item.size
+        self.read[item.source] += 1
         return True
 
     def add(self, text: str, rel: str, source: str) -> None:
@@ -123,22 +149,27 @@ class Scan:
         self.sites += found[:budget]
         self.unresolved += unresolved[:max(0, budget - len(found))]
 
-    def read_file(self, root: Path, rel: str, source: str, size: int, digest: str | None) -> None:
-        if self.admit(rel, source, size, digest):
-            self.add(_checked_text(root, rel, digest), rel, source)
+    def read_file(self, item: Input) -> None:
+        if self.admit(item):
+            self.add(_checked_text(item.root, item.rel, item.digest), item.rel, item.source)
 
 
-def _scripts(captures: list[Capture]) -> list[dict]:
+def _scripts(t: Task, captures: list[Capture]) -> list[Input]:
     unique = {s["sha256"]: s for c in captures for s in c.doc["scripts"]}
-    return sorted(unique.values(), key=lambda s: s["path"])
+    return [Input(t.c, s["path"], "script", s["bytes"], s["sha256"])
+            for s in sorted(unique.values(), key=lambda s: s["path"])]
+
+
+def _sources(t: Task, files: list[dict]) -> list[Input]:
+    root = t.c / "quarantine" / "src"
+    return [Input(root, f["path"], "tree", f["bytes"], f["sha256"])
+            for f in sorted((f for f in files if f["role"] == "source"), key=lambda f: f["path"])]
 
 
 def _scan(t: Task, files: list[dict], captures: list[Capture]) -> Scan:
     scan = Scan()
-    for f in sorted((f for f in files if f["role"] == "source"), key=lambda f: f["path"]):
-        scan.read_file(t.c / "quarantine" / "src", f["path"], "tree", f["bytes"], f["sha256"])
-    for s in _scripts(captures):
-        scan.read_file(t.c, s["path"], "script", s["bytes"], s["sha256"])
+    for item in _sources(t, files) + _scripts(t, captures):
+        scan.read_file(item)
     return scan
 
 
@@ -168,12 +199,7 @@ def _unique_captures(t: Task, given: list[str]) -> list[Capture]:
     return list(captures.values())
 
 
-def _analyze(t: Task, given: list[str]) -> dict:
-    files = _inventory(t)
-    captures = _unique_captures(t, given)
-    scan = _scan(t, files, captures)
-    rows = [(c.rel, row) for c in captures for row in c.doc["http"]]
-    paired = endpoints.pair(scan.sites, rows)
+def _record(t: Task, captures: list[Capture], scan: Scan, paired: dict) -> dict:
     return {"schema_version": 1, "task_id": t.id,
             "captures": [{"path": c.rel, "sha256": c.sha256} for c in captures],
             "endpoints": paired["endpoints"], "recorded_only": paired["recorded_only"],
@@ -181,22 +207,40 @@ def _analyze(t: Task, given: list[str]) -> dict:
             "summary": _summary(scan, paired, captures)}
 
 
+def _analyze(t: Task, given: list[str]) -> dict:
+    files = _inventory(t)
+    captures = _unique_captures(t, given)
+    scan = _scan(t, files, captures)
+    paired = endpoints.pair(scan.sites, [(c.rel, row) for c in captures for row in c.doc["http"]])
+    return _record(t, captures, scan, paired)
+
+
 def _summary_line(s: dict) -> str:
     return (f"recreate endpoints: {s['endpoints']} endpoints, {s['paired']} paired, {s['static_only']} static only, "
             f"{s['recorded_only']} recorded only, {s['unresolved']} unresolved call sites, {s['unread']} unread")
 
 
-def _publish(t: Task, doc: dict, full: bool) -> int:
-    path = t.c / RECORD
+def _schema_failure(path: Path, doc: dict) -> str | None:
     try:
         state.validate(path, doc, SCHEMA)
     except state.SchemaFailure as e:
-        print(f"recreate endpoints: internal error: {e}", file=sys.stderr)
+        return str(e)
+    return None
+
+
+def _show(path: Path, doc: dict, full: bool) -> None:
+    print(json.dumps(doc if full else {"artifact": str(path), **doc["summary"]}, indent=2, sort_keys=True))
+    print(_summary_line(doc["summary"]), file=sys.stderr)
+
+
+def _publish(t: Task, doc: dict, full: bool) -> int:
+    path = t.c / RECORD
+    failure = _schema_failure(path, doc)
+    if failure:
+        print(f"recreate endpoints: internal error: {failure}", file=sys.stderr)
         return 1
     authority.record(t, path, doc)
-    brief = {"artifact": str(path), **doc["summary"]}
-    print(json.dumps(doc if full else brief, indent=2, sort_keys=True))
-    print(_summary_line(doc["summary"]), file=sys.stderr)
+    _show(path, doc, full)
     return 0
 
 

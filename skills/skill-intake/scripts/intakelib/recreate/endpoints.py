@@ -14,9 +14,16 @@ MAX_CAPTURES = 16
 MAX_SITES = 10000
 MAX_MATCHES = 20
 WINDOW = 600
+MAX_LITERAL = 4096
 PARAM = "{param}"
 METHODS = frozenset(("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"))
-QUOTES = "'\"`"
+STRINGS = {
+    "'": re.compile(r"'((?:[^'\\\n]|\\.)*)'"),
+    '"': re.compile(r'"((?:[^"\\\n]|\\.)*)"'),
+    "`": re.compile(r"`((?:[^`\\$]|\\.|\$(?!\{)|\$\{[^{}`]{0,600}\})*)`", re.S),
+}
+INTERPOLATION = re.compile(r"\$\{[^{}`]{0,600}\}")
+ESCAPE = re.compile(r"\\(.)", re.S)
 OPENERS = "([{"
 CLOSERS = ")]}"
 MEDIA = ("image/", "font/", "audio/", "video/")
@@ -48,38 +55,12 @@ class Call(NamedTuple):
     url: Literal | None
 
 
-def _brace_end(text: str, j: int) -> int | None:
-    depth, limit = 0, min(len(text), j + WINDOW)
-    for k in range(j, limit):
-        depth += (text[k] == "{") - (text[k] == "}")
-        if depth == 0:
-            return k
-    return None
-
-
-def _template_part(text: str, j: int, quote: str) -> tuple[str, int] | None:
-    if text[j] == "\\":
-        return text[j + 1:j + 2], j + 2
-    if quote == "`" and text.startswith("${", j):
-        end = _brace_end(text, j + 1)
-        return None if end is None else (PARAM, end + 1)
-    if text[j] == "\n" and quote != "`":
-        return None
-    return text[j], j + 1
-
-
 def _string(text: str, i: int) -> Literal | None:
-    quote = text[i] if i < len(text) else ""
-    if not quote or quote not in QUOTES:
+    pattern = STRINGS.get(text[i:i + 1])
+    found = pattern.match(text, i, i + MAX_LITERAL) if pattern else None
+    if found is None:
         return None
-    out, j = [], i + 1
-    while j < len(text) and text[j] != quote:
-        part = _template_part(text, j, quote)
-        if part is None:
-            return None
-        out.append(part[0])
-        j = part[1]
-    return Literal("".join(out), j + 1) if j < len(text) else None
+    return Literal(ESCAPE.sub(r"\1", INTERPOLATION.sub(PARAM, found.group(1))), found.end())
 
 
 def literal(text: str, i: int) -> Literal | None:
