@@ -762,14 +762,21 @@ def _split(hits: list[dict], allowed: frozenset) -> tuple[list[dict], list[dict]
     return facts, _numbered([h for h in ordered if not _permitted(h, allowed)])
 
 
+def _scan_file(rel: str, path: Path, tree: frozenset, roles: dict | None) -> tuple[list[dict], list[str]]:
+    if path.stat().st_size > SCAN_BYTES:
+        return [], [evidence.escape(rel)]
+    return file_hits(rel, path.read_bytes(), tree, roles), []
+
+
 def _scan_files(files: list[tuple[str, Path]], tree: frozenset, roles: dict | None) -> tuple[list[dict], list[str]]:
-    hits, unscanned = [], []
-    for rel, path in files:
-        if path.stat().st_size > SCAN_BYTES:
-            unscanned.append(evidence.escape(rel))
-        else:
-            hits.extend(file_hits(rel, path.read_bytes(), tree, roles))
-    return hits, unscanned
+    results = [_scan_file(rel, path, tree, roles) for rel, path in files]
+    return [h for found, _ in results for h in found], [r for _, skipped in results for r in skipped]
+
+
+def _scan_tree(root: Path, roles: dict | None) -> tuple[int, list[dict], list[str]]:
+    files = sweep.walk(root)
+    hits, unscanned = _scan_files(files, frozenset(rel for rel, _ in files), roles)
+    return len(files), hits, unscanned
 
 
 def _construct_counts(hits: list[dict]) -> dict:
@@ -778,10 +785,9 @@ def _construct_counts(hits: list[dict]) -> dict:
 
 def scan_app_tree(root: Path, declared_capabilities=None, roles: dict | None = None) -> dict:
     allowed = _allowed(declared_capabilities)
-    files = sweep.walk(Path(root))
-    hits, unscanned = _scan_files(files, frozenset(rel for rel, _ in files), roles)
+    count, hits, unscanned = _scan_tree(Path(root), roles)
     facts, findings = _split(hits, allowed)
-    return {"files": len(files), "unscanned": unscanned, "constructs": _construct_counts(hits),
+    return {"files": count, "unscanned": unscanned, "constructs": _construct_counts(hits),
             "facts": facts, "findings": findings}
 
 
