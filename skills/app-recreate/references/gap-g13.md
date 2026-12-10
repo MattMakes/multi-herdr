@@ -59,3 +59,58 @@ Exit codes stay: 0 passed, 1 a failed step or a browser failure, 2 a caller
 mistake (`scenario_invalid`, `origin_refused` before the run).
 
 Not done: see the end of this file.
+
+## Use
+
+The controller or the operator writes the scenario file and runs
+`recreate web scenario` as before. The observer role reads the record. An
+example that creates an object, reads it back by the id that the server
+gave, changes it and deletes it:
+
+```json
+{"name": "items", "steps": [
+  {"action": "navigate", "url": "https://shop.example/"},
+  {"action": "request", "method": "POST", "url": "https://shop.example/api/items",
+   "headers": {"Content-Type": "application/json"}, "body": "{\"title\": \"Lamp\"}", "status": 201},
+  {"action": "save", "name": "item_id", "json": "/id"},
+  {"action": "request", "url": "https://shop.example/api/items/{{item_id}}", "status": 200},
+  {"action": "request", "method": "PUT", "url": "https://shop.example/api/items/{{item_id}}",
+   "body": "{\"title\": \"Desk lamp\"}", "status": 200},
+  {"action": "request", "method": "DELETE", "url": "https://shop.example/api/items/{{item_id}}", "status": 204},
+  {"action": "a11y"}
+]}
+```
+
+`recreate web scenario --task C --allow-origin https://shop.example --scenario items.json`
+
+Each `request` step has the exchange of its request in `evidence.http`, so
+`standin build` can mark it `checked`. In `body`, put a reference inside
+JSON quotes yourself: the value is inserted as it is.
+
+## Limits
+
+- `request`: 32 headers, 65536 characters of `body`, 64 KiB of response text
+  kept for `save`. A `save` from a longer response fails with `save_failed`.
+- `save`: the value is a string or a number of 1 to 2048 characters.
+- `a11y`: 5000 nodes, depth 64, 200 characters for each role and name.
+- Validation shows 20 problems and counts the rest.
+
+## Not done
+
+- Secrets from named environment variables: refused by design. Secrets come
+  only from `--secrets-file`, so a scenario file cannot read the shell.
+- A service-worker policy: Chrome keeps the default. The observer already
+  records requests that a service worker answers. A bypass needs a new CDP
+  setting and a test against a real Chrome, which this task cannot run.
+- Per-step capture choices other than `screenshot`: each step still records
+  DOM and storage. Fewer records would make the stand-in evidence weaker.
+- An escape for a literal `{{name}}` text: such a text is always a reference.
+  A `{{` that is not followed by a valid name and `}}` stays text.
+- A saved value is not redacted as a secret. It is never written to the
+  record, but the capture holds the exchange that gave it, redacted as each
+  exchange is.
+- A stop between an a11y file record and the `scenario.json` record leaves
+  that a11y file recorded in A without its scenario. Nothing reads it then.
+- `standin build` marks a passed `save` or `a11y` step `missing`
+  (`not-recorded`), so a scenario with one does not pass there. The change is
+  in `standin.py`, which this task does not own: see the requests file.
