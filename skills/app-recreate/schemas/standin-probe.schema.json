@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "standin-probe.schema.json",
+  "title": "One fidelity record of the stand-in backend: C/standin/probe.json",
+  "description": "Contaminated side. recreate standin-probe writes it and records it in the authority root. It replays probe recordings of the live app, which standin build did not read, against K/standin/bundle.json after a state reset, and compares each answer. bundle_sha256 binds the record to the bundle that it measured. A refused run removes the record.",
+  "type": "object",
+  "required": ["format", "task_id", "created", "bundle_sha256", "status", "counts", "probes", "endpoints", "unprobed",
+               "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "standin-probe/1"},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "bundle_sha256": {"$ref": "#/$defs/sha256"},
+    "status": {"description": "agrees: each replayed exchange agrees. differs: 1 or more exchanges differ or are not served. empty: no exchange was replayed.",
+               "enum": ["agrees", "differs", "empty"]},
+    "counts": {
+      "type": "object",
+      "required": ["exchanges", "agrees", "differs", "not-served", "skipped"],
+      "additionalProperties": false,
+      "properties": {
+        "exchanges": {"$ref": "#/$defs/count"},
+        "agrees": {"$ref": "#/$defs/count"},
+        "differs": {"$ref": "#/$defs/count"},
+        "not-served": {"$ref": "#/$defs/count"},
+        "skipped": {"$ref": "#/$defs/count"}
+      }
+    },
+    "probes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["input", "capture_id", "replayed", "skipped"],
+        "additionalProperties": false,
+        "properties": {
+          "input": {"description": "The probe file, relative to C.", "type": "string", "minLength": 1,
+                    "maxLength": 1024, "pattern": "^[^/\\n\\r][^\\n\\r]*$(?!\\n)"},
+          "capture_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+          "replayed": {"$ref": "#/$defs/count"},
+          "skipped": {"description": "The exchanges of the probe that standin build would also exclude, by reason.",
+                      "type": "object", "additionalProperties": {"$ref": "#/$defs/count"}}
+        }
+      }
+    },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["endpoint_id", "origin", "method", "template", "mode", "status", "counts", "paths",
+                     "paths_omitted", "reasons"],
+        "additionalProperties": false,
+        "properties": {
+          "endpoint_id": {"description": "The endpoint of the bundle, or null when the bundle has no endpoint for the request.",
+                          "type": ["string", "null"], "pattern": "^e[1-9][0-9]*$(?!\\n)"},
+          "origin": {"description": "The origin label of the bundle, or null when no build input has the origin of the probe.",
+                     "type": ["string", "null"], "pattern": "^origin-[1-9][0-9]*$(?!\\n)"},
+          "method": {"type": "string", "pattern": "^[A-Z]{1,16}$(?!\\n)"},
+          "template": {"type": "string", "pattern": "^/[^\\n\\r]*$(?!\\n)"},
+          "mode": {"enum": ["stateful", "static-replay", "unmodeled", null]},
+          "status": {"enum": ["agrees", "differs", "not-served", "partial"]},
+          "counts": {
+            "type": "object",
+            "required": ["agrees", "differs", "not-served"],
+            "additionalProperties": false,
+            "properties": {
+              "agrees": {"$ref": "#/$defs/count"},
+              "differs": {"$ref": "#/$defs/count"},
+              "not-served": {"$ref": "#/$defs/count"}
+            }
+          },
+          "paths": {"description": "The field paths that differ: status, mime, body (a text body), $ and a JSON path, or [#] for a list length.",
+                    "type": "array",
+                    "items": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\n\\r]+$(?!\\n)"}},
+          "paths_omitted": {"$ref": "#/$defs/count"},
+          "reasons": {"type": "array",
+                      "items": {"enum": ["not-recorded", "unmodeled", "error", "unknown-origin"]}}
+        }
+      }
+    },
+    "unprobed": {"description": "The endpoint ids of the bundle that no probe sent.",
+                 "type": "array", "items": {"type": "string", "pattern": "^e[1-9][0-9]*$(?!\\n)"}},
+    "unknowns": {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "^[^\\n\\r]+$(?!\\n)"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "count": {"type": "integer", "minimum": 0}
+  }
+}
