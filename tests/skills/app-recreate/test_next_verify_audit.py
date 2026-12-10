@@ -1127,3 +1127,100 @@ class CleanInputTest(Gate2NextCase):
         self.assertEqual(self.next_actions()[0], scan)
         r = self.cli("spawn", "sanitizer", "--unit", CART, "--task", self.c)
         self.assertEqual(r.returncode, 2, r.stderr)
+
+
+PACKED_APP = {
+    "web/main.js": "export function start() { return 1; }\n",
+    "dist/app.asar": b"\x04\x00\x00\x00",
+    "lib/core.dll": b"MZ\x00\x00",
+    "build/app.apk": b"PK\x03\x04",
+    "vendor/tools.zip": b"PK\x03\x04",
+}
+PLAIN_APP = {"app/main.py": "def run():\n    return 1\n"}
+RUN_FOLDERS = ("r-0000000000000001", "r-0000000000000002")
+
+
+class AnalysisOfferTest(TriageGate1Case):
+    def analysis(self, c: Path) -> list[dict]:
+        r = self.run_recreate("next", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["analysis"]
+
+    def steps(self, c: Path) -> list[str]:
+        return [a["step"] for a in self.analysis(c)]
+
+    def offer(self, c: Path, step: str) -> dict:
+        return next(a for a in self.analysis(c) if a["step"] == step)
+
+    def run_record(self, c: Path, folder: str, when: int) -> Path:
+        path = bind(c, c / "runs" / folder / "run.json", {"run_id": folder, "effects": {"files": []}})
+        os.utime(path, (when, when))
+        return path
+
+    def test_each_reader_is_offered_for_its_kind_of_file(self) -> None:
+        c = self.make_task(PACKED_APP)
+        steps = self.steps(c)
+        for step in ("unpack", "apk", "electron", "dotnet", "flow", "app-graph"):
+            self.assertIn(step, steps)
+        self.assertNotIn("apple-bundle", steps)
+
+    def test_no_reader_is_offered_for_a_plain_python_tree(self) -> None:
+        c = self.make_task(PLAIN_APP)
+        self.assertEqual(self.steps(c), ["routes", "endpoints", "obligations", "evidence"])
+
+    def test_an_offer_gives_the_task_and_its_flags(self) -> None:
+        c = self.make_task(PACKED_APP)
+        self.assertEqual(self.offer(c, "unpack"),
+                         {"actor": "controller", "step": "unpack", "unit": None, "wave": None,
+                          "argv": ["recreate", "unpack", "--task", str(c), "--extract"]})
+
+    def test_analysis_leaves_the_next_list_as_status_gives_it(self) -> None:
+        c = self.make_task(PACKED_APP)
+        r = self.run_recreate("next", "--task", str(c))
+        self.assertEqual(json.loads(r.stdout)["next"], self.ok("status", "--task", str(c))["next"])
+
+    def test_a_current_record_is_not_offered_again(self) -> None:
+        c = self.make_task(PACKED_APP)
+        self.assertEqual(self.run_recreate("flow", "--task", str(c)).returncode, 0)
+        self.assertNotIn("flow", self.steps(c))
+
+    def test_a_record_older_than_its_input_is_offered_again(self) -> None:
+        c = self.make_task(PACKED_APP)
+        self.assertEqual(self.run_recreate("flow", "--task", str(c)).returncode, 0)
+        os.utime(c / "flow.json", (1, 1))
+        self.assertIn("flow", self.steps(c))
+
+    def test_endpoints_gets_each_recorded_capture(self) -> None:
+        c = self.make_task(PLAIN_APP)
+        capture = bind(c, c / "runs" / CAPTURE_FOLDER / "capture.json", {"capture_id": CAPTURE_FOLDER})
+        self.assertEqual(self.offer(c, "endpoints")["argv"][-2:], ["--capture", str(capture)])
+
+    def test_a_capture_offers_the_runtime_and_bundle_comparisons(self) -> None:
+        c = self.make_task(PLAIN_APP)
+        bind(c, c / "runs" / CAPTURE_FOLDER / "capture.json", {"capture_id": CAPTURE_FOLDER})
+        steps = self.steps(c)
+        self.assertIn("runtime-reconcile", steps)
+        self.assertIn("compare-bundle", steps)
+
+    def test_route_and_contract_offers_end_with_the_gate_1_decision(self) -> None:
+        c = self.make_task({**PLAIN_APP, "api/openapi.json": "{}"})
+        self.assertIn("contracts", self.steps(c))
+        manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
+        bind(c, c / "task.json", {**manifest, "gate1": "approved"})
+        steps = self.steps(c)
+        self.assertNotIn("routes", steps)
+        self.assertNotIn("contracts", steps)
+
+    def test_the_2_newest_runs_with_effects_are_compared(self) -> None:
+        c = self.make_task(PLAIN_APP)
+        self.run_record(c, RUN_FOLDERS[1], 2000)
+        self.run_record(c, RUN_FOLDERS[0], 1000)
+        self.assertEqual(self.offer(c, "observe-compare")["argv"][-4:],
+                         ["--left", RUN_FOLDERS[0], "--right", RUN_FOLDERS[1]])
+
+    def test_a_recorded_run_comparison_is_not_offered_again(self) -> None:
+        c = self.make_task(PLAIN_APP)
+        self.run_record(c, RUN_FOLDERS[0], 1000)
+        self.run_record(c, RUN_FOLDERS[1], 2000)
+        bind(c, c / "observe-compare" / f"{RUN_FOLDERS[0]}.{RUN_FOLDERS[1]}.json", {"verdict": "equal"})
+        self.assertNotIn("observe-compare", self.steps(c))

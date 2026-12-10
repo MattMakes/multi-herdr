@@ -102,7 +102,8 @@ so do not use plain mode for a run with role workers. In plain mode,
 | `web` | `capture`, `scenario`, `har`, `bundle`, `sourcemap` | 0, 1 failure, 2 |
 | `standin` | `build`, `publish`, `serve`, `replay`, `test` a stand-in backend | 0, 1 leak or a scenario that did not pass, 2 refused or caller mistake; `test` gives the exit code of its command, 124 after its time limit |
 
-Flags and artifacts are in [process](references/process.md).
+Flags and artifacts are in [process](references/process.md). Optional
+analysis commands: [process](references/process.md#analysis-commands).
 
 ## Pipeline
 

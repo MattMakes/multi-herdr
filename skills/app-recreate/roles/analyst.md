@@ -60,6 +60,16 @@ value as `[REDACTED:<kind>]`.
 Describe what the capability does, not how the outside code does it. The
 internal app passes by capability, not by equal output.
 
+## Records under `C/runs/`
+
+Copy no path, name, field text, line or digest of these records into a draft.
+
+- `C/runs/<capture-id>/listeners.json`: the listeners of 1 element and the functions of 1 click. Use them to bound the unit.
+- `C/runs/<capture-id>/web-record.json`: the phases of an operator window. Claim no user action that only the operator did (`operator_input`).
+- `C/runs/<capture-id>/web-import.json`: the decoded protobuf and gRPC bodies of an imported capture. Describe the API as behavior.
+- The `request` exchanges and the a11y files of a scenario: describe the create, read, update and delete behavior and the page structure.
+- `effects` of `C/runs/<run-id>/run.json`: the exit status and the files that a run made, as behavior that the spec keeps.
+
 ## Finish
 
 1. Write the status file that your brief names, with exactly these keys:

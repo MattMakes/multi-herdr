@@ -522,7 +522,7 @@ LANG_RULES = {
 }
 
 
-def _lexed(language: str, text: str) -> list[Token]:
+def tokens(language: str, text: str) -> list[Token]:
     word = SHELL_WORD if language == "shell" else WORD
     lexer = _Lexer(text, LANG_RULES[language], word)
     if language != "php":
@@ -532,7 +532,7 @@ def _lexed(language: str, text: str) -> list[Token]:
 
 
 def _tokens(language: str, text: str) -> _Tokens:
-    return _Tokens(_lexed(language, text))
+    return _Tokens(tokens(language, text))
 
 
 def _val(toks: list[Token], i: int) -> str:

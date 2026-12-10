@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
 import os
+import signal
 import threading
 import unittest
 from pathlib import Path
@@ -354,7 +356,16 @@ class RunEffectTests(CompareCase):
 @unittest.skipUnless(SEATBELT, NEEDS_SEATBELT)
 class ProcessSampleTests(CompareCase):
     def test_a_child_process_is_counted_with_its_name(self) -> None:
-        processes = self.observe("/bin/sleep 0.4; echo done")["effects"]["processes"]
+        named = runner.Sampler._name
+
+        def end_once_named(sampler: runner.Sampler, pid: int) -> None:
+            named(sampler, pid)
+            if b"sleep" in sampler.names.get(pid, set()):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGTERM)
+
+        with mock.patch.object(runner.Sampler, "_name", end_once_named):
+            processes = self.observe("/bin/sleep 30; echo done", 60)["effects"]["processes"]
         self.assertEqual(processes["state"], "sampled")
         self.assertGreaterEqual(processes["seen"], 1)
         self.assertIn("sleep", processes["names"])

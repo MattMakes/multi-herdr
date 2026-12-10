@@ -173,7 +173,7 @@ def _text(anchor: Path, prefix: tuple[str, ...], record: dict) -> str:
 
 def _lex(text: str) -> list[tokenizer.Token]:
     try:
-        return tokenizer._lexed(LANGUAGE, text)
+        return tokenizer.tokens(LANGUAGE, text)
     except tokenizer.ScanLimit:
         raise Unread("work-limit") from None
 

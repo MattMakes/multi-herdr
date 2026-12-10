@@ -31,6 +31,8 @@ you. Remove it, and note the removal in `review.notes`.
    "rejected", "notes": "..."}`. Reject a draft that an edit cannot save. A
    rejected draft goes back to an analyst.
 7. Leave `provenance` as it is. The handoff strips it.
+8. `D/drafts/<unit>/claims.json`, when it exists, holds only obligation ids
+   and test ids. Reject the draft when it holds other text.
 
 You do not get the scanner output. The handoff scans the draft again and
 refuses one that still leaks.

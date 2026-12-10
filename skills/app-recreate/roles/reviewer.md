@@ -72,6 +72,10 @@ scenarios of the bundle that name the unit. A scenario that the replay cannot
 check in full is `incomplete`, and the unit does not pass. When you cannot run
 a test command, do not report it as passed. Name the reason in `questions`.
 
+The stand-in serves a write that `coverage.withheld` of the bundle lists by
+static replay. A test of its later state is `incomplete` or fails: name the
+entry in `questions`, not as a defect.
+
 ## The scaffold unit
 
 Brief: `K/units/scaffold/briefs/reviewer-<n>.md`. The scaffold has no spec.

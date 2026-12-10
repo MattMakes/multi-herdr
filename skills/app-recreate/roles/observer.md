@@ -45,6 +45,10 @@ The tails in `run.json` are redacted. Status `launch_error` means that the
 sandbox did not start the program. Read the tails. When you need a whole
 log, ask the controller to run `recreate redact` on it first.
 
+- `effects` of `run.json`: the files that the run left in `cwd/` and `tmp/`, and the child processes. Plan the same run again when an output was truncated.
+- `C/runs/<capture-id>/listeners.json`: choose the next selector or scenario step. A listener on an ancestor is not listed.
+- `C/runs/<capture-id>/web-record.json`: a `failed` window names the evidence to capture again.
+
 ## Finish
 
 1. Write the status file that your brief names, with exactly these keys:

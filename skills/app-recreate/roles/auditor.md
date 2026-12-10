@@ -24,6 +24,9 @@ check, that is a finding of severity high.
    that reaches the network, decode-then-run code, hidden or invisible text
    aimed at an agent, and code that does something its docs do not say.
 4. State that code is malicious only when the evidence shows intent to harm.
+5. Each finding of `C/sweep/app-triage.json` has a `path_class`. GATE 1
+   holds a malicious finding of a `test`, `fixture` or `tooling` file. When
+   such a file ships in the product, write a `raise` line for the finding.
 
 Normal application behavior (an HTTP call, a configuration read, a build
 script, a declared dependency, a copyright header) is not a finding.

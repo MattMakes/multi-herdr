@@ -192,7 +192,11 @@ prints `handoff_lost`: each unit with its reason. Hand off the draft of each
 such unit again.
 `recreate next --task C` prints only
 `next`: each entry has an `actor` (`controller` or `operator`), a `step` and
-an `argv`. `next` is empty when a task incident halted the run. Exit 0 or 2.
+an `argv`. `next` is empty when a task incident halted the run. It also
+prints `analysis`: the optional commands of
+[Analysis commands](#analysis-commands) whose record is missing or older than
+an input record. `analysis` is empty when the inventory has no record or a task
+incident halted the run. Exit 0 or 2.
 
 `next` lists operator entries first, then the other entries in wave order.
 After the reviewer of a unit passes, `next` lists `verify --unit U` for the
@@ -412,6 +416,149 @@ identical lines (limit 5) and copied data values (limit 6).
 A fix entry (schema `unit-fixes`) names clean-side files and lines only. A
 reference file over the read limit makes the result unverified. Exit 0 pass,
 2, 3 fail, 13 unverified.
+
+## Analysis commands
+
+These commands read material on C and write 1 record on C, with its record
+in A. No gate reads their records, and no record crosses the wall. A record
+outside `C/runs/`, `C/sweep/` and `C/inventory.json` is a tool of the
+operator and the controller in this version: no role brief can read it. The
+controller reads its stdout summary, and gives a role its findings in its own
+words. Run each command when its condition holds. `recreate next --task C`
+lists the offered commands in `analysis`: each entry is optional and never
+blocks a step of `next`.
+
+### Inputs
+
+- `recreate unpack --task C [--extract]`: the inventory holds a nested
+  package (zip, jar, wheel, tar, gzip, asar). It writes `C/unpack.json`, and
+  with `--extract` the members under `C/quarantine/unpack/`. Exit 3 when a
+  package is refused; the record is still written. `next` offers it with
+  `--extract`. See [unpack](gap-unpack.md).
+- `recreate apk --task C`: the inventory holds an `.apk` file. It writes
+  `C/apk.json`. Exit 3 when a package is refused. `next` offers it. See
+  [Android packages](gap-apk.md).
+- `recreate apple-bundle --task C [--bundle PATH]...`: the inventory holds an
+  `.app` folder or an `.ipa` file. It writes `C/apple-bundle.json`. `next`
+  offers it. See [Apple bundle reader](gap-apple-bundle.md).
+- `recreate electron --task C`: the inventory holds an `.asar` file or a
+  `package.json` that names `electron`. It writes `C/electron.json`. Exit 3
+  when it finds no Electron app. `next` offers it for an `.asar` file only,
+  because `next` reads no quarantine bytes. See
+  [Electron reader](gap-electron.md).
+- `recreate dotnet --task C`: the inventory holds a `.dll`, `.exe`,
+  `.winmd` or `.netmodule` file. It writes `C/dotnet.json`. `next` offers
+  it. See [managed .NET assemblies](gap-dotnet.md).
+- `recreate binary --task C`: the inventory holds an ELF, Mach-O or PE file.
+  It writes `C/binary.json`. `next` does not offer it: the condition needs
+  the first bytes of each file. See [native binaries](gap-binary.md).
+- `recreate web-import --task C --format mitmproxy|saz|qlog --input FILE
+  --allow-origin ORIGIN`: the operator holds a capture in another format. It
+  writes a `capture.json` as `web har` does, and `web-import.json` beside it,
+  in `C/runs/<capture-id>/`. The analyst reads both. Not offered: `next`
+  cannot know the file. See [web-import](gap-web-import.md).
+
+### Understanding the app
+
+- `recreate flow --task C`: the inventory holds JavaScript. It writes
+  `C/flow.json`: functions, calls, returns, closures and the dynamic forms
+  it cannot follow. `next` offers it. See [flow](gap-flow.md).
+- `recreate app-graph --task C`: the inventory holds JavaScript or
+  TypeScript, or the task has a capture. It writes `C/app-graph.json`:
+  modules, packages, entries, chunks, processes, IPC channels and native
+  bindings. `next` offers it. See [app graph](gap-app-graph.md).
+- `recreate trace --task C --kind module|channel|route|api|string --seed
+  TEXT [--edits]`: to find the files of 1 capability from a literal seed,
+  after `app-graph`. It writes `C/trace.json`, and `C/trace-edits.json` for
+  `curate`. Not offered: the seed is a choice. See [trace](gap-trace.md).
+- `recreate routes --task C`: after `capabilities`, before GATE 1. It writes
+  `C/routes.json`, and `C/route-edits.json` for `curate`. It requests no
+  route. `next` offers it. See [gap-routes](gap-routes.md).
+- `recreate contracts --task C`: after `capabilities`, before GATE 1, when a
+  source task holds OpenAPI JSON or GraphQL SDL files. It writes
+  `C/contracts.json`, and `C/contracts-edits.json` for `curate`. `next`
+  offers it. See [declared API contracts](gap-contracts.md).
+- `recreate endpoints --task C [--capture FILE]...`: after `acquire` and after
+  each capture. It writes `C/endpoints.json`: the HTTP call sites of the code,
+  paired with the recorded requests. `next` offers it with each recorded
+  capture, at most 16. See [gap endpoints](gap-endpoints.md).
+- `recreate unbundle --task C --input REL`: a minified bundle with no source
+  map. It writes `C/unbundle/<bundle-id>/` and adds each module range to
+  `C/fingerprints.json`. Not offered: the controller picks the bundle. See
+  [unbundle](gap-unbundle.md).
+- `recreate compare-bundle --task C [--web-task W]`: a source task that also
+  has a capture. It writes `C/compare-bundle.json`: which source files ship.
+  `next` offers it with W equal to C. See
+  [compare bundle](gap-compare-bundle.md).
+- `recreate compare-versions --task NEW --old OLD`: 2 acquired revisions of
+  the outside app. It writes `NEW/compare-versions.json`. Not offered: a task
+  does not name its earlier revision. See
+  [compare versions](gap-compare-versions.md).
+- `recreate runtime-reconcile --task C`: after a capture or a run. It writes
+  `C/runtime-reconcile.json` and marks dead-code candidates. `next` offers
+  it. See [runtime reconcile](gap-runtime-reconcile.md).
+
+### Recording and replay
+
+- `recreate web scenario` steps `request`, `save` and `a11y`: to prove a
+  write whose id the server assigns, create, read, change and delete the
+  object in 1 scenario. See [scenario steps](gap-g13.md).
+- `recreate web-record --task C --allow-origin ORIGIN --url URL --seconds N
+  [--secrets-file FILE]` **(operator)**: a sign-in or a page that a scenario
+  cannot script. A person works in 1 isolated Chrome tab. It writes a capture
+  and `C/runs/<capture-id>/web-record.json`, which the analyst and the
+  observer read. Not offered. See [web record](gap-web-record.md).
+- `recreate web-listeners --task C --allow-origin ORIGIN --url URL --selector
+  SEL --click`: to map a visible control to its code. It writes
+  `C/runs/<capture-id>/listeners.json`, which the analyst and the observer
+  read. Not offered: the selector is a choice. See
+  [web listeners](gap-web-listeners.md).
+- `recreate observe-compare --task C --left RUN --right RUN`: 2 runs of
+  `observe-run`, which now records `effects` in `run.json`. It writes
+  `C/observe-compare/<left>.<right>.json`. `next` offers it for the 2 newest
+  runs with `effects`. See [run effects and observe-compare](gap-observe-compare.md).
+- `recreate scenario-compare --task C --reference FILE --candidate FILE`: a
+  run of 1 scenario on the outside app and 1 on the internal app. It writes
+  `C/scenario-compare/<reference>_<candidate>.json`. Not offered: the
+  operator runs the internal app. GATE 2 does not read the record yet. See
+  [scenario compare](gap-scenario-compare.md).
+- `recreate standin-probe --task C (--probe-capture FILE | --probe-scenario
+  FILE)... (--built-capture FILE | --built-scenario FILE)...`: after `standin
+  publish`, with a recording of the live app that `standin build` did not
+  read. It writes `C/standin/probe.json`. Not offered: no record names the
+  inputs of the last build. No gate reads it. See
+  [standin probe](gap-standin-probe.md).
+- `standin build` lists each write that the stand-in does not model in
+  `coverage.withheld`, with a reason and a hint. A write endpoint is
+  `stateful` only when a later read confirms 1 of its writes and no later read
+  contradicts 1. Record again as the `hint` says, then build again. See
+  [withheld writes](gap-g15.md).
+
+### Evidence and trust
+
+- `recreate evidence --task C`: after each analyst draft, before `scan`.
+  It checks the basis (observed, derived, inferred, unknown) and the evidence
+  ids of each behavior, and writes `C/evidence.json`. Exit 1 on a problem.
+  `next` offers it. See [behavior evidence](gap-evidence.md).
+- `recreate obligations --task C`: after `capabilities`, each capture, run,
+  handoff and `verify`. It writes `C/obligations.json`: the required claims
+  and the unit that closes each. Exit 3 while an obligation is open. `next`
+  offers it. See [obligations](gap-obligations.md).
+- `recreate unknowns add|revise|resolve|list|audit --task C`: the ledger of
+  residual unknowns in `C/unknowns.json`. Run `audit` after `curate`, each
+  analyst result and each `handoff`. Record each `unrecorded` line with
+  `add`. A `disappeared` record needs `resolve` with evidence or a `revise`.
+  Not offered: `audit` has no record to compare. See
+  [gap-unknowns](gap-unknowns.md).
+- `triage` gives each finding a `path_class` (`product`, `test`, `fixture`,
+  `tooling`, `docs`, `unknown`). A malicious finding in a test, fixture or
+  tooling file does not abort: GATE 1 holds it, and the operator names its id
+  in `acknowledged_findings`. See [triage path classes](gap-td01.md).
+- `recreate readiness --journeys FILE [--base DIR] [--timeout S]`
+  **(operator)**: before the first run on a new kind of repository. It runs
+  the analysis steps 2 times on each journey and writes `C/readiness.json`
+  of its own task. Exit 0 or 5 a journey failed. Not offered. See
+  [readiness](gap-readiness.md).
 
 ## Other commands
 

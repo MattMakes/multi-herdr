@@ -75,6 +75,10 @@ In a fleet pane, add `--no-sandbox` after `test`: Seatbelt does not nest, and
 your pane sandbox holds the command. Your pane has no network, so the test
 can fail to reach the stand-in. Then say so in `questions` of your report.
 
+The stand-in serves a write that `coverage.withheld` of the bundle lists by
+static replay. A test of its later state is `incomplete` or fails: name the
+entry in `questions`, not as a defect.
+
 Write your own words and your own structure. A copied-text check compares
 your files with a source that you never saw.
 
