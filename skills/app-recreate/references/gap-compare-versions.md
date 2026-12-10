@@ -58,3 +58,66 @@ without its lock, so 2 runs in the 2 directions cannot deadlock. Each read of
 
 Not done (see the end of this file): code behavior, capability matching,
 runtime runs of `observe-run`, and DOM, console and storage evidence.
+
+## Use
+
+1. Acquire each revision as its own task: `recreate acquire <source> --ref
+   <old ref>`, then `recreate acquire <source> --ref <new ref>`.
+2. Run `graph` in both tasks to compare import edges. Run `web capture` in
+   both tasks to compare web evidence. A section without input in both tasks
+   is `unknown`.
+3. Run `recreate compare-versions --task <new C> --old <old C>`.
+4. Read `<new C>/compare-versions.json`. Each entry of `unknown` is a gap of
+   the evidence, not a sign that nothing changed.
+
+Example: the old revision has `shop/price.py`, the new one has `shop/tax.py`,
+and `shop/main.py` imports `shop/tax.py`. Both inventories are complete and
+both tasks have a graph. stdout:
+
+    {
+      "artifact": "<new C>/compare-versions.json",
+      "edges_added": 1,
+      "files_added": 1,
+      "files_removed": 1,
+      ...
+    }
+
+The record lists `shop/tax.py` in `inventory.added`, `shop/price.py` in
+`inventory.removed`, and the edge `shop/main.py` to `shop/tax.py` in
+`graph.edges_added`. `shop/tax.py` is in `graph.unknown`: it is a node of the
+new graph only.
+
+The record is contaminated material. It holds paths and URL paths of the
+outside app. No role on the clean side reads it, and no part of it crosses
+the wall.
+
+## Limits
+
+- `--max-read-bytes` applies to each input file, default 64 MiB. An input
+  over it makes its section or row `unknown`.
+- `authority.check` refuses a file over 256 MiB before this limit applies.
+- Each JSON input nests at most 64 levels (`app_scan.require_shallow`).
+- Web evidence compares the path and query of each URL, not its origin, so 2
+  revisions on 2 hosts compare. 2 origins that serve other apps on the same
+  paths are not told apart.
+
+## Not done
+
+- Code behavior inside a file: a changed digest says the bytes differ, not
+  how the behavior differs. An analyst reads the 2 files for that.
+- Capability matching: capability ids can change between revisions. `compare`
+  stays the capability compare, and `compare-versions` lists
+  `capabilities.json` only as a record that is `changed` or `unchanged`.
+- Edges of a file that is in 1 graph only: they are `unknown`, because the
+  graph of the other side has no node to compare with. The inventory row
+  says that the file is added or removed.
+- Runtime runs of `observe-run` (`C/runs/<run-id>/run.json`): the program,
+  arguments and environment of 2 runs differ, and the command cannot prove
+  that 2 runs are the same scenario.
+- DOM, console, storage, websocket and script evidence of captures: their
+  values depend on time and session. Only routes and HTTP exchanges compare.
+- `C/units/`, `C/runs/` other than captures, and `C/quarantine/`: units
+  describe the internal app, and quarantine bytes are covered by the
+  inventory digests. Every other recorded JSON file of C, such as
+  `report.json` or `gate1-packet.json`, compares as a record, and a
+  `changed` row there can come from the internal app or a decision.
