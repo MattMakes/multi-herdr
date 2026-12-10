@@ -383,8 +383,13 @@ class ProcessSampleTests(CompareCase):
         self.assertIn("process list", processes["reason"])
 
     def test_a_sampler_error_leaves_the_processes_unknown(self) -> None:
-        with mock.patch.object(runner, "_proc_name", side_effect=OSError("fixture failure")):
-            processes = self.observe("/bin/sleep 0.4; echo done")["effects"]["processes"]
+        def fail_and_end(pid: int) -> bytes:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGTERM)
+            raise OSError("fixture failure")
+
+        with mock.patch.object(runner, "_proc_name", fail_and_end):
+            processes = self.observe("/bin/sleep 30; echo done", 60)["effects"]["processes"]
         self.assertEqual(processes["state"], "unknown")
         self.assertIn("fixture failure", processes["reason"])
 
