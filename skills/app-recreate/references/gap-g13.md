@@ -60,8 +60,6 @@ step does not.
 Exit codes stay: 0 passed, 1 a failed step or a browser failure, 2 a caller
 mistake (`scenario_invalid`, `origin_refused` before the run).
 
-Not done: see the end of this file.
-
 ## Use
 
 The controller or the operator writes the scenario file and runs
