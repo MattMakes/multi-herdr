@@ -26,14 +26,17 @@ def _inventory(t: task.Task) -> list[dict]:
     path = t.c / INVENTORY
     if not path.is_file():
         raise TaskError(f"no {INVENTORY} in {t.c}; run recreate acquire first")
-    raw = authority.check(t, path, retry=False)
+    return _parsed(path, authority.check(t, path, retry=False))["files"]
+
+
+def _parsed(path, raw: bytes) -> dict:
     try:
         doc = app_scan.parse_json(raw, INVENTORY)
         app_scan.require_shallow(doc)
         state.validate(path, doc, "app-inventory")
     except (app_scan.ArtifactError, ValueError, state.SchemaFailure) as e:
         raise TaskError(f"refused: {INVENTORY} is not a valid inventory ({e})") from None
-    return doc["files"]
+    return doc
 
 
 def _selected(files: list[dict], paths: list[str] | None) -> list[dict]:

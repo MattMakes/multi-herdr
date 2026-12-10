@@ -164,6 +164,13 @@ class NormalCaseTest(FlowTest):
         self.assertEqual(doc["globals"], [])
         self.assertEqual([u["kind"] for u in one(doc, "bindings", "b")["uses"]], ["iterated"])
 
+    def test_keyword_names_as_keys_and_imported_names_are_read(self):
+        doc = self.traced('import { from, to } from "./range.mjs";\n'
+                          "export const box = { class: from, function: to };\n")
+        self.assertEqual(doc["unread"], [])
+        self.assertEqual([s["module"] for s in one(doc, "bindings", "from")["sources"]], ["./range.mjs"])
+        self.assertEqual(doc["functions"], [])
+
     def test_a_script_file_marks_its_top_level_names(self):
         doc = self.traced("function f() { return 1; }\nf();\n", path="web/page.js")
         self.assertEqual(doc["files"][0]["mode"], "script")
