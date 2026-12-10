@@ -150,10 +150,14 @@ def _recorded(ledger: dict, capability_id: str | None, line: str) -> bool:
     return any(r["capability_id"] == capability_id and key in texts_of(r) for r in ledger["records"])
 
 
+def _lines(views: dict):
+    for cid, places in views.items():
+        for place, view in places.items():
+            yield from ({"place": place, "capability_id": cid, "text": line} for line in view.lines)
+
+
 def unrecorded(ledger: dict, views: dict) -> list[dict]:
-    rows = [{"place": place, "capability_id": cid, "text": line}
-            for cid, places in views.items() for place, view in places.items() for line in view.lines
-            if not _recorded(ledger, cid, line)]
+    rows = [r for r in _lines(views) if not _recorded(ledger, r["capability_id"], r["text"])]
     return list({(r["place"], r["capability_id"], normal(r["text"])): r for r in rows}.values())
 
 

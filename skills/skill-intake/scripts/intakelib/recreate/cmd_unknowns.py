@@ -20,31 +20,51 @@ def _concern(p) -> None:
     group.add_argument("--unit", help="the unit (clean id) that the unknown concerns")
 
 
-def _writer(sub, name: str, text_help: str):
+def _action(sub, name: str, text_help: str):
     p = sub.add_parser(name, help=text_help)
     p.add_argument("--task", required=True, help="the contaminated task folder that acquire printed")
+    return p
+
+
+def _writer(sub, name: str, text_help: str):
+    p = _action(sub, name, text_help)
     p.add_argument("--by", required=True, choices=unknowns.ROLES, help="the role that gives this revision")
     p.add_argument("--note", help="1 line about this revision")
     return p
 
 
+def _add_parser(sub) -> None:
+    p = _writer(sub, "add", "record a new unknown")
+    p.add_argument("--text", required=True, help="the unknown, 1 line")
+    _concern(p)
+
+
+def _revise_parser(sub) -> None:
+    p = _writer(sub, "revise", "add a revision with a new text to an open record")
+    p.add_argument("--id", required=True, help="the unknown id, unk-NNNN")
+    p.add_argument("--text", required=True, help="the new text, 1 line")
+
+
+def _resolve_parser(sub) -> None:
+    p = _writer(sub, "resolve", "close an open record with a trusted evidence file")
+    p.add_argument("--id", required=True, help="the unknown id, unk-NNNN")
+    p.add_argument("--evidence", required=True, help="run:<id>, capture:<id>, scenario:<id> or verify:<unit>")
+
+
+def _list_parser(sub) -> None:
+    p = _action(sub, "list", "print the records")
+    p.add_argument("--status", choices=("open", "resolved", "all"), default="all", help="the records to print")
+    _concern(p)
+
+
+def _audit_parser(sub) -> None:
+    _action(sub, "audit", "find unknown lines with no record and records that left a later spec")
+
+
 def add_arguments(p) -> None:
     sub = p.add_subparsers(dest="action", required=True, metavar="<action>")
-    a = _writer(sub, "add", "record a new unknown")
-    a.add_argument("--text", required=True, help="the unknown, 1 line")
-    _concern(a)
-    r = _writer(sub, "revise", "add a revision with a new text to an open record")
-    r.add_argument("--id", required=True, help="the unknown id, unk-NNNN")
-    r.add_argument("--text", required=True, help="the new text, 1 line")
-    s = _writer(sub, "resolve", "close an open record with a trusted evidence file")
-    s.add_argument("--id", required=True, help="the unknown id, unk-NNNN")
-    s.add_argument("--evidence", required=True, help="run:<id>, capture:<id>, scenario:<id> or verify:<unit>")
-    ls = sub.add_parser("list", help="print the records")
-    ls.add_argument("--task", required=True, help="the contaminated task folder that acquire printed")
-    ls.add_argument("--status", choices=("open", "resolved", "all"), default="all", help="the records to print")
-    _concern(ls)
-    au = sub.add_parser("audit", help="find unknown lines with no record and records that left a later spec")
-    au.add_argument("--task", required=True, help="the contaminated task folder that acquire printed")
+    for build in (_add_parser, _revise_parser, _resolve_parser, _list_parser, _audit_parser):
+        build(sub)
 
 
 class _Context:
@@ -233,8 +253,11 @@ def _audit(ctx: _Context, args) -> int:
     views = _Views(ctx)
     if unknowns.sight(ctx.ledger, views.places):
         _save(ctx)
-    found = {"unrecorded": unknowns.unrecorded(ctx.ledger, views.places),
-             "disappeared": unknowns.disappeared(ctx.ledger, views.places), "unreadable": views.unreadable}
+    return _report({"unrecorded": unknowns.unrecorded(ctx.ledger, views.places),
+                    "disappeared": unknowns.disappeared(ctx.ledger, views.places), "unreadable": views.unreadable})
+
+
+def _report(found: dict[str, list]) -> int:
     print(json.dumps(found, indent=2, sort_keys=True))
     counts = ", ".join(f"{len(v)} {k}" for k, v in found.items())
     print(f"recreate unknowns audit: {counts}", file=sys.stderr)
