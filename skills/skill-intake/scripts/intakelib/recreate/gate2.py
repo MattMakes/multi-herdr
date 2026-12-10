@@ -25,7 +25,7 @@ from .. import evidence, index, sandbox, schema, sweep
 from ..scan import strings_of
 from ..task import Task, TaskError, is_within, now
 from . import app_domain, app_handoff, app_roles, app_scan, app_triage, cmd_standin, copied_text, gate1
-from . import authority, runner, standin, state
+from . import authority, runner, scenario_compare, standin, standin_probe, state
 from .web_observe import CAPTURE_RECORD
 
 MAX_FIX_ITERATIONS = 3
@@ -38,6 +38,10 @@ SECURITY, COPIED, DOMAIN = "security-resweep", "copied-text", "domain-snapshot"
 REPLAY = "standin-replay"
 REPLAY_STATES = ("passed", "failed", "incomplete")
 REPLAY_ERRORS = (TaskError, OSError, http.client.HTTPException)
+NOT_MEASURED = "fidelity: not measured"
+PROBE_REL = f"C/{standin_probe.RECORD_REL}"
+FIDELITY_WORDS = {standin_probe.DIFFERS: "answers {} otherwise than the live app",
+                  standin_probe.NOT_SERVED: "does not serve {}", "partial": "does not serve every probe request of {}"}
 SCENARIOS_SHOWN = 200
 MISSING_SHOWN = 50
 PREREQUISITES = (HANDOFF, DOMAIN, SECURITY)
@@ -1346,19 +1350,129 @@ def _replay_refusal(bundle: dict | None, scenarios: list[dict], unit_id: str) ->
     return None if scenarios else f"no scenario of the stand-in bundle names unit {unit_id}"
 
 
-def check_replay(bundle: dict | None, unit_id: str) -> Check:
+def _page_rows(scenarios: list[dict]) -> bool:
+    return any(scenario_compare.eligible(row) for s in scenarios for row in s["checks"])
+
+
+def unit_pages(t: Task, scenarios: list[dict], notes: list[str]) -> scenario_compare.Pages | None:
+    if not _page_rows(scenarios):
+        return None
+    try:
+        pages = scenario_compare.page_verdicts(t)
+    except (TaskError, OSError) as e:
+        notes.append(f"page checks: {str(e).replace(str(t.c), 'C')}")
+        return None
+    notes.extend(f"page checks skip a record: {r}" for r in pages.refused)
+    return pages
+
+
+def page_counts(results: list[dict]) -> dict[str, int]:
+    rows = [p for r in results for p in r["pages"]]
+    checked = sum(1 for p in rows if p["state"] == standin.CHECKED)
+    return {"pages_checked": checked, "pages_missing": len(rows) - checked}
+
+
+def unit_endpoints(bundle: dict, scenarios: list[dict]) -> set[str]:
+    routes = cmd_standin.Routes(bundle)
+    found = (routes.find(s["origin"], s["method"], standin.request_target(s["target"]).path)
+             for scenario in scenarios for s in scenario["steps"])
+    return {e["endpoint_id"] for e in found if e}
+
+
+def _input_lost(t: Task, rel: str) -> bool:
+    try:
+        authority.check(t, t.c / rel)
+    except TaskError:
+        return True
+    return False
+
+
+def _probe_stale(t: Task, doc: dict, bundle: dict) -> str | None:
+    if doc["task_id"] != t.id:
+        return "it belongs to another task"
+    current = authority.trusted(t, standin.publish_path(t))
+    if current.doc != bundle or current.sha256 != doc["bundle_sha256"]:
+        return "it measured another K/standin/bundle.json"
+    lost = [p["input"] for p in doc["probes"] if _input_lost(t, p["input"])]
+    return f"probe input {', '.join(lost)} changed or has no authority record" if lost else None
+
+
+def read_probe(t: Task, bundle: dict) -> dict | None:
+    path = standin_probe.record_path(t)
+    if not os.path.lexists(path):
+        return None
+    doc = authority.trusted(t, path).doc
+    errors = schema.validate(doc, state.load_schema(standin_probe.SCHEMA))
+    if errors:
+        raise TaskError(f"{PROBE_REL} fails {standin_probe.SCHEMA}.schema.json: {'; '.join(errors[:3])}")
+    stale = _probe_stale(t, doc, bundle)
+    if stale:
+        raise TaskError(f"{PROBE_REL} is stale: {stale}")
+    return doc
+
+
+class Fidelity(NamedTuple):
+    notes: list[str]
+    rows: list[dict]
+
+
+def _endpoint_name(row: dict) -> str:
+    return f"endpoint {row['endpoint_id']} ({row['method']} {row['origin']} {row['template']})"
+
+
+def _failed(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r["status"] != standin_probe.AGREES]
+
+
+def _measured(rows: list[dict], used: set[str]) -> list[str]:
+    if not rows:
+        return [f"{NOT_MEASURED}: the probe record has no endpoint of the unit"]
+    failed = _failed(rows)
+    if failed:
+        return [f"fidelity: the stand-in {FIDELITY_WORDS[r['status']].format(_endpoint_name(r))}" for r in failed]
+    return [f"fidelity: measured for {len(rows)} of {len(used)} endpoints of the unit"]
+
+
+def fidelity(t: Task, bundle: dict, used: set[str]) -> Fidelity:
+    try:
+        doc = read_probe(t, bundle)
+    except (TaskError, OSError) as e:
+        return Fidelity([f"{NOT_MEASURED}: {e}"], [])
+    if doc is None:
+        return Fidelity([NOT_MEASURED], [])
+    rows = [r for r in doc["endpoints"] if r["endpoint_id"] in used]
+    return Fidelity(_measured(rows, used), rows)
+
+
+def judge_fidelity(t: Task, bundle: dict, scenarios: list[dict], check: Check) -> Check:
+    used = unit_endpoints(bundle, scenarios)
+    found = fidelity(t, bundle, used)
+    failed = _failed(found.rows)
+    check.counts.update(endpoints=len(used), endpoints_measured=len(found.rows), endpoints_failed=len(failed))
+    check.notes[:0] = found.notes
+    if failed:
+        check.status = NOT_RUN
+    return check
+
+
+def check_replay(t: Task, bundle: dict | None, unit_id: str) -> Check:
     scenarios = unit_scenarios(bundle, unit_id) if bundle else []
     refusal = _replay_refusal(bundle, scenarios, unit_id)
     if refusal:
         return _unverified(Check(REPLAY, scenarios=[]), refusal)
+    notes: list[str] = []
     try:
-        return replay_check(cmd_standin.replay_all(bundle, scenarios))
+        results = cmd_standin.replay_all(bundle, scenarios, unit_pages(t, scenarios, notes))
     except REPLAY_ERRORS as e:
         return _unverified(Check(REPLAY, scenarios=[]), f"the replay stopped: {type(e).__name__}: {e}")
+    check = replay_check(results)
+    check.counts.update(page_counts(results))
+    check.notes[:0] = notes
+    return judge_fidelity(t, bundle, scenarios, check)
 
 
-def replay_checks(unit: Unit, need: tuple[bool, dict | None]) -> list[Check]:
-    return [check_replay(need[1], unit.unit_id)] if need[0] else []
+def replay_checks(t: Task, unit: Unit, need: tuple[bool, dict | None]) -> list[Check]:
+    return [check_replay(t, need[1], unit.unit_id)] if need[0] else []
 
 
 def _blocking(finding: dict) -> bool:
@@ -1651,7 +1765,7 @@ def evaluate(run: Run, unit: Unit, items: dict[str, dict]) -> list[Check]:
     checks.append(check_copied(unit, run.refs))
     need = standin_need(run.t, unit)
     checks.append(execution_after(run, unit, checks, need))
-    return checks + replay_checks(unit, need)
+    return checks + replay_checks(run.t, unit, need)
 
 
 def done_of(prior: dict | None) -> int:

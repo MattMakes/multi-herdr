@@ -249,6 +249,16 @@ BUNDLE = {
 }
 GAP_SCENARIO = {"scenario_id": "scenario-2", "units": [ORDERS], "capture": NO_LOSS, "steps": [FEED_STEP],
                 "checks": [MISSING_STEP, FEED_CHECK]}
+WEB_OUTSIDE, WEB_INSIDE = "https://shop.example.test", "http://127.0.0.1:8080"
+PAGE_REF, PAGE_CAND, PAGE_TWIN = "w-1000000000000001", "w-2000000000000002", "w-3000000000000003"
+NAV_CHECK = {"index": 0, "action": "navigate", "state": "excluded", "reason": "browser-action", "check": None}
+PAGE_SCENARIO = {"scenario_id": "scenario-1", "units": [ORDERS], "capture": NO_LOSS, "steps": [FEED_STEP],
+                 "checks": [NAV_CHECK, {**MISSING_STEP, "index": 1}]}
+DOM_ASSERT = {"selector": "#total", "text": "Total 3"}
+REDACTION = {"redacted": True, "count": 0, "kinds": {}}
+PROBE_INPUT = "runs/cap-1/capture.json"
+FEED_ENDPOINT = {"endpoint_id": "e1", "origin": "origin-1", "method": "GET", "template": "/api/feed",
+                 "mode": "static-replay"}
 SPEC = {
     "spec_id": "",
     "unit": {},
@@ -278,6 +288,51 @@ def write(path: Path, data) -> Path:
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def page_capture(task_id: str, capture_id: str, origin: str, total: str = "Total 3", truncated: bool = False) -> dict:
+    nodes = [{"depth": 0, "name": "html", "attrs": {}, "text": None},
+             {"depth": 1, "name": "#text", "attrs": {}, "text": total}]
+    dom = [{"seq": n, "step": n - 1, "url": f"{origin}/feed", "nodes": nodes, "truncated": truncated} for n in (1, 2)]
+    return {"capture_id": capture_id, "task_id": task_id, "created": "2026-12-09T10:00:00Z", "source": "live",
+            "origins": [WEB_OUTSIDE, WEB_INSIDE], "redaction": REDACTION, "navigations": [], "dom": dom,
+            "console": [], "storage": {"seeded": None, "snapshots": []}, "http": [], "websocket": [],
+            "screenshots": [], "scripts": [], "routes": {"discovered": [], "reached": []}, "coverage_unknowns": [],
+            "excluded": 0, "dropped": 0}
+
+
+def page_step(index: int, action: str, inputs: dict) -> dict:
+    proof = {"url": None, "http": [], "console": [], "navigations": [], "dom": index + 1, "storage": None,
+             "screenshot": None}
+    return {"index": index, "action": action, "target": None, "inputs": inputs, "status": "passed", "error": None,
+            "evidence": proof}
+
+
+def page_steps(origin: str, check: dict | None = None) -> list[dict]:
+    return [page_step(0, "navigate", {"url": f"{origin}/feed"}), page_step(1, "assert", check or dict(DOM_ASSERT))]
+
+
+def page_run(task_id: str, capture_id: str, steps: list[dict]) -> dict:
+    return {"scenario_id": capture_id, "task_id": task_id, "name": OUTSIDE_NAMES[ORDERS],
+            "capture": f"runs/{capture_id}/capture.json", "created": "2026-12-09T10:00:00Z", "status": "passed",
+            "steps": steps, "teardown": {"disposed": True}, "coverage_unknowns": [], "redaction": REDACTION}
+
+
+def probe_row(status: str, endpoint: dict | None = None) -> dict:
+    counts = {"agrees": int(status in ("agrees", "partial")), "differs": int(status == "differs"),
+              "not-served": int(status in ("not-served", "partial"))}
+    return {**(endpoint or FEED_ENDPOINT), "status": status, "counts": counts,
+            "paths": ["$.rows"] if status == "differs" else [], "paths_omitted": 0, "reasons": []}
+
+
+def probe_doc(task_id: str, bundle_sha256: str, *rows: dict) -> dict:
+    counts = {k: sum(r["counts"][k] for r in rows) for k in ("agrees", "differs", "not-served")}
+    total = sum(counts.values())
+    status = "empty" if not total else "agrees" if counts["agrees"] == total else "differs"
+    return {"format": "standin-probe/1", "task_id": task_id, "created": "2026-12-09T10:00:00+00:00",
+            "bundle_sha256": bundle_sha256, "status": status, "counts": {"exchanges": total, **counts, "skipped": 0},
+            "probes": [{"input": PROBE_INPUT, "capture_id": "w-4000000000000004", "replayed": total, "skipped": {}}],
+            "endpoints": list(rows), "unprobed": [], "unknowns": []}
 
 
 def live_in_namespace(entry: str, namespace: str) -> bool:
@@ -775,7 +830,9 @@ class ReplayTest(Gate2Case):
         check = self.check(ORDERS, "standin-replay")
         self.assertEqual(check["status"], "unverified")
         self.assertEqual(self.replay_rows(ORDERS), [("scenario-2", "incomplete", [0]), ("scenario-1", "passed", [])])
-        self.assertEqual(check["counts"], {"failed": 0, "incomplete": 1, "listed": 2, "passed": 1})
+        self.assertEqual(check["counts"], {"failed": 0, "incomplete": 1, "listed": 2, "passed": 1, "pages_checked": 0,
+                                           "pages_missing": 1, "endpoints": 1, "endpoints_measured": 0,
+                                           "endpoints_failed": 0})
         self.assertIn("standin-replay: scenario-2 is incomplete: the replay has no check for step 0",
                       self.record(ORDERS)["reasons"])
 
@@ -871,7 +928,7 @@ class ReplayTest(Gate2Case):
 
         refused = TaskError("the stand-in refused the reset of scenario-1 with status 500")
         with mock.patch.object(cmd_standin, "replay_all", side_effect=refused):
-            check = gate2.check_replay(BUNDLE, ORDERS)
+            check = gate2.check_replay(state.load(str(self.c)), BUNDLE, ORDERS)
         self.assertEqual((check.status, check.scenarios), ("unverified", []))
         self.assertEqual(check.notes, ["the replay stopped: TaskError: the stand-in refused the reset of scenario-1 "
                                        "with status 500"])
@@ -880,6 +937,190 @@ class ReplayTest(Gate2Case):
         self.verify(LEDGER, env=NO_SANDBOX)
         names = [c["check"] for c in self.record(LEDGER)["checks"]]
         self.assertNotIn("standin-replay", names)
+
+
+class PageCheckGateTest(Gate2Case):
+    def setUp(self) -> None:
+        super().setUp()
+        self.set_web_origin(WEB_OUTSIDE)
+        self.reference = self.record_page_run(PAGE_REF, WEB_OUTSIDE, page_steps(WEB_OUTSIDE))
+        self.bind_scenarios(PAGE_SCENARIO)
+
+    def set_web_origin(self, origin: str | None) -> None:
+        manifest = json.loads((self.c / "task.json").read_text(encoding="utf-8"))
+        manifest["web"] = {"origin": origin, "allowed_origins": [WEB_OUTSIDE, WEB_INSIDE]} if origin else None
+        write(self.c / "task.json", {k: v for k, v in manifest.items() if v is not None})
+
+    def record_page_run(self, run_id: str, origin: str, steps: list[dict], **page) -> Path:
+        bind(self.c, self.c / "runs" / run_id / "capture.json", page_capture(self.task.id, run_id, origin, **page))
+        path = bind(self.c, self.c / "runs" / run_id / "scenario.json", page_run(self.task.id, run_id, steps))
+        self.review_again(ORDERS)
+        return path
+
+    def candidate(self, steps: list[dict] | None = None, **page) -> Path:
+        return self.record_page_run(PAGE_CAND, WEB_INSIDE, steps or page_steps(WEB_INSIDE), **page)
+
+    def compare(self, candidate: Path) -> Path:
+        from intakelib.recreate import scenario_compare
+
+        t = state.load(str(self.c))
+        doc = scenario_compare.compare(t, str(self.reference), str(candidate))
+        path = bind(self.c, scenario_compare.record_path(t, doc), doc)
+        self.review_again(ORDERS)
+        return path
+
+    def replay(self) -> dict:
+        self.verify(ORDERS, env=NO_SANDBOX)
+        return self.check(ORDERS, "standin-replay")
+
+    def assert_page_missing(self) -> dict:
+        check = self.replay()
+        self.assertEqual(check["status"], "unverified", check["notes"])
+        self.assertEqual(self.replay_rows(ORDERS), [("scenario-1", "incomplete", [1])])
+        self.assertEqual((check["counts"]["pages_checked"], check["counts"]["pages_missing"]), (0, 1))
+        return check
+
+    def test_page_check_without_a_comparison_stays_missing(self) -> None:
+        self.candidate()
+        self.assert_page_missing()
+
+    def test_page_check_with_a_same_comparison_passes_the_replay(self) -> None:
+        self.compare(self.candidate())
+        check = self.replay()
+        self.assertEqual(check["status"], "pass", check["notes"])
+        self.assertEqual(self.replay_rows(ORDERS), [("scenario-1", "passed", [])])
+        self.assertEqual((check["counts"]["pages_checked"], check["counts"]["pages_missing"]), (1, 0))
+
+    @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
+    def test_web_unit_with_a_page_check_passes_gate_2_only_with_a_same_comparison(self) -> None:
+        candidate = self.candidate()
+        self.verify(ORDERS)
+        self.assertEqual(self.record(ORDERS)["status"], UNVERIFIED)
+        self.compare(candidate)
+        self.verify(ORDERS)
+        self.assertEqual(self.record(ORDERS)["status"], PASSED, self.record(ORDERS)["reasons"])
+
+    def test_page_difference_keeps_the_step_missing(self) -> None:
+        self.compare(self.candidate(total="Total 4"))
+        self.assert_page_missing()
+
+    def test_unknown_page_keeps_the_step_missing(self) -> None:
+        self.compare(self.candidate(truncated=True))
+        self.assert_page_missing()
+
+    def test_alignment_failure_keeps_the_step_missing(self) -> None:
+        self.compare(self.candidate(page_steps(WEB_INSIDE, {"selector": "#sum", "text": "Total 3"})))
+        self.assert_page_missing()
+
+    def test_candidate_recorded_again_after_the_comparison_is_stale(self) -> None:
+        self.compare(self.candidate())
+        self.candidate(total="Total 9")
+        self.assert_page_missing()
+
+    def test_comparison_changed_after_its_record_is_named_and_not_used(self) -> None:
+        path = self.compare(self.candidate())
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        write(path, {**doc, "created": "2026-12-10T10:00:00Z"})
+        notes = self.assert_page_missing()["notes"]
+        self.assertTrue(any(n.startswith("page checks skip a record: ") and "changed after" in n for n in notes),
+                        notes)
+
+    def test_same_comparison_does_not_check_an_http_assert_step(self) -> None:
+        request = {"request": "GET /api/feed"}
+        self.reference = self.record_page_run(PAGE_REF, WEB_OUTSIDE, page_steps(WEB_OUTSIDE, request))
+        self.compare(self.candidate(page_steps(WEB_INSIDE, request)))
+        self.assert_page_missing()
+
+    def test_twin_outside_run_makes_the_binding_ambiguous(self) -> None:
+        self.compare(self.candidate())
+        self.record_page_run(PAGE_TWIN, WEB_OUTSIDE, page_steps(WEB_OUTSIDE))
+        self.assert_page_missing()
+
+    def test_task_without_a_web_origin_keeps_the_step_missing_and_says_why(self) -> None:
+        self.compare(self.candidate())
+        self.set_web_origin(None)
+        notes = self.assert_page_missing()["notes"]
+        self.assertTrue(any(n.startswith("page checks: refused") and "web.origin" in n for n in notes), notes)
+
+
+class FidelityGateTest(Gate2Case):
+    def bind_probe(self, *rows: dict, digest: str | None = None) -> Path:
+        digest = digest or sha256(self.k / "standin" / "bundle.json")
+        return bind(self.c, self.c / "standin" / "probe.json", probe_doc(self.task.id, digest, *rows))
+
+    def replay(self):
+        from intakelib.recreate import gate2
+
+        t = state.load(str(self.c))
+        return gate2.check_replay(t, gate2.load_standin(t), ORDERS)
+
+    def assert_not_measured(self, reason: str) -> None:
+        check = self.replay()
+        self.assertEqual(check.status, "pass", check.notes)
+        self.assertTrue(any(n.startswith("fidelity: not measured: ") and reason in n for n in check.notes),
+                        check.notes)
+
+    def assert_failed(self, words: str) -> None:
+        check = self.replay()
+        self.assertEqual(check.status, "unverified")
+        self.assertIn(f"fidelity: the stand-in {words}", check.notes)
+        self.assertEqual(check.counts["endpoints_failed"], 1)
+
+    def test_no_probe_record_keeps_the_verdict_and_says_not_measured(self) -> None:
+        check = self.replay()
+        self.assertEqual(check.status, "pass", check.notes)
+        self.assertIn("fidelity: not measured", check.notes)
+        self.assertEqual((check.counts["endpoints"], check.counts["endpoints_measured"]), (1, 0))
+
+    def test_agreeing_probe_record_says_measured(self) -> None:
+        self.bind_probe(probe_row("agrees"))
+        check = self.replay()
+        self.assertEqual(check.status, "pass", check.notes)
+        self.assertIn("fidelity: measured for 1 of 1 endpoints of the unit", check.notes)
+
+    def test_differing_endpoint_of_the_unit_stops_the_replay_check(self) -> None:
+        self.bind_probe(probe_row("differs"))
+        self.assert_failed("answers endpoint e1 (GET origin-1 /api/feed) otherwise than the live app")
+
+    def test_endpoint_that_the_stand_in_does_not_serve_stops_the_replay_check(self) -> None:
+        self.bind_probe(probe_row("not-served"))
+        self.assert_failed("does not serve endpoint e1 (GET origin-1 /api/feed)")
+
+    def test_partly_served_endpoint_stops_the_replay_check(self) -> None:
+        self.bind_probe(probe_row("partial"))
+        self.assert_failed("does not serve every probe request of endpoint e1 (GET origin-1 /api/feed)")
+
+    def test_differing_endpoint_of_another_unit_does_not_stop_this_unit(self) -> None:
+        other = {**FEED_ENDPOINT, "endpoint_id": "e9", "template": "/api/other"}
+        self.bind_probe(probe_row("differs", other))
+        self.assert_not_measured("the probe record has no endpoint of the unit")
+
+    def test_probe_record_of_another_bundle_counts_as_no_record(self) -> None:
+        self.bind_probe(probe_row("differs"), digest="0" * 64)
+        self.assert_not_measured("it measured another K/standin/bundle.json")
+
+    def test_probe_record_changed_after_its_record_counts_as_no_record(self) -> None:
+        path = self.bind_probe(probe_row("agrees"))
+        write(path, probe_doc(self.task.id, sha256(self.k / "standin" / "bundle.json"), probe_row("differs")))
+        self.assert_not_measured("changed after")
+
+    def test_probe_record_with_a_changed_probe_input_counts_as_no_record(self) -> None:
+        self.bind_probe(probe_row("differs"))
+        write(self.c / PROBE_INPUT, {"capture_id": "cap-1", "task_id": self.task.id, "scripts": []})
+        self.assert_not_measured(f"probe input {PROBE_INPUT}")
+
+    def test_probe_record_that_fails_its_schema_counts_as_no_record(self) -> None:
+        doc = probe_doc(self.task.id, sha256(self.k / "standin" / "bundle.json"), probe_row("differs"))
+        bind(self.c, self.c / "standin" / "probe.json", {**doc, "status": "unsure"})
+        self.assert_not_measured("standin-probe.schema.json")
+
+    def test_differing_endpoint_leaves_the_unit_unverified_with_the_endpoint_named(self) -> None:
+        self.bind_probe(probe_row("differs"))
+        self.verify(ORDERS, env=NO_SANDBOX)
+        record = self.record(ORDERS)
+        self.assertEqual(record["status"], UNVERIFIED)
+        self.assertIn("standin-replay: fidelity: the stand-in answers endpoint e1 (GET origin-1 /api/feed) otherwise "
+                      "than the live app", record["reasons"])
 
 
 class LinuxStandinTest(Gate2Case):
