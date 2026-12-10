@@ -27,17 +27,28 @@ def _summary(doc: dict) -> str:
             f"{len(doc['unprobed'])} endpoints unprobed")
 
 
-def _publish(t, doc: dict) -> int:
-    path = standin_probe.record_path(t)
+def _schema_failure(path, doc: dict) -> str | None:
     try:
         state.validate(path, doc, standin_probe.SCHEMA)
     except state.SchemaFailure as e:
-        print(f"recreate standin-probe: internal error: {e}", file=sys.stderr)
-        return 1
-    authority.record(t, path, doc)
+        return str(e)
+    return None
+
+
+def _report(path, doc: dict) -> int:
     print(json.dumps({**doc, "record": str(path)}, indent=2, sort_keys=True))
     print(_summary(doc), file=sys.stderr)
     return 0 if doc["status"] == standin_probe.AGREES else 1
+
+
+def _publish(t, doc: dict) -> int:
+    path = standin_probe.record_path(t)
+    failure = _schema_failure(path, doc)
+    if failure:
+        print(f"recreate standin-probe: internal error: {failure}", file=sys.stderr)
+        return 1
+    authority.record(t, path, doc)
+    return _report(path, doc)
 
 
 def run(args) -> int:

@@ -108,11 +108,20 @@ class Probe:
     skipped: dict[str, int]
 
 
-def _probe(found: standin.Survey, labels: dict, name: str, rel: str, source: standin.Source) -> Probe:
-    real = {label: origin for origin, label in found.origins.items()}
-    own = sorted((x for x in found.exchanges if x.scenario == name), key=attrgetter("seq"))
-    skipped = Counter(e["reason"] for e in found.exclusions if e["scenario"] == name)
-    return Probe(rel, source.capture["capture_id"], [(labels.get(real[x.origin]), x) for x in own], dict(skipped))
+class Probed:
+    def __init__(self, found: standin.Survey, labels: dict) -> None:
+        self.found = found
+        self.labels = {label: labels.get(origin) for origin, label in found.origins.items()}
+
+    def sent(self, name: str) -> list[tuple[str | None, standin.Exchange]]:
+        own = sorted((x for x in self.found.exchanges if x.scenario == name), key=attrgetter("seq"))
+        return [(self.labels[x.origin], x) for x in own]
+
+    def skipped(self, name: str) -> dict[str, int]:
+        return dict(Counter(e["reason"] for e in self.found.exclusions if e["scenario"] == name))
+
+    def probe(self, name: str, rel: str, source: standin.Source) -> Probe:
+        return Probe(rel, source.capture["capture_id"], self.sent(name), self.skipped(name))
 
 
 def probes_of(sources: list[standin.Source], rels: list[str], labels: dict) -> list[Probe]:
@@ -121,7 +130,8 @@ def probes_of(sources: list[standin.Source], rels: list[str], labels: dict) -> l
     if len(found.exchanges) > MAX_EXCHANGES:
         raise TaskError(f"refused: the probes hold {len(found.exchanges)} usable exchanges; the limit is "
                         f"{MAX_EXCHANGES}")
-    return [_probe(found, labels, *row) for row in zip(names, rels, sources)]
+    probed = Probed(found, labels)
+    return [probed.probe(*row) for row in zip(names, rels, sources)]
 
 
 def input_rels(t: Task, inputs: tuple[list[str], list[str]]) -> list[str]:
@@ -236,6 +246,10 @@ def _step(at: str, key: str) -> str:
     return (at + (f".{key}" if NAME.fullmatch(key) else f"[{json.dumps(key)}]"))[:MAX_PATH_CHARS]
 
 
+def _index(at: str, n) -> str:
+    return f"{at}[{n}]"[:MAX_PATH_CHARS]
+
+
 def leaf_agrees(ids: IdMap, key, a, b) -> bool:
     if is_id_key(key) and _scalar(a) and _scalar(b):
         return ids.agrees(a, b)
@@ -266,10 +280,10 @@ class Diff:
                 self.paths.append(_step(at, key))
 
     def _list(self, at: str, a: list, b: list, key) -> None:
-        for n, (x, y) in enumerate(zip(a, b)):
-            self.walk(f"{at}[{n}]"[:MAX_PATH_CHARS], x, y, key)
+        for n, pair in enumerate(zip(a, b)):
+            self.walk(_index(at, n), *pair, key)
         if len(a) != len(b):
-            self.paths.append(f"{at}[#]"[:MAX_PATH_CHARS])
+            self.paths.append(_index(at, "#"))
 
 
 @dataclass
@@ -293,16 +307,35 @@ def differences(x: standin.Exchange, reply: Reply, ids: IdMap) -> list[str]:
     return found + body_paths(x, reply, ids)
 
 
-def send(port: int, label: str, x: standin.Exchange, target: str, payload: str | None) -> Reply:
-    headers = {cmd_standin.ORIGIN_HEADER: label, **({"Content-Type": x.request_mime} if x.request_mime else {})}
-    conn = http.client.HTTPConnection(cmd_standin.HOST, port, timeout=cmd_standin.CLIENT_TIMEOUT)
-    try:
-        conn.request(x.method, target, body=None if payload is None else payload.encode("utf-8"), headers=headers)
-        r = conn.getresponse()
-        text = r.read().decode("utf-8", "replace")
-        return Reply(r.status, r.getheader("Content-Type"), text, r.getheader(cmd_standin.MODE_HEADER) or "error")
-    finally:
-        conn.close()
+def _headers(label: str, x: standin.Exchange) -> dict:
+    return {cmd_standin.ORIGIN_HEADER: label, **({"Content-Type": x.request_mime} if x.request_mime else {})}
+
+
+def _encoded(payload: str | None) -> bytes | None:
+    return None if payload is None else payload.encode("utf-8")
+
+
+def _reply(conn: http.client.HTTPConnection) -> Reply:
+    r = conn.getresponse()
+    text = r.read().decode("utf-8", "replace")
+    return Reply(r.status, r.getheader("Content-Type"), text, r.getheader(cmd_standin.MODE_HEADER) or "error")
+
+
+@dataclass(frozen=True)
+class Standin:
+    port: int
+    routes: cmd_standin.Routes
+
+    def endpoint(self, label: str, method: str, target: str) -> dict | None:
+        return self.routes.find(label, method, standin.request_target(target).path)
+
+    def send(self, label: str, x: standin.Exchange, target: str, payload: str | None) -> Reply:
+        conn = http.client.HTTPConnection(cmd_standin.HOST, self.port, timeout=cmd_standin.CLIENT_TIMEOUT)
+        try:
+            conn.request(x.method, target, body=_encoded(payload), headers=_headers(label, x))
+            return _reply(conn)
+        finally:
+            conn.close()
 
 
 @dataclass
@@ -327,13 +360,12 @@ def _served(reply: Reply, found: dict, x: standin.Exchange, ids: IdMap) -> Outco
     return Outcome(found, DIFFERS if paths else AGREES, paths, None)
 
 
-def judge(port: int, routes: cmd_standin.Routes, ids: IdMap, label: str | None, x: standin.Exchange) -> Outcome:
+def judge(server: Standin, ids: IdMap, label: str | None, x: standin.Exchange) -> Outcome:
     if label is None:
         return Outcome(identity(None, None, x), NOT_SERVED, [], UNKNOWN_ORIGIN)
     target = ids.target(x.target)
-    endpoint = routes.find(label, x.method, standin.request_target(target).path)
-    reply = send(port, label, x, target, ids.body(x.request))
-    return _served(reply, identity(endpoint, label, x), x, ids)
+    reply = server.send(label, x, target, ids.body(x.request))
+    return _served(reply, identity(server.endpoint(label, x.method, target), label, x), x, ids)
 
 
 def _empty_row(found: dict) -> dict:
@@ -379,11 +411,11 @@ def _reset(port: int) -> None:
         raise TaskError(f"the stand-in refused its state reset with status {status}")
 
 
-def _replay_probe(port: int, routes: cmd_standin.Routes, probe: Probe, tally: Tally) -> None:
-    _reset(port)
+def _replay_probe(server: Standin, probe: Probe, tally: Tally) -> None:
+    _reset(server.port)
     ids = IdMap()
-    for label, x in probe.sent:
-        tally.add(judge(port, routes, ids, label, x))
+    for sent in probe.sent:
+        tally.add(judge(server, ids, *sent))
     if ids.full:
         tally.unknowns.append(f"probe {probe.rel}: " + IDS_FULL.format(n=MAX_IDS))
 
@@ -392,9 +424,9 @@ def replay(bundle: dict, probes: list[Probe]) -> Tally:
     server = cmd_standin.make_server(bundle, True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        tally, routes = Tally(), cmd_standin.Routes(bundle)
+        tally, standin_server = Tally(), Standin(server.server_address[1], cmd_standin.Routes(bundle))
         for probe in probes:
-            _replay_probe(server.server_address[1], routes, probe, tally)
+            _replay_probe(standin_server, probe, tally)
         return tally
     finally:
         server.shutdown()
@@ -416,22 +448,40 @@ def _probe_entry(probe: Probe) -> dict:
     return {"input": probe.rel, "capture_id": probe.capture_id, "replayed": len(probe.sent), "skipped": probe.skipped}
 
 
-def assemble(t: Task, digest: str, bundle: dict, probes: list[Probe], tally: Tally) -> dict:
+def unprobed(bundle: dict, endpoints: list[dict]) -> list[str]:
+    probed = {e["endpoint_id"] for e in endpoints}
+    return [k for k in _bundle_keys(bundle) if k not in probed]
+
+
+def header(t: Task, digest: str) -> dict:
+    return {"format": FORMAT, "task_id": t.id, "created": task.now(), "bundle_sha256": digest}
+
+
+def results(bundle: dict, probes: list[Probe], tally: Tally) -> dict:
     endpoints = tally.endpoints()
     counts = _counts(endpoints, probes)
-    probed = {e["endpoint_id"] for e in endpoints}
-    return {"format": FORMAT, "task_id": t.id, "created": task.now(), "bundle_sha256": digest,
-            "status": overall(counts), "counts": counts, "probes": list(map(_probe_entry, probes)),
-            "endpoints": endpoints, "unprobed": [k for k in _bundle_keys(bundle) if k not in probed],
-            "unknowns": tally.unknowns}
+    return {"status": overall(counts), "counts": counts, "probes": list(map(_probe_entry, probes)),
+            "endpoints": endpoints, "unprobed": unprobed(bundle, endpoints), "unknowns": tally.unknowns}
 
 
-def measure(t: Task, probe_inputs: tuple[list[str], list[str]], built_inputs: tuple[list[str], list[str]]) -> dict:
-    require_count("probe", probe_inputs, MAX_PROBES)
-    require_count("built", built_inputs, MAX_BUILT)
-    bundle, digest = load_bundle(t)
+Inputs = tuple[list[str], list[str]]
+
+
+def _sources(t: Task, probe_inputs: Inputs, built_inputs: Inputs) -> tuple[list, list]:
     built = standin.load_captures(t, *built_inputs)
     sources = standin.load_captures(t, *probe_inputs)
     require_separate(sources, built)
-    probes = probes_of(sources, input_rels(t, probe_inputs), origin_labels(bundle, built))
-    return assemble(t, digest, bundle, probes, replay(bundle, probes))
+    return sources, built
+
+
+def _probes(t: Task, bundle: dict, probe_inputs: Inputs, built_inputs: Inputs) -> list[Probe]:
+    sources, built = _sources(t, probe_inputs, built_inputs)
+    return probes_of(sources, input_rels(t, probe_inputs), origin_labels(bundle, built))
+
+
+def measure(t: Task, probe_inputs: Inputs, built_inputs: Inputs) -> dict:
+    require_count("probe", probe_inputs, MAX_PROBES)
+    require_count("built", built_inputs, MAX_BUILT)
+    bundle, digest = load_bundle(t)
+    probes = _probes(t, bundle, probe_inputs, built_inputs)
+    return {**header(t, digest), **results(bundle, probes, replay(bundle, probes))}
