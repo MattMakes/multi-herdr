@@ -504,12 +504,14 @@ class _Dex:
         v, at = self._ulebs(at, 3 * count)
         return list(zip(accumulate(v[0::3]), v[1::3], v[2::3])), at
 
-    def _class_data(self, owner: str, at: int, out: list[dict]) -> None:
+    def _class_rows(self, at: int) -> list[tuple[int, int, int]]:
         sizes, at = self._ulebs(at, 4)
         _, at = self._ulebs(at, 2 * (sizes[0] + sizes[1]))
         direct, at = self._method_rows(at, sizes[2])
-        virtual, _ = self._method_rows(at, sizes[3])
-        for row in direct + virtual:
+        return direct + self._method_rows(at, sizes[3])[0]
+
+    def _class_data(self, owner: str, at: int, out: list[dict]) -> None:
+        for row in self._class_rows(at):
             out.append(self._method(owner, row))
 
     def _class_entry(self, d: _ClassDef) -> dict:
