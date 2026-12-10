@@ -22,7 +22,7 @@ from urllib.parse import parse_qs
 
 from .. import sandbox
 from ..task import SIDES, TaskError
-from . import runner, standin, state
+from . import runner, scenario_compare, standin, state
 
 HELP = "build a stand-in backend draft, publish it to K, serve it on loopback, or replay its scenarios"
 HOST = "127.0.0.1"
@@ -472,13 +472,20 @@ def _reset_to(port: int, sid: str) -> None:
         raise TaskError(f"the stand-in refused the reset of {sid} with status {status}")
 
 
-def replay_scenario(port: int, scenario: dict) -> dict:
+def _page_gaps(scenario: dict, proven: set[int]) -> list[str]:
+    return [g for g in gaps(scenario) if not (proven and g == "no-checked-step")]
+
+
+def replay_scenario(port: int, scenario: dict, pages: scenario_compare.Pages | None = None) -> dict:
     _reset_to(port, scenario["scenario_id"])
     steps = [_check(port, i, step) for i, step in enumerate(scenario["steps"])]
+    page_rows = (pages or scenario_compare.Pages()).rows(scenario)
+    proven = {r["index"] for r in page_rows if r["state"] == standin.CHECKED}
     result = {"scenario_id": scenario["scenario_id"], "units": scenario["units"], "status": "",
               "excluded": len(_rows(scenario, standin.EXCLUDED)), "steps": steps,
-              "checks": _scenario_checks(scenario, steps), "missing": _rows(scenario, standin.MISSING),
-              "gaps": gaps(scenario)}
+              "checks": _scenario_checks(scenario, steps), "pages": page_rows,
+              "missing": [i for i in _rows(scenario, standin.MISSING) if i not in proven],
+              "gaps": _page_gaps(scenario, proven)}
     result["status"] = _verdict(result)
     return result
 
@@ -491,12 +498,12 @@ def _chosen(bundle: dict, names: list[str] | None) -> list[dict]:
     return [known[n] for n in names] if names else list(known.values())
 
 
-def replay_all(bundle: dict, scenarios: list[dict]) -> list[dict]:
+def replay_all(bundle: dict, scenarios: list[dict], pages: scenario_compare.Pages | None = None) -> list[dict]:
     server = make_server(bundle, True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         port = server.server_address[1]
-        return [replay_scenario(port, s) for s in scenarios]
+        return [replay_scenario(port, s, pages) for s in scenarios]
     finally:
         server.shutdown()
         server.server_close()
@@ -514,7 +521,16 @@ def _replay(args) -> int:
     bundle = load_bundle(args.bundle)
     if not bundle["scenarios"]:
         raise TaskError(f"refused {args.bundle}: the bundle has no scenario to replay, so nothing is proven")
-    return _print_replay(replay_all(bundle, _chosen(bundle, args.scenario)))
+    return _print_replay(replay_all(bundle, _chosen(bundle, args.scenario), _pages(args.task)))
+
+
+def _pages(task_dir: str | None) -> scenario_compare.Pages | None:
+    if task_dir is None:
+        return None
+    pages = scenario_compare.page_verdicts(state.load(task_dir))
+    for line in pages.refused:
+        print(f"recreate standin replay: page checks skip a record: {line}", file=sys.stderr)
+    return pages
 
 
 def _test_argv(args) -> list[str]:
@@ -756,6 +772,7 @@ def _bundle_argument(p) -> None:
 def _replay_arguments(p) -> None:
     _bundle_argument(p)
     p.add_argument("--scenario", action="append", help="a scenario id to replay; repeat it; default all")
+    p.add_argument("--task", help="the task folder (C); a DOM assert step is checked by its scenario-compare record")
 
 
 def _test_arguments(p) -> None:
