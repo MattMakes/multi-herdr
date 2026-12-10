@@ -50,8 +50,10 @@ Records:
   under 1 `state.transition`.
 
 Failure codes of a step: `request_failed` (the page could not send it or got
-no response), `status_mismatch`, `save_failed`, `value_missing`,
-`origin_refused` (a value moved a URL outside the allowlist), `a11y_failed`.
+no response), `status_mismatch`, `save_failed`, `element_missing` (a `save`
+with `selector`), `a11y_failed`. A value cannot move a URL to another origin:
+a reference in the origin part is refused before the run, and a value in
+`url` is percent-encoded.
 A failed `request` or `save` step cancels the later steps. A failed `a11y`
 step does not.
 
