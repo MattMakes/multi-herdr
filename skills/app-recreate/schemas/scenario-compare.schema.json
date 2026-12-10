@@ -123,7 +123,7 @@
       "additionalProperties": false,
       "properties": {
         "index": {"type": "integer", "minimum": 0},
-        "action": {"enum": ["navigate", "click", "input", "wait", "assert"]},
+        "action": {"enum": ["navigate", "click", "input", "wait", "assert", "request", "save", "a11y"]},
         "page_check": {"type": "boolean", "description": "An assert step with a selector and no request or storage."},
         "result": {"$ref": "#/$defs/result"},
         "aspects": {

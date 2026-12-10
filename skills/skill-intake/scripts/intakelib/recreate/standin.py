@@ -59,7 +59,7 @@ EMPTY_STATUSES = (204, 205)
 SOURCE_MAP_KEYS = ("mappings", "sourcesContent")
 UNKNOWN_METHOD = "UNKNOWN"
 BROWSER_ACTION = "browser-action"
-BROWSER_ACTIONS = frozenset(("navigate", "click", "input", "wait"))
+BROWSER_ACTIONS = frozenset(("navigate", "click", "input", "wait", "save", "a11y"))
 FORM_RE = re.compile(r"[\w.~%+*\-]+(?:=[\w.~%+*\-]*)?(?:&[\w.~%+*\-]+(?:=[\w.~%+*\-]*)?)*", re.ASCII)
 WALL_REASONS = ("source-body", "unclassified-body")
 WRITE_VERBS = frozenset(("POST", "PUT", "PATCH", "DELETE"))

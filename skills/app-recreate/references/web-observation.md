@@ -63,6 +63,10 @@ no task and no secrets file.
   bundles and source maps.
 - `recreate web sourcemap --map FILE [--generated FILE]` decodes 1 version 3
   source map and prints its sources.
+- `recreate web-import`, `recreate web-record` and `recreate web-listeners`
+  import other capture formats, record an operator window, and map 1 control
+  to its code: see [web-import](gap-web-import.md),
+  [web record](gap-web-record.md) and [web listeners](gap-web-listeners.md).
 
 A capture goes to `C/runs/<capture-id>/capture.json` (schema `web-capture`),
 redacted. It stays on the contaminated side. The output counts the
@@ -120,9 +124,13 @@ Each step has an `action`, and can set `screenshot` to `true`:
 | `input` | `selector`, `value` |
 | `wait` | `selector` or `ms` (at most 10000); `timeout_ms` |
 | `assert` | `selector`, `request` or `storage`; `text`, `status` |
+| `request` | `url`, `method`, `headers`, `body`, `status` |
+| `save` | `name`, `json` or `selector` |
+| `a11y` | no key |
 
-A failed `navigate`, `click`, `input` or `wait` step cancels the later steps.
-A failed `assert` does not. The record goes to
+A failed `navigate`, `click`, `input`, `wait`, `request` or `save` step
+cancels the later steps. A failed `assert` or `a11y` step does not. See
+[scenario steps](gap-g13.md). The record goes to
 `C/runs/<scenario-id>/scenario.json` (schema `scenario`).
 
 ## standin
@@ -195,7 +203,7 @@ Each scenario of the bundle has 3 fields:
   `missing` and a reason.
 
 A passed `assert` step with `request` and `status` is `checked`. A
-`navigate`, `click`, `input` or `wait` step without an exchange is `excluded`
+`navigate`, `click`, `input`, `wait`, `save` or `a11y` step without an exchange is `excluded`
 (`browser-action`). An `assert` step without an exchange, such as a DOM
 assertion, is `missing` (`not-recorded`).
 A step whose exchange the wall removed is `excluded` (`source-body` or

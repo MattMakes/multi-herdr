@@ -154,7 +154,9 @@ operator, who runs it outside the sandbox. Never copy the files by hand.
 `recreate compare <outside-list> <inside-list> [--map FILE]` compares 2
 capability lists (schema
 `capability-list`). Use it for an outside list against the `capabilities.json`
-of the internal app, or for 2 revisions of the outside app.
+of the internal app, or for 2 revisions of the outside app. To compare 2
+revisions of the outside app by files and evidence, and not by capability ids,
+use [compare-versions](gap-compare-versions.md).
 
 It prints JSON (schema `capability-compare`) with 3 groups:
 

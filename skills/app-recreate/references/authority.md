@@ -30,8 +30,8 @@ bytes that `recreate` wrote, and the time.
 | --- | --- |
 | `C/task.json` | `acquire`, `capabilities`, `triage`, `gate1` |
 | `C/sweep/acquire.jsonl`, `C/inventory.json`, `C/asset-manifest.json` | `acquire` |
-| `C/fingerprints.json` | `acquire`, `web` (adds the scripts and map paths of a capture) |
-| `C/runs/<capture-id>/capture.json` | `web capture`, `web scenario`, `web har`, `web bundle` |
+| `C/fingerprints.json` | `acquire`, `web`, `web-import`, `web-record`, `web-listeners` (add the scripts and map paths of a capture), `unbundle` (adds the range of each module file) |
+| `C/runs/<capture-id>/capture.json` | `web capture`, `web scenario`, `web har`, `web bundle`, `web-import`, `web-record`, `web-listeners` |
 | `C/runs/<scenario-id>/scenario.json` | `web scenario` |
 | `C/runs/<run-id>/run.json` | `observe-run` |
 | `C/capabilities.json` | `capabilities`, `curate`, `graph` |
@@ -45,6 +45,32 @@ bytes that `recreate` wrote, and the time.
 | `C/units/<unit>/verify.json` | `verify` |
 | `C/report.json`, `C/report.md` | `report` |
 | `K/export-stage/export-manifest.json` | `export` |
+| `C/unpack.json` | `unpack` |
+| `C/apk.json` | `apk` |
+| `C/apple-bundle.json` | `apple-bundle` |
+| `C/electron.json` | `electron` |
+| `C/dotnet.json` | `dotnet` |
+| `C/binary.json` | `binary` |
+| `C/flow.json` | `flow` |
+| `C/app-graph.json` | `app-graph` |
+| `C/trace.json`, `C/trace-edits.json` | `trace` |
+| `C/routes.json`, `C/route-edits.json` | `routes` |
+| `C/contracts.json`, `C/contracts-edits.json` | `contracts` |
+| `C/endpoints.json` | `endpoints` |
+| `C/unbundle/<bundle-id>/unbundle.json` | `unbundle` |
+| `C/compare-bundle.json` | `compare-bundle` |
+| `C/compare-versions.json` | `compare-versions` |
+| `C/runtime-reconcile.json` | `runtime-reconcile` |
+| `C/runs/<capture-id>/web-import.json` | `web-import` |
+| `C/runs/<capture-id>/web-record.json` | `web-record` |
+| `C/runs/<capture-id>/listeners.json` | `web-listeners` |
+| `C/observe-compare/<left>.<right>.json` | `observe-compare` |
+| `C/scenario-compare/<reference-id>_<candidate-id>.json` | `scenario-compare` |
+| `C/standin/probe.json` | `standin-probe` |
+| `C/evidence.json` | `evidence` |
+| `C/obligations.json` | `obligations` |
+| `C/unknowns.json` | `unknowns` |
+| `C/readiness.json` | `readiness` |
 
 Only the operator writes O. A file in O needs no record:
 

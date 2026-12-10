@@ -171,6 +171,12 @@ class CompareResultTest(CompareTestCase):
         from intakelib.recreate import authority, state
         self.assertEqual(json.loads(authority.check(state.load(str(self.c)), self.record_path())), doc)
 
+    def test_a_save_step_of_both_runs_is_compared_and_recorded(self) -> None:
+        save = step(2, "save", {"name": "id", "json": "/id"}, evidence())
+        doc = self.compared(0, self.reference(steps=[*run_steps(OUTSIDE), save]),
+                            self.candidate(steps=[*run_steps(INSIDE, (6, 7)), save]))
+        self.assertEqual([s["action"] for s in doc["steps"]], ["navigate", "assert", "save"])
+
     def test_the_record_holds_the_normalization_rules_and_their_digest(self) -> None:
         rules = self.compared(0)["normalization"]
         self.assertEqual(rules["sha256"], sha256(json.dumps(rules["rules"]).encode("utf-8")))

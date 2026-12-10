@@ -25,7 +25,7 @@ Records, both on C, both recorded in A with `authority.record`:
   `guessed`), `rule` and `source` (`origin` `tree` or `script`, `path`,
   `line`).
 - `C/route-edits.json` (schema `capability-edits`): the proposals, for
-  `recreate curate --edits`. It is written only when 1 or more edits exist.
+  `recreate curate --task C --edits FILE`. It is written only when 1 or more edits exist.
   A run with no edit deletes an earlier `C/route-edits.json` and its record.
 
 Exit codes: 0 done (also with 0 routes), 1 internal error (the record fails

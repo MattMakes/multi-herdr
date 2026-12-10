@@ -1043,11 +1043,19 @@ class ScenarioCheckTest(StandinTestCase):
         self.assertEqual((scenario["status"], scenario["missing"], scenario["excluded"]), ("incomplete", [1], 0))
         self.assertEqual(scenario["checks"], [{"index": 0, "step": 6, "status": 404, "match": True}])
 
-    def test_only_the_4_browser_actions_without_an_exchange_are_excluded(self) -> None:
-        actions = ("navigate", "click", "input", "wait")
+    def test_only_the_6_browser_actions_without_an_exchange_are_excluded(self) -> None:
+        actions = ("navigate", "click", "input", "wait", "save", "a11y")
         steps = [scenario_step(n, {"selector": "#a"}, action=a) for n, a in enumerate(actions)]
-        self.assertEqual(rows_of(self.checks_of([*steps, scenario_step(4, DOM_ASSERT)])),
-                         [("excluded", "browser-action")] * 4 + [("missing", "not-recorded")])
+        self.assertEqual(rows_of(self.checks_of([*steps, scenario_step(6, DOM_ASSERT)])),
+                         [("excluded", "browser-action")] * 6 + [("missing", "not-recorded")])
+
+    def test_a_scenario_with_request_save_and_a11y_steps_builds_a_draft(self) -> None:
+        steps = [scenario_step(0, {"url": "/api/todos/3"}, action="request", http=[6]),
+                 scenario_step(1, {"name": "id", "json": "/id"}, action="save"),
+                 {**scenario_step(2, {}, action="a11y", status="failed"), "evidence": {**EVIDENCE, "http": []}}]
+        bundle = self.build_scenario(steps)
+        self.assertEqual([(c["action"], c["state"]) for c in bundle["scenarios"][0]["checks"]],
+                         [("request", "checked"), ("save", "excluded"), ("a11y", "missing")])
 
     def test_a_scenario_with_no_checked_step_does_not_pass(self) -> None:
         self.build_scenario([scenario_step(0, {"url": ORIGIN + "/"}, action="navigate"),

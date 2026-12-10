@@ -270,7 +270,7 @@
             "additionalProperties": false,
             "properties": {
               "index": {"type": "integer", "minimum": 0},
-              "action": {"enum": ["navigate", "click", "input", "wait", "assert"]},
+              "action": {"enum": ["navigate", "click", "input", "wait", "assert", "request", "save", "a11y"]},
               "state": {"enum": ["checked", "excluded", "missing"]},
               "reason": {"enum": [null, "browser-action", "step-not-passed", "evidence-lost", "not-recorded", "malformed",
                                   "bad-url", "unsupported-method", "no-response", "no-body", "binary-body",

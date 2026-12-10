@@ -61,6 +61,9 @@ Known limits:
   caller passes `--no-sandbox`. With it, only the environment is scrubbed.
 - The controller can read `A`, which holds the clean id secret. No intake
   role can read it.
+- The `Read` deny does not cover the module files that `recreate unbundle`
+  writes under `C/unbundle/`. They hold bundle text. The controller does not
+  open them.
 
 ## Leakage scan
 
@@ -89,6 +92,7 @@ exit 2: spawn the observer of the run again. A direct run takes `-- <program> [a
 `--timeout`, `--max-output-bytes`, `--loopback-port N` (repeat it) and
 `--workdir`. `--secrets-file` redacts declared secrets from the tails, `argv`
 and errors in `run.json`. `--probe` prints the mode that works on this host.
+`run.json` also records `effects`; see [run effects](gap-observe-compare.md).
 
 The sandbox (`sandbox-exec` on macOS, `bwrap` on Linux):
 
