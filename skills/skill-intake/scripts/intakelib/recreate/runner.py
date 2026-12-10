@@ -14,11 +14,13 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from .. import sandbox, task
 from ..task import Task, TaskError
@@ -71,6 +73,26 @@ MOVED = "refused: the run folder {} changed during the run; run.json has no auth
 NOT_STARTED = {"status": "clean", "signals": [], "swept": 0, "survivors": 0, "error": None}
 REFUSAL = "no OS sandbox is usable here; nothing ran and nothing falls back to an unsandboxed run"
 POLICY_REFUSAL = "the OS sandbox refused the run policy; nothing ran and nothing falls back to an unsandboxed run"
+MAX_ENTRIES = 2000
+MAX_DEPTH = 32
+MAX_PATH = 1024
+FILE_LIMIT = 64 << 20
+DIGEST_BUDGET = 256 << 20
+MAX_NAMES = 256
+NAME_SIZE = 64
+SAMPLE_SECONDS = 0.05
+INTERVAL_MS = int(SAMPLE_SECONDS * 1000)
+FILE_KINDS = ((stat.S_ISREG, "file"), (stat.S_ISDIR, "dir"), (stat.S_ISLNK, "symlink"))
+REDACTED_PATH = "[REDACTED:path]"
+NOT_LAUNCHED = "the program did not start"
+SEATBELT_ONLY = "process sampling needs Seatbelt; a bwrap run is not sampled"
+PID_LIST_FAILED = "the process list could not be read"
+SAMPLER_UNFINISHED = "the process sampler did not finish"
+FILES_LIVE = "the cleanup failed, so a process of the run can still change its files; no folder was read"
+LINKED = "a file with more than 1 link gets no digest"
+UNREADABLE_FILE = "a file that could not be read gets no digest"
+UNREADABLE_FOLDER = "a folder that could not be read is not listed"
+REDACTED_NAME = "a path that held a secret is redacted"
 
 
 @dataclass(frozen=True)
@@ -155,6 +177,10 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def _unknown_processes(reason: str) -> dict:
+    return {"state": "unknown", "reason": reason, "interval_ms": INTERVAL_MS, "seen": None, "names": []}
+
+
 @dataclass
 class Outcome:
     status: str
@@ -163,6 +189,17 @@ class Outcome:
     sinks: list[Sink]
     error: str | None = None
     started: str = field(default_factory=_stamp)
+    wall: float | None = None
+    processes: dict = field(default_factory=lambda: _unknown_processes(NOT_LAUNCHED))
+
+
+@dataclass(frozen=True)
+class Normal:
+    run: bytes
+    run_id: bytes
+
+    def __call__(self, data: bytes) -> bytes:
+        return data.replace(self.run, b"<run>").replace(self.run_id, b"<run-id>")
 
 
 def _error_text(error: BaseException) -> str:
@@ -712,7 +749,15 @@ def _libsystem() -> ctypes.CDLL:
     lib.sandbox_check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
     lib.proc_listallpids.restype = ctypes.c_int
     lib.proc_listallpids.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    lib.proc_name.restype = ctypes.c_int
+    lib.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
     return lib
+
+
+def _proc_name(pid: int) -> bytes:
+    buf = ctypes.create_string_buffer(NAME_SIZE)
+    got = _libsystem().proc_name(pid, buf, NAME_SIZE)
+    return buf.raw[:max(got, 0)]
 
 
 def _listed(lib: ctypes.CDLL) -> list[int] | None:
@@ -766,6 +811,56 @@ def _kill(pid: int, marks: tuple[str, str]) -> int:
     except OSError:
         return 0
     return 1
+
+
+class Sampler:
+    def __init__(self, marks: tuple[str, str], root: int) -> None:
+        self.marks, self.root = marks, root
+        self.names: dict[int, set[bytes]] = {}
+        self.reason: str | None = SEATBELT_ONLY
+        self.stopping = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def start(self, active: bool) -> None:
+        if not active:
+            return
+        self.reason, self.thread = None, threading.Thread(target=self._loop, daemon=True)
+        try:
+            self.thread.start()
+        except RuntimeError as e:
+            self.thread, self.reason = None, _error_text(e)
+
+    def _loop(self) -> None:
+        try:
+            while self._sample() and not self.stopping.wait(SAMPLE_SECONDS):
+                pass
+        except (OSError, AttributeError, ValueError, ctypes.ArgumentError) as e:
+            self.reason = _error_text(e)
+
+    def _sample(self) -> bool:
+        pids = _all_pids()
+        if pids is None:
+            self.reason = PID_LIST_FAILED
+            return False
+        for pid in pids:
+            if pid != self.root and _membership(pid, self.marks) == MEMBER:
+                self._name(pid)
+        return True
+
+    def _name(self, pid: int) -> None:
+        name = _proc_name(pid)
+        if _membership(pid, self.marks) == MEMBER:
+            self.names.setdefault(pid, set()).add(name)
+
+    def stop(self) -> dict:
+        self.stopping.set()
+        if self.thread is not None:
+            self.thread.join(GRACE)
+        if self.thread is None or self.thread.is_alive() or self.reason:
+            return _unknown_processes(self.reason or SAMPLER_UNFINISHED)
+        names = sorted({name for seen in self.names.values() for name in seen if name})
+        return {"state": "sampled", "reason": None, "interval_ms": INTERVAL_MS, "seen": len(self.names),
+                "names": names}
 
 
 @dataclass
@@ -899,15 +994,24 @@ def _finish(proc: subprocess.Popen, sel: selectors.BaseSelector, marks: tuple[st
         outcome.exit_code = _reap(proc)
 
 
-def _supervise(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], timeout: float,
-               marks: tuple[str, str]) -> Outcome:
+class Watch(NamedTuple):
+    timeout: float
+    marks: tuple[str, str]
+    sample: bool
+
+
+def _supervise(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], watch: Watch) -> Outcome:
     outcome = Outcome("capture_error", None, {}, sinks)
+    sampler, began = Sampler(watch.marks, proc.pid), time.monotonic()
     try:
-        outcome.status = _collect(proc, sel, sinks, timeout)
+        sampler.start(watch.sample)
+        outcome.status = _collect(proc, sel, sinks, watch.timeout)
     except OSError as e:
         outcome.error = _error_text(e)
     finally:
-        _finish(proc, sel, marks, outcome)
+        outcome.wall = round(time.monotonic() - began, 3)
+        outcome.processes = sampler.stop()
+        _finish(proc, sel, watch.marks, outcome)
     return outcome
 
 
@@ -924,13 +1028,13 @@ def _launch_with(sel: selectors.BaseSelector, layout: Layout, prefix: list[str],
         raise
 
 
-def _execute(layout: Layout, prefix: list[str], request: Request, sinks: list[Sink]) -> Outcome:
+def _execute(layout: Layout, kind: str, prefix: list[str], request: Request, sinks: list[Sink]) -> Outcome:
     try:
         sel = selectors.DefaultSelector()
         proc = _launch_with(sel, layout, prefix, request.argv)
     except OSError as e:
         return Outcome("launch_error", None, dict(NOT_STARTED), sinks, _error_text(e))
-    return _supervise(proc, sel, sinks, request.timeout, layout.marks)
+    return _supervise(proc, sel, sinks, Watch(request.timeout, layout.marks, kind == "sandbox-exec"))
 
 
 def _wrapper_refusal(kind: str, outcome: Outcome) -> str | None:
@@ -963,19 +1067,163 @@ def _published(redactor: redact.Redactor, text: str) -> str:
     return "" if result.suppressed else result.data.decode("utf-8", "replace")
 
 
-def _tail(redactor: redact.Redactor, sink: Sink) -> tuple[str, str]:
+def _tail(redactor: redact.Redactor, sink: Sink, normal: Normal) -> tuple[str, str, str | None]:
     try:
         result = redactor.text(sink.captured())
     except (redact.RedactError, OSError):
-        return "", "refused"
+        return "", "refused", None
     if result.suppressed:
-        return "", "suppressed"
-    return result.data[-TAIL:].decode("utf-8", "replace"), "done"
+        return "", "suppressed", None
+    return result.data[-TAIL:].decode("utf-8", "replace"), "done", hashlib.sha256(normal(result.data)).hexdigest()
 
 
-def _stream_fields(redactor: redact.Redactor, sink: Sink) -> dict:
-    tail, how = _tail(redactor, sink)
-    return {"path": sink.name, "bytes": sink.bytes, "truncated": sink.truncated, "tail": tail, "redaction": how}
+def _stream_fields(redactor: redact.Redactor, sink: Sink, normal: Normal) -> dict:
+    tail, how, digest = _tail(redactor, sink, normal)
+    return {"path": sink.name, "bytes": sink.bytes, "truncated": sink.truncated, "tail": tail, "redaction": how,
+            "normalized_sha256": digest}
+
+
+def _escape_char(ch: str) -> str:
+    code = ord(ch)
+    if 0xDC80 <= code <= 0xDCFF:
+        return f"\\x{code - 0xDC00:02x}"
+    if code < 0x20 or code == 0x7F:
+        return f"\\x{code:02x}"
+    return "\\\\" if ch == "\\" else ch
+
+
+def _escaped(raw: bytes) -> str:
+    return "".join(_escape_char(ch) for ch in raw.decode("utf-8", "surrogateescape"))
+
+
+def _shown(redactor: redact.Redactor, raw: bytes) -> tuple[str, bool]:
+    text = _escaped(raw)
+    shown = _published(redactor, text) or REDACTED_PATH
+    return shown, shown != text
+
+
+def _kind(mode: int) -> str:
+    return next((name for test, name in FILE_KINDS if test(mode)), "other")
+
+
+def _same_file(fd: int, info: os.stat_result) -> bool:
+    held = os.fstat(fd)
+    return stat.S_ISREG(held.st_mode) and (held.st_dev, held.st_ino) == (info.st_dev, info.st_ino)
+
+
+@dataclass
+class Walk:
+    redactor: redact.Redactor
+    normal: Normal
+    entries: list[dict] = field(default_factory=list)
+    gaps: set[str] = field(default_factory=set)
+    digested: int = 0
+
+    def below(self, dfd: int, name: str, rel: bytes, depth: int) -> None:
+        if depth > MAX_DEPTH:
+            self.gaps.add(f"a folder deeper than {MAX_DEPTH} levels is not listed")
+            return
+        try:
+            fd = os.open(name, DIR_FLAGS, dir_fd=dfd)
+        except OSError:
+            self.gaps.add(UNREADABLE_FOLDER)
+            return
+        try:
+            self._list(fd, rel, depth)
+        finally:
+            os.close(fd)
+
+    def _list(self, fd: int, rel: bytes, depth: int) -> None:
+        with os.scandir(fd) as found:
+            for item in found:
+                if len(self.entries) >= MAX_ENTRIES:
+                    self.gaps.add(f"the walk stops at {MAX_ENTRIES} entries")
+                    return
+                self._entry(fd, item.name, rel + b"/" + os.fsencode(item.name), depth)
+
+    def _entry(self, dfd: int, name: str, rel: bytes, depth: int) -> None:
+        info = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+        kind = _kind(info.st_mode)
+        self._add(rel, kind, *self._content(dfd, name, info, kind))
+        if kind == "dir":
+            self.below(dfd, name, rel, depth + 1)
+
+    def _content(self, dfd: int, name: str, info: os.stat_result, kind: str) -> tuple[int | None, str | None]:
+        if kind == "file":
+            return info.st_size, self._file_digest(dfd, name, info)
+        if kind == "symlink":
+            target = os.readlink(os.fsencode(name), dir_fd=dfd)
+            return len(target), hashlib.sha256(self.normal(target)).hexdigest()
+        return None, None
+
+    def _refusal(self, info: os.stat_result) -> str | None:
+        if info.st_nlink > 1:
+            return LINKED
+        if info.st_size > FILE_LIMIT:
+            return f"a file larger than {FILE_LIMIT} bytes gets no digest"
+        if self.digested + info.st_size > DIGEST_BUDGET:
+            return f"the file digests of 1 run stop at {DIGEST_BUDGET} bytes"
+        return None
+
+    def _file_digest(self, dfd: int, name: str, info: os.stat_result) -> str | None:
+        refusal = self._refusal(info)
+        data = None if refusal else self._read(dfd, name, info)
+        if data is None:
+            self.gaps.add(refusal or UNREADABLE_FILE)
+            return None
+        self.digested += len(data)
+        return hashlib.sha256(self.normal(data)).hexdigest()
+
+    @staticmethod
+    def _read(dfd: int, name: str, info: os.stat_result) -> bytes | None:
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        except OSError:
+            return None
+        with os.fdopen(fd, "rb") as f:
+            data = f.read(FILE_LIMIT + 1) if _same_file(fd, info) else None
+        return data if data is not None and len(data) == info.st_size else None
+
+    def _add(self, rel: bytes, kind: str, size: int | None, digest: str | None) -> None:
+        path, redacted = _shown(self.redactor, self.normal(rel))
+        if redacted:
+            self.gaps.add(REDACTED_NAME)
+        if len(path) > MAX_PATH:
+            self.gaps.add(f"a path longer than {MAX_PATH} characters is not recorded")
+            return
+        self.entries.append({"path": path, "type": kind, "bytes": size, "normalized_sha256": digest})
+
+    def result(self) -> dict:
+        entries = sorted(self.entries, key=lambda entry: entry["path"])
+        reason = "; ".join(sorted(self.gaps)) or None
+        return {"state": "partial" if self.gaps else "complete", "reason": reason, "count": len(entries),
+                "entries": entries}
+
+
+def _unknown_files(reason: str) -> dict:
+    return {"state": "unknown", "reason": reason, "count": 0, "entries": []}
+
+
+def _file_effects(layout: Layout, outcome: Outcome, redactor: redact.Redactor, normal: Normal) -> dict:
+    if outcome.cleanup["status"] == "failed":
+        return _unknown_files(FILES_LIVE)
+    walk = Walk(redactor, normal)
+    try:
+        for top in ("cwd", "tmp"):
+            walk.below(layout.fd, top, top.encode(), 0)
+    except OSError as e:
+        return _unknown_files(_published(redactor, f"the run folders could not be read: {_error_text(e)}"))
+    return walk.result()
+
+
+def _process_effects(processes: dict, redactor: redact.Redactor) -> dict:
+    names = sorted({_shown(redactor, name)[0] for name in processes["names"]})
+    return dict(processes, names=names[:MAX_NAMES])
+
+
+def _effects(layout: Layout, outcome: Outcome, redactor: redact.Redactor, normal: Normal) -> dict:
+    return {"wall_seconds": outcome.wall, "files": _file_effects(layout, outcome, redactor, normal),
+            "processes": _process_effects(outcome.processes, redactor)}
 
 
 def _request_fields(request: Request, redactor: redact.Redactor) -> dict:
@@ -985,8 +1233,8 @@ def _request_fields(request: Request, redactor: redact.Redactor) -> dict:
             "max_output_bytes": request.max_output}
 
 
-def _outcome_fields(outcome: Outcome, redactor: redact.Redactor) -> dict:
-    stdout, stderr = (_stream_fields(redactor, sink) for sink in outcome.sinks)
+def _outcome_fields(outcome: Outcome, redactor: redact.Redactor, normal: Normal) -> dict:
+    stdout, stderr = (_stream_fields(redactor, sink, normal) for sink in outcome.sinks)
     _close_logs(outcome)
     fields = {"status": outcome.status, "exit_code": outcome.exit_code, "stdout": stdout, "stderr": stderr,
               "cleanup": dict(outcome.cleanup, error=_optional(redactor, outcome.cleanup["error"]))}
@@ -1010,7 +1258,7 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
     if refusal is not None:
         return _refuse_policy(layout, refusal)
     with _logs(layout, request) as sinks:
-        return _reported(layout, kind, request, redactor, _execute(layout, prefix, request, sinks))
+        return _reported(layout, kind, request, redactor, _execute(layout, kind, prefix, request, sinks))
 
 
 @contextmanager
@@ -1031,7 +1279,9 @@ def _reported(layout: Layout, kind: str, request: Request, redactor: redact.Reda
 def _record(layout: Layout, kind: str, request: Request, redactor: redact.Redactor, outcome: Outcome) -> dict:
     head = {"run_id": layout.run_id, "task_id": layout.task_id, "workdir": layout.label, "sandbox": kind,
             "started": outcome.started, "ended": _stamp()}
-    return {**head, **_request_fields(request, redactor), **_outcome_fields(outcome, redactor)}
+    normal = Normal(os.fsencode(layout.run), layout.run_id.encode())
+    return {**head, **_request_fields(request, redactor), **_outcome_fields(outcome, redactor, normal),
+            "effects": _effects(layout, outcome, redactor, normal)}
 
 
 def _held_digest(layout: Layout) -> str | None:

@@ -26,6 +26,7 @@
     "error": {"type": "string"},
     "stdout": {"$ref": "#/$defs/stream"},
     "stderr": {"$ref": "#/$defs/stream"},
+    "effects": {"$ref": "#/$defs/effects"},
     "cleanup": {
       "type": "object",
       "required": ["status", "signals", "swept", "survivors", "error"],
@@ -49,7 +50,54 @@
         "bytes": {"type": "integer", "minimum": 0, "maximum": 67108864},
         "truncated": {"type": "boolean"},
         "tail": {"type": "string", "maxLength": 4000},
-        "redaction": {"enum": ["done", "suppressed", "refused"]}
+        "redaction": {"enum": ["done", "suppressed", "refused"]},
+        "normalized_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "digest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "reason": {"type": ["string", "null"], "maxLength": 4000},
+    "effects": {
+      "type": "object",
+      "required": ["wall_seconds", "files", "processes"],
+      "additionalProperties": false,
+      "properties": {
+        "wall_seconds": {"type": ["number", "null"], "minimum": 0},
+        "files": {"$ref": "#/$defs/files"},
+        "processes": {"$ref": "#/$defs/processes"}
+      }
+    },
+    "files": {
+      "type": "object",
+      "required": ["state", "reason", "count", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {"enum": ["complete", "partial", "unknown"]},
+        "reason": {"$ref": "#/$defs/reason"},
+        "count": {"type": "integer", "minimum": 0, "maximum": 2000},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/entry"}}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["path", "type", "bytes", "normalized_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "maxLength": 1024, "pattern": "^(cwd|tmp)/[^\\n\\r]+$(?!\\n)"},
+        "type": {"enum": ["file", "dir", "symlink", "other"]},
+        "bytes": {"type": ["integer", "null"], "minimum": 0},
+        "normalized_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "processes": {
+      "type": "object",
+      "required": ["state", "reason", "interval_ms", "seen", "names"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {"enum": ["sampled", "unknown"]},
+        "reason": {"$ref": "#/$defs/reason"},
+        "interval_ms": {"type": "integer", "minimum": 1},
+        "seen": {"type": ["integer", "null"], "minimum": 0},
+        "names": {"type": "array", "items": {"type": "string", "maxLength": 1024}}
       }
     }
   }
