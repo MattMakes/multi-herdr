@@ -476,16 +476,19 @@ def _page_gaps(scenario: dict, proven: set[int]) -> list[str]:
     return [g for g in gaps(scenario) if not (proven and g == "no-checked-step")]
 
 
+def _page_fields(scenario: dict, pages: scenario_compare.Pages | None) -> dict:
+    rows = (pages or scenario_compare.Pages()).rows(scenario)
+    proven = {r["index"] for r in rows if r["state"] == standin.CHECKED}
+    return {"pages": rows, "missing": [i for i in _rows(scenario, standin.MISSING) if i not in proven],
+            "gaps": _page_gaps(scenario, proven)}
+
+
 def replay_scenario(port: int, scenario: dict, pages: scenario_compare.Pages | None = None) -> dict:
     _reset_to(port, scenario["scenario_id"])
     steps = [_check(port, i, step) for i, step in enumerate(scenario["steps"])]
-    page_rows = (pages or scenario_compare.Pages()).rows(scenario)
-    proven = {r["index"] for r in page_rows if r["state"] == standin.CHECKED}
     result = {"scenario_id": scenario["scenario_id"], "units": scenario["units"], "status": "",
               "excluded": len(_rows(scenario, standin.EXCLUDED)), "steps": steps,
-              "checks": _scenario_checks(scenario, steps), "pages": page_rows,
-              "missing": [i for i in _rows(scenario, standin.MISSING) if i not in proven],
-              "gaps": _page_gaps(scenario, proven)}
+              "checks": _scenario_checks(scenario, steps), **_page_fields(scenario, pages)}
     result["status"] = _verdict(result)
     return result
 

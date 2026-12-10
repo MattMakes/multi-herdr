@@ -28,16 +28,24 @@ def _write(t, doc: dict):
     return path
 
 
-def run(args) -> int:
+def _recorded(args) -> tuple[dict, object]:
     t = state.load(args.task)
     with state.transition(t):
         doc = scenario_compare.compare(state.load(args.task), args.reference, args.candidate)
-        try:
-            path = _write(t, doc)
-        except state.SchemaFailure as e:
-            print(f"recreate scenario-compare: internal error: {e}", file=sys.stderr)
-            return 1
+        return doc, _write(t, doc)
+
+
+def _report(doc: dict, path, full: bool) -> None:
     brief = {"artifact": str(path), "status": doc["status"], **doc["counts"]}
-    print(json.dumps(doc if args.json else brief, indent=2, sort_keys=True))
+    print(json.dumps(doc if full else brief, indent=2, sort_keys=True))
     print(_summary(doc, path), file=sys.stderr)
+
+
+def run(args) -> int:
+    try:
+        doc, path = _recorded(args)
+    except state.SchemaFailure as e:
+        print(f"recreate scenario-compare: internal error: {e}", file=sys.stderr)
+        return 1
+    _report(doc, path, args.json)
     return 0 if doc["status"] == scenario_compare.SAME else 1

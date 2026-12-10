@@ -126,21 +126,25 @@ def _navigations(doc: dict) -> list[str | None]:
     return [origin_of((s.get("inputs") or {}).get("url")) for s in doc["steps"] if s["action"] == "navigate"]
 
 
-def _side_problem(ref: Run, cand: Run, outside: str) -> str | None:
+def _pair_problem(ref: Run, cand: Run) -> str | None:
     if ref.path == cand.path:
         return "the reference and the candidate are the same run"
     if ref.doc["name"] != cand.doc["name"]:
         return f"the reference runs scenario name {ref.doc['name']!r} and the candidate {cand.doc['name']!r}"
-    if _navigations(ref.doc)[:1] != [outside]:
-        return f"the first navigate step of the reference is not on the outside origin {outside}"
-    found = _navigations(cand.doc)
-    if not found or found[0] is None or outside in found:
-        return f"the candidate must start with a navigate step and never navigate to the outside origin {outside}"
     return None
 
 
+def _origin_problem(ref: Run, cand: Run, outside: str) -> str | None:
+    if _navigations(ref.doc)[:1] != [outside]:
+        return f"the first navigate step of the reference is not on the outside origin {outside}"
+    found = _navigations(cand.doc)
+    if found and found[0] and outside not in found:
+        return None
+    return f"the candidate must start with a navigate step and never navigate to the outside origin {outside}"
+
+
 def check_sides(ref: Run, cand: Run, outside: str) -> None:
-    problem = _side_problem(ref, cand, outside)
+    problem = _pair_problem(ref, cand) or _origin_problem(ref, cand, outside)
     if problem:
         raise TaskError(f"refused: {problem}")
 
@@ -235,13 +239,17 @@ def _network_state(sides: tuple[Side, Side], blocked: str | None, differs: bool)
     return (DIFFERENT, None) if differs else (SAME, None)
 
 
+def _only(only: tuple[Counter, Counter]) -> dict:
+    return {"only_counts": {"reference": sum(only[0].values()), "candidate": sum(only[1].values())},
+            "only_reference": _listed(only[0]), "only_candidate": _listed(only[1])}
+
+
 def network(sides: tuple[Side, Side], blocked: str | None) -> dict:
-    (a, a_out), (b, b_out) = _kept(sides[0]), _kept(sides[1])
-    only_ref, only_cand = a - b, b - a
-    state_, reason = _network_state(sides, blocked, bool(only_ref or only_cand))
-    return {"state": state_, "reason": reason, "excluded": {"reference": a_out, "candidate": b_out},
-            "only_counts": {"reference": sum(only_ref.values()), "candidate": sum(only_cand.values())},
-            "only_reference": _listed(only_ref), "only_candidate": _listed(only_cand)}
+    kept = [_kept(s) for s in sides]
+    only = (kept[0][0] - kept[1][0], kept[1][0] - kept[0][0])
+    state_, reason = _network_state(sides, blocked, bool(only[0] or only[1]))
+    return {"state": state_, "reason": reason, "excluded": {"reference": kept[0][1], "candidate": kept[1][1]},
+            **_only(only)}
 
 
 def _dom_row(side: Side) -> tuple[dict | None, str | None]:
@@ -292,15 +300,20 @@ def _aspect(state_: str, reason: str | None, ref=None, cand=None) -> dict:
     return {"state": state_, "reason": reason, "reference": ref, "candidate": cand}
 
 
+def _presence(a: str | None, b: str | None) -> str | None:
+    return "one-side-absent" if (a is None) != (b is None) else None
+
+
+def _compared(a: str | None, b: str | None) -> dict:
+    if a is None:
+        return _aspect(ABSENT, None)
+    return _aspect(SAME if a == b else DIFFERENT, None, a, b)
+
+
 def judge(seen: list[tuple[str | None, str | None]]) -> dict:
     (a, a_reason), (b, b_reason) = seen
-    if a_reason or b_reason:
-        return _aspect(UNKNOWN, a_reason or b_reason, a, b)
-    if a is None and b is None:
-        return _aspect(ABSENT, None)
-    if a is None or b is None:
-        return _aspect(UNKNOWN, "one-side-absent", a, b)
-    return _aspect(SAME if a == b else DIFFERENT, None, a, b)
+    reason = a_reason or b_reason or _presence(a, b)
+    return _aspect(UNKNOWN, reason, a, b) if reason else _compared(a, b)
 
 
 PAGE_ASPECTS = (("text", _text_seen), ("accessibility", _accessibility_seen), ("screenshot", _shot_seen))
@@ -345,12 +358,21 @@ def _alignment(ref: dict, cand: dict, mismatched: list[int]) -> list[dict]:
     return [{"index": i, "kind": kind} for i, kind in sorted(rows)]
 
 
+def _sides(run: Run) -> dict[int, Side]:
+    tokens = tokens_of(run)
+    return {i: Side(run, s, tokens) for i, s in _by_index(run).items()}
+
+
+def _aligned(ref: Run, cand: Run) -> list[tuple[Side, Side]]:
+    a, b = _sides(ref), _sides(cand)
+    return [(a[i], b[i]) for i in sorted(a.keys() & b.keys())]
+
+
 def _pairs(ref: Run, cand: Run) -> tuple[list[tuple[Side, Side]], list[dict]]:
-    a, b = _by_index(ref), _by_index(cand)
-    tokens = (tokens_of(ref), tokens_of(cand))
-    pairs = [(Side(ref, a[i], tokens[0]), Side(cand, b[i], tokens[1])) for i in sorted(a.keys() & b.keys())]
+    pairs = _aligned(ref, cand)
     mismatched = [p[0].step["index"] for p in pairs if _shape(p[0]) != _shape(p[1])]
-    return [p for p in pairs if p[0].step["index"] not in mismatched], _alignment(a, b, mismatched)
+    kept = [p for p in pairs if p[0].step["index"] not in mismatched]
+    return kept, _alignment(_by_index(ref), _by_index(cand), mismatched)
 
 
 def _counts(steps: list[dict], failures: list[dict]) -> dict:
@@ -374,16 +396,19 @@ def normalization() -> dict:
     return {"version": VERSION, "rules": list(RULES), "sha256": RULES_SHA256}
 
 
-def compare(t: Task, reference: str, candidate: str) -> dict:
-    ref, cand = load_run(t, reference), load_run(t, candidate)
-    check_sides(ref, cand, web_origin(t))
+def _outcome(ref: Run, cand: Run) -> dict:
     pairs, failures = _pairs(ref, cand)
     steps = [compare_step(p) for p in pairs]
     counts = _counts(steps, failures)
+    return {"status": _status_of(counts), "counts": counts, "steps": steps, "alignment_failures": failures}
+
+
+def compare(t: Task, reference: str, candidate: str) -> dict:
+    ref, cand = load_run(t, reference), load_run(t, candidate)
+    check_sides(ref, cand, web_origin(t))
     return {"schema_version": 1, "task_id": t.id, "created": now(), "name": ref.doc["name"],
             "units": sorted(ref.units), "reference": _run_row(ref), "candidate": _run_row(cand),
-            "normalization": normalization(), "status": _status_of(counts), "counts": counts, "steps": steps,
-            "alignment_failures": failures}
+            "normalization": normalization(), **_outcome(ref, cand)}
 
 
 def record_path(t: Task, doc: dict) -> Path:
