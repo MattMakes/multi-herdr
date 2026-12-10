@@ -316,9 +316,13 @@ def _after_acquire(outcome: Outcome, run: Run, walk: Walk) -> Outcome:
     return outcome if run.task or outcome.code else Outcome(None, "", NO_TASK)
 
 
-def _step(stage: str, run: Run, walk: Walk) -> Outcome:
+def _probes_before(stage: str, run: Run, walk: Walk) -> None:
     if walk.probes and run.task is not None:
         run.probes += [run_probe(p, run, walk) for p in PROBES if p.stage == stage]
+
+
+def _step(stage: str, run: Run, walk: Walk) -> Outcome:
+    _probes_before(stage, run, walk)
     outcome = run_stage(stage, _stage_args(stage, run, walk), walk.ctx.timeout)
     outcome = _after_acquire(outcome, run, walk) if stage == "acquire" else outcome
     if walk.probes and outcome.code == 0:
