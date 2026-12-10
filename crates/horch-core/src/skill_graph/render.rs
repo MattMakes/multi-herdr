@@ -84,7 +84,12 @@ fn subject_names(title: &str) -> BTreeSet<String> {
         .split('`')
         .skip(1)
         .step_by(2)
-        .map(|name| name.trim().to_ascii_lowercase());
+        .map(|name| {
+            name.to_ascii_lowercase()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join("-")
+        });
     quoted.chain(tokenize(title)).collect()
 }
 

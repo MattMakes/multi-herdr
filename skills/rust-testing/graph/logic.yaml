@@ -18,6 +18,10 @@ triggers:
     when: "a Rust test is flaky, fails only in parallel or fails only on CI"
     depth: 0
     source: {file: SKILL.md, section: When to use}
+  - phrase: "flaky test that sleeps to wait for an event"
+    when: "a Rust test fails sometimes because it depends on time, randomness or a sleep"
+    depth: 1
+    source: {file: SKILL.md, section: "Checklist: hermetic fixtures"}
   - phrase: "test touches files, environment variables, current directory or a process"
     when: "a test writes files, reads env vars, changes the directory or starts a child process"
     depth: 1

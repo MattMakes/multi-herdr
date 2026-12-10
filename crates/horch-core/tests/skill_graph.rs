@@ -1650,6 +1650,7 @@ fn load_first_skips_a_skill_that_the_title_names_as_its_subject() {
     for title in [
         "Fix loudness normalization of the `audio-review` skill",
         "Fix loudness normalization in audio-review",
+        "Fix loudness normalization of the `audio review` skill",
     ] {
         assert!(load_first(&f, &[], title, snapshot).is_empty(), "{title}");
     }

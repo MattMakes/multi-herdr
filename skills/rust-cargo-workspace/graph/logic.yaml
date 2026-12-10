@@ -38,6 +38,14 @@ triggers:
     when: "git diff Cargo.lock shows a package that the change did not name"
     depth: 1
     source: {file: SKILL.md, section: Lockfile discipline}
+  - phrase: "run the gate: cargo fmt, cargo clippy and cargo test"
+    when: "the change must pass cargo fmt --all --check, cargo clippy -D warnings and cargo test before it is done"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "clippy lint warning fails the gate"
+    when: "cargo clippy -D warnings reports a lint in the changed code"
+    depth: 1
+    source: {file: SKILL.md, section: Clippy gate}
   - phrase: "clippy gate fails on code the task did not touch"
     when: "cargo clippy -D warnings reports a warning in untouched code"
     depth: 1

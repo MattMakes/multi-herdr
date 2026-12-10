@@ -186,10 +186,10 @@ fn search_rank_meets_the_floor_on_the_tuning_titles() {
     let (tuning, _) = split(tickets());
     let got = rates(&bundled_inputs(), &tuning);
     let floor = Floor {
-        top1: 5,
-        top3: 5,
-        top5: 5,
-        precision: 0.44,
+        top1: 6,
+        top3: 6,
+        top5: 6,
+        precision: 0.5,
         persona_top3: 5,
     };
     assert_floor("tuning", got, floor);
@@ -200,10 +200,10 @@ fn search_rank_meets_the_floor_on_the_holdout_titles() {
     let (_, holdout) = split(tickets());
     let got = rates(&bundled_inputs(), &holdout);
     let floor = Floor {
-        top1: 5,
+        top1: 6,
         top3: 6,
         top5: 7,
-        precision: 0.37,
+        precision: 0.5,
         persona_top3: 5,
     };
     assert_floor("holdout", got, floor);

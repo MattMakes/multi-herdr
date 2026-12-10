@@ -17,6 +17,10 @@ triggers:
     when: "the task is to judge whether existing tests can detect a fault"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "tautological or vacuous test that cannot fail"
+    when: "a test would pass with the production code broken"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "coverage is high but bugs get through"
     when: "coverage is high and bugs still reach users"
     depth: 0

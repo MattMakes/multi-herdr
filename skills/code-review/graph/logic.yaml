@@ -15,6 +15,10 @@ triggers:
     when: "the task asks for a review of a change for correctness, maintainability or regression risk"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "review a pull request against its base branch"
+    when: "the task names a pull request or a branch to review against its merge base"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "establish base and head before the review"
     when: "the review scope (base, head, staged diff or working tree) is not yet fixed"
     depth: 1
