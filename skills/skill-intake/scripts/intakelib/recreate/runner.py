@@ -1280,8 +1280,8 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
     if refusal is not None:
         return _refuse_policy(layout, refusal)
     with _logs(layout, request) as sinks:
-        outcome = _execute(layout, prefix, _watch(layout, kind, request), sinks)
-        return _reported(layout, kind, request, redactor, outcome)
+        return _reported(layout, kind, request, redactor,
+                         _execute(layout, prefix, _watch(layout, kind, request), sinks))
 
 
 @contextmanager
