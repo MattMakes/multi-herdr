@@ -1397,17 +1397,22 @@ def _probe_stale(t: Task, doc: dict, bundle: dict) -> str | None:
     return f"probe input {', '.join(lost)} changed or has no authority record" if lost else None
 
 
+def _probe_problem(t: Task, doc: dict, bundle: dict) -> str | None:
+    errors = schema.validate(doc, state.load_schema(standin_probe.SCHEMA))
+    if errors:
+        return f"fails {standin_probe.SCHEMA}.schema.json: {'; '.join(errors[:3])}"
+    stale = _probe_stale(t, doc, bundle)
+    return f"is stale: {stale}" if stale else None
+
+
 def read_probe(t: Task, bundle: dict) -> dict | None:
     path = standin_probe.record_path(t)
     if not os.path.lexists(path):
         return None
     doc = authority.trusted(t, path).doc
-    errors = schema.validate(doc, state.load_schema(standin_probe.SCHEMA))
-    if errors:
-        raise TaskError(f"{PROBE_REL} fails {standin_probe.SCHEMA}.schema.json: {'; '.join(errors[:3])}")
-    stale = _probe_stale(t, doc, bundle)
-    if stale:
-        raise TaskError(f"{PROBE_REL} is stale: {stale}")
+    problem = _probe_problem(t, doc, bundle)
+    if problem:
+        raise TaskError(f"{PROBE_REL} {problem}")
     return doc
 
 
@@ -1455,20 +1460,28 @@ def judge_fidelity(t: Task, bundle: dict, scenarios: list[dict], check: Check) -
     return check
 
 
-def check_replay(t: Task, bundle: dict | None, unit_id: str) -> Check:
-    scenarios = unit_scenarios(bundle, unit_id) if bundle else []
-    refusal = _replay_refusal(bundle, scenarios, unit_id)
-    if refusal:
-        return _unverified(Check(REPLAY, scenarios=[]), refusal)
+def paged_check(results: list[dict], notes: list[str]) -> Check:
+    check = replay_check(results)
+    check.counts.update(page_counts(results))
+    check.notes[:0] = notes
+    return check
+
+
+def _replayed(t: Task, bundle: dict, scenarios: list[dict]) -> Check:
     notes: list[str] = []
     try:
         results = cmd_standin.replay_all(bundle, scenarios, unit_pages(t, scenarios, notes))
     except REPLAY_ERRORS as e:
         return _unverified(Check(REPLAY, scenarios=[]), f"the replay stopped: {type(e).__name__}: {e}")
-    check = replay_check(results)
-    check.counts.update(page_counts(results))
-    check.notes[:0] = notes
-    return judge_fidelity(t, bundle, scenarios, check)
+    return judge_fidelity(t, bundle, scenarios, paged_check(results, notes))
+
+
+def check_replay(t: Task, bundle: dict | None, unit_id: str) -> Check:
+    scenarios = unit_scenarios(bundle, unit_id) if bundle else []
+    refusal = _replay_refusal(bundle, scenarios, unit_id)
+    if refusal:
+        return _unverified(Check(REPLAY, scenarios=[]), refusal)
+    return _replayed(t, bundle, scenarios)
 
 
 def replay_checks(t: Task, unit: Unit, need: tuple[bool, dict | None]) -> list[Check]:
