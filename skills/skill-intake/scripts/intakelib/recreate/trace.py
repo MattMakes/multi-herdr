@@ -294,10 +294,18 @@ def _grouped(files: list[str], owners: dict[str, str]) -> dict[str, list[str]]:
     return out
 
 
-def _splits(grouped: dict[str, list[str]], caps: list[dict], kind: str) -> list[dict]:
-    by_id = {c["capability_id"]: c for c in caps}
-    ids = Ids(set(by_id), kind)
-    edits = [_split(by_id[cid], held, ids, kind) for cid, held in sorted(grouped.items())]
+class Splitter:
+    def __init__(self, caps: list[dict], kind: str):
+        self.by_id = {c["capability_id"]: c for c in caps}
+        self.ids = Ids(set(self.by_id), kind)
+        self.kind = kind
+
+    def edit(self, cid: str, files: list[str]) -> dict | None:
+        return _split(self.by_id[cid], files, self.ids, self.kind)
+
+
+def _splits(grouped: dict[str, list[str]], splitter: Splitter) -> list[dict]:
+    edits = [splitter.edit(cid, held) for cid, held in sorted(grouped.items())]
     return [e for e in edits if e]
 
 
@@ -308,7 +316,7 @@ def _unplaced(files: list[str], owners: dict[str, str]) -> list[dict]:
 
 def propose(files: list[str], caps: list[dict], kind: str) -> tuple[list[dict], list[dict]]:
     owners = _owners(caps)
-    return _splits(_grouped(files, owners), caps, kind), _unplaced(files, owners)
+    return _splits(_grouped(files, owners), Splitter(caps, kind)), _unplaced(files, owners)
 
 
 def page_count(doc: dict, size: int) -> int:
