@@ -24,14 +24,18 @@ def add_arguments(p) -> None:
     p.add_argument("--json", action="store_true", help="print the full graph, not the summary")
 
 
-def _trusted_json(t: task.Task, path: Path) -> object:
+def _trusted_body(t: task.Task, path: Path) -> bytes:
     if not path.is_file():
         raise TaskError(f"refused: no {path.name} in {path.parent}; run recreate acquire first")
     body = authority.check(t, path)
     if len(body) > MAX_JSON_BYTES:
         raise TaskError(f"refused: {path} is over {MAX_JSON_BYTES} bytes")
+    return body
+
+
+def _trusted_json(t: task.Task, path: Path) -> object:
     try:
-        doc = json.loads(body)
+        doc = json.loads(_trusted_body(t, path))
         app_scan.require_shallow(doc)
     except ValueError as e:
         raise TaskError(f"refused: {path} is not usable JSON ({e})") from None

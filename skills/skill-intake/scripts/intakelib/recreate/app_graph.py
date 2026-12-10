@@ -19,6 +19,7 @@ MAX_MODULES = 20000
 MAX_EXTENDS = 8
 CLAUSE_LIMIT = 400
 ARG_LIMIT = 16
+COMMENT_ENDS = {"/": ("\n", 0), "*": ("*/", 2)}
 DEPTH = {"(": 1, "{": 1, "[": 1, ")": -1, "}": -1, "]": -1}
 CODE_SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 MODULE_EXTS = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
@@ -185,14 +186,14 @@ class _Lexer:
         return self.emit("x" if dynamic else "s", value, end)
 
     def slash(self) -> int:
-        nxt = self.text[self.pos + 1:self.pos + 2]
-        if nxt == "/":
-            end = self.text.find("\n", self.pos)
-            return len(self.text) if end < 0 else end
-        if nxt == "*":
-            end = self.text.find("*/", self.pos + 2)
-            return self.advance(len(self.text) if end < 0 else end + 2)
+        comment = COMMENT_ENDS.get(self.text[self.pos + 1:self.pos + 2])
+        if comment:
+            return self.comment(*comment)
         return self.regex() if _regex_allowed(self.out) else self.emit("o", "/", self.pos + 1)
+
+    def comment(self, close: str, kept: int) -> int:
+        end = self.text.find(close, self.pos + 2)
+        return self.advance(len(self.text) if end < 0 else end + kept)
 
     def regex(self) -> int:
         end = REGEX_BODY.match(self.text, self.pos + 1).end()
@@ -428,8 +429,8 @@ def _star(pattern: str, spec: str) -> str | None:
     if "*" not in pattern:
         return "" if pattern == spec else None
     pre, _, post = pattern.partition("*")
-    fits = spec.startswith(pre) and spec.endswith(post) and len(spec) >= len(pre) + len(post)
-    return spec[len(pre):len(spec) - len(post)] if fits else None
+    middle = spec[len(pre):][::-1][len(post):][::-1]
+    return middle if pre + middle + post == spec else None
 
 
 def _best_pattern(patterns, spec: str) -> tuple[str, str] | None:
@@ -613,14 +614,16 @@ class Resolver:
         if spec is None:
             return Hit("dynamic", None)
         clean = spec.split("?", 1)[0]
-        paths = self.spaces[module.origin]
         if _relative(clean):
-            return _local(expand(paths, _join(_dir(module.path), clean)), "relative")
-        if clean.startswith(("/", "#")):
+            return _local(expand(self.spaces[module.origin], _join(_dir(module.path), clean)), "relative")
+        return self._nonrelative(module, clean)
+
+    def _nonrelative(self, module: Module, spec: str) -> Hit:
+        if spec.startswith(("/", "#")):
             return Hit("missing-local", None)
         if module.origin != "tree":
-            return Hit("package", package_name(clean))
-        return self._bare(module.path, clean, paths)
+            return Hit("package", package_name(spec))
+        return self._bare(module.path, spec, self.spaces["tree"])
 
     def _bare(self, src: str, spec: str, paths: frozenset) -> Hit:
         options = self.configs.for_file(src) or Options()
@@ -711,6 +714,13 @@ def _native_node(graph: Graph, name: str, path: str | None = None, line: int | N
     return graph.node(f"native:{name}", "native-binding", name, path=path, line=line)
 
 
+class Spawn(NamedTuple):
+    spec: str | None
+    line: int
+    kind: str
+    process: str
+
+
 class Builder:
     def __init__(self, graph: Graph, resolver: Resolver) -> None:
         self.graph = graph
@@ -736,14 +746,17 @@ class Builder:
             self._import(module, spec, line, form)
         for kind, channel, line in facts.ipc:
             self._ipc(module, kind, channel, line)
+        self._processes(module, facts)
+        for name, line in facts.natives:
+            self._native(module, name, line)
+
+    def _processes(self, module: Module, facts: Facts) -> None:
         for process, line in _effective_seeds(facts.seeds):
             self.seed(module.id, process, self._at(module, line))
         for spec, line in facts.spawns:
-            self._spawn(module, spec, line, "spawns", "worker")
+            self._spawn(module, Spawn(spec, line, "spawns", "worker"))
         for spec, line in facts.preloads:
-            self._spawn(module, _as_relative(spec), line, "preload", "preload")
-        for name, line in facts.natives:
-            self._native(module, name, line)
+            self._spawn(module, Spawn(_as_relative(spec), line, "preload", "preload"))
 
     @staticmethod
     def _at(module: Module, line: int | None) -> tuple:
@@ -783,15 +796,18 @@ class Builder:
         nid = self.graph.node(f"ipc:{channel}", "ipc-channel", channel)
         self.graph.edge(module.id, nid, kind, self._at(module, line))
 
-    def _spawn(self, module: Module, spec: str | None, line: int, kind: str, process: str) -> None:
-        hit = self.resolver.resolve(module, spec) if spec is None or _relative(spec) else Hit("missing-local", None)
-        if hit.kind != "module":
+    def _spawn_target(self, module: Module, spec: str | None) -> str | None:
+        hit = self.resolver.resolve(module, spec) if spec is None or _relative(spec) else None
+        return f"module:{module.origin}:{hit.value}" if hit and hit.kind == "module" else None
+
+    def _spawn(self, module: Module, spawn: Spawn) -> None:
+        target = self._spawn_target(module, spawn.spec)
+        if target is None:
             self.graph.unknowns.add("spawn", module.origin, module.evidence,
-                                    f"the {process} target is not a literal path of a module in the tree", line)
+                                    f"the {spawn.process} target is not a literal path of a module", spawn.line)
             return
-        target = f"module:{module.origin}:{hit.value}"
-        self.graph.edge(module.id, target, kind, self._at(module, line))
-        self.seed(target, process, self._at(module, line))
+        self.graph.edge(module.id, target, spawn.kind, self._at(module, spawn.line))
+        self.seed(target, spawn.process, self._at(module, spawn.line))
 
     def _native(self, module: Module, name: str | None, line: int) -> None:
         if name is None:
@@ -831,30 +847,43 @@ def _import_adjacency(graph: Graph) -> dict[str, list]:
     return out
 
 
-def _spread(graph: Graph, process: str, starts: list, adjacency: dict[str, list]) -> None:
-    pid = graph.node(f"process:{process}", "process", process)
+def _fresh(adjacency: dict[str, list], module_id: str, reached: set[str]) -> list:
+    found = [(dst, ev) for dst, ev in adjacency.get(module_id, ()) if dst not in reached]
+    reached.update(dst for dst, _ in found)
+    return found
+
+
+def _reach(starts: list, adjacency: dict[str, list]) -> list[tuple[str, tuple]]:
     reached = {m for m, _ in starts}
+    order = list(starts)
     queue = deque(starts)
     while queue:
-        module_id, evidence = queue.popleft()
-        graph.edge(module_id, pid, "runs-in", evidence)
-        for dst, ev in adjacency.get(module_id, ()):
-            if dst not in reached:
-                reached.add(dst)
-                queue.append((dst, ev))
+        fresh = _fresh(adjacency, queue.popleft()[0], reached)
+        order += fresh
+        queue.extend(fresh)
+    return order
+
+
+def _by_process(seeds: dict[str, dict[str, tuple]]) -> dict[str, list]:
+    grouped: dict[str, list] = {}
+    for module_id in sorted(seeds):
+        for process, evidence in sorted(seeds[module_id].items()):
+            grouped.setdefault(process, []).append((module_id, evidence))
+    return grouped
+
+
+def _unplaced(graph: Graph) -> int:
+    placed = {src for (src, _, kind) in graph.edges if kind == "runs-in"}
+    return sum(1 for n in graph.nodes.values() if n["kind"] == "module" and n["id"] not in placed)
 
 
 def processes(graph: Graph, seeds: dict[str, dict[str, tuple]]) -> None:
     adjacency = _import_adjacency(graph)
-    by_process: dict[str, list] = {}
-    for module_id in sorted(seeds):
-        for process, evidence in sorted(seeds[module_id].items()):
-            by_process.setdefault(process, []).append((module_id, evidence))
-    for process in sorted(by_process):
-        _spread(graph, process, by_process[process], adjacency)
-    placed = {src for (src, _, kind) in graph.edges if kind == "runs-in"}
-    missing = sum(1 for n in graph.nodes.values() if n["kind"] == "module" and n["id"] not in placed)
-    graph.counts["modules_without_process"] = missing
+    for process, starts in sorted(_by_process(seeds).items()):
+        pid = graph.node(f"process:{process}", "process", process)
+        for module_id, evidence in _reach(starts, adjacency):
+            graph.edge(module_id, pid, "runs-in", evidence)
+    missing = graph.counts["modules_without_process"] = _unplaced(graph)
     if missing:
         graph.unknowns.add("process", None, None, f"{missing} modules have no process signal and no importer "
                                                   "with one; their process is not known")
@@ -884,40 +913,69 @@ def _workspaces(files: TreeFiles, manifests: list[dict], unknowns: Unknowns) -> 
     found: dict[str, Workspace] = {}
     for record in manifests:
         doc = files.config(record["path"])
-        name = doc.get("name") if isinstance(doc, dict) else None
-        if isinstance(name, str) and name and name not in found:
-            found[name] = Workspace(name, _dir(record["path"]), doc)
-        elif isinstance(name, str) and name:
+        name = _package_field(doc)
+        if name in found:
             unknowns.add("config", "tree", record["path"], "another package.json in the tree has the same name; "
                                                            "imports of the name resolve to the first one")
+        elif name:
+            found[name] = Workspace(name, _dir(record["path"]), doc)
     return found
+
+
+def _package_field(doc) -> str | None:
+    name = doc.get("name") if isinstance(doc, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def _bin_fields(bins) -> list[tuple[str, tuple, list[str]]]:
+    if isinstance(bins, str):
+        return [("bin", ("bin",), [bins])]
+    items = sorted(bins.items()) if isinstance(bins, dict) else []
+    return [(f"bin:{k}", ("bin", k), [v]) for k, v in items if isinstance(v, str)]
+
+
+def _export_fields(exports) -> list[tuple[str, tuple, list[str]]]:
+    items = sorted(_subpaths(exports).items()) if exports is not None else []
+    return [(f"exports:{k}", ("exports",), _leaves(v)) for k, v in items if isinstance(k, str) and "*" not in k]
 
 
 def _entry_fields(doc: dict) -> list[tuple[str, tuple, list[str]]]:
     rows = [(k, (k,), [doc[k]]) for k in ("main", "module", "browser") if isinstance(doc.get(k), str)]
-    bins = doc.get("bin")
-    if isinstance(bins, str):
-        rows.append(("bin", ("bin",), [bins]))
-    elif isinstance(bins, dict):
-        rows += [(f"bin:{k}", ("bin", k), [v]) for k, v in sorted(bins.items()) if isinstance(v, str)]
-    exports = doc.get("exports")
-    if exports is not None:
-        rows += [(f"exports:{k}", ("exports",), _leaves(v)) for k, v in sorted(_subpaths(exports).items())
-                 if isinstance(k, str) and "*" not in k]
-    return rows
+    return rows + _bin_fields(doc.get("bin")) + _export_fields(doc.get("exports"))
 
 
-def _entries(graph: Graph, builder: Builder, files: TreeFiles, ws: Workspace, path: str) -> None:
-    text = files.text(path, MAX_CONFIG_BYTES) or ""
-    paths = builder.resolver.spaces["tree"]
-    for label, keys, targets in _entry_fields(ws.doc):
-        at = ("tree", path, _key_line(text, *keys))
-        hit = next((h for h in (expand(paths, _join(ws.folder, t)) for t in targets) if h), None)
-        if hit is None:
-            graph.unknowns.add("entry", "tree", path, f"the {label} target is not a module in the tree", at[2])
-            continue
-        eid = graph.node(f"entry:{path}#{label}", "entry", label, path=path)
-        graph.edge(eid, f"module:tree:{hit}", "entry", at)
+def _first_module(paths: frozenset, folder: str, targets: list[str]) -> str | None:
+    return next((h for h in (expand(paths, _join(folder, t)) for t in targets) if h), None)
+
+
+def _link_entry(graph: Graph, entry: tuple[str, str], target: str | None, at: tuple) -> bool:
+    eid, label = entry
+    if target is None:
+        graph.unknowns.add("entry", *at[:2], f"the {label} target is not a module in the tree", at[2])
+        return False
+    graph.edge(graph.node(eid, "entry", label, path=at[1]), f"module:tree:{target}", "entry", at)
+    return True
+
+
+class Manifest(NamedTuple):
+    path: str
+    doc: dict
+    text: str
+
+
+def _manifest_entry(graph: Graph, paths: frozenset, manifest: Manifest, row: tuple) -> None:
+    at = ("tree", manifest.path, _key_line(manifest.text, *row[1]))
+    target = _first_module(paths, _dir(manifest.path), row[2])
+    _link_entry(graph, (f"entry:{manifest.path}#{row[0]}", row[0]), target, at)
+
+
+def _entries(graph: Graph, builder: Builder, files: TreeFiles, path: str) -> None:
+    doc = files.config(path)
+    if not isinstance(doc, dict):
+        return
+    manifest = Manifest(path, doc, files.text(path, MAX_CONFIG_BYTES) or "")
+    for row in _entry_fields(doc):
+        _manifest_entry(graph, builder.resolver.spaces["tree"], manifest, row)
 
 
 def _html_entries(graph: Graph, builder: Builder, files: TreeFiles, path: str) -> None:
@@ -926,19 +984,27 @@ def _html_entries(graph: Graph, builder: Builder, files: TreeFiles, path: str) -
         graph.unknowns.add("entry", "tree", path, "the page is linked, unreadable or over the size limit")
         return
     for n, m in enumerate(SCRIPT_SRC.finditer(text), 1):
-        _html_script(graph, builder, path, n, m.group(1), _line_of(text, m.start()))
+        _html_script(graph, builder, Script(path, n, m.group(1), _line_of(text, m.start())))
 
 
-def _html_script(graph: Graph, builder: Builder, page: str, n: int, src: str, line: int) -> None:
-    local = "//" not in src
-    hit = expand(builder.resolver.spaces["tree"], _join(_dir(page), src.split("?", 1)[0].lstrip("/"))) if local else None
-    if hit is None:
-        graph.unknowns.add("entry", "tree", page, "the script source is not a module in the tree", line)
-        return
-    at = ("tree", page, line)
-    eid = graph.node(f"entry:{page}#{n}", "entry", "script", path=page)
-    graph.edge(eid, f"module:tree:{hit}", "entry", at)
-    builder.seed(f"module:tree:{hit}", "renderer", at)
+class Script(NamedTuple):
+    page: str
+    n: int
+    src: str
+    line: int
+
+
+def _script_module(paths: frozenset, page: str, src: str) -> str | None:
+    if "//" in src:
+        return None
+    return expand(paths, _join(_dir(page), src.split("?", 1)[0].lstrip("/")))
+
+
+def _html_script(graph: Graph, builder: Builder, script: Script) -> None:
+    target = _script_module(builder.resolver.spaces["tree"], script.page, script.src)
+    at = ("tree", script.page, script.line)
+    if _link_entry(graph, (f"entry:{script.page}#{script.n}", "script"), target, at):
+        builder.seed(f"module:tree:{target}", "renderer", at)
 
 
 def _gyp_bindings(graph: Graph, files: TreeFiles, path: str) -> None:
@@ -1025,21 +1091,30 @@ class CaptureReader:
         return self.graph.node(f"chunk:{cid}:{row['sha256'][:16]}", "chunk", url, origin=cid, path=row["path"])
 
 
+def _tree_original(graph: Graph, cid: str, orig: Original, mapped: list[str]) -> None:
+    if len(mapped) > 1:
+        graph.unknowns.add("original", cid, orig.path, f"the source-map name fits {len(mapped)} tree files")
+        return
+    graph.counts["originals_mapped"] += 1
+    graph.edge(orig.chunk, f"module:tree:{mapped[0]}", "contains", (cid, orig.path, None))
+
+
+def _own_original(graph: Graph, cid: str, orig: Original, modules: dict[str, Module]) -> None:
+    norm = normalized_name(orig.name)
+    if norm and norm not in modules:
+        modules[norm] = Module(cid, norm, orig.text, orig.path)
+        graph.edge(orig.chunk, modules[norm].id, "contains", (cid, orig.path, None))
+
+
 def _capture_modules(graph: Graph, cid: str, originals: list[Original], tree: list[str]) -> list[Module]:
     modules: dict[str, Module] = {}
     for orig in originals:
         graph.counts["originals"] += 1
-        at = (cid, orig.path, None)
-        norm = normalized_name(orig.name)
-        mapped = map_original(norm, tree)
-        if len(mapped) == 1:
-            graph.counts["originals_mapped"] += 1
-            graph.edge(orig.chunk, f"module:tree:{mapped[0]}", "contains", at)
-        elif mapped:
-            graph.unknowns.add("original", cid, orig.path, f"the source-map name fits {len(mapped)} tree files")
-        elif norm and norm not in modules:
-            modules[norm] = Module(cid, norm, orig.text, orig.path)
-            graph.edge(orig.chunk, modules[norm].id, "contains", at)
+        mapped = map_original(normalized_name(orig.name), tree)
+        if mapped:
+            _tree_original(graph, cid, orig, mapped)
+        else:
+            _own_original(graph, cid, orig, modules)
     return [modules[k] for k in sorted(modules)]
 
 
@@ -1092,17 +1167,19 @@ def _all_modules(graph: Graph, inputs: Inputs, tree: _Tree) -> list[tuple[Module
     found: list[tuple[Module, str | None]] = list(tree.modules)
     for capture in sorted(inputs.captures, key=lambda c: c.capture_id):
         graph.counts["captures"] += 1
-        originals = reader.originals(capture)
-        found += [(m, None) for m in _capture_modules(graph, capture.capture_id, originals, tree_paths)]
+        own = _capture_modules(graph, capture.capture_id, reader.originals(capture), tree_paths)
+        found += [(m, None) for m in own]
     return found
 
 
+def _is_page(record: dict) -> bool:
+    return record["path"].lower().endswith(HTML_SUFFIXES)
+
+
 def _tree_entries(graph: Graph, builder: Builder, inputs: Inputs, tree: _Tree) -> None:
-    for path in [f["path"] for f in _selected(inputs.files, _named("package.json"))]:
-        doc = tree.files.config(path)
-        if isinstance(doc, dict):
-            _entries(graph, builder, tree.files, Workspace("", _dir(path), doc), path)
-    for record in _selected(inputs.files, lambda f: f["path"].lower().endswith(HTML_SUFFIXES)):
+    for record in _selected(inputs.files, _named("package.json")):
+        _entries(graph, builder, tree.files, record["path"])
+    for record in _selected(inputs.files, _is_page):
         _html_entries(graph, builder, tree.files, record["path"])
 
 
@@ -1113,23 +1190,32 @@ def _spaces(modules: list[tuple[Module, str | None]]) -> dict[str, frozenset]:
     return {origin: frozenset(paths) for origin, paths in grouped.items()}
 
 
-def build(inputs: Inputs) -> dict:
-    unknowns = Unknowns()
-    graph = Graph(unknowns)
-    tree = _tree(inputs, unknowns)
-    for record in _selected(inputs.files, _named("binding.gyp")):
-        _gyp_bindings(graph, tree.files, record["path"])
+def _unresolved_key(row: dict) -> tuple:
+    return row["origin"], row["path"], row["line"], row["specifier"] or ""
+
+
+def _record(graph: Graph, sources: dict) -> dict:
+    return {"schema_version": 1, "sources": sources, "nodes": [graph.nodes[k] for k in sorted(graph.nodes)],
+            "edges": graph.edge_rows(), "unresolved": sorted(graph.unresolved, key=_unresolved_key),
+            "coverage": _summary_counts(graph), "unknowns": graph.unknowns.sorted()}
+
+
+def _module_graph(graph: Graph, inputs: Inputs, tree: _Tree) -> Builder:
     modules = _all_modules(graph, inputs, tree)
-    spaces = _spaces(modules)
-    builder = Builder(graph, Resolver(spaces, tree.configs, tree.workspaces))
+    builder = Builder(graph, Resolver(_spaces(modules), tree.configs, tree.workspaces))
     for module, language in modules:
         builder.module(module, language)
+    return builder
+
+
+def build(inputs: Inputs) -> dict:
+    graph = Graph(Unknowns())
+    tree = _tree(inputs, graph.unknowns)
+    for record in _selected(inputs.files, _named("binding.gyp")):
+        _gyp_bindings(graph, tree.files, record["path"])
+    builder = _module_graph(graph, inputs, tree)
     _tree_entries(graph, builder, inputs, tree)
     for name, ws in sorted(tree.workspaces.items()):
         graph.node(f"package:{name}", "package", name, builtin=False, workspace=True, path=ws.folder)
     processes(graph, builder.seeds)
-    return {"schema_version": 1, "sources": _sources(inputs, tree.configs, tree.workspaces),
-            "nodes": [graph.nodes[k] for k in sorted(graph.nodes)], "edges": graph.edge_rows(),
-            "unresolved": sorted(graph.unresolved, key=lambda u: (u["origin"], u["path"], u["line"],
-                                                                  u["specifier"] or "")),
-            "coverage": _summary_counts(graph), "unknowns": unknowns.sorted()}
+    return _record(graph, _sources(inputs, tree.configs, tree.workspaces))
