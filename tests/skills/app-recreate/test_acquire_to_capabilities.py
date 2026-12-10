@@ -697,7 +697,8 @@ class ArchiveBoundsTest(RecreateTestCase):
         for path, text in ((archive, "print(1)\n"), (other, "print(2)\n")):
             with zipfile.ZipFile(path, "w") as zf:
                 zf.writestr("main.py", text)
-        first = hashlib.sha256(archive.read_bytes()).hexdigest()
+        first_bytes = archive.read_bytes()
+        first = hashlib.sha256(first_bytes).hexdigest()
         extract = acquire_app.extract_archive
         for change in (lambda: shutil.copyfile(other, archive), archive.unlink):
             with self.subTest(change=change):
@@ -712,8 +713,7 @@ class ArchiveBoundsTest(RecreateTestCase):
                 self.assertEqual(fetched.archive_sha256, first)
                 self.assertEqual((q / "src" / "main.py").read_text(encoding="utf-8"), "print(1)\n")
                 self.assertEqual(sorted(p.name for p in q.iterdir()), ["src"])
-                with zipfile.ZipFile(archive, "w") as zf:
-                    zf.writestr("main.py", "print(1)\n")
+                archive.write_bytes(first_bytes)
 
     def test_an_unsupported_zip_compression_is_a_refusal(self):
         archive = self.tmp / "ppmd.zip"
