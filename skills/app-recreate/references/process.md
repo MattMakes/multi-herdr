@@ -294,7 +294,7 @@ checks, and a 7th check for a replayed unit:
 | `security-resweep` | the clean files have no threat and no high or critical finding |
 | `copied-text` | no copied text, and each file is text that it can read |
 | `sandbox-execution` | each test command of `review.json` passes in an OS sandbox, runs more than 0 tests, and the result lines name a `pass` for each required id |
-| `standin-replay` | only for a unit with an `http` test seam without `"replay": "none"`: each scenario of the bundle whose `units` names the unit replays `passed` |
+| `standin-replay` | only for a unit with an `http` test seam without `"replay": "none"`: each scenario of the bundle whose `units` names the unit replays `passed`, and no current `C/standin/probe.json` shows an endpoint of the unit that the stand-in does not answer as the live app |
 
 No test command runs when `handoff-integrity`, `domain-snapshot` or
 `security-resweep` failed.
@@ -357,6 +357,25 @@ such scenario is `unverified`. The record names each scenario with its status
 and its missing steps. A scenario with a step that the replay cannot check is
 `incomplete`. `incomplete` is not a pass, and the report shows the missing
 steps. A scenario of another unit does not change the result of this unit.
+
+A DOM assert step of a unit scenario is `checked` only when a current
+`C/scenario-compare/` record of its outside run shows the step `same`. A
+record is current when it and its 2 runs and their captures still match their
+records in A. No record, a stale or changed record, an alignment failure, a
+`different` or an `unknown` step keeps the step `missing`. A record never
+checks an HTTP step. The check counts `pages_checked` and `pages_missing`, and
+a note names each record that it skips.
+
+`verify` also reads `C/standin/probe.json`. The record is current when it
+matches its record in A, its `bundle_sha256` is the digest of the replayed
+`K/standin/bundle.json`, and each probe input matches its record in A. No
+record: the note `fidelity: not measured`, and the result is as before. A
+stale or changed record counts as no record, and the note names it. A current
+record with an endpoint of the unit that is `differs`, `not-served` or
+`partial` makes the check `unverified`, and the note names the endpoint.
+Rebuild the stand-in, probe again, then verify again. A current record whose
+endpoints of the unit all agree gives `fidelity: measured`. `status` shows
+both results of a unit in `replay`.
 
 On Linux, `verify` runs this server inside the `bwrap` sandbox of each test
 command. `recreate standin test` uses only `sandbox-exec`, and a caller
@@ -537,14 +556,15 @@ with `curate`; the analyst only reads it.
   runs with `effects`. See [run effects and observe-compare](gap-observe-compare.md).
 - `recreate scenario-compare --task C --reference FILE --candidate FILE`: a
   run of 1 scenario on the outside app and 1 on the internal app. It writes
-  `C/scenario-compare/<reference>_<candidate>.json`. Not offered: the
-  operator runs the internal app. GATE 2 does not read the record yet. See
-  [scenario compare](gap-scenario-compare.md).
+  `C/scenario-compare/<reference>_<candidate>.json`. `next` offers it for
+  each outside run with a DOM assert step and no current record, with the
+  newest internal run of the same `name`. GATE 2 reads the record (see
+  Stand-in replay). See [scenario compare](gap-scenario-compare.md).
 - `recreate standin-probe --task C (--probe-capture FILE | --probe-scenario
   FILE)... (--built-capture FILE | --built-scenario FILE)...`: after `standin
   publish`, with a recording of the live app that `standin build` did not
   read. It writes `C/standin/probe.json`. Not offered: no record names the
-  inputs of the last build. No gate reads it. See
+  inputs of the last build. GATE 2 reads it (see Stand-in replay). See
   [standin probe](gap-standin-probe.md).
 - `standin build` lists each write that the stand-in does not model in
   `coverage.withheld`, with a reason and a hint. A write endpoint is

@@ -59,8 +59,8 @@ crosses the wall: it stays on C.
 The controller or the operator runs it after `standin publish`. Record 1 or
 more probes first with `recreate web capture` or `recreate web scenario`: the
 same flows with other data, or flows that the build did not see. Do not give a
-probe to `standin build`. Then run, with the build inputs that `next` showed
-for the last build:
+probe to `standin build`. Then run, with the exact inputs of the last
+`standin build`:
 
 ```
 recreate standin-probe --task C \
@@ -77,15 +77,19 @@ stand-in answers that field with another value. `not-served` with
 `not-recorded` means the bundle has no answer for the request. Capture that
 flow again and build again. `partial` means some requests of the endpoint
 were served and agreed, and others were not served. An endpoint in `unprobed`
-has no measurement. Exit 1 does not stop a later step by itself: a later task
-wires the record into GATE 2.
+has no measurement. Exit 1 does not stop a later step by itself. GATE 2 reads
+a current record: an endpoint of a web unit that is `differs`, `not-served`
+or `partial` makes the `standin-replay` check `unverified`, and the note names
+the endpoint. No record, or a stale or changed one, gives the note `fidelity:
+not measured` and changes no verdict.
 
 ## Not done
 
-- No GATE 2 rule reads the record yet. Reason: this task adds the measurement
-  only. The integration task decides the threshold.
-- `next`, `SKILL.md` and `process.md` do not name the command yet. Reason:
-  other workers own those files. The requests file lists the lines.
+- `next` does not offer the command. Reason: no record names the inputs of
+  the last `standin build`, so `next` cannot give the `--built-*` inputs.
+- An `empty` record or an endpoint of the unit in `unprobed` measures nothing.
+  GATE 2 does not require a probe. Reason: a run without a probe keeps its
+  current steps.
 - A numeric clock value (epoch seconds) compares by value, so it differs.
   Reason: a number does not show that it is a clock. Only an ISO 8601 string
   compares by format.

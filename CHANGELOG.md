@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- `recreate verify` now passes a web unit whose scenario checks the page:
+  a DOM assert step counts when a current `scenario-compare` record shows it
+  the same on the outside and the internal app. A current `standin-probe`
+  record that shows the stand-in answering an endpoint of the unit otherwise
+  than the live app stops the pass. `recreate status` shows both results of a
+  unit, and `recreate next` offers `scenario-compare` when a page check has no
+  current comparison.
 - The `recreate` briefs of the analyst, observer and auditor now name the
   analysis records that each role reads, read only. The sanitizer, writer and
   reviewer read none of them.

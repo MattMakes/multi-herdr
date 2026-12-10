@@ -174,9 +174,12 @@ network.
   its record in `A`.
 - `recreate standin serve --bundle FILE` serves on `127.0.0.1` at a free port
   until stopped. It prints the URL.
-- `recreate standin replay --bundle FILE [--scenario ID]...` replays the
-  recorded scenarios. Each is `passed`, `failed` or `incomplete`. Exit 0 only
-  when each one passed, 1 else, 2.
+- `recreate standin replay --bundle FILE [--scenario ID]... [--task C]`
+  replays the recorded scenarios. Each is `passed`, `failed` or `incomplete`.
+  With `--task`, each DOM assert row is `checked` (`page-compared`) when a
+  current scenario-compare record shows its step `same`, and stays `missing`
+  otherwise. Each result has `pages`. Exit 0 only when each one passed, 1
+  else, 2.
 - `recreate standin test --bundle FILE [--timeout S] [--no-sandbox] --
   COMMAND...` serves on `127.0.0.1` at a free port, runs 1 test command with
   `RECREATE_STANDIN_URL` set, then stops the server. It reads only the bundle,
@@ -205,7 +208,8 @@ Each scenario of the bundle has 3 fields:
 A passed `assert` step with `request` and `status` is `checked`. A
 `navigate`, `click`, `input`, `wait`, `save` or `a11y` step without an exchange is `excluded`
 (`browser-action`). An `assert` step without an exchange, such as a DOM
-assertion, is `missing` (`not-recorded`).
+assertion, is `missing` (`not-recorded`) in the bundle. `standin replay
+--task C` and GATE 2 check a DOM assertion from its scenario-compare record.
 A step whose exchange the wall removed is `excluded` (`source-body` or
 `unclassified-body`). Each other step without a check is `missing`. A
 scenario is `passed` only with 0 missing steps, no gap and 1 or more checked

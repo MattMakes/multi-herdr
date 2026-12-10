@@ -85,6 +85,11 @@ recreate scenario-compare --task C \
    gap `no-checked-step`. A record that the replay cannot trust is named on
    stderr and counts as no comparison.
 
+GATE 2 applies the same rule to the scenarios of each web unit. A skipped
+record is named in a note of the `standin-replay` check. `recreate next`
+offers `scenario-compare` for each outside run with a DOM assert step and no
+current record, with the newest internal run of the same `name`.
+
 The auditor or the analyst reads `steps` and `alignment_failures` to find
 the behavior that the internal app does not have yet.
 
@@ -104,11 +109,9 @@ the behavior that the internal app does not have yet.
 
 ## Not done
 
-- GATE 2 does not read the records yet: `gate2.check_replay` calls
-  `replay_all` without page checks. Reason: `gate2.py` belongs to another
-  task. The request file names the change.
-- `recreate next` does not offer the command. Reason: `cmd_next.py` belongs
-  to the integration task.
+- A bundle scenario names no source run. It binds to the 1 current outside
+  run with the same units and the same step indexes and actions. Reason: no
+  new record format. 2 such runs make the binding `ambiguous-scenario`.
 - No storage assert becomes a page check. Reason: the comparison does not
   compare storage snapshots, so it cannot prove a storage condition.
 - No visual tolerance for screenshots. Reason: the standard library has no

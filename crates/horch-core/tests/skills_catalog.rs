@@ -1846,6 +1846,21 @@ fn the_process_reference_lists_every_gate_2_check() {
 }
 
 #[test]
+fn the_process_reference_names_the_page_and_fidelity_notes_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    assert!(gate2.contains("pages = scenario_compare.page_verdicts(t)"));
+    let process = flat(section(
+        &bundled_text("app-recreate/references/process.md"),
+        "#### Stand-in replay",
+    ));
+    let note = python_string(&gate2, "NOT_MEASURED");
+    assert!(process.contains(&format!(
+        "No record: the note `{note}`, and the result is as before."
+    )));
+    assert!(process.contains("A record never checks an HTTP step."));
+}
+
+#[test]
 fn the_web_reference_gives_the_sourcemap_command_no_task_and_no_secrets() {
     let web = python_text("cmd_web.py");
     let start = web
