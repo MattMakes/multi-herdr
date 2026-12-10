@@ -156,54 +156,72 @@ scenes:
         do: "Check for deprecated API with references/api.md, such as foregroundColor, cornerRadius, tabItem, 1-parameter onChange, GeometryReader and Text concatenation."
         check: "each deprecated use has a file, a line and a modern replacement"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/api.md}
       - id: check-views
         when: "the code defines views, modifiers or animations"
         do: "Check view structure, extracted subviews, button actions, previews and animations with references/views.md."
         check: "each finding names the rule from references/views.md"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/views.md}
       - id: check-data
         when: "the code holds shared or local state or bindings"
         do: "Check @Observable, @MainActor, @State, @Binding, Identifiable and AppStorage use with references/data.md; apply the CloudKit rules only for SwiftData with CloudKit."
         check: "each finding names the rule from references/data.md"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/data.md}
       - id: check-navigation
         when: "the code navigates or presents sheets, alerts or dialogs"
         do: "Check NavigationStack, navigationDestination registration, confirmationDialog source and sheet(item:) with references/navigation.md."
         check: "each finding names the rule from references/navigation.md"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/navigation.md}
       - id: check-design
         when: "the code sets fonts, frames, spacing or system styling"
         do: "Check Human Interface Guidelines fit, tap area of 44x44 points, ContentUnavailableView, Label and shared design constants with references/design.md."
         check: "each finding names the rule from references/design.md"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/design.md}
       - id: check-accessibility
         when: "the code has buttons, images, fonts or animations"
         do: "Check Dynamic Type, VoiceOver labels, Reduce Motion, color-only cues and onTapGesture use with references/accessibility.md."
         check: "each icon-only button, unlabeled image and onTapGesture is listed or cleared"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/accessibility.md}
       - id: check-performance
         when: "the code has view bodies, lists or scroll views"
         do: "Check AnyView, view initializers, body cost, lazy stacks and task versus onAppear with references/performance.md."
         check: "each finding names the rule from references/performance.md"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/performance.md}
       - id: check-swift
         when: "the code has Swift language or concurrency constructs"
         do: "Check string, URL, date and number APIs, force unwraps and Swift concurrency with references/swift.md; read the Main Actor default isolation setting before you judge MainActor.run."
         check: "each finding names the rule from references/swift.md"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/swift.md}
       - id: check-hygiene
         when: "the review reaches the final pass"
         do: "Check secrets, comments, unit tests, AppStorage for sensitive data, SwiftLint and string catalog keys with references/hygiene.md; use Xcode MCP tools when they are configured."
         check: "each finding names the rule from references/hygiene.md"
         needs: [load-references]
+        optional: true
+        report_skip_reason: true
         source: {file: references/hygiene.md}
   - id: verify
     type: VERIFY
@@ -233,7 +251,7 @@ scenes:
         source: {file: SKILL.md, section: Output Format}
       - id: ask-orchestrator
         when: "a third-party framework seems necessary or new string keys need translation"
-        do: "Send the orchestrator a message that names the framework and the reason, or the new keys; wait for the answer on a framework; translate keys only if the task asks."
+        do: "Do not introduce a third-party framework unless the task allows it. Send the orchestrator a message that names the framework and the reason, or the new keys; wait for the answer on a framework; translate keys only if the task asks."
         check: "the message was sent before any framework or translation work"
         optional: true
         report_skip_reason: true

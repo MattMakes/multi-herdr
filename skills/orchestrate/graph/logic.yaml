@@ -179,8 +179,8 @@ scenes:
         source: {file: references/stack-checks.md}
       - id: queue-map
         when: "the run exists"
-        do: "Run horch ledger add-map --dry-run <MAP.md>, then horch ledger add-map <MAP.md>; queue a one-off with horch ledger task."
-        check: "the dry run passes and the ledger lists the tasks"
+        do: "Run horch ledger add-map --dry-run <MAP.md>, then horch ledger add-map <MAP.md>; queue a one-off with horch ledger task. Never put git worktree add in a plan; use horch ledger worktree new --from <ref>, scratch, or drop --reason."
+        check: "the dry run passes, the ledger lists the tasks and no plan holds git worktree add"
         needs: [create-run]
         source: {file: SKILL.md, section: Run the work through the task ledger}
   - id: choose-teammates
@@ -236,7 +236,7 @@ scenes:
         source: {file: SKILL.md, section: Keep the fleet busy}
       - id: manage-layout-and-mail
         when: "the grid is untidy or mail is pending"
-        do: "Use horch layout, tile and balance; run horch inbox to list roles, then print and acknowledge mail; delegate landing, installs and cleanup; hold back test-heavy spawns on a load note."
+        do: "Use horch layout, tile and balance; run horch inbox to list roles, then print and acknowledge mail; your own checks only read, so delegate landing, installs and cleanup; hold back test-heavy spawns on a load note."
         check: "horch inbox shows no pending message"
         needs: [spawn-workers]
         optional: true
@@ -311,7 +311,7 @@ scenes:
         source: {file: SKILL.md, section: Creative work}
       - id: combine-designs
         when: "the designs are in"
-        do: "Queue a fable-creative task with the job combine and the design paths by letter; read combined.md and take its operator choices to the human; then turn the chosen design into ordinary tickets."
+        do: "Queue a fable-creative task with the job combine and the design paths by letter; read combined.md and take its operator choices to the human; then turn the chosen design into ordinary tickets. Run 1 council at a time; the council writes designs, not code."
         check: "ai_docs/designs/<slug>/combined.md exists"
         needs: [spawn-seats]
         optional: true
@@ -389,10 +389,10 @@ scenes:
         source: {file: references/video-pipeline.md, section: "Wave 6: Numeric QA + Fresh-Session Blind Critic Loop"}
       - id: run-ab-or-batch
         when: "the workflow is ab or batch"
-        do: "For ab fork the folder after wave 3 and run a blind rank; for batch validate the manifest with validate_batch.py and write the summary table."
+        do: "For ab fork the folder after wave 3 and run a blind rank. For batch validate the manifest with validate_batch.py, run waves 0 to 6 for each film, and write the summary table; batch does not wait for wave 3 of another film."
         check: "ab_blind.py check-rank exits 0, or validate_batch.py exits 0"
-        needs: [wave-3-audio-mix]
         optional: true
+        report_skip_reason: true
         source: {file: references/video-pipeline.md, section: A/B on 1 brief}
       - id: harvest-and-share
         when: "the critic loop ended"
@@ -416,8 +416,8 @@ scenes:
     steps:
       - id: read-done-evidence
         when: "a DONE line arrives"
-        do: "Read the worker summary and horch ledger steps T-<n>; do not re-run the tests; read the diff and confirm only ticket files changed."
-        check: "every finish step passed and the diff stays inside the ticket files"
+        do: "Read the worker summary and horch ledger steps T-<n>; do not re-run the tests; read the diff and confirm only ticket files changed. Accept no DONE that skipped a finish step. horch ledger finish spawns the code-sweep reviewers itself; do not spawn them. Label each operator claim verified (with evidence) or not verified, and report a failed command or delivery as failed."
+        check: "every finish step passed, no code-sweep reviewer was spawned by the orchestrator, and the diff stays inside the ticket files"
         needs: [spawn-workers]
         source: {file: SKILL.md, section: Verify a DONE}
       - id: confirm-session-summary

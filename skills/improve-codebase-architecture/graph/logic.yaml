@@ -65,7 +65,7 @@ scenes:
     steps:
       - id: scope-scan
         when: "the scan starts"
-        do: "Take the direction the task names. Otherwise read git log --oneline to find hot spots; widen the scope if changes are scattered."
+        do: "You are a worker: spawn no subagent, never ask the human, never open a browser and run no grilling skill. Take the direction the task names. Otherwise read git log --oneline to find hot spots; widen the scope if changes are scattered."
         check: "the notes name the paths to scan"
         source: {file: SKILL.md, section: "1. Explore"}
       - id: read-domain-language
@@ -90,7 +90,7 @@ scenes:
     steps:
       - id: walk-code
         when: "the domain language is read"
-        do: "Walk the code yourself without a subagent. Note where concepts need many small modules, where interfaces match implementations, where locality is lost, where seams leak and where tests are missing."
+        do: "Walk the code yourself without a subagent and without rigid heuristics. Note where concepts need many small modules, where interfaces match implementations, where locality is lost, where seams leak and where tests are missing. Use the codebase-design terms module, interface, depth, seam, adapter, leverage and locality exactly, and do not drift into component, service, API or boundary."
         check: "the notes list friction points with file paths"
         needs: [read-domain-language]
         source: {file: SKILL.md, section: "1. Explore"}
@@ -105,12 +105,15 @@ scenes:
         do: "Ask whether deleting the module concentrates complexity or only moves it. Keep the candidate if it concentrates."
         check: "each candidate has a recorded deletion-test result"
         needs: [walk-code]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: "1. Explore"}
       - id: classify-dependencies
         when: "a candidate survives the deletion test"
         do: "Classify its dependencies with the categories in codebase-design/DEEPENING.md. Find a caller that reaches each defect, or mark the defect latent."
         check: "each candidate has a category tag and each defect has a caller or a latent mark"
-        needs: [apply-deletion-test]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: "1. Explore"}
   - id: report
     type: ACT
@@ -122,11 +125,11 @@ scenes:
         when: "candidates are classified"
         do: "Write a self-contained HTML file to ai_docs/reports/architecture-<YYYY-MM-DD>-<slug>.html, or the path the plan names. Give each candidate a card with files, problem, solution, benefits, before/after diagram and strength badge. End with Top recommendation. Do not propose interfaces. Do not open it."
         check: "the file exists and holds 1 card per candidate with the 6 required parts plus a Top recommendation section"
-        needs: [classify-dependencies]
+        needs: [walk-code]
         source: {file: HTML-REPORT.md, section: "Candidate card"}
       - id: flag-adr-conflicts
         when: "a candidate contradicts an ADR and the friction is real"
-        do: "Mark the conflict in the card with a warning callout that says why the ADR is worth reopening."
+        do: "Mark the conflict in the card with a warning callout that says why the ADR is worth reopening. Only surface the conflict when the friction is real enough to warrant revisiting the ADR, and do not list every theoretical refactor that an ADR forbids."
         check: "the card holds an ADR callout line"
         needs: [write-report]
         optional: true
@@ -143,6 +146,8 @@ scenes:
         do: "Ask 1 QUESTION per open decision, at most 3 unless the plan says otherwise, each with file:line facts, 2 to 4 options and a recommendation. Wait for each answer. Ask before a change outside the plan files."
         check: "every open decision about shape, seam, dependencies and surviving tests has an answer"
         needs: [ask-which-candidate]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: "3. Question loop"}
       - id: explore-alternative-interfaces
         when: "the shape of the deepened module is open"
@@ -163,6 +168,8 @@ scenes:
         do: "Append a section Decisions so far to the report: the shape of the deepened module, what sits behind the seam, which tests survive."
         check: "the report holds the Decisions so far section with the 3 items"
         needs: [run-question-loop]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: "3. Question loop"}
       - id: record-glossary-terms
         when: "a deepened module or sharpened term is not in GLOSSARY.md"
@@ -174,7 +181,7 @@ scenes:
         source: {file: SKILL.md, section: "3. Question loop"}
       - id: offer-adr-for-rejection
         when: "the orchestrator rejects a candidate for a reason a future explorer needs"
-        do: "Send 1 QUESTION that asks whether an ADR for the rejection is wanted. Write the ADR only if the answer gives the file."
+        do: "Send 1 QUESTION that asks whether an ADR for the rejection is wanted. Write the ADR only if the answer gives the file. Only ask when a future explorer needs the reason to avoid re-suggesting the candidate; skip ephemeral reasons and self-evident ones."
         check: "the ADR exists at the given file, or the answer declined"
         needs: [run-question-loop]
         optional: true

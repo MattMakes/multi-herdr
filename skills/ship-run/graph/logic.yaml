@@ -68,8 +68,9 @@ scenes:
     steps:
       - id: confirm-settled
         when: "any request except update-description and where-is-the-result"
-        do: "Run horch ledger status with no pipe and read run.base_branch, run.run_branch, run.remote and run.pr_url from the --json form."
-        check: "horch ledger status exits 0; on exit 1 stop and send each item of the Unsettled line to the operator"
+        do: "Run horch ledger status with no pipe and read run.base_branch, run.run_branch, run.remote and run.pr_url from the --json form. On exit 1 do not cancel or abandon an item to settle the run."
+        check: "horch ledger status exits 0; on exit 1 stop and send each item of the Unsettled line to the operator by name"
+        optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
   - id: gate
@@ -81,8 +82,8 @@ scenes:
       - id: gate-tip
         when: "the run is settled"
         do: "Read the tip with git rev-parse, search horch ledger events for the line Run gate on <tip>, and run horch ledger run gate when no passing line exists."
-        check: "the last gate line for this tip says exit 0; on a red gate give the failure to a worker as a ledger task and start again at step 1"
-        needs: [confirm-settled]
+        check: "the last gate line for this tip says exit 0; on a red gate give the failure to a worker as a ledger task and start again at step 1; when a commit lands on the run branch after this step, start again at confirm-settled"
+        optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
   - id: push
@@ -95,14 +96,13 @@ scenes:
         when: "git grep finds filter=lfs on the run branch"
         do: "Run git lfs push --all <remote> <branch> before the branch push."
         check: "git lfs push --dry-run --all <remote> <branch> exits 0"
-        needs: [gate-tip]
         optional: true
         source: {file: SKILL.md, section: Steps}
       - id: push-branch
-        when: "the gate is green and the remote exists"
+        when: "the gate is green and the remote exists; skip it when run.remote is null or the operator asked only for the PR description or the result"
         do: "Run git push <remote> <branch> and never use --force."
         check: "git ls-remote <remote> refs/heads/<branch> prints the tip of the gate step"
-        needs: [gate-tip]
+        optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
   - id: pr
@@ -112,10 +112,10 @@ scenes:
     exit_conditions: ["the PR is OPEN with the correct base"]
     steps:
       - id: find-or-make-pr
-        when: "the branch is pushed"
-        do: "Run gh pr view; reuse an OPEN PR (gh pr edit --base when the base differs), create one with gh pr create when none exists, and stop and ask the operator when it is MERGED or CLOSED."
+        when: "the branch is pushed; skip it when run.remote is null or the operator asked only for the PR description or the result"
+        do: "Run gh pr view; reuse an OPEN PR (gh pr edit --base when the base differs), create one with gh pr create when none exists, and stop and ask the operator when it is MERGED or CLOSED. Never run gh pr merge and never turn on auto-merge."
         check: "gh pr view <branch> --json state,baseRefName says OPEN and the correct base"
-        needs: [push-branch]
+        optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
   - id: body
@@ -125,16 +125,19 @@ scenes:
     exit_conditions: ["body.md exists with What changes, Why and Gotchas, with no private path"]
     steps:
       - id: write-parts
-        when: "an open PR exists"
-        do: "Read git diff <base>...<branch> and write <tmp>/parts.md grouped by subject with the parts What changes, Why and Gotchas, with no task id, worker name, commit list, file list or private path."
-        check: "parts.md holds the 3 headings and each has text"
-        needs: [find-or-make-pr]
+        when: "an open PR exists, including when the operator asked only to update the PR description; skip it when run.remote is null or the operator asked only where the result is"
+        do: "Keep the files out of the tree, in a temporary directory <tmp> from mktemp -d. Read git diff <base>...<branch> and write <tmp>/parts.md grouped by subject with the parts What changes (the final state, in the present tense), Why and Gotchas (write none when empty), with no task id, worker name, commit list, file list, private path or word about the session. Keep text that a person wrote in the old PR body; the script does not copy it, so add it to parts.md."
+        check: "parts.md holds the 3 headings and each has text, and each line of the old body that a person wrote is in parts.md"
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
       - id: build-body
         when: "parts.md is written"
-        do: "Save the old body with gh pr view --json body, then run scripts/pr_body.sh --parts <tmp>/parts.md --existing <tmp>/old.md > <tmp>/body.md; add --drop-sections when the parts say all that the sections say."
-        check: "the script exits 0, grep for /Users or /home paths prints nothing, and wc -c of body.md is below 65536"
+        do: "Save the old body with gh pr view --json body, then run scripts/pr_body.sh --parts <tmp>/parts.md --existing <tmp>/old.md > <tmp>/body.md; add --drop-sections when the parts say all that the sections say, or when a section holds a commit list, a file list or a worker name. Keep text that a person wrote in the old body."
+        check: "the script exits 0, grep for /Users or /home paths prints nothing, wc -c of body.md is below 65536 (else run again with --drop-sections), and the text that a person wrote is still in body.md"
         needs: [write-parts]
+        optional: true
+        report_skip_reason: true
         source: {file: scripts/pr_body.sh}
   - id: update
     type: ACT
@@ -147,6 +150,8 @@ scenes:
         do: "Run gh pr edit <number> --body-file <tmp>/body.md."
         check: "gh pr view <number> --json body shows the What changes, Why and Gotchas headings"
         needs: [build-body]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
   - id: finalize
     type: FINALIZE
@@ -156,14 +161,13 @@ scenes:
     steps:
       - id: print-results
         when: "the PR is updated, the run has no remote, or the operator asked where the result is"
-        do: "Print PR, Run it, Files and Questions in the given form, with none for an empty list and a path in a checkout that exists."
+        do: "Print PR, Run it, Files and Questions in the given form, with none for an empty list and a path in a checkout that exists. Print the PR line from run.pr_url, and report that the run has no remote when run.remote is null. Never report a push, a gate or a PR without the output of its check, and report a failed command as failed."
         check: "ls -d exits 0 for each listed path and the run command names a file or target that exists"
-        needs: [edit-pr-body]
         report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
       - id: open-deliverable
         when: "the operator asked to see an HTML, PNG or MP4 deliverable"
-        do: "Run open <file> on macOS or xdg-open <file> on Linux."
+        do: "Run open <file> on macOS or xdg-open <file> on Linux. Without that request, do not open a file."
         check: "the command exits 0"
         needs: [print-results]
         optional: true
