@@ -183,9 +183,10 @@ fn persona_cues<'a>(graph: &'a SkillGraph, persona: &'a str) -> Vec<TriggerCue<'
 }
 
 pub fn render_step_map(logic: &LogicGraph) -> String {
-    match logic.kind {
-        SkillKind::Reference => topic_map(logic),
-        SkillKind::Procedure | SkillKind::Workflow => step_map(logic),
+    if logic.kind == SkillKind::Reference && logic.scenes.is_empty() {
+        topic_map(logic)
+    } else {
+        step_map(logic)
     }
 }
 
@@ -196,7 +197,17 @@ fn step_map(logic: &LogicGraph) -> String {
     for scene in &logic.scenes {
         push_scene(&mut out, scene);
     }
+    if !logic.topics.is_empty() {
+        out.push_str("topics:\n");
+        for topic in &logic.topics {
+            push_topic(&mut out, topic);
+        }
+    }
     let _ = writeln!(out, "Report each step: horch ledger step {id} <step-id>");
+    let _ = writeln!(
+        out,
+        "Report a skip: horch ledger step {id} <step-id> --status skipped --note \"<reason>\""
+    );
     let _ = writeln!(out, "--- END STEP MAP ({id}) ---");
     out
 }
@@ -242,6 +253,14 @@ fn push_step(out: &mut String, step: &Step) {
     if !step.needs.is_empty() {
         let _ = writeln!(out, "    needs: {}", step.needs.join(", "));
     }
+    let optional = if step.optional { "yes" } else { "no" };
+    let reason = if step.report_skip_reason {
+        "required"
+    } else {
+        "not required"
+    };
+    let _ = writeln!(out, "    optional: {optional}; skip reason: {reason}");
+    let _ = writeln!(out, "    see: {}", pointer(&step.source));
 }
 
 fn push_topic(out: &mut String, topic: &Topic) {
@@ -252,12 +271,17 @@ fn push_topic(out: &mut String, topic: &Topic) {
 }
 
 fn pointer(source: &SourceRef) -> String {
-    match &source.section {
-        Some(section) => format!("{}#{}", source.file, one_line(section)),
-        None => source.file.clone(),
+    let sections = source.sections();
+    if sections.is_empty() {
+        return source.file.clone();
     }
+    sections
+        .iter()
+        .map(|s| format!("{}#{}", source.file, one_line(s)))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

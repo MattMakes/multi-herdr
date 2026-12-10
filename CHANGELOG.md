@@ -33,6 +33,12 @@
 - `horch skills read <id>` prints the step map after `SKILL.md`, and
   `--raw` prints `SKILL.md` alone. Each read counts as 1 skill load in
   telemetry.
+- The step map shows the steps of a `reference` skill too, and for each step
+  whether it is optional, whether a skip needs a reason, and its source
+  section. `horch skills graph check` warns on a `source.section` that
+  matches no heading (a section can be a list) and on a required step that
+  needs a conditional step. `horch skills graph gaps` ranks `conflict` first
+  and `unannounced_branch` last at equal severity and impact.
 - `horch teammates --check` fails on a bundled skill that no built-in
   teammate links. `sound-engineer` now offers `audio-review`, and
   `sonnet-sweep` offers `complexity-sweep`.

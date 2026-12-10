@@ -88,14 +88,23 @@ pub fn build_gap_report(graph: &SkillGraph, telemetry: Option<&TelemetrySummary>
     GapReport { entries }
 }
 
-fn rank(g: &GapEntry) -> (Severity, Reverse<u64>, &'static str, &str, &str) {
+fn rank(g: &GapEntry) -> (Severity, Reverse<u64>, u8, &'static str, &str, &str) {
     (
         g.severity,
         Reverse(g.impact),
+        kind_weight(g.kind),
         g.kind.as_str(),
         &g.node,
         &g.detail,
     )
+}
+
+fn kind_weight(kind: GapKind) -> u8 {
+    match kind {
+        GapKind::Finding(FindingCode::Conflict) => 0,
+        GapKind::Finding(FindingCode::UnannouncedBranch) => 2,
+        _ => 1,
+    }
 }
 
 fn coverage(graph: &SkillGraph) -> BTreeMap<&str, Coverage> {

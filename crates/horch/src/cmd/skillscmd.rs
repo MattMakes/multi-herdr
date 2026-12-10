@@ -283,12 +283,16 @@ fn graph_check(inputs: &Inputs, targets: &Targets, json: bool) -> Result<ExitCod
             w.actual
         );
     }
+    for w in &report.logic_warnings {
+        eprintln!("warning: {}:{}: {}", w.file.display(), w.line, w.message);
+    }
     let verdict = report.verdict();
     if json {
         let view = json!({
             "ok": verdict.is_ok(),
             "problems": report.problems,
             "warnings": report.warnings,
+            "logic_warnings": report.logic_warnings,
         });
         output::println(&serde_json::to_string_pretty(&view)?);
     } else {

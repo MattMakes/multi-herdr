@@ -5,7 +5,10 @@ use serde::Serialize;
 
 use super::graph::{assemble_checked, GraphState, LinkType, SkillGraph, SkillNode, TeammateNode};
 use super::loader::{Inputs, SkillSource};
-use super::schema::{is_kebab_id, LogicGraph, SkillKind, SourceRef, LOGIC_FILE, SCHEMA_VERSION};
+use super::render::one_line;
+use super::schema::{
+    is_kebab_id, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE, SCHEMA_VERSION,
+};
 use super::SkillGraphValidationError;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -33,6 +36,21 @@ pub struct StaleWarning {
     pub actual: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogicWarningKind {
+    UnknownSection,
+    NeedsConditionalStep,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct LogicWarning {
+    pub file: PathBuf,
+    pub line: usize,
+    pub kind: LogicWarningKind,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Targets {
     pub skills: Vec<String>,
@@ -44,6 +62,7 @@ pub struct Targets {
 pub struct CheckReport {
     pub problems: Vec<ValidationProblem>,
     pub warnings: Vec<StaleWarning>,
+    pub logic_warnings: Vec<LogicWarning>,
 }
 
 impl CheckReport {
@@ -61,9 +80,12 @@ impl CheckReport {
 pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
     let (graph, mut problems) = assemble_checked(inputs);
     let known: BTreeSet<&str> = inputs.skills.iter().map(|s| s.id.as_str()).collect();
+    let mut logic_warnings = Vec::new();
     for source in &inputs.skills {
         if let Some(logic) = graph.skills.get(&source.id).and_then(|n| n.logic.as_ref()) {
-            problems.extend(logic_problems(logic, source, &known));
+            let c = logic_problems(logic, source, &known);
+            problems.extend(c.problems);
+            logic_warnings.extend(c.warnings);
         }
     }
     let texts: BTreeMap<&str, &str> = inputs
@@ -78,12 +100,22 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
     }
     problems.extend(target_problems(&graph, targets));
     let warnings = stale_warnings(&graph, inputs);
-    narrow(CheckReport { problems, warnings }, &graph, targets)
+    narrow(
+        CheckReport {
+            problems,
+            warnings,
+            logic_warnings,
+        },
+        &graph,
+        targets,
+    )
 }
 
 fn narrow(mut report: CheckReport, graph: &SkillGraph, targets: &Targets) -> CheckReport {
     report.problems.sort();
     report.problems.dedup();
+    report.logic_warnings.sort();
+    report.logic_warnings.dedup();
     if targets.require_all || (targets.skills.is_empty() && targets.teammates.is_empty()) {
         return report;
     }
@@ -95,6 +127,7 @@ fn narrow(mut report: CheckReport, graph: &SkillGraph, targets: &Targets) -> Che
         .collect();
     report.problems.retain(|p| files.contains(&p.file));
     report.warnings.retain(|w| files.contains(&w.file));
+    report.logic_warnings.retain(|w| files.contains(&w.file));
     report
 }
 
@@ -222,10 +255,14 @@ fn has_pair(line: &str, key: &str, value: &str) -> bool {
     })
 }
 
+const CONDITIONAL_WORDS: [&str; 6] = ["if", "only", "unless", "except", "whenever", "optionally"];
+
 struct LogicCheck<'a> {
     source: &'a SkillSource,
     lines: Lines<'a>,
+    headings: BTreeMap<&'a str, BTreeSet<String>>,
     problems: Vec<ValidationProblem>,
+    warnings: Vec<LogicWarning>,
 }
 
 impl LogicCheck<'_> {
@@ -237,7 +274,16 @@ impl LogicCheck<'_> {
         ));
     }
 
-    fn source_ref(&mut self, from: usize, source: &SourceRef) {
+    fn warn(&mut self, line: usize, kind: LogicWarningKind, message: String) {
+        self.warnings.push(LogicWarning {
+            file: self.source.logic_path.clone(),
+            line,
+            kind,
+            message,
+        });
+    }
+
+    fn source_ref(&mut self, from: usize, owner: &str, source: &SourceRef) {
         let file = source.file.as_str();
         let rel = Path::new(file);
         let message = if rel.is_absolute()
@@ -254,31 +300,109 @@ impl LogicCheck<'_> {
                 self.source.id
             )
         } else {
+            self.sections(from, owner, source);
             return;
         };
         let line = self.lines.pair(from, "file", file);
         self.push(line, message);
     }
+
+    fn sections(&mut self, from: usize, owner: &str, source: &SourceRef) {
+        let file = source.file.as_str();
+        let Some(known) = self.headings.get(file) else {
+            return;
+        };
+        let missing: Vec<&String> = source
+            .sections()
+            .iter()
+            .filter(|name| !known.contains(&heading_key(name)))
+            .collect();
+        let line = self.lines.pair(from, "file", file);
+        for name in missing {
+            self.warn(
+                line,
+                LogicWarningKind::UnknownSection,
+                format!("{owner} cites section '{name}', which is not a heading of {file}"),
+            );
+        }
+    }
 }
 
-fn logic_problems(
+fn heading_key(text: &str) -> String {
+    text.to_lowercase()
+        .replace(['`', '*', ':'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn heading_keys(source: &SkillSource) -> BTreeMap<&str, BTreeSet<String>> {
+    source
+        .headings
+        .iter()
+        .map(|(file, headings)| {
+            (
+                file.as_str(),
+                headings.iter().map(|h| heading_key(h)).collect(),
+            )
+        })
+        .collect()
+}
+
+fn logic_problems<'a>(
     logic: &LogicGraph,
-    source: &SkillSource,
+    source: &'a SkillSource,
     known: &BTreeSet<&str>,
-) -> Vec<ValidationProblem> {
+) -> LogicCheck<'a> {
     let text = source.logic_text.as_deref().unwrap_or_default();
     let mut c = LogicCheck {
         source,
         lines: Lines::new(text),
+        headings: heading_keys(source),
         problems: Vec::new(),
+        warnings: Vec::new(),
     };
     header_problems(&mut c, logic, known);
     for trigger in &logic.triggers {
-        c.source_ref(1, &trigger.source);
+        c.source_ref(1, &format!("trigger '{}'", trigger.phrase), &trigger.source);
     }
     let lines = part_problems(&mut c, logic);
     cycle_problems(&mut c, logic, &lines);
-    c.problems
+    conditional_need_warnings(&mut c, logic, &lines);
+    c
+}
+
+fn is_conditional(when: &str) -> bool {
+    when.split(|c: char| !c.is_alphanumeric())
+        .any(|word| CONDITIONAL_WORDS.contains(&word.to_lowercase().as_str()))
+}
+
+fn conditional_need_warnings(
+    c: &mut LogicCheck,
+    logic: &LogicGraph,
+    lines: &BTreeMap<String, usize>,
+) {
+    let steps: BTreeMap<&str, &Step> = logic.steps().map(|s| (s.id.as_str(), s)).collect();
+    for step in logic.steps().filter(|s| !s.optional) {
+        let line = lines.get(&step.id).copied().unwrap_or(1);
+        for need in &step.needs {
+            let Some(needed) = steps.get(need.as_str()) else {
+                continue;
+            };
+            if needed.optional || !is_conditional(&needed.when) {
+                continue;
+            }
+            c.warn(
+                line,
+                LogicWarningKind::NeedsConditionalStep,
+                format!(
+                    "required step '{}' needs step '{need}', which runs only when '{}'; make 1 of them optional or remove the need",
+                    step.id,
+                    one_line(&needed.when)
+                ),
+            );
+        }
+    }
 }
 
 fn header_problems(c: &mut LogicCheck, logic: &LogicGraph, known: &BTreeSet<&str>) {
@@ -343,12 +467,12 @@ fn part_problems(c: &mut LogicCheck, logic: &LogicGraph) -> BTreeMap<String, usi
         }
         for step in &scene.steps {
             cursor = part_id(c, &mut seen, cursor, &step.id);
-            c.source_ref(cursor, &step.source);
+            c.source_ref(cursor, &format!("step '{}'", step.id), &step.source);
         }
     }
     for topic in &logic.topics {
         cursor = part_id(c, &mut seen, cursor, &topic.id);
-        c.source_ref(cursor, &topic.source);
+        c.source_ref(cursor, &format!("topic '{}'", topic.id), &topic.source);
     }
     needs_problems(c, logic, &seen);
     seen

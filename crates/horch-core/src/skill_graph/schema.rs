@@ -53,7 +53,24 @@ pub struct Trigger {
 pub struct SourceRef {
     pub file: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub section: Option<String>,
+    pub section: Option<Section>,
+}
+
+impl SourceRef {
+    pub fn sections(&self) -> &[String] {
+        match &self.section {
+            None => &[],
+            Some(Section::One(name)) => std::slice::from_ref(name),
+            Some(Section::Many(names)) => names,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Section {
+    One(String),
+    Many(Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

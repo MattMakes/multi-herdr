@@ -9,6 +9,7 @@ use horch_core::skill_graph::render::{
 use horch_core::skill_graph::search::{
     search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
 };
+use horch_core::skill_graph::validate::LogicWarningKind;
 use horch_core::skill_graph::{
     assemble, build_gap_report, check, CheckReport, GapKind, Inputs, LinkClass, LinkType, Origin,
     Severity, SkillsFrom, Strength, Targets, TeammatesFrom, TelemetrySummary,
@@ -185,6 +186,87 @@ fn a_valid_fixture_has_no_problem_and_no_warning() {
     let report = Fixture::standard().check();
     assert!(report.problems.is_empty(), "{:#?}", report.problems);
     assert!(report.warnings.is_empty(), "{:#?}", report.warnings);
+    assert!(
+        report.logic_warnings.is_empty(),
+        "{:#?}",
+        report.logic_warnings
+    );
+}
+
+fn logic_warnings_of(f: &Fixture) -> Vec<(LogicWarningKind, usize, String)> {
+    let report = f.check();
+    assert!(report.problems.is_empty(), "{:#?}", report.problems);
+    report
+        .logic_warnings
+        .into_iter()
+        .map(|w| (w.kind, w.line, w.message))
+        .collect()
+}
+
+#[test]
+fn a_section_that_matches_no_heading_is_a_warning_at_its_source() {
+    let (f, path) = broken_alpha(
+        "do: read the ticket\n        check: the ticket is open\n        source: {file: SKILL.md, section: Alpha}",
+        "do: read the ticket\n        check: the ticket is open\n        source: {file: SKILL.md, section: Nope}",
+    );
+    let got = logic_warnings_of(&f);
+    assert_eq!(got.len(), 1, "{got:#?}");
+    let (kind, line, message) = &got[0];
+    assert_eq!(*kind, LogicWarningKind::UnknownSection);
+    assert_eq!(*line, line_of(&path, "section: Nope", 0));
+    for word in ["Nope", "SKILL.md", "read-ticket"] {
+        assert!(message.contains(word), "{word:?} not in {message}");
+    }
+}
+
+#[test]
+fn a_section_list_warns_only_for_the_name_that_matches_no_heading() {
+    let (f, _) = broken_alpha(
+        "phrase: alpha work\n    when: a ticket names alpha\n    depth: 0\n    source: {file: SKILL.md, section: Alpha}",
+        "phrase: alpha work\n    when: a ticket names alpha\n    depth: 0\n    source: {file: SKILL.md, section: [\"`alpha`:\", Gone]}",
+    );
+    let got = logic_warnings_of(&f);
+    assert_eq!(got.len(), 1, "{got:#?}");
+    assert_eq!(got[0].0, LogicWarningKind::UnknownSection);
+    assert!(got[0].2.contains("'Gone'"), "{got:#?}");
+    assert!(!got[0].2.contains("alpha`"), "{got:#?}");
+}
+
+#[test]
+fn a_required_step_that_needs_a_conditional_step_is_a_warning() {
+    let (f, path) = broken_alpha("when: the task starts", "when: only if the ticket is new");
+    let got = logic_warnings_of(&f);
+    assert_eq!(got.len(), 1, "{got:#?}");
+    let (kind, line, message) = &got[0];
+    assert_eq!(*kind, LogicWarningKind::NeedsConditionalStep);
+    assert_eq!(*line, line_of(&path, "id: write-test", 0));
+    for word in ["'write-test'", "'read-ticket'", "optional"] {
+        assert!(message.contains(word), "{word:?} not in {message}");
+    }
+}
+
+#[test]
+fn an_optional_conditional_step_or_an_optional_dependent_is_no_warning() {
+    let conditional = ALPHA_LOGIC.replacen(
+        "when: the task starts",
+        "when: only if the ticket is new",
+        1,
+    );
+    let optional_need = conditional.replacen(
+        "when: only if the ticket is new",
+        "when: only if the ticket is new\n        optional: true",
+        1,
+    );
+    let optional_dependent = conditional.replacen(
+        "needs: [read-ticket]",
+        "needs: [read-ticket]\n        optional: true",
+        1,
+    );
+    for logic in [optional_need, optional_dependent] {
+        let f = Fixture::standard();
+        f.write_logic("alpha", &logic);
+        assert!(logic_warnings_of(&f).is_empty(), "{logic}");
+    }
 }
 
 #[test]
@@ -627,6 +709,37 @@ fn the_gap_report_ranks_every_category_deterministically() {
     assert_eq!(
         (finding.severity, finding.kind.as_str()),
         (Severity::Medium, "missing_verify")
+    );
+}
+
+#[test]
+fn at_equal_severity_and_impact_conflict_ranks_first_and_unannounced_branch_last() {
+    let f = Fixture::standard();
+    f.write_logic(
+        "alpha",
+        &ALPHA_LOGIC.replacen(
+            "findings:\n",
+            "findings:\n  - code: unannounced_branch\n    severity: low\n    detail: a branch\n  - code: conflict\n    severity: low\n    detail: a conflict\n",
+            1,
+        ),
+    );
+    let report = build_gap_report(&assemble(&f.inputs()), None);
+    let low: Vec<&str> = report
+        .entries
+        .iter()
+        .filter(|g| g.severity == Severity::Low && g.impact == 1)
+        .map(|g| g.kind.as_str())
+        .collect();
+    assert_eq!(
+        low,
+        [
+            "conflict",
+            "single_teammate",
+            "single_teammate",
+            "weak_only_coverage",
+            "unannounced_branch"
+        ],
+        "{report:#?}"
     );
 }
 
@@ -1209,13 +1322,61 @@ scene prepare (PREPARE): Get ready.
     when: the task starts
     do: read the ticket
     check: the ticket is open
+    optional: no; skip reason: not required
+    see: SKILL.md#Alpha
   - write-test
     when: the ticket is read
     do: write a test
     check: the test fails
     needs: read-ticket
+    optional: no; skip reason: not required
+    see: references/guide.md#Tests
 Report each step: horch ledger step alpha <step-id>
+Report a skip: horch ledger step alpha <step-id> --status skipped --note \"<reason>\"
 --- END STEP MAP (alpha) ---
+";
+    assert_eq!(map, want);
+}
+
+#[test]
+fn render_step_map_shows_an_optional_step_its_skip_reason_and_each_section() {
+    let text = ALPHA_LOGIC.replacen(
+        "needs: [read-ticket]\n        source: {file: references/guide.md, section: Tests}",
+        "needs: [read-ticket]\n        optional: true\n        report_skip_reason: true\n        source: {file: references/guide.md, section: [Tests, More tests]}",
+        1,
+    );
+    let map = render_step_map(&logic_of(&text));
+    let want = "    needs: read-ticket
+    optional: yes; skip reason: required
+    see: references/guide.md#Tests; references/guide.md#More tests
+";
+    assert!(map.contains(want), "{map}");
+}
+
+#[test]
+fn render_step_map_shows_the_steps_and_the_topics_of_a_reference_skill_with_steps() {
+    let text = BETA_LOGIC.replacen(
+        "topics:\n",
+        "scenes:\n  - id: act\n    type: ACT\n    goal: Use beta.\n    steps:\n      - id: use-beta\n        when: beta is needed\n        do: use beta\n        check: beta works\n        source: {file: SKILL.md, section: Alpha}\ntopics:\n",
+        1,
+    );
+    let map = render_step_map(&logic_of(&text));
+    let want = "--- STEP MAP (beta) ---
+reference: Facts about beta.
+scene act (ACT): Use beta.
+  - use-beta
+    when: beta is needed
+    do: use beta
+    check: beta works
+    optional: no; skip reason: not required
+    see: SKILL.md#Alpha
+topics:
+  - beta-basics: Basics
+    triggers: beta basics
+    see: SKILL.md#Alpha
+Report each step: horch ledger step beta <step-id>
+Report a skip: horch ledger step beta <step-id> --status skipped --note \"<reason>\"
+--- END STEP MAP (beta) ---
 ";
     assert_eq!(map, want);
 }

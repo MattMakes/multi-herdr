@@ -29,6 +29,7 @@ pub struct SkillSource {
     pub logic_path: PathBuf,
     pub logic_text: Option<String>,
     pub files: Vec<String>,
+    pub headings: BTreeMap<String, Vec<String>>,
     pub content_digest: Digest,
 }
 
@@ -130,6 +131,7 @@ fn unreadable_source(entry: &CatalogEntry) -> SkillSource {
         logic_path: Path::new("skills").join(id).join(LOGIC_FILE),
         logic_text: None,
         files: Vec::new(),
+        headings: BTreeMap::new(),
         content_digest: entry.content_digest,
     }
 }
@@ -143,6 +145,15 @@ fn skill_source(catalog: &SkillCatalog, entry: &CatalogEntry) -> Result<SkillSou
     } else {
         None
     };
+    let mut headings = BTreeMap::new();
+    for file in files.iter().filter(|f| f.ends_with(".md")) {
+        if let Ok(bytes) = reading::read(catalog, id, file) {
+            headings.insert(
+                file.clone(),
+                markdown_headings(&String::from_utf8_lossy(&bytes)),
+            );
+        }
+    }
     Ok(SkillSource {
         id: id.to_owned(),
         origin: origin_of(entry),
@@ -150,8 +161,19 @@ fn skill_source(catalog: &SkillCatalog, entry: &CatalogEntry) -> Result<SkillSou
         logic_path: skill_dir(catalog, entry)?.join(LOGIC_FILE),
         logic_text,
         files,
+        headings,
         content_digest: entry.content_digest,
     })
+}
+
+fn markdown_headings(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.trim_start().strip_prefix('#')?;
+            let rest = rest.trim_start_matches('#');
+            (rest.is_empty() || rest.starts_with(' ')).then(|| rest.trim().to_owned())
+        })
+        .collect()
 }
 
 fn roster_teammates(roster: &Roster) -> Result<Vec<TeammateSource>> {

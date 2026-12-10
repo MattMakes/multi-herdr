@@ -628,6 +628,27 @@ fn skills_graph_check_warns_on_a_stale_digest_and_exits_0() {
 }
 
 #[test]
+fn skills_graph_check_warns_on_an_unknown_section_and_exits_0() {
+    let f = GraphFixture::new();
+    f.write_logic(&GRAPH_LOGIC.replacen("section: Alpha}", "section: Nope}", 1));
+    let out = f.run(&["check"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let want = format!("warning: {}:10: ", f.logic_path().display());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(&want) && stderr.contains("'Nope'"),
+        "{want}: {}",
+        text(&out)
+    );
+
+    let json = f.run(&["check", "--json"]);
+    assert!(json.status.success(), "{}", text(&json));
+    let v: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(v["logic_warnings"][0]["kind"], "unknown_section");
+    assert_eq!(v["logic_warnings"][0]["line"], 10);
+}
+
+#[test]
 fn skills_graph_check_requires_named_and_all_graphs() {
     let f = GraphFixture::new();
     let named = f.run(&["check", "--skill", "alpha", "--skill", "nope"]);

@@ -42,15 +42,26 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
      `FINALIZE`), `goal`, `entry_conditions`, `exit_conditions` and `steps`.
      Each step has a kebab-case `id` that is unique in the skill, `when`,
      `do`, `check`, `needs` (step ids), `optional`, `report_skip_reason` and
-     `source`.
-   - For `reference`: `topics` instead of `scenes`. Each has `id`, `title`,
-     `triggers`, `summary` and `source`.
+     `source`. A step that some requests skip is `optional`, or no required
+     step lists it in `needs`.
+   - For `reference`: `topics`, and `scenes` when the skill has steps. Each
+     topic has `id`, `title`, `triggers`, `summary` and `source`. The step map
+     prints both.
    - `findings`: what you found wrong. Each has `code`, `severity` and
      `detail`. Record a finding. Do not fix the skill text.
 4. Point each `source` at a file of the skill and a heading that exists in it.
-   `source.file` never names `graph/`.
+   `source.file` never names `graph/`. `section` is 1 heading or a list of
+   headings, for example `section: [Setup, Gotchas]`. Cite every section that
+   the part covers.
 5. Check: `./target/debug/horch skills graph check --skill <id>`. It prints
-   the file and the line of each problem. Exit code 1 means a problem.
+   the file and the line of each problem. Exit code 1 means a problem. It
+   also prints 2 warnings on stderr, with exit code 0:
+   - A `section` of a markdown file that matches no heading. The compare
+     ignores case, extra spaces, `` ` ``, `*` and `:`. Sections of other
+     files are not checked.
+   - A required step that needs a conditional step that is not `optional`.
+     The rule finds only a `when` that holds 1 of these whole words: `if`,
+     `only`, `unless`, `except`, `whenever`, `optionally`.
 
 ## Steps: the skill_links of a teammate
 
