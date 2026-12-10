@@ -129,7 +129,7 @@ class FormatTest(unittest.TestCase):
         self.assertIn("var dep=req(22);", modules(split(TABLE))[0].text)
 
     def test_ranges_are_byte_offsets_after_multibyte_text(self):
-        text = 'var s="éé";' + WRAPPERS
+        text = 'var s="\N{LATIN SMALL LETTER E WITH ACUTE}\N{EURO SIGN}";' + WRAPPERS
         raw = text.encode("utf-8")
         found = modules(unbundle.unbundle(raw))
         self.assertTrue(source_of(raw, found[0]).startswith(b'define("alpha"'))

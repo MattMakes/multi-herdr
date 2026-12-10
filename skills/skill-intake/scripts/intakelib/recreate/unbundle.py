@@ -16,8 +16,8 @@ MAX_OUTPUT_BYTES = 64 << 20
 MAX_TEMPLATE_NESTING = 32
 MAX_INDENT = 32
 MIN_MODULES = 2
-SPACE = re.compile(r"[\s﻿]*")
-LINE_END = re.compile(r"[\n\r  ]")
+SPACE = re.compile(r"[\s\ufeff]*")
+LINE_END = re.compile(r"[\n\r\u2028\u2029]")
 WORD = re.compile(r"(?:[^\W\d]|\$)[\w$]*")
 NUMBER = re.compile(r"0[xXbBoO][\da-fA-F_]+n?|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?n?")
 PUNCT = re.compile(r">>>=|\.\.\.|===|!==|\*\*=|<<=|>>=|>>>|&&=|\|\|=|\?\?=|=>|==|!=|<=|>=|&&|\|\||\?\?"
