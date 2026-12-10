@@ -9,6 +9,8 @@ from .. import task
 from . import app_scan, authority, cdp, redact, state, web_observe
 
 RECORD = "web-record.json"
+CAPTURE = "capture.json"
+PHASES = ("load", "window")
 KIND = "web-record"
 HEADLESS = "HeadlessChrome"
 INPUT_REASON = ("the window records what the page did; it does not record the keys, clicks or pointer moves "
@@ -60,30 +62,36 @@ def steps(window: Window) -> list[dict]:
     return [{"action": "navigate", "url": window.url}, {"action": "wait", "ms": window.seconds * 1000}]
 
 
-def _phase(step: dict) -> dict:
-    return {"status": step["status"], "error": step["error"]}
+def _phases(results: list[dict]) -> dict:
+    return {name: {"status": step["status"], "error": step["error"]} for name, step in zip(PHASES, results)}
+
+
+def _run_file(result: web_observe.LiveResult, name: str) -> str:
+    return f"runs/{result.capture['capture_id']}/{name}"
 
 
 def _document(out: web_observe.Output, window: Window, result: web_observe.LiveResult, digest: str) -> dict:
     capture = result.capture
-    cid = capture["capture_id"]
-    load, held = result.steps
-    return {"record_id": cid, "task_id": out.task_id, "created": task.now(), "url": web_observe.clean_url(window.url),
-            "seconds": window.seconds, "capture": f"runs/{cid}/capture.json", "capture_sha256": digest,
+    return {"record_id": capture["capture_id"], "task_id": out.task_id, "created": task.now(),
+            "url": web_observe.clean_url(window.url), "seconds": window.seconds,
+            "capture": _run_file(result, CAPTURE), "capture_sha256": digest,
             "status": "passed" if web_observe.passed(capture, result.steps) else "failed",
-            "phases": {"load": _phase(load), "window": _phase(held)}, "teardown": {"disposed": result.disposed},
+            "phases": _phases(result.steps), "teardown": {"disposed": result.disposed},
             "coverage_unknowns": len(capture["coverage_unknowns"]),
             "unknowns": [{"what": "operator_input", "reason": INPUT_REASON}]}
 
 
+def _capture_digest(t: task.Task, result: web_observe.LiveResult) -> str:
+    return hashlib.sha256(authority.check(t, t.c / _run_file(result, CAPTURE))).hexdigest()
+
+
 def _write(out: web_observe.Output, window: Window, result: web_observe.LiveResult) -> dict:
-    t = out.task
-    rel = f"runs/{result.capture['capture_id']}/{RECORD}"
-    with state.transition(t):
-        digest = hashlib.sha256(authority.check(t, t.c / f"runs/{result.capture['capture_id']}/capture.json")).hexdigest()
-        doc = web_observe.redacted(_document(out, window, result, digest), out.declared, Counter(), Counter())
-        state.validate(t.c / rel, doc, KIND)
-        authority.record(t, t.c / rel, redact.serialize(doc))
+    rel = _run_file(result, RECORD)
+    with state.transition(out.task):
+        doc = _document(out, window, result, _capture_digest(out.task, result))
+        doc = web_observe.redacted(doc, out.declared, Counter(), Counter())
+        state.validate(out.c / rel, doc, KIND)
+        authority.record(out.task, out.c / rel, redact.serialize(doc))
     return {**doc, "record": rel}
 
 

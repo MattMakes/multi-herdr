@@ -68,14 +68,22 @@ def _fail(error: Exception) -> int:
     return 2 if getattr(error, "caller_mistake", False) else 1
 
 
-def run(args) -> int:
+def _recorded(args) -> dict:
     window = web_record.Window(args.url, args.seconds)
-    try:
-        plan = _plan(args, window)
-        plan.ws_url = _ws_url(args.endpoint, plan.timeout)
-        doc = web_record.observe(plan, window)
-    except (cdp.CdpError, web_observe.WebError, state.SchemaFailure) as e:
-        return _fail(e)
+    plan = _plan(args, window)
+    plan.ws_url = _ws_url(args.endpoint, plan.timeout)
+    return web_record.observe(plan, window)
+
+
+def _report(doc: dict) -> int:
     print(json.dumps({"record": doc["record"], "capture": doc["capture"], "status": doc["status"]}, indent=2))
     print(_summary(doc), file=sys.stderr)
     return 0 if doc["status"] == "passed" else 1
+
+
+def run(args) -> int:
+    try:
+        doc = _recorded(args)
+    except (cdp.CdpError, web_observe.WebError, state.SchemaFailure) as e:
+        return _fail(e)
+    return _report(doc)
