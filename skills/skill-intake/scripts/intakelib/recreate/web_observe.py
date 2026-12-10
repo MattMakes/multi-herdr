@@ -1130,11 +1130,15 @@ def _check_step(index: int, step) -> dict:
         raise _field_error(f"{where}.action", f"must be one of {', '.join(sorted(STEP_FIELDS))}")
     _check_fields(where, action, step)
     _check_presence(where, action, step)
+    _check_details(where, action, step)
+    return step
+
+
+def _check_details(where: str, action: str, step: dict) -> None:
     if "storage" in step:
         _check_storage(where, step["storage"])
     if action in KIND_CHECKS:
         KIND_CHECKS[action](where, step)
-    return step
 
 
 def _check_headers(where: str, value: dict) -> None:
@@ -1231,19 +1235,30 @@ class Seen:
     actions: set = field(default_factory=set)
     saved: set = field(default_factory=set)
 
+    def note(self, step: dict) -> None:
+        self.actions.add(step["action"])
+        if step["action"] == "save":
+            self.saved.add(step["name"])
+
+
+def _reference_problems(where: str, step: dict, saved: set) -> list[str]:
+    return [f"{where}.{key}: {{{{{name}}}}} is not saved by an earlier save step"
+            for key, text in _texts(step) for name in REFERENCE.findall(text) if name not in saved]
+
+
+def _missing_before(step: dict, actions: set) -> str | None:
+    if step["action"] == "request" and "navigate" not in actions:
+        return "a request step needs an earlier navigate step"
+    if step["action"] == "save" and "json" in step and "request" not in actions:
+        return "a save step with json needs an earlier request step"
+    return None
+
 
 def _order_problems(where: str, step: dict, seen: Seen) -> list[str]:
-    problems = [f"{where}.{key}: {{{{{name}}}}} is not saved by an earlier save step"
-                for key, text in _texts(step) for name in REFERENCE.findall(text) if name not in seen.saved]
-    action = step["action"]
-    if action == "request" and "navigate" not in seen.actions:
-        problems.append(f"{where}: a request step needs an earlier navigate step")
-    if action == "save" and "json" in step and "request" not in seen.actions:
-        problems.append(f"{where}: a save step with json needs an earlier request step")
-    seen.actions.add(action)
-    if action == "save":
-        seen.saved.add(step["name"])
-    return problems
+    problems = _reference_problems(where, step, seen.saved)
+    missing = _missing_before(step, seen.actions)
+    seen.note(step)
+    return problems + ([f"{where}: {missing}"] if missing else [])
 
 
 def _problems_of(index: int, step, seen: Seen) -> list[str]:
@@ -1745,18 +1760,20 @@ class Session:
             return None
         return {"code": "events_lost", "message": "the browser client dropped events during the step; its evidence is not complete"}
 
-    def _request(self, step: dict) -> None:
+    def _fetch(self, step: dict):
         args = (step["url"], step.get("method", "GET"), step.get("headers", {}), step.get("body"), BODY_LIMIT)
         try:
-            reply = self.tab.evaluate(REQUEST_JS % tuple(json.dumps(arg) for arg in args))
+            return self.tab.evaluate(REQUEST_JS % tuple(json.dumps(arg) for arg in args))
         except cdp.CdpError as e:
             if e.code != "script":
                 raise
             raise StepFailure("request_failed", "the page could not send the request") from None
-        self.response = _response(reply)
-        wanted = step.get("status", self.response.status)
-        if wanted != self.response.status:
-            raise StepFailure("status_mismatch", f"the response status is {self.response.status}, not {wanted}")
+
+    def _request(self, step: dict) -> None:
+        self.response = found = _response(self._fetch(step))
+        wanted = step.get("status", found.status)
+        if wanted != found.status:
+            raise StepFailure("status_mismatch", f"the response status is {found.status}, not {wanted}")
 
     def _save(self, step: dict) -> None:
         found = self._json_value(step["json"]) if "json" in step else self._element_text(step["selector"])
@@ -1778,14 +1795,19 @@ class Session:
             raise StepFailure("element_missing", f"no element matches {selector}")
         return text.strip()
 
-    def _a11y(self, step: dict) -> None:
+    def _ax_nodes(self) -> list:
         try:
-            reply = self.tab.send("Accessibility.getFullAXTree", {"depth": DOM_DEPTH})
+            nodes = self.tab.send("Accessibility.getFullAXTree", {"depth": DOM_DEPTH}).get("nodes")
         except cdp.CdpError:
             raise StepFailure("a11y_failed", "the browser did not return the accessibility tree") from None
-        nodes = reply.get("nodes")
-        found = (row for row in map(self._ax_row, nodes if isinstance(nodes, list) else []) if row)
-        rows = list(itertools.islice(found, DOM_NODES + 1))
+        return nodes if isinstance(nodes, list) else []
+
+    def _ax_rows(self) -> list[dict]:
+        found = (row for row in map(self._ax_row, self._ax_nodes()) if row)
+        return list(itertools.islice(found, DOM_NODES + 1))
+
+    def _a11y(self, step: dict) -> None:
+        rows = self._ax_rows()
         doc = {"url": self.location(), "nodes": rows[:DOM_NODES], "truncated": len(rows) > DOM_NODES}
         rel = f"runs/{self.recorder.capture_id}/a11y/{self.recorder.step}.json"
         self.trees[self.recorder.step] = Tree(rel, redact.serialize(doc), len(doc["nodes"]), doc["truncated"])
@@ -2186,14 +2208,18 @@ def passed(capture: dict, steps: list[dict]) -> bool:
 
 def observe_live(plan: LivePlan) -> LiveResult:
     recorder = Recorder("live", plan.origins, plan.allow.allows, new_capture_id(), plan.out.declared)
-    observer = Observer(recorder)
     store = Scripts(plan.out.c, recorder.capture_id)
-    tab = open_observed(plan.ws_url, plan.allow, plan.timeout, observer)
-    session = Session(tab, recorder, observer, plan)
-    with tab:
+    session = _open_session(plan, recorder)
+    with session.tab:
         steps = _live_session(session, store)
     capture = write_capture(plan.out, recorder, store)
-    return LiveResult(capture, steps, tab.disposed, list(session.trees.values()))
+    return LiveResult(capture, steps, session.tab.disposed, list(session.trees.values()))
+
+
+def _open_session(plan: LivePlan, recorder: Recorder) -> Session:
+    observer = Observer(recorder)
+    tab = open_observed(plan.ws_url, plan.allow, plan.timeout, observer)
+    return Session(tab, recorder, observer, plan)
 
 
 def scenario_record(plan: LivePlan, name: str, result: LiveResult) -> dict:
