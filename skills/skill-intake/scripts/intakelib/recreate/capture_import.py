@@ -584,6 +584,14 @@ class _Linked(web_observe.Recorder):
             for tx in waiting:
                 self.owner.setdefault(id(tx), (tx, entry))
 
+    def load(self, c, rows: list[Row]) -> web_observe.Scripts:
+        har = web_observe.HarImport(self)
+        for entry, (e, _) in enumerate(rows):
+            self.feed(har, entry, e)
+        store = web_observe.Scripts(c, self.capture_id)
+        har.close(store)
+        return store
+
 
 def _bodies(e: HarEntry) -> list[protobuf_wire.Body]:
     path = web_observe.url_path(e.url)
@@ -603,18 +611,24 @@ class _Decoded:
         else:
             self.rows.append(row)
 
+    def extend(self, rows: list[dict]) -> None:
+        for row in rows:
+            self.add(row)
+
 
 def _entry_rows(e: HarEntry, seq: int | None, entry: int, schema) -> list[dict]:
     parts = ((body.direction, protobuf_wire.decode_body(body, schema)) for body in _bodies(e))
     return [{"seq": seq, "entry": entry, "direction": side, **part} for side, part in parts if part is not None]
 
 
+def _allowed(rows: list[Row], recorder: _Linked) -> list[tuple[int, HarEntry]]:
+    return [(entry, e) for entry, (e, _) in enumerate(rows) if e is not None and recorder.allows(e.url)]
+
+
 def _decode_all(rows: list[Row], recorder: _Linked, schema) -> _Decoded:
     found = _Decoded()
-    for entry, (e, _) in enumerate(rows):
-        if e is not None and recorder.allows(e.url):
-            for row in _entry_rows(e, recorder.seqs.get(entry), entry, schema):
-                found.add(row)
+    for entry, e in _allowed(rows, recorder):
+        found.extend(_entry_rows(e, recorder.seqs.get(entry), entry, schema))
     return found
 
 
@@ -660,25 +674,16 @@ def _read(req: Request) -> _Input:
     return _Input(req.fmt, data, rows)
 
 
-def _scripts(out: web_observe.Output, recorder: _Linked, rows: list[Row]) -> web_observe.Scripts:
-    har = web_observe.HarImport(recorder)
-    for entry, (e, _) in enumerate(rows):
-        recorder.feed(har, entry, e)
-    store = web_observe.Scripts(out.c, recorder.capture_id)
-    har.close(store)
-    return store
-
-
-def _store_record(out: web_observe.Output, capture_id: str, body: bytes) -> None:
+def _publish(out: web_observe.Output, recorder: _Linked, store: web_observe.Scripts, body: bytes) -> dict:
+    capture = web_observe.write_capture(out, recorder, store)
     with state.transition(out.task):
-        authority.record(out.task, out.c / "runs" / capture_id / RECORD, body)
+        authority.record(out.task, out.c / "runs" / recorder.capture_id / RECORD, body)
+    return capture
 
 
 def import_capture(out: web_observe.Output, req: Request) -> tuple[dict, dict]:
     source = _read(req)
     recorder = _Linked(req.origins, req.allow.allows, out.declared)
-    store = _scripts(out, recorder, source.rows)
+    store = recorder.load(out.c, source.rows)
     record, body = _checked(out, _record_data(out, req, source, recorder))
-    capture = web_observe.write_capture(out, recorder, store)
-    _store_record(out, recorder.capture_id, body)
-    return capture, record
+    return _publish(out, recorder, store, body), record
