@@ -364,6 +364,31 @@ class AssemblyReaderTest(RecreateTestCase):
             self.assert_damaged(shop_bytes(), "streams")
 
 
+def raw_tables(heaps: int, counts: dict[int, int], rows: bytes) -> bytes:
+    valid = sum(1 << n for n in counts)
+    head = struct.pack("<IBBBBQQ", 0, 2, 0, heaps, 1, valid, 0)
+    return head + b"".join(struct.pack("<I", counts[n]) for n in sorted(counts)) + rows
+
+
+class IndexWidthTest(RecreateTestCase):
+    def test_heap_flags_make_heap_indexes_four_bytes(self):
+        row = struct.pack("<HIIII", 0, 0x10002, 0x20003, 0x30004, 0x40005)
+        tables = reader().Tables(raw_tables(0x07, {0x00: 1}, row))
+        self.assertEqual([tables.cell(0x00, 1, c) for c in range(5)], [0, 0x10002, 0x20003, 0x30004, 0x40005])
+
+    def test_a_table_over_65535_rows_makes_its_indexes_four_bytes(self):
+        modules = b"\0\0" * 70000
+        implmap = struct.pack("<HHHI", 0, 3, 0, 69999)
+        tables = reader().Tables(raw_tables(0, {0x1A: 70000, 0x1C: 1}, modules + implmap))
+        self.assertEqual(tables.cell(0x1C, 1, 3), 69999)
+
+    def test_a_coded_index_widens_when_a_target_table_is_large(self):
+        modules = b"\0\0" * 70000
+        member_ref = struct.pack("<IHH", (69999 << 3) | 2, 7, 0)
+        tables = reader().Tables(raw_tables(0, {0x0A: 1, 0x1A: 70000}, member_ref + modules))
+        self.assertEqual([tables.cell(0x0A, 1, c) for c in range(2)], [(69999 << 3) | 2, 7])
+
+
 class DotnetCommandTest(RecreateTestCase):
     def acquired(self, files: dict) -> Path:
         app = write_files(self.tmp / f"app-{len(list(self.tmp.glob('app-*')))}", files)
