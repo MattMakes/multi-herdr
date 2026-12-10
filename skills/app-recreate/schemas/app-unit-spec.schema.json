@@ -222,7 +222,21 @@
       "additionalProperties": false,
       "properties": {
         "unit_id": {"$ref": "#/$defs/id"},
-        "runs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$(?!\\n)"}}
+        "runs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$(?!\\n)"}},
+        "behaviors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["behavior_id", "basis", "evidence"],
+            "additionalProperties": false,
+            "properties": {
+              "behavior_id": {"$ref": "#/$defs/id"},
+              "basis": {"enum": ["observed", "derived", "inferred", "unknown"]},
+              "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence_id"}},
+              "confidence": {"enum": ["high", "medium", "low"]}
+            }
+          }
+        }
       }
     },
     "review": {
@@ -241,6 +255,10 @@
     "text": {"type": "string", "minLength": 1, "maxLength": 4000},
     "name": {"type": "string", "minLength": 1, "maxLength": 120},
     "slot_id": {"type": "string", "pattern": "^(image|font|audio|video|copy)-[0-9a-f]{10}$(?!\\n)"},
-    "seam_kind": {"enum": ["cli", "http", "library", "ui", "file", "event", "storage"]}
+    "seam_kind": {"enum": ["cli", "http", "library", "ui", "file", "event", "storage"]},
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^(capture:w-[0-9a-f]{16}(#[1-9][0-9]{0,8})?|(scenario|run):[A-Za-z0-9][A-Za-z0-9_-]{0,63}|file:[^\\u0000\\n\\r]{1,1000})$(?!\\n)"
+    }
   }
 }

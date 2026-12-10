@@ -108,7 +108,23 @@
         "decision": {"enum": ["pending", "build", "later", "never"]},
         "decision_source": {"enum": ["default", "operator"]},
         "kind": {"$ref": "#/$defs/kind"},
-        "placements": {"type": "array", "items": {"$ref": "#/$defs/placement"}}
+        "placements": {"type": "array", "items": {"$ref": "#/$defs/placement"}},
+        "behavior_evidence": {"type": "array", "items": {"$ref": "#/$defs/behavior_evidence"}}
+      }
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^(capture:w-[0-9a-f]{16}(#[1-9][0-9]{0,8})?|(scenario|run):[A-Za-z0-9][A-Za-z0-9_-]{0,63}|file:[^\\u0000\\n\\r]{1,1000})$(?!\\n)"
+    },
+    "behavior_evidence": {
+      "type": "object",
+      "required": ["behavior", "basis", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "behavior": {"$ref": "#/$defs/text"},
+        "basis": {"enum": ["observed", "derived", "inferred", "unknown"]},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence_id"}},
+        "confidence": {"enum": ["high", "medium", "low"]}
       }
     }
   }
