@@ -41,8 +41,72 @@ file, the task record, the origins. Then the browser must not be headless:
 Limits: the window is at most 1800 seconds. Each limit of `web capture`
 applies (capture budget, row limit, script limit, events queue).
 
-Not done (summary; the full list is below):
+## Use
 
-- No record of the operator's input events.
-- No early end of the window.
-- No sign-in on an origin outside the allowlist.
+The operator runs the command, because only a person can work in the tab.
+The controller sends the operator the exact command. No role runs it: a role
+pane has no Chrome with a window, and the window needs a person.
+
+1. Make a web task: `recreate acquire <origin> --web --allow-origin ORIGIN`.
+   Add the origin of each sign-in page: a page load outside the list is
+   blocked.
+2. Write the secrets file: each password, code or token that you will type.
+3. Run the command. Chrome opens 1 new window. Work in it until the window
+   ends. Do not close it: the command closes it.
+4. Read the output. `status` `failed` names the phase and the error code in
+   the record.
+
+Example:
+
+```sh
+recreate web-record --task "$C" --allow-origin https://app.example \
+  --url https://app.example/login --seconds 120 --secrets-file secrets.json
+```
+
+Output: `{"record": "runs/w-.../web-record.json", "capture":
+"runs/w-.../capture.json", "status": "passed"}`.
+
+Each later stage (`standin build --capture`, `gate1`, the handoff wall, the
+fingerprint check) reads `capture.json` as a `web capture` record. The
+analyst and the observer read `web-record.json` to know the window, the
+phases and the unknowns.
+
+## Phases
+
+- `load`: the navigation to `--url`, with the DOM and storage evidence. A
+  failed load cancels the window.
+- `window`: the wait of `--seconds`. Then the DOM and storage of the page
+  that the operator left. A page load outside the allowlist during the
+  window fails it with `origin_refused`. Events that the client dropped fail
+  it with `events_lost`.
+
+After the window, the command takes 1 screenshot, reads the response bodies
+and the script sources, and disposes the browser context.
+
+## Limits
+
+- `--seconds` is 1 to 1800. The schema holds the same bound.
+- The client queues at most 100000 events during the window. More are
+  counted as lost, and the record is `failed`.
+- Response bodies are read after the window. Chrome can drop the body of an
+  early request in a long window. That request then gets a `body` failure in
+  the capture.
+- Every limit of `web capture` applies: the capture budget, the row limit,
+  the script limit and the artifact size.
+
+## Not done
+
+- The keys, clicks and pointer moves of the operator are not recorded. The
+  page effects are the evidence, and a key log would hold the secrets. The
+  record lists `operator_input` as an unknown.
+- The window does not end early. An end key needs a second input channel
+  that the command does not have. Ctrl-C stops the command and writes no
+  capture; the rules for an interrupted `web` command then apply.
+- A sign-in on an origin outside the allowlist is blocked. Opening the
+  allowlist for the window would record traffic that the task did not allow.
+- The headless check reads the product name of `Browser.getVersion` only. A
+  Chrome that reports a headed product but shows no window passes it.
+- The 2 records are written under 2 transitions. A stop between them leaves a
+  capture with no `web-record.json`. The capture stays valid.
+- `next`, `SKILL.md` and `references/process.md` do not offer the command yet.
+  The integration task adds them.
