@@ -5,7 +5,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from .. import schema, task
 from ..task import TaskError
@@ -16,6 +16,17 @@ RECORD = "obligations.json"
 CLAIMS = "claims.json"
 SCHEMA = "obligations"
 OPEN_EXIT = 3
+
+
+class Unusable(Exception):
+    pass
+
+
+class Run(NamedTuple):
+    t: task.Task
+    ledger: obligations.Ledger
+    inputs: list[dict]
+    named: dict[str, list[str]]
 
 
 def add_arguments(p) -> None:
@@ -55,35 +66,39 @@ def _oversize(path: Path) -> bool:
         return False
 
 
-def _problem(t: task.Task, rel: str, kind: str, doc) -> str | None:
-    errors = schema.validate(doc, state.load_schema(obligations.RECORD_SCHEMAS[kind]))
-    if errors:
-        return f"the record fails {obligations.RECORD_SCHEMAS[kind]}.schema.json: {errors[0]}"
-    return "the record names another task" if doc["task_id"] != t.id else None
+def _kind(rel: str) -> str:
+    return obligations.EVIDENCE_RECORD.fullmatch(rel).group(2)
 
 
-def _parsed(t: task.Task, rel: str, kind: str, body: bytes) -> tuple[dict | None, str | None]:
+def _parsed(t: task.Task, rel: str, kind: str, body: bytes) -> dict:
     try:
         doc = app_scan.parse_json(body, Path(rel).name)
     except app_scan.ArtifactError as e:
-        return None, str(e)
-    problem = _problem(t, rel, kind, doc)
-    return (None, problem) if problem else (doc, None)
+        raise Unusable(str(e)) from None
+    errors = schema.validate(doc, state.load_schema(obligations.RECORD_SCHEMAS[kind]))
+    if errors:
+        raise Unusable(f"the record fails {obligations.RECORD_SCHEMAS[kind]}.schema.json: {errors[0]}")
+    if doc["task_id"] != t.id:
+        raise Unusable("the record names another task")
+    return doc
 
 
-def _evidence(t: task.Task, ledger: obligations.Ledger, rel: str, inputs: list[dict], named: dict) -> None:
-    path = t.c / rel[len("C/"):]
+def _read_evidence(run: Run, rel: str, body: bytes) -> None:
+    run.inputs.append({"path": rel, "sha256": _sha256(body)})
+    kind = _kind(rel)
+    try:
+        obligations.DERIVE[kind](run.ledger, rel, _parsed(run.t, rel, kind, body), run.named)
+    except Unusable as e:
+        run.ledger.unknown(rel, str(e))
+
+
+def _evidence(run: Run, rel: str) -> None:
+    path = run.t.c / rel[len("C/"):]
     if _oversize(path):
-        ledger.unknown(rel, f"the record is over the limit of {obligations.MAX_EVIDENCE_BYTES} bytes; it is not read")
+        run.ledger.unknown(rel, f"the record is over the limit of {obligations.MAX_EVIDENCE_BYTES} bytes; "
+                                "it is not read")
         return
-    body = authority.check(t, path)
-    inputs.append({"path": rel, "sha256": _sha256(body)})
-    kind = obligations.EVIDENCE_RECORD.fullmatch(rel).group(2)
-    doc, problem = _parsed(t, rel, kind, body)
-    if problem:
-        ledger.unknown(rel, problem)
-    else:
-        obligations.DERIVE[kind](ledger, rel, doc, named)
+    _read_evidence(run, rel, authority.check(run.t, path))
 
 
 def _derive(t: task.Task, inputs: list[dict]) -> obligations.Ledger:
@@ -91,21 +106,18 @@ def _derive(t: task.Task, inputs: list[dict]) -> obligations.Ledger:
     caps = _capability_list(t, inputs)
     obligations.capability_obligations(ledger, caps)
     listed = caps.get("capabilities")
-    named = obligations.capability_files(listed if isinstance(listed, list) else [])
+    run = Run(t, ledger, inputs, obligations.capability_files(listed if isinstance(listed, list) else []))
     for rel in _evidence_paths(t, ledger):
-        _evidence(t, ledger, rel, inputs, named)
+        _evidence(run, rel)
     obligations.settle(ledger)
     return ledger
 
 
-def _spec(t: task.Task, item: dict) -> tuple[bytes, dict]:
-    name = item.get("file")
-    if not isinstance(name, str):
-        raise TaskError(f"refused: the package item of unit {item['unit_id']} names no spec file")
-    body = authority.check(t, t.k / "handoff" / name)
-    if _sha256(body) != item.get("sha256"):
-        raise TaskError(f"refused: the handed-off spec of unit {item['unit_id']} changed after handoff")
-    return body, app_scan.parse_json(body, "spec.json")
+def _spec_doc(body: bytes, unit: str) -> dict:
+    try:
+        return app_scan.parse_json(body, "spec.json")
+    except app_scan.ArtifactError as e:
+        raise TaskError(f"refused: the handed-off spec of unit {unit} is not readable ({e})") from None
 
 
 def _spec_ids(spec: dict) -> frozenset[str]:
@@ -114,12 +126,22 @@ def _spec_ids(spec: dict) -> frozenset[str]:
     return frozenset(i for i in ids if isinstance(i, str))
 
 
+def _spec(t: task.Task, item: dict) -> tuple[str, frozenset[str]]:
+    name = item.get("file")
+    if not isinstance(name, str):
+        raise TaskError(f"refused: the package item of unit {item['unit_id']} names no spec file")
+    body = authority.check(t, t.k / "handoff" / name)
+    if _sha256(body) != item.get("sha256"):
+        raise TaskError(f"refused: the handed-off spec of unit {item['unit_id']} changed after handoff")
+    return _sha256(body), _spec_ids(_spec_doc(body, item["unit_id"]))
+
+
 def _claims_schema() -> dict:
     doc = state.load_schema(SCHEMA)
     return {**doc["$defs"]["claims"], "$defs": doc["$defs"]}
 
 
-def _claims_doc(t: task.Task, unit: str, path: Path) -> tuple[bytes, dict]:
+def _claims_doc(t: task.Task, unit: str, path: Path) -> tuple[str, list[dict]]:
     body = app_roles.read_plain(path, t.d, obligations.MAX_CLAIMS_BYTES)
     doc = app_scan.parse_json(body, CLAIMS)
     errors = schema.validate(doc, _claims_schema())
@@ -127,21 +149,20 @@ def _claims_doc(t: task.Task, unit: str, path: Path) -> tuple[bytes, dict]:
         raise app_scan.ArtifactError(f"{CLAIMS} fails the claims rule of {SCHEMA}.schema.json: {errors[0]}")
     if doc["unit"] != unit:
         raise app_scan.ArtifactError(f"{CLAIMS} names unit {doc['unit']}")
-    return body, doc
+    return _sha256(body), doc["claims"]
 
 
 def _unit_claims(t: task.Task, item: dict, problems: list[str]) -> obligations.UnitClaims | None:
-    unit = item["unit_id"]
-    path = t.d / "drafts" / unit / CLAIMS
+    path = t.d / "drafts" / item["unit_id"] / CLAIMS
     if not os.path.lexists(path):
         return None
-    spec_body, spec = _spec(t, item)
+    spec = _spec(t, item)
     try:
-        body, doc = _claims_doc(t, unit, path)
+        return obligations.UnitClaims(item["unit_id"], *spec, *_claims_doc(t, item["unit_id"], path))
     except app_scan.ArtifactError as e:
-        problems.append(f"unit {unit}: D/drafts/{unit}/{CLAIMS} is refused ({e}); its claims are not used")
+        problems.append(f"unit {item['unit_id']}: D/drafts/{item['unit_id']}/{CLAIMS} is refused ({e}); "
+                        "its claims are not used")
         return None
-    return obligations.UnitClaims(unit, _spec_ids(spec), _sha256(spec_body), _sha256(body), doc["claims"])
 
 
 def _verifier(t: task.Task, passes: gate2.Passes) -> Callable[[str], str | None]:
@@ -152,13 +173,25 @@ def _verifier(t: task.Task, passes: gate2.Passes) -> Callable[[str], str | None]
     return current
 
 
-def _owners(t: task.Task, problems: list[str]) -> tuple[list[obligations.UnitClaims], Callable[[str], str | None]]:
+def _no_verifier(unit: str) -> None:
+    return None
+
+
+def _items(t: task.Task) -> list[dict]:
     items = [i for i in gate2.package_items(t).values() if isinstance(i.get("unit_id"), str)]
+    return sorted(items, key=lambda i: i["unit_id"])
+
+
+def _passes(t: task.Task) -> gate2.Passes:
+    return gate2.Passes(t, app_roles.plan(t, gate1.require_gate1_approved(t))["deps"])
+
+
+def _owners(t: task.Task, problems: list[str]) -> tuple[list[obligations.UnitClaims], Callable[[str], str | None]]:
+    items = _items(t)
     if not items:
-        return [], lambda unit: None
-    passes = gate2.Passes(t, app_roles.plan(t, gate1.require_gate1_approved(t))["deps"])
-    found = (_unit_claims(t, item, problems) for item in sorted(items, key=lambda i: i["unit_id"]))
-    return [owner for owner in found if owner], _verifier(t, passes)
+        return [], _no_verifier
+    found = [_unit_claims(t, item, problems) for item in items]
+    return [owner for owner in found if owner], _verifier(t, _passes(t))
 
 
 def build(t: task.Task) -> dict:
@@ -171,8 +204,17 @@ def build(t: task.Task) -> dict:
     return {"schema_version": 1, "task_id": t.id, "created": task.now(), "inputs": inputs, **doc}
 
 
-def _brief(t: task.Task, doc: dict) -> str:
-    return capabilities.brief({"artifact": str(t.c / RECORD), "complete": doc["complete"], **doc["summary"]})
+def _summary_line(doc: dict) -> str:
+    s = doc["summary"]
+    verdict = "complete" if doc["complete"] else "open"
+    return (f"recreate obligations: {s['obligations']} obligations, {s['closed']} closed, {s['uncovered']} "
+            f"uncovered, {s['unknowns']} unknowns, {s['problems']} problems; the ledger is {verdict}")
+
+
+def _print(t: task.Task, doc: dict, full: bool) -> None:
+    brief = {"artifact": str(t.c / RECORD), "complete": doc["complete"], **doc["summary"]}
+    print(json.dumps(doc, indent=2, sort_keys=True) if full else capabilities.brief(brief))
+    print(_summary_line(doc), file=sys.stderr)
 
 
 def _publish(t: task.Task, doc: dict, full: bool) -> int:
@@ -182,11 +224,7 @@ def _publish(t: task.Task, doc: dict, full: bool) -> int:
         print(f"recreate obligations: internal error: {e}", file=sys.stderr)
         return 1
     authority.record(t, t.c / RECORD, doc)
-    print(json.dumps(doc, indent=2, sort_keys=True) if full else _brief(t, doc))
-    s = doc["summary"]
-    print(f"recreate obligations: {s['obligations']} obligations, {s['closed']} closed, {s['uncovered']} uncovered, "
-          f"{s['unknowns']} unknowns, {s['problems']} problems; the ledger is "
-          f"{'complete' if doc['complete'] else 'open'}", file=sys.stderr)
+    _print(t, doc, full)
     return 0 if doc["complete"] else OPEN_EXIT
 
 

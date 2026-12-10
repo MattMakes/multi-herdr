@@ -5,7 +5,7 @@ import json
 import re
 import shlex
 from collections import Counter
-from typing import Callable, NamedTuple
+from typing import Callable, Iterator, NamedTuple
 from urllib.parse import urlsplit
 
 MAX_RECORDS = 1000
@@ -18,6 +18,7 @@ MAX_REASON_CHARS = 1000
 MAX_EVIDENCE_ROWS = 50
 CAPABILITIES = "C/capabilities.json"
 SKIPPED_DECISIONS = ("later", "never")
+AUTHORED = ("behaviors", "acceptance_criteria")
 EVIDENCE_RECORD = re.compile(r"^C/runs/([wr]-[0-9a-f]{16})/(capture|scenario|run)\.json$")
 RECORD_SCHEMAS = {"capture": "web-capture", "scenario": "scenario", "run": "observation-run"}
 OPEN, OWNED, CLOSED, CONTRADICTED, DUPLICATE = "open", "owned", "closed", "contradicted", "duplicate"
@@ -30,6 +31,13 @@ class Evidence(NamedTuple):
     at: str
 
 
+class Found(NamedTuple):
+    kind: str
+    key: list
+    claim: str
+    observed: str
+
+
 class Claim(NamedTuple):
     unit: str
     tests: list[str]
@@ -39,8 +47,8 @@ class Claim(NamedTuple):
 
 class UnitClaims(NamedTuple):
     unit: str
-    spec_ids: frozenset[str]
     spec_sha256: str
+    spec_ids: frozenset[str]
     claims_sha256: str
     claims: list[dict]
 
@@ -69,44 +77,49 @@ class Ledger:
     def over(self, reason: str) -> None:
         self.extra.append({"path": None, "reason": reason})
 
-    def _new(self, oid: str, kind: str, claim: str, capabilities: list[str]) -> dict | None:
+    def _new(self, oid: str, found: Found) -> dict | None:
         if len(self.items) >= MAX_OBLIGATIONS:
             self.dropped["obligation"] += 1
             return None
-        item = {"obligation_id": oid, "kind": kind, "claim": cut(claim, MAX_CLAIM_CHARS), "evidence": [],
-                "evidence_count": 0, "observed": set(), "capabilities": set(capabilities), "status": OPEN,
+        item = {"obligation_id": oid, "kind": found.kind, "claim": cut(found.claim, MAX_CLAIM_CHARS),
+                "evidence": [], "evidence_count": 0, "observed": set(), "capabilities": set(), "status": OPEN,
                 "problems": []}
         self.items[oid] = item
         return item
 
-    def add(self, kind: str, key: list, claim: str, where: Evidence, observed: str,
-            capabilities: list[str]) -> str | None:
-        oid = obligation_id(kind, key)
-        item = self.items.get(oid) or self._new(oid, kind, claim, capabilities)
+    def add(self, found: Found, where: Evidence, caps: list[str]) -> str | None:
+        oid = obligation_id(found.kind, found.key)
+        item = self.items.get(oid) or self._new(oid, found)
         if item is None:
             return None
         item["evidence_count"] += 1
         if len(item["evidence"]) < MAX_EVIDENCE_ROWS:
             item["evidence"].append(where._asdict())
-        item["observed"].add(observed)
-        item["capabilities"].update(capabilities)
+        item["observed"].add(found.observed)
+        item["capabilities"].update(caps)
         return oid
 
     def duplicate(self, oid: str, primary: str) -> None:
         self.items[oid]["status"] = DUPLICATE
         self.items[oid]["duplicate_of"] = primary
 
+    def all_unknowns(self) -> list[dict]:
+        rows = [(self.dropped["obligation"], "obligation(s) are not listed"),
+                (self.dropped["unknown"], "unknown(s) are not listed")]
+        limits = [{"path": None, "reason": f"{n} more {text}; the ledger stays open"} for n, text in rows if n]
+        return self.unknowns + self.extra + limits
 
-def _named(caps_by_file: dict[str, list[str]], *paths: str) -> list[str]:
-    return sorted({cid for p in paths for cid in caps_by_file.get(p, [])})
 
+class Source(NamedTuple):
+    ledger: Ledger
+    rel: str
+    caps: list[str]
 
-def capability_files(caps: list) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for cap in _kept(caps):
-        for rel in _texts(cap, "evidence_files"):
-            out.setdefault("C/" + rel, []).append(cap["capability_id"])
-    return out
+    def unknown(self, reason: str) -> None:
+        self.ledger.unknown(self.rel, reason)
+
+    def add(self, found: Found, at: str) -> str | None:
+        return self.ledger.add(found, Evidence(self.rel, at), self.caps)
 
 
 def _texts(cap: dict, key: str) -> list[str]:
@@ -119,88 +132,111 @@ def _kept(caps: list) -> list[dict]:
     return sorted((c for c in good if c.get("decision") not in SKIPPED_DECISIONS), key=lambda c: c["capability_id"])
 
 
+def capability_files(caps: list) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for cap in _kept(caps):
+        for rel in _texts(cap, "evidence_files"):
+            out.setdefault("C/" + rel, []).append(cap["capability_id"])
+    return out
+
+
 def _norm(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def _behavior(ledger: Ledger, first: dict[str, str], cid: str, at: str, text: str) -> None:
-    oid = ledger.add("behavior", [cid, _norm(text)], text, Evidence(CAPABILITIES, f"{cid} {at}"), "authored", [cid])
-    primary = first.setdefault(_norm(text), oid) if oid else None
-    if oid and primary != oid:
-        ledger.duplicate(oid, primary)
-
-
-def _capability(ledger: Ledger, first: dict[str, str], cap: dict) -> None:
-    cid = cap["capability_id"]
-    for text in _texts(cap, "unknowns"):
-        ledger.unknown(CAPABILITIES, f"{cid}: {text}")
-    for key in ("behaviors", "acceptance_criteria"):
+def _authored_rows(cap: dict) -> Iterator[tuple[str, str]]:
+    for key in AUTHORED:
         for n, text in enumerate(_texts(cap, key)):
-            _behavior(ledger, first, cid, f"{key}[{n}]", text)
+            yield f"{key}[{n}]", text
+
+
+class _Authored:
+    def __init__(self, ledger: Ledger) -> None:
+        self.ledger = ledger
+        self.first: dict[str, str] = {}
+
+    def text(self, cid: str, at: str, text: str) -> None:
+        oid = Source(self.ledger, CAPABILITIES, [cid]).add(Found("behavior", [cid, _norm(text)], text, "authored"),
+                                                           f"{cid} {at}")
+        primary = self.first.setdefault(_norm(text), oid) if oid else None
+        if oid and primary != oid:
+            self.ledger.duplicate(oid, primary)
+
+    def capability(self, cap: dict) -> None:
+        cid = cap["capability_id"]
+        for unknown in _texts(cap, "unknowns"):
+            self.ledger.unknown(CAPABILITIES, f"{cid}: {unknown}")
+        for at, text in _authored_rows(cap):
+            self.text(cid, at, text)
 
 
 def capability_obligations(ledger: Ledger, doc: dict) -> None:
     for text in _texts(doc, "unknowns"):
         ledger.unknown(CAPABILITIES, text)
     caps = doc.get("capabilities")
-    first: dict[str, str] = {}
+    authored = _Authored(ledger)
     for cap in _kept(caps if isinstance(caps, list) else []):
-        _capability(ledger, first, cap)
+        authored.capability(cap)
 
 
-def _origin_path(url: str) -> tuple[str, str] | None:
+def _named(caps_by_file: dict[str, list[str]], *paths: str) -> list[str]:
+    return sorted({cid for p in paths for cid in caps_by_file.get(p, [])})
+
+
+def _route(url: str, origins: set[str]) -> str | None:
     try:
         parts = urlsplit(url)
     except ValueError:
         return None
-    return f"{parts.scheme}://{parts.netloc}", parts.path or "/"
+    origin = f"{parts.scheme}://{parts.netloc}"
+    return origin + (parts.path or "/") if origin in origins else None
 
 
-def _exchange(ledger: Ledger, rel: str, tx: dict, origins: set[str], caps: list[str]) -> None:
-    split = _origin_path(tx["url"])
-    if split is None or split[0] not in origins:
+def _exchange(src: Source, tx: dict, origins: set[str]) -> None:
+    route = _route(tx["url"], origins)
+    if route is None:
         return
-    route, method, where = split[0] + split[1], tx["method"].upper(), f"seq {tx['seq']}"
-    if tx.get("failure") or tx["status"] is None:
-        ledger.unknown(rel, f"{where}: {method} {route} has no complete response")
+    method, status = tx["method"].upper(), tx["status"]
+    if tx.get("failure") or status is None:
+        src.unknown(f"seq {tx['seq']}: {method} {route} has no complete response")
         return
-    claim = f"{method} {route} answers {tx['status']}"
-    ledger.add("http", [method, route, tx["status"]], claim, Evidence(rel, where), f"status {tx['status']}", caps)
+    src.add(Found("http", [method, route, status], f"{method} {route} answers {status}", f"status {status}"),
+            f"seq {tx['seq']}")
 
 
 def capture_obligations(ledger: Ledger, rel: str, doc: dict, caps_by_file: dict[str, list[str]]) -> None:
-    caps = _named(caps_by_file, rel)
+    src = Source(ledger, rel, _named(caps_by_file, rel))
     origins = set(doc["origins"])
     for tx in doc["http"]:
-        _exchange(ledger, rel, tx, origins, caps)
+        _exchange(src, tx, origins)
 
 
-def _assert(ledger: Ledger, rel: str, name: str, row: dict, caps: list[str]) -> None:
+def _assert(src: Source, name: str, row: dict) -> None:
     where = f"step {row['index']}"
     if row["status"] == "cancelled":
-        ledger.unknown(rel, f"{where} of scenario {name} was cancelled; its assert gives no evidence")
+        src.unknown(f"{where} of scenario {name} was cancelled; its assert gives no evidence")
         return
     inputs = json.dumps(row.get("inputs", {}), sort_keys=True)
     claim = f"scenario {name}: assert {row['target']} {inputs}"
-    ledger.add("assert", [name, row["target"], inputs], claim, Evidence(rel, where), row["status"], caps)
+    src.add(Found("assert", [name, row["target"], inputs], claim, row["status"]), where)
 
 
 def scenario_obligations(ledger: Ledger, rel: str, doc: dict, caps_by_file: dict[str, list[str]]) -> None:
-    caps = _named(caps_by_file, rel, "C/" + doc["capture"])
+    src = Source(ledger, rel, _named(caps_by_file, rel, "C/" + doc["capture"]))
     asserts = [row for row in doc["steps"] if row["action"] == "assert"]
     if not asserts:
-        ledger.unknown(rel, f"scenario {doc['name']} has no assert step; it states no claim")
+        src.unknown(f"scenario {doc['name']} has no assert step; it states no claim")
     for row in asserts:
-        _assert(ledger, rel, doc["name"], row, caps)
+        _assert(src, doc["name"], row)
 
 
 def run_obligations(ledger: Ledger, rel: str, doc: dict, caps_by_file: dict[str, list[str]]) -> None:
+    src = Source(ledger, rel, _named(caps_by_file, rel))
     if doc["status"] != "exited":
-        ledger.unknown(rel, f"run {doc['run_id']} ended {doc['status']}; it gives no exit code")
+        src.unknown(f"run {doc['run_id']} ended {doc['status']}; it gives no exit code")
         return
     claim = f"{shlex.join(doc['argv'])} in {doc['workdir']} exits with the observed code"
-    ledger.add("run", [doc["argv"], doc["workdir"]], claim, Evidence(rel, "exit"), f"exit {doc['exit_code']}",
-               _named(caps_by_file, rel))
+    src.add(Found("run", [doc["argv"], doc["workdir"]], claim, f"exit {doc['exit_code']}"), "exit")
 
 
 DERIVE = {"capture": capture_obligations, "scenario": scenario_obligations, "run": run_obligations}
@@ -234,14 +270,19 @@ def _claim(item: dict, owner: UnitClaims, tests: list[str]) -> None:
                                                   owner.claims_sha256))
 
 
-def apply_claims(ledger: Ledger, owners: list[UnitClaims], problems: list[str]) -> None:
+def _rows(owners: list[UnitClaims]) -> Iterator[tuple[UnitClaims, dict]]:
     for owner in owners:
         for row in owner.claims:
-            item = ledger.items.get(row["obligation_id"])
-            if item is None:
-                problems.append(f"unit {owner.unit} claims {row['obligation_id']}, which is not in the ledger")
-            else:
-                _claim(item, owner, row["tests"])
+            yield owner, row
+
+
+def apply_claims(ledger: Ledger, owners: list[UnitClaims], problems: list[str]) -> None:
+    for owner, row in _rows(owners):
+        item = ledger.items.get(row["obligation_id"])
+        if item is None:
+            problems.append(f"unit {owner.unit} claims {row['obligation_id']}, which is not in the ledger")
+        else:
+            _claim(item, owner, row["tests"])
 
 
 def _owner(claim: Claim, verifier: str | None) -> dict:
@@ -249,15 +290,19 @@ def _owner(claim: Claim, verifier: str | None) -> dict:
             "claims_sha256": claim.claims_sha256, "verifier_sha256": verifier}
 
 
+def _many(units: list[str], count: int) -> str:
+    if len(units) > 1:
+        return f"{count} units claim it ({', '.join(units)}); 1 owner closes an obligation"
+    return f"unit {units[0]} claims it more than 1 time"
+
+
 def _unowned(item: dict, claimants: list[Claim]) -> bool:
     if item["status"] in UNCLAIMABLE:
         if claimants:
             item["problems"].append(f"a {item['status']} obligation is not closed by a claim")
         return True
-    units = sorted({c.unit for c in claimants})
     if len(claimants) > 1:
-        item["problems"].append(f"{len(claimants)} units claim it ({', '.join(units)}); 1 owner closes an "
-                                "obligation" if len(units) > 1 else f"unit {units[0]} claims it more than 1 time")
+        item["problems"].append(_many(sorted({c.unit for c in claimants}), len(claimants)))
     return len(claimants) != 1
 
 
@@ -270,30 +315,27 @@ def resolve(item: dict, current: Callable[[str], str | None]) -> None:
     item["status"] = CLOSED if verifier else OWNED
 
 
-def _limits(ledger: Ledger) -> list[dict]:
-    rows = [(ledger.dropped["obligation"], "obligation(s) are not listed"),
-            (ledger.dropped["unknown"], "unknown(s) are not listed")]
-    return [{"path": None, "reason": f"{n} more {text}; the ledger stays open"} for n, text in rows if n]
+def _uncovered(ledger: Ledger) -> list[str]:
+    return sorted(oid for oid, i in ledger.items.items() if i["status"] == OPEN and not i.get("claimants"))
 
 
-def _summary(items: list[dict], doc: dict) -> dict:
-    counts = Counter(i["status"] for i in items)
-    return {"obligations": len(items), **{s: counts[s] for s in STATUSES}, "unknowns": len(doc["unknowns"]),
-            "uncovered": len(doc["uncovered"]), "problems": len(doc["problems"])}
+def _summary(doc: dict) -> dict:
+    counts = Counter(i["status"] for i in doc["obligations"])
+    return {"obligations": len(doc["obligations"]), **{s: counts[s] for s in STATUSES},
+            "unknowns": len(doc["unknowns"]), "uncovered": len(doc["uncovered"]), "problems": len(doc["problems"])}
 
 
-def _complete(items: list[dict], doc: dict) -> bool:
+def _complete(doc: dict) -> bool:
+    items = doc["obligations"]
     settled = bool(items) and all(i["status"] == CLOSED and not i["problems"] for i in items)
     return settled and not doc["unknowns"] and not doc["problems"]
 
 
 def ledger_doc(ledger: Ledger, problems: list[str], current: Callable[[str], str | None]) -> dict:
-    uncovered = sorted(oid for oid, i in ledger.items.items() if i["status"] == OPEN and not i.get("claimants"))
+    uncovered = _uncovered(ledger)
     for item in ledger.items.values():
         resolve(item, current)
-    items = sorted(ledger.items.values(), key=lambda i: (i["kind"], i["obligation_id"]))
-    doc = {"obligations": items, "unknowns": ledger.unknowns + ledger.extra + _limits(ledger),
-           "uncovered": uncovered, "problems": [cut(p, MAX_REASON_CHARS) for p in problems]}
-    doc["summary"] = _summary(items, doc)
-    doc["complete"] = _complete(items, doc)
-    return doc
+    doc = {"obligations": sorted(ledger.items.values(), key=lambda i: (i["kind"], i["obligation_id"])),
+           "unknowns": ledger.all_unknowns(), "uncovered": uncovered,
+           "problems": [cut(p, MAX_REASON_CHARS) for p in problems]}
+    return {**doc, "summary": _summary(doc), "complete": _complete(doc)}
