@@ -119,13 +119,23 @@ def _strings(value) -> set[str]:
     return {v for v in value if isinstance(v, str)} if isinstance(value, list) else set()
 
 
+def _union(prior, mine) -> list[str]:
+    return sorted(_strings(prior) | set(mine))
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _flags(coverage: dict, found: dict) -> dict:
+    return {"complete": coverage.get("complete") is True and found["complete"],
+            "truncated": coverage.get("truncated") is True or found["truncated"]}
+
+
 def _merged_coverage(coverage: dict, mine: acquire_app.Fingerprints) -> dict:
     found = mine.coverage()
-    omitted = coverage.get("omitted") if isinstance(coverage.get("omitted"), list) else []
-    return {**coverage, "complete": coverage.get("complete") is True and found["complete"],
-            "truncated": coverage.get("truncated") is True or found["truncated"],
-            "fingerprinted": sorted(_strings(coverage.get("fingerprinted")) | set(found["fingerprinted"])),
-            "omitted": omitted + found["omitted"]}
+    return {**coverage, **_flags(coverage, found), "omitted": _list(coverage.get("omitted")) + found["omitted"],
+            "fingerprinted": _union(coverage.get("fingerprinted"), found["fingerprinted"])}
 
 
 def _prints(folder: str, raw: bytes, result: unbundle.Result) -> acquire_app.Fingerprints:
@@ -140,8 +150,8 @@ def _wall(t: task.Task, mine: acquire_app.Fingerprints) -> dict:
     if f"C/{FINGERPRINTS}" not in authority.recorded(t):
         raise TaskError(f"no recorded C/{FINGERPRINTS}; run recreate acquire first")
     doc = _trusted(t, t.c / FINGERPRINTS, retry=True)
-    doc["identifiers"] = sorted(_strings(doc.get("identifiers")) | mine.identifiers)
-    doc["shingles"] = sorted(_strings(doc.get("shingles")) | mine.shingles)
+    doc["identifiers"] = _union(doc.get("identifiers"), mine.identifiers)
+    doc["shingles"] = _union(doc.get("shingles"), mine.shingles)
     if isinstance(doc.get("coverage"), dict):
         doc["coverage"] = _merged_coverage(doc["coverage"], mine)
     return doc
@@ -168,6 +178,25 @@ def _print(folder: Path, doc: dict, full: bool, note: str) -> int:
     return 0
 
 
+def _schema_failure(folder: Path, doc: dict) -> str | None:
+    try:
+        state.validate(folder / RECORD, doc, "unbundle")
+    except state.SchemaFailure as e:
+        return str(e)
+    return None
+
+
+def _fresh(t: task.Task, bundle: Bundle, raw: bytes, folder: Path, full: bool) -> int:
+    result = unbundle.unbundle(raw)
+    doc = _doc(t, bundle, folder.name, raw, result)
+    failure = _schema_failure(folder, doc)
+    if failure:
+        print(f"recreate unbundle: internal error: {failure}", file=sys.stderr)
+        return 1
+    _write(t, folder, doc, result, _wall(t, _prints(f"{FOLDER}/{folder.name}", raw, result)))
+    return _print(folder, doc, full, "done")
+
+
 def _unbundle(t: task.Task, args) -> int:
     bundle = _bundle(t, args.input)
     raw = _read(t, bundle)
@@ -175,15 +204,7 @@ def _unbundle(t: task.Task, args) -> int:
     earlier = _earlier(t, folder)
     if earlier is not None:
         return _print(folder, earlier, args.json, "already unbundled")
-    result = unbundle.unbundle(raw)
-    doc = _doc(t, bundle, folder.name, raw, result)
-    try:
-        state.validate(folder / RECORD, doc, "unbundle")
-    except state.SchemaFailure as e:
-        print(f"recreate unbundle: internal error: {e}", file=sys.stderr)
-        return 1
-    _write(t, folder, doc, result, _wall(t, _prints(f"{FOLDER}/{folder.name}", raw, result)))
-    return _print(folder, doc, args.json, "done")
+    return _fresh(t, bundle, raw, folder, args.json)
 
 
 def run(args) -> int:

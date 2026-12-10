@@ -129,6 +129,23 @@ def _discard(kind: str, start: int, end: int) -> None:
     return None
 
 
+class _Seen:
+    def __init__(self, closing: bool) -> None:
+        self.closing = closing
+        self.braces = 0
+        self.prev: tuple[str, str] | None = None
+
+    def stops(self, value: str) -> bool:
+        if self.closing and value == "}" and not self.braces:
+            return True
+        self.braces += (value == "{") - (value == "}")
+        return False
+
+    def saw(self, kind: str, value: str) -> None:
+        if kind != "c":
+            self.prev = (kind, value)
+
+
 class _Lexer:
     def __init__(self, text: str) -> None:
         self.text = text
@@ -144,42 +161,58 @@ class _Lexer:
         end = self._comment(pos)
         if end is not None:
             return "c", end
+        return self._literal(pos, prev) or _plain(self.text, pos)
+
+    def _literal(self, pos: int, prev: tuple[str, str] | None) -> tuple[str, int] | None:
         ch = self.text[pos]
         if ch in STRINGS:
             return "s", _matched_end(STRINGS[ch], self.text, pos, "string")
         if ch == "`":
             return "t", self._template_end(pos)
-        if ch == "/" and _regex_allowed(prev):
-            return "r", _matched_end(REGEX, self.text, pos, "regular expression")
-        return _plain(self.text, pos)
+        return self._regex(pos, prev) if ch == "/" else None
 
-    def _template_end(self, start: int) -> int:
+    def _regex(self, pos: int, prev: tuple[str, str] | None) -> tuple[str, int] | None:
+        return ("r", _matched_end(REGEX, self.text, pos, "regular expression")) if _regex_allowed(prev) else None
+
+    def _nest(self, start: int) -> None:
         self.nesting += 1
         if self.nesting > MAX_TEMPLATE_NESTING:
             raise Refused("template_nesting", f"template literals nest deeper than {MAX_TEMPLATE_NESTING} at {start}")
-        pos = start + 1
-        while True:
-            m = TEMPLATE_STOP.search(self.text, pos)
-            if not m:
-                raise _damaged("an unterminated template literal", start)
-            if m.group() == "`":
-                self.nesting -= 1
-                return m.end()
-            pos = m.start() + 2 if m.group() == "\\" else self.scan(m.end(), _discard, True) + 1
+
+    def _template_step(self, pos: int, start: int) -> tuple[int, bool]:
+        m = TEMPLATE_STOP.search(self.text, pos)
+        if not m:
+            raise _damaged("an unterminated template literal", start)
+        if m.group() == "`":
+            return m.end(), True
+        return (m.start() + 2 if m.group() == "\\" else self.scan(m.end(), _discard, True) + 1), False
+
+    def _template_end(self, start: int) -> int:
+        self._nest(start)
+        pos, done = start + 1, False
+        while not done:
+            pos, done = self._template_step(pos, start)
+        self.nesting -= 1
+        return pos
+
+    def _step(self, pos: int, sink, seen: _Seen) -> int | None:
+        kind, end = self._token(pos, seen.prev)
+        value = self.text[pos:end] if kind in "pw" else ""
+        if seen.stops(value):
+            return None
+        sink(kind, pos, end)
+        seen.saw(kind, value)
+        return end
 
     def scan(self, pos: int, sink, closing: bool) -> int:
-        text, braces, prev = self.text, 0, None
+        seen = _Seen(closing)
         while True:
-            pos = SPACE.match(text, pos).end()
-            if pos >= len(text):
+            pos = SPACE.match(self.text, pos).end()
+            if pos >= len(self.text):
                 return _scan_end(pos, closing)
-            kind, end = self._token(pos, prev)
-            value = text[pos:end] if kind in "pw" else ""
-            if closing and value == "}" and not braces:
+            end = self._step(pos, sink, seen)
+            if end is None:
                 return pos
-            braces += (value == "{") - (value == "}")
-            sink(kind, pos, end)
-            prev = prev if kind == "c" else (kind, value)
             pos = end
 
 
@@ -210,19 +243,27 @@ class Parsed:
             raise _damaged(f"an unbalanced {value!r}", self.toks.starts[i])
         self.match[stack.pop()] = i
 
+    def _open(self, stack: list[int], i: int, value: str) -> None:
+        if value == "," and stack:
+            self.commas[stack[-1]].append(i)
+        if value in OPEN:
+            stack.append(i)
+
+    def _visit(self, stack: list[int], i: int, value: str) -> None:
+        if value in CLOSE:
+            self._close(stack, i, value)
+        self.parent.append(stack[-1] if stack else -1)
+        self._open(stack, i, value)
+
     def _pair(self) -> None:
         stack: list[int] = []
         for i in range(self.size):
-            value = self.val(i)
-            if value in CLOSE:
-                self._close(stack, i, value)
-            self.parent.append(stack[-1] if stack else -1)
-            if value == "," and stack:
-                self.commas[stack[-1]].append(i)
-            if value in OPEN:
-                stack.append(i)
+            self._visit(stack, i, self.val(i))
         if stack:
             raise _damaged(f"an unclosed {self.val(stack[-1])!r}", self.toks.starts[stack[-1]])
+
+    def token_text(self, i: int) -> str:
+        return self.text[self.toks.starts[i]:self.toks.ends[i]]
 
     def span(self, first: int, last: int) -> tuple[int, int]:
         return self.toks.starts[first], self.toks.ends[last]
@@ -266,35 +307,50 @@ def _wrapped_function(p: Parsed, a: int) -> tuple[int, int] | None:
     return None
 
 
+def _keyed(p: Parsed, a: int, stop: int) -> bool:
+    return stop - a >= 3 and p.toks.kinds[a] in "ns" and p.val(a + 1) == ":"
+
+
+def _value_span(p: Parsed, k: int, stop: int) -> tuple[int, int] | None:
+    return (k, stop - 1) if _function_at(p, k) else _wrapped_function(p, k)
+
+
 def _object_entry(p: Parsed, member: tuple[int, int]) -> tuple[str, int, int] | None:
     a, stop = member
-    if stop - a < 3 or p.toks.kinds[a] not in "ns" or p.val(a + 1) != ":":
-        return None
-    if _function_at(p, a + 2):
-        return _key_text(p, a), a + 2, stop - 1
-    inner = _wrapped_function(p, a + 2)
-    return (_key_text(p, a), *inner) if inner else None
+    span = _value_span(p, a + 2, stop) if _keyed(p, a, stop) else None
+    return (_key_text(p, a), *span) if span else None
+
+
+def _array_entry(p: Parsed, n: int, member: tuple[int, int]) -> tuple[str, int, int] | None:
+    a, stop = member
+    return (str(n), a, stop - 1) if _function_at(p, a) else None
+
+
+def _entries(p: Parsed, opener: int) -> list[tuple[str, int, int] | None]:
+    members = list(enumerate(p.members(opener)))
+    kind = p.val(opener)
+    if kind == "{":
+        return [_object_entry(p, m) for n, m in members if m[0] < m[1]]
+    return [_array_entry(p, n, m) for n, m in members if m[0] < m[1]] if kind == "[" else []
 
 
 def _table_entries(p: Parsed, opener: int) -> list[tuple[str, int, int]] | None:
-    members = p.members(opener)
-    if p.val(opener) == "{":
-        entries = [_object_entry(p, m) for m in members if m[0] < m[1]]
-    else:
-        entries = [(str(n), a, b - 1) if _function_at(p, a) else None for n, (a, b) in enumerate(members) if a < b]
+    entries = _entries(p, opener)
     return entries if len(entries) >= MIN_MODULES and None not in entries else None
+
+
+def _table_pieces(p: Parsed, entries: list[tuple[str, int, int]]) -> list[Piece]:
+    return [Piece("module", key, [p.span(a, b)]) for key, a, b in entries]
 
 
 def _tables(p: Parsed) -> list[Piece]:
     pieces: list[Piece] = []
     inside = -1
     for opener in sorted(p.match):
-        if opener < inside or p.val(opener) not in "{[":
-            continue
-        entries = _table_entries(p, opener)
+        entries = None if opener < inside else _table_entries(p, opener)
         if entries:
             inside = p.match[opener]
-            pieces += [Piece("module", key, [p.span(a, b)]) for key, a, b in entries]
+            pieces += _table_pieces(p, entries)
     return pieces
 
 
@@ -311,17 +367,24 @@ def _comment_body(text: str, start: int, end: int) -> str:
     return raw[2:-2] if raw.startswith("/*") else raw[2:]
 
 
-def _markers(p: Parsed) -> list[Piece]:
+def _largest(groups: dict) -> list:
+    best = max(groups.values(), key=len, default=[])
+    return best if len(best) >= MIN_MODULES else []
+
+
+def _marker_groups(p: Parsed) -> dict[int, list[tuple[int, str]]]:
     groups: dict[int, list[tuple[int, str]]] = defaultdict(list)
     for start, end in p.toks.comments:
         key = _marker_key(_comment_body(p.text, start, end))
         if key is not None:
             groups[p.enclosing(start)].append((start, key))
-    best = max(groups.values(), key=len, default=[])
-    if len(best) < MIN_MODULES:
-        return []
-    cuts = [start for start, _ in best] + [len(p.text)]
-    return [Piece("module", key, [(start, stop)]) for (start, key), stop in zip(best, cuts[1:])]
+    return groups
+
+
+def _markers(p: Parsed) -> list[Piece]:
+    best = _largest(_marker_groups(p))
+    stops = [start for start, _ in best[1:]] + [len(p.text)]
+    return [Piece("module", key, [(start, stop)]) for (start, key), stop in zip(best, stops)]
 
 
 def _callee_end(p: Parsed, i: int) -> int:
@@ -335,11 +398,20 @@ def _statement_start(p: Parsed, i: int) -> bool:
     return p.val(i - 1) in STATEMENT_BEFORE and (parent < 0 or p.val(parent) == "{")
 
 
-def _wrapper_call(p: Parsed, i: int) -> tuple[tuple[int, str], int] | None:
+def _function_argument(p: Parsed, paren: int) -> bool:
+    return any(_function_at(p, a) for a, b in p.members(paren) if a < b)
+
+
+def _call_paren(p: Parsed, i: int) -> int | None:
     if p.toks.kinds[i] != "w" or not _statement_start(p, i):
         return None
     paren = _callee_end(p, i)
-    if p.val(paren) != "(" or not any(_function_at(p, a) for a, b in p.members(paren) if a < b):
+    return paren if p.val(paren) == "(" and _function_argument(p, paren) else None
+
+
+def _wrapper_call(p: Parsed, i: int) -> tuple[tuple[int, str], int] | None:
+    paren = _call_paren(p, i)
+    if paren is None:
         return None
     return (p.parent[i], p.text[p.toks.starts[i]:p.toks.ends[paren - 1]]), p.match[paren]
 
@@ -356,9 +428,7 @@ def _wrappers(p: Parsed) -> list[Piece]:
         call = _wrapper_call(p, i)
         if call:
             groups[call[0]].append((i, call[1]))
-    best = max(groups.values(), key=len, default=[])
-    if len(best) < MIN_MODULES:
-        return []
+    best = _largest(groups)
     return [Piece("module", _first_literal(p, _callee_end(p, i)), [p.span(i, close)]) for i, close in best]
 
 
@@ -411,33 +481,51 @@ class _Writer:
             self.indent = max(self.indent - 1, 0)
             self.newline = True
 
+    def _opened(self) -> None:
+        self.indent += 1
+        self.parens.append(0)
+        self.newline = True
+
+    def _closed(self) -> None:
+        self.parens = self.parens[:-1] or [0]
+        self.soft = True
+
+    def _open_paren(self) -> None:
+        self.parens[-1] += 1
+
+    def _close_paren(self) -> None:
+        self.parens[-1] = max(self.parens[-1] - 1, 0)
+
+    def _statement_end(self) -> None:
+        self.newline = self.newline or not self.parens[-1]
+
     def after(self, value: str) -> None:
-        if value == "{":
-            self.indent += 1
-            self.parens.append(0)
-            self.newline = True
-        elif value == "}":
-            self.parens = self.parens[:-1] or [0]
-            self.soft = True
-        elif value in ("(", ")"):
-            self.parens[-1] = max(self.parens[-1] + (1 if value == "(" else -1), 0)
-        elif value == ";" and not self.parens[-1]:
-            self.newline = True
+        action = AFTER.get(value)
+        if action:
+            action(self)
+
+    def emit(self, gap: str, value: str, token: str) -> None:
+        self.before(value)
+        self.gap(gap, value)
+        self.parts.append(token)
+        self.after(value)
 
     def text(self) -> str:
         return "".join(self.parts).strip() + "\n"
 
 
+AFTER = {"{": _Writer._opened, "}": _Writer._closed, ";": _Writer._statement_end,
+         "(": _Writer._open_paren, ")": _Writer._close_paren}
+
+
+def _indexes(p: Parsed, start: int, end: int) -> range:
+    return range(bisect.bisect_left(p.toks.starts, start), bisect.bisect_left(p.toks.starts, end))
+
+
 def _format_range(p: Parsed, start: int, end: int, out: _Writer) -> None:
-    lo = bisect.bisect_left(p.toks.starts, start)
-    hi = bisect.bisect_left(p.toks.starts, end)
     at = start
-    for i in range(lo, hi):
-        value = p.val(i)
-        out.before(value)
-        out.gap(p.text[at:p.toks.starts[i]], value)
-        out.parts.append(p.text[p.toks.starts[i]:p.toks.ends[i]])
-        out.after(value)
+    for i in _indexes(p, start, end):
+        out.emit(p.text[at:p.toks.starts[i]], p.val(i), p.token_text(i))
         at = p.toks.ends[i]
     out.gap(p.text[at:end], "")
 
@@ -474,17 +562,26 @@ def _name(kind: str, n: int) -> str:
     return f"modules/m-{n:04d}.js" if kind == "module" else f"{kind}.js"
 
 
+class _Budget:
+    def __init__(self) -> None:
+        self.used = 0
+
+    def spend(self, f: OutFile) -> OutFile:
+        self.used += len(f.text.encode("utf-8"))
+        if self.used > MAX_OUTPUT_BYTES:
+            raise Refused("output_too_large", f"the formatted modules hold more than {MAX_OUTPUT_BYTES} bytes")
+        return f
+
+
+def _out_file(p: Parsed, offsets: dict[int, int], n: int, piece: Piece) -> OutFile:
+    ranges = [(offsets[a], offsets[b]) for a, b in piece.ranges]
+    return OutFile(_name(piece.kind, n), piece.kind, piece.key, ranges, format_piece(p, piece.ranges))
+
+
 def _files(p: Parsed, pieces: list[Piece]) -> list[OutFile]:
     offsets = _byte_offsets(p.text, {x for piece in pieces for r in piece.ranges for x in r})
-    files, total = [], 0
-    for n, piece in enumerate(pieces, 1):
-        text = format_piece(p, piece.ranges)
-        total += len(text.encode("utf-8"))
-        if total > MAX_OUTPUT_BYTES:
-            raise Refused("output_too_large", f"the formatted modules hold more than {MAX_OUTPUT_BYTES} bytes")
-        ranges = [(offsets[a], offsets[b]) for a, b in piece.ranges]
-        files.append(OutFile(_name(piece.kind, n), piece.kind, piece.key, ranges, text))
-    return files
+    budget = _Budget()
+    return [budget.spend(_out_file(p, offsets, n, piece)) for n, piece in enumerate(pieces, 1)]
 
 
 def unbundle(raw: bytes) -> Result:
