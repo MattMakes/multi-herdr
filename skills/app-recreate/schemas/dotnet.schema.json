@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate managed .NET assemblies (C/dotnet.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "created", "summary", "assemblies"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "summary": {
+      "type": "object",
+      "required": ["candidates", "managed", "not_pe", "not_managed", "damaged", "unsupported", "over_limit",
+                   "unread", "skipped", "types", "methods", "pinvoke"],
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {"$ref": "#/$defs/count"},
+        "managed": {"$ref": "#/$defs/count"},
+        "not_pe": {"$ref": "#/$defs/count"},
+        "not_managed": {"$ref": "#/$defs/count"},
+        "damaged": {"$ref": "#/$defs/count"},
+        "unsupported": {"$ref": "#/$defs/count"},
+        "over_limit": {"$ref": "#/$defs/count"},
+        "unread": {"$ref": "#/$defs/count"},
+        "skipped": {"$ref": "#/$defs/count"},
+        "types": {"$ref": "#/$defs/count"},
+        "methods": {"$ref": "#/$defs/count"},
+        "pinvoke": {"$ref": "#/$defs/count"}
+      }
+    },
+    "assemblies": {"type": "array", "items": {"$ref": "#/$defs/assembly"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "name": {"type": "string"},
+    "nullable_name": {"type": ["string", "null"]},
+    "words": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$(?!\\n)"},
+    "assembly": {
+      "type": "object",
+      "required": ["path", "sha256", "status", "reason", "metadata"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+        "status": {"enum": ["managed", "not_pe", "not_managed", "damaged", "unsupported", "over_limit", "unread",
+                            "skipped"]},
+        "reason": {"type": ["string", "null"]},
+        "metadata": {"$ref": "#/$defs/metadata"}
+      }
+    },
+    "assembly_identity": {
+      "type": ["object", "null"],
+      "required": ["name", "version", "culture"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "version": {"$ref": "#/$defs/version"},
+        "culture": {"$ref": "#/$defs/nullable_name"}
+      }
+    },
+    "identity": {
+      "type": "object",
+      "required": ["name", "version", "culture"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "version": {"$ref": "#/$defs/version"},
+        "culture": {"$ref": "#/$defs/nullable_name"}
+      }
+    },
+    "metadata": {
+      "type": ["object", "null"],
+      "required": ["runtime", "assembly", "module", "references", "module_refs", "types", "pinvoke", "resources",
+                   "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "runtime": {"type": "string"},
+        "assembly": {"$ref": "#/$defs/assembly_identity"},
+        "module": {"$ref": "#/$defs/name"},
+        "references": {"type": "array", "items": {"$ref": "#/$defs/identity"}},
+        "module_refs": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+        "types": {"type": "array", "items": {"$ref": "#/$defs/type"}},
+        "pinvoke": {"type": "array", "items": {"$ref": "#/$defs/pinvoke"}},
+        "resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}},
+        "unknowns": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "type": {
+      "type": "object",
+      "required": ["name", "extends", "flags", "fields", "methods", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "extends": {"$ref": "#/$defs/nullable_name"},
+        "flags": {"$ref": "#/$defs/words"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
+        "methods": {"type": "array", "items": {"$ref": "#/$defs/method"}},
+        "properties": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["name", "flags"],
+      "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/name"}, "flags": {"$ref": "#/$defs/words"}}
+    },
+    "method": {
+      "type": "object",
+      "required": ["name", "flags", "cil"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "flags": {"$ref": "#/$defs/words"},
+        "cil": {"$ref": "#/$defs/cil"}
+      }
+    },
+    "cil": {
+      "type": ["object", "null"],
+      "required": ["bytes", "calls", "more_calls", "unresolved", "unknown"],
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {"type": ["integer", "null"], "minimum": 0},
+        "calls": {"type": ["array", "null"], "items": {"$ref": "#/$defs/call"}},
+        "more_calls": {"$ref": "#/$defs/count"},
+        "unresolved": {"$ref": "#/$defs/count"},
+        "unknown": {"type": ["string", "null"]}
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": ["owner", "name"],
+      "additionalProperties": false,
+      "properties": {"owner": {"$ref": "#/$defs/nullable_name"}, "name": {"$ref": "#/$defs/name"}}
+    },
+    "pinvoke": {
+      "type": "object",
+      "required": ["member", "module", "entry"],
+      "additionalProperties": false,
+      "properties": {
+        "member": {"$ref": "#/$defs/name"},
+        "module": {"$ref": "#/$defs/nullable_name"},
+        "entry": {"$ref": "#/$defs/name"}
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["name", "location"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "location": {"enum": ["embedded", "file", "assembly"]}
+      }
+    }
+  }
+}
