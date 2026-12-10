@@ -46,3 +46,44 @@ element and list the functions that ran.
 - A script outside the origin allowlist is not admitted: a listener row keeps
   its event type, with location state `not_admitted` and no URL. A function
   of such a script is not listed and is counted as `not_admitted`.
+
+## Use
+
+The controller or the operator runs the command on a web task, after
+`recreate acquire <origin> --web --allow-origin ORIGIN`. Use it to scope a
+unit: it names the scripts, and through a source map the original files and
+functions, behind 1 visible control.
+
+```
+recreate web-listeners --task C --allow-origin https://shop.example \
+  --url https://shop.example/cart --selector '#checkout' --click
+```
+
+The output names the record and the capture, and counts the listeners and
+the functions. An analyst reads the record on C. Each `location` with
+`stored` true points to `C/runs/<capture-id>/scripts/<sha256>.js`. Each
+`original` names a file and a line of the original source.
+
+## Not done
+
+- Listeners of the ancestors of the element, and delegated listeners on
+  `document` or `window`: the protocol lists them only for the node it gets.
+  Run the command again with a selector for the ancestor.
+- Proof that a function ran because of the click: a timer or a socket message
+  in the action window also counts. The baseline take right before the click
+  keeps the window short. A longer `--settle-ms` catches more async work and
+  more noise.
+- The function of a listener: the protocol gives its location only. The record
+  names no handler and keeps no function text.
+- A function name or a location in a script outside the origin allowlist: the
+  observer does not admit such a script, so the record counts it only.
+- A source map that the page did not load: the observer never fetches a map
+  by itself, so that location is `unavailable`. Import the bundle with
+  `recreate web bundle` to read the code with its maps.
+- Clicks with a real pointer, hover, focus and keys: the tab refuses the
+  `Input` domain, so the click is `element.click()` in the page, as in a
+  scenario `click` step.
+- More than 1 action or 1 page: a scenario of steps before the probe is not
+  supported. Use `recreate web scenario` for the steps and this command for
+  the last page.
+- Block coverage: the command counts calls per function, not per branch.
