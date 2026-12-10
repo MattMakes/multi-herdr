@@ -127,16 +127,20 @@ def _basis_problem(basis: str, rows: list[dict]) -> str | None:
     return None
 
 
-def _evidence(subject: Subject, key: str, entry: dict, lookup: Lookup, report: Report) -> list[dict]:
-    ids = entry["evidence"]
-    if len(ids) > MAX_IDS:
-        report.problem(subject, "too-many-ids", f"{len(ids)} evidence ids; the limit is {MAX_IDS}", key)
-        return []
-    rows = _checked_ids(ids, lookup)
+def _rows_problems(subject: Subject, key: str, basis: str, rows: list[dict], report: Report) -> None:
     _id_problems(subject, key, rows, report)
-    problem = _basis_problem(entry["basis"], rows)
+    problem = _basis_problem(basis, rows)
     if problem:
-        report.problem(subject, problem, f"the basis {entry['basis']} has no found evidence of its kind", key)
+        report.problem(subject, problem, f"the basis {basis} has no found evidence of its kind", key)
+
+
+def _evidence(subject: Subject, key: str, entry: dict, lookup: Lookup, report: Report) -> list[dict]:
+    count = len(entry["evidence"])
+    if count > MAX_IDS:
+        report.problem(subject, "too-many-ids", f"{count} evidence ids; the limit is {MAX_IDS}", key)
+        return []
+    rows = _checked_ids(entry["evidence"], lookup)
+    _rows_problems(subject, key, entry["basis"], rows, report)
     return rows
 
 
