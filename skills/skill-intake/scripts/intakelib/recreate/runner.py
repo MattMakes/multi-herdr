@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import hashlib
+import itertools
 import math
 import os
 import re
@@ -820,6 +821,10 @@ class Sampler:
         self.reason: str | None = SEATBELT_ONLY
         self.stopping = threading.Event()
         self.thread: threading.Thread | None = None
+        self.began = time.monotonic()
+
+    def elapsed(self) -> float:
+        return round(time.monotonic() - self.began, 3)
 
     def start(self, active: bool) -> None:
         if not active:
@@ -995,22 +1000,33 @@ def _finish(proc: subprocess.Popen, sel: selectors.BaseSelector, marks: tuple[st
 
 
 class Watch(NamedTuple):
+    argv: tuple[str, ...]
     timeout: float
     marks: tuple[str, str]
     sample: bool
 
 
-def _supervise(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], watch: Watch) -> Outcome:
-    outcome = Outcome("capture_error", None, {}, sinks)
-    sampler, began = Sampler(watch.marks, proc.pid), time.monotonic()
+def _watch(layout: Layout, kind: str, request: Request) -> Watch:
+    return Watch(request.argv, request.timeout, layout.marks, kind == "sandbox-exec")
+
+
+def _capture(proc: subprocess.Popen, sel: selectors.BaseSelector, watch: Watch, outcome: Outcome) -> None:
+    sampler = Sampler(watch.marks, proc.pid)
     try:
         sampler.start(watch.sample)
-        outcome.status = _collect(proc, sel, sinks, watch.timeout)
+        outcome.status = _collect(proc, sel, outcome.sinks, watch.timeout)
     except OSError as e:
         outcome.error = _error_text(e)
     finally:
-        outcome.wall = round(time.monotonic() - began, 3)
+        outcome.wall = sampler.elapsed()
         outcome.processes = sampler.stop()
+
+
+def _supervise(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], watch: Watch) -> Outcome:
+    outcome = Outcome("capture_error", None, {}, sinks)
+    try:
+        _capture(proc, sel, watch, outcome)
+    finally:
         _finish(proc, sel, watch.marks, outcome)
     return outcome
 
@@ -1020,21 +1036,21 @@ def _launch(layout: Layout, prefix: list[str], argv: tuple[str, ...]) -> subproc
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, close_fds=True)
 
 
-def _launch_with(sel: selectors.BaseSelector, layout: Layout, prefix: list[str], argv: tuple[str, ...]):
+def _launch_with(layout: Layout, prefix: list[str], argv: tuple[str, ...]):
+    sel = selectors.DefaultSelector()
     try:
-        return _launch(layout, prefix, argv)
+        return _launch(layout, prefix, argv), sel
     except BaseException:
         sel.close()
         raise
 
 
-def _execute(layout: Layout, kind: str, prefix: list[str], request: Request, sinks: list[Sink]) -> Outcome:
+def _execute(layout: Layout, prefix: list[str], watch: Watch, sinks: list[Sink]) -> Outcome:
     try:
-        sel = selectors.DefaultSelector()
-        proc = _launch_with(sel, layout, prefix, request.argv)
+        launched = _launch_with(layout, prefix, watch.argv)
     except OSError as e:
         return Outcome("launch_error", None, dict(NOT_STARTED), sinks, _error_text(e))
-    return _supervise(proc, sel, sinks, Watch(request.timeout, layout.marks, kind == "sandbox-exec"))
+    return _supervise(*launched, sinks, watch)
 
 
 def _wrapper_refusal(kind: str, outcome: Outcome) -> str | None:
@@ -1120,25 +1136,33 @@ class Walk:
     digested: int = 0
 
     def below(self, dfd: int, name: str, rel: bytes, depth: int) -> None:
-        if depth > MAX_DEPTH:
-            self.gaps.add(f"a folder deeper than {MAX_DEPTH} levels is not listed")
-            return
-        try:
-            fd = os.open(name, DIR_FLAGS, dir_fd=dfd)
-        except OSError:
-            self.gaps.add(UNREADABLE_FOLDER)
+        fd = self._folder(dfd, name, depth)
+        if fd is None:
             return
         try:
             self._list(fd, rel, depth)
         finally:
             os.close(fd)
 
+    def _folder(self, dfd: int, name: str, depth: int) -> int | None:
+        if depth > MAX_DEPTH:
+            self.gaps.add(f"a folder deeper than {MAX_DEPTH} levels is not listed")
+            return None
+        try:
+            return os.open(name, DIR_FLAGS, dir_fd=dfd)
+        except OSError:
+            self.gaps.add(UNREADABLE_FOLDER)
+            return None
+
+    def _room(self, _item: os.DirEntry) -> bool:
+        if len(self.entries) < MAX_ENTRIES:
+            return True
+        self.gaps.add(f"the walk stops at {MAX_ENTRIES} entries")
+        return False
+
     def _list(self, fd: int, rel: bytes, depth: int) -> None:
         with os.scandir(fd) as found:
-            for item in found:
-                if len(self.entries) >= MAX_ENTRIES:
-                    self.gaps.add(f"the walk stops at {MAX_ENTRIES} entries")
-                    return
+            for item in itertools.takewhile(self._room, found):
                 self._entry(fd, item.name, rel + b"/" + os.fsencode(item.name), depth)
 
     def _entry(self, dfd: int, name: str, rel: bytes, depth: int) -> None:
@@ -1157,13 +1181,11 @@ class Walk:
         return None, None
 
     def _refusal(self, info: os.stat_result) -> str | None:
-        if info.st_nlink > 1:
-            return LINKED
-        if info.st_size > FILE_LIMIT:
-            return f"a file larger than {FILE_LIMIT} bytes gets no digest"
-        if self.digested + info.st_size > DIGEST_BUDGET:
-            return f"the file digests of 1 run stop at {DIGEST_BUDGET} bytes"
-        return None
+        rules = ((info.st_nlink > 1, LINKED),
+                 (info.st_size > FILE_LIMIT, f"a file larger than {FILE_LIMIT} bytes gets no digest"),
+                 (self.digested + info.st_size > DIGEST_BUDGET,
+                  f"the file digests of 1 run stop at {DIGEST_BUDGET} bytes"))
+        return next((text for hit, text in rules if hit), None)
 
     def _file_digest(self, dfd: int, name: str, info: os.stat_result) -> str | None:
         refusal = self._refusal(info)
@@ -1258,7 +1280,8 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
     if refusal is not None:
         return _refuse_policy(layout, refusal)
     with _logs(layout, request) as sinks:
-        return _reported(layout, kind, request, redactor, _execute(layout, kind, prefix, request, sinks))
+        outcome = _execute(layout, prefix, _watch(layout, kind, request), sinks)
+        return _reported(layout, kind, request, redactor, outcome)
 
 
 @contextmanager

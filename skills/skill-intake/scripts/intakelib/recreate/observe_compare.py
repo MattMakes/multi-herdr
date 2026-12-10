@@ -7,6 +7,8 @@ UNRUN = ("launch_error", "capture_error")
 NORMALIZATION = ("output is redacted; in output, file contents, symlink targets and paths the run folder path "
                  "becomes <run>, then the run id becomes <run-id>")
 SIDES = ("left", "right")
+NEITHER_EXITED = "neither run exited by itself, so no exit status is known"
+EXIT_DIFFERS = "the status or the exit code differs"
 
 
 def _part(result: str, reason: str | None, left, right) -> dict:
@@ -20,13 +22,10 @@ def _exit_of(doc: dict) -> dict:
 def _exit_judgement(a: dict, b: dict) -> tuple[str, str | None]:
     unrun = next((f"the {side} run has status {x['status']}" for side, x in zip(SIDES, (a, b))
                   if x["status"] in UNRUN), None)
-    if unrun:
-        return NOT_COMPARABLE, unrun
-    if "exited" not in (a["status"], b["status"]):
-        return NOT_COMPARABLE, "neither run exited by itself, so no exit status is known"
-    if a == b:
-        return EQUAL, None
-    return DIFFERENT, "the status or the exit code differs"
+    rules = ((unrun, NOT_COMPARABLE, unrun),
+             ("exited" not in (a["status"], b["status"]), NOT_COMPARABLE, NEITHER_EXITED),
+             (a == b, EQUAL, None))
+    return next(((result, reason) for hit, result, reason in rules if hit), (DIFFERENT, EXIT_DIFFERS))
 
 
 def exit_part(left: dict, right: dict) -> dict:

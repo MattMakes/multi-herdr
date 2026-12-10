@@ -54,15 +54,26 @@ def _run(t: task.Task, run_id: str) -> tuple[dict, str]:
     return doc, trusted.sha256
 
 
-def _side(run_id: str, digest: str) -> dict:
-    return {"run_id": run_id, "run_sha256": digest}
+def _side(t: task.Task, run_id: str) -> tuple[dict, dict]:
+    doc, digest = _run(t, run_id)
+    return doc, {"run_id": run_id, "run_sha256": digest}
 
 
-def _record(t: task.Task, left: str, right: str) -> tuple[Path, dict]:
-    (a, da), (b, db) = _run(t, left), _run(t, right)
-    doc = {"task_id": t.id, "created": task.now(), "left": _side(left, da), "right": _side(right, db),
-           **observe_compare.compare(a, b)}
-    return t.c / FOLDER / f"{left}.{right}.json", doc
+def _record(t: task.Task, ids: tuple[str, str]) -> tuple[Path, dict]:
+    sides = [_side(t, run_id) for run_id in ids]
+    doc = {"task_id": t.id, "created": task.now(), "left": sides[0][1], "right": sides[1][1],
+           **observe_compare.compare(sides[0][0], sides[1][0])}
+    return t.c / FOLDER / f"{ids[0]}.{ids[1]}.json", doc
+
+
+def _written(t: task.Task, path: Path, doc: dict) -> bool:
+    try:
+        state.validate(path, doc, "observe-compare")
+    except state.SchemaFailure as e:
+        print(f"recreate observe-compare: internal error: {e}", file=sys.stderr)
+        return False
+    authority.record(t, path, doc)
+    return True
 
 
 def _summary(doc: dict) -> str:
@@ -70,17 +81,17 @@ def _summary(doc: dict) -> str:
     return f"recreate observe-compare: {doc['verdict']}" + (f" ({', '.join(named)})" if named else "")
 
 
-def run(args) -> int:
-    left, right = _run_ids(args)
-    with state.transition(state.load(args.task)):
-        t = state.load(args.task)
-        path, doc = _record(t, left, right)
-        try:
-            state.validate(path, doc, "observe-compare")
-        except state.SchemaFailure as e:
-            print(f"recreate observe-compare: internal error: {e}", file=sys.stderr)
-            return 1
-        authority.record(t, path, doc)
+def _report(path: Path, doc: dict) -> int:
     print(json.dumps(dict(doc, record=str(path)), indent=2))
     print(_summary(doc), file=sys.stderr)
     return 0
+
+
+def run(args) -> int:
+    ids = _run_ids(args)
+    with state.transition(state.load(args.task)):
+        t = state.load(args.task)
+        path, doc = _record(t, ids)
+        if not _written(t, path, doc):
+            return 1
+    return _report(path, doc)
