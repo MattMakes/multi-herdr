@@ -98,15 +98,18 @@ def _check_ratio(total: int, size: int) -> None:
         raise _refuse(f"compression ratio over {acquire.RATIO_LIMIT}:1")
 
 
+def _gunzip(held: Path, target: Path, limit: int) -> int:
+    try:
+        with gzip.open(held, "rb") as fin, open(target, "xb") as fout:
+            return acquire._stream(fin, fout, limit, target.name)
+    except (OSError, EOFError, zlib.error) as e:
+        raise _refuse(f"not a readable gzip stream ({type(e).__name__})") from None
+
+
 def _gzip(held: Path, staging: Path, caps: Caps, path: str) -> Declared:
     if caps.files < 1:
         raise Refused("ACQ-04", f"more than {caps.files} files")
-    name = _gzip_name(path)
-    try:
-        with gzip.open(held, "rb") as fin, open(staging / name, "xb") as fout:
-            total = acquire._stream(fin, fout, min(caps.file_bytes, caps.total_bytes), name)
-    except (OSError, EOFError, zlib.error) as e:
-        raise _refuse(f"not a readable gzip stream ({type(e).__name__})") from None
+    total = _gunzip(held, staging / _gzip_name(path), min(caps.file_bytes, caps.total_bytes))
     _check_ratio(total, held.stat().st_size)
     return Declared(None, {}, [])
 
@@ -122,13 +125,17 @@ def _asar_files(text: bytes) -> dict:
     return files
 
 
-def _asar_header(f, size: int) -> tuple[dict, int]:
-    head = f.read(16)
+def _asar_sizes(head: bytes, size: int) -> tuple[int, int]:
     if len(head) < 16:
         raise _refuse("not a readable asar header (it ends early)")
     four, pickle, _, text = struct.unpack("<IIII", head)
     if four != 4 or pickle > ASAR_HEADER_MAX or 16 + text > 8 + pickle or 8 + pickle > size:
         raise _refuse("not a readable asar header (bad sizes)")
+    return pickle, text
+
+
+def _asar_header(f, size: int) -> tuple[dict, int]:
+    pickle, text = _asar_sizes(f.read(16), size)
     return _asar_files(f.read(text)), 8 + pickle
 
 
@@ -203,7 +210,10 @@ class _Asar:
         self.budget.file(rel, size)
         if entry.get("unpacked") is True:
             self.declared.unpacked.append((rel, size))
-            return
+        else:
+            self._stored(rel, entry, base, size)
+
+    def _stored(self, rel: str, entry: dict, base: int, size: int) -> None:
         start = _asar_start(entry, rel, base)
         if start + size > self.size or self.budget.bytes > self.size:
             raise _refuse("an entry points outside the archive or overlaps another", rel)
@@ -241,6 +251,16 @@ def _staged(staging: Path) -> list[tuple[str, int, str]]:
             p = Path(folder) / name
             rows.append((p.relative_to(staging).as_posix(), p.lstat().st_size, acquire.sha256_file(p)))
     return rows
+
+
+def _staged_rows(cid: str, staging: Path) -> list[dict]:
+    return [{"container": cid, "path": rel, "bytes": size, "sha256": digest, "kind": kind_of(rel) or "file"}
+            for rel, size, digest in _staged(staging)]
+
+
+def _unpacked_rows(cid: str, declared: Declared) -> list[dict]:
+    return [{"container": cid, "path": rel, "bytes": size, "sha256": None, "kind": "unpacked"}
+            for rel, size in declared.unpacked]
 
 
 def _manifest(declared: Declared, members: list[dict]) -> dict:
@@ -323,22 +343,19 @@ class Unpacker:
             return
         self._read(entry, found, staging, declared)
 
-    def _member_rows(self, cid: str, staging: Path, declared: Declared) -> list[dict]:
-        rows = [{"container": cid, "path": rel, "bytes": size, "sha256": digest, "kind": kind_of(rel) or "file"}
-                for rel, size, digest in _staged(staging)]
-        return rows + [{"container": cid, "path": rel, "bytes": size, "sha256": None, "kind": "unpacked"}
-                       for rel, size in declared.unpacked]
-
     def _read(self, entry: dict, found: Found, staging: Path, declared: Declared) -> None:
-        rows = self._member_rows(entry["id"], staging, declared)
+        rows = _staged_rows(entry["id"], staging) + _unpacked_rows(entry["id"], declared)
         self.budget.charge(rows)
         self.members += rows
         entry["manifest"] = _manifest(declared, rows)
+        self._nested(entry["id"], found.depth + 1, staging, rows)
+        self._settle(entry, staging)
+
+    def _nested(self, cid: str, depth: int, staging: Path, rows: list[dict]) -> None:
         for row in rows:
             if row["kind"] not in ("file", "unpacked"):
-                self.visit(Found(staging / PurePosixPath(row["path"]), row["path"], entry["id"], found.depth + 1,
-                                 row["sha256"], row["bytes"]), row["kind"])
-        self._settle(entry, staging)
+                source = staging / PurePosixPath(row["path"])
+                self.visit(Found(source, row["path"], cid, depth, row["sha256"], row["bytes"]), row["kind"])
 
     def _settle(self, entry: dict, staging: Path) -> None:
         if not self.extract:
@@ -382,17 +399,24 @@ def _summary(u: Unpacker) -> dict:
             "contradictions": sum(len(c["manifest"]["contradictions"]) for c in u.containers)}
 
 
-def _unknowns(u: Unpacker, summary: dict) -> list[str]:
+UNKNOWN_LINES = (
+    ("images", "{} packages need a third-party tool and were not read"),
+    ("no_digest", "{} packages have no inventory digest and were not read"),
+    ("depth_limit", "{} packages are deeper than --max-depth and were not opened"),
+    ("refused", "{} packages were refused; their members are unknown"),
+    ("unpacked", "{} asar members are stored outside the archive and have no digest here"),
+)
+
+
+def _unknown_counts(u: Unpacker, summary: dict) -> dict:
     images = sum(1 for c in u.containers if c["kind"] == "image")
-    lines = [(images, f"{images} packages need a third-party tool and were not read"),
-             (summary["not_read"] - images, f"{summary['not_read'] - images} packages have no inventory digest "
-                                            "and were not read"),
-             (summary["depth_limit"], f"{summary['depth_limit']} packages are deeper than --max-depth "
-                                      f"{u.max_depth} and were not opened"),
-             (summary["refused"], f"{summary['refused']} packages were refused; their members are unknown")]
-    unpacked = sum(1 for m in u.members if m["kind"] == "unpacked")
-    lines.append((unpacked, f"{unpacked} asar members are stored outside the archive and have no digest here"))
-    return [text for n, text in lines if n]
+    return {"images": images, "no_digest": summary["not_read"] - images, "depth_limit": summary["depth_limit"],
+            "refused": summary["refused"], "unpacked": sum(1 for m in u.members if m["kind"] == "unpacked")}
+
+
+def _unknowns(u: Unpacker, summary: dict) -> list[str]:
+    counts = _unknown_counts(u, summary)
+    return [text.format(counts[key]) for key, text in UNKNOWN_LINES if counts[key]]
 
 
 def build(t: Task, rows: list[dict], caps: Caps, max_depth: int, extract: bool) -> dict:

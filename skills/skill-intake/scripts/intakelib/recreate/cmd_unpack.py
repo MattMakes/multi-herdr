@@ -47,11 +47,14 @@ def _publish(t: task.Task, doc: dict) -> int:
         print(f"recreate unpack: internal error: {e}", file=sys.stderr)
         return 1
     authority.record(t, t.c / RECORD, doc)
-    print(json.dumps({"artifact": str(t.c / RECORD), **doc["summary"]}, indent=2, sort_keys=True))
-    s = doc["summary"]
+    _report(t, doc["summary"])
+    return 3 if doc["summary"]["refused"] else 0
+
+
+def _report(t: task.Task, s: dict) -> None:
+    print(json.dumps({"artifact": str(t.c / RECORD), **s}, indent=2, sort_keys=True))
     print(f"recreate unpack: {s['containers']} packages, {s['members']} members, {s['refused']} refused, "
           f"{s['contradictions']} digest contradictions", file=sys.stderr)
-    return 3 if s["refused"] else 0
 
 
 def run(args) -> int:
