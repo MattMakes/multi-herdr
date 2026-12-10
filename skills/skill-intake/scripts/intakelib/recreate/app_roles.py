@@ -411,20 +411,48 @@ def role_file(role: str) -> Path:
     return ROLE_FILES / f"{role}.md"
 
 
+def _analysis_records() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    from . import (capture_import, cmd_apk, cmd_app_graph, cmd_apple_bundle, cmd_binary, cmd_compare_bundle,
+                   cmd_contracts, cmd_dotnet, cmd_electron, cmd_endpoints, cmd_flow, cmd_obligations,
+                   cmd_observe_compare, cmd_routes, cmd_runtime_reconcile, cmd_trace, cmd_unbundle, cmd_unknowns,
+                   cmd_unpack, compare_versions, contracts, evidence, scenario_compare, standin_probe, unpack,
+                   web_listeners, web_record)
+    every, run = ("analyst", "observer", "auditor"), "runs/*/"
+    return ((cmd_unpack.RECORD, every), (f"quarantine/{unpack.KEEP}", every), (cmd_apk.RECORD, every),
+            (cmd_apple_bundle.RECORD, every), (cmd_electron.RECORD, every), (cmd_dotnet.RECORD, every),
+            (cmd_binary.RECORD, every), (cmd_flow.FLOW, every), (cmd_app_graph.RECORD, every),
+            (cmd_trace.RECORD, ("analyst", "auditor")), (cmd_trace.EDITS, ("analyst",)),
+            (cmd_routes.RECORD, every), (cmd_routes.EDITS, ("analyst",)), (cmd_contracts.RECORD, every),
+            (contracts.EDITS_FILE, ("analyst",)), (cmd_endpoints.RECORD, every), (cmd_unbundle.FOLDER, every),
+            (cmd_compare_bundle.RECORD, every), (compare_versions.OWN, every), (cmd_runtime_reconcile.RECORD, every),
+            (cmd_observe_compare.FOLDER, every), (scenario_compare.FOLDER, every), (standin_probe.RECORD_REL, every),
+            (evidence.RECORD, ("observer", "auditor")), (cmd_obligations.RECORD, ("analyst", "observer")),
+            (cmd_unknowns.LEDGER, every), (run + web_listeners.RECORD, ("auditor",)),
+            (run + web_record.RECORD, ("auditor",)), (run + web_record.CAPTURE, ("auditor",)),
+            (run + capture_import.RECORD, ("auditor",)), (run + evidence.RECORDS["scenario"], ("auditor",)),
+            (run + "a11y", ("auditor",)), (run + evidence.RECORDS["run"], ("auditor",)))
+
+
+def _records_of(t: Task, role: str) -> list[Path]:
+    return [t.c / rel for rel, roles in _analysis_records() if role in roles]
+
+
 def _observer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
     runs = t.c / "runs"
-    return ([t.c / "quarantine" / "src", t.c / "inventory.json", t.c / "capabilities.json", runs],
-            [runs / f"{c.run_id}.json", runs / c.run_id])
+    return ([t.c / "quarantine" / "src", t.c / "inventory.json", t.c / "capabilities.json", runs,
+             *_records_of(t, c.role)], [runs / f"{c.run_id}.json", runs / c.run_id])
 
 
 def _auditor_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
     sweep = t.c / "sweep"
-    return [t.c / "quarantine" / "src", sweep, t.c / "inventory.json"], [sweep / "audit.jsonl", sweep / "opaque"]
+    return ([t.c / "quarantine" / "src", sweep, t.c / "inventory.json", *_records_of(t, c.role)],
+            [sweep / "audit.jsonl", sweep / "opaque"])
 
 
 def _analyst_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
     reads = [t.c / "quarantine" / "src", t.c / "inventory.json", t.c / "capabilities.json", t.c / "graph.json",
-             t.c / app_handoff.SLOT_MAP, t.c / "sweep", t.c / "runs", t.d / "drafts" / c.unit]
+             t.c / app_handoff.SLOT_MAP, t.c / "sweep", t.c / "runs", t.d / "drafts" / c.unit,
+             *_records_of(t, c.role), t.d / STANDIN_BUNDLE]
     return reads, [t.d / "drafts" / c.unit]
 
 

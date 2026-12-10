@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import fnmatch
 import hashlib
 import json
 import os
@@ -14,7 +15,12 @@ from unittest import mock
 
 from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
-from intakelib.recreate import app_domain, app_roles, app_scan, cmd_status, gate2, state
+from intakelib.recreate import (app_domain, app_roles, app_scan, capture_import, cmd_apk, cmd_app_graph,
+                                cmd_apple_bundle, cmd_binary, cmd_compare_bundle, cmd_contracts, cmd_dotnet,
+                                cmd_electron, cmd_endpoints, cmd_flow, cmd_obligations, cmd_observe_compare,
+                                cmd_routes, cmd_runtime_reconcile, cmd_status, cmd_trace, cmd_unbundle, cmd_unknowns,
+                                cmd_unpack, compare_versions, contracts, evidence, gate2, scenario_compare,
+                                standin_probe, state, unpack, web_listeners, web_record)
 
 SOURCE_URL = "https://github.com/acmeworks/widgetforge"
 SOURCE_TEXT = (
@@ -95,6 +101,63 @@ def jsonl(path: Path) -> list[dict]:
     if not path.is_file():
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+CODE_ROLES = ("analyst", "observer", "auditor")
+CLEAN_SIDE_ROLES = {"sanitizer", "writer", "reviewer"}
+CAPTURE_RUN = "runs/w-00000000000000c1"
+SCENARIO_RUN = "runs/checkout"
+OBSERVE_RUN = "runs/r-00000000000000a1"
+BUNDLE = f"{cmd_unbundle.FOLDER}/b-00000000000000b1"
+RECORD_GRANTS = (
+    (cmd_unpack.RECORD, CODE_ROLES),
+    (f"quarantine/{unpack.KEEP}/p-0000000000000001/member.bin", CODE_ROLES),
+    (cmd_apk.RECORD, CODE_ROLES),
+    (cmd_apple_bundle.RECORD, CODE_ROLES),
+    (cmd_electron.RECORD, CODE_ROLES),
+    (cmd_dotnet.RECORD, CODE_ROLES),
+    (cmd_binary.RECORD, CODE_ROLES),
+    (cmd_flow.FLOW, CODE_ROLES),
+    (cmd_app_graph.RECORD, CODE_ROLES),
+    (cmd_trace.RECORD, ("analyst", "auditor")),
+    (cmd_trace.EDITS, ("analyst",)),
+    (cmd_routes.RECORD, CODE_ROLES),
+    (cmd_routes.EDITS, ("analyst",)),
+    (cmd_contracts.RECORD, CODE_ROLES),
+    (contracts.EDITS_FILE, ("analyst",)),
+    (cmd_endpoints.RECORD, CODE_ROLES),
+    (f"{BUNDLE}/{cmd_unbundle.RECORD}", CODE_ROLES),
+    (f"{BUNDLE}/src/main.js", CODE_ROLES),
+    (cmd_compare_bundle.RECORD, CODE_ROLES),
+    (compare_versions.OWN, CODE_ROLES),
+    (cmd_runtime_reconcile.RECORD, CODE_ROLES),
+    (f"{cmd_observe_compare.FOLDER}/r-00000000000000a1.r-00000000000000a2.json", CODE_ROLES),
+    (f"{scenario_compare.FOLDER}/w-00000000000000d1_w-00000000000000d2.json", CODE_ROLES),
+    (standin_probe.RECORD_REL, CODE_ROLES),
+    (evidence.RECORD, ("observer", "auditor")),
+    (cmd_obligations.RECORD, ("analyst", "observer")),
+    (cmd_unknowns.LEDGER, CODE_ROLES),
+    (f"{CAPTURE_RUN}/{web_listeners.RECORD}", CODE_ROLES),
+    (f"{CAPTURE_RUN}/{web_record.RECORD}", CODE_ROLES),
+    (f"{CAPTURE_RUN}/{web_record.CAPTURE}", CODE_ROLES),
+    (f"{CAPTURE_RUN}/{capture_import.RECORD}", CODE_ROLES),
+    (f"{SCENARIO_RUN}/{evidence.RECORDS['scenario']}", CODE_ROLES),
+    (f"{SCENARIO_RUN}/a11y/0.json", CODE_ROLES),
+    (f"{OBSERVE_RUN}/{evidence.RECORDS['run']}", CODE_ROLES),
+)
+UNREDACTED_RUN_FILES = (f"{CAPTURE_RUN}/scripts/s-0001.js", f"{OBSERVE_RUN}/stdout.log", f"{OBSERVE_RUN}/stderr.log")
+
+
+def role_claims() -> tuple[app_roles.Claim, ...]:
+    claim = app_roles.Claim
+    return (claim("analyst", unit=CART), claim("observer", run_id="smoke"), claim("auditor"),
+            claim("sanitizer", unit=CART), claim("sanitizer", unit=app_roles.STANDIN), claim("writer"),
+            claim("writer", unit=CART), claim("writer", unit=CART, fix=True), claim("writer", unit=SCAFFOLD),
+            claim("writer", unit=SCAFFOLD, fix=True), claim("reviewer", unit=CART), claim("reviewer", unit=SCAFFOLD))
+
+
+def covers(listed: Path, path: Path) -> bool:
+    return len(path.parts) >= len(listed.parts) and all(map(fnmatch.fnmatchcase, path.parts, listed.parts))
 
 
 class ParallelRolesTest(RecreateTestCase):
@@ -1157,3 +1220,60 @@ class StatusPathTest(ParallelRolesTest):
         self.assertEqual(r.returncode, 12, r.stderr)
         self.assertIn("unreadable status file", r.stderr)
         self.assertEqual(self.status()["active"], [])
+
+
+class RecordReadTest(ParallelRolesTest):
+    def role_paths(self, c: app_roles.Claim) -> tuple[list[Path], list[Path]]:
+        table = app_roles.SCAFFOLD_PATHS if c.unit == SCAFFOLD else app_roles.PATHS
+        return table[c.role](self.task, c, [])
+
+    def readers(self, path: Path) -> set[str]:
+        return {c.role for c in role_claims() if any(covers(p, path) for p in self.role_paths(c)[0])}
+
+    def test_each_record_is_read_by_exactly_its_granted_roles(self) -> None:
+        for rel, roles in RECORD_GRANTS:
+            with self.subTest(rel):
+                self.assertEqual(self.readers(self.c / rel), set(roles))
+
+    def test_no_clean_side_role_reads_a_record(self) -> None:
+        for rel, _ in RECORD_GRANTS:
+            with self.subTest(rel):
+                self.assertEqual(self.readers(self.c / rel) & CLEAN_SIDE_ROLES, set())
+
+    def test_no_role_writes_a_record(self) -> None:
+        for c in role_claims():
+            writes = self.role_paths(c)[1]
+            for rel, _ in RECORD_GRANTS:
+                with self.subTest(role=c.role, unit=c.unit, record=rel):
+                    self.assertFalse(any(covers(p, self.c / rel) for p in writes))
+
+    def test_the_auditor_reads_no_unredacted_run_file(self) -> None:
+        for rel in UNREDACTED_RUN_FILES:
+            with self.subTest(rel):
+                self.assertNotIn("auditor", self.readers(self.c / rel))
+
+    def test_the_analyst_reads_the_standin_draft(self) -> None:
+        self.assertEqual(self.readers(self.d / app_roles.STANDIN_BUNDLE), {"analyst", "sanitizer"})
+
+    def test_a_role_that_changes_a_record_makes_a_task_incident(self) -> None:
+        for rel, _ in RECORD_GRANTS:
+            bind(self.c, self.c / rel, {"recorded": True})
+        analyst = self.spawn("analyst", "--unit", CART)
+        for rel, _ in RECORD_GRANTS:
+            write(self.c / rel, {"recorded": False})
+        r = self.settle(analyst, [self.write_draft(CART, "pending")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        notes = " ".join(i["notes"] for i in self.task_incidents())
+        for rel, _ in RECORD_GRANTS:
+            self.assertIn(f"C/{rel}", notes)
+
+    def test_a_record_linked_out_of_c_is_refused_as_a_present_path_is(self) -> None:
+        for rel in ("inventory.json", *(rel for rel, _ in RECORD_GRANTS)):
+            with self.subTest(rel):
+                outside = write(self.tmp / "outside" / rel, {"secret": "outside"})
+                link = self.c / rel
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.unlink(missing_ok=True)
+                link.symlink_to(outside)
+                with self.assertRaises(app_scan.ArtifactError):
+                    app_roles.read_plain(link, self.c)
