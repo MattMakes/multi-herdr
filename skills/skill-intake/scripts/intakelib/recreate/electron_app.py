@@ -120,12 +120,17 @@ def _header_doc(raw: bytes) -> dict:
     return doc
 
 
-def _header_size(body: bytes) -> int:
+def _declared_size(body: bytes) -> int:
     if _u32(body, 0) != 4:
         raise Damaged("the archive does not start with a size record of 4 bytes")
     size = _u32(body, 4)
     if size > MAX_HEADER_BYTES:
         raise OverLimit(f"the archive header is over {MAX_HEADER_BYTES} bytes")
+    return size
+
+
+def _header_size(body: bytes) -> int:
+    size = _declared_size(body)
     if 8 + size > len(body):
         raise Damaged("the archive header runs past the end of the file")
     return size
@@ -551,11 +556,14 @@ def _inside(root: str, files: list[dict]) -> dict[str, dict]:
     return {f["path"][len(prefix):]: f for f in files if f["path"].startswith(prefix)}
 
 
+def _sizes(inside: dict[str, dict]) -> dict[str, int]:
+    return {rel: f["bytes"] for rel, f in inside.items() if f["sha256"] is not None}
+
+
 def _folder_files(q: Path, root: str, files: list[dict]) -> AppFiles:
     inside = _inside(root, files)
-    sizes = {rel: f["bytes"] for rel, f in inside.items() if f["sha256"] is not None}
     unread = [rel for rel, f in inside.items() if f["sha256"] is None]
-    return AppFiles(root, "folder", None, sizes, partial(_folder_bytes, q, inside), unread)
+    return AppFiles(root, "folder", None, _sizes(inside), partial(_folder_bytes, q, inside), unread)
 
 
 def _folder_app(q: Path, record: dict, files: list[dict], unknowns: list[str]) -> AppFiles | None:
