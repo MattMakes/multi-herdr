@@ -61,6 +61,14 @@ def obligation_id(kind: str, key: list) -> str:
     return "o-" + hashlib.sha256(json.dumps([kind, *key]).encode()).hexdigest()[:16]
 
 
+def _note(item: dict, found: Found, where: Evidence, caps: list[str]) -> None:
+    item["evidence_count"] += 1
+    if len(item["evidence"]) < MAX_EVIDENCE_ROWS:
+        item["evidence"].append(where._asdict())
+    item["observed"].add(found.observed)
+    item["capabilities"].update(caps)
+
+
 class Ledger:
     def __init__(self) -> None:
         self.items: dict[str, dict] = {}
@@ -92,11 +100,7 @@ class Ledger:
         item = self.items.get(oid) or self._new(oid, found)
         if item is None:
             return None
-        item["evidence_count"] += 1
-        if len(item["evidence"]) < MAX_EVIDENCE_ROWS:
-            item["evidence"].append(where._asdict())
-        item["observed"].add(found.observed)
-        item["capabilities"].update(caps)
+        _note(item, found, where, caps)
         return oid
 
     def duplicate(self, oid: str, primary: str) -> None:

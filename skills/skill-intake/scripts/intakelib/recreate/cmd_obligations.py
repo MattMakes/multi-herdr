@@ -70,17 +70,22 @@ def _kind(rel: str) -> str:
     return obligations.EVIDENCE_RECORD.fullmatch(rel).group(2)
 
 
+def _checked(t: task.Task, kind: str, doc) -> dict:
+    name = obligations.RECORD_SCHEMAS[kind]
+    errors = schema.validate(doc, state.load_schema(name))
+    if errors:
+        raise Unusable(f"the record fails {name}.schema.json: {errors[0]}")
+    if doc["task_id"] != t.id:
+        raise Unusable("the record names another task")
+    return doc
+
+
 def _parsed(t: task.Task, rel: str, kind: str, body: bytes) -> dict:
     try:
         doc = app_scan.parse_json(body, Path(rel).name)
     except app_scan.ArtifactError as e:
         raise Unusable(str(e)) from None
-    errors = schema.validate(doc, state.load_schema(obligations.RECORD_SCHEMAS[kind]))
-    if errors:
-        raise Unusable(f"the record fails {obligations.RECORD_SCHEMAS[kind]}.schema.json: {errors[0]}")
-    if doc["task_id"] != t.id:
-        raise Unusable("the record names another task")
-    return doc
+    return _checked(t, kind, doc)
 
 
 def _read_evidence(run: Run, rel: str, body: bytes) -> None:
