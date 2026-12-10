@@ -27,6 +27,9 @@
 - `horch ledger claim` adds skills that match the ticket to `LOAD FIRST`
   (3 at most) and prints a trigger list of at most 12 lines and 1,600 bytes
   for the persona.
+- The trigger list of `horch ledger claim` lists the shallowest triggers
+  first. Each expected skill of the persona gets its entry trigger before a
+  skill gets a 3rd line.
 - `horch skills read <id>` prints the step map after `SKILL.md`, and
   `--raw` prints `SKILL.md` alone. Each read counts as 1 skill load in
   telemetry.

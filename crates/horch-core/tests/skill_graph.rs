@@ -1448,8 +1448,65 @@ fn the_trigger_list_orders_by_link_strength_then_depth_and_drops_blocked_skills(
     let text = render_trigger_list(&assemble(&f.inputs()), "ord");
     assert_eq!(
         text,
-        "when zzz deep case -> horch skills read zzz\nwhen zzz shallow case -> horch skills read zzz\nwhen aaa shallow case -> horch skills read aaa\n"
+        "when zzz shallow case -> horch skills read zzz\nwhen zzz deep case -> horch skills read zzz\nwhen aaa shallow case -> horch skills read aaa\n"
     );
+}
+
+fn deep_first_fixture(skills: usize, per_skill: u32) -> Fixture {
+    let f = Fixture::new();
+    let mut list = Vec::new();
+    for n in 0..skills {
+        let id = format!("skill-{n:02}");
+        let cases: Vec<(String, String, u32)> = (0..per_skill)
+            .map(|d| (format!("p {n} {d}"), format!("depth {d} of {id}"), d))
+            .collect();
+        let triggers: Vec<(&str, &str, u32)> = cases
+            .iter()
+            .map(|(p, w, d)| (p.as_str(), w.as_str(), *d))
+            .collect();
+        f.described(
+            &id,
+            "A skill.",
+            Some(&Logic {
+                triggers: &triggers,
+                ..logic(&id, "Do the work.")
+            }),
+        );
+        list.push(id);
+    }
+    f.teammate("deep", &format!("skills: [{}]\n", list.join(", ")));
+    f
+}
+
+#[test]
+fn the_trigger_list_shows_the_entry_trigger_of_each_gating_skill_inside_the_cap() {
+    let f = deep_first_fixture(8, 3);
+    let text = render_trigger_list(&assemble(&f.inputs()), "deep");
+    let shown = trigger_lines(&text);
+    assert_eq!(shown.len(), TRIGGER_MAX_LINES, "{text}");
+    for n in 0..8 {
+        let entry = format!("when depth 0 of skill-{n:02} -> horch skills read skill-{n:02}");
+        assert!(shown.contains(&entry.as_str()), "no {entry}:\n{text}");
+    }
+    let per_skill = |id: &str| shown.iter().filter(|l| l.ends_with(id)).count();
+    assert!(
+        (0..8).all(|n| per_skill(&format!("skill-{n:02}")) <= 2),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_trigger_list_of_one_skill_keeps_its_size_class_and_lists_shallow_first() {
+    let f = deep_first_fixture(1, 13);
+    let text = render_trigger_list(&assemble(&f.inputs()), "deep");
+    let shown = trigger_lines(&text);
+    assert_eq!(shown.len(), TRIGGER_MAX_LINES, "{text}");
+    assert_eq!(
+        shown[0],
+        "when depth 0 of skill-00 -> horch skills read skill-00"
+    );
+    assert!(!text.contains("depth 12 of"), "{text}");
+    assert!(text.contains("1 more"), "{text}");
 }
 
 #[test]

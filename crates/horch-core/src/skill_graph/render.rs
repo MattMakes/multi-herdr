@@ -72,14 +72,11 @@ struct TriggerCue<'a> {
 
 pub fn render_trigger_list(graph: &SkillGraph, persona: &str) -> String {
     let cues = persona_cues(graph, persona);
+    let picked = pick_cues(&cues);
     let mut out = String::new();
     let mut shown = 0;
-    for cue in &cues {
-        let line = trigger_line(cue);
-        if shown == TRIGGER_MAX_LINES || out.len() + line.len() > TRIGGER_MAX_BYTES {
-            break;
-        }
-        out.push_str(&line);
+    for (cue, _) in cues.iter().zip(&picked).filter(|(_, p)| **p) {
+        out.push_str(&trigger_line(cue));
         shown += 1;
     }
     if shown < cues.len() {
@@ -90,6 +87,60 @@ pub fn render_trigger_list(graph: &SkillGraph, persona: &str) -> String {
         );
     }
     out
+}
+
+type CueRound = fn(&TriggerCue, usize) -> bool;
+
+const CUE_ROUNDS: [CueRound; 3] = [
+    |cue, shown| cue.class == LinkClass::Gating && shown == 0,
+    |_, shown| shown < 2,
+    |_, _| true,
+];
+
+struct CuePicker<'a> {
+    picked: Vec<bool>,
+    per_skill: BTreeMap<&'a str, usize>,
+    lines: usize,
+    bytes: usize,
+}
+
+impl<'a> CuePicker<'a> {
+    fn take(&mut self, index: usize, cue: &TriggerCue<'a>) -> bool {
+        let len = trigger_line(cue).len();
+        if self.lines == TRIGGER_MAX_LINES || self.bytes + len > TRIGGER_MAX_BYTES {
+            return false;
+        }
+        self.picked[index] = true;
+        self.lines += 1;
+        self.bytes += len;
+        *self.per_skill.entry(cue.skill).or_default() += 1;
+        true
+    }
+
+    fn run_round(&mut self, cues: &[TriggerCue<'a>], round: CueRound) -> bool {
+        for (index, cue) in cues.iter().enumerate() {
+            let shown = self.per_skill.get(cue.skill).copied().unwrap_or(0);
+            if !self.picked[index] && round(cue, shown) && !self.take(index, cue) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn pick_cues(cues: &[TriggerCue]) -> Vec<bool> {
+    let mut picker = CuePicker {
+        picked: vec![false; cues.len()],
+        per_skill: BTreeMap::new(),
+        lines: 0,
+        bytes: 0,
+    };
+    for round in CUE_ROUNDS {
+        if !picker.run_round(cues, round) {
+            break;
+        }
+    }
+    picker.picked
 }
 
 fn trigger_line(cue: &TriggerCue) -> String {
@@ -127,15 +178,7 @@ fn persona_cues<'a>(graph: &'a SkillGraph, persona: &'a str) -> Vec<TriggerCue<'
             }
         }
     }
-    cues.sort_by_key(|c| {
-        (
-            c.class,
-            c.link,
-            std::cmp::Reverse(c.depth),
-            c.skill,
-            c.phrase,
-        )
-    });
+    cues.sort_by_key(|c| (c.class, c.link, c.depth, c.skill, c.phrase));
     cues
 }
 
