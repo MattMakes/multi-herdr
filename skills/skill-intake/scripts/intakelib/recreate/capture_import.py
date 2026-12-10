@@ -568,6 +568,7 @@ class _Linked(web_observe.Recorder):
         self.entry = -1
         self.owner: dict[int, tuple[dict, int]] = {}
         self.seqs: dict[int, int] = {}
+        self.store: web_observe.Scripts | None = None
 
     def add(self, key: str, record: dict) -> dict | None:
         row = super().add(key, record)
@@ -584,13 +585,12 @@ class _Linked(web_observe.Recorder):
             for tx in waiting:
                 self.owner.setdefault(id(tx), (tx, entry))
 
-    def load(self, c, rows: list[Row]) -> web_observe.Scripts:
+    def load(self, c, rows: list[Row]) -> None:
         har = web_observe.HarImport(self)
         for entry, (e, _) in enumerate(rows):
             self.feed(har, entry, e)
-        store = web_observe.Scripts(c, self.capture_id)
-        har.close(store)
-        return store
+        self.store = web_observe.Scripts(c, self.capture_id)
+        har.close(self.store)
 
 
 def _bodies(e: HarEntry) -> list[protobuf_wire.Body]:
@@ -674,8 +674,8 @@ def _read(req: Request) -> _Input:
     return _Input(req.fmt, data, rows)
 
 
-def _publish(out: web_observe.Output, recorder: _Linked, store: web_observe.Scripts, body: bytes) -> dict:
-    capture = web_observe.write_capture(out, recorder, store)
+def _publish(out: web_observe.Output, recorder: _Linked, body: bytes) -> dict:
+    capture = web_observe.write_capture(out, recorder, recorder.store)
     with state.transition(out.task):
         authority.record(out.task, out.c / "runs" / recorder.capture_id / RECORD, body)
     return capture
@@ -684,6 +684,6 @@ def _publish(out: web_observe.Output, recorder: _Linked, store: web_observe.Scri
 def import_capture(out: web_observe.Output, req: Request) -> tuple[dict, dict]:
     source = _read(req)
     recorder = _Linked(req.origins, req.allow.allows, out.declared)
-    store = recorder.load(out.c, source.rows)
+    recorder.load(out.c, source.rows)
     record, body = _checked(out, _record_data(out, req, source, recorder))
-    return _publish(out, recorder, store, body), record
+    return _publish(out, recorder, body), record
