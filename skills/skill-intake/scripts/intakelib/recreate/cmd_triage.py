@@ -33,6 +33,13 @@ def _digest(packet: dict, digest: str) -> None:
               file=sys.stderr)
 
 
+def _held(sec: dict) -> None:
+    ids = [f["id"] for f in sec["findings"] if "held" in f]
+    if ids:
+        print(f"recreate triage: {len(ids)} malicious finding(s) of test, fixture or tooling files are "
+              f"held for acknowledgement: {', '.join(ids)}", file=sys.stderr)
+
+
 def _report(packet: dict) -> None:
     sec = packet["security"]
     print(f"recreate triage: GATE 1 {packet['status']}, {len(sec['findings'])} finding(s), "
@@ -42,6 +49,7 @@ def _report(packet: dict) -> None:
     if sec["acknowledge"]:
         print(f"recreate triage: the GATE 1 decision must acknowledge {', '.join(sec['acknowledge'])}",
               file=sys.stderr)
+    _held(sec)
     _gaps(packet)
     _graph(packet)
 

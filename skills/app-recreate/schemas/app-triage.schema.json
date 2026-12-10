@@ -191,6 +191,18 @@
         "requires_ack": {"type": "boolean"},
         "file": {"type": "string"},
         "role": {"enum": ["source", "config", "manifest", "unknown", "asset", "generated", "vendor", "test"]},
+        "path_class": {"description": "The class of the file, from its inventory role and its path. unknown when the inventory has no usable role for the file.",
+                       "enum": ["product", "test", "fixture", "tooling", "docs", "unknown"]},
+        "held": {
+          "description": "Present when GATE 1 holds a malicious finding of a test, fixture or tooling file: the finding is high, not malicious, and needs acknowledgement by its id.",
+          "type": "object",
+          "required": ["severity", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "severity": {"enum": ["critical", "high", "medium", "low", "info"]},
+            "reason": {"type": "string", "minLength": 1}
+          }
+        },
         "line": {"type": "integer", "minimum": 0},
         "evidence": {"$ref": "#/$defs/evidence"}
       }

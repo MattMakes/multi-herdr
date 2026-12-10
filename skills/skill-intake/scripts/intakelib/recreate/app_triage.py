@@ -39,6 +39,7 @@ PERSIST_TOOLS = re.compile(r"\blaunchctl\b|\bcrontab\b|\bsystemctl\b")
 FACT_KEYS = ("rule", "construct", "file", "line", "evidence")
 FINDING_KEYS = ("rule", "severity", "malicious", "class", "construct", "requires_ack", "file", "role", "line",
                 "evidence")
+OPTIONAL_FINDING_KEYS = ("path_class",)
 CAPABILITY_KEYS = ("capability_id", "title", "summary", "depends_on", "unknowns", "asset_slots", "decision")
 OPTIONAL_CAPABILITY_KEYS = ("kind", "decision_source", "clean_id")
 LICENCE_KEYS = ("class", "spdx", "flag", "files", "notices")
@@ -90,6 +91,34 @@ SINKS = re.compile(
     r"|^\s*del\s+\x01"
     r"|([\"'])[^\"'\n]*\1\s+(?:not\s+)?(?:in\s+)?\x01"
 )
+
+PENDING = "pending"
+DECODE_NOTE ="a decode step and a run step with no 1-hop flow"
+CREDENTIAL_NOTES = {FLOW: "a credential read reaches a network call",
+                    UNKNOWN: "a credential read with no 1-hop flow to a network call"}
+VERDICT_RANK = {FLOW: 0, UNKNOWN: 1, CONTAINED: 2}
+RUN_FILE = re.compile(
+    r"(?<![\w.$-])(?:sh|bash|zsh|dash|python[\d.]*|node|perl|ruby|source|exec)\s+(?=[\w~./$\"'{-])"
+    r"|\bchmod\s+\+x\b|(?:^|[;&|]\s*|\$\(\s*)\.{1,2}/[\w.-]|^\s*\.\s+\S"
+)
+READ = re.compile(
+    r"\b(?:open|fopen|readFile|readFileSync|createReadStream|read_text|read_bytes|ReadFile)\s*\("
+    r"|\b(?:File|IO)\.(?:read|open)\w*\s*\("
+    r"|(?<![\w.$-])(?:cat|head|tail|cp|tar|zip|gpg|base64|scp|rsync|curl|source)\s"
+    r"|(?:^|\s)<\s*['\"]?[~$/.\w]|\bsecurity\s+find-[\w-]+-password\b"
+)
+AS_BIND = re.compile(r"\bas\s+([A-Za-z_]\w*)\s*:?\s*$")
+SHELL_REDIRECT = re.compile(r"(?:^|[\s\d])>{1,2}(?![>=])\s*['\"]?([\w.~/-]*[A-Za-z][\w.~/-]*)['\"]?(?=\s|$|[;&|)])")
+IDENT = re.compile(r"(?<![\w.])[A-Za-z_]\w*")
+PATH_TOKEN = re.compile(r"[\w.~/-]+")
+
+FIXTURE_DIRS = frozenset(("fixtures", "fixture", "__fixtures__", "testdata", "test-data", "test_data", "__mocks__",
+                          "__snapshots__"))
+TOOLING_DIRS = frozenset(("scripts", "script", "tools", "tooling", ".github", ".circleci", ".husky", "ci"))
+DOCS_DIRS = frozenset(("docs", "doc", "documentation"))
+PRODUCT_ROLES = frozenset(("vendor", "generated"))
+HELD_CLASSES = frozenset(("test", "fixture", "tooling"))
+HOLD_REASON = "a malicious finding in a {} file: the operator acknowledges it at GATE 1 by its id"
 
 
 class TriageError(task.TaskError):
@@ -409,12 +438,95 @@ def exfil_verdict(rel: str, lines: list[str]) -> str:
     return _worst([v for v in verdicts if v])
 
 
+def _unit_statements(unit) -> list[tuple[int, str]]:
+    return [(n, part) for n, text in unit.lines for part in _statements(text)]
+
+
+def _carried(text: str) -> list[str]:
+    targets, _ = _targets(text)
+    extra = [m.group(1).lstrip("./") for m in (AS_BIND.search(text), SHELL_REDIRECT.search(text)) if m]
+    return targets + extra
+
+
+def _tokens(text: str) -> set[str]:
+    return set(IDENT.findall(text)) | {t.lstrip("./") for t in PATH_TOKEN.findall(text)}
+
+
+def _joined(step: tuple[int, str, bool, bool], carried: dict[str, int]) -> set[int]:
+    n, text, source, sink = step
+    if not sink:
+        return set()
+    if source:
+        return {n}
+    used = {carried[t] for t in _tokens(text) & carried.keys()}
+    return {n, *used} if used else set()
+
+
+def flow_lines(steps: list[tuple[int, str, bool, bool]]) -> set[int]:
+    found: set[int] = set()
+    carried: dict[str, int] = {}
+    for step in steps:
+        found |= _joined(step, carried)
+        if step[2]:
+            carried.update(dict.fromkeys(_carried(step[1]), step[0]))
+    return found
+
+
+def _decode_step(text: str) -> bool:
+    return bool(sweep.DECODE.search(text))
+
+
+def _run_step(text: str) -> bool:
+    return bool(sweep.DYNAMIC.search(text) or sweep.RUNS_PIPE.search(text) or RUN_FILE.search(text))
+
+
+def _step_lines(steps: list[tuple[int, str, bool, bool]]) -> set[int]:
+    if not (any(s[2] for s in steps) and any(s[3] for s in steps)):
+        return set()
+    return {s[0] for s in steps if s[2] or s[3]}
+
+
+def decode_flow(units: list) -> tuple[set[int], set[int]]:
+    flows: set[int] = set()
+    steps: set[int] = set()
+    for unit in units:
+        marked = [(n, t, _decode_step(t), _run_step(t)) for n, t in _unit_statements(unit)]
+        flows |= flow_lines(marked)
+        steps |= _step_lines(marked)
+    return flows, steps
+
+
+def _names_credential(text: str) -> bool:
+    return bool(sweep.CRED_FILE.search(text) or sweep.KEYCHAIN.search(text))
+
+
+def _reads_credential(text: str, paths: set[str]) -> bool:
+    return bool(READ.search(text)) and (_names_credential(text) or bool(_tokens(text) & paths))
+
+
+def _unit_credential(unit) -> str | None:
+    stmts = _unit_statements(unit)
+    paths = {name for _, t in stmts if _names_credential(t) for name in _carried(t)}
+    marked = [(n, t, _reads_credential(t, paths), bool(NETWORK_CALL.search(t))) for n, t in stmts]
+    if flow_lines(marked):
+        return FLOW
+    return UNKNOWN if any(s[2] for s in marked) else None
+
+
+def credential_flow(units: list) -> str | None:
+    verdicts = [v for v in map(_unit_credential, units) if v]
+    return _worst(verdicts) if verdicts else None
+
+
 class FileFacts:
     def __init__(self, rel: str, lines: list[str]) -> None:
         self.rel = rel
         self.lines = lines
         self.classes = {c for c in (sweep.secret_class(ln) for ln in lines) if c}
         self._exfil: str | None = None
+        self._units: list | None = None
+        self._decode: tuple[set[int], set[int]] | None = None
+        self._credential: str | None = PENDING
 
     def line(self, n: int) -> str:
         return self.lines[n - 1] if 0 < n <= len(self.lines) else ""
@@ -423,6 +535,21 @@ class FileFacts:
         if self._exfil is None:
             self._exfil = exfil_verdict(self.rel, self.lines)
         return self._exfil
+
+    def units(self) -> list:
+        if self._units is None:
+            self._units = sweep.code_units(sweep.Source(self.rel, self.rel.rsplit("/", 1)[-1], self.lines))[0]
+        return self._units
+
+    def decode(self) -> tuple[set[int], set[int]]:
+        if self._decode is None:
+            self._decode = decode_flow(self.units())
+        return self._decode
+
+    def credential(self) -> str | None:
+        if self._credential == PENDING:
+            self._credential = credential_flow(self.units())
+        return self._credential
 
 
 def _label(h: dict, cls: str, construct: str | None, **extra) -> dict:
@@ -433,15 +560,44 @@ def _scr04_plain(h: dict, facts: FileFacts) -> dict:
     return _label(h, "construct", "credential-store" if "ghtoken" in facts.classes else "credential-use")
 
 
+def _scr04_verdicts(facts: FileFacts) -> list[tuple[str, str | None]]:
+    found = []
+    if facts.classes & STORED_SECRETS and facts.credential():
+        found.append((facts.credential(), CREDENTIAL_NOTES[facts.credential()]))
+    if "wholeenv" in facts.classes:
+        found.append((facts.exfil(), VERDICT_NOTES.get(facts.exfil())))
+    return found
+
+
+def _noted(h: dict, note: str | None) -> dict:
+    return {"evidence": evidence.untrusted(f"{note}: {h['evidence']['untrusted']}")} if note else {}
+
+
+def _rank(verdict: tuple[str, str | None]) -> int:
+    return VERDICT_RANK[verdict[0]]
+
+
+def _held_back(h: dict, note: str | None) -> dict:
+    return _label(h, "threat", None, malicious=False, severity="high", requires_ack=True, **_noted(h, note))
+
+
 def _scr04_malicious(h: dict, facts: FileFacts) -> dict:
-    if facts.classes & STORED_SECRETS:
-        return _label(h, "threat", None)
-    verdict = facts.exfil()
-    noted = {} if verdict == CONTAINED else {
-        "evidence": evidence.untrusted(f"{VERDICT_NOTES[verdict]}: {h['evidence']['untrusted']}")}
+    verdict, note = min(_scr04_verdicts(facts), key=_rank)
     if verdict == FLOW:
-        return _label(h, "threat", None, **noted)
-    return _label(h, "threat", None, malicious=False, severity="high", requires_ack=True, **noted)
+        return _label(h, "threat", None, **_noted(h, note))
+    return _held_back(h, note)
+
+
+def _scr04(h: dict, facts: FileFacts) -> dict:
+    return _scr04_malicious(h, facts) if h["malicious"] else _scr04_plain(h, facts)
+
+
+def _scr07(h: dict, facts: FileFacts) -> dict:
+    flows, _ = facts.decode()
+    return _label(h, "threat", None) if h["line"] in flows else _held_back(h, DECODE_NOTE)
+
+
+CLASSIFIERS = {"SCR-04": _scr04, "SCR-07": _scr07}
 
 
 def _construct(h: dict, facts: FileFacts) -> str:
@@ -471,8 +627,25 @@ def _hides_text(line: str) -> bool:
     return not line or any(not _joins_letters(line, m.start()) for m in sweep.INVISIBLE.finditer(line))
 
 
+def _kept_inj01(h: dict, facts: FileFacts) -> bool:
+    return _hides_text(facts.line(h["line"]))
+
+
+def _kept_scr04(h: dict, facts: FileFacts) -> bool:
+    return not h["malicious"] or bool(_scr04_verdicts(facts))
+
+
+def _kept_scr07(h: dict, facts: FileFacts) -> bool:
+    _, steps = facts.decode()
+    return h["line"] in steps
+
+
+KEEP_CHECKS = {"INJ-01": _kept_inj01, "SCR-04": _kept_scr04, "SCR-07": _kept_scr07}
+
+
 def _kept(h: dict, facts: FileFacts) -> bool:
-    return h["rule"] != "INJ-01" or _hides_text(facts.line(h["line"]))
+    check = KEEP_CHECKS.get(h["rule"])
+    return check is None or check(h, facts)
 
 
 def _is_threat(h: dict) -> bool:
@@ -480,8 +653,9 @@ def _is_threat(h: dict) -> bool:
 
 
 def classify(h: dict, facts: FileFacts) -> dict:
-    if h["rule"] == "SCR-04":
-        return _scr04_malicious(h, facts) if h["malicious"] else _scr04_plain(h, facts)
+    special = CLASSIFIERS.get(h["rule"])
+    if special:
+        return special(h, facts)
     if _is_threat(h):
         return _label(h, "threat", None)
     return _label(h, "construct", _construct(h, facts))
@@ -501,10 +675,55 @@ def _text_hits(rel: str, text: str | None, tree: frozenset) -> list[dict]:
     return [classify(h, facts) for h in sweep.scan_file(rel, text, tree) if _kept(h, facts)]
 
 
-def file_hits(rel: str, data: bytes, tree: frozenset) -> list[dict]:
+def _product_role(role: str, dirs: tuple[str, ...], rel: str) -> bool:
+    return role in PRODUCT_ROLES
+
+
+def _fixture(role: str, dirs: tuple[str, ...], rel: str) -> bool:
+    return any(d in FIXTURE_DIRS for d in dirs)
+
+
+def _test(role: str, dirs: tuple[str, ...], rel: str) -> bool:
+    return role == "test"
+
+
+def _tooling(role: str, dirs: tuple[str, ...], rel: str) -> bool:
+    return bool(dirs) and dirs[0] in TOOLING_DIRS
+
+
+def _docs(role: str, dirs: tuple[str, ...], rel: str) -> bool:
+    return any(d in DOCS_DIRS for d in dirs) or acquire_app.asset_kind(rel) == "copy"
+
+
+def _unknown_role(role: str, dirs: tuple[str, ...], rel: str) -> bool:
+    return role == "unknown"
+
+
+PATH_CLASSES = (("product", _product_role), ("fixture", _fixture), ("test", _test), ("tooling", _tooling),
+                ("docs", _docs), ("unknown", _unknown_role))
+
+
+def _known_role(role) -> str | None:
+    return role if isinstance(role, str) and role in ROLE_ORDER else None
+
+
+def path_class(rel: str, role) -> str:
+    known = _known_role(role)
+    if known is None:
+        return "unknown"
+    dirs = tuple(rel.split("/")[:-1])
+    return next((name for name, matches in PATH_CLASSES if matches(known, dirs, rel)), "product")
+
+
+def _role_of(rel: str, roles: dict | None):
+    return acquire_app.role(rel) if roles is None else roles.get(rel)
+
+
+def file_hits(rel: str, data: bytes, tree: frozenset, roles: dict | None = None) -> list[dict]:
     text = sweep.as_text(data)
-    role = acquire_app.role(rel)
-    return [{**h, "role": role} for h in _opaque_hits(rel, data, text) + _text_hits(rel, text, tree)]
+    given = _role_of(rel, roles)
+    labels = {"role": _known_role(given) or "unknown", "path_class": path_class(rel, given)}
+    return [{**h, **labels} for h in _opaque_hits(rel, data, text) + _text_hits(rel, text, tree)]
 
 
 def _allowed(declared) -> frozenset:
@@ -528,8 +747,13 @@ def _pick(h: dict, keys: tuple) -> dict:
     return {k: h[k] for k in keys}
 
 
+def _present(h: dict, keys: tuple) -> dict:
+    return {k: h[k] for k in keys if k in h}
+
+
 def _numbered(findings: list[dict]) -> list[dict]:
-    return [{"id": f"app-{i:04d}", **_pick(f, FINDING_KEYS)} for i, f in enumerate(findings, 1)]
+    return [{"id": f"app-{i:04d}", **_pick(f, FINDING_KEYS), **_present(f, OPTIONAL_FINDING_KEYS)}
+            for i, f in enumerate(findings, 1)]
 
 
 def _split(hits: list[dict], allowed: frozenset) -> tuple[list[dict], list[dict]]:
@@ -538,13 +762,13 @@ def _split(hits: list[dict], allowed: frozenset) -> tuple[list[dict], list[dict]
     return facts, _numbered([h for h in ordered if not _permitted(h, allowed)])
 
 
-def _scan_files(files: list[tuple[str, Path]], tree: frozenset) -> tuple[list[dict], list[str]]:
+def _scan_files(files: list[tuple[str, Path]], tree: frozenset, roles: dict | None) -> tuple[list[dict], list[str]]:
     hits, unscanned = [], []
     for rel, path in files:
         if path.stat().st_size > SCAN_BYTES:
             unscanned.append(evidence.escape(rel))
         else:
-            hits.extend(file_hits(rel, path.read_bytes(), tree))
+            hits.extend(file_hits(rel, path.read_bytes(), tree, roles))
     return hits, unscanned
 
 
@@ -552,10 +776,10 @@ def _construct_counts(hits: list[dict]) -> dict:
     return dict(sorted(Counter(h["construct"] for h in hits if h["class"] == "construct").items()))
 
 
-def scan_app_tree(root: Path, declared_capabilities=None) -> dict:
+def scan_app_tree(root: Path, declared_capabilities=None, roles: dict | None = None) -> dict:
     allowed = _allowed(declared_capabilities)
     files = sweep.walk(Path(root))
-    hits, unscanned = _scan_files(files, frozenset(rel for rel, _ in files))
+    hits, unscanned = _scan_files(files, frozenset(rel for rel, _ in files), roles)
     facts, findings = _split(hits, allowed)
     return {"files": len(files), "unscanned": unscanned, "constructs": _construct_counts(hits),
             "facts": facts, "findings": findings}
@@ -758,8 +982,23 @@ def _sweep(t: task.Task, inventory: dict) -> tuple[dict, dict]:
     if not q.is_dir():
         raise TriageError(f"no quarantine/src in {t.c}: {ACQUIRE_HINT}")
     integrity = verify_quarantine(q, _list_of(inventory, "files"))
-    scan = valid(t.c / DETAIL, scan_app_tree(q), "app-triage", "scan")
+    scan = valid(t.c / DETAIL, held(scan_app_tree(q, roles=_roles(inventory))), "app-triage", "scan")
     return scan, _security(scan, integrity, NORMAL)
+
+
+def _roles(inventory: dict) -> dict:
+    return {rel: record.get("role") for rel, record in _listed(_list_of(inventory, "files")).items()}
+
+
+def _hold(f: dict) -> dict:
+    if not f["malicious"] or f.get("path_class") not in HELD_CLASSES:
+        return f
+    return {**f, "malicious": False, "severity": "high", "requires_ack": True,
+            "held": {"severity": f["severity"], "reason": HOLD_REASON.format(f["path_class"])}}
+
+
+def held(scan: dict) -> dict:
+    return {**scan, "findings": [_hold(f) for f in scan["findings"]]}
 
 
 def _contents(t: task.Task, inventory: dict, caps_body: bytes, caps: dict) -> dict:
