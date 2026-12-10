@@ -68,14 +68,22 @@ def _rows(doc: dict, key: str, path: Path) -> list[dict]:
     return rows
 
 
-def _inventory(t: task.Task) -> dict:
-    path = t.c / "inventory.json"
+def _inventory_doc(t: task.Task, path: Path) -> dict:
     if not path.is_file():
         raise TaskError(f"refused: task {t.id} has no source tree: no inventory.json; run recreate acquire first")
-    doc = _trusted_json(t, path)
+    return _trusted_json(t, path)
+
+
+def _require_tree(t: task.Task, doc: dict) -> None:
     source = doc.get("source") if isinstance(doc.get("source"), dict) else {}
     if source.get("kind") not in ("local", "git", "archive"):
         raise TaskError(f"refused: task {t.id} has no source tree: its source kind is {source.get('kind')!r}")
+
+
+def _inventory(t: task.Task) -> dict:
+    path = t.c / "inventory.json"
+    doc = _inventory_doc(t, path)
+    _require_tree(t, doc)
     if not all(isinstance(r.get("path"), str) for r in _rows(doc, "files", path)):
         raise TaskError(f"refused: {path} has a file row with no path")
     return doc
@@ -89,18 +97,31 @@ def _capture_paths(w: task.Task) -> list[Path]:
     return sorted(found)
 
 
-def _read_text(root: Path, rel: str, row: dict, budget: _Budget) -> tuple[str | None, str | None]:
-    size = row.get("bytes")
+def _limit_reason(row: dict) -> str | None:
     if not isinstance(row.get("sha256"), str):
-        return None, "not read at acquire"
-    if not isinstance(size, int) or size > MAX_FILE_BYTES:
-        return None, f"over the read limit of {MAX_FILE_BYTES} bytes"
-    if not budget.take(size):
-        return None, f"over the total read limit of {MAX_TOTAL_BYTES} bytes"
+        return "not read at acquire"
+    size = row.get("bytes")
+    fits = isinstance(size, int) and size <= MAX_FILE_BYTES
+    return None if fits else f"over the read limit of {MAX_FILE_BYTES} bytes"
+
+
+def _skip_reason(row: dict, budget: _Budget) -> str | None:
+    reason = _limit_reason(row)
+    if reason is None and not budget.take(row["bytes"]):
+        reason = f"over the total read limit of {MAX_TOTAL_BYTES} bytes"
+    return reason
+
+
+def _verified(root: Path, rel: str, digest: str) -> str:
     body = runner.read_under(root, rel, MAX_FILE_BYTES)
-    if hashlib.sha256(body).hexdigest() != row["sha256"]:
+    if hashlib.sha256(body).hexdigest() != digest:
         raise TaskError(f"refused: {rel} differs from the SHA-256 of its row")
-    return body.decode("utf-8", "replace"), None
+    return body.decode("utf-8", "replace")
+
+
+def _read_text(root: Path, rel: str, row: dict, budget: _Budget) -> tuple[str | None, str | None]:
+    reason = _skip_reason(row, budget)
+    return (None, reason) if reason else (_verified(root, rel, row["sha256"]), None)
 
 
 def _source_rows(t: task.Task, files: list[dict], budget: _Budget) -> list[dict]:
@@ -122,15 +143,24 @@ def _checked_store(capture_id: str, stored: dict) -> str:
     return path
 
 
-def _item(capture_id: str, script: dict, stored: dict, kind: str) -> dict:
-    path = _checked_store(capture_id, stored)
-    name = stored.get("name") if kind == "original" else None
-    url = script.get("url") if isinstance(script.get("url"), str) else ""
-    if kind == "original" and not isinstance(name, str):
+def _original_name(capture_id: str, stored: dict, kind: str) -> str | None:
+    if kind != "original":
+        return None
+    if not isinstance(stored.get("name"), str):
         raise TaskError(f"refused: an original of capture {capture_id} has no name")
-    vendor = "node_modules" in compare_bundle.normal_name(name or url).split("/")
-    return {"capture_id": capture_id, "kind": kind, "name": name, "url": url, "path": path,
-            "sha256": stored["sha256"], "bytes": stored.get("bytes"), "vendor": vendor}
+    return stored["name"]
+
+
+def _vendor(name: str) -> bool:
+    return "node_modules" in compare_bundle.normal_name(name).split("/")
+
+
+def _item(capture_id: str, script: dict, stored: dict, kind: str) -> dict:
+    name = _original_name(capture_id, stored, kind)
+    url = script.get("url") if isinstance(script.get("url"), str) else ""
+    return {"capture_id": capture_id, "kind": kind, "name": name, "url": url,
+            "path": _checked_store(capture_id, stored), "sha256": stored["sha256"], "bytes": stored.get("bytes"),
+            "vendor": _vendor(name or url)}
 
 
 def _script_items(capture_id: str, script: dict) -> list[dict]:
@@ -168,18 +198,18 @@ class _Shipped:
             for item in _script_items(capture_id, script):
                 self.items.setdefault((item["kind"], item["name"], item["url"], item["sha256"]), item)
 
+    def read(self, w: task.Task, budget: _Budget) -> list[dict]:
+        texts = list(self.items.values())
+        for item in texts:
+            item["text"], item["reason"] = _read_text(w.c, item["path"], item, budget)
+        return texts
+
 
 def _shipped(w: task.Task) -> _Shipped:
     found = _Shipped()
     for path in _capture_paths(w):
         found.add(w, path)
     return found
-
-
-def _read_items(w: task.Task, items: list[dict], budget: _Budget) -> list[dict]:
-    for item in items:
-        item["text"], item["reason"] = _read_text(w.c, item["path"], item, budget)
-    return items
 
 
 def _source_meta(inventory: dict) -> dict:
@@ -193,16 +223,33 @@ def _limits() -> dict:
             "shingle_tokens": compare_bundle.SHINGLE, "min_tokens": compare_bundle.MIN_TOKENS}
 
 
+def _header(t: task.Task, w: task.Task, inventory: dict, shipped: _Shipped) -> dict:
+    return {"schema_version": 1, "task_id": t.id, "web_task_id": w.id, "created": task.now(),
+            "source": _source_meta(inventory), "captures": shipped.captures, "limits": _limits()}
+
+
+def _record(t: task.Task, w: task.Task, inventory: dict, shipped: _Shipped, budget: _Budget) -> dict:
+    sources = _source_rows(t, inventory["files"], budget)
+    result = compare_bundle.compare(sources, shipped.read(w, budget))
+    result["summary"]["not_compared"] = len(inventory["files"]) - len(sources)
+    result["unknowns"] += shipped.unknowns
+    return {**_header(t, w, inventory, shipped), **result}
+
+
 def _compare(t: task.Task, w: task.Task) -> dict:
     inventory = _inventory(t)
-    shipped = _shipped(w)
-    budget = _Budget(MAX_TOTAL_BYTES)
-    sources = _source_rows(t, inventory["files"], budget)
-    result = compare_bundle.compare(sources, _read_items(w, list(shipped.items.values()), budget))
-    result["summary"]["not_compared"] = len(inventory["files"]) - len(sources)
-    result["unknowns"] = result["unknowns"] + shipped.unknowns
-    return {"schema_version": 1, "task_id": t.id, "web_task_id": w.id, "created": task.now(),
-            "source": _source_meta(inventory), "captures": shipped.captures, "limits": _limits(), **result}
+    return _record(t, w, inventory, _shipped(w), _Budget(MAX_TOTAL_BYTES))
+
+
+def _summary_line(s: dict) -> str:
+    return (f"recreate compare-bundle: {s['shipped']} shipped, {s['changed']} changed, {s['not_shipped']} not "
+            f"shipped, {s['unknown']} unknown; {s['no_source']} shipped items with no source")
+
+
+def _print(path: Path, doc: dict, full: bool) -> None:
+    print(json.dumps(doc, indent=2, sort_keys=True) if full
+          else capabilities.brief({"artifact": str(path), **doc["summary"]}))
+    print(_summary_line(doc["summary"]), file=sys.stderr)
 
 
 def _publish(t: task.Task, doc: dict, full: bool) -> int:
@@ -213,11 +260,7 @@ def _publish(t: task.Task, doc: dict, full: bool) -> int:
         print(f"recreate compare-bundle: internal error: {e}", file=sys.stderr)
         return 1
     authority.record(t, path, doc)
-    print(json.dumps(doc, indent=2, sort_keys=True) if full
-          else capabilities.brief({"artifact": str(path), **doc["summary"]}))
-    s = doc["summary"]
-    print(f"recreate compare-bundle: {s['shipped']} shipped, {s['changed']} changed, {s['not_shipped']} not "
-          f"shipped, {s['unknown']} unknown; {s['no_source']} shipped items with no source", file=sys.stderr)
+    _print(path, doc, full)
     return 0
 
 

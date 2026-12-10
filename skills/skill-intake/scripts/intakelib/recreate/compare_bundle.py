@@ -23,6 +23,8 @@ KEYWORDS = frozenset((
     "async", "await", "try", "catch", "finally", "throw", "switch", "case", "break", "continue", "delete",
     "void", "yield", "static", "super", "with", "interface", "type", "enum", "public", "private", "protected",
     "readonly", "implements", "declare", "namespace", "module"))
+LINKED = {"digest": ("shipped", "exact"), "name": ("changed", None)}
+TOO_SHORT = f"fewer than {MIN_TOKENS} tokens to compare"
 
 
 def _token(m: re.Match) -> str | None:
@@ -60,19 +62,22 @@ def _best(name: str, by_base: dict[str, list[str]]) -> list[str]:
     return [p for d, p in scored if d == top and d > 0]
 
 
-def name_pairs(names: list[str], paths: list[str]) -> tuple[dict[str, str], list[str]]:
-    by_base: dict[str, list[str]] = defaultdict(list)
+def _by_base(paths: list[str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = defaultdict(list)
     for path in paths:
-        by_base[posixpath.basename(path)].append(path)
-    pairs: dict[str, str] = {}
-    unknowns: list[str] = []
-    for name in names:
-        best = _best(name, by_base)
-        if len(best) == 1:
-            pairs[name] = best[0]
-        elif best:
-            unknowns.append(f"{name}: the map name fits {len(best)} source files, so no file is paired by name")
-    return pairs, unknowns
+        found[posixpath.basename(path)].append(path)
+    return found
+
+
+def _ambiguous(name: str, count: int) -> str:
+    return f"{name}: the map name fits {count} source files, so no file is paired by name"
+
+
+def name_pairs(names: list[str], paths: list[str]) -> tuple[dict[str, str], list[str]]:
+    by_base = _by_base(paths)
+    best = {name: _best(name, by_base) for name in names}
+    pairs = {name: found[0] for name, found in best.items() if len(found) == 1}
+    return pairs, [_ambiguous(name, len(found)) for name, found in best.items() if len(found) > 1]
 
 
 def source_verdict(score: float, count: int) -> tuple[str, str]:
@@ -119,16 +124,46 @@ class _Links(NamedTuple):
     unknowns: list
 
 
-def _links(sources: list[dict], items: list[dict]) -> _Links:
-    by_digest: dict[str, list[str]] = defaultdict(list)
+def _digests(sources: list[dict]) -> dict:
+    found: dict = {}
     for row in sources:
-        by_digest[row["sha256"]].append(row["path"])
-    originals = {i: it for i, it in enumerate(items) if it["kind"] == "original"}
-    digest = {i: by_digest[it["sha256"]][0] for i, it in originals.items() if it["sha256"] in by_digest}
-    unpaired = sorted({it["name"] for i, it in originals.items() if i not in digest})
-    pairs, unknowns = name_pairs(unpaired, [row["path"] for row in sources])
-    name = {i: pairs[it["name"]] for i, it in originals.items() if i not in digest and it["name"] in pairs}
+        found.setdefault(row["sha256"], row["path"])
+    return found
+
+
+def _originals(items: list[dict]) -> dict[int, dict]:
+    return {i: it for i, it in enumerate(items) if it["kind"] == "original"}
+
+
+def _name_links(originals: dict[int, dict], digest: dict, paths: list[str]) -> tuple[dict, list]:
+    rest = {i: it["name"] for i, it in originals.items() if i not in digest}
+    pairs, unknowns = name_pairs(sorted(set(rest.values())), paths)
+    return {i: pairs[name] for i, name in rest.items() if name in pairs}, unknowns
+
+
+def _links(sources: list[dict], items: list[dict]) -> _Links:
+    originals, digests = _originals(items), _digests(sources)
+    digest = {i: digests[it["sha256"]] for i, it in originals.items() if it["sha256"] in digests}
+    name, unknowns = _name_links(originals, digest, [row["path"] for row in sources])
     return _Links(digest, name, unknowns)
+
+
+def _path_links(links: _Links, items: list[dict]) -> dict[str, tuple[str, str]]:
+    found = {path: ("name", items[i]["name"]) for i, path in links.name.items()}
+    found.update({path: ("digest", items[i]["name"]) for i, path in links.digest.items()})
+    return found
+
+
+def _item_links(links: _Links) -> dict[int, tuple[str, str]]:
+    found = {i: ("name", path) for i, path in links.name.items()}
+    found.update({i: ("digest", path) for i, path in links.digest.items()})
+    return found
+
+
+class _Context(NamedTuple):
+    links: dict
+    side: _Side
+    other: set
 
 
 def _source_base(row: dict) -> dict:
@@ -136,32 +171,29 @@ def _source_base(row: dict) -> dict:
             "score": None, "shingles": None, "original": None, "reason": row["reason"]}
 
 
-def _by_link(base: dict, links: _Links, items: list[dict]) -> dict | None:
-    for method, found, status in (("digest", links.digest, "shipped"), ("name", links.name, "changed")):
-        hits = [i for i, path in found.items() if path == base["path"]]
-        if hits:
-            confidence = "exact" if method == "digest" else None
-            return {**base, "status": status, "method": method, "confidence": confidence,
-                    "original": items[hits[0]]["name"], "reason": None}
-    return None
+def _linked_source(base: dict, hit: tuple[str, str]) -> dict:
+    status, confidence = LINKED[hit[0]]
+    return {**base, "status": status, "method": hit[0], "confidence": confidence, "original": hit[1],
+            "reason": None}
 
 
 def _scored_source(base: dict, toks: list[str], own: set[int], shipped: set[int]) -> dict:
     if len(toks) < MIN_TOKENS:
-        return {**base, "reason": f"fewer than {MIN_TOKENS} tokens to compare"}
+        return {**base, "reason": TOO_SHORT}
     score = _containment(own, shipped)
     status, confidence = source_verdict(score, len(own))
     return {**base, "status": status, "method": "shingle", "confidence": confidence, "score": round(score, 4),
             "shingles": len(own)}
 
 
-def _source_row(i: int, row: dict, ctx: tuple) -> dict:
-    links, items, src, shipped = ctx
+def _source_row(i: int, row: dict, ctx: _Context) -> dict:
     base = _source_base(row)
-    linked = _by_link(base, links, items)
-    if linked or base["reason"]:
-        return linked or base
-    return _scored_source(base, src.toks[i], src.marks[i], shipped)
+    hit = ctx.links.get(row["path"])
+    if hit:
+        return _linked_source(base, hit)
+    if base["reason"]:
+        return base
+    return _scored_source(base, ctx.side.toks[i], ctx.side.marks[i], ctx.other)
 
 
 def _item_base(item: dict) -> dict:
@@ -171,24 +203,31 @@ def _item_base(item: dict) -> dict:
 
 def _scored_item(base: dict, toks: list[str], own: set[int], sourced: set[int]) -> dict:
     if len(toks) < MIN_TOKENS:
-        return {**base, "reason": f"fewer than {MIN_TOKENS} tokens to compare"}
+        return {**base, "reason": TOO_SHORT}
     coverage = _containment(own, sourced)
     return {**base, "status": shipped_verdict(coverage), "method": "shingle", "coverage": round(coverage, 4)}
 
 
-def _item_row(i: int, item: dict, ctx: tuple) -> dict:
-    links, ship, sourced = ctx
+def _item_row(i: int, item: dict, ctx: _Context) -> dict:
     base = _item_base(item)
-    for method, found in (("digest", links.digest), ("name", links.name)):
-        if i in found:
-            return {**base, "status": "sourced", "method": method, "source": found[i], "reason": None}
+    hit = ctx.links.get(i)
+    if hit:
+        return {**base, "status": "sourced", "method": hit[0], "source": hit[1], "reason": None}
     if base["reason"]:
         return base
-    return _scored_item(base, ship.toks[i], ship.marks[i], sourced)
+    return _scored_item(base, ctx.side.toks[i], ctx.side.marks[i], ctx.other)
+
+
+def _rows(sources: list[dict], items: list[dict], links: _Links) -> tuple[list[dict], list[dict]]:
+    src, ship = _sides(sources, items)
+    files = _Context(_path_links(links, items), src, _union(ship.marks.values()))
+    shipped = _Context(_item_links(links), ship, _union(src.marks.values()))
+    return ([_source_row(i, row, files) for i, row in enumerate(sources)],
+            [_item_row(i, item, shipped) for i, item in enumerate(items)])
 
 
 def _evidence(items: list[dict], links: _Links) -> dict:
-    mapped = sum(it["kind"] == "original" for it in items)
+    mapped = len(_originals(items))
     identical, changed = len(links.digest), len(links.name)
     return {"mapped": mapped, "identical": identical, "changed": changed,
             "absent": mapped - identical - changed, "note": NOTE}
@@ -211,11 +250,8 @@ def _reasons(rows: list[dict], key: str) -> list[str]:
 
 
 def compare(sources: list[dict], items: list[dict]) -> dict:
-    src, ship = _sides(sources, items)
     links = _links(sources, items)
-    files = [_source_row(i, row, (links, items, src, _union(ship.marks.values())))
-             for i, row in enumerate(sources)]
-    shipped = [_item_row(i, item, (links, ship, _union(src.marks.values()))) for i, item in enumerate(items)]
-    unknowns = _reasons(files, "path") + _reasons(shipped, "name") + links.unknowns
+    files, shipped = _rows(sources, items, links)
     return {"source_files": files, "shipped": shipped, "revision_evidence": _evidence(items, links),
-            "summary": _summary(files, shipped), "unknowns": unknowns}
+            "summary": _summary(files, shipped),
+            "unknowns": _reasons(files, "path") + _reasons(shipped, "name") + links.unknowns}
