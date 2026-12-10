@@ -245,31 +245,38 @@ def _sdl_tokens(text: str) -> list[str]:
     return [t for t in tokens if not t.startswith(('"', "#"))]
 
 
-def _close(tokens: list[str], stack: list[int], match: dict[int, int], i: int) -> None:
-    if not stack or OPENERS[tokens[stack[-1]]] != tokens[i]:
-        raise _Damaged(UNBALANCED)
-    match[stack.pop()] = i
+class _Brackets:
+    def __init__(self, tokens: list[str], limit: int) -> None:
+        self.tokens, self.limit = tokens, limit
+        self.stack: list[int] = []
+        self.depths: list[int] = []
+        self.match: dict[int, int] = {}
 
+    def _close(self, i: int) -> None:
+        if not self.stack or OPENERS[self.tokens[self.stack[-1]]] != self.tokens[i]:
+            raise _Damaged(UNBALANCED)
+        self.match[self.stack.pop()] = i
 
-def _open(stack: list[int], i: int, limit: int) -> None:
-    stack.append(i)
-    if len(stack) > limit:
-        raise _Damaged(f"the brackets nest deeper than {limit} levels")
+    def _open(self, i: int) -> None:
+        self.stack.append(i)
+        if len(self.stack) > self.limit:
+            raise _Damaged(f"the brackets nest deeper than {self.limit} levels")
+
+    def feed(self, i: int) -> None:
+        if self.tokens[i] in CLOSERS:
+            self._close(i)
+        self.depths.append(len(self.stack))
+        if self.tokens[i] in OPENERS:
+            self._open(i)
 
 
 def _depths(tokens: list[str], limit: int) -> tuple[list[int], dict[int, int]]:
-    stack: list[int] = []
-    depths: list[int] = []
-    match: dict[int, int] = {}
-    for i, tok in enumerate(tokens):
-        if tok in CLOSERS:
-            _close(tokens, stack, match, i)
-        depths.append(len(stack))
-        if tok in OPENERS:
-            _open(stack, i, limit)
-    if stack:
+    brackets = _Brackets(tokens, limit)
+    for i in range(len(tokens)):
+        brackets.feed(i)
+    if brackets.stack:
         raise _Damaged(UNBALANCED)
-    return depths, match
+    return brackets.depths, brackets.match
 
 
 class _Sdl(NamedTuple):
@@ -472,8 +479,13 @@ def _documents(root: Path, files: list[dict], limits: Limits) -> tuple[list[Foun
     return out, False
 
 
-def _cut(items: list, limit: int) -> tuple[list, bool]:
-    return items[:limit], len(items) > limit
+class Cut(NamedTuple):
+    kept: object
+    hit: bool
+
+
+def _cut(items: list, limit: int) -> Cut:
+    return Cut(items[:limit], len(items) > limit)
 
 
 def _roots(found: list[Found]) -> dict:
@@ -498,17 +510,20 @@ def _owner_fields(found: list[Found]) -> dict[str, list]:
     return fields
 
 
+def _as_operations(kind: str, rows: list) -> list[dict]:
+    return [{"kind": kind, "name": name, "arguments": args, "document": path} for name, args, path in rows]
+
+
 def _root_operations(roots: dict, fields: dict[str, list]) -> list[dict]:
-    ops = [{"kind": kind, "name": name, "arguments": args, "document": path}
-           for kind, root in roots.items() if root for name, args, path in fields.get(root, [])]
+    ops = [op for kind, root in roots.items() if root for op in _as_operations(kind, fields.get(root, []))]
     return sorted(ops, key=lambda o: (o["kind"], o["name"], o["document"]))
 
 
-def _graphql(found: list[Found], limit: int) -> tuple[dict, bool]:
+def _graphql(found: list[Found], limit: int) -> Cut:
     roots = _roots(found)
-    ops, ops_cut = _cut(_root_operations(roots, _owner_fields(found)), limit)
-    types, types_cut = _cut(_types(found), limit)
-    return {"roots": roots, "operations": ops, "types": types}, ops_cut or types_cut
+    ops = _cut(_root_operations(roots, _owner_fields(found)), limit)
+    types = _cut(_types(found), limit)
+    return Cut({"roots": roots, "operations": ops.kept, "types": types.kept}, ops.hit or types.hit)
 
 
 def _group_unknown(group: str, match: Match) -> str:
@@ -517,12 +532,12 @@ def _group_unknown(group: str, match: Match) -> str:
     return f"group {group}: no capability matches; no proposal"
 
 
-def _groups(ops: list[dict], ids: list[str]) -> tuple[list[dict], list[str]]:
+def _groups(ops: list[dict], ids: list[str]) -> tuple[list[dict], list[str], dict | None]:
     counts = Counter(op["group"] for op in ops)
     matches = {group: match_group(group, ids) for group in sorted(counts)}
     rows = [{"group": g, "operations": counts[g], "match": m.kind, "capability_id": m.capability_id}
             for g, m in matches.items()]
-    return rows, [_group_unknown(g, m) for g, m in matches.items() if not m.capability_id]
+    return rows, [_group_unknown(g, m) for g, m in matches.items() if not m.capability_id], _edits(ops, rows)
 
 
 def _rules(cid: str, ops: list[dict]) -> dict:
@@ -582,16 +597,21 @@ def _sorted_operations(found: list[Found]) -> list[dict]:
 
 
 def _parts(found: list[Found], ids: list[str], limits: Limits) -> tuple[_Parts, bool]:
-    ops, ops_cut = _cut(_sorted_operations(found), limits.operations)
-    graphql, sdl_cut = _graphql([f for f in found if f.sdl], limits.operations)
-    groups, group_unknowns = _groups(ops, ids)
-    return _Parts(found, ops, graphql, groups, group_unknowns, _edits(ops, groups)), ops_cut or sdl_cut
+    ops = _cut(_sorted_operations(found), limits.operations)
+    graphql = _graphql([f for f in found if f.sdl], limits.operations)
+    return _Parts(found, ops.kept, graphql.kept, *_groups(ops.kept, ids)), ops.hit or graphql.hit
+
+
+def _reasons(found: list[Found]) -> list[str]:
+    return [f"{f.entry['path']}: {f.entry['reason']}" for f in found if f.entry["reason"]]
+
+
+def _cut_unknowns(cuts: list[tuple[str, int, bool]]) -> list[str]:
+    return [f"the {what} limit of {n} cut the list" for what, n, hit in cuts if hit]
 
 
 def _unknowns(p: _Parts, cuts: list[tuple[str, int, bool]]) -> list[str]:
-    reasons = [f"{f.entry['path']}: {f.entry['reason']}" for f in p.found if f.entry["reason"]]
-    limits = [f"the {what} limit of {n} cut the list" for what, n, hit in cuts if hit]
-    return reasons + _ref_unknowns(p.ops) + p.group_unknowns + limits
+    return _reasons(p.found) + _ref_unknowns(p.ops) + p.group_unknowns + _cut_unknowns(cuts)
 
 
 def analyze(root: Path, files: list[dict], capability_ids: list[str],
