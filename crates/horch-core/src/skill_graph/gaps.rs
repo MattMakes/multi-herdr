@@ -5,6 +5,8 @@ use serde::{Serialize, Serializer};
 
 use super::graph::{GraphState, LinkType, Origin, SkillGraph, SkillNode, Strength};
 use super::schema::{part_node, skill_node, teammate_node, FindingCode, LogicGraph, Severity};
+use super::search::findability::{ItemKind, Verdict};
+use super::validate::{FindabilityCheck, FindabilityOutcome};
 
 const OVERLOADED_EXPECTS: usize = 3;
 
@@ -17,6 +19,7 @@ pub enum GapKind {
     SingleTeammate,
     OverloadedExpected,
     UnknownSkill,
+    NotFindable,
     Finding(FindingCode),
 }
 
@@ -30,6 +33,7 @@ impl GapKind {
             GapKind::SingleTeammate => "single_teammate",
             GapKind::OverloadedExpected => "overloaded_expected",
             GapKind::UnknownSkill => "unknown_skill",
+            GapKind::NotFindable => "not_findable",
             GapKind::Finding(code) => code.as_str(),
         }
     }
@@ -88,6 +92,49 @@ pub fn build_gap_report(graph: &SkillGraph, telemetry: Option<&TelemetrySummary>
     GapReport { entries }
 }
 
+impl GapReport {
+    pub fn with_not_findable(mut self, checks: &[FindabilityCheck]) -> GapReport {
+        self.entries
+            .extend(checks.iter().filter_map(not_findable_gap));
+        self.entries.sort_by(|a, b| rank(a).cmp(&rank(b)));
+        self
+    }
+
+    pub fn for_skill(mut self, id: &str) -> GapReport {
+        let node = skill_node(id);
+        let parts = format!("{node}#");
+        self.entries
+            .retain(|g| g.node == node || g.node.starts_with(&parts));
+        self
+    }
+}
+
+fn not_findable_gap(check: &FindabilityCheck) -> Option<GapEntry> {
+    let item = &check.item;
+    let node = match item.kind {
+        ItemKind::Skill => skill_node(&item.name),
+        ItemKind::Teammate => teammate_node(&item.name),
+    };
+    let reason = match item.verdict {
+        Verdict::Miss(piece) => piece.as_str(),
+        Verdict::Pass | Verdict::Exempt(_) => return None,
+    };
+    match check.outcome {
+        FindabilityOutcome::Warning => Some(gap(
+            Severity::Medium,
+            GapKind::NotFindable,
+            (node, item.origin),
+            1,
+            format!(
+                "search does not find {} '{}' by its own cues: {reason}",
+                item.kind.as_str(),
+                item.name
+            ),
+        )),
+        FindabilityOutcome::Pass | FindabilityOutcome::Exempt | FindabilityOutcome::Problem => None,
+    }
+}
+
 fn rank(g: &GapEntry) -> (Severity, Reverse<u64>, u8, &'static str, &str, &str) {
     (
         g.severity,
@@ -118,7 +165,8 @@ fn kind_weight(kind: GapKind) -> u8 {
         | GapKind::WeakOnlyCoverage
         | GapKind::SingleTeammate
         | GapKind::OverloadedExpected
-        | GapKind::UnknownSkill => 1,
+        | GapKind::UnknownSkill
+        | GapKind::NotFindable => 1,
     }
 }
 

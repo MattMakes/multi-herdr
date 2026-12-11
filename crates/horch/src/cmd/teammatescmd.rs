@@ -311,6 +311,7 @@ pub fn new(ctx: &RuntimeContext, name: &str, dir: Option<&str>) -> Result<()> {
     std::fs::write(&path, body).with_context(|| format!("writing {}", path.display()))?;
     output::println(&path.display().to_string());
     eprintln!("Edit brief_description first - it is the only field the orchestrator reads.");
+    eprintln!("Then check that search finds it: horch skills graph check --teammate {name}");
     Ok(())
 }
 

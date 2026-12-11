@@ -6,7 +6,9 @@ use clap::Subcommand;
 use horch_core::roster::Phase;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::render::render_step_map;
+use horch_core::skill_graph::search::findability::Verdict;
 use horch_core::skill_graph::search::{SearchRequest, SearchResponse, Searcher, SkillHit};
+use horch_core::skill_graph::validate::{findability, FindabilityCheck};
 use horch_core::skill_graph::{
     self, assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
 };
@@ -125,6 +127,9 @@ pub enum GraphCommand {
     Gaps {
         #[command(flatten)]
         from: GraphSources,
+        /// Print only the rows of this skill.
+        #[arg(long = "skill", value_name = "ID")]
+        skill: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -264,8 +269,9 @@ fn graph(ctx: &RuntimeContext, command: GraphCommand) -> Result<ExitCode> {
             };
             graph_check(&graph_inputs(ctx, &from)?, &targets, json)
         }
-        GraphCommand::Gaps { from, json } => {
-            graph_gaps(&graph_inputs(ctx, &from)?, json).map(|()| ExitCode::SUCCESS)
+        GraphCommand::Gaps { from, skill, json } => {
+            let skill = skill.as_deref().map(unprefixed);
+            graph_gaps(&graph_inputs(ctx, &from)?, skill, json).map(|()| ExitCode::SUCCESS)
         }
     }
 }
@@ -311,11 +317,15 @@ fn graph_check(inputs: &Inputs, targets: &Targets, json: bool) -> Result<ExitCod
             "problems": report.problems,
             "warnings": report.warnings,
             "logic_warnings": report.logic_warnings,
+            "findability": report.findability,
         });
         output::println(&serde_json::to_string_pretty(&view)?);
     } else {
         for p in &report.problems {
             output::println(&format!("{}:{}: {}", p.file.display(), p.line, p.message));
+        }
+        for c in &report.findability {
+            print_findability(c);
         }
     }
     Ok(match verdict {
@@ -327,8 +337,26 @@ fn graph_check(inputs: &Inputs, targets: &Targets, json: bool) -> Result<ExitCod
     })
 }
 
-fn graph_gaps(inputs: &Inputs, json: bool) -> Result<()> {
-    let report = build_gap_report(&assemble(inputs), None);
+fn graph_gaps(inputs: &Inputs, skill: Option<&str>, json: bool) -> Result<()> {
+    let graph = assemble(inputs);
+    let targets = match skill {
+        Some(id) if !graph.skills.contains_key(id) => {
+            return Err(anyhow!("no skill '{id}' in the catalog"));
+        }
+        Some(id) => Targets {
+            skills: vec![id.to_owned()],
+            ..Targets::default()
+        },
+        None => Targets {
+            require_all: true,
+            ..Targets::default()
+        },
+    };
+    let mut report =
+        build_gap_report(&graph, None).with_not_findable(&findability(inputs, &targets));
+    if let Some(id) = skill {
+        report = report.for_skill(id);
+    }
     if json {
         output::println(&serde_json::to_string_pretty(&report)?);
         return Ok(());
@@ -346,6 +374,35 @@ fn graph_gaps(inputs: &Inputs, json: bool) -> Result<()> {
     }
     output::println(&format!("{} gap(s)", report.entries.len()));
     Ok(())
+}
+
+fn verdict_text(verdict: Verdict) -> String {
+    match verdict {
+        Verdict::Pass => "findable".to_owned(),
+        Verdict::Exempt(why) => format!("exempt ({})", why.as_str()),
+        Verdict::Miss(piece) => format!("missing: {}", piece.as_str()),
+    }
+}
+
+fn print_findability(c: &FindabilityCheck) {
+    let item = &c.item;
+    output::println(&format!(
+        "findability {} {}: {} [{}]",
+        item.kind.as_str(),
+        item.name,
+        verdict_text(item.verdict),
+        c.outcome.as_str()
+    ));
+    for p in &item.probes {
+        let rank = p.rank.map_or_else(|| "none".to_owned(), |r| r.to_string());
+        output::println(&format!(
+            "  {} query {:?}: {} rank {rank}, {}",
+            p.side.as_str(),
+            printable(&p.query),
+            p.wanted,
+            if p.passed { "pass" } else { "fail" }
+        ));
+    }
 }
 
 fn unprefixed(id: &str) -> &str {

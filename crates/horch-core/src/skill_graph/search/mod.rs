@@ -14,6 +14,7 @@ use synonyms::Synonyms;
 use teammates::{persona_link_names, seeds, teammate_hits};
 use tokenize::{Folder, Language, Query};
 
+pub mod findability;
 mod index;
 pub mod load_first;
 mod params;
@@ -256,6 +257,10 @@ impl Searcher {
                 return Err(SearchError::UnknownPersona(name.clone()));
             }
         }
+        Ok(self.ranked(request))
+    }
+
+    fn ranked(&self, request: &SearchRequest) -> SearchResponse {
         let query = Query::new(&request.query, &self.language);
         let mut scored = seeds(&self.graph, &self.skills, &query, request);
         propagate(&self.arcs, &mut scored);
@@ -264,12 +269,12 @@ impl Searcher {
             name_persona_links(&self.graph, persona, &mut skills);
         }
         let ranked = teammate_hits(&self.graph, &self.teammates, &scored, &query, request);
-        Ok(SearchResponse {
+        SearchResponse {
             skills,
             teammates: ranked.teammates,
             fallbacks: ranked.fallbacks,
             left_out: ranked.left_out,
             problems: self.graph.problems.clone(),
-        })
+        }
     }
 }

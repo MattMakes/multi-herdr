@@ -3,13 +3,17 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
-use super::graph::{assemble_checked, GraphState, LinkType, SkillGraph, SkillNode, TeammateNode};
+use super::graph::{
+    assemble_checked, GraphState, LinkType, Origin, SkillGraph, SkillNode, TeammateNode,
+};
 use super::loader::{Inputs, SkillSource};
 use super::render::one_line;
 use super::schema::{
     is_kebab_id, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE, SCHEMA_VERSION,
 };
 use super::search::check_word_lists;
+use super::search::findability::{Findability, Finder, Verdict};
+use super::search::Searcher;
 use super::SkillGraphValidationError;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -60,23 +64,87 @@ pub struct Targets {
     pub require_all: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindabilityOutcome {
+    Pass,
+    Exempt,
+    Problem,
+    Warning,
+}
+
+impl FindabilityOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FindabilityOutcome::Pass => "pass",
+            FindabilityOutcome::Exempt => "exempt",
+            FindabilityOutcome::Problem => "problem",
+            FindabilityOutcome::Warning => "warning",
+        }
+    }
+
+    fn of(item: &Findability) -> FindabilityOutcome {
+        match (item.verdict, item.origin) {
+            (Verdict::Pass, Origin::Builtin | Origin::User) => FindabilityOutcome::Pass,
+            (Verdict::Exempt(_), Origin::Builtin | Origin::User) => FindabilityOutcome::Exempt,
+            (Verdict::Miss(_), Origin::Builtin) => FindabilityOutcome::Problem,
+            (Verdict::Miss(_), Origin::User) => FindabilityOutcome::Warning,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FindabilityCheck {
+    #[serde(flatten)]
+    pub item: Findability,
+    pub outcome: FindabilityOutcome,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CheckReport {
     pub problems: Vec<ValidationProblem>,
     pub warnings: Vec<StaleWarning>,
     pub logic_warnings: Vec<LogicWarning>,
+    pub findability: Vec<FindabilityCheck>,
 }
 
 impl CheckReport {
     pub fn verdict(&self) -> Result<(), SkillGraphValidationError> {
-        if self.problems.is_empty() {
+        let problems = self.problems.len()
+            + self
+                .findability
+                .iter()
+                .filter(|c| c.outcome == FindabilityOutcome::Problem)
+                .count();
+        if problems == 0 {
             Ok(())
         } else {
-            Err(SkillGraphValidationError::Invalid {
-                problems: self.problems.len(),
-            })
+            Err(SkillGraphValidationError::Invalid { problems })
         }
     }
+}
+
+pub fn findability(inputs: &Inputs, targets: &Targets) -> Vec<FindabilityCheck> {
+    let searcher = Searcher::new(inputs);
+    let graph = searcher.graph();
+    let (skills, teammates): (Vec<String>, Vec<String>) = if targets.require_all {
+        (
+            graph.skills.keys().cloned().collect(),
+            graph.teammates.keys().cloned().collect(),
+        )
+    } else {
+        (targets.skills.clone(), targets.teammates.clone())
+    };
+    let mut finder = Finder::new(&searcher);
+    let mut found: Vec<Findability> = skills.iter().filter_map(|id| finder.skill(id)).collect();
+    found.extend(teammates.iter().filter_map(|name| finder.teammate(name)));
+    found
+        .into_iter()
+        .map(|item| FindabilityCheck {
+            outcome: FindabilityOutcome::of(&item),
+            item,
+        })
+        .collect()
 }
 
 pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
@@ -110,6 +178,7 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
             problems,
             warnings,
             logic_warnings,
+            findability: findability(inputs, targets),
         },
         &graph,
         targets,
