@@ -398,8 +398,9 @@ fn mut_75_at_most_4_teammates_start_together() {
     for n in 1..=6 {
         let extra = format!("extra-{n}");
         f.described(&extra, "An unrelated skill.", None);
-        f.teammate(
+        f.briefed_teammate(
             &format!("crew-{n}"),
+            "A kiwi crew.",
             &format!("skills: [kiwi-check, {extra}]\n"),
         );
     }

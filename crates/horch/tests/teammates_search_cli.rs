@@ -21,7 +21,7 @@ const TEAMMATES: &[(&str, &str, &str)] = &[
     ),
     (
         "strong-dev",
-        "A search teammate.",
+        "A kiwi search teammate.",
         "skills: [kiwi-check, kiwi-peel]\n",
     ),
     (
@@ -297,7 +297,7 @@ const CLOSING_LINE: &str = "Start these together: write 1 ticket for the part of
 fn with_pair_dev(f: &Fixture) {
     std::fs::write(
         f.root.join("teammates/pair-dev.md"),
-        "---\nname: pair-dev\nbrief_description: Kiwi crates.\nagent: claude\nmodel: opus\nskills: [kiwi-check]\n---\nbody\n",
+        "---\nname: pair-dev\nbrief_description: Kiwi ripeness crates.\nagent: claude\nmodel: opus\nskills: [kiwi-check]\n---\nbody\n",
     )
     .unwrap();
 }

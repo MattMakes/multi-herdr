@@ -86,6 +86,8 @@ mod skill_graph;
 mod skill_search_rank;
 #[path = "skills_catalog.rs"]
 mod skills_catalog;
+#[path = "start_together_rank.rs"]
+mod start_together_rank;
 #[path = "status_parked_disk.rs"]
 mod status_parked_disk;
 #[path = "taskledger_queue.rs"]

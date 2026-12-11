@@ -5,8 +5,8 @@ use super::super::schema::teammate_node;
 use super::index::{Corpus, Cue, Doc, Field};
 use super::params::{
     link_weight, ELIGIBLE_IDENTITY_WORDS, FALLBACKS, PERSONA_SCALE, PROJECT_BOOST,
-    START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS, TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED,
-    WHEN_UNMATCHED,
+    START_TOGETHER_IDENTITY_WORDS, START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS,
+    TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED, WHEN_UNMATCHED,
 };
 use super::score::text_match;
 use super::tokenize::Query;
@@ -310,6 +310,13 @@ fn gating_skills<'g>(r: &Ranking<'g>, name: &'g str) -> BTreeSet<&'g str> {
         .collect()
 }
 
+fn names_the_work(r: &Ranking, name: &str) -> bool {
+    r.corpus
+        .docs
+        .get(name)
+        .is_some_and(|doc| identity_words(doc, r.query) >= START_TOGETHER_IDENTITY_WORDS)
+}
+
 fn start_together(r: &Ranking, ranked: &[TeammateHit]) -> Vec<String> {
     let eligible: Vec<&TeammateHit> = ranked
         .iter()
@@ -321,6 +328,9 @@ fn start_together(r: &Ranking, ranked: &[TeammateHit]) -> Vec<String> {
     let floor = START_TOGETHER_SHARE * first.score;
     let mut kept: Vec<(&str, BTreeSet<&str>)> = Vec::new();
     for hit in eligible.iter().take_while(|h| h.score >= floor) {
+        if !names_the_work(r, &hit.name) {
+            continue;
+        }
         let gating = gating_skills(r, &hit.name);
         let same_job = !gating.is_empty() && kept.iter().any(|(_, links)| *links == gating);
         if !same_job {
