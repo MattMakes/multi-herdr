@@ -631,6 +631,9 @@ topics:
             brief_description: String::new(),
             persona: String::new(),
             skill_links: BTreeMap::new(),
+            offered: true,
+            offer_when: Vec::new(),
+            generic: false,
         };
         (name.into(), node)
     }

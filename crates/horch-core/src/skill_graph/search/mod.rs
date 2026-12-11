@@ -32,6 +32,7 @@ pub struct SearchRequest {
     pub project: Option<ProjectFacts>,
     pub skill_limit: usize,
     pub teammate_limit: usize,
+    pub eligibility: bool,
 }
 
 impl SearchRequest {
@@ -42,8 +43,45 @@ impl SearchRequest {
             project: None,
             skill_limit: 10,
             teammate_limit: 5,
+            eligibility: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TeammateClass {
+    Eligible,
+    Related,
+}
+
+impl TeammateClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TeammateClass::Eligible => "eligible",
+            TeammateClass::Related => "related",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftOutReason {
+    NotOffered,
+}
+
+impl LeftOutReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LeftOutReason::NotOffered => "not_offered",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LeftOut {
+    pub count: usize,
+    pub reason: LeftOutReason,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -66,12 +104,18 @@ pub struct TeammateHit {
     pub score: f64,
     pub components: ScoreBreakdown,
     pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class: Option<TeammateClass>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SearchResponse {
     pub skills: Vec<SkillHit>,
     pub teammates: Vec<TeammateHit>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<TeammateHit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<LeftOut>,
     #[serde(skip)]
     pub problems: Vec<ValidationProblem>,
 }
@@ -193,9 +237,12 @@ impl Searcher {
         if let Some(persona) = &request.persona {
             name_persona_links(&self.graph, persona, &mut skills);
         }
+        let ranked = teammate_hits(&self.graph, &self.teammates, &scored, &query, request);
         Ok(SearchResponse {
             skills,
-            teammates: teammate_hits(&self.graph, &self.teammates, &scored, &query, request),
+            teammates: ranked.teammates,
+            fallbacks: ranked.fallbacks,
+            left_out: ranked.left_out,
             problems: self.graph.problems.clone(),
         })
     }

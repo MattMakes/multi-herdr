@@ -33,3 +33,6 @@ pub(super) fn link_weight(link_type: LinkType) -> f64 {
         LinkType::Blocks => 0.0,
     }
 }
+
+pub(super) const ELIGIBLE_IDENTITY_WORDS: usize = 2;
+pub(super) const FALLBACKS: usize = 3;

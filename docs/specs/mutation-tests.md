@@ -162,6 +162,11 @@ Each subsection holds the rows of 1 change. The rules of section 2 apply to ever
 
 | ID | Requirement | Mutation | Notes |
 | --- | --- | --- | --- |
+| MUT-28 | A teammate that is not offered, or whose `offer_when` does not match the project, is left out and counted. | In `TeammateNode::offered_in` (`horch-core/src/skill_graph/graph.rs`), pass `offered: true`. Then pass an empty `offer_when`. In `teammate_hits` (`search/teammates.rs`), report a count of 0. | `mut_28_a_teammate_not_offered_or_off_project_is_left_out_and_counted` kills the 3 runs. The teammate that is not offered would rank first. `TeammateNode::offered_in` calls the roster rule `offered_in` and holds no copy of it. |
+| MUT-29 | A strong link gives `eligible`. A weak link or an unmatched conditional link gives `related`. | In `gives_eligible` (`search/teammates.rs`), return true for every link type. Then return true for every `conditional` link. | `mut_29_a_strong_link_gives_eligible_and_a_weak_link_gives_related` kills the 1st run. `mut_29_a_conditional_link_is_strong_only_when_its_when_matches` kills the 2nd. Both teammates of each test link the same skill. |
+| MUT-30 | A `brief_description` match needs 2 query words for `eligible`. | Set `ELIGIBLE_IDENTITY_WORDS` (`search/params.rs`) to 1. | `mut_30_a_brief_description_needs_2_query_words_for_eligible` kills it. |
+| MUT-31 | Generic teammates appear only in `fallbacks`. | In `place` (`search/teammates.rs`), put a generic teammate in the main list. | `mut_31_a_generic_teammate_is_only_in_the_fallbacks` kills it. The generic teammate would rank first. |
+| MUT-39 | `--limit` sets the number of teammates, and `--file` adds the ticket text to the query. | In `search` (`horch/src/cmd/teammatescmd.rs`), apply the limit to skills. In `query_text`, ignore the file. | `mut_39_limit_sets_the_number_of_teammates_and_not_of_skills` kills the 1st run with a limit of 1. `mut_39_file_adds_the_ticket_text_to_the_query` kills the 2nd. |
 
 
 ### 7.4 Confident match

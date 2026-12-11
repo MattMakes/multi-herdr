@@ -1,13 +1,17 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use horch_core::harness::HarnessKind;
-use horch_core::roster::{model_takes_effort, Roster, Teammate, TEMPLATE};
+use horch_core::roster::{model_takes_effort, ProjectFacts, Roster, Teammate, TEMPLATE};
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::search::{
+    LeftOut, SearchRequest, SearchResponse, Searcher, SkillHit, TeammateHit,
+};
 use horch_core::usage;
 use serde::Serialize;
 
+use super::skillscmd::{self, GraphSources};
 use crate::output;
 
 pub fn list(ctx: &RuntimeContext, json: bool) -> Result<()> {
@@ -479,4 +483,132 @@ mod tests {
             .expect("template must load as a teammate");
         assert_eq!(roster.require("scratch").unwrap().name, "scratch");
     }
+}
+
+#[derive(clap::Subcommand)]
+pub enum TeammatesCommand {
+    /// Rank the teammates that can take a task text: eligible, then related,
+    /// then the generic fallbacks, a count of the teammates left out, and the
+    /// skill hits of the same text. Local and deterministic.
+    Search(SearchArgs),
+}
+
+#[derive(clap::Args)]
+pub struct SearchArgs {
+    text: String,
+    /// Add the text of this ticket file to the query.
+    #[arg(long, value_name = "TICKET")]
+    file: Option<PathBuf>,
+    /// Offer the teammates for this folder. Default: the project folder.
+    #[arg(long, value_name = "DIR")]
+    project: Option<PathBuf>,
+    /// The number of teammates to print. Default: 5.
+    #[arg(long, value_name = "N")]
+    limit: Option<usize>,
+    #[command(flatten)]
+    from: GraphSources,
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Serialize)]
+struct SearchView<'a> {
+    teammates: &'a [TeammateHit],
+    fallbacks: &'a [TeammateHit],
+    left_out: Option<LeftOut>,
+    skills: &'a [SkillHit],
+}
+
+pub fn run(ctx: &RuntimeContext, command: TeammatesCommand) -> Result<()> {
+    match command {
+        TeammatesCommand::Search(args) => search(ctx, &args),
+    }
+}
+
+fn search(ctx: &RuntimeContext, args: &SearchArgs) -> Result<()> {
+    let mut request = SearchRequest::new(&query_text(args)?);
+    request.eligibility = true;
+    request.project = project_facts(ctx, args.project.as_deref());
+    if let Some(limit) = args.limit {
+        request.teammate_limit = limit;
+    }
+    let inputs = skillscmd::graph_inputs(ctx, &args.from)?;
+    let response = Searcher::new(&inputs).search(&request)?;
+    skillscmd::warn_problems(&response);
+    if args.json {
+        let view = SearchView {
+            teammates: &response.teammates,
+            fallbacks: &response.fallbacks,
+            left_out: response.left_out,
+            skills: &response.skills,
+        };
+        output::println(&serde_json::to_string_pretty(&view)?);
+    } else {
+        print_search(&response);
+    }
+    Ok(())
+}
+
+fn query_text(args: &SearchArgs) -> Result<String> {
+    let Some(file) = &args.file else {
+        return Ok(args.text.clone());
+    };
+    let ticket = std::fs::read_to_string(file)
+        .with_context(|| format!("reading the ticket {}", file.display()))?;
+    Ok(format!("{}\n{ticket}", args.text))
+}
+
+fn project_facts(ctx: &RuntimeContext, given: Option<&Path>) -> Option<ProjectFacts> {
+    let dir = match given {
+        Some(dir) => dir.to_path_buf(),
+        None => match ctx.paths.project() {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("warning: no project folder: {e:#}; every teammate is offered");
+                return None;
+            }
+        },
+    };
+    match std::fs::read_dir(&dir) {
+        Ok(_) => Some(horch::project::project_facts(&dir)),
+        Err(e) => {
+            eprintln!(
+                "warning: cannot read the project folder {}: {e}; every teammate is offered",
+                dir.display()
+            );
+            None
+        }
+    }
+}
+
+fn print_search(response: &SearchResponse) {
+    let reasons: Vec<String> = response
+        .teammates
+        .iter()
+        .map(|h| match h.class {
+            Some(class) => format!("{}; {}", class.as_str(), h.reason),
+            None => h.reason.clone(),
+        })
+        .collect();
+    let teammates: Vec<_> = response
+        .teammates
+        .iter()
+        .zip(&reasons)
+        .map(|(h, reason)| (h.name.as_str(), h.score, reason.as_str()))
+        .collect();
+    skillscmd::print_hits("teammates", &teammates);
+    let fallbacks: Vec<_> = response
+        .fallbacks
+        .iter()
+        .map(|h| (h.name.as_str(), h.score, h.reason.as_str()))
+        .collect();
+    skillscmd::print_hits("fallbacks", &fallbacks);
+    if let Some(left_out) = response.left_out {
+        output::println(&format!(
+            "{} teammates left out: {}",
+            left_out.count,
+            left_out.reason.as_str()
+        ));
+    }
+    skillscmd::print_skill_hits(&response.skills);
 }

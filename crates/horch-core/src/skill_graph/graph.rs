@@ -7,7 +7,7 @@ use super::loader::{Inputs, SkillSource, TeammateSource};
 use super::schema::{skill_node, teammate_node, LinkClass, LogicGraph};
 use super::validate::ValidationProblem;
 use crate::roster::teammate::{LinkWhenPredicate, SkillLinkSpec};
-use crate::roster::Teammate;
+use crate::roster::{offered_in, ProjectFacts, Teammate};
 use crate::skills::activation::plan_activation;
 use crate::skills::{InvocationPolicy, SkillCatalog};
 
@@ -102,6 +102,20 @@ pub struct TeammateNode {
     #[serde(skip)]
     pub persona: String,
     pub skill_links: BTreeMap<String, SkillLinkSpec>,
+    pub offered: bool,
+    pub offer_when: Vec<String>,
+    pub generic: bool,
+}
+
+impl TeammateNode {
+    pub fn offered_in(&self, facts: Option<&ProjectFacts>) -> bool {
+        let offer = Teammate {
+            offered: self.offered,
+            offer_when: self.offer_when.clone(),
+            ..Teammate::default()
+        };
+        offered_in(&offer, facts)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -172,6 +186,9 @@ pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationPr
                 brief_description: teammate.brief_description,
                 persona: teammate.persona,
                 skill_links: teammate.skill_links,
+                offered: teammate.offered,
+                offer_when: teammate.offer_when,
+                generic: teammate.generic,
             },
         );
     }

@@ -1,4 +1,6 @@
+use super::golden::{golden_queries, Needs};
 use super::*;
+use horch_core::skill_graph::search::{LeftOut, LeftOutReason, TeammateClass};
 
 #[test]
 fn search_persona_does_not_rank_the_teammates() {
@@ -113,4 +115,190 @@ fn search_gives_a_teammate_nothing_for_a_blocks_link() {
         "{:?}",
         response.teammates
     );
+}
+
+fn orchard() -> Fixture {
+    let f = Fixture::new();
+    f.described("kiwi-check", "Check kiwi ripeness.", None);
+    f.described("mango-sort", "Sort mango crates.", None);
+    f.briefed_teammate(
+        "hidden-dev",
+        "Kiwi ripeness checks.",
+        "offered: false\nskills: [kiwi-check, mango-sort]\n",
+    );
+    f.briefed_teammate(
+        "unreal-dev",
+        "Kiwi ripeness checks.",
+        "offer_when: [\"*.uproject\"]\nskills: [kiwi-check, mango-sort]\n",
+    );
+    f.teammate("strong-dev", "skills: [kiwi-check]\n");
+    f.teammate("weak-dev", "available_skills: [kiwi-check]\n");
+    f.teammate(
+        "cond-match-dev",
+        "skills_when:\n  \"*.kiwi\": [kiwi-check]\n",
+    );
+    f.teammate(
+        "cond-miss-dev",
+        "skills_when:\n  \"*.melon\": [kiwi-check]\n",
+    );
+    f.briefed_teammate(
+        "brief-two-dev",
+        "Papaya and guava orchards.",
+        "skills: []\n",
+    );
+    f.briefed_teammate("brief-one-dev", "Papaya groves.", "skills: []\n");
+    f.briefed_teammate(
+        "any-dev",
+        "Kiwi ripeness and papaya guava work of any kind.",
+        "generic: true\nskills: [kiwi-check, mango-sort]\n",
+    );
+    f
+}
+
+fn eligible_search(f: &Fixture, text: &str) -> SearchResponse {
+    let mut request = SearchRequest::new(text);
+    request.eligibility = true;
+    request.teammate_limit = 20;
+    request.project = Some(ProjectFacts::from_names(["Cargo.toml", "farm.kiwi"]));
+    f.search(&request)
+}
+
+fn class_of(response: &SearchResponse, name: &str) -> Option<TeammateClass> {
+    response
+        .teammates
+        .iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("no teammate {name} in {:?}", teammate_names(response)))
+        .class
+}
+
+#[test]
+fn mut_28_a_teammate_not_offered_or_off_project_is_left_out_and_counted() {
+    let f = orchard();
+    let response = eligible_search(&f, "kiwi ripeness");
+    let names = teammate_names(&response);
+    assert!(!names.contains(&"hidden-dev"), "{names:?}");
+    assert!(!names.contains(&"unreal-dev"), "{names:?}");
+    assert_eq!(
+        response.left_out,
+        Some(LeftOut {
+            count: 2,
+            reason: LeftOutReason::NotOffered
+        })
+    );
+}
+
+#[test]
+fn mut_29_a_strong_link_gives_eligible_and_a_weak_link_gives_related() {
+    let f = orchard();
+    let response = eligible_search(&f, "kiwi ripeness");
+    assert_eq!(
+        class_of(&response, "strong-dev"),
+        Some(TeammateClass::Eligible)
+    );
+    assert_eq!(
+        class_of(&response, "weak-dev"),
+        Some(TeammateClass::Related)
+    );
+}
+
+#[test]
+fn mut_29_a_conditional_link_is_strong_only_when_its_when_matches() {
+    let f = orchard();
+    let response = eligible_search(&f, "kiwi ripeness");
+    assert_eq!(
+        class_of(&response, "cond-match-dev"),
+        Some(TeammateClass::Eligible)
+    );
+    assert_eq!(
+        class_of(&response, "cond-miss-dev"),
+        Some(TeammateClass::Related)
+    );
+    let matched = response
+        .teammates
+        .iter()
+        .find(|t| t.name == "cond-match-dev")
+        .unwrap();
+    assert!(matched.reason.contains("*.kiwi"), "{}", matched.reason);
+}
+
+#[test]
+fn mut_30_a_brief_description_needs_2_query_words_for_eligible() {
+    let f = orchard();
+    let response = eligible_search(&f, "papaya guava");
+    assert_eq!(
+        class_of(&response, "brief-two-dev"),
+        Some(TeammateClass::Eligible)
+    );
+    assert_eq!(
+        class_of(&response, "brief-one-dev"),
+        Some(TeammateClass::Related)
+    );
+}
+
+#[test]
+fn mut_31_a_generic_teammate_is_only_in_the_fallbacks() {
+    let f = orchard();
+    let response = eligible_search(&f, "kiwi ripeness");
+    assert!(
+        !teammate_names(&response).contains(&"any-dev"),
+        "{:?}",
+        teammate_names(&response)
+    );
+    let fallbacks: Vec<&str> = response.fallbacks.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(fallbacks, ["any-dev"]);
+    assert_eq!(response.fallbacks[0].class, None);
+}
+
+#[test]
+fn search_without_eligibility_ranks_every_teammate() {
+    let f = orchard();
+    let mut request = SearchRequest::new("kiwi ripeness");
+    request.teammate_limit = 20;
+    request.project = Some(ProjectFacts::from_names(["Cargo.toml", "farm.kiwi"]));
+    let response = f.search(&request);
+    let names = teammate_names(&response);
+    for name in ["hidden-dev", "unreal-dev", "any-dev"] {
+        assert!(names.contains(&name), "{name} not in {names:?}");
+    }
+    assert!(response.teammates.iter().all(|t| t.class.is_none()));
+    assert!(response.fallbacks.is_empty());
+    assert_eq!(response.left_out, None);
+}
+
+fn bundled_teammate_searcher() -> Searcher {
+    let catalog = horch_core::skills::SkillCatalog::bundled().unwrap();
+    let roster = horch_core::roster::Roster::builtin().unwrap();
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )
+    .unwrap();
+    Searcher::new(&inputs)
+}
+
+#[test]
+fn every_bm25_golden_teammate_is_eligible_in_the_top_3() {
+    let searcher = bundled_teammate_searcher();
+    let mut misses = Vec::new();
+    for q in golden_queries()
+        .into_iter()
+        .filter(|q| q.needs == Needs::Bm25 && !q.teammates.is_empty())
+    {
+        let mut request = SearchRequest::new(&q.query);
+        request.eligibility = true;
+        let response = searcher.search(&request).unwrap();
+        let top: Vec<(&str, Option<TeammateClass>)> = response
+            .teammates
+            .iter()
+            .take(3)
+            .map(|t| (t.name.as_str(), t.class))
+            .collect();
+        for teammate in &q.teammates {
+            if !top.contains(&(teammate.as_str(), Some(TeammateClass::Eligible))) {
+                misses.push(format!("{}: {teammate} not eligible in {top:?}", q.id));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }

@@ -6,7 +6,7 @@ use clap::Subcommand;
 use horch_core::roster::Phase;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::render::render_step_map;
-use horch_core::skill_graph::search::{SearchRequest, Searcher};
+use horch_core::skill_graph::search::{SearchRequest, SearchResponse, Searcher, SkillHit};
 use horch_core::skill_graph::{
     self, assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
 };
@@ -198,28 +198,12 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
 
 fn skill_search(searcher: &Searcher, request: &SearchRequest, json: bool) -> Result<()> {
     let response = searcher.search(request)?;
-    for p in &response.problems {
-        eprintln!("warning: {}:{}: {}", p.file.display(), p.line, p.message);
-    }
+    warn_problems(&response);
     if json {
         output::println(&serde_json::to_string_pretty(&response)?);
         return Ok(());
     }
-    let reasons: Vec<String> = response
-        .skills
-        .iter()
-        .map(|h| match &h.link {
-            Some(link) => format!("link {link}; {}", h.reason),
-            None => h.reason.clone(),
-        })
-        .collect();
-    let skills: Vec<_> = response
-        .skills
-        .iter()
-        .zip(&reasons)
-        .map(|(h, reason)| (h.id.as_str(), h.score, reason.as_str()))
-        .collect();
-    print_hits("skills", &skills);
+    print_skill_hits(&response.skills);
     let teammates: Vec<_> = response
         .teammates
         .iter()
@@ -229,7 +213,29 @@ fn skill_search(searcher: &Searcher, request: &SearchRequest, json: bool) -> Res
     Ok(())
 }
 
-fn print_hits(title: &str, hits: &[(&str, f64, &str)]) {
+pub(super) fn print_skill_hits(hits: &[SkillHit]) {
+    let reasons: Vec<String> = hits
+        .iter()
+        .map(|h| match &h.link {
+            Some(link) => format!("link {link}; {}", h.reason),
+            None => h.reason.clone(),
+        })
+        .collect();
+    let skills: Vec<_> = hits
+        .iter()
+        .zip(&reasons)
+        .map(|(h, reason)| (h.id.as_str(), h.score, reason.as_str()))
+        .collect();
+    print_hits("skills", &skills);
+}
+
+pub(super) fn warn_problems(response: &SearchResponse) {
+    for p in &response.problems {
+        eprintln!("warning: {}:{}: {}", p.file.display(), p.line, p.message);
+    }
+}
+
+pub(super) fn print_hits(title: &str, hits: &[(&str, f64, &str)]) {
     output::println(&format!("{title} ({}):", hits.len()));
     for (at, (name, score, reason)) in hits.iter().enumerate() {
         output::println(&format!(
@@ -264,7 +270,7 @@ fn graph(ctx: &RuntimeContext, command: GraphCommand) -> Result<ExitCode> {
     }
 }
 
-fn graph_inputs(ctx: &RuntimeContext, from: &GraphSources) -> Result<Inputs> {
+pub(super) fn graph_inputs(ctx: &RuntimeContext, from: &GraphSources) -> Result<Inputs> {
     let catalog;
     let skills = match &from.skills_dir {
         Some(dir) => SkillsFrom::Dir(dir),

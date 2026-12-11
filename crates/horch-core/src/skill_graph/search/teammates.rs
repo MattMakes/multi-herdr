@@ -1,15 +1,18 @@
 use std::collections::BTreeMap;
 
-use super::super::graph::{LinkType, SkillGraph, TeammateLink};
+use super::super::graph::{LinkType, SkillGraph, TeammateLink, TeammateNode};
 use super::super::schema::teammate_node;
-use super::index::{Corpus, Doc};
+use super::index::{Corpus, Cue, Doc, Field};
 use super::params::{
-    link_weight, PERSONA_SCALE, PROJECT_BOOST, TEAMMATE_LINKS, TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED,
-    WHEN_UNMATCHED,
+    link_weight, ELIGIBLE_IDENTITY_WORDS, FALLBACKS, PERSONA_SCALE, PROJECT_BOOST, TEAMMATE_LINKS,
+    TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED, WHEN_UNMATCHED,
 };
 use super::score::text_match;
 use super::tokenize::Query;
-use super::{by_score, is_candidate, ScoreBreakdown, Scored, SearchRequest, TeammateHit};
+use super::{
+    by_score, is_candidate, LeftOut, LeftOutReason, ScoreBreakdown, Scored, SearchRequest,
+    TeammateClass, TeammateHit,
+};
 use crate::roster::teammate::LinkWhenPredicate;
 use crate::roster::ProjectFacts;
 
@@ -97,27 +100,73 @@ pub(super) fn seeds(
     out
 }
 
-fn when_factor(link: &TeammateLink, query: &Query, project: Option<&ProjectFacts>) -> f64 {
-    let conditions: Vec<&LinkWhenPredicate> = link
-        .when
-        .iter()
-        .filter(|p| **p != LinkWhenPredicate::Always)
-        .collect();
-    if conditions.is_empty() {
-        return 1.0;
-    }
-    let matched = conditions.iter().any(|p| match p {
+enum WhenState<'l> {
+    Unconditional,
+    Matched(&'l str),
+    Unmatched,
+}
+
+fn matched_condition<'l>(
+    predicate: &'l LinkWhenPredicate,
+    query: &Query,
+    project: Option<&ProjectFacts>,
+) -> Option<&'l str> {
+    let matched = match predicate {
         LinkWhenPredicate::FileGlob(glob) => project.is_some_and(|f| f.has_match(glob)),
         LinkWhenPredicate::TicketKeyword(text) | LinkWhenPredicate::Event(text) => {
             query.holds_all(text)
         }
         LinkWhenPredicate::Phase(phase) => query.words.contains(phase.as_str()),
         LinkWhenPredicate::Always => true,
-    });
-    if matched {
-        WHEN_MATCHED
-    } else {
-        WHEN_UNMATCHED
+    };
+    matched.then_some(match predicate {
+        LinkWhenPredicate::FileGlob(text)
+        | LinkWhenPredicate::TicketKeyword(text)
+        | LinkWhenPredicate::Event(text) => text.as_str(),
+        LinkWhenPredicate::Phase(phase) => phase.as_str(),
+        LinkWhenPredicate::Always => "always",
+    })
+}
+
+fn when_state<'l>(
+    link: &'l TeammateLink,
+    query: &Query,
+    project: Option<&ProjectFacts>,
+) -> WhenState<'l> {
+    let mut conditions = link
+        .when
+        .iter()
+        .filter(|p| **p != LinkWhenPredicate::Always)
+        .peekable();
+    if conditions.peek().is_none() {
+        return WhenState::Unconditional;
+    }
+    conditions
+        .find_map(|p| matched_condition(p, query, project))
+        .map_or(WhenState::Unmatched, WhenState::Matched)
+}
+
+fn when_factor(state: &WhenState) -> f64 {
+    match state {
+        WhenState::Unconditional => 1.0,
+        WhenState::Matched(_) => WHEN_MATCHED,
+        WhenState::Unmatched => WHEN_UNMATCHED,
+    }
+}
+
+fn gives_eligible(link_type: LinkType, state: &WhenState) -> bool {
+    match link_type {
+        LinkType::Expects | LinkType::InPhase => true,
+        LinkType::Conditional => matches!(state, WhenState::Matched(_)),
+        LinkType::MayUse | LinkType::BodyRef | LinkType::Blocks => false,
+    }
+}
+
+fn link_label(skill: &str, link_type: LinkType, state: &WhenState) -> String {
+    let name = link_type_name(link_type);
+    match state {
+        WhenState::Matched(condition) => format!("{skill} ({name} when {condition})"),
+        WhenState::Unconditional | WhenState::Unmatched => format!("{skill} ({name})"),
     }
 }
 
@@ -127,12 +176,14 @@ struct Ranking<'a> {
     scored: &'a BTreeMap<String, Scored>,
     query: &'a Query,
     project: Option<&'a ProjectFacts>,
+    eligibility: bool,
 }
 
 struct LinkUse {
     total: f64,
     components: ScoreBreakdown,
     label: String,
+    eligible: bool,
 }
 
 fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
@@ -145,13 +196,15 @@ fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
             persona: 0.0,
             ..s.components
         };
-        let factor = link_weight(link.link_type) * when_factor(link, r.query, r.project);
+        let state = when_state(link, r.query, r.project);
+        let factor = link_weight(link.link_type) * when_factor(&state);
         let mut components = ScoreBreakdown::default();
         components.add_scaled(&relevance, factor);
         used.push(LinkUse {
             total: components.total(),
             components,
-            label: format!("{skill} ({})", link_type_name(link.link_type)),
+            label: link_label(skill, link.link_type, &state),
+            eligible: gives_eligible(link.link_type, &state),
         });
     }
     used.sort_by(|a, b| {
@@ -159,12 +212,34 @@ fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
             .total_cmp(&a.total)
             .then_with(|| a.label.cmp(&b.label))
     });
-    used.truncate(TEAMMATE_LINKS);
     used
 }
 
+fn identity_words(doc: &Doc, query: &Query) -> usize {
+    let identity: Vec<&Cue> = doc
+        .cues
+        .iter()
+        .filter(|c| c.field == Field::TeammateName || c.field == Field::BriefDescription)
+        .collect();
+    query
+        .words
+        .iter()
+        .filter(|w| identity.iter().any(|c| c.holds(w)))
+        .count()
+}
+
+fn class_of(eligible_link: bool, identity_words: usize) -> TeammateClass {
+    if eligible_link || identity_words >= ELIGIBLE_IDENTITY_WORDS {
+        TeammateClass::Eligible
+    } else {
+        TeammateClass::Related
+    }
+}
+
 fn teammate_hit(r: &Ranking, name: &str, doc: &Doc) -> Option<TeammateHit> {
-    let used = link_uses(r, name);
+    let mut used = link_uses(r, name);
+    let eligible_link = used.iter().any(|u| u.eligible);
+    used.truncate(TEAMMATE_LINKS);
     let mut components = ScoreBreakdown::default();
     for u in &used {
         components.add_scaled(&u.components, 1.0);
@@ -188,7 +263,41 @@ fn teammate_hit(r: &Ranking, name: &str, doc: &Doc) -> Option<TeammateHit> {
         score,
         components,
         reason: reason.join("; "),
+        class: r
+            .eligibility
+            .then(|| class_of(eligible_link, identity_words(doc, r.query))),
     })
+}
+
+pub(super) struct Ranked {
+    pub(super) teammates: Vec<TeammateHit>,
+    pub(super) fallbacks: Vec<TeammateHit>,
+    pub(super) left_out: Option<LeftOut>,
+}
+
+enum Place {
+    LeftOut,
+    Fallback,
+    Main,
+}
+
+fn place(request: &SearchRequest, node: &TeammateNode) -> Place {
+    if !request.eligibility {
+        return Place::Main;
+    }
+    if !node.offered_in(request.project.as_ref()) {
+        Place::LeftOut
+    } else if node.generic {
+        Place::Fallback
+    } else {
+        Place::Main
+    }
+}
+
+fn by_class_then_score(a: &TeammateHit, b: &TeammateHit) -> std::cmp::Ordering {
+    a.class
+        .cmp(&b.class)
+        .then_with(|| by_score(|h: &TeammateHit| h.score, |h| &h.name)(a, b))
 }
 
 pub(super) fn teammate_hits(
@@ -197,20 +306,46 @@ pub(super) fn teammate_hits(
     scored: &BTreeMap<String, Scored>,
     query: &Query,
     request: &SearchRequest,
-) -> Vec<TeammateHit> {
+) -> Ranked {
     let r = Ranking {
         graph,
         corpus,
         scored,
         query,
         project: request.project.as_ref(),
+        eligibility: request.eligibility,
     };
-    let mut hits: Vec<TeammateHit> = corpus
-        .docs
-        .iter()
-        .filter_map(|(name, doc)| teammate_hit(&r, name, doc))
-        .collect();
-    hits.sort_by(by_score(|h: &TeammateHit| h.score, |h| &h.name));
-    hits.truncate(request.teammate_limit);
-    hits
+    let mut ranked = Ranked {
+        teammates: Vec::new(),
+        fallbacks: Vec::new(),
+        left_out: None,
+    };
+    let mut left_out = 0;
+    for (name, doc) in &corpus.docs {
+        let place = place(request, &graph.teammates[name]);
+        if let Place::LeftOut = place {
+            left_out += 1;
+            continue;
+        }
+        let Some(mut hit) = teammate_hit(&r, name, doc) else {
+            continue;
+        };
+        match place {
+            Place::Fallback => {
+                hit.class = None;
+                ranked.fallbacks.push(hit);
+            }
+            Place::Main => ranked.teammates.push(hit),
+            Place::LeftOut => {}
+        }
+    }
+    ranked.teammates.sort_by(by_class_then_score);
+    ranked.teammates.truncate(request.teammate_limit);
+    ranked.fallbacks.sort_by(by_class_then_score);
+    ranked.fallbacks.truncate(FALLBACKS);
+    ranked.left_out = request.eligibility.then_some(LeftOut {
+        count: left_out,
+        reason: LeftOutReason::NotOffered,
+    });
+    ranked
 }
