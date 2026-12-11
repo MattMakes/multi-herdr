@@ -4,6 +4,34 @@
 
 ## Unreleased
 
+- New command: `horch teammates search "<ticket title>"` ranks the teammates
+  that can take a ticket. Each row is `eligible` or `related`, generic
+  teammates are listed as fallbacks, 1 line counts the teammates that are not
+  offered in the project, and the skill hits of the same text follow.
+  `--file <ticket>` adds a ticket's text, `--limit` sets the number of
+  teammates and `--json` prints JSON. It says nothing about quota: use
+  `horch route` for that. The orchestrator briefing names it, and the Codex
+  orchestrator may run it.
+- `horch skills search` ranks with BM25: a short skill that matches exactly
+  ranks above a long skill that holds the word by chance. A plural or an
+  "-ing" or "-ed" form finds its base word, and the synonyms in
+  `synonyms.yaml` (such as `sfx` and `sound effect`) match at half weight.
+  The reason names a synonym match.
+- `horch skills search --persona <name>` shows the link of that teammate to
+  each skill hit (`link`), or `none`.
+- The `specificity` part of a search hit now holds the phrase bonus. The JSON
+  key keeps its name, and the value is never negative.
+- `LOAD FIRST` on `horch ledger claim` names a confident match by its lead
+  over the next hit, not by a fixed score, so extra operator skills no longer
+  silence it. A failed search prints its reason instead of an empty list.
+- `horch skills graph check` also checks that search finds each skill by its
+  own triggers and each teammate by its `brief_description`. It prints each
+  query and its rank. A built-in miss fails; a miss on your own teammate or
+  skill is a warning and a `not_findable` row in the gap report.
+  `horch teammates --new` prints this check for the new name.
+- `horch skills graph gaps --skill <id>` shows the gaps of 1 skill.
+- Search prints a warning for a teammate file that does not parse, instead of
+  skipping it without a word.
 - `horch tell` from a worker no longer types a report into the orchestrator pane when the channel relay answers with an error and then misses a ping on a busy machine. The courier redelivers the report through the relay.
 - `horch skills search` ranks by the text of the query. A skill with no text match is not listed, links between skills only reorder near ties, and the claim names a skill in `LOAD FIRST` only when it leads the next match by a clear margin.
 - `hark critique --fast` no longer downloads the CLAP model. A critique

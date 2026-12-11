@@ -176,7 +176,8 @@ still the file in `teammates/` and a persona is the teammate a worker runs as.
 The graph of teammate-to-skill links, skill-to-skill links and the logic graph
 of each skill, built from the roster and the skill catalog that horch loads.
 Code: `horch_core::skill_graph`. Read it with `horch skills graph`,
-`horch skills search` and the Skill Graph view of the telemetry page.
+`horch skills search`, `horch teammates search` and the Skill Graph view of
+the telemetry page.
 _Avoid_: skill map, dependency graph
 
 **Link**:
@@ -213,6 +214,35 @@ The ranked list of unlinked and weakly linked skills, stale or missing logic
 graphs, findings of logic graphs and low measured use. Read it with
 `horch skills graph gaps`.
 _Avoid_: audit report
+
+**Eligible teammate**:
+An offered teammate that `horch teammates search` marks as able to take the
+ticket: it has a strong link to a skill that matches the query, or its name
+or `brief_description` matches 2 or more query words.
+_Avoid_: candidate, match
+
+**Related teammate**:
+An offered teammate that `horch teammates search` scores above 0 only through
+weak links, an unmatched `conditional` link or its persona text. It is near
+the topic and is not eligible.
+
+**Synonym group**:
+Terms that search treats as the same word, in
+`crates/horch-core/src/skill_graph/synonyms.yaml`. A query term also matches
+the other terms of its group, at a discount.
+
+**Golden query set**:
+The committed queries and expected top hits that judge a ranking change, in
+`crates/horch-core/tests/fixtures/skill_search/golden.tsv`.
+
+**Confident match**:
+A skill that `horch ledger claim` adds to `LOAD FIRST` without the ticket
+naming it, because it leads the next hit by a relative margin.
+
+**Findable**:
+Said of a skill or a teammate that search returns for its own cues, as
+`horch skills graph check` judges it: a skill for each of its depth-0
+triggers, a teammate as eligible for its `brief_description`.
 
 ## DDD runs
 

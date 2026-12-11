@@ -79,6 +79,31 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
 5. Check: `./target/debug/horch skills graph check --teammate <name>`, then
    `./target/debug/horch teammates --check`.
 
+## Steps: test a new trigger with search, before you commit
+
+A skill is findable when a worker's search returns it for its own depth-0
+triggers. A teammate is findable when the orchestrator's search returns it
+as eligible for its `brief_description`.
+
+1. Search with each depth-0 trigger phrase alone:
+   `./target/debug/horch skills search "<trigger phrase>"`. The skill must be
+   in the top 3 skills. If another skill wins, read its reason line, then
+   make your trigger more specific or add a phrase that only your skill holds.
+2. Search as a linked teammate:
+   `./target/debug/horch skills search "<trigger phrase>" --persona <name>`.
+   The reason of your skill starts with `link <type>`: the strongest link
+   type of the teammate to it, or `none`.
+3. Search as the orchestrator:
+   `./target/debug/horch teammates search "<trigger phrase>"`. At least 1
+   eligible teammate must have a strong link to the skill.
+4. Run the check that the gate runs:
+   `./target/debug/horch skills graph check --skill <id>`, or
+   `--teammate <name>`. It prints each query, the rank it got and pass or
+   fail. A built-in item that is not findable exits 1.
+5. If a word of your trigger has a common other form in the skills, such as
+   `sfx` and `sound effect`, add a synonym group to
+   `crates/horch-core/src/skill_graph/synonyms.yaml` and run step 4 again.
+
 ## Verification
 
 - `./target/debug/horch skills graph check --require-all` checks every skill
@@ -95,6 +120,7 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
 |---|---|---|
 | `skills/<id>/graph/logic.yaml` | the logic graph | required for a skill |
 | `teammates/<name>.md` | `skill_links` | required for a teammate that names a skill |
+| `crates/horch-core/src/skill_graph/synonyms.yaml` | a synonym group | optional |
 
 ## Gotchas
 

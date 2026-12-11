@@ -19,6 +19,13 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0198](0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md) Dead code the compiler cannot see fails a text check
 - [0205](0205-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md) A skill keeps its logic graph in graph/ and a teammate keeps its link conditions in front matter
 - [0206](0206-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md) Step maps are delivered and measured before any finish gate exists
+- [0210](0210-search-ranks-with-bm25-in-memory-and-commits-no-index.md) Search ranks with BM25 in memory and commits no index
+- [0211](0211-teammate-eligibility-reads-roster-facts-only-and-never-quota.md) Teammate eligibility reads roster facts only and never quota
+- [0212](0212-the-confident-match-rule-is-relative-to-the-next-hit.md) The confident-match rule is relative to the next hit, not a fixed score
+- [0213](0213-synonyms-expand-the-query-only-at-a-discount.md) Synonyms expand the query only, at a discount
+- [0214](0214-a-built-in-skill-or-teammate-must-be-findable-and-the-baseline-of-misses-only-shrinks.md) A built-in skill or teammate must be findable, and the baseline of misses only shrinks
+- [0215](0215-validation-skills-for-this-repository-are-project-skills-not-bundled-skills.md) Validation skills for this repository are project skills, not bundled skills
+- [0216](0216-units-of-the-skill-graph-are-shaped-by-mutation-testing.md) Units of the skill graph are shaped by mutation testing
 
 ## Across subsystems
 
