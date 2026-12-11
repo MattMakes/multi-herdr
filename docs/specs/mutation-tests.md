@@ -98,7 +98,9 @@ has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `
   - `horch-core`: `execution/service.rs`, `routing/decision.rs`, `messaging/brief.rs`
   - `horch-core`, the skill graph modules of PR #519 (section 7): `skill_graph/gaps.rs`,
     `skill_graph/graph.rs`, `skill_graph/loader.rs`, `skill_graph/mod.rs`, `skill_graph/render.rs`,
-    `skill_graph/schema.rs`, `skill_graph/search.rs`, `skill_graph/validate.rs`,
+    `skill_graph/schema.rs`, `skill_graph/validate.rs`, and 1 file for each unit of search:
+    `skill_graph/search/mod.rs`, `search/tokenize.rs`, `search/index.rs`, `search/score.rs`,
+    `search/propagate.rs`, `search/teammates.rs`, `search/load_first.rs`,
     `telemetry/query/skill_graph.rs`, `telemetry/skill_loads.rs`
   - `horch`: `cmd/spawn.rs`
 - `just mutants` runs it, 1 run per file with `--no-config -f <file>`: the file globs of the
