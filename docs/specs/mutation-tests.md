@@ -93,9 +93,14 @@ most of the struct-literal and field-copy mutations of groups 1 and 2, which is 
 hand-written tables. Version 27 deletes a field from a struct expression only when the expression
 has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `merge` get none.
 
-- `.cargo/mutants.toml` limits the run to `execution/service.rs`, `routing/decision.rs`,
-  `messaging/brief.rs` of `horch-core` and `cmd/spawn.rs` of `horch`. `horch-core` is too large for
-  a whole-crate run.
+- `.cargo/mutants.toml` limits the run to these files. `horch-core` is too large for a whole-crate
+  run.
+  - `horch-core`: `execution/service.rs`, `routing/decision.rs`, `messaging/brief.rs`
+  - `horch-core`, the skill graph modules of PR #519 (section 7): `skill_graph/gaps.rs`,
+    `skill_graph/graph.rs`, `skill_graph/loader.rs`, `skill_graph/mod.rs`, `skill_graph/render.rs`,
+    `skill_graph/schema.rs`, `skill_graph/search.rs`, `skill_graph/validate.rs`,
+    `telemetry/query/skill_graph.rs`, `telemetry/skill_loads.rs`
+  - `horch`: `cmd/spawn.rs`
 - `just mutants` runs it, 1 run per file with `--no-config -f <file>`: the file globs of the
   config and of `-f` add up, and in 27.1.0 the field-deletion mutants ignore `-F`. The run of
   `cmd/spawn.rs` is limited to the functions of section 3 (`caller`, `runs_as_worker`,
@@ -125,3 +130,61 @@ has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `
 - MUT-16: the line of `first_push` is 64, and what it controls.
 - Section 4 and section 5 item 4: what cargo-mutants 27 generates, how `just mutants` scopes a run,
   and the command builders extracted for MUT-09.
+
+## 7. Skill graph search and the modules of PR #519
+
+Each subsection holds the rows of 1 change. The rules of section 2 apply to every row.
+
+
+### 7.1 BM25 ranking
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.2 Word forms and synonyms
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.3 Eligibility
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.4 Confident match
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.5 Findability
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.6 Graph inputs and assembly
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.7 Validator
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.8 Gap report and telemetry
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+
+
+### 7.9 Renderers, step report and skill load
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |

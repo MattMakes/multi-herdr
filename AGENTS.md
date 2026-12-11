@@ -89,7 +89,7 @@ multi-herdr builds `horch`: a CLI that runs a fleet of AI coding agents in Herdr
 The root owns what no child doc covers:
 
 - `Cargo.toml`, `Cargo.lock`, `justfile`: the workspace of 7 crates and its recipes
-- `.cargo/mutants.toml`: the 4 files that `cargo mutants` examines
+- `.cargo/mutants.toml`: the files that `cargo mutants` examines
 - `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `herdr-docs/`: the mirror of the herdr.dev docs that `crates/herdr-docs-sync` writes

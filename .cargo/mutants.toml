@@ -3,6 +3,16 @@ examine_globs = [
   "crates/horch-core/src/routing/decision.rs",
   "crates/horch-core/src/messaging/brief.rs",
   "crates/horch/src/cmd/spawn.rs",
+  "crates/horch-core/src/skill_graph/gaps.rs",
+  "crates/horch-core/src/skill_graph/graph.rs",
+  "crates/horch-core/src/skill_graph/loader.rs",
+  "crates/horch-core/src/skill_graph/mod.rs",
+  "crates/horch-core/src/skill_graph/render.rs",
+  "crates/horch-core/src/skill_graph/schema.rs",
+  "crates/horch-core/src/skill_graph/search.rs",
+  "crates/horch-core/src/skill_graph/validate.rs",
+  "crates/horch-core/src/telemetry/query/skill_graph.rs",
+  "crates/horch-core/src/telemetry/skill_loads.rs",
 ]
 additional_cargo_args = ["--locked"]
 output = "target/mutants"

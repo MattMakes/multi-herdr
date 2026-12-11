@@ -9,7 +9,8 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 - `arch_scan.rs`, `architecture_doc.rs`, `skills_catalog.rs`, `w4_145_build_script_pins.rs`, `w5_status_words_scan.rs`: scans of the source tree and the build
 - `oracles/`: behavior captured before the architecture refactor (launch, skills, routing, ledgers), read by `baseline_oracles.rs`
 - `golden/`: rendered briefings and execpolicy files, read by `golden_prompts.rs`
-- `fixtures/`: inputs per area (`harness`, `telemetry`, `roster`, `usage`, and others)
+- `skill_graph/`: the skill graph tests, 1 file per area. `mod.rs` holds the fixture and the shared helpers, `golden.rs` the loader of the golden query set
+- `fixtures/`: inputs per area (`harness`, `telemetry`, `roster`, `usage`, and others). `skill_search/` holds the benchmark titles (`tickets.tsv`), the golden query set (`golden.tsv`) and the frozen top 5 of the old search for each golden query (`before.tsv`). `before.tsv` is for the before-and-after report only: no test compares the current ranking with it
 - `common/`: shared test helpers
 
 ## Local Contracts
