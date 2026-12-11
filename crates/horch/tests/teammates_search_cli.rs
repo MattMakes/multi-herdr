@@ -140,7 +140,8 @@ fn teammates_search_prints_classes_fallbacks_left_out_and_skills_in_json() {
     assert!(
         at("teammates") < at("fallbacks")
             && at("fallbacks") < at("left_out")
-            && at("left_out") < at("skills"),
+            && at("left_out") < at("skills")
+            && at("skills") < at("start_together"),
         "{raw}"
     );
     let v: Value = serde_json::from_str(&raw).unwrap();
@@ -150,7 +151,7 @@ fn teammates_search_prints_classes_fallbacks_left_out_and_skills_in_json() {
     assert_eq!(names(&v, "fallbacks"), ["any-dev"], "{v}");
     assert_eq!(v["left_out"]["count"], 2, "{v}");
     assert_eq!(v["left_out"]["reason"], "not_offered", "{v}");
-    assert_eq!(v.as_object().unwrap().len(), 4, "{v}");
+    assert_eq!(v.as_object().unwrap().len(), 5, "{v}");
     assert_eq!(v["skills"][0]["id"], "kiwi-check", "{v}");
 }
 
@@ -288,6 +289,83 @@ fn mut_43_the_teammate_scaffold_prints_the_check_command_for_the_new_name() {
         "{}",
         text(&out)
     );
+}
+
+const CLOSING_LINE: &str = "Start these together: write 1 ticket for the part of each teammate, \
+    then spawn what horch ledger plan-workers names.";
+
+fn with_pair_dev(f: &Fixture) {
+    std::fs::write(
+        f.root.join("teammates/pair-dev.md"),
+        "---\nname: pair-dev\nbrief_description: Kiwi crates.\nagent: claude\nmodel: opus\nskills: [kiwi-check]\n---\nbody\n",
+    )
+    .unwrap();
+}
+
+fn stdout_of(f: &Fixture, query: &str) -> String {
+    let out = f.search(query, &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn mut_76_text_prints_the_set_after_the_teammates_and_the_closing_line_for_2() {
+    let f = Fixture::new();
+    with_pair_dev(&f);
+    let stdout = stdout_of(&f, "kiwi ripeness");
+    let header = line_at(&stdout, "start together (2):");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert!(line_at(&stdout, "weak-dev") < header, "{stdout}");
+    assert!(header < line_at(&stdout, "fallbacks ("), "{stdout}");
+    assert!(lines[header + 1].contains("pair-dev"), "{stdout}");
+    assert!(
+        lines[header + 1].contains("brief_description matches kiwi"),
+        "{stdout}"
+    );
+    assert!(lines[header + 2].contains("strong-dev"), "{stdout}");
+    assert!(
+        lines[header + 2].contains("kiwi-peel (expects)"),
+        "{stdout}"
+    );
+    assert_eq!(lines[header + 3], CLOSING_LINE, "{stdout}");
+}
+
+#[test]
+fn mut_76_text_prints_no_closing_line_for_1_teammate() {
+    let f = Fixture::new();
+    let stdout = stdout_of(&f, "kiwi ripeness");
+    let header = line_at(&stdout, "start together (1):");
+    assert!(
+        stdout.lines().nth(header + 1).unwrap().contains("strong-dev"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Start these together"), "{stdout}");
+}
+
+#[test]
+fn mut_77_json_lists_the_start_together_names_in_rank_order() {
+    let f = Fixture::new();
+    let v = f.json("kiwi ripeness", &[]);
+    assert_eq!(v["start_together"], serde_json::json!(["strong-dev"]), "{v}");
+    with_pair_dev(&f);
+    let v = f.json("kiwi ripeness", &[]);
+    assert_eq!(
+        v["start_together"],
+        serde_json::json!(["pair-dev", "strong-dev"]),
+        "{v}"
+    );
+}
+
+#[test]
+fn mut_78_text_names_the_confident_skills_on_1_line() {
+    let f = Fixture::new();
+    let stdout = stdout_of(&f, "kiwi ripeness");
+    let named: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.starts_with("Skills to name in the tickets:"))
+        .collect();
+    assert_eq!(named, ["Skills to name in the tickets: kiwi-check."], "{stdout}");
+    assert!(line_at(&stdout, "kiwi-peel") < line_at(&stdout, "Skills to name"));
 }
 
 #[test]

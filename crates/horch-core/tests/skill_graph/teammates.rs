@@ -1,6 +1,6 @@
 use super::golden::{golden_queries, Needs};
 use super::*;
-use horch_core::skill_graph::search::{LeftOut, LeftOutReason, TeammateClass};
+use horch_core::skill_graph::search::{skills_to_name, LeftOut, LeftOutReason, TeammateClass};
 
 #[test]
 fn search_persona_does_not_rank_the_teammates() {
@@ -301,4 +301,130 @@ fn every_bm25_golden_teammate_is_eligible_in_the_top_3() {
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+fn crew() -> Fixture {
+    let f = Fixture::new();
+    f.described("kiwi-check", "Check kiwi ripeness.", None);
+    f.described("kiwi-peel", "Peel kiwi skins.", None);
+    f.described("kiwi-slice", "Slice kiwi rings.", None);
+    f.described("plum-dry", "Dry plums in the sun.", None);
+    f.briefed_teammate(
+        "full-dev",
+        "Kiwi ripeness work.",
+        "skills: [kiwi-check, kiwi-peel, kiwi-slice]\n",
+    );
+    f.teammate("twin-dev", "skills: [kiwi-check, kiwi-peel, kiwi-slice]\n");
+    f.briefed_teammate(
+        "pair-dev",
+        "Kiwi skins.",
+        "skills: [kiwi-check, kiwi-peel]\n",
+    );
+    f.teammate("one-dev", "skills: [kiwi-slice, plum-dry]\n");
+    f.persona_teammate(
+        "loose-dev",
+        "A test teammate.",
+        "available_skills: [kiwi-check, kiwi-peel, kiwi-slice]\n",
+        "Kiwi ripeness, kiwi skins and kiwi rings: check, peel and slice kiwi.",
+    );
+    f.teammate(
+        "any-dev",
+        "generic: true\nskills: [kiwi-check, kiwi-peel, kiwi-slice]\n",
+    );
+    f
+}
+
+
+const CREW_QUERY: &str = "check kiwi ripeness, peel kiwi skins, slice kiwi rings";
+
+fn score_of(response: &SearchResponse, name: &str) -> f64 {
+    response
+        .teammates
+        .iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("no teammate {name} in {:?}", teammate_names(response)))
+        .score
+}
+
+#[test]
+fn mut_72_an_eligible_teammate_under_the_share_of_the_first_is_not_started_together() {
+    let response = eligible_search(&crew(), CREW_QUERY);
+    let top = score_of(&response, "full-dev");
+    assert!(score_of(&response, "pair-dev") >= 0.6 * top, "{response:?}");
+    assert!(score_of(&response, "one-dev") < 0.6 * top, "{response:?}");
+    assert_eq!(response.start_together, ["full-dev", "pair-dev"]);
+}
+
+#[test]
+fn mut_73_a_related_or_generic_teammate_is_never_started_together() {
+    let response = eligible_search(&crew(), CREW_QUERY);
+    assert_eq!(
+        class_of(&response, "loose-dev"),
+        Some(TeammateClass::Related)
+    );
+    assert!(score_of(&response, "loose-dev") > score_of(&response, "pair-dev"));
+    assert_eq!(response.fallbacks[0].name, "any-dev");
+    assert!(
+        !response
+            .start_together
+            .iter()
+            .any(|n| n == "loose-dev" || n == "any-dev"),
+        "{:?}",
+        response.start_together
+    );
+}
+
+#[test]
+fn mut_74_of_2_teammates_with_the_same_gating_links_only_the_higher_score_starts() {
+    let response = eligible_search(&crew(), CREW_QUERY);
+    assert_eq!(
+        class_of(&response, "twin-dev"),
+        Some(TeammateClass::Eligible)
+    );
+    assert!(score_of(&response, "twin-dev") < score_of(&response, "full-dev"));
+    assert!(score_of(&response, "twin-dev") > score_of(&response, "pair-dev"));
+    assert!(
+        response.start_together.contains(&"full-dev".to_owned())
+            && !response.start_together.contains(&"twin-dev".to_owned()),
+        "{:?}",
+        response.start_together
+    );
+}
+
+#[test]
+fn mut_75_at_most_4_teammates_start_together() {
+    let f = Fixture::new();
+    f.described("kiwi-check", "Check kiwi ripeness.", None);
+    for n in 1..=6 {
+        let extra = format!("extra-{n}");
+        f.described(&extra, "An unrelated skill.", None);
+        f.teammate(
+            &format!("crew-{n}"),
+            &format!("skills: [kiwi-check, {extra}]\n"),
+        );
+    }
+    let response = eligible_search(&f, "kiwi ripeness");
+    assert_eq!(teammate_names(&response).len(), 6, "{response:?}");
+    assert_eq!(
+        response.start_together,
+        ["crew-1", "crew-2", "crew-3", "crew-4"]
+    );
+}
+
+#[test]
+fn mut_75_no_teammate_starts_together_without_eligibility() {
+    let response = crew().search(&SearchRequest::new(CREW_QUERY));
+    assert!(!response.teammates.is_empty());
+    assert!(response.start_together.is_empty(), "{response:?}");
+}
+
+#[test]
+fn mut_78_the_skills_to_name_are_the_confident_hits_of_the_query() {
+    let f = Fixture::corpus();
+    let searcher = f.searcher();
+    let request = SearchRequest::new("Fix loudness normalization of the game audio, then build");
+    let response = searcher.search(&request).unwrap();
+    assert!(response.skills.len() >= 2, "{:?}", ids(&response));
+    let named = skills_to_name(&searcher, &request, &response).unwrap();
+    assert_eq!(named, ["audio-review"]);
 }

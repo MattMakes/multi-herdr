@@ -1,11 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::graph::{LinkType, SkillGraph, TeammateLink, TeammateNode};
 use super::super::schema::teammate_node;
 use super::index::{Corpus, Cue, Doc, Field};
 use super::params::{
-    link_weight, ELIGIBLE_IDENTITY_WORDS, FALLBACKS, PERSONA_SCALE, PROJECT_BOOST, TEAMMATE_LINKS,
-    TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED, WHEN_UNMATCHED,
+    link_weight, ELIGIBLE_IDENTITY_WORDS, FALLBACKS, PERSONA_SCALE, PROJECT_BOOST,
+    START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS, TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED,
+    WHEN_UNMATCHED,
 };
 use super::score::text_match;
 use super::tokenize::Query;
@@ -273,6 +274,7 @@ pub(super) struct Ranked {
     pub(super) teammates: Vec<TeammateHit>,
     pub(super) fallbacks: Vec<TeammateHit>,
     pub(super) left_out: Option<LeftOut>,
+    pub(super) start_together: Vec<String>,
 }
 
 enum Place {
@@ -300,6 +302,39 @@ fn by_class_then_score(a: &TeammateHit, b: &TeammateHit) -> std::cmp::Ordering {
         .then_with(|| by_score(|h: &TeammateHit| h.score, |h| &h.name)(a, b))
 }
 
+fn gating_skills<'g>(r: &Ranking<'g>, name: &'g str) -> BTreeSet<&'g str> {
+    strongest_links(r.graph, name)
+        .into_iter()
+        .filter(|(_, link)| {
+            gives_eligible(link.link_type, &when_state(link, r.query, r.project))
+        })
+        .map(|(skill, _)| skill)
+        .collect()
+}
+
+fn start_together(r: &Ranking, ranked: &[TeammateHit]) -> Vec<String> {
+    let eligible: Vec<&TeammateHit> = ranked
+        .iter()
+        .filter(|h| h.class == Some(TeammateClass::Eligible))
+        .collect();
+    let Some(first) = eligible.first() else {
+        return Vec::new();
+    };
+    let floor = START_TOGETHER_SHARE * first.score;
+    let mut kept: Vec<(&str, BTreeSet<&str>)> = Vec::new();
+    for hit in eligible.iter().take_while(|h| h.score >= floor) {
+        let gating = gating_skills(r, &hit.name);
+        let same_job = !gating.is_empty() && kept.iter().any(|(_, links)| *links == gating);
+        if !same_job {
+            kept.push((&hit.name, gating));
+        }
+    }
+    kept.into_iter()
+        .take(START_TOGETHER_LIMIT)
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
 pub(super) fn teammate_hits(
     graph: &SkillGraph,
     corpus: &Corpus,
@@ -319,6 +354,7 @@ pub(super) fn teammate_hits(
         teammates: Vec::new(),
         fallbacks: Vec::new(),
         left_out: None,
+        start_together: Vec::new(),
     };
     let mut left_out = 0;
     for (name, doc) in &corpus.docs {
@@ -341,6 +377,7 @@ pub(super) fn teammate_hits(
     }
     ranked.teammates.sort_by(by_class_then_score);
     ranked.teammates.truncate(request.teammate_limit);
+    ranked.start_together = start_together(&r, &ranked.teammates);
     ranked.fallbacks.sort_by(by_class_then_score);
     ranked.fallbacks.truncate(FALLBACKS);
     ranked.left_out = request.eligibility.then_some(LeftOut {

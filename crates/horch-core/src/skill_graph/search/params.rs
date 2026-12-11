@@ -38,3 +38,5 @@ pub(super) fn link_weight(link_type: LinkType) -> f64 {
 
 pub(super) const ELIGIBLE_IDENTITY_WORDS: usize = 2;
 pub(super) const FALLBACKS: usize = 3;
+pub(super) const START_TOGETHER_SHARE: f64 = 0.6;
+pub(super) const START_TOGETHER_LIMIT: usize = 4;

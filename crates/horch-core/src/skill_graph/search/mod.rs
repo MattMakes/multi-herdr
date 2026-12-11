@@ -8,6 +8,7 @@ use super::schema::skill_node;
 use super::validate::ValidationProblem;
 use crate::roster::ProjectFacts;
 use index::{skill_docs, teammate_docs, vocabulary, Corpus};
+use load_first::{resolve_load_first_skills, LoadFirstError};
 use propagate::{add_prerequisites, arcs_of, propagate, Arc};
 use score::TextMatch;
 use synonyms::Synonyms;
@@ -123,6 +124,8 @@ pub struct SearchResponse {
     pub fallbacks: Vec<TeammateHit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left_out: Option<LeftOut>,
+    #[serde(skip)]
+    pub start_together: Vec<String>,
     #[serde(skip)]
     pub problems: Vec<ValidationProblem>,
 }
@@ -274,7 +277,29 @@ impl Searcher {
             teammates: ranked.teammates,
             fallbacks: ranked.fallbacks,
             left_out: ranked.left_out,
+            start_together: ranked.start_together,
             problems: self.graph.problems.clone(),
         }
     }
+}
+
+pub fn skills_to_name(
+    searcher: &Searcher,
+    request: &SearchRequest,
+    response: &SearchResponse,
+) -> Result<Vec<String>, LoadFirstError> {
+    let confident = resolve_load_first_skills(
+        &[],
+        &request.query,
+        &request.query,
+        request.persona.as_deref(),
+        request.project.as_ref(),
+        searcher,
+    )?;
+    Ok(response
+        .skills
+        .iter()
+        .filter(|hit| confident.contains(&hit.id))
+        .map(|hit| hit.id.clone())
+        .collect())
 }

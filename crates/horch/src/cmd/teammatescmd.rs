@@ -6,7 +6,7 @@ use horch_core::harness::HarnessKind;
 use horch_core::roster::{model_takes_effort, ProjectFacts, Roster, Teammate, TEMPLATE};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::search::{
-    LeftOut, SearchRequest, SearchResponse, Searcher, SkillHit, TeammateHit,
+    skills_to_name, LeftOut, SearchRequest, SearchResponse, Searcher, SkillHit, TeammateHit,
 };
 use horch_core::usage;
 use serde::Serialize;
@@ -518,7 +518,11 @@ struct SearchView<'a> {
     fallbacks: &'a [TeammateHit],
     left_out: Option<LeftOut>,
     skills: &'a [SkillHit],
+    start_together: &'a [String],
 }
+
+const START_TOGETHER_LINE: &str = "Start these together: write 1 ticket for the part of each \
+    teammate, then spawn what horch ledger plan-workers names.";
 
 pub fn run(ctx: &RuntimeContext, command: TeammatesCommand) -> Result<()> {
     match command {
@@ -534,7 +538,8 @@ fn search(ctx: &RuntimeContext, args: &SearchArgs) -> Result<()> {
         request.teammate_limit = limit;
     }
     let inputs = skillscmd::graph_inputs(ctx, &args.from)?;
-    let response = Searcher::new(&inputs).search(&request)?;
+    let searcher = Searcher::new(&inputs);
+    let response = searcher.search(&request)?;
     skillscmd::warn_problems(&response);
     if args.json {
         let view = SearchView {
@@ -542,12 +547,40 @@ fn search(ctx: &RuntimeContext, args: &SearchArgs) -> Result<()> {
             fallbacks: &response.fallbacks,
             left_out: response.left_out,
             skills: &response.skills,
+            start_together: &response.start_together,
         };
         output::println(&serde_json::to_string_pretty(&view)?);
     } else {
         print_search(&response);
+        let named = skills_to_name(&searcher, &request, &response)?;
+        output::println(&skills_line(&named));
     }
     Ok(())
+}
+
+fn skills_line(named: &[String]) -> String {
+    let ids = if named.is_empty() {
+        "none".to_owned()
+    } else {
+        named.join(", ")
+    };
+    format!("Skills to name in the tickets: {ids}.")
+}
+
+fn print_start_together(response: &SearchResponse) {
+    let set: Vec<&TeammateHit> = response
+        .start_together
+        .iter()
+        .filter_map(|name| response.teammates.iter().find(|h| &h.name == name))
+        .collect();
+    let hits: Vec<_> = set
+        .iter()
+        .map(|h| (h.name.as_str(), h.score, h.reason.as_str()))
+        .collect();
+    skillscmd::print_hits("start together", &hits);
+    if hits.len() >= 2 {
+        output::println(START_TOGETHER_LINE);
+    }
 }
 
 fn query_text(args: &SearchArgs) -> Result<String> {
@@ -598,6 +631,7 @@ fn print_search(response: &SearchResponse) {
         .map(|(h, reason)| (h.name.as_str(), h.score, reason.as_str()))
         .collect();
     skillscmd::print_hits("teammates", &teammates);
+    print_start_together(response);
     let fallbacks: Vec<_> = response
         .fallbacks
         .iter()
