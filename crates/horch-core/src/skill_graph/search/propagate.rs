@@ -2,19 +2,17 @@ use std::collections::BTreeMap;
 
 use super::super::graph::SkillGraph;
 use super::super::schema::{skill_node, SkillEdgeType};
+use super::params::{DAMPING, REVERSE_DEPENDS_ON};
 use super::{ScoreBreakdown, Scored, SkillHit};
 
-const DAMPING: f64 = 0.5;
-const REVERSE_DEPENDS_ON: f64 = 0.5;
-
-struct Arc {
+pub(super) struct Arc {
     from: String,
     to: String,
     weight: f64,
     label: String,
 }
 
-fn arcs_of(graph: &SkillGraph) -> Vec<Arc> {
+pub(super) fn arcs_of(graph: &SkillGraph) -> Vec<Arc> {
     let mut keyed: BTreeMap<(String, String, String), f64> = BTreeMap::new();
     for (id, node) in &graph.skills {
         let Some(logic) = &node.logic else { continue };
@@ -57,19 +55,23 @@ fn edge_arcs<'a>(
                 format!("depends_on: builds on {b}"),
             ),
         ],
-        other => {
-            let (name, weight) = match other {
-                SkillEdgeType::Specializes => ("specializes", 1.0),
-                SkillEdgeType::ComposesWith => ("composes_with", 1.0),
-                SkillEdgeType::SimilarTo => ("similar_to", 1.0),
-                _ => ("conflicts_with", -1.0),
-            };
-            vec![
-                (a, b, weight, format!("{name} link from {a}")),
-                (b, a, weight, format!("{name} link from {b}")),
-            ]
-        }
+        SkillEdgeType::Specializes => both_ways(a, b, "specializes", 1.0),
+        SkillEdgeType::ComposesWith => both_ways(a, b, "composes_with", 1.0),
+        SkillEdgeType::SimilarTo => both_ways(a, b, "similar_to", 1.0),
+        SkillEdgeType::ConflictsWith => both_ways(a, b, "conflicts_with", -1.0),
     }
+}
+
+fn both_ways<'a>(
+    a: &'a str,
+    b: &'a str,
+    name: &str,
+    weight: f64,
+) -> Vec<(&'a str, &'a str, f64, String)> {
+    vec![
+        (a, b, weight, format!("{name} link from {a}")),
+        (b, a, weight, format!("{name} link from {b}")),
+    ]
 }
 
 pub(super) struct Inflow {
@@ -108,15 +110,14 @@ fn hop(
     next
 }
 
-pub(super) fn propagate(graph: &SkillGraph, scored: &mut BTreeMap<String, Scored>) {
-    let arcs = arcs_of(graph);
+pub(super) fn propagate(arcs: &[Arc], scored: &mut BTreeMap<String, Scored>) {
     let seed: BTreeMap<String, f64> = scored
         .iter()
         .map(|(id, s)| (id.clone(), s.components.seed()))
         .collect();
     let mut inflow = BTreeMap::new();
-    let first = hop(&arcs, &seed, DAMPING, &mut inflow);
-    let second = hop(&arcs, &first, DAMPING * DAMPING, &mut inflow);
+    let first = hop(arcs, &seed, DAMPING, &mut inflow);
+    let second = hop(arcs, &first, DAMPING * DAMPING, &mut inflow);
     for (id, s) in scored.iter_mut() {
         let one = first.get(id).copied().unwrap_or(0.0);
         let two = second.get(id).copied().unwrap_or(0.0);
@@ -169,5 +170,8 @@ fn prerequisite_hit(id: &str, parent: &str, share: f64) -> SkillHit {
         score: components.total(),
         components,
         reason: format!("prerequisite: depends_on: needed by {parent}"),
+        matched: 0,
+        key_match: false,
+        link: None,
     }
 }

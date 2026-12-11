@@ -16,46 +16,142 @@ fn in_top_3(response: &SearchResponse, id: &str) -> usize {
     }
 }
 
-fn text_score(hit: &SkillHit) -> f64 {
-    hit.components.lexical + hit.components.specificity
-}
-
-#[test]
-fn search_weights_a_cue_by_the_log_inverse_share_of_skills_that_hold_it() {
-    let f = Fixture::corpus();
-    let response = f.query("review");
-    let rarity = (1.0_f64 + 8.0 / 3.0).ln();
-    for id in ["code-review", "security-review", "audio-review"] {
-        let h = hit(&response, id);
-        assert!(
-            (text_score(h) - h.components.lexical * rarity).abs() < 1e-9,
-            "{id}: {:?}: 3 of 8 skills hold \"review\"",
-            h.components
-        );
+fn fillers(f: &Fixture, count: usize, description: &str) {
+    for n in 0..count {
+        f.described(&format!("filler-{n:02}"), description, None);
     }
 }
 
 #[test]
-fn search_scores_a_query_by_the_share_of_its_words_that_match() {
-    let f = Fixture::corpus();
-    let alone = text_score(hit(&f.query("loudness"), "audio-review"));
-    let diluted = text_score(hit(&f.query("loudness xylophone quasar"), "audio-review"));
-    assert!(alone > 0.0);
-    assert!((diluted - alone / 3.0).abs() < 1e-9, "{alone} {diluted}");
+fn mut_17_a_short_skill_that_matches_exactly_outranks_a_long_skill_that_holds_the_word() {
+    let f = Fixture::new();
+    f.described(
+        "a-wordy",
+        "Quince with oak elm ash yew bay fir pine teak cedar maple birch.",
+        None,
+    );
+    f.described("b-terse", "Quince.", None);
+    fillers(&f, 6, "Plain filler text.");
+    assert_eq!(ids(&f.query("quince")), ["b-terse", "a-wordy"]);
 }
 
 #[test]
-fn search_scores_a_matched_id_phrase_by_how_few_skills_hold_the_phrase() {
-    let f = Fixture::corpus();
-    let response = f.query("code review");
-    assert_eq!(ids(&response)[0], "code-review", "{:?}", ids(&response));
-    let phrase = text_score(hit(&response, "code-review"));
-    let words_only = text_score(hit(&f.query("review code"), "code-review"));
-    let one_holder = 3.0 * (1.0_f64 + 8.0).ln() / 2.0;
-    assert!(
-        (phrase - words_only - one_holder).abs() < 1e-9,
-        "{phrase} {words_only}"
+fn mut_18_a_repeated_word_helps_with_diminishing_effect() {
+    let f = Fixture::new();
+    f.described("a-single", "Fig oak elm ash yew bay.", None);
+    f.described("b-pair", "Fig lime oak elm ash yew.", None);
+    f.described("c-many", "Fig fig fig fig fig fig.", None);
+    fillers(&f, 7, "Plain filler text here now.");
+    let fig = f.query("fig");
+    assert_eq!(ids(&fig)[0], "c-many", "6 figs beat 1 fig: {:?}", ids(&fig));
+    let both = f.query("fig lime");
+    assert_eq!(
+        ids(&both)[0],
+        "b-pair",
+        "2 words beat 1 word 6 times: {:?}",
+        ids(&both)
     );
+}
+
+#[test]
+fn mut_19_a_rarer_word_ranks_its_skill_higher() {
+    let f = Fixture::new();
+    f.described("a-common", "Mango skill.", None);
+    f.described("b-rare", "Papaya skill.", None);
+    fillers(&f, 5, "Mango skill.");
+    let response = f.query("papaya mango");
+    assert_eq!(ids(&response)[0], "b-rare", "{:?}", ids(&response));
+}
+
+#[test]
+fn mut_20_a_match_in_the_id_beats_the_same_word_in_a_description() {
+    let f = Fixture::new();
+    f.described("almond", "Walnut tree.", None);
+    f.described("walnut", "Tree skill.", None);
+    fillers(&f, 4, "Plain filler.");
+    assert_eq!(ids(&f.query("walnut")), ["walnut", "almond"]);
+}
+
+#[test]
+fn mut_20_a_match_in_a_trigger_beats_the_same_word_in_a_description() {
+    let f = Fixture::new();
+    let pecan = [("pecan", "a ticket asks", 0)];
+    let hazel = [("hazel", "a ticket asks", 0)];
+    f.described(
+        "acorn",
+        "Pecan skill.",
+        Some(&Logic {
+            triggers: &hazel,
+            ..logic("acorn", "Do it.")
+        }),
+    );
+    f.described(
+        "bramble",
+        "Bramble skill.",
+        Some(&Logic {
+            triggers: &pecan,
+            ..logic("bramble", "Do it.")
+        }),
+    );
+    fillers(&f, 4, "Plain filler.");
+    assert_eq!(ids(&f.query("pecan")), ["bramble", "acorn"]);
+}
+
+fn plum_fixture() -> Fixture {
+    let f = Fixture::new();
+    f.described(
+        "x-strong",
+        "Plum quince damson medlar sloe rowan skill.",
+        None,
+    );
+    f.described("y-weak", "Plum skill.", None);
+    fillers(&f, 30, "Plain filler skill.");
+    f.teammate("glob-dev", "skills_when:\n  \"*.godot\": [y-weak]\n");
+    f
+}
+
+fn ranked_in_a_godot_project(f: &Fixture, query: &str) -> Vec<String> {
+    let mut request = SearchRequest::new(query);
+    request.project = Some(ProjectFacts::from_names(["main.godot"]));
+    let response = f.search(&request);
+    assert!(hit(&response, "y-weak").components.project > 0.0);
+    ids(&response).into_iter().map(str::to_owned).collect()
+}
+
+#[test]
+fn mut_21_a_long_ticket_text_ranks_as_well_as_its_title() {
+    let f = plum_fixture();
+    let title = ranked_in_a_godot_project(&f, "plum quince damson medlar sloe rowan");
+    assert_eq!(title, ["x-strong", "y-weak"]);
+    let long = "plum quince damson medlar sloe rowan with a long ticket body about words that no fixture holds: \
+                xylophone quasar zeppelin wombat yodel vortex umbra tundra sonnet";
+    assert_eq!(ranked_in_a_godot_project(&f, long), title);
+}
+
+#[test]
+fn mut_22_a_whole_trigger_phrase_beats_its_words_in_another_order() {
+    let f = Fixture::new();
+    let reversed = [("stone river", "a ticket asks", 0)];
+    let ordered = [("river stone", "a ticket asks", 0)];
+    f.described(
+        "a-reversed",
+        "Pebble skill.",
+        Some(&Logic {
+            triggers: &reversed,
+            ..logic("a-reversed", "Do it.")
+        }),
+    );
+    f.described(
+        "b-ordered",
+        "Pebble skill.",
+        Some(&Logic {
+            triggers: &ordered,
+            ..logic("b-ordered", "Do it.")
+        }),
+    );
+    fillers(&f, 4, "Plain filler.");
+    assert_eq!(ids(&f.query("river stone")), ["b-ordered", "a-reversed"]);
+    assert_eq!(ids(&f.query("stone river")), ["a-reversed", "b-ordered"]);
 }
 
 #[test]
@@ -64,8 +160,20 @@ fn search_ranks_a_narrow_term_above_a_broad_one() {
     let response = f.query("review the loudness");
     assert_eq!(ids(&response)[0], "audio-review", "{:?}", ids(&response));
     let broad = hit(&response, "code-review");
-    assert!(broad.components.specificity < 0.0, "{broad:?}");
     assert!(hit(&response, "audio-review").score > 2.0 * broad.score);
+}
+
+#[test]
+fn search_counts_the_distinct_query_words_a_hit_matched_and_where() {
+    let f = Fixture::corpus();
+    let trigger = f.query("loudness normalization loudness xylophone");
+    let audio = hit(&trigger, "audio-review");
+    assert_eq!(audio.matched, 2, "{audio:?}");
+    assert!(audio.key_match, "{audio:?}");
+    let description = f.query("game");
+    let audio = hit(&description, "audio-review");
+    assert_eq!(audio.matched, 1, "{audio:?}");
+    assert!(!audio.key_match, "{audio:?}");
 }
 
 #[test]
@@ -276,7 +384,7 @@ fn search_refuses_an_unknown_persona() {
     let f = Fixture::corpus();
     let mut request = SearchRequest::new("review");
     request.persona = Some("nobody".into());
-    let err = search(&f.inputs(), &request).unwrap_err();
+    let err = f.searcher().search(&request).unwrap_err();
     assert!(
         matches!(&err, SearchError::UnknownPersona(name) if name == "nobody"),
         "{err:?}"
@@ -314,18 +422,55 @@ fn search_honours_the_limits_and_returns_nothing_for_no_match() {
     assert!(none.skills.is_empty() && none.teammates.is_empty());
 }
 
+fn every_part_response() -> SearchResponse {
+    let mut request = SearchRequest::new("complexity sweep of a function, review the build");
+    request.persona = Some("godot-dev".into());
+    request.project = Some(ProjectFacts::from_names(["main.godot"]));
+    Fixture::corpus().search(&request)
+}
+
+fn assert_each_part_is_set_somewhere(response: &SearchResponse) {
+    let parts: [(&str, fn(&ScoreBreakdown) -> f64); 5] = [
+        ("lexical", |c| c.lexical),
+        ("specificity", |c| c.specificity),
+        ("graph", |c| c.graph),
+        ("persona", |c| c.persona),
+        ("project", |c| c.project),
+    ];
+    for (name, part) in parts {
+        assert!(
+            response.skills.iter().any(|h| part(&h.components) != 0.0),
+            "no hit has a {name} part: {:?}",
+            response.skills
+        );
+    }
+}
+
 #[test]
-fn search_hits_carry_node_ids_reasons_and_components_that_sum_to_the_score() {
-    let f = Fixture::corpus();
-    let response = f.query("complexity sweep of a function");
-    assert!(response.skills.len() >= 2, "{:?}", ids(&response));
+fn mut_32_the_parts_of_a_hit_sum_to_its_score() {
+    let response = every_part_response();
+    assert_each_part_is_set_somewhere(&response);
     for h in &response.skills {
         assert_eq!(h.node, format!("skill:{}", h.id));
         assert!(!h.reason.is_empty(), "{h:?}");
         let c = &h.components;
         let sum = c.lexical + c.specificity + c.graph + c.persona + c.project;
-        assert!((sum - h.score).abs() < 1e-3, "{h:?}");
+        assert!((sum - h.score).abs() < 1e-9, "{h:?}");
     }
+}
+
+#[test]
+fn mut_33_with_a_persona_a_hit_names_the_persona_s_strongest_link() {
+    let f = Fixture::corpus();
+    let mut request = SearchRequest::new("review");
+    request.persona = Some("sec-dev".into());
+    let response = f.search(&request);
+    let link = |id: &str| hit(&response, id).link.clone();
+    assert_eq!(link("security-review").as_deref(), Some("expects"));
+    assert_eq!(link("code-review").as_deref(), Some("may_use"));
+    assert_eq!(link("audio-review").as_deref(), Some("none"));
+    let plain = f.query("review");
+    assert!(plain.skills.iter().all(|h| h.link.is_none()), "{plain:?}");
 }
 
 #[test]

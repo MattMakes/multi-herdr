@@ -85,3 +85,32 @@ fn search_ranks_teammates_by_their_linked_skills() {
         .unwrap();
     assert_eq!(sec, 0, "{:?}", response.teammates);
 }
+
+#[test]
+fn search_scores_a_teammate_by_its_persona_text() {
+    let f = wide_and_narrow();
+    f.persona_teammate(
+        "orchard-dev",
+        "A test teammate.",
+        "skills: []\n",
+        "You pick rambutan and lychee from the trees.",
+    );
+    let response = f.query("rambutan");
+    assert_eq!(teammate_names(&response), ["orchard-dev"]);
+    assert!(response.skills.is_empty(), "{:?}", ids(&response));
+}
+
+#[test]
+fn search_gives_a_teammate_nothing_for_a_blocks_link() {
+    let f = Fixture::corpus();
+    f.teammate(
+        "blocker",
+        "skills: [code-review]\ndisabled_skills: [\"horch:audio-review\"]\n",
+    );
+    let response = f.query("loudness normalization");
+    assert!(
+        teammate_names(&response).iter().all(|t| *t != "blocker"),
+        "{:?}",
+        response.teammates
+    );
+}

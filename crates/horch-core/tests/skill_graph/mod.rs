@@ -7,7 +7,7 @@ use horch_core::skill_graph::render::{
 };
 use horch_core::skill_graph::search::load_first::{resolve_load_first_skills, LOAD_FIRST_MAX};
 use horch_core::skill_graph::search::{
-    search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
+    tokenize, ScoreBreakdown, SearchError, SearchRequest, SearchResponse, Searcher, SkillHit,
 };
 use horch_core::skill_graph::validate::LogicWarningKind;
 use horch_core::skill_graph::{
@@ -133,9 +133,13 @@ impl Fixture {
     }
 
     fn briefed_teammate(&self, name: &str, brief: &str, front: &str) {
+        self.persona_teammate(name, brief, front, "body");
+    }
+
+    fn persona_teammate(&self, name: &str, brief: &str, front: &str, persona: &str) {
         std::fs::write(
             self.teammate_path(name),
-            format!("---\nname: {name}\nbrief_description: {brief}\nagent: claude\nmodel: opus\n{front}---\nbody\n"),
+            format!("---\nname: {name}\nbrief_description: {brief}\nagent: claude\nmodel: opus\n{front}---\n{persona}\n"),
         )
         .unwrap();
     }
@@ -345,8 +349,12 @@ impl Fixture {
         f
     }
 
+    fn searcher(&self) -> Searcher {
+        Searcher::new(&self.inputs())
+    }
+
     fn search(&self, request: &SearchRequest) -> SearchResponse {
-        search(&self.inputs(), request).unwrap()
+        self.searcher().search(request).unwrap()
     }
 
     fn query(&self, text: &str) -> SearchResponse {

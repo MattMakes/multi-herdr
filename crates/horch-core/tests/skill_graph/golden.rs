@@ -108,6 +108,34 @@ fn the_golden_queries_are_distinct_and_hold_both_kinds() {
     );
 }
 
+fn bundled_searcher() -> Searcher {
+    let catalog = horch_core::skills::SkillCatalog::bundled().unwrap();
+    let roster = horch_core::roster::Roster::builtin().unwrap();
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )
+    .unwrap();
+    Searcher::new(&inputs)
+}
+
+#[test]
+fn every_bm25_golden_query_has_its_skills_in_the_top_3() {
+    let searcher = bundled_searcher();
+    let mut misses = Vec::new();
+    for q in golden_queries()
+        .into_iter()
+        .filter(|q| q.needs == Needs::Bm25)
+    {
+        let response = searcher.search(&SearchRequest::new(&q.query)).unwrap();
+        let top: Vec<&str> = ids(&response).into_iter().take(3).collect();
+        if !q.skills.iter().all(|s| top.contains(&s.as_str())) {
+            misses.push(format!("{}: {:?} not all in {top:?}", q.id, q.skills));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 #[test]
 fn every_golden_expectation_names_a_bundled_skill_and_a_builtin_teammate() {
     let catalog = horch_core::skills::SkillCatalog::bundled().unwrap();

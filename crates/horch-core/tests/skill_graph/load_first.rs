@@ -5,7 +5,7 @@ fn names(items: &[&str]) -> Vec<String> {
 }
 
 fn load_first(f: &Fixture, explicit: &[&str], title: &str, snapshot: &str) -> Vec<String> {
-    resolve_load_first_skills(&names(explicit), title, snapshot, None, None, &f.inputs())
+    resolve_load_first_skills(&names(explicit), title, snapshot, None, None, &f.searcher())
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn load_first_ignores_a_skill_the_persona_alone_ranks() {
         "A tiny edit.",
         Some("sec-dev"),
         None,
-        &f.inputs(),
+        &f.searcher(),
     );
     assert!(got.is_empty(), "{got:?}");
 }

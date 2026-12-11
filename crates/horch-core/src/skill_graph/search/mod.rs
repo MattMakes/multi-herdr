@@ -7,14 +7,15 @@ use super::loader::Inputs;
 use super::schema::skill_node;
 use super::validate::ValidationProblem;
 use crate::roster::ProjectFacts;
-use index::Index;
-use propagate::{add_prerequisites, propagate};
-use score::Lexical;
-use teammates::{seeds, teammate_hits};
+use index::Corpus;
+use propagate::{add_prerequisites, arcs_of, propagate, Arc};
+use score::TextMatch;
+use teammates::{persona_link_names, seeds, teammate_hits};
 use tokenize::Query;
 
 mod index;
 pub mod load_first;
+mod params;
 mod propagate;
 mod score;
 mod teammates;
@@ -23,8 +24,6 @@ mod tokenize;
 pub use score::ScoreBreakdown;
 
 pub use tokenize::tokenize;
-
-const REASON_CUES: usize = 2;
 
 #[derive(Debug, Clone)]
 pub struct SearchRequest {
@@ -54,6 +53,10 @@ pub struct SkillHit {
     pub score: f64,
     pub components: ScoreBreakdown,
     pub reason: String,
+    pub matched: usize,
+    pub key_match: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -91,20 +94,14 @@ impl std::error::Error for SearchError {}
 #[derive(Default)]
 struct Scored {
     components: ScoreBreakdown,
-    lexical: Lexical,
+    text: TextMatch,
     persona: Option<String>,
     project: Option<String>,
     graph: Option<propagate::Inflow>,
 }
 
 fn skill_reason(s: &Scored) -> String {
-    let mut parts: Vec<String> = s
-        .lexical
-        .reason
-        .iter()
-        .take(REASON_CUES)
-        .map(|(label, m)| format!("{label} matches {}", m.words.join(", ")))
-        .collect();
+    let mut parts: Vec<String> = s.text.reasons().collect();
     if let Some(inflow) = s.graph.as_ref().filter(|_| s.components.graph != 0.0) {
         parts.push(inflow.label.clone());
     }
@@ -142,6 +139,9 @@ fn skill_hits(
             score: s.components.total(),
             components: s.components,
             reason: skill_reason(s),
+            matched: s.text.matched,
+            key_match: s.text.key_match,
+            link: None,
         })
         .collect();
     hits.sort_by(by_score(|h: &SkillHit| h.score, |h| &h.id));
@@ -150,20 +150,53 @@ fn skill_hits(
     hits
 }
 
-pub fn search(inputs: &Inputs, request: &SearchRequest) -> Result<SearchResponse, SearchError> {
-    let graph = assemble(inputs);
-    if let Some(name) = &request.persona {
-        if !graph.teammates.contains_key(name) {
-            return Err(SearchError::UnknownPersona(name.clone()));
+fn name_persona_links(graph: &SkillGraph, persona: &str, hits: &mut [SkillHit]) {
+    let links = persona_link_names(graph, persona);
+    for hit in hits {
+        let link = links.get(&hit.id).map_or("none", String::as_str);
+        hit.link = Some(link.to_owned());
+    }
+}
+
+pub struct Searcher {
+    graph: SkillGraph,
+    skills: Corpus,
+    teammates: Corpus,
+    arcs: Vec<Arc>,
+}
+
+impl Searcher {
+    pub fn new(inputs: &Inputs) -> Searcher {
+        let graph = assemble(inputs);
+        Searcher {
+            skills: Corpus::skills(inputs, &graph),
+            teammates: Corpus::teammates(&graph),
+            arcs: arcs_of(&graph),
+            graph,
         }
     }
-    let index = Index::build(inputs, &graph);
-    let query = Query::new(&request.query);
-    let mut scored = seeds(&graph, &index, &query, request);
-    propagate(&graph, &mut scored);
-    Ok(SearchResponse {
-        skills: skill_hits(&graph, &scored, request.skill_limit),
-        teammates: teammate_hits(&graph, &scored, &query, request),
-        problems: graph.problems.clone(),
-    })
+
+    pub fn graph(&self) -> &SkillGraph {
+        &self.graph
+    }
+
+    pub fn search(&self, request: &SearchRequest) -> Result<SearchResponse, SearchError> {
+        if let Some(name) = &request.persona {
+            if !self.graph.teammates.contains_key(name) {
+                return Err(SearchError::UnknownPersona(name.clone()));
+            }
+        }
+        let query = Query::new(&request.query);
+        let mut scored = seeds(&self.graph, &self.skills, &query, request);
+        propagate(&self.arcs, &mut scored);
+        let mut skills = skill_hits(&self.graph, &scored, request.skill_limit);
+        if let Some(persona) = &request.persona {
+            name_persona_links(&self.graph, persona, &mut skills);
+        }
+        Ok(SearchResponse {
+            skills,
+            teammates: teammate_hits(&self.graph, &self.teammates, &scored, &query, request),
+            problems: self.graph.problems.clone(),
+        })
+    }
 }

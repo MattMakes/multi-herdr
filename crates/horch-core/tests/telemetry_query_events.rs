@@ -629,6 +629,7 @@ topics:
             origin: Origin::Builtin,
             path: PathBuf::from(format!("{name}.md")),
             brief_description: String::new(),
+            persona: String::new(),
             skill_links: BTreeMap::new(),
         };
         (name.into(), node)

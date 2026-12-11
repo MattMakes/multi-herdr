@@ -99,6 +99,8 @@ pub struct TeammateNode {
     pub origin: Origin,
     pub path: PathBuf,
     pub brief_description: String,
+    #[serde(skip)]
+    pub persona: String,
     pub skill_links: BTreeMap<String, SkillLinkSpec>,
 }
 
@@ -168,6 +170,7 @@ pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationPr
                 origin: source.origin,
                 path: source.path.clone(),
                 brief_description: teammate.brief_description,
+                persona: teammate.persona,
                 skill_links: teammate.skill_links,
             },
         );

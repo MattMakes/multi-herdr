@@ -1,20 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::super::graph::{LinkType, SkillGraph, TeammateLink};
 use super::super::schema::teammate_node;
-use super::index::{Cue, CueKind, Index};
-use super::score::lexical;
+use super::index::{Corpus, Doc};
+use super::params::{
+    link_weight, PERSONA_SCALE, PROJECT_BOOST, TEAMMATE_LINKS, TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED,
+    WHEN_UNMATCHED,
+};
+use super::score::text_match;
 use super::tokenize::Query;
 use super::{by_score, is_candidate, ScoreBreakdown, Scored, SearchRequest, TeammateHit};
 use crate::roster::teammate::LinkWhenPredicate;
 use crate::roster::ProjectFacts;
-
-const PERSONA_SCALE: f64 = 0.5;
-const PROJECT_BOOST: f64 = 0.5;
-const WHEN_MATCHED: f64 = 1.5;
-const WHEN_UNMATCHED: f64 = 0.5;
-const TEAMMATE_LINKS: usize = 3;
-const BRIEF_WEIGHT: f64 = 1.0;
 
 fn link_type_name(link_type: LinkType) -> &'static str {
     match link_type {
@@ -24,17 +21,6 @@ fn link_type_name(link_type: LinkType) -> &'static str {
         LinkType::MayUse => "may_use",
         LinkType::BodyRef => "body_ref",
         LinkType::Blocks => "blocks",
-    }
-}
-
-fn link_weight(link_type: LinkType) -> f64 {
-    match link_type {
-        LinkType::Expects => 1.0,
-        LinkType::InPhase => 0.8,
-        LinkType::Conditional => 0.6,
-        LinkType::MayUse => 0.4,
-        LinkType::BodyRef => 0.2,
-        LinkType::Blocks => 0.0,
     }
 }
 
@@ -54,6 +40,13 @@ fn strongest_links<'g>(
     best
 }
 
+pub(super) fn persona_link_names(graph: &SkillGraph, persona: &str) -> BTreeMap<String, String> {
+    strongest_links(graph, persona)
+        .into_iter()
+        .map(|(skill, link)| (skill.to_owned(), link_type_name(link.link_type).to_owned()))
+        .collect()
+}
+
 fn project_glob<'g>(graph: &'g SkillGraph, id: &str, facts: &ProjectFacts) -> Option<&'g str> {
     graph
         .links
@@ -68,7 +61,7 @@ fn project_glob<'g>(graph: &'g SkillGraph, id: &str, facts: &ProjectFacts) -> Op
 
 pub(super) fn seeds(
     graph: &SkillGraph,
-    index: &Index,
+    corpus: &Corpus,
     query: &Query,
     request: &SearchRequest,
 ) -> BTreeMap<String, Scored> {
@@ -77,13 +70,13 @@ pub(super) fn seeds(
         .as_deref()
         .map(|name| (name, strongest_links(graph, name)));
     let mut out = BTreeMap::new();
-    for (id, cues) in &index.cues {
+    for (id, doc) in &corpus.docs {
         let mut s = Scored {
-            lexical: lexical(index, cues, query),
+            text: text_match(corpus, doc, query),
             ..Scored::default()
         };
-        s.components.lexical = s.lexical.raw;
-        s.components.specificity = s.lexical.weighted - s.lexical.raw;
+        s.components.lexical = s.text.words;
+        s.components.specificity = s.text.phrases;
         if let Some((name, link)) = persona
             .as_ref()
             .and_then(|(name, links)| links.get(id.as_str()).map(|l| (name, l)))
@@ -128,47 +121,12 @@ fn when_factor(link: &TeammateLink, query: &Query, project: Option<&ProjectFacts
     }
 }
 
-struct Briefs {
-    words: BTreeMap<String, BTreeSet<String>>,
-    counts: BTreeMap<String, usize>,
-}
-
-impl Briefs {
-    fn build(graph: &SkillGraph) -> Briefs {
-        let words: BTreeMap<String, BTreeSet<String>> = graph
-            .teammates
-            .values()
-            .map(|t| {
-                let cue = Cue::new(CueKind::Text, String::new(), &t.brief_description);
-                (t.name.clone(), cue.words)
-            })
-            .collect();
-        let mut counts = BTreeMap::new();
-        for word in words.values().flatten() {
-            *counts.entry(word.clone()).or_insert(0) += 1;
-        }
-        Briefs { words, counts }
-    }
-
-    fn score(&self, name: &str, query: &Query) -> (f64, f64) {
-        let Some(words) = self.words.get(name) else {
-            return (0.0, 0.0);
-        };
-        let matched: Vec<&String> = query.words.iter().filter(|w| words.contains(*w)).collect();
-        let weighted: f64 = matched.iter().map(|w| 1.0 / self.counts[*w] as f64).sum();
-        (
-            matched.len() as f64,
-            BRIEF_WEIGHT * weighted / query.words.len().max(1) as f64,
-        )
-    }
-}
-
 struct Ranking<'a> {
     graph: &'a SkillGraph,
+    corpus: &'a Corpus,
     scored: &'a BTreeMap<String, Scored>,
     query: &'a Query,
     project: Option<&'a ProjectFacts>,
-    briefs: &'a Briefs,
 }
 
 struct LinkUse {
@@ -205,15 +163,15 @@ fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
     used
 }
 
-fn teammate_hit(r: &Ranking, name: &str) -> Option<TeammateHit> {
+fn teammate_hit(r: &Ranking, name: &str, doc: &Doc) -> Option<TeammateHit> {
     let used = link_uses(r, name);
     let mut components = ScoreBreakdown::default();
     for u in &used {
         components.add_scaled(&u.components, 1.0);
     }
-    let (raw, weighted) = r.briefs.score(name, r.query);
-    components.lexical += raw;
-    components.specificity += weighted - raw;
+    let text = text_match(r.corpus, doc, r.query);
+    components.lexical += TEAMMATE_TEXT_WEIGHT * text.words;
+    components.specificity += TEAMMATE_TEXT_WEIGHT * text.phrases;
     let score = components.total();
     if score <= 0.0 {
         return None;
@@ -223,9 +181,7 @@ fn teammate_hit(r: &Ranking, name: &str) -> Option<TeammateHit> {
         let named: Vec<&str> = used.iter().map(|u| u.label.as_str()).collect();
         reason.push(format!("links {}", named.join(", ")));
     }
-    if weighted > 0.0 {
-        reason.push("brief_description matches".to_owned());
-    }
+    reason.extend(text.reasons());
     Some(TeammateHit {
         node: teammate_node(name),
         name: name.to_owned(),
@@ -237,22 +193,22 @@ fn teammate_hit(r: &Ranking, name: &str) -> Option<TeammateHit> {
 
 pub(super) fn teammate_hits(
     graph: &SkillGraph,
+    corpus: &Corpus,
     scored: &BTreeMap<String, Scored>,
     query: &Query,
     request: &SearchRequest,
 ) -> Vec<TeammateHit> {
-    let briefs = Briefs::build(graph);
     let r = Ranking {
         graph,
+        corpus,
         scored,
         query,
         project: request.project.as_ref(),
-        briefs: &briefs,
     };
-    let mut hits: Vec<TeammateHit> = graph
-        .teammates
-        .keys()
-        .filter_map(|name| teammate_hit(&r, name))
+    let mut hits: Vec<TeammateHit> = corpus
+        .docs
+        .iter()
+        .filter_map(|(name, doc)| teammate_hit(&r, name, doc))
         .collect();
     hits.sort_by(by_score(|h: &TeammateHit| h.score, |h| &h.name));
     hits.truncate(request.teammate_limit);

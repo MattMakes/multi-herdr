@@ -927,7 +927,10 @@ fn skills_search_takes_persona_project_and_limit() {
     let v = f.json("function", &["--project", project.to_str().unwrap()]);
     let sweep = &v["skills"][0];
     assert_eq!(sweep["id"], "complexity-sweep", "{v}");
-    assert_eq!(sweep["components"]["project"], 0.5);
+    assert!(
+        sweep["components"]["project"].as_f64().unwrap() > 0.0,
+        "{v}"
+    );
     assert!(sweep["reason"].as_str().unwrap().contains("*.godot"));
 
     let limited = f.json("review", &["--limit", "1"]);

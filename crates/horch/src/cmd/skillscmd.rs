@@ -6,7 +6,7 @@ use clap::Subcommand;
 use horch_core::roster::Phase;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::render::render_step_map;
-use horch_core::skill_graph::search::{search, SearchRequest};
+use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{
     self, assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
 };
@@ -188,7 +188,7 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
             if let Some(limit) = limit {
                 request.skill_limit = limit;
             }
-            skill_search(&graph_inputs(ctx, &from)?, &request, json)
+            skill_search(&Searcher::new(&graph_inputs(ctx, &from)?), &request, json)
         }
         SkillsCommand::Doctor | SkillsCommand::Graph { .. } => {
             unreachable!("run handles doctor and graph")
@@ -196,8 +196,8 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
     }
 }
 
-fn skill_search(inputs: &Inputs, request: &SearchRequest, json: bool) -> Result<()> {
-    let response = search(inputs, request)?;
+fn skill_search(searcher: &Searcher, request: &SearchRequest, json: bool) -> Result<()> {
+    let response = searcher.search(request)?;
     for p in &response.problems {
         eprintln!("warning: {}:{}: {}", p.file.display(), p.line, p.message);
     }
@@ -205,10 +205,19 @@ fn skill_search(inputs: &Inputs, request: &SearchRequest, json: bool) -> Result<
         output::println(&serde_json::to_string_pretty(&response)?);
         return Ok(());
     }
+    let reasons: Vec<String> = response
+        .skills
+        .iter()
+        .map(|h| match &h.link {
+            Some(link) => format!("link {link}; {}", h.reason),
+            None => h.reason.clone(),
+        })
+        .collect();
     let skills: Vec<_> = response
         .skills
         .iter()
-        .map(|h| (h.id.as_str(), h.score, h.reason.as_str()))
+        .zip(&reasons)
+        .map(|(h, reason)| (h.id.as_str(), h.score, reason.as_str()))
         .collect();
     print_hits("skills", &skills);
     let teammates: Vec<_> = response

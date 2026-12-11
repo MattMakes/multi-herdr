@@ -1,13 +1,12 @@
 use std::collections::BTreeSet;
 
-use super::super::loader::Inputs;
-use super::{search, tokenize, SearchRequest, SkillHit};
+use super::{tokenize, SearchRequest, Searcher, SkillHit};
 use crate::roster::ProjectFacts;
 
 pub const LOAD_FIRST_MAX: usize = 3;
-const LOAD_FIRST_MIN_SCORE: f64 = 1.8;
-const LOAD_FIRST_MARGIN: f64 = 0.5;
-const LOAD_FIRST_MIN_EVIDENCE: f64 = 4.0;
+const LOAD_FIRST_MIN_SCORE: f64 = 10.0;
+const LOAD_FIRST_MARGIN: f64 = 7.0;
+const LOAD_FIRST_MIN_EVIDENCE: f64 = 8.0;
 
 pub fn resolve_load_first_skills(
     explicit: &[String],
@@ -15,13 +14,13 @@ pub fn resolve_load_first_skills(
     snapshot: &str,
     persona: Option<&str>,
     project: Option<&ProjectFacts>,
-    inputs: &Inputs,
+    searcher: &Searcher,
 ) -> Vec<String> {
     let mut skills = explicit.to_vec();
     if skills.len() >= LOAD_FIRST_MAX {
         return skills;
     }
-    for id in confident_matches(title, snapshot, persona, project, inputs) {
+    for id in confident_matches(title, snapshot, persona, project, searcher) {
         if skills.len() < LOAD_FIRST_MAX && !skills.contains(&id) {
             skills.push(id);
         }
@@ -34,14 +33,15 @@ fn confident_matches(
     snapshot: &str,
     persona: Option<&str>,
     project: Option<&ProjectFacts>,
-    inputs: &Inputs,
+    searcher: &Searcher,
 ) -> Vec<String> {
     let ask = |query: &str, limit: usize| {
         let mut request = SearchRequest::new(query);
         request.persona = persona.map(str::to_owned);
         request.project = project.cloned();
         request.skill_limit = limit;
-        search(inputs, &request)
+        searcher
+            .search(&request)
             .map(|r| r.skills)
             .unwrap_or_default()
     };

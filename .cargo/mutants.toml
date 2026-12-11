@@ -16,6 +16,7 @@ examine_globs = [
   "crates/horch-core/src/skill_graph/search/propagate.rs",
   "crates/horch-core/src/skill_graph/search/teammates.rs",
   "crates/horch-core/src/skill_graph/search/load_first.rs",
+  "crates/horch-core/src/skill_graph/search/params.rs",
   "crates/horch-core/src/skill_graph/validate.rs",
   "crates/horch-core/src/telemetry/query/skill_graph.rs",
   "crates/horch-core/src/telemetry/skill_loads.rs",

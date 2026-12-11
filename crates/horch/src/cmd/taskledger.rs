@@ -31,7 +31,8 @@ use crate::output;
 use horch::project::project_facts;
 use horch_core::skill_graph::render::render_trigger_list;
 use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
-use horch_core::skill_graph::{assemble, Inputs, SkillsFrom, TeammatesFrom};
+use horch_core::skill_graph::search::Searcher;
+use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 
 pub const EXIT_NOT_COMPLETE: u8 = 1;
 
@@ -3063,16 +3064,17 @@ fn graph_delivery(
     )?;
     let facts = ctx.paths.project().ok().map(|dir| project_facts(&dir));
     let snapshot = c.ticket_snapshot.as_deref().unwrap_or_default();
+    let searcher = Searcher::new(&inputs);
     let load_first = resolve_load_first_skills(
         &c.task.skills,
         &c.task.title,
         snapshot,
         persona,
         facts.as_ref(),
-        &inputs,
+        &searcher,
     );
     let triggers = persona
-        .map(|p| render_trigger_list(&assemble(&inputs), p))
+        .map(|p| render_trigger_list(searcher.graph(), p))
         .unwrap_or_default();
     Ok((load_first, triggers))
 }

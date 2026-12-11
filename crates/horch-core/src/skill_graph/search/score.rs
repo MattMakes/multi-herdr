@@ -2,8 +2,11 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use super::index::{Cue, Index};
+use super::index::{Corpus, Cue, Doc};
+use super::params::K1;
 use super::tokenize::Query;
+
+const REASON_CUES: usize = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct ScoreBreakdown {
@@ -38,55 +41,81 @@ impl ScoreBreakdown {
 
 #[derive(Default)]
 pub(super) struct CueMatch {
-    raw: f64,
-    pub(super) weighted: f64,
-    pub(super) words: Vec<String>,
+    score: f64,
+    words: Vec<String>,
 }
 
 #[derive(Default)]
-pub(super) struct Lexical {
-    pub(super) raw: f64,
-    pub(super) weighted: f64,
-    pub(super) reason: Vec<(String, CueMatch)>,
+pub(super) struct TextMatch {
+    pub(super) words: f64,
+    pub(super) phrases: f64,
+    pub(super) matched: usize,
+    pub(super) key_match: bool,
+    reason: Vec<(String, CueMatch)>,
+}
+
+impl TextMatch {
+    pub(super) fn reasons(&self) -> impl Iterator<Item = String> + '_ {
+        self.reason
+            .iter()
+            .take(REASON_CUES)
+            .map(|(label, m)| format!("{label} matches {}", m.words.join(", ")))
+    }
+}
+
+fn saturate(tf: f64) -> f64 {
+    tf * (K1 + 1.0) / (tf + K1)
+}
+
+fn word_score(corpus: &Corpus, doc: &Doc, word: &str) -> f64 {
+    let tf = doc.term_frequency(word) / corpus.length_norm(doc);
+    corpus.word_rarity(word) * saturate(tf)
+}
+
+fn phrase_bonus(corpus: &Corpus, cue: &Cue) -> f64 {
+    cue.field.weight() * corpus.phrase_rarity(&cue.phrase)
 }
 
 fn best_cue<'c>(cues: &'c [Cue], word: &str) -> Option<&'c Cue> {
     cues.iter()
-        .filter(|c| c.words.contains(word))
+        .filter(|c| c.holds(word))
         .fold(None, |best: Option<&Cue>, c| match best {
-            Some(b) if b.kind.weight() >= c.kind.weight() => Some(b),
+            Some(b) if b.field.weight() >= c.field.weight() => Some(b),
             _ => Some(c),
         })
 }
 
-pub(super) fn lexical(index: &Index, cues: &[Cue], query: &Query) -> Lexical {
+pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query) -> TextMatch {
+    let mut out = TextMatch::default();
     let mut matches: BTreeMap<&str, CueMatch> = BTreeMap::new();
     for word in &query.words {
-        let Some(cue) = best_cue(cues, word) else {
+        let Some(cue) = best_cue(&doc.cues, word) else {
             continue;
         };
+        let score = word_score(corpus, doc, word);
+        out.words += score;
+        out.matched += 1;
+        out.key_match |= doc.cues.iter().any(|c| c.field.is_key() && c.holds(word));
         let m = matches.entry(cue.label.as_str()).or_default();
-        m.raw += cue.kind.weight();
-        m.weighted += cue.kind.weight() * index.specificity(word);
+        m.score += score;
         m.words.push(word.clone());
     }
-    for cue in cues
+    for cue in doc
+        .cues
         .iter()
-        .filter(|c| c.kind.has_phrase() && query.holds_phrase(&c.phrase))
+        .filter(|c| c.has_phrase() && query.holds_phrase(&c.phrase))
     {
+        let bonus = phrase_bonus(corpus, cue);
+        out.phrases += bonus;
         let m = matches.entry(cue.label.as_str()).or_default();
-        m.raw += cue.phrase.len() as f64;
-        m.weighted += cue.kind.weight() * index.phrase_specificity(&cue.phrase);
+        m.score += bonus;
         m.words.push(format!("\"{}\"", cue.phrase.join(" ")));
     }
-    let mut out = Lexical::default();
-    for (label, m) in matches {
-        out.raw += m.raw;
-        out.weighted += m.weighted;
-        out.reason.push((label.to_owned(), m));
-    }
-    out.weighted /= query.words.len().max(1) as f64;
+    out.reason = matches
+        .into_iter()
+        .map(|(label, m)| (label.to_owned(), m))
+        .collect();
     out.reason
-        .sort_by(|a, b| b.1.weighted.total_cmp(&a.1.weighted).then(a.0.cmp(&b.0)));
+        .sort_by(|a, b| b.1.score.total_cmp(&a.1.score).then(a.0.cmp(&b.0)));
     out
 }

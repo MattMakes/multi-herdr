@@ -453,7 +453,7 @@ fn claim_appends_a_confident_skill_match_to_load_first() {
     let claim = w.claim_text_as(
         "blender-builder",
         "**Skills:** `tdd`\n",
-        "Fix the glTF export of the blender mesh",
+        "Scatter rocks with blender geometry nodes",
     );
     let line = claim
         .lines()
