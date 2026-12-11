@@ -53,15 +53,7 @@ triggers:
     when: "export cannot write the destination folder"
     depth: 1
     source: {file: SKILL.md, section: Pipeline}
-skill_links:
-  - type: depends_on
-    target: skill-intake
-    class: gating
-    reason: "the recreate tool needs the sibling skill skill-intake beside this skill, because its library lives there."
-  - type: similar_to
-    target: skill-intake
-    class: informational
-    reason: "both rebuild third-party material clean-room behind a leakage wall; skill-intake rewrites a skill, app-recreate rebuilds an outside app."
+skill_links: []
 scenes:
   - id: acquire
     type: ACQUIRE
