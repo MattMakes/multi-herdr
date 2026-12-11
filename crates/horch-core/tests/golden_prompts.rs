@@ -2386,7 +2386,10 @@ fn mut_79_the_orchestrator_briefing_holds_the_start_together_rules() {
         let block = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
         assert_eq!(p.matches(&block).count(), 1, "{name}");
         assert_eq!(START_TOGETHER_RULES.lines().count(), 6);
-        assert!(!p.contains("to rank the teammates that can take a ticket"), "{name}");
+        assert!(
+            !p.contains("to rank the teammates that can take a ticket"),
+            "{name}"
+        );
     }
 }
 

@@ -336,7 +336,11 @@ fn mut_76_text_prints_no_closing_line_for_1_teammate() {
     let stdout = stdout_of(&f, "kiwi ripeness");
     let header = line_at(&stdout, "start together (1):");
     assert!(
-        stdout.lines().nth(header + 1).unwrap().contains("strong-dev"),
+        stdout
+            .lines()
+            .nth(header + 1)
+            .unwrap()
+            .contains("strong-dev"),
         "{stdout}"
     );
     assert!(!stdout.contains("Start these together"), "{stdout}");
@@ -346,7 +350,11 @@ fn mut_76_text_prints_no_closing_line_for_1_teammate() {
 fn mut_77_json_lists_the_start_together_names_in_rank_order() {
     let f = Fixture::new();
     let v = f.json("kiwi ripeness", &[]);
-    assert_eq!(v["start_together"], serde_json::json!(["strong-dev"]), "{v}");
+    assert_eq!(
+        v["start_together"],
+        serde_json::json!(["strong-dev"]),
+        "{v}"
+    );
     with_pair_dev(&f);
     let v = f.json("kiwi ripeness", &[]);
     assert_eq!(
@@ -364,7 +372,11 @@ fn mut_78_text_names_the_confident_skills_on_1_line() {
         .lines()
         .filter(|l| l.starts_with("Skills to name in the tickets:"))
         .collect();
-    assert_eq!(named, ["Skills to name in the tickets: kiwi-check."], "{stdout}");
+    assert_eq!(
+        named,
+        ["Skills to name in the tickets: kiwi-check."],
+        "{stdout}"
+    );
     assert!(line_at(&stdout, "kiwi-peel") < line_at(&stdout, "Skills to name"));
 }
 

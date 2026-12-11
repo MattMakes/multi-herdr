@@ -305,9 +305,7 @@ fn by_class_then_score(a: &TeammateHit, b: &TeammateHit) -> std::cmp::Ordering {
 fn gating_skills<'g>(r: &Ranking<'g>, name: &'g str) -> BTreeSet<&'g str> {
     strongest_links(r.graph, name)
         .into_iter()
-        .filter(|(_, link)| {
-            gives_eligible(link.link_type, &when_state(link, r.query, r.project))
-        })
+        .filter(|(_, link)| gives_eligible(link.link_type, &when_state(link, r.query, r.project)))
         .map(|(skill, _)| skill)
         .collect()
 }
