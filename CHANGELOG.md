@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- The telemetry page has a new Agents view (`g a`). It lists every live pane
+  under Needs input, Working, Idle or Finished, from the status that Herdr
+  reports for the pane. Click the pane id of a row and Herdr focuses that
+  pane (`herdr agent focus`). You still switch to the terminal window
+  yourself, and a pane in another Herdr session than the collector's gets no
+  button.
+
 ## v0.7.7 - 2026-12-10
 
 - `recreate verify` now passes a web unit whose scenario checks the page:

@@ -51,11 +51,13 @@ const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocat
 const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
 const listRoutes = get => Object.fromEntries(LIST_ROUTES.map(listRoute(get)));
 const snapshotRoute = get => signal => get('snapshot', {}, signal);
+const agentsRoute = get => signal => get('agents', {}, signal);
 const sessionRoute = get => (id, signal) => get(`session/${encodeURIComponent(id)}`, {}, signal);
 const postRoute = (post, path) => body => post(path, body);
 
 const routes = (get, post) => ({
-  ...listRoutes(get), snapshot: snapshotRoute(get), session: sessionRoute(get), override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh')
+  ...listRoutes(get), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
+  override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 
 export const createApi = ({ fetch, token }) => routes(getter(fetch), poster(fetch, token));

@@ -166,6 +166,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0105](0105-telemetry-events-carry-ids-stable-across-re-reads.md) Telemetry events carry ids stable across re-reads
 - [0106](0106-the-collector-reads-only-inputs-whose-stamp-changed.md) The telemetry collector reads only inputs whose stamp changed
 - [0107](0107-token-classes-are-priced-without-double-counting-or-guessing.md) Token classes are priced without double counting or guessing
+- [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
 
 ## Workspace and pane layout
 

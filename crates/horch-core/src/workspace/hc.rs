@@ -776,6 +776,12 @@ impl HcApp {
         Ok(out.status.success())
     }
 
+    pub fn agent_focus(&self, target: &str) -> Result<()> {
+        let arg = serde_json::json!({"terminal": target}).to_string();
+        self.app_output(&["do", "pane.focus", &arg])?;
+        Ok(())
+    }
+
     pub fn pane_layout(&self, _pane: Option<&str>) -> Result<Layout> {
         Err(Unsupported {
             call: "pane_layout",

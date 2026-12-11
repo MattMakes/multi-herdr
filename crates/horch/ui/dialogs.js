@@ -6,6 +6,7 @@ const UNDO_MS = 8000;
 export const SHORTCUTS = [
   ['/', 'Focus the filter bar'],
   ['g o', 'Overview'],
+  ['g a', 'Agents'],
   ['g p', 'Pools'],
   ['g t', 'Teammates'],
   ['g s', 'Sessions'],

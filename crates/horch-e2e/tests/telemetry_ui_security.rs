@@ -255,6 +255,24 @@ fn a_post_without_the_right_credentials_gets_403_and_changes_nothing() {
 }
 
 #[test]
+fn a_focus_post_without_the_right_credentials_gets_403_and_calls_no_pane_host() {
+    let h = world("tsec-focus");
+    let s = serve(&h);
+    let body = r#"{"record_id":"rec-o1"}"#;
+    for (what, headers) in refused_credentials(&s) {
+        let got = send(s.port, "POST", "/api/focus", &headers, body);
+        assert_forbidden(&got, &format!("/api/focus with {what}"));
+    }
+    assert_eq!(get(&s, "/api/focus").status, 404, "a GET reached the route");
+    let focused: Vec<Value> = h
+        .calls_of("herdr")
+        .into_iter()
+        .filter(|call| call["argv"][1] == "focus")
+        .collect();
+    assert_eq!(focused, Vec::<Value>::new());
+}
+
+#[test]
 fn a_post_with_the_host_origin_and_token_gets_200_on_both_routes() {
     let h = world("tsec-200");
     let s = serve(&h);

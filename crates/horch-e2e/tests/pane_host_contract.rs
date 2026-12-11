@@ -136,6 +136,24 @@ fn run_full_contract(host: &PaneHost, cwd: &Path) {
     run_scenarios_in_workspace(host, &ws.workspace_id, &ws.root_pane_id);
 }
 
+fn run_focus_scenario(host: &PaneHost, cwd: &Path) {
+    let cwd_str = cwd.to_string_lossy();
+    let ws = host
+        .workspace_create("contract-focus", Some(&cwd_str), false)
+        .expect("workspace_create");
+    let pane = host
+        .pane_split(&ws.root_pane_id, Direction::Right)
+        .expect("pane_split right");
+    host.agent_focus(&pane).expect("agent_focus");
+    host.pane_close(&pane).expect("pane_close");
+    assert!(
+        host.agent_focus(&pane).is_err(),
+        "agent_focus on closed pane {pane} must fail"
+    );
+    host.workspace_close(&ws.workspace_id)
+        .expect("workspace_close");
+}
+
 #[cfg(unix)]
 #[test]
 fn hcb_14_contract_on_herdr() {
@@ -148,6 +166,7 @@ fn hcb_14_contract_on_herdr() {
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let host = PaneHost::for_backend(&ctx, Backend::Herdr).with_timeout(Duration::from_secs(10));
     run_full_contract(&host, &h.project);
+    run_focus_scenario(&host, &h.project);
 }
 
 #[cfg(unix)]
@@ -170,6 +189,7 @@ fn hcb_14_contract_on_hc() {
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(Duration::from_secs(10));
     run_full_contract(&host, &h.project);
+    run_focus_scenario(&host, &h.project);
 }
 
 #[cfg(unix)]

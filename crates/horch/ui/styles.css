@@ -191,6 +191,22 @@ tr.dim { color: var(--muted) }
 .number { text-align: right }
 .badge { display: inline-block; border: 1px solid var(--rule); border-radius: var(--pill); padding: 0 var(--s2); color: var(--accent); font: var(--xs)/1.6 var(--mono) }
 .note { color: var(--muted); font-size: var(--sm) }
+.agent-summary { margin-bottom: var(--s4); font: var(--sm) var(--mono); color: var(--muted) }
+.agent-group h2 { display: flex; align-items: center; gap: var(--s1) }
+.agent-group table { table-layout: fixed; min-width: 880px }
+.agent-group th:nth-child(1) { width: 19% }
+.agent-group th:nth-child(2) { width: 27% }
+.agent-group th:nth-child(3) { width: 11% }
+.agent-group th:nth-child(4) { width: 12% }
+.agent-group th:nth-child(5), .agent-group th:nth-child(6) { width: 7% }
+.agent-group th:nth-child(7) { width: 8% }
+.agent-group td { overflow: hidden; text-overflow: ellipsis }
+.agent-group td:first-child { white-space: normal }
+.agent-task { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.agent-status { display: block }
+[data-group="needs_input"] .agent-status { color: var(--tight) }
+.jump { min-height: 32px; border-radius: var(--pill); font: var(--sm) var(--mono); white-space: nowrap }
+.jump:hover { border-color: var(--accent); color: var(--accent) }
 .empty-chart { display: grid; place-items: center; min-height: 160px }
 .table-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3) }
 .load-state { display: grid; justify-items: start; align-content: center; gap: var(--s3); min-height: 160px }
@@ -273,6 +289,11 @@ dialog::backdrop { background: var(--overlay) }
 #toast[hidden] { display: none }
 #toast button { min-height: 32px; border-color: var(--accent); color: var(--accent) }
 
+@media (max-width: 1340px) {
+  .mast { grid-template-columns: minmax(0, 1fr) auto }
+  .mast nav { grid-column: 1 / -1; grid-row: 2 }
+}
+
 @media (max-width: 1100px) {
   .mast { grid-template-columns: minmax(0, 1fr) auto }
   .mast nav { grid-column: 1 / -1; grid-row: 2 }
@@ -317,7 +338,7 @@ dialog::backdrop { background: var(--overlay) }
   .segmented button:nth-child(2) { border-start-end-radius: var(--radius) }
   .segmented button:nth-child(3) { border-end-start-radius: var(--radius) }
   .segmented button:nth-child(4) { border-end-end-radius: var(--radius) }
-  .legend button, th button, .text-button, .top-plan, #toast button { min-height: var(--target) }
+  .legend button, th button, .text-button, .jump, .top-plan, #toast button { min-height: var(--target) }
   table:has(td .text-button) td { height: calc(var(--target) + 2 * var(--s2)) }
   #drawer { padding: var(--s4); border-radius: 0 }
   .drawer-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
@@ -337,7 +358,7 @@ dialog::backdrop { background: var(--overlay) }
 #help-button { min-width: var(--target) }
 
 @media (pointer: coarse) {
-  .legend button, th button, .text-button, .top-plan, #toast button { min-height: var(--target) }
+  .legend button, th button, .text-button, .jump, .top-plan, #toast button { min-height: var(--target) }
   table:has(td .text-button) td { height: calc(var(--target) + 2 * var(--s2)) }
 }
 
