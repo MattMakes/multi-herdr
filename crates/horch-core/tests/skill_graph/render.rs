@@ -353,3 +353,81 @@ fn mut_65_the_trigger_list_cuts_a_condition_at_120_characters_and_collapses_whit
     let text = render_trigger_list(&assemble(&f.inputs()), "cut");
     assert_eq!(text, format!("when {kept} -> horch skills read long\n"));
 }
+
+fn gating_fixture(name: &str, skills: &[(String, Vec<(String, String, u32)>)]) -> Fixture {
+    let f = Fixture::new();
+    for (id, cases) in skills {
+        let triggers: Vec<(&str, &str, u32)> = cases
+            .iter()
+            .map(|(p, w, d)| (p.as_str(), w.as_str(), *d))
+            .collect();
+        f.described(
+            id,
+            "A skill.",
+            Some(&Logic {
+                triggers: &triggers,
+                ..logic(id, "Do the work.")
+            }),
+        );
+    }
+    let list: Vec<&str> = skills.iter().map(|(id, _)| id.as_str()).collect();
+    f.teammate(name, &format!("skills: [{}]\n", list.join(", ")));
+    f
+}
+
+fn case(id: &str, depth: u32) -> (String, String, u32) {
+    (
+        format!("p {id} {depth}"),
+        format!("depth {depth} of {id}"),
+        depth,
+    )
+}
+
+#[test]
+fn mut_64_a_third_trigger_of_one_skill_does_not_come_before_the_second_trigger_of_another() {
+    let mut skills = vec![(
+        "skill-00".to_owned(),
+        vec![
+            case("skill-00", 0),
+            case("skill-00", 1),
+            case("skill-00", 2),
+        ],
+    )];
+    for n in 1..10 {
+        let id = format!("skill-{n:02}");
+        skills.push((id.clone(), vec![case(&id, 0), case(&id, 5)]));
+    }
+    let f = gating_fixture("third", &skills);
+    let text = render_trigger_list(&assemble(&f.inputs()), "third");
+    let shown = trigger_lines(&text);
+    assert_eq!(shown.len(), TRIGGER_MAX_LINES, "{text}");
+    assert!(
+        shown.contains(&"when depth 5 of skill-01 -> horch skills read skill-01"),
+        "the 2nd trigger of skill-01 must come before the 3rd trigger of skill-00:\n{text}"
+    );
+    assert!(
+        !shown.contains(&"when depth 2 of skill-00 -> horch skills read skill-00"),
+        "{text}"
+    );
+}
+
+#[test]
+fn mut_63_the_trigger_list_may_fill_the_byte_cap_exactly() {
+    let when = "c".repeat(120);
+    let skills: Vec<(String, Vec<(String, String, u32)>)> = (0..11)
+        .map(|n| {
+            let id = format!("skill-{n:06}");
+            (id.clone(), vec![(format!("p {id}"), when.clone(), 0)])
+        })
+        .collect();
+    let f = gating_fixture("exact", &skills);
+    let text = render_trigger_list(&assemble(&f.inputs()), "exact");
+    let shown = trigger_lines(&text);
+    assert_eq!(shown.len(), 10, "{text}");
+    assert_eq!(
+        shown.iter().map(|l| l.len() + 1).sum::<usize>(),
+        TRIGGER_MAX_BYTES,
+        "{text}"
+    );
+    assert!(text.contains("...and 1 more triggers"), "{text}");
+}
