@@ -74,6 +74,7 @@ sandbox:
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  app-recreate: {class: gating, when: [always], note: "a brief with a Role file line sends the writer to roles/writer.md of this skill"}
   skill-intake: {class: gating, when: [always], note: "the writer follows roles/writer.md of this skill"}
 ---
 Your task text names your brief file. Read it first, and do only what it

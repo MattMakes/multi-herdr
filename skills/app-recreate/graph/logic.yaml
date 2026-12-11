@@ -1,0 +1,188 @@
+schema_version: 1
+skill: app-recreate
+source_digest: "sha256:cfead12c53a699c8bd4c03e2d18c06dc0892983e5f46a37541bd542f2315ff0a"
+kind: workflow
+intent: >-
+  The controller recreates an outside application clean-room with the
+  recreate tool: acquire a source repository or a web origin into a read-only
+  quarantine, write the capability list and the import graph, triage and
+  audit, stop at GATE 1 for the operator, then run analyst, sanitizer,
+  writer and reviewer roles per unit with GATE 2 verify by the operator, and
+  report and export the passed units to a git repository that the operator
+  owns. Deep branches cover web apps with no source, the stand-in backend,
+  observer runs, the 3 fix rounds of a needs-fix unit, acquire caps, plain
+  mode draft approvals and the export exit 3 that the operator finishes.
+triggers:
+  - phrase: "recreate, rebuild or clone the behaviour of an outside app without copying its code"
+    when: "the task names an outside app, its source repository or its web origin to rebuild clean-room"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "recreate a web app with no source from its origin"
+    when: "the outside app is only reachable as a web origin"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline}
+  - phrase: "GATE 1 operator decision on the capability list"
+    when: "triage and the auditor are done and the operator must choose build, later or never per capability"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline}
+  - phrase: "recreate triage exit 4 aborts the run"
+    when: "the security sweep aborts the run"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline}
+  - phrase: "needs-fix unit after recreate verify"
+    when: "GATE 2 does not pass a unit and next lists a writer fix run"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline}
+  - phrase: "stand-in backend from recorded traffic for an http test seam"
+    when: "a unit has an http test seam without replay none"
+    depth: 1
+    source: {file: SKILL.md, section: Observation}
+  - phrase: "role-result exit 12 or a domain incident"
+    when: "a role result does not pass its check"
+    depth: 1
+    source: {file: SKILL.md, section: The role loop}
+  - phrase: "recreate acquire exit 3, tree over a cap"
+    when: "acquire refuses a source tree over a size, file count or depth cap"
+    depth: 1
+    source: {file: SKILL.md, section: Acquire caps and file roles}
+  - phrase: "plain mode draft approvals in O/draft-approvals.json"
+    when: "recreate runs in plain mode and handoff needs the SHA-256 of each draft"
+    depth: 1
+    source: {file: SKILL.md, section: State}
+  - phrase: "recreate export exit 3, sandbox cannot write the destination"
+    when: "export cannot write the destination folder"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline}
+skill_links:
+  - type: depends_on
+    target: skill-intake
+    class: gating
+    reason: "the recreate tool needs the sibling skill skill-intake beside this skill, because its library lives there."
+  - type: similar_to
+    target: skill-intake
+    class: informational
+    reason: "both rebuild third-party material clean-room behind a leakage wall; skill-intake rewrites a skill, app-recreate rebuilds an outside app."
+scenes:
+  - id: acquire
+    type: ACQUIRE
+    goal: "Quarantine the source and list its capabilities."
+    entry_conditions: ["the operator names an outside app source or web origin"]
+    exit_conditions: ["the capability list and the import graph exist on C"]
+    steps:
+      - id: acquire-source
+        when: "the run starts"
+        do: "Run recreate acquire <source> [--ref R], or acquire <origin> --web --allow-origin <origin> for a web app with no source."
+        check: "acquire prints task_dir; exit 3 means a cap refused the tree"
+        source: {file: SKILL.md, section: [Pipeline, Acquire caps and file roles]}
+      - id: list-capabilities
+        when: "the source is acquired"
+        do: "Run recreate capabilities --task C, then recreate graph --task C; correct the list with curate, then graph again."
+        check: "the capability list and the graph exist; a web task gets its capabilities from curate"
+        needs: [acquire-source]
+        source: {file: SKILL.md, section: Pipeline}
+  - id: gate-1
+    type: REASON
+    goal: "Sweep, audit and get the operator decision at GATE 1."
+    entry_conditions: ["the capability list exists"]
+    exit_conditions: ["gate1 exits 0, or the run stops and is reported"]
+    steps:
+      - id: triage-sweep
+        when: "the graph exists"
+        do: "Run recreate triage --task C."
+        check: "triage writes the scanner findings and the GATE 1 packet; exit 4 aborts: report and stop"
+        needs: [list-capabilities]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: run-auditor
+        when: "triage exited 0"
+        do: "Spawn an auditor, end the turn, then run triage again when the auditor is done."
+        check: "an auditor ended done; an auditor that ends error is listed again by next"
+        needs: [triage-sweep]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: operator-gate-1
+        when: "the auditor is done and triage ran again"
+        do: "Show the operator the packet, ask for the decision, write it to a file with packet_sha256, and send the gate1 command to the operator; never choose for the operator."
+        check: "recreate gate1 exits 0; exit 4 means the operator stopped"
+        needs: [run-auditor]
+        source: {file: SKILL.md, section: Pipeline}
+  - id: build-units
+    type: ACT
+    goal: "Turn each chosen capability into a clean unit through the role loop."
+    entry_conditions: ["GATE 1 approved"]
+    exit_conditions: ["each unit is passed, failed or blocked"]
+    steps:
+      - id: spec-units
+        when: "GATE 1 approved"
+        do: "Run the role loop for each unit: analyst, scan, sanitizer, handoff."
+        check: "each unit is handed off to K"
+        needs: [operator-gate-1]
+        source: {file: SKILL.md, section: [Pipeline, The role loop]}
+      - id: write-contract
+        when: "each unit is handed off"
+        do: "Spawn 1 writer for the shared contract, then run recreate contract."
+        check: "contract exits 0"
+        needs: [spec-units]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: build-standin
+        when: "only if a unit has an http test seam without replay none"
+        do: "Run the standin build, the standin sanitizer and standin publish entries that next lists, before the writer of that unit starts."
+        check: "K/standin/bundle.json exists"
+        needs: [spec-units]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Observation}
+      - id: build-scaffold
+        when: "the contract passed"
+        do: "Unit scaffold: writer, reviewer, then send verify to the operator."
+        check: "verify passes the scaffold unit"
+        needs: [write-contract]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: build-each-unit
+        when: "the scaffold passed"
+        do: "For each unit in dependency order: writer, reviewer, then send verify to the operator."
+        check: "verify passes the unit, or the unit is needs-fix"
+        needs: [build-scaffold]
+        source: {file: SKILL.md, section: Pipeline}
+  - id: fix
+    type: RECOVER
+    goal: "Fix a needs-fix unit in at most 3 rounds."
+    entry_conditions: ["verify did not pass a unit"]
+    exit_conditions: ["the unit passed, or it is failed and its dependents are blocked"]
+    steps:
+      - id: fix-unit
+        when: "only if a unit is needs-fix"
+        do: "Run the writer command that next lists, then a fresh reviewer, then verify again, at most 3 fix rounds."
+        check: "the unit passes, or it is failed and its dependents are blocked while the other units continue"
+        needs: [build-each-unit]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Pipeline}
+      - id: handle-incident
+        when: "only if role-result exits 12 or a domain incident occurs"
+        do: "Run recreate status --task C and report the incident to the operator; do not edit a role's files."
+        check: "the operator has the incident report"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The role loop}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the run and export the passed units."
+    entry_conditions: ["each unit is final"]
+    exit_conditions: ["the report is given and the export is done or sent to the operator"]
+    steps:
+      - id: report-run
+        when: "next lists recreate report"
+        do: "Run recreate report --task C and give the report items."
+        check: "the report names the source, licence, coverage, capability decisions, unit outcomes, finding counts, assets and destination"
+        needs: [build-each-unit]
+        source: {file: SKILL.md, section: [Pipeline, Report]}
+      - id: export-units
+        when: "next lists recreate export"
+        do: "Run recreate export --task C; on exit 3 send the export --dest command that next lists to the operator."
+        check: "export exits 0, or the operator has the export --dest command"
+        needs: [report-run]
+        source: {file: SKILL.md, section: Pipeline}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the observer runs and the stand-in backend; a reader finds them only in the Observation section."
+    target: build-standin

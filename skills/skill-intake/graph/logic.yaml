@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-intake
-source_digest: "sha256:a3e0b614c9a94ed29f8207126921baed6006c4a7afd9f8c20a3112ea3ea53ab0"
+source_digest: "sha256:47a97d8a297339566a3f4248dcb1fd5f0b5cdd04acf80be76f8697d06e54b30b"
 kind: workflow
 intent: >-
   Take a third-party skill source (GitHub repo, local folder, .zip or .skill

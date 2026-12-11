@@ -24,6 +24,7 @@ inherit_plugins: false
 mcp_servers: {}
 skills: [app-recreate, skill-intake]
 skill_links:
+  app-recreate: {class: gating, when: [always], note: "a brief with a Role file line sends the reviewer to roles/reviewer.md of this skill"}
   skill-intake: {class: gating, when: [always], note: "the persona body sends the reviewer to roles/reviewer.md of this skill"}
 # Side: clean, fresh: reads the handoff and the new skill only, writes the review.
 tools: [Read, Grep, Glob, Write, Edit, Bash]
