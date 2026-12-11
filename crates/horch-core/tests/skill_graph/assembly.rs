@@ -403,3 +403,39 @@ fn search_reports_a_teammate_that_does_not_parse_and_still_ranks_the_others() {
     let names: Vec<&str> = response.teammates.iter().map(|h| h.name.as_str()).collect();
     assert_eq!(names, ["mixer"]);
 }
+
+#[test]
+fn an_origin_is_named_builtin_or_user() {
+    assert_eq!(Origin::Builtin.as_str(), "builtin");
+    assert_eq!(Origin::User.as_str(), "user");
+}
+
+#[test]
+fn a_teammate_file_with_a_wrong_front_matter_value_is_a_problem_at_its_file_line() {
+    let f = Fixture::new();
+    f.skill("alpha", None);
+    f.teammate("worker", "skills: [alpha]\nbudget_usd: [wrong]\n");
+    let path = f.teammate_path("worker");
+    let graph = assemble(&f.inputs());
+    assert_eq!(graph.problems.len(), 1, "{:#?}", graph.problems);
+    assert_eq!(graph.problems[0].file, path);
+    assert_eq!(
+        graph.problems[0].line,
+        line_of(&path, "budget_usd", 0),
+        "{:#?}",
+        graph.problems
+    );
+}
+
+#[test]
+fn a_subagent_skill_in_a_skills_folder_is_refused_with_the_folder_source_named() {
+    let f = Fixture::new();
+    f.skill("device-interaction", None);
+    let err =
+        Inputs::load(SkillsFrom::Dir(&f.skills), TeammatesFrom::Dir(&f.teammates)).unwrap_err();
+    let text = format!("{err:#}");
+    assert!(
+        text.contains("skills-dir: operator skill 'device-interaction' is a subagent skill"),
+        "{text}"
+    );
+}

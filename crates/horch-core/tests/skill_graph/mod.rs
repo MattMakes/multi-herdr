@@ -397,6 +397,7 @@ mod findability;
 mod gaps;
 mod golden;
 mod load_first;
+mod logic;
 mod render;
 mod search;
 mod teammates;
