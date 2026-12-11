@@ -2362,14 +2362,32 @@ fn skill_step_report_worker_block(expected: String) -> String {
 }
 
 const ROUTE_LINE: &str = "Use horch route <teammate> to see the decision before you spawn.\n";
-const TEAMMATES_SEARCH_LINE: &str = "Use horch teammates search \"<ticket title>\" to rank the \
-    teammates that can take a ticket. Example: horch teammates search \"Add a save system to the \
-    Godot game\" --file <ticket>. The search says nothing about quota: horch route still decides \
-    it.\n";
+const START_TOGETHER_RULES: &str = "Run horch teammates search on the text of the work, not only \
+    on 1 ticket title. Example: horch teammates search \"Add a save system to the Godot game\" \
+    --file <plan>.
+When it prints 2 or more teammates to start together, give each teammate 1 ticket for its part, \
+    with its own Own list. Start them at the same time.
+More than 1 teammate on the work is the default when the search finds them.
+Do not give 2 teammates the same ticket.
+Put the skills that the search names in the Skills line of the tickets that need them.
+horch ledger plan-workers and horch route still decide how many workers start and on which model.
+";
 
 fn teammates_search_orchestrator_block(expected: String) -> String {
-    let with_search = format!("{ROUTE_LINE}{TEAMMATES_SEARCH_LINE}");
+    let with_search = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
     replace_sanctioned(expected, ROUTE_LINE, &with_search)
+}
+
+#[test]
+fn mut_79_the_orchestrator_briefing_holds_the_start_together_rules() {
+    let r = roster();
+    for name in ["orchestrator", "orchestrator-codex"] {
+        let p = prompts::agent_prompt(&r, r.require(name).unwrap(), "orchestrator").unwrap();
+        let block = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
+        assert_eq!(p.matches(&block).count(), 1, "{name}");
+        assert_eq!(START_TOGETHER_RULES.lines().count(), 6);
+        assert!(!p.contains("to rank the teammates that can take a ticket"), "{name}");
+    }
 }
 
 #[test]
