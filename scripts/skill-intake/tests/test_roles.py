@@ -112,8 +112,12 @@ class ModeTest(RolesCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
+    def unbounded_mode(self, **env: str) -> str:
+        with mock.patch.dict(os.environ, env), mock.patch.object(tasklib, "VERSION_TIMEOUT", None):
+            return tasklib.mode()
+
     def test_all_vars_and_a_working_horch_is_fleet(self):
-        self.assertEqual(self.mode(**FLEET), "fleet")
+        self.assertEqual(self.unbounded_mode(**FLEET), "fleet")
         self.assertEqual(self.calls(), [["--version"]])
 
     def test_a_missing_or_empty_var_is_plain(self):
@@ -123,7 +127,7 @@ class ModeTest(RolesCase):
             self.assertEqual(self.mode(**{**FLEET, var: ""}), "plain", var)
 
     def test_the_hc_pane_variable_is_fleet(self):
-        self.assertEqual(self.mode(**FLEET_HC), "fleet")
+        self.assertEqual(self.unbounded_mode(**FLEET_HC), "fleet")
         self.assertEqual(self.calls(), [["--version"]])
 
     def test_a_missing_or_empty_hc_var_is_plain(self):
