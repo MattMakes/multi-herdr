@@ -1,0 +1,281 @@
+schema_version: 1
+skill: ue-networking-replication
+source_digest: "sha256:ec6444de9b18f8781c108a8d800b3cedf982de89a0e6868fb9062e2e2e379411"
+kind: reference
+intent: >-
+  Reference for server-authoritative replication in UE 5.8 C++: property
+  replication and OnRep, lifetime conditions, push model, fast arrays, RPC
+  type and reliability, ownership, relevancy and dormancy, subobjects,
+  physics replication, Iris, the Replication Graph and net driver
+  connections. Deep branches in references/ cover 8 worked patterns (health
+  OnRep, owner-only state, inventory fast array, push model, replicated
+  subobject with its legacy path, movement without CMC, custom relevancy,
+  dormancy), RPC decision flow, verbatim engine RPC declarations, and
+  quantized types for bandwidth.
+triggers:
+  - phrase: "replicate a variable or add an OnRep callback"
+    when: "the task makes a C++ property replicate or reacts to its arrival on clients"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose a Server, Client or NetMulticast RPC"
+    when: "the task adds a remote procedure call or picks its reliability"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "net relevancy, dormancy or net priority tuning"
+    when: "the task reduces bandwidth by culling or sleeping actors"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "turn on push model or Iris"
+    when: "the task enables the push model or the Iris replication backend"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Server RPC that is silently dropped"
+    when: "a Server RPC does nothing because the actor has no owning connection"
+    depth: 1
+    source: {file: SKILL.md, section: Remote Procedure Calls}
+  - phrase: "reliable RPC every tick closes the connection"
+    when: "a connection closes with ReliableBufferOverflow"
+    depth: 1
+    source: {file: SKILL.md, section: Remote Procedure Calls}
+  - phrase: "replicated array or inventory with small deltas"
+    when: "the task replicates a large collection with FFastArraySerializer"
+    depth: 1
+    source: {file: SKILL.md, section: Fast Array Serialization}
+  - phrase: "50 or more connections need spatial relevancy"
+    when: "the game needs the ReplicationGraph plugin"
+    depth: 1
+    source: {file: SKILL.md, section: Replication Graph}
+  - phrase: "NetUpdateFrequency or BeginReplication does not compile"
+    when: "code uses an API that is deprecated in 5.5 to 5.8"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "replicate a UObject owned by an actor or component"
+    when: "the task replicates a subobject with the registered list or the legacy ReplicateSubobjects path"
+    depth: 2
+    source: {file: references/replication-patterns.md, section: "Pattern 5: Replicated UObject Subobject"}
+  - phrase: "replicate vehicle or pawn movement without CMC"
+    when: "a pawn without CharacterMovementComponent needs replicated movement"
+    depth: 2
+    source: {file: references/replication-patterns.md, section: "Pattern 6: Replicated Movement Without CMC"}
+  - phrase: "per-team or per-player custom relevancy"
+    when: "an actor must be relevant to a subset of connections by game rule"
+    depth: 2
+    source: {file: references/replication-patterns.md, section: "Pattern 7: Custom Relevancy"}
+  - phrase: "rarely updated pickup with FlushNetDormancy"
+    when: "an actor sleeps in dormancy and wakes for 1 update"
+    depth: 2
+    source: {file: references/replication-patterns.md, section: "Pattern 8: Dormancy for Rarely-Updated Actors"}
+  - phrase: "quantize vectors to cut replication bandwidth"
+    when: "the task shrinks replicated vectors, booleans or names"
+    depth: 2
+    source: {file: references/replication-patterns.md, section: Bandwidth Reference}
+  - phrase: "RPC or replicated property for this event"
+    when: "it is unclear whether state or an event should be replicated"
+    depth: 2
+    source: {file: references/rpc-decision-guide.md, section: RPC vs Property Replication}
+  - phrase: "RPC parameter arrives as nullptr"
+    when: "a UObject pointer sent in an RPC is null on the remote side"
+    depth: 2
+    source: {file: references/rpc-decision-guide.md, section: Common RPC Mistakes}
+skill_links:
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "UPROPERTY and UFUNCTION specifier reference and reflection basics that replication code relies on."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "GameMode, GameState, PlayerState replication scope and pawn possession decide where replicated data lives."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "component lifecycle, SetIsReplicated and subobject ownership."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    when: ["the task is GAS prediction or attribute replication"]
+    reason: "the description sends GAS prediction keys and attribute set replication to ue-gameplay-abilities."
+  - type: composes_with
+    target: ue-character-movement
+    when: ["the task is movement replication or CMC prediction"]
+    reason: "the description sends CMC saved moves, server correction and smoothing to ue-character-movement."
+  - type: similar_to
+    target: ue-mover
+    when: ["the task needs rollback networking for movement"]
+    reason: "ue-mover covers Mover rollback networking, which overlaps the physics and movement replication topics here."
+  - type: composes_with
+    target: ue-serialization-savegames
+    reason: "NetSerialize versus Serialize and persistence of state that outlives a session."
+  - type: composes_with
+    target: ue-physics-collision
+    when: ["the task replicates simulated physics bodies"]
+    reason: "Chaos physics setup for the physics replication modes."
+  - type: composes_with
+    target: ue-world-level-streaming
+    reason: "travel and streaming affect connections and relevancy."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    reason: "gameplay tags and messaging that cross replicated state."
+  - type: composes_with
+    target: ue-async-threading
+    reason: "off-thread work that feeds replicated state."
+topics:
+  - id: roles-and-authority
+    title: "Net roles, net modes and authority"
+    triggers: ["HasAuthority", "ENetRole", "dedicated server", "listen server"]
+    summary: "ENetRole accessors on AActor tell authority from simulated proxy; guard server-only writes with HasAuthority and know the dedicated versus listen server difference."
+    source: {file: SKILL.md, section: "Net Roles, Net Modes and Authority"}
+  - id: property-replication
+    title: "Property replication and OnRep"
+    triggers: ["DOREPLIFETIME", "GetLifetimeReplicatedProps", "ReplicatedUsing", "OnRep"]
+    summary: "Declare UPROPERTY Replicated or ReplicatedUsing, register in GetLifetimeReplicatedProps after Super, and write OnRep as an idempotent UFUNCTION."
+    source: {file: SKILL.md, section: Property Replication}
+  - id: lifetime-conditions
+    title: "Lifetime conditions"
+    triggers: ["COND_OwnerOnly", "COND_SkipOwner", "ELifetimeCondition"]
+    summary: "ELifetimeCondition limits which connections receive a property; owner conditions need SetOwner on the server."
+    source: {file: SKILL.md, section: Lifetime Conditions}
+  - id: push-model
+    title: "Push model"
+    triggers: ["MARK_PROPERTY_DIRTY_FROM_NAME", "bIsPushBased"]
+    summary: "Mark a push-based property dirty on every write path, or it stops replicating; the model removes per-frame comparison cost."
+    source: {file: SKILL.md, section: Push Model}
+  - id: fast-array
+    title: "Fast array serialization"
+    triggers: ["FFastArraySerializer", "MarkItemDirty", "MarkArrayDirty"]
+    summary: "Use FFastArraySerializer for large collections; MarkItemDirty covers mutation and MarkArrayDirty is required for removal."
+    source: {file: SKILL.md, section: Fast Array Serialization}
+  - id: rpcs
+    title: "Remote procedure calls"
+    triggers: ["Server RPC", "NetMulticast", "WithValidation", "Reliable"]
+    summary: "Server, Client and NetMulticast specifiers with ownership routing, reliability limits, late-joiner and parameter rules; WithValidation returning false disconnects the caller."
+    source: {file: SKILL.md, section: Remote Procedure Calls}
+  - id: ownership-relevancy-dormancy
+    title: "Ownership, relevancy and dormancy"
+    triggers: ["SetOwner", "bAlwaysRelevant", "IsNetRelevantFor", "net dormancy"]
+    summary: "SetOwner on the server drives RPC routing and owner conditions; relevancy fields, GetNetPriority and dormancy cut bandwidth."
+    source: {file: SKILL.md, section: "Ownership, Relevancy and Dormancy"}
+  - id: subobjects
+    title: "Subobject replication"
+    triggers: ["AddReplicatedSubObject", "bReplicateUsingRegisteredSubObjectList", "ReplicateSubobjects"]
+    summary: "Register subobjects and set bReplicateUsingRegisteredSubObjectList to true, because the list defaults to off; the legacy ReplicateSubobjects virtual still works."
+    source: {file: SKILL.md, section: Subobject Replication}
+  - id: physics-replication
+    title: "Physics replication"
+    triggers: ["EPhysicsReplicationMode", "UNetworkPhysicsComponent"]
+    summary: "Pick PredictiveInterpolation or Resimulation, enable Physics Prediction in Project Settings, and keep interacting bodies on the same mode."
+    source: {file: SKILL.md, section: Physics Replication}
+  - id: iris
+    title: "Iris replication system"
+    triggers: ["SetupIrisSupport", "net.Iris.UseIrisReplication", "FillReplicationParams"]
+    summary: "Enable the Iris plugin and the runtime switch net.Iris.UseIrisReplication=1; gameplay API is unchanged and the actor hooks replace BeginReplication."
+    source: {file: SKILL.md, section: Iris Replication System}
+  - id: replication-graph
+    title: "Replication Graph"
+    triggers: ["UReplicationGraph", "ReplicationDriverClassName", "GridSpatialization2D"]
+    summary: "For high connection counts, replace per-connection relevancy scanning with a UReplicationGraph subclass set in DefaultEngine.ini."
+    source: {file: SKILL.md, section: Replication Graph}
+  - id: net-driver
+    title: "Net driver and connections"
+    triggers: ["UNetDriver", "UNetConnection", "GetConnectionByHandle", "AGameModeBase::Logout"]
+    summary: "ClientConnections on the server and ServerConnection on the client; prefer Logout over polling connection state."
+    source: {file: SKILL.md, section: Net Driver and Connections}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["NetUpdateFrequency", "BeginReplication", "GetConnectionId", "SetPendingDestruction"]
+    summary: "A table of 14 deprecated members with their 5.8 replacements; do not emit the old forms."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["review replication code", "replication not working"]
+    summary: "10 failure causes: subobject list off, missing Super, client-side mutation, push model without marker, array removal, multicast state, unowned Server RPC, non-UFUNCTION OnRep, missing validation, non-idempotent OnRep."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: pattern-health-onrep
+    title: "Pattern 1: health with OnRep"
+    triggers: ["replicated health", "OnRep_Health"]
+    summary: "Worked character example of a replicated value with an OnRep callback."
+    source: {file: references/replication-patterns.md, section: "Pattern 1: Health with an OnRep Callback"}
+  - id: pattern-owner-only-state
+    title: "Pattern 2: public plus owner-only state"
+    triggers: ["PlayerState private state", "COND_OwnerOnly"]
+    summary: "Worked PlayerState example that replicates public state to all and private state to the owner only."
+    source: {file: references/replication-patterns.md, section: "Pattern 2: Public State Plus Owner-Only Private State"}
+  - id: pattern-inventory
+    title: "Pattern 3: inventory with fast array"
+    triggers: ["replicated inventory", "FFastArraySerializerItem"]
+    summary: "Worked inventory type and component using FFastArraySerializer."
+    source: {file: references/replication-patterns.md, section: "Pattern 3: Inventory with FFastArraySerializer"}
+  - id: pattern-push-model
+    title: "Pattern 4: push model on a hot property"
+    triggers: ["turret push model"]
+    summary: "Worked example of a push-based property with dirty marking."
+    source: {file: references/replication-patterns.md, section: "Pattern 4: Push Model on a Hot Property"}
+  - id: pattern-subobject
+    title: "Pattern 5: replicated UObject subobject"
+    triggers: ["replicated quest data", "TearOffReplicatedSubObjectOnRemotePeers", "legacy ReplicateSubobjects"]
+    summary: "Registered subobject example with remove, destroy and tear-off behavior, plus the legacy ReplicateSubobjects path."
+    source: {file: references/replication-patterns.md, section: "Pattern 5: Replicated UObject Subobject"}
+  - id: pattern-movement-no-cmc
+    title: "Pattern 6: replicated movement without CMC"
+    triggers: ["vehicle replicated movement"]
+    summary: "Worked pawn example that replicates movement without the character movement component."
+    source: {file: references/replication-patterns.md, section: "Pattern 6: Replicated Movement Without CMC"}
+  - id: pattern-custom-relevancy
+    title: "Pattern 7: custom relevancy"
+    triggers: ["team actor relevancy", "IsNetRelevantFor override"]
+    summary: "Worked team actor that overrides IsNetRelevantFor."
+    source: {file: references/replication-patterns.md, section: "Pattern 7: Custom Relevancy"}
+  - id: pattern-dormancy
+    title: "Pattern 8: dormancy for rarely updated actors"
+    triggers: ["pickup dormancy", "FlushNetDormancy"]
+    summary: "Worked pickup that sleeps in dormancy; FlushNetDormancy sends 1 update and OnRep must tolerate re-send after relevancy changes."
+    source: {file: references/replication-patterns.md, section: "Pattern 8: Dormancy for Rarely-Updated Actors"}
+  - id: bandwidth-reference
+    title: "Bandwidth reference"
+    triggers: ["FVector_NetQuantize", "pack booleans into a bitmask"]
+    summary: "Quantized vector types with precision and bits per component, and the order: derive client-side, then quantize, then send the raw type."
+    source: {file: references/replication-patterns.md, section: Bandwidth Reference}
+  - id: rpc-quick-reference
+    title: "RPC quick reference and decision flow"
+    triggers: ["which RPC type", "Server versus Client versus NetMulticast"]
+    summary: "A table of caller and executor per specifier and a 3-question flow that ends in a replicated property when no RPC fits."
+    source: {file: references/rpc-decision-guide.md, section: Decision Flow}
+  - id: rpc-server
+    title: "Server RPC examples"
+    triggers: ["ServerFireWeapon", "_Validate"]
+    summary: "Weapon example and verbatim engine Server RPC declarations."
+    source: {file: references/rpc-decision-guide.md, section: Server RPC}
+  - id: rpc-client
+    title: "Client RPC examples"
+    triggers: ["ClientShowMatchResult", "PlayerController client RPC"]
+    summary: "HUD example and verbatim PlayerController Client RPC declarations."
+    source: {file: references/rpc-decision-guide.md, section: Client RPC}
+  - id: rpc-multicast
+    title: "NetMulticast RPC example"
+    triggers: ["MulticastPlayExplosion"]
+    summary: "Explosive example of a shared one-shot cosmetic."
+    source: {file: references/rpc-decision-guide.md, section: NetMulticast RPC}
+  - id: rpc-reliability-routing
+    title: "Reliability and ownership routing"
+    triggers: ["Reliable versus Unreliable", "ownership routing"]
+    summary: "When to use Reliable or Unreliable, and how the owner chain routes Server and Client RPCs."
+    source: {file: references/rpc-decision-guide.md, section: Ownership Routing}
+  - id: rpc-mistakes
+    title: "Common RPC mistakes"
+    triggers: ["Server RPC on the server", "multicast for state", "non-net-addressable parameters"]
+    summary: "Wrong-side calls, multicast used for state, unvalidated state-changing Server RPCs and non-net-addressable parameters."
+    source: {file: references/rpc-decision-guide.md, section: Common RPC Mistakes}
+  - id: rpc-generated-names
+    title: "Generated names"
+    triggers: ["_Implementation", "_Validate"]
+    summary: "Declare the plain name; implement _Implementation and _Validate; never write a body for the plain name."
+    source: {file: references/rpc-decision-guide.md, section: Generated Names}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/replication-patterns.md: dormancy with FlushNetDormancy, custom relevancy, movement without CMC and the legacy ReplicateSubobjects path."
+    target: references/replication-patterns.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list names ue-mover and ue-physics-collision, but the body never says when to hand off to them; the Physics Replication section names neither."
+    target: ue-mover
+  - code: other
+    severity: low
+    detail: "The skill has no verification step; it gives no command or console check, such as a PIE multiplayer run, to prove a replicated property or RPC works."
+    target: SKILL.md

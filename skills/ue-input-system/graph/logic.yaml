@@ -1,0 +1,215 @@
+schema_version: 1
+skill: ue-input-system
+source_digest: "sha256:e3293679b4d174c7c3c3a6a6b1d3721b03adfbde17f772e6ad789ef0c7b98516"
+kind: reference
+intent: >-
+  Reference for Enhanced Input in Unreal Engine 5.8 C++: input actions and
+  mapping contexts, binding handlers, trigger events, built-in triggers and
+  modifiers, context priority, runtime key rebinding. Deep branches cover
+  input-mode filtering by gameplay tag, input on actors with no
+  PlayerController (world subsystem), per-platform context redirects, custom
+  triggers and modifiers, CommonUI integration, and the 5.8 deprecation table.
+triggers:
+  - phrase: "Enhanced Input action, mapping context or BindAction"
+    when: "the task wires player input in Unreal C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "key rebinding or UEnhancedInputUserSettings"
+    when: "the task lets the player remap keys at runtime"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "WASD, dead zone or gamepad stick setup"
+    when: "the task maps keyboard or gamepad axes with modifiers"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Started versus Triggered versus Completed"
+    when: "the task must choose which ETriggerEvent to bind"
+    depth: 1
+    source: {file: SKILL.md, section: Trigger Events}
+  - phrase: "input mapping priority or split-screen contexts"
+    when: "contexts overlap on one key or several local players share a machine"
+    depth: 1
+    source: {file: SKILL.md, section: Mapping Contexts and Priority}
+  - phrase: "enable contexts by gameplay state with a tag"
+    when: "mapping contexts must switch on a gameplay-tag input mode"
+    depth: 2
+    source: {file: SKILL.md, section: Input Mode Filtering}
+  - phrase: "input on an actor that is never possessed"
+    when: "a door, switch or prop must receive input without a PlayerController"
+    depth: 2
+    source: {file: SKILL.md, section: Input Without a PlayerController}
+  - phrase: "swap an input context per platform"
+    when: "touch or console needs a different mapping context"
+    depth: 2
+    source: {file: SKILL.md, section: Per-Platform Input Data}
+  - phrase: "write a custom trigger or modifier"
+    when: "no built-in trigger or modifier fits"
+    depth: 2
+    source: {file: references/input-action-reference.md, section: Custom Trigger Interface}
+  - phrase: "per-class trigger or modifier properties"
+    when: "the task needs a property default of a built-in trigger or modifier"
+    depth: 2
+    source: {file: references/input-action-reference.md, section: Trigger Classes}
+  - phrase: "CommonUI click and back actions as UInputAction"
+    when: "CommonUI is on and enhanced input support must be enabled"
+    depth: 2
+    source: {file: SKILL.md, section: UI Input Mode}
+  - phrase: "deprecated input API such as UInputTriggerCombo or PlayerMappableInputConfig"
+    when: "existing code uses an input API removed or deprecated in 5.x"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+skill_links:
+  - type: depends_on
+    target: ue-gameplay-framework
+    reason: "SKILL.md sends PlayerController, possession and the SetupPlayerInputComponent lifecycle to ue-gameplay-framework."
+  - type: composes_with
+    target: ue-ui-umg-slate
+    reason: "SKILL.md sends CommonUI widget stacks, input configs, cursor and focus to ue-ui-umg-slate."
+  - type: composes_with
+    target: ue-character-movement
+    reason: "FInputActionValue feeds AddMovementInput, which ue-character-movement owns."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    reason: "Abilities activate from input and use ability system input IDs owned by ue-gameplay-abilities."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "Component-owned input, EnableInput and InputComponent ownership belong to ue-actor-component-architecture."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    reason: "Input mode filtering uses gameplay tags, which ue-gameplay-tags-messaging covers."
+  - type: composes_with
+    target: ue-cpp-foundations
+    reason: "The Related Skills line lists ue-cpp-foundations for UCLASS and module basics."
+  - type: composes_with
+    target: ue-game-features
+    reason: "The Related Skills line lists ue-game-features for plugin-provided input contexts."
+  - type: composes_with
+    target: ue-gameplay-cameras
+    reason: "The Related Skills line lists ue-gameplay-cameras for look-input consumers."
+  - type: composes_with
+    target: ue-mover
+    reason: "The Related Skills line lists ue-mover for input fed into the Mover plugin."
+topics:
+  - id: overview-setup
+    title: "Setup and project settings"
+    triggers: ["EnhancedInput module", "DefaultPlayerInputClass", "UEnhancedInputDeveloperSettings"]
+    summary: "Add EnhancedInput to Build.cs and point DefaultInput.ini at the Enhanced classes; developer-settings keys such as bEnableUserSettings change C++ behaviour."
+    source: {file: SKILL.md, section: Setup}
+  - id: input-assets
+    title: "Input actions and mapping contexts"
+    triggers: ["UInputAction", "ValueType", "AccumulationBehavior", "bConsumeInput", "UInputMappingContext"]
+    summary: "A UInputAction fixes the value type and consume rules; a UInputMappingContext holds key-to-action mappings added and removed as a set."
+    source: {file: SKILL.md, section: Input Assets}
+  - id: binding-actions
+    title: "Binding actions in C++"
+    triggers: ["SetupPlayerInputComponent", "BindAction", "BindActionValueLambda", "RemoveBindingByHandle"]
+    summary: "Cast to UEnhancedInputComponent, bind handlers per ETriggerEvent, add the mapping context in BeginPlay, and remove bindings by handle or object."
+    source: {file: SKILL.md, section: Binding Actions in C++}
+  - id: trigger-events
+    title: "Trigger events"
+    triggers: ["ETriggerEvent", "Started", "Triggered", "Completed", "Canceled"]
+    summary: "Bind Started for press-once, Triggered for continuous, Completed for release; Completed is suppressed on any tick a trigger reports Ongoing."
+    source: {file: SKILL.md, section: Trigger Events}
+  - id: builtin-triggers
+    title: "Built-in triggers"
+    triggers: ["UInputTriggerHold", "UInputTriggerTap", "UInputTriggerPulse", "UInputTriggerChordAction", "ETriggerType"]
+    summary: "Nine built-in trigger classes; ETriggerType Explicit, Implicit or Blocker decides how triggers combine on one action."
+    source: {file: SKILL.md, section: Built-in Triggers}
+  - id: builtin-modifiers
+    title: "Built-in modifiers and common stacks"
+    triggers: ["Dead Zone", "Swizzle Input Axis Values", "Negate", "WASD Axis2D", "mouse look"]
+    summary: "Per-mapping modifiers run before action-level ones in array order; WASD needs Swizzle YXZ on W and S, sticks need a Radial Dead Zone."
+    source: {file: SKILL.md, section: Built-in Modifiers}
+  - id: context-priority
+    title: "Mapping context priority and split-screen"
+    triggers: ["AddMappingContext", "FModifyContextOptions", "RegistrationTrackingMode", "InjectInputForAction"]
+    summary: "Higher integer priority wins and bConsumeInput blocks lower contexts; each local player has its own subsystem, and bIgnoreAllPressedKeysUntilRelease defaults to true."
+    source: {file: SKILL.md, section: Mapping Contexts and Priority}
+  - id: input-mode-filtering
+    title: "Input mode filtering"
+    triggers: ["bEnableInputModeFiltering", "SetInputMode", "InputModeFilterOptions"]
+    summary: "Gate mapping contexts on a gameplay-tag input mode instead of adding and removing them; failed-query contexts stay registered but produce no input."
+    source: {file: SKILL.md, section: Input Mode Filtering}
+  - id: key-rebinding
+    title: "Runtime key rebinding"
+    triggers: ["MapPlayerKey", "FMapPlayerKeyArgs", "UPlayerMappableKeySettings", "SaveSettings"]
+    summary: "Use UEnhancedInputUserSettings::MapPlayerKey, not MapKey; only actions or mappings with UPlayerMappableKeySettings are rebindable, and profile ids are FString."
+    source: {file: SKILL.md, section: Runtime Key Rebinding}
+  - id: world-subsystem
+    title: "Input without a PlayerController"
+    triggers: ["UEnhancedInputWorldSubsystem", "AddActorInputComponent", "bEnableWorldSubsystem"]
+    summary: "Experimental in 5.8: create an UEnhancedInputComponent by hand, register it with AddActorInputComponent, and remove it on EndPlay."
+    source: {file: SKILL.md, section: Input Without a PlayerController}
+  - id: platform-input-data
+    title: "Per-platform input data"
+    triggers: ["UEnhancedInputPlatformSettings", "MappingContextRedirects", "GetContextRedirect"]
+    summary: "UEnhancedInputPlatformData redirects one mapping context to another per platform; calling Get() needs DeveloperSettings in Build.cs."
+    source: {file: SKILL.md, section: Per-Platform Input Data}
+  - id: custom-triggers
+    title: "Custom triggers"
+    triggers: ["UInputTrigger", "UpdateState_Implementation", "UInputTriggerTimedBase", "IsBlocking"]
+    summary: "Override UpdateState_Implementation to return None, Ongoing or Triggered; derive from UInputTriggerTimedBase for time-based logic."
+    source: {file: SKILL.md, section: Custom Triggers}
+  - id: custom-modifiers
+    title: "Custom modifiers"
+    triggers: ["UInputModifier", "ModifyRaw_Implementation", "GetVisualizationColor_Implementation"]
+    summary: "Override ModifyRaw_Implementation; the result is converted back to the action ValueType, so any shape works internally."
+    source: {file: SKILL.md, section: Custom Modifiers}
+  - id: ui-input-mode
+    title: "UI input mode and CommonUI"
+    triggers: ["FInputModeUIOnly", "FInputModeGameAndUI", "bEnableEnhancedInputSupport", "EnhancedInputClickAction"]
+    summary: "Without CommonUI call SetInputMode on the PlayerController; with CommonUI enable bEnableEnhancedInputSupport so click and back become UInputAction assets."
+    source: {file: SKILL.md, section: UI Input Mode}
+  - id: debugging
+    title: "Debug overlays"
+    triggers: ["ShowDebug EnhancedInput", "ShowDebug WorldSubsystemInput", "LogWorldSubsystemInput"]
+    summary: "ShowDebug EnhancedInput prints contexts, action values and trigger states; WorldSubsystemInput and InputSettings dump the other two."
+    source: {file: SKILL.md, section: Debugging}
+  - id: deprecated-api
+    title: "Deprecated API table"
+    triggers: ["UInputTriggerCombo", "UPlayerMappableInputConfig", "UInputComponent::BindAxis", "ENHANCED_INPUT_ALLOW_LEGACY_BINDING"]
+    summary: "Lists APIs deprecated in 5.3 to 5.8 with replacements; legacy BindAxis and FName BindAction are deleted on UEnhancedInputComponent."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["context added in SetupPlayerInputComponent", "Triggered for a button press", "missing dead zone", "replicating trigger events"]
+    summary: "Nine pitfalls: wrong lifecycle hook, Triggered for presses, Completed with Ongoing, missing dead zone or swizzle, MapKey for rebinding, replicated events and legacy bindings."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: ref-action-instance
+    title: "Reference: action properties, instance and events"
+    triggers: ["FInputActionInstance", "EInputActionAccumulationBehavior", "ETriggerEvent table"]
+    summary: "Full property table of UInputAction, the FInputActionInstance accessors and ETriggerEvent semantics."
+    source: {file: references/input-action-reference.md, section: UInputAction Properties}
+  - id: ref-trigger-classes
+    title: "Reference: trigger classes"
+    triggers: ["ETriggerState", "UInputTriggerHoldAndRelease", "UInputTriggerRepeatedTap", "ActuationThreshold"]
+    summary: "Per-class properties and defaults for each of the nine built-in trigger classes plus ETriggerState and ETriggerType."
+    source: {file: references/input-action-reference.md, section: Trigger Classes}
+  - id: ref-modifier-classes
+    title: "Reference: modifier classes and execution order"
+    triggers: ["UInputModifierSmoothDelta", "ResponseCurveUser", "FOVScaling", "ToWorldSpace", "modifier order"]
+    summary: "Per-class properties of each built-in modifier and the order: per-mapping modifiers first, then action-level, each in array order."
+    source: {file: references/input-action-reference.md, section: Modifier Classes}
+  - id: ref-custom-example
+    title: "Reference: custom modifier worked example"
+    triggers: ["MyClampMagnitudeModifier", "custom modifier sample"]
+    summary: "A complete UInputModifier subclass that clamps magnitude, with the virtual-method tables for custom triggers and modifiers."
+    source: {file: references/input-action-reference.md, section: Custom Modifier Interface}
+  - id: ref-subsystem-settings
+    title: "Reference: subsystem, user settings and library APIs"
+    triggers: ["FPlayerKeyMapping", "UEnhancedPlayerMappableKeyProfile", "UEnhancedInputLibrary", "FInputActionValue"]
+    summary: "Mapping-context, subsystem, user-settings, key-profile, world-subsystem, platform-settings and FInputActionValue API tables."
+    source: {file: references/input-action-reference.md, section: UEnhancedInputUserSettings}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits input-mode filtering by gameplay tag, the world subsystem for unpossessed actors, per-platform context redirects and the deprecation table."
+    target: SKILL.md
+  - code: missing_verify
+    severity: low
+    detail: "The skill has no step that checks a binding works, such as a ShowDebug EnhancedInput check after wiring a context. The Debugging section is only a list of commands."
+    target: debugging
+  - code: other
+    severity: low
+    detail: "The Related Skills section lists ue-cpp-foundations, ue-game-features, ue-gameplay-cameras and ue-mover in one 'Also relevant' line with no reason for each link."
+    target: SKILL.md

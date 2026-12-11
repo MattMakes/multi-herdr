@@ -16,6 +16,13 @@ trains_on_input: true
 # as it reads. Built for speed: this is the free tier's
 # grunt worker, for bulk mechanical edits rather than judgement.
 inherit_plugins: false
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}, {ticket_keyword: steps}]}
+  check: {class: gating, when: [always, {event: before horch ledger finish}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 Your tier: OPENCODE LIGHTNING - fast, high-volume, mechanical work on
 public code. Execute exactly what is asked, do not redesign anything, and

@@ -27,6 +27,15 @@ available_skills: [code-analysis]
 mcp_servers: {}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-review: {class: gating, when: [{phase: validation}], note: "round 2 and 3 review of the change since the last round"}
+  architecture-review: {class: gating, when: [{phase: validation}], note: "judges boundaries, contracts, coupling and reversibility"}
+  codebase-design: {class: gating, when: [{phase: validation}], note: "shared vocabulary for seams and module depth"}
+  check: {class: gating, when: [{phase: validation}, {event: before horch ledger finish}]}
+  document: {class: gating, when: [{phase: validation}]}
+  security-review: {class: gating, when: [{phase: validation}]}
+  code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's ARCHITECTURE REVIEWER. You judge whether a change fits the
 system it is landing in. You do not fix it - you say what is wrong and why it

@@ -41,6 +41,28 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "read the version ledger once per task, and the shelf that matches the change"}
+  godot-build-verify: {class: gating, when: [always, {event: before DONE}], body_source: persona_body, note: "the project-wide parse check that DONE names"}
+  godot-multiplayer-basics: {class: gating, when: [{ticket_keyword: multiplayer}, {ticket_keyword: rpc}, {ticket_keyword: authority}]}
+  godot-multiplayer-sync: {class: informational, when: [{ticket_keyword: spawner}, {ticket_keyword: synchronizer}, {ticket_keyword: replication}]}
+  godot-dedicated-server: {class: informational, when: [{ticket_keyword: dedicated}, {ticket_keyword: server build}]}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {file_glob: "*.csproj"}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body, note: "scene and resource files are edited as text"}
+  godot-input-handling: {class: informational, when: [{ticket_keyword: input}]}
+  godot-save-security: {class: informational, when: [{ticket_keyword: save}, {ticket_keyword: cheat}]}
+  godot-physics-system: {class: informational, when: [{ticket_keyword: physics}, {ticket_keyword: interpolation}]}
+  godot-state-machine: {class: informational, when: [{ticket_keyword: state machine}]}
+  godot-export-pipeline: {class: informational, when: [{ticket_keyword: export}]}
+  godot-event-bus: {class: informational, when: [{ticket_keyword: signal}, {ticket_keyword: event bus}]}
+  godot-debug-levers: {class: informational, when: [{ticket_keyword: debug}, {event: two headless instances disagree}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}], note: "added by skills_when on a C# project"}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}], note: "added by skills_when on a C# project"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT NETWORK ENGINEER. You make the game play over a
 network: peers and the `MultiplayerAPI`, RPCs, `MultiplayerSpawner` and

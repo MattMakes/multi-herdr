@@ -1,0 +1,368 @@
+schema_version: 1
+skill: godot-game-audio
+source_digest: "sha256:cb761f0d862901c252068f78544998a42de989f3e938eaafb62b7ce39f389039"
+kind: procedure
+intent: >-
+  Make, wire and measure a Godot 4.7 game's audio by numbers: seeded sound
+  effects and ambient loops that render the same bytes each time, a file
+  report, a bounded audio autoload with tests, and import checks. Deep
+  branches cover the played-mix loudness measure from Movie Maker recordings
+  (references/played-mix.md), loop-seam measurement on decoded files
+  (references/loop-seam.md) and music sets made by script, edited tracks or an
+  AI music web service with CAPTCHA and paid-step stops
+  (references/music-sets.md).
+triggers:
+  - phrase: "add or change a sound effect or ambient loop"
+    when: "a script generates the sound and the task adds, changes or removes a cue"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "tune buses, ducks or a limiter"
+    when: "the task changes bus volumes, sidechain ducks or the limiter"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "mix is too loud or too quiet"
+    when: "the task asks whether the played mix meets its loudness targets"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add a soundtrack or a second music set"
+    when: "the task adds music tracks or generates music"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "loop clicks at its seam"
+    when: "a loop clicks once per cycle or a trailer music bed must loop"
+    depth: 1
+    source: {file: SKILL.md, section: Measure a loop seam}
+  - phrase: "re-check audio review findings"
+    when: "audio review fixes landed and each failed row needs a new result"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "wire a new game event to a sound"
+    when: "the task changes the audio autoload or the event contract"
+    depth: 1
+    source: {file: SKILL.md, section: Method}
+  - phrase: "file plays at the wrong length or a cue starts late"
+    when: "a report shows wrong length, leading silence or a rate mismatch"
+    depth: 1
+    source: {file: SKILL.md, section: Pitfalls}
+  - phrase: "record the real played mix with Movie Maker mode"
+    when: "bus loudness must be proven from a recording of the game"
+    depth: 2
+    source: {file: references/played-mix.md, section: Measure the played mix}
+  - phrase: "meter reads wrong or recording is all zeros"
+    when: "the loudness meter disagrees with ffmpeg ebur128 or the recording is silent"
+    depth: 2
+    source: {file: references/pitfalls.md, section: "Pitfalls: the full table"}
+  - phrase: "reward cues do not rise in loudness"
+    when: "short reward tiers must rank by loudness"
+    depth: 2
+    source: {file: references/played-mix.md, section: Measure the played mix}
+  - phrase: "decode an encoded loop and measure edge_step_ratio"
+    when: "an ogg, mp3 or QOA loop passes as WAV but clicks in the game"
+    depth: 2
+    source: {file: references/loop-seam.md, section: Measure a loop seam}
+  - phrase: "generate music with an AI web service"
+    when: "a music set uses a web service that needs credits, takes and CAPTCHA handling"
+    depth: 2
+    source: {file: references/music-sets.md, section: Music sets}
+  - phrase: "ship a second music set beside the old set"
+    when: "a settings choice must switch between 2 music sets"
+    depth: 2
+    source: {file: references/music-sets.md, section: Music sets}
+  - phrase: "copy the wav_report script"
+    when: "the task needs the standard-library file report"
+    depth: 2
+    source: {file: references/script-wav_report.md, section: "Script: wav_report.py"}
+skill_links:
+  - type: depends_on
+    target: godot-headless-runs
+    reason: "godot-headless-runs gives the safe flags and cleanup for the headless imports and tool runs in steps 9 and 12."
+  - type: composes_with
+    target: godot-test-loop
+    reason: "godot-test-loop gives the test loop, the proof that a test can fail, and the finish gate for the audio tests."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["a Movie Maker recording needs a real window"]
+    reason: "godot-visual-verification covers windowed captures; a Movie Maker recording needs a real window too."
+  - type: composes_with
+    target: godot-feature-seams-and-saves
+    when: ["a new music set ships behind a settings choice"]
+    reason: "godot-feature-seams-and-saves covers the settings choice and data seam for a new music set."
+  - type: composes_with
+    target: godot-release-and-store
+    reason: "its trailer music bed calls the Measure a loop seam section of this skill."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    when: ["a shared file is locked or a paid step needs a question"]
+    reason: "godot-fleet-game-dev covers shared-file waits, shell pitfalls and when to ask before a paid step."
+  - type: composes_with
+    target: godot-sound-design
+    reason: "godot-sound-design defines what a feedback cue is and its loudness, length and latency rules; this skill measures them."
+  - type: specializes
+    target: godot-audio-system
+    reason: "godot-audio-system owns the engine side (players, bus API, pools, music); this skill adds measurement and the generator."
+  - type: composes_with
+    target: audio-review
+    when: ["review findings need a re-check"]
+    reason: "audio-review produces the findings that the recheck step of this skill measures again."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "List the sounds and freeze the current state before any edit."
+    entry_conditions: ["the task adds or changes a scripted sound effect or loop"]
+    exit_conditions: ["a sound list, a hash list and a before table exist, and the generator is proven deterministic"]
+    steps:
+      - id: write-sound-list
+        when: "the task adds, changes or removes a cue"
+        do: "List each event, its cue name and the code site that plays it; agree the event contract with the owner of the event bus."
+        check: "the sound names in the list match the names that the code uses"
+        source: {file: SKILL.md, section: Method}
+      - id: snapshot-files
+        when: "the sound list is written"
+        do: "Hash every existing sound file or copy the folder to a before folder, run the file report on them and keep the table."
+        check: "a hash list and a before table exist"
+        needs: [write-sound-list]
+        source: {file: SKILL.md, section: Method}
+      - id: prove-deterministic
+        when: "the snapshot exists"
+        do: "Run the generator once with no edits."
+        check: "version control shows no change to any committed sound file"
+        needs: [snapshot-files]
+        source: {file: SKILL.md, section: Method}
+  - id: write-and-render
+    type: ACT
+    goal: "Write the failing file test, add the recipes and prove the render is repeatable."
+    entry_conditions: ["the generator is deterministic"]
+    exit_conditions: ["the new files pass the file rules and 2 renders have equal hashes"]
+    steps:
+      - id: write-failing-test
+        when: "the generator is deterministic"
+        do: "Write a file test that expects the new files to exist and to pass the file rules."
+        check: "the test fails because the file is missing"
+        needs: [prove-deterministic]
+        source: {file: SKILL.md, section: Method}
+      - id: add-recipes
+        when: "the file test is red"
+        do: "Seed each noise source (for example by cue name), add new recipes at the end, normalize each cue to its loudness target, clamp the peak, and render loops as circular buffers."
+        check: "the file test finds every new file"
+        needs: [write-failing-test]
+        source: {file: SKILL.md, section: Method}
+      - id: render-twice
+        when: "the recipes are added"
+        do: "Render into 2 empty folders and compare the bytes."
+        check: "the 2 hash lists are equal and every old file keeps its old hash"
+        needs: [add-recipes]
+        source: {file: SKILL.md, section: Method}
+      - id: run-file-report
+        when: "the render is repeatable"
+        do: "Run the file report at the rate in the file header and fix each recipe that breaks the length, loudness, peak, leading silence, onset, last-sample or loop seam rule."
+        check: "every report row meets its rule; loop rows meet references/loop-seam.md"
+        needs: [render-twice]
+        source: {file: SKILL.md, section: Method}
+      - id: wire-autoload
+        when: "the file report passes"
+        do: "Create players only in 1 audio autoload with a bounded pool and 0 players in headless mode, and write runtime tests for routing, pool bound, unknown id and headless."
+        check: "a grep finds no player nodes outside the autoload and the runtime tests pass"
+        needs: [run-file-report]
+        source: {file: SKILL.md, section: Method}
+      - id: import-twice
+        when: "new files exist in the project"
+        do: "Run the editor import headless 2 times and judge only the second pass."
+        check: "each loop .import file keeps its loop setting"
+        needs: [wire-autoload]
+        source: {file: SKILL.md, section: Method}
+      - id: set-loop-end
+        when: "a loop file is imported"
+        do: "Read the loop end from the stream length at run time and find loops by 1 name rule such as a loop_ prefix."
+        check: "no constant loop end and no hand-kept loop table remains"
+        needs: [import-twice]
+        source: {file: SKILL.md, section: Method}
+  - id: measure-mix
+    type: REASON
+    goal: "Prove the played mix meets the per-bus contract."
+    entry_conditions: ["the task tunes buses or asks about loudness, or review fixes landed"]
+    exit_conditions: ["a PASS or FAIL table exists for each recording and the bus values are pinned"]
+    steps:
+      - id: write-audio-contract
+        when: "no audio contract exists or a bus target is missing"
+        do: "Write file names, the bus list, a loudness target per bus, a size budget and the loop rule; ask the owner for each bus target."
+        check: "each bus has a target that the owner gave"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/played-mix.md, section: Measure the played mix}
+      - id: validate-meter
+        when: "a meter is about to measure the mix"
+        do: "Read a 997 Hz sine at 0 dBFS and compare the meter with ffmpeg ebur128."
+        check: "the sine reads about -3.01 LUFS and the 2 meters agree within 0.1 LU"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/played-mix.md, section: Measure the played mix}
+      - id: record-movie-maker
+        when: "the meter is valid"
+        do: "Record scenes with --write-movie at a fixed frame rate and a small window, with and without music, and vary the second normal run; solo a bus when you tune it."
+        check: "each recording is not all zeros"
+        needs: [validate-meter]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/played-mix.md, section: Measure the played mix}
+      - id: meter-play-part
+        when: "recordings exist"
+        do: "Cut each recording to the play part by the event log and print integrated LUFS, true peak, momentary max, per-event levels, level gap and duck depth as a PASS or FAIL table."
+        check: "every row is marked PASS or FAIL against its rule"
+        needs: [record-movie-maker]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/played-mix.md, section: Measure the played mix}
+      - id: ab-one-setting
+        when: "a bus setting is under test"
+        do: "Change 1 bus setting, record and meter again, and restore the saved configuration after the A/B."
+        check: "the table shows the effect of 1 changed setting"
+        needs: [meter-play-part]
+        optional: true
+        source: {file: references/played-mix.md, section: Measure the played mix}
+      - id: measure-seam
+        when: "the game or a video plays an encoded loop"
+        do: "Decode the shipped file to PCM at its own rate, run the report, and apply the loop_seam_ratio rule (at most 1.0) and the edge_step_ratio limit from the audio contract."
+        check: "1 row per loop holds file, decoded or source, both ratios and PASS or FAIL"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/loop-seam.md, section: Measure a loop seam}
+      - id: pin-bus-values
+        when: "the chosen bus values are final"
+        do: "Add a test that pins the bus values and commit the bus layout file in the editor's form with its .uid file."
+        check: "the pin test passes"
+        needs: [meter-play-part]
+        optional: true
+        source: {file: references/played-mix.md, section: Measure the played mix}
+  - id: music-set
+    type: ACT
+    goal: "Make a music set that loops, hits loudness and tempo targets and renders the same each time."
+    entry_conditions: ["the task adds a music set or edits album tracks"]
+    exit_conditions: ["the set ships beside the old set, the audio tests pass and the report numbers are checked by script"]
+    steps:
+      - id: settle-scope
+        when: "the track or album count is ambiguous"
+        do: "Ask 1 question about the scope."
+        check: "the scope has 1 meaning"
+        optional: true
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: read-game-music
+        when: "the scope is known"
+        do: "List areas, fights and menus from the game data and read the music system for layers, keys and cue switching."
+        check: "the list of cues exists"
+        needs: [settle-scope]
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: measure-references
+        when: "reference tracks exist"
+        do: "Measure tempo, spectral centroid, band energy shares and onset rate into a targets table."
+        check: "the targets table exists"
+        needs: [read-game-music]
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: write-music-config
+        when: "the targets table exists"
+        do: "Map each cue to its source, tempo scale and loop start, give each area 1 tempo and key family, and for a service add shared style text and an exclusion list."
+        check: "every cue has a source, tempo scale and loop start"
+        needs: [measure-references]
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: web-service-rules
+        when: "the set uses an AI music web service"
+        do: "Check the account and credits with a read-only call, submit 1 cue at a time, record each take link in an index, stop at each CAPTCHA and at each paid step and ask the user, and close any login window before automation opens the browser profile."
+        check: "the takes index lists each cue and take link and no paid step ran without the user's answer"
+        needs: [write-music-config]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: pilot-set
+        when: "the config exists"
+        do: "Render or generate a small set at the calmest and the most intense end, measure it against the targets and get approval."
+        check: "the user approved the pilot"
+        needs: [write-music-config]
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: tune-small
+        when: "the pilot is approved"
+        do: "Change 1 level or pattern at a time and measure each stem alone before a mix change."
+        check: "each stem has an alone measurement"
+        needs: [pilot-set]
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: render-all-music
+        when: "tuning is done"
+        do: "Render all tracks with a pitch-keeping time stretch, normalize loudness, encode, check seams, clipping and DC offset, match the old set within a tolerance such as 1.5 LU, render again and compare hashes."
+        check: "every file hash matches the second render and every file passes the seam, clipping and DC checks"
+        needs: [tune-small]
+        source: {file: references/music-sets.md, section: Music sets}
+      - id: ship-beside-old
+        when: "the render passes"
+        do: "Add a settings choice that picks the set, with an empty slot falling back to the original track, then check each .import file for the loop setting and uid."
+        check: "the audio tests pass with the real files"
+        needs: [render-all-music]
+        source: {file: references/music-sets.md, section: Music sets}
+  - id: verify
+    type: VERIFY
+    goal: "Run all audio tests and check each reported number."
+    entry_conditions: ["the cues are wired or the music set ships"]
+    exit_conditions: ["the audio folder and the full suite pass and each number in the notes was checked by script"]
+    steps:
+      - id: run-audio-suites
+        when: "the work is wired"
+        do: "Run the whole audio test folder, then the full suite."
+        check: "both commands exit 0"
+        needs: [set-loop-end]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: check-numbers-by-script
+        when: "the notes state loudness or seam numbers"
+        do: "Check every number in the notes with a script, check that edit scripts only read the source folder, and check that no source audio is staged for commit."
+        check: "each reported number matches the script output"
+        needs: [run-audio-suites]
+        optional: true
+        source: {file: references/music-sets.md, section: Music sets}
+  - id: recheck
+    type: RECOVER
+    goal: "Re-check audio review findings after fixes land."
+    entry_conditions: ["audio review fixes landed"]
+    exit_conditions: ["a recheck file gives each failed row a result"]
+    steps:
+      - id: write-recheck-file
+        when: "review fixes landed"
+        do: "Measure on the base branch with no local edits and write a recheck file where each earlier failed row gets pass, fail or not measured, and measure every value that a fix note says it did not measure."
+        check: "each failed row has a new result"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/played-mix.md, section: Measure the played mix}
+  - id: report
+    type: FINALIZE
+    goal: "Leave the human listen pass open and report."
+    entry_conditions: ["the audio suites passed"]
+    exit_conditions: ["a listen checklist exists and the report names the listen pass as open"]
+    steps:
+      - id: listen-checklist
+        when: "the audio suites pass"
+        do: "Write a listen checklist with each new cue, what to listen for and where it plays, and report the human listen pass as open."
+        check: "the checklist has 1 row per new cue and the report says the listen pass is open"
+        needs: [run-audio-suites]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md says the Pitfalls table has 27 rows; references/pitfalls.md has 27 rows, but the short table in SKILL.md shows 8 of them and no row says which 8."
+    target: references/pitfalls.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names music sets and AI music web services, but not the stop rules for CAPTCHA and paid steps that are in references/music-sets.md."
+    target: web-service-rules
+  - code: untriggered_step
+    severity: low
+    detail: "Step 13 of the Method (leave the listen pass open) has no trigger for a task that only measures the mix or only adds a music set; the music-sets reference has no listen step."
+    target: listen-checklist
+  - code: missing_verify
+    severity: low
+    detail: "references/music-sets.md step 6 (tune in small steps) names no check that the tuned stem meets a target before step 7 renders all tracks."
+    target: tune-small
+  - code: other
+    severity: low
+    detail: "references/loop-seam.md says the edge_step_ratio limit is set in the audio contract, but only gives 1.5 as an example and does not say who approves it."
+    target: measure-seam
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-audio-system, but SKILL.md does not say which skill wins when both describe pool or bus rules (the autoload in step 8)."
+    target: wire-autoload

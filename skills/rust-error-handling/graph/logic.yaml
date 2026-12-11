@@ -1,0 +1,180 @@
+schema_version: 1
+skill: rust-error-handling
+source_digest: "sha256:3412c246e8492635534705ea1bcd7e147b95ae712ad57a72c08866d872f87f75"
+kind: procedure
+intent: >-
+  Design how Rust code reports failure for its 2 readers: callers that match
+  a typed error, and people who read a context chain. Library code returns a
+  typed enum with the cause in source(). Application code uses a contextual
+  error and prints the whole chain once at the top. Deep branches cover
+  removing panics on untrusted input (unwrap, indexing, arithmetic, casts),
+  panics in threads and across FFI or GDExtension, and the gotchas for
+  Box<dyn Error>, broad From impls, Option and main returning Result.
+triggers:
+  - phrase: "new error type or Result signature in Rust"
+    when: "the task adds or changes how a Rust function reports failure"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "unwrap, expect or panic! in Rust code"
+    when: "the task adds, reviews or removes unwrap, expect, panic! or unreachable!"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "error message that loses the real cause"
+    when: "a log line or user message says what failed but not why"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "library or application error shape"
+    when: "the code must choose between a typed enum and anyhow or eyre"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "thiserror source or from field"
+    when: "an error enum nests an inner error and may print the cause twice"
+    depth: 1
+    source: {file: SKILL.md, section: "Library code: typed errors"}
+  - phrase: "non_exhaustive error enum or dependency error in a public variant"
+    when: "a published crate changes a public error enum"
+    depth: 1
+    source: {file: SKILL.md, section: "Library code: typed errors"}
+  - phrase: "print the full error chain with {:#}"
+    when: "a top-level handler prints only the outermost message"
+    depth: 1
+    source: {file: SKILL.md, section: "Application code: contextual errors"}
+  - phrase: "downcast_ref to branch on a dynamic error"
+    when: "an application must retry or map a specific failure from an anyhow error"
+    depth: 2
+    source: {file: SKILL.md, section: "Application code: contextual errors"}
+  - phrase: "parser or protocol handler that reads untrusted input"
+    when: "code reads files, network data, env vars, CLI arguments or database rows"
+    depth: 1
+    source: {file: SKILL.md, section: No panics on untrusted input}
+  - phrase: "index, slice, checked arithmetic or as cast on external sizes"
+    when: "an indexing, slicing, arithmetic or cast expression uses a value from outside"
+    depth: 2
+    source: {file: SKILL.md, section: No panics on untrusted input}
+  - phrase: "panic in a spawned thread or across an FFI or GDExtension boundary"
+    when: "a thread join, a poisoned lock or an extern boundary can see a panic"
+    depth: 2
+    source: {file: SKILL.md, section: No panics on untrusted input}
+  - phrase: "Box<dyn Error> across threads or Option converted with ?"
+    when: "an error alias cannot cross a thread or an Option has no failure message"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "main returns Result in a user-facing CLI"
+    when: "the CLI prints errors with Debug from main"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+skill_links:
+  - type: composes_with
+    target: rust-testing
+    when: ["the error path needs a test that asserts the variant or message"]
+    reason: "rust-testing gives the test placement rules for the error-path tests of step 5."
+  - type: composes_with
+    target: rust-fuzz
+    when: ["a parser or decoder reads untrusted bytes"]
+    reason: "rust-fuzz finds the panics that the no-panic rules aim to remove."
+  - type: composes_with
+    target: rust-unsafe-review
+    when: ["a panic or error crosses an FFI boundary"]
+    reason: "rust-unsafe-review covers the boundary where a panic is undefined behaviour."
+  - type: composes_with
+    target: rust-async
+    when: ["a spawned task can panic or return a JoinError"]
+    reason: "rust-async covers task and join handling that the panic section only names."
+  - type: composes_with
+    target: godot-gdextension
+    when: ["the Rust code is a Godot extension"]
+    reason: "godot-gdextension owns the engine boundary where a panic crashes the engine."
+  - type: similar_to
+    target: rust-perf
+    reason: "both are Rust review skills that change function bodies; rust-perf changes speed, this skill changes failure reporting."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Name the error type that the code at this boundary should return."
+    entry_conditions: ["the task adds or changes a failure path in Rust code"]
+    exit_conditions: ["the boundary is classified as library or application and the error type is named"]
+    steps:
+      - id: find-boundary-type
+        when: "the task adds or changes a failure path"
+        do: "Decide whether the code is library code or application code. Read 2 or 3 neighbouring functions for their error type. Use the error crates the repository already uses, with the versions in Cargo.lock."
+        check: "you can name the error type that your code should return"
+        source: {file: SKILL.md, section: Workflow}
+  - id: design
+    type: REASON
+    goal: "Shape each error for the reader that uses it."
+    entry_conditions: ["the boundary type is named"]
+    exit_conditions: ["each variant or context string says what failed and, where useful, with which input"]
+    steps:
+      - id: design-error
+        when: "the boundary type is named"
+        do: "Apply the library section (typed enum, source, non_exhaustive, no foreign error in a public variant) or the application section (anyhow or eyre context, whole chain printed once, typed until a branch)."
+        check: "each variant or context string answers what failed and, where useful, with which input"
+        needs: [find-boundary-type]
+        source: {file: SKILL.md, section: Workflow}
+  - id: propagate
+    type: ACT
+    goal: "Propagate failure with ? and add context where a layer knows more."
+    entry_conditions: ["the error design is chosen"]
+    exit_conditions: ["a deep failure prints a chain that names each layer's operation"]
+    steps:
+      - id: propagate-with-context
+        when: "the error design is chosen"
+        do: "Propagate with ? and add context at each layer that knows something new. Use with_context with a closure when the message allocates. Log or return an error, never both."
+        check: "a failure deep in the stack prints a chain that names each layer's operation"
+        needs: [design-error]
+        source: {file: SKILL.md, section: Workflow}
+      - id: remove-untrusted-panics
+        when: "the code reads input that it does not create"
+        do: "Replace unwrap and expect on parse results, direct indexing and slicing, unchecked arithmetic and as casts on external sizes, and unreachable on outside values with ? and a typed error, get, checked operations and try_from."
+        check: "grep -nE 'unwrap\\(|expect\\(|panic!|\\[[a-z_]+\\]' over the changed files shows only cases with a stated invariant"
+        needs: [propagate-with-context]
+        source: {file: SKILL.md, section: No panics on untrusted input}
+      - id: handle-thread-and-ffi-panics
+        when: "a spawned thread or task, a lock, or an FFI or GDExtension boundary can see a panic"
+        do: "Handle JoinError and poisoned locks instead of unwrapping them, and return an error code or catch the panic at the extern boundary."
+        check: "no unwrap on a join result or lock, and each extern boundary catches or avoids the panic"
+        needs: [remove-untrusted-panics]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: No panics on untrusted input}
+      - id: apply-gotchas
+        when: "the change touches error aliases, From impls, Option or main"
+        do: "Use Box<dyn Error + Send + Sync + 'static> in shared aliases, check which From impl ? picks, convert Option with ok_or_else or context, print {:#} from main in a CLI, and match on variants not on message text."
+        check: "no alias lacks Send + Sync, no code compares message strings"
+        needs: [propagate-with-context]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: verify
+    type: VERIFY
+    goal: "Prove each new failure path with a test."
+    entry_conditions: ["the error handling change is written"]
+    exit_conditions: ["each new failure has a test that asserts the variant or message"]
+    steps:
+      - id: test-error-paths
+        when: "the change adds a variant, a context or a failure path"
+        do: "Write a test that triggers each new failure and asserts the variant with matches! or the message. Do not test the happy path only."
+        check: "each new failure has a test"
+        needs: [propagate-with-context]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The workflow has no final step that reports the error design, the removed panics or the tests; it ends at step 5."
+    target: test-error-paths
+  - code: untriggered_step
+    severity: low
+    detail: "Step 4 removes panics only on untrusted input, but the When to use list has no trigger for a review of existing unwrap calls on trusted paths or for a stated invariant."
+    target: remove-untrusted-panics
+  - code: other
+    severity: low
+    detail: "Step 4's check greps for unwrap, expect, panic! and bracket indexing, but it misses unreachable!, as casts and unchecked arithmetic that the panic section also names."
+    target: remove-untrusted-panics
+  - code: other
+    severity: low
+    detail: "The intro says to check crate APIs with the docs tool you have but names no tool or skill for that."
+    target: find-boundary-type
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the thread, task and FFI panic rules and the Gotchas section (Box<dyn Error> bounds, broad From impls, Option, main returning Result)."
+    target: handle-thread-and-ffi-panics

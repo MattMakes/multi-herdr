@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use horch_core::digest::Digest;
 use horch_core::roster::{OperatorSkills, Teammate};
 use horch_core::skills::{
     MaterializedSkills, SkillActivationPlan, SkillCatalog, SkillResolution, SupportCheck,
@@ -89,6 +90,42 @@ fn an_operator_skill_is_copied_from_its_directory() {
         std::fs::read_to_string(copy.join("references/notes.md")).unwrap(),
         "notes\n"
     );
+}
+
+fn probe_entry(catalog: &SkillCatalog) -> (Digest, Digest) {
+    let entry = catalog.lookup("probe-op").unwrap();
+    (entry.digest, entry.content_digest)
+}
+
+#[test]
+fn a_graph_file_ships_and_changes_only_the_full_digest() {
+    let ops = tempfile::tempdir().unwrap();
+    write_operator_skill(ops.path(), "probe-op", "notes\n");
+    let t = teammate(&[], Some((ops.path(), &["probe-op"])));
+    let (before, _) = resolve(SkillCatalog::bundled().unwrap(), &t);
+    let (digest, content) = probe_entry(&before);
+
+    std::fs::create_dir_all(ops.path().join("probe-op/graph")).unwrap();
+    std::fs::write(ops.path().join("probe-op/graph/logic.yaml"), "nodes: []\n").unwrap();
+    let (catalog, plan) = resolve(SkillCatalog::bundled().unwrap(), &t);
+    let (graph_digest, graph_content) = probe_entry(&catalog);
+    assert_ne!(graph_digest, digest);
+    assert_eq!(graph_content, content);
+
+    let state = tempfile::tempdir().unwrap();
+    let out = MaterializedSkills::materialize(&plan, &catalog, state.path(), "run-1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(out.skills_dir().join("probe-op/graph/logic.yaml")).unwrap(),
+        "nodes: []\n"
+    );
+
+    std::fs::write(ops.path().join("probe-op/references/notes.md"), "new\n").unwrap();
+    let (after, _) = resolve(SkillCatalog::bundled().unwrap(), &t);
+    let (new_digest, new_content) = probe_entry(&after);
+    assert_ne!(new_digest, graph_digest);
+    assert_ne!(new_content, content);
 }
 
 #[test]

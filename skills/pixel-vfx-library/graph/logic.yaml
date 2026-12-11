@@ -1,0 +1,128 @@
+schema_version: 1
+skill: pixel-vfx-library
+source_digest: "sha256:3a5614a41c2ae9d04483c8aa79d0eb5d590ce7a436e903c78f86c10e51df2e4b"
+kind: reference
+intent: >-
+  Library of 44 original pixel-art effects as code pages, 1 page per
+  category in references/ with a catalog. Search the effects, extract one
+  with its parts, recolour or resize it with options, study it as a
+  technique reference, and compare a draft against the best effect of its
+  category as the quality bar. Deep branches cover per-effect options
+  (sword-slash arc, hammer-smash smear, ice-shatter size, iris and
+  pixel-dissolve, damage-number text), acted moves that import their parts,
+  and the compare step. The skill needs the pixel-vfx tool.
+triggers:
+  - phrase: "pixel-art effect that a ready-made one could serve or start"
+    when: "a game needs fire, explosion, water, ice, lightning, melee, impact, projectile, status, weather, UI, pickup or transition effects"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "search the effect library"
+    when: "the task needs to find an existing effect by category, tag or description"
+    depth: 1
+    source: {file: SKILL.md, section: "Find, get, reuse"}
+  - phrase: "extract an effect with its parts into fx/"
+    when: "the task reuses an effect, or a move that imports other effects"
+    depth: 1
+    source: {file: SKILL.md, section: "Find, get, reuse"}
+  - phrase: "recolour or reseed an effect with options"
+    when: "an effect needs another palette, a new variant, a flip, an angle or a placement"
+    depth: 1
+    source: {file: SKILL.md, section: "Find, get, reuse"}
+  - phrase: "study an effect as a technique reference"
+    when: "the task is to draft a new effect and a similar one exists in a category page"
+    depth: 1
+    source: {file: SKILL.md, section: Technique reference and quality benchmark}
+  - phrase: "compare my effect against the library bar"
+    when: "an own effect is nearly done and needs a quality check at the same size"
+    depth: 1
+    source: {file: SKILL.md, section: Technique reference and quality benchmark}
+  - phrase: "reshape the sword slash arc"
+    when: "a melee effect needs a rising backhand or an overhead swing"
+    depth: 2
+    source: {file: SKILL.md, section: Options the writers added}
+  - phrase: "hammer smash without the swing arc"
+    when: "a move uses only the floor impact of the hammer"
+    depth: 2
+    source: {file: SKILL.md, section: Options the writers added}
+  - phrase: "pop a custom number or text on screen"
+    when: "a damage number or level-up shows a custom string"
+    depth: 2
+    source: {file: references/ui.md, section: ui/damage-number}
+  - phrase: "chain gather, throw and hit into 1 move"
+    when: "an acted move needs a gather, a projectile and a burst on the target"
+    depth: 2
+    source: {file: references/moves.md, section: moves/fireball-throw}
+skill_links:
+  - type: depends_on
+    target: pixel-vfx
+    reason: "the effects run only with the pxfx.mjs and pxact.mjs tool that pixel-vfx holds, and its contract and quality bar apply."
+  - type: composes_with
+    target: godot-pixel-art-pipeline
+    when: ["the effect frames go into a palette-locked Godot atlas"]
+    reason: "godot-pixel-art-pipeline checks size, palette and frame grid of the assets that the effects produce."
+  - type: similar_to
+    target: godot-particles-vfx
+    when: ["the project is a Godot game and the effect can be a GPU particle system instead of pixel frames"]
+    reason: "godot-particles-vfx builds particle effects in the engine; this library holds hand-drawn pixel code effects."
+topics:
+  - id: find-get-reuse
+    title: "Find, get and reuse an effect"
+    triggers: ["lib list", "lib get --to fx", "reuse before you write"]
+    summary: "list filters by id, tags and description; get writes fx/<category>-<name>.mjs and brings imported parts along; reuse options first, then copy and edit."
+    source: {file: SKILL.md, section: "Find, get, reuse"}
+  - id: effect-options
+    title: "Per-effect options"
+    triggers: ["sword-slash arc", "hammer-smash smear", "ice-shatter w h", "iris cx cy", "pixel-dissolve cell sweep", "damage-number text"]
+    summary: "Effects add options beyond palette and seed; hit-spark and crit-hit place the burst h px above the floor; sword-slash exports SWING and HIT, hammer-smash exports HIT and IX, spell-charge exports RELEASE."
+    source: {file: SKILL.md, section: Options the writers added}
+  - id: technique-reference
+    title: "Technique reference and quality benchmark"
+    triggers: ["read the closest effect", "compare fx", "library is the bar"]
+    summary: "Read the closest effect before drafting; run compare against the best effect of the same category, and the draft is not done while the library effect has more detail, light or life."
+    source: {file: SKILL.md, section: Technique reference and quality benchmark}
+  - id: categories
+    title: "Categories and effect ids"
+    triggers: ["arcane", "fire", "ice", "lightning", "melee", "status", "transitions", "weather"]
+    summary: "21 categories hold 44 effects with ids <category>/<name>; catalog.md lists kind, duration, size and extra options for each."
+    source: {file: SKILL.md, section: Categories}
+  - id: catalog
+    title: "Catalog table"
+    triggers: ["effect kind loop or once", "act body move", "effect size and duration"]
+    summary: "One table per category with id, kind (loop, once, +act, +body, +move), seconds, size, extra options and description."
+    source: {file: references/catalog.md, section: Catalog}
+  - id: moves-chain
+    title: "Acted moves"
+    triggers: ["fireball-throw", "ice-lance-throw", "sword-combo", "chain"]
+    summary: "Moves chain library effects on 1 timeline with an act for the character; they import their parts such as fire-fireball and explosions-small-explosion, and get brings the parts along."
+    source: {file: references/moves.md, section: moves/fireball-throw}
+  - id: on-body-effects
+    title: "On-body and status effects"
+    triggers: ["heal", "frozen", "poisoned", "meta.actor"]
+    summary: "Effects marked +body recolour the character body through o.actor; status and holy effects use this."
+    source: {file: references/status.md, section: status/frozen}
+  - id: ui-text-effects
+    title: "UI text effects"
+    triggers: ["damage-number", "level-up", "text option"]
+    summary: "Damage-number and level-up draw text with the tool's pixel fonts; the text option accepts digits, A-Z and + - ! ? . , : / % x."
+    source: {file: references/ui.md, section: ui/damage-number}
+findings:
+  - code: dead_skill_ref
+    severity: low
+    detail: "SKILL.md names the pixel-vfx skill's tool and its references/script-pxfx.md and script-pxact.md blocks but has no Related skills section and gives no pointer to pixel-vfx/references/effect-contract.md for the effect contract."
+    target: SKILL.md
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md names no verify step before reuse: after get, the only check command is check and act on the extracted file, with no pass condition stated for a recoloured or resized effect."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the per-effect options (sword-slash arc, hammer-smash smear, ice-shatter size, iris and pixel-dissolve, damage-number text) and the exported constants SWING, HIT, IX and RELEASE that moves use."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md lists options for 8 effects only; catalog.md lists more (fire/torch wood, metal and smoke; critters/bat eye; holy/heal gold; lightning/lightning-strike scorch; lightning/zap-hit arc; weather/rain wind, far and near; spawn/poof smoke; nature/earth-spike dust) that the Options section does not mention."
+    target: references/catalog.md
+  - code: missing_verify
+    severity: low
+    detail: "SKILL.md ends with the Categories list and gives no done condition: the compare step says the effect is not done if the library one is better, but the skill names no final render, check or act pass for the user's finished effect."
+    target: SKILL.md

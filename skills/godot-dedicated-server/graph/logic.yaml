@@ -1,0 +1,220 @@
+schema_version: 1
+skill: godot-dedicated-server
+source_digest: "sha256:7160a07873cf3624aa261190aaf363f8c7c9e51302eb92e798c86696c075bbc9"
+kind: reference
+intent: >-
+  Reference for a Godot 4.3+ dedicated server: headless export and feature
+  tags, server architecture, lobby, match-flow state machine, CLI and config
+  loading, and Docker or systemd deployment. Deep branches in
+  references/host-security.md cover the SceneMultiplayer auth handshake,
+  object decoding, server_relay, per-peer rate limits, DTLS and kicks. Deep
+  branches in references/host-operations.md cover manual polling, server and
+  client in one process, WebSocket hosting, health log lines and matchmaker
+  hand-off.
+triggers:
+  - phrase: "dedicated server or headless export for a Godot game"
+    when: "the task builds, exports or runs a server without display"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "lobby, match flow or deployment of a game server"
+    when: "the task adds a lobby, a match state machine or server hosting"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "dedicated_server feature tag versus --headless flag"
+    when: "code must branch between server and client at startup"
+    depth: 1
+    source: {file: SKILL.md, section: Feature Tags}
+  - phrase: "parse --port, --max-players and --tick-rate"
+    when: "the server reads CLI flags, a server.cfg file or environment variables"
+    depth: 1
+    source: {file: references/server-config.md, section: Command Line Argument Parsing}
+  - phrase: "Dockerfile or systemd unit for a Godot server"
+    when: "the server is deployed to a Linux VPS or container"
+    depth: 1
+    source: {file: references/deployment.md, section: Dockerfile}
+  - phrase: "peer joins only after a protocol and token handshake"
+    when: "the server is reachable from the internet and must reject bad clients before spawn"
+    depth: 2
+    source: {file: references/host-security.md, section: 1. Handshake before the peer joins}
+  - phrase: "disable object decoding and server_relay"
+    when: "the server reads client Variants or forwards RPCs between clients"
+    depth: 2
+    source: {file: references/host-security.md, section: 3. No relay between clients}
+  - phrase: "token bucket rate limit for an any_peer RPC"
+    when: "a client can flood the server with requests"
+    depth: 2
+    source: {file: references/host-security.md, section: 4. Rate-limit requests per peer}
+  - phrase: "DTLS for ENet traffic"
+    when: "clients send tokens, chat or purchases over ENet"
+    depth: 2
+    source: {file: references/host-security.md, section: 5. Encrypt with DTLS when it matters}
+  - phrase: "kick a peer with a reason"
+    when: "the server must tell the client why it is dropped"
+    depth: 2
+    source: {file: references/host-security.md, section: 6. Kick with a reason}
+  - phrase: "poll the multiplayer peer once per physics tick"
+    when: "the server simulates in fixed ticks and must control when RPCs run"
+    depth: 2
+    source: {file: references/host-operations.md, section: Poll packets at a fixed point in the tick}
+  - phrase: "server and client in one process"
+    when: "a listen-server or an integration test needs 2 MultiplayerAPI branches"
+    depth: 2
+    source: {file: references/host-operations.md, section: Server and client in one process}
+  - phrase: "WebSocket server for browser clients"
+    when: "web export players must connect and ENet cannot run in a browser"
+    depth: 2
+    source: {file: references/host-operations.md, section: Browser clients need WebSocket}
+  - phrase: "health log line for a log scraper"
+    when: "the server runs unattended and an operator reads its output"
+    depth: 2
+    source: {file: references/host-operations.md, section: One health line per interval}
+  - phrase: "matchmaker hand-off with address and token"
+    when: "a client asks a service for a server and then connects"
+    depth: 2
+    source: {file: references/host-operations.md, section: Matchmaker hand-off}
+skill_links:
+  - type: depends_on
+    target: godot-multiplayer-basics
+    reason: "SKILL.md names it for ENet setup, RPCs and the authority model that the server builds on."
+  - type: composes_with
+    target: godot-multiplayer-sync
+    reason: "SKILL.md names it for state synchronization and interpolation of the server state."
+  - type: composes_with
+    target: godot-export-pipeline
+    when: ["the task builds CI export of the server binary"]
+    reason: "godot-export-pipeline owns export presets and automated builds that produce the server PCK."
+  - type: composes_with
+    target: godot-testing
+    when: ["a test needs server and client in one headless process"]
+    reason: "host-operations.md points to godot-testing for network tests that use the same branch trick."
+  - type: composes_with
+    target: godot-optimization
+    when: ["the server simulates hundreds of bodies"]
+    reason: "host-operations.md points to godot-optimization for PhysicsServer bodies in place of nodes."
+topics:
+  - id: headless-export
+    title: "Headless export and --headless flag"
+    triggers: ["--headless", "Export As Dedicated Server", "Linux Server preset"]
+    summary: "--headless is a runtime flag that works on any binary; the server export template strips rendering and the Exclude list drops client-only assets from the PCK."
+    source: {file: SKILL.md, section: 1. Headless Export}
+  - id: feature-tags
+    title: "Feature tags for server and client"
+    triggers: ["dedicated_server", "OS.has_feature", "DisplayServer.get_name headless"]
+    summary: "The server template sets dedicated_server; --headless sets no tag, so check DisplayServer.get_name() == headless or add a custom server tag."
+    source: {file: SKILL.md, section: Feature Tags}
+  - id: server-architecture
+    title: "Server architecture without rendering"
+    triggers: ["_physics_process tick", "server_systems client_systems", "is_editor_hint guard"]
+    summary: "Keep authoritative logic in _physics_process, split server and client branches with process_mode, and guard _ready with Engine.is_editor_hint and multiplayer.is_server."
+    source: {file: SKILL.md, section: 2. Server Architecture}
+  - id: lobby
+    title: "Lobby system"
+    triggers: ["player_list", "max players cap", "ready toggle RPC"]
+    summary: "The server holds a player_list dict keyed by peer_id, rejects a peer when the lobby is full and syncs ready states by RPC."
+    source: {file: references/lobby-management.md, section: 3. Lobby System}
+  - id: match-flow
+    title: "Match flow state machine"
+    triggers: ["LOBBY COUNTDOWN IN_GAME RESULTS", "MatchManager", "countdown timer"]
+    summary: "A server-only state machine drives lobby, countdown, in-game and results; clients receive state-change RPCs and timers use physics delta."
+    source: {file: references/match-flow.md, section: 4. Match Flow}
+  - id: server-config
+    title: "Server configuration"
+    triggers: ["OS.get_cmdline_args", "server.cfg", "SERVER_PORT"]
+    summary: "ServerConfig reads server.cfg, then environment variables, then CLI flags for port, max-players, tick-rate and log-level, with defaults when a source is absent."
+    source: {file: references/server-config.md, section: 5. Server Configuration}
+  - id: deployment
+    title: "Docker, VPS and systemd deployment"
+    triggers: ["Dockerfile", "ufw UDP port", "Restart=on-failure", "journalctl"]
+    summary: "Copy the binary and the PCK into the image, open the UDP port, run under systemd with Restart=on-failure and read logs with journalctl."
+    source: {file: references/deployment.md, section: 6. Deployment}
+  - id: checklist
+    title: "Implementation checklists"
+    triggers: ["dedicated server review", "server done"]
+    summary: "Two checklists cover export, boot branching, config order, lobby cap, match state, Docker, systemd and a debug-off production export."
+    source: {file: SKILL.md, section: 7. Checklist}
+  - id: auth-handshake
+    title: "Auth handshake before join"
+    triggers: ["SceneMultiplayer auth_callback", "send_auth complete_auth", "auth_timeout"]
+    summary: "While a peer authenticates it cannot send RPCs; check protocol version and a signed token, and disconnect the peer on a mismatch or a timeout."
+    source: {file: references/host-security.md, section: 1. Handshake before the peer joins}
+  - id: object-decoding
+    title: "No object decoding from the network"
+    triggers: ["allow_object_decoding", "bytes_to_var_with_objects", "get_var allow_objects"]
+    summary: "Keep allow_object_decoding false and never decode objects from client data; check types, sizes and lengths of every argument."
+    source: {file: references/host-security.md, section: 2. Never decode objects from the network}
+  - id: server-relay
+    title: "No client relay"
+    triggers: ["server_relay false", "client to client RPC"]
+    summary: "Set server_relay to false so clients talk only to the server, which broadcasts what it decided."
+    source: {file: references/host-security.md, section: 3. No relay between clients}
+  - id: rate-limits
+    title: "Per-peer RPC rate limits"
+    triggers: ["token bucket", "any_peer flood", "kick_after_violations"]
+    summary: "A token bucket per peer and per action rejects excess calls and kicks after repeated violations; call forget on peer_disconnected."
+    source: {file: references/host-security.md, section: 4. Rate-limit requests per peer}
+  - id: dtls
+    title: "DTLS encryption"
+    triggers: ["dtls_server_setup", "dtls_client_setup", "TLSOptions"]
+    summary: "Enable DTLS on the ENet host on both sides when clients send sensitive data; keep the private key on the server only."
+    source: {file: references/host-security.md, section: 5. Encrypt with DTLS when it matters}
+  - id: kick-reason
+    title: "Kick with a reason"
+    triggers: ["_notify_kicked", "disconnect_peer delay"]
+    summary: "Send a reliable RPC with the reason, wait 0.3 s, then call disconnect_peer so the message can arrive."
+    source: {file: references/host-security.md, section: 6. Kick with a reason}
+  - id: limits-lockdown
+    title: "Limits and lockdown"
+    triggers: ["max_clients", "refuse_new_connections", "validate client strings"]
+    summary: "Set max_clients to the match size, refuse new connections when a match is full or started, and validate every client string."
+    source: {file: references/host-security.md, section: 7. Limits and lockdown}
+  - id: manual-polling
+    title: "Manual polling per tick"
+    triggers: ["multiplayer_poll false", "multiplayer.poll"]
+    summary: "Set multiplayer_poll to false and call multiplayer.poll() at the start of each physics tick; without a poll the server receives no packets."
+    source: {file: references/host-operations.md, section: Poll packets at a fixed point in the tick}
+  - id: split-process
+    title: "Server and client in one process"
+    triggers: ["SceneTree.set_multiplayer", "MultiplayerAPI.create_default_interface"]
+    summary: "Give each tree branch its own MultiplayerAPI; both branches need the same node layout because RPC paths are relative to the branch root."
+    source: {file: references/host-operations.md, section: Server and client in one process}
+  - id: websocket-host
+    title: "WebSocket hosting for web clients"
+    triggers: ["WebSocketMultiplayerPeer", "wss://", "TLS proxy"]
+    summary: "Browsers cannot use ENet; run a WebSocket server, pass TLS options or terminate TLS at a proxy, and expect worse behavior under packet loss."
+    source: {file: references/host-operations.md, section: Browser clients need WebSocket}
+  - id: health-log
+    title: "Health log line"
+    triggers: ["HEALTH JSON line", "pop_statistic", "orphan node count"]
+    summary: "Print 1 JSON line with a fixed prefix every interval with fps, physics time, memory, object and peer counts; a rising object count over hours means a leak."
+    source: {file: references/host-operations.md, section: One health line per interval}
+  - id: matchmaker-handoff
+    title: "Matchmaker hand-off"
+    triggers: ["HTTPRequest match", "one-time token"]
+    summary: "The client asks a service for an address, port and one-time token, then presents the token in the auth handshake."
+    source: {file: references/host-operations.md, section: Matchmaker hand-off}
+  - id: many-objects
+    title: "Many simulated objects"
+    triggers: ["PhysicsServer3D bodies", "free_rid", "projectile count"]
+    summary: "Move hundreds of nodes to PhysicsServer bodies or data arrays only after profiling, and free every RID."
+    source: {file: references/host-operations.md, section: Many simulated objects}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md has 2 sections titled 7. Checklist and its section order is 1, 2, 7, 3, 4, 5, 6, 7; the first checklist sits between sections 2 and 3."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The first checklist is longer than the second and checks items such as server.cfg fallback and env variable order that the second checklist does not repeat; the 2 lists overlap."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md states Godot 4.3+ for all examples, but host-security.md and host-operations.md record proof on Godot 4.7.2, and the 2 files give no minimum version."
+    target: references/host-security.md
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md Related skills names only godot-multiplayer-basics and godot-multiplayer-sync, while host-operations.md also points to godot-testing and godot-optimization."
+    target: references/host-operations.md
+  - code: other
+    severity: low
+    detail: "The first checklist asks to kick a peer by RPC when the lobby is full, but the kick reason there is not the host-security.md kick pattern with a delay before disconnect_peer."
+    target: references/lobby-management.md

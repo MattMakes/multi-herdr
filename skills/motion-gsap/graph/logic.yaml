@@ -1,0 +1,205 @@
+schema_version: 1
+skill: motion-gsap
+source_digest: "sha256:2aee84510465e5312cd2ca5092e15ea0dab87df33ca642ce7df48424c8ee3c87"
+kind: procedure
+intent: >-
+  Add web motion with GSAP that serves the content, runs at the display frame
+  rate, respects reduced motion and cleans up on unmount. Choose native CSS
+  first, then GSAP timelines, ScrollTrigger and plugins, and wire React or
+  other framework lifecycles. Deep branches in references cover cinematic
+  entrance maps, pinned and horizontal scroll, third-party smooth scroll,
+  Flip, SplitText, SVG and Draggable plugins, and the mount-unmount cleanup
+  check.
+triggers:
+  - phrase: "animate a page or component with GSAP"
+    when: "the task adds entrance, hover, state-change or scroll-linked motion to a web page"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fix GSAP code that leaks, janks or ignores reduced motion"
+    when: "existing GSAP code needs review, cleanup or a performance fix"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "turn a motion adjective into durations and eases"
+    when: "a design direction says calm, crisp, kinetic or dramatic and gives no numbers"
+    depth: 1
+    source: {file: SKILL.md, section: Motion character from adjectives}
+  - phrase: "pinned scrub sequence or horizontal scroll"
+    when: "the plan has a pinned, scrubbed, batched or horizontal-scroll section"
+    depth: 1
+    source: {file: references/scrolltrigger.md, section: Patterns}
+  - phrase: "cinematic reveal, camera move or scene transition"
+    when: "the brief is film-like and asks for iris, rack focus, dolly or wipe effects"
+    depth: 1
+    source: {file: references/cinematic-motion.md, section: Entrances (camera moves to recipes)}
+  - phrase: "entrance map with a signature move"
+    when: "a page with 5 or more sections needs distinct entrances and 1 heavy interaction"
+    depth: 2
+    source: {file: references/cinematic-motion.md, section: Plan the page like an edit}
+  - phrase: "ScrollTrigger with Lenis or another smooth scroll library"
+    when: "a third-party smooth scroll must share the scroll position with ScrollTrigger"
+    depth: 2
+    source: {file: references/scrolltrigger.md, section: Third-party smooth scroll}
+  - phrase: "fake horizontal scroll with containerAnimation"
+    when: "a pinned section moves its content sideways while the user scrolls down"
+    depth: 2
+    source: {file: references/scrolltrigger.md, section: Fake horizontal scroll (containerAnimation)}
+  - phrase: "animate between 2 layout states with Flip"
+    when: "an element changes parent, size or order and the move must look continuous"
+    depth: 2
+    source: {file: references/plugins.md, section: Flip}
+  - phrase: "split text into lines, words or characters"
+    when: "a headline or paragraph needs a staggered text reveal with SplitText"
+    depth: 2
+    source: {file: references/plugins.md, section: SplitText (3.13+ API)}
+  - phrase: "draw, morph or move along an SVG path"
+    when: "an SVG stroke, shape or path-following effect is needed"
+    depth: 2
+    source: {file: references/plugins.md, section: SVG}
+  - phrase: "drag, throw or spin an element"
+    when: "an element needs Draggable or InertiaPlugin momentum"
+    depth: 2
+    source: {file: references/plugins.md, section: Draggable and InertiaPlugin}
+  - phrase: "contextSafe handler in React"
+    when: "a React event handler creates a tween after the first render"
+    depth: 2
+    source: {file: references/react.md, section: "Event handlers: contextSafe"}
+  - phrase: "pointer follower with quickTo"
+    when: "an element follows the cursor and updates on every pointer move"
+    depth: 2
+    source: {file: references/performance.md, section: Frequent updates}
+skill_links:
+  - type: depends_on
+    target: web-platform-guides
+    when: ["the effect has a native CSS or platform form"]
+    class: informational
+    reason: "web-platform-guides holds the guide ids that SKILL.md step 1 names and that every reference cites before a GSAP recipe."
+  - type: composes_with
+    target: art-direction
+    when: ["a design direction or film brief exists"]
+    class: informational
+    reason: "art-direction supplies the motion character and director; motion-gsap turns it into durations, eases and choreography."
+  - type: composes_with
+    target: ui-taste
+    when: ["motion and visual design rules overlap"]
+    class: informational
+    reason: "SKILL.md step 1 sends the precedence question to the Precedence paragraph of ui-taste."
+  - type: conflicts_with
+    target: ui-taste
+    when: ["the task is static visual design, colour or type"]
+    class: informational
+    reason: "SKILL.md says not to use motion-gsap for colour or type decisions; ui-taste owns those."
+  - type: similar_to
+    target: video-motion
+    reason: "video-motion also covers motion design but targets rendered video, not live web pages."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Decide which animations exist, how they feel and how many the page can carry."
+    entry_conditions: ["the page or component and its framework are known"]
+    exit_conditions: ["a motion plan lists each animation with purpose, tool, tokens and heavy interaction"]
+    steps:
+      - id: decide-whether-to-animate
+        when: "the task needs motion on a page or component"
+        do: "Write 1 line per candidate naming what it animates and what it tells the user; cut a candidate with no answer; pick CSS (transitions, @starting-style, view transitions, scroll-driven animation) when it covers the effect, and GSAP for sequencing, runtime control or plugins."
+        check: "a motion plan lists each animation, its purpose and its tool (CSS or GSAP)"
+        source: {file: SKILL.md, section: Workflow}
+      - id: set-motion-character
+        when: "the plan keeps at least 1 GSAP animation"
+        do: "Turn the direction into 2 or 3 durations, 1 or 2 eases, 1 stagger step and a move distance; put them in gsap.defaults() or timeline defaults; load references/cinematic-motion.md for a film brief."
+        check: "the tokens exist in 1 place in code and no tween repeats a raw duration or ease that a token covers"
+        needs: [decide-whether-to-animate]
+        source: {file: SKILL.md, section: Workflow}
+      - id: budget-the-page
+        when: "the motion character is set"
+        do: "Allow at most 1 heavy interaction and 2 attention-seeking reveals per page; give adjacent sections different entrances; use a fade-plus-rise entrance at most 2 times."
+        check: "the motion plan names the heavy interaction and the entrance for each section"
+        needs: [set-motion-character]
+        source: {file: SKILL.md, section: Workflow}
+  - id: build
+    type: ACT
+    goal: "Write the animation code with a single plugin registration, timelines and scroll motion."
+    entry_conditions: ["the motion plan and tokens exist"]
+    exit_conditions: ["the animations run inside the framework lifecycle with scroll motion attached where planned"]
+    steps:
+      - id: set-up-gsap
+        when: "the plan keeps at least 1 GSAP animation"
+        do: "Install gsap (and @gsap/react for React); import only the plugins used; call gsap.registerPlugin once at app level before first use; load references/core.md and references/plugins.md."
+        check: "1 registration site exists and no .npmrc token or private registry is present"
+        needs: [budget-the-page]
+        source: {file: SKILL.md, section: Workflow}
+      - id: build-with-timelines
+        when: "a sequence has more than 2 tweens"
+        do: "Sequence with gsap.timeline() and the position parameter, use labels for named beats, and load references/timeline.md."
+        check: "no tween in a sequence uses delay to wait for another tween"
+        needs: [set-up-gsap]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: add-scroll-motion
+        when: "the plan has scroll-linked, pinned, scrubbed or horizontal motion that CSS cannot do"
+        do: "Put scrollTrigger on a timeline or a top-level tween only; choose scrub or toggleActions, not both; create triggers in page order or set refreshPriority; load references/scrolltrigger.md."
+        check: "every scrollTrigger key sits in gsap.timeline(), a gsap.to/from/fromTo call or ScrollTrigger.create(), never in a tl.to child, and a grep for markers: true finds nothing"
+        needs: [set-up-gsap]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: wire-framework-lifecycle
+        when: "the animations exist"
+        do: "Create animations after the DOM exists, scope selectors to the component root, and revert on unmount: useGSAP with scope for React (references/react.md), gsap.context(fn, root) and ctx.revert() for Vue, Nuxt, Svelte and others (references/frameworks.md)."
+        check: "after 3 mount and unmount cycles there are no console warnings, ScrollTrigger.getAll().length returns to its start value and no inline styles remain"
+        needs: [set-up-gsap]
+        source: {file: SKILL.md, section: Workflow}
+      - id: handle-reduced-motion
+        when: "the animations exist"
+        do: "Wrap setup in gsap.matchMedia() with a reduceMotion condition; in reduced mode keep the final state and drop movement, parallax, scrub transforms, loops and scroll-hijacking pins."
+        check: "with reduced motion emulated, all content is visible and usable and nothing moves more than an opacity change"
+        needs: [wire-framework-lifecycle]
+        source: {file: SKILL.md, section: Workflow}
+      - id: make-it-fast
+        when: "the animations exist"
+        do: "Animate transforms and opacity or autoAlpha, read layout before writing it, use gsap.quickTo() for pointer followers, and load references/performance.md."
+        check: "a grep of the animation code finds no top, left, width, height, margin or padding tween where a transform gives the same look"
+        needs: [wire-framework-lifecycle]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove frame rate, layout shift, reduced motion and cleanup in a browser."
+    entry_conditions: ["the animations run in the page"]
+    exit_conditions: ["the review checklist is checked and each unrun check is named"]
+    steps:
+      - id: verify-in-browser
+        when: "the animations are built"
+        do: "Run the review checklist; with a browser tool record a performance trace while the main motion plays, emulate prefers-reduced-motion: reduce, and take screenshots before and after each entrance; without a browser tool state which checks were not run."
+        check: "the report states the measured frame rate or long-frame count, the layout-shift result and the reduced-motion result"
+        needs: [handle-reduced-motion, make-it-fast]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: report
+    type: FINALIZE
+    goal: "State the verification result to the requester."
+    entry_conditions: ["the review checklist ran"]
+    exit_conditions: ["the report holds measurements and the list of unrun checks"]
+    steps:
+      - id: report-motion-result
+        when: "verification is done"
+        do: "Report the motion plan outcome with the measured frame rate or long-frame count, the layout-shift result, the reduced-motion result and every check that could not run."
+        check: "the final message holds all 3 results or names the check that could not run"
+        needs: [verify-in-browser]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "Step 10 ends with a Check line for the report, but the Workflow has no separate finalize step; the report content lives only in that check."
+    target: report-motion-result
+  - code: unannounced_branch
+    severity: low
+    detail: "The 1,024-byte description omits the cinematic reveal branch, third-party smooth scroll, and the Flip, SplitText, SVG and Draggable plugin branches that sit in references."
+    target: references/plugins.md
+  - code: missing_verify
+    severity: low
+    detail: "Step 6 (ScrollTrigger) and step 9 (performance) have static Check lines, but the trace and frame-rate evidence only appears in step 10, which is optional when no browser tool exists."
+    target: verify-in-browser
+  - code: other
+    severity: low
+    detail: "SKILL.md names a 'web-platform-guides' guide id format but gives no fallback when that skill is not installed."
+    target: web-platform-guides

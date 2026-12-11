@@ -1,0 +1,362 @@
+schema_version: 1
+skill: hark
+source_digest: "sha256:35c938e060cafb3d8a5f572887aa7f67f10247464c61fb7e58be440ee35f263e"
+kind: workflow
+intent: >-
+  Give an agent ears: every statement about how audio sounds needs a hark
+  reading (meter, z score, p_real) that the report quotes. Covers choosing
+  1 asset out of several (rank, find, describe, realness, ab), reviewing a
+  mix or film (timeline, sheet, critique, measure), building a sound in code
+  (forge, fit), dressing a code-made film from the bundled bank (sfx, kit),
+  and making, varying and checking game SFX and loops. Deep branches not in
+  the description: the hark-deps-missing stop rule, the optional ML extra,
+  the MCP server, the optional hark llm second opinion that uploads audio
+  only with user consent, level-follows-music kit placement, and loop seam
+  checks.
+triggers:
+  - phrase: "choose 1 effect, music track or ambience out of several"
+    when: "a task picks between candidate audio files by how they sound"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "find the cleanest span in a long recording"
+    when: "a task needs a trim of 1 event or texture out of a long take"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "real recording or code-synthesized"
+    when: "a task must decide whether a file is a real recording"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "audit a soundtrack or a video's audio"
+    when: "a task checks timing, picture sync, loudness or balance of a mix or film"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "build a sound in code and refine it against measurements"
+    when: "a task needs a sound that no bank sound or recording covers"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "dress a code-made film from the bundled bank"
+    when: "a task needs effects for a film from a kit and a cue sheet"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "make, vary and check game SFX one-shots and loops"
+    when: "a task makes sound assets for a game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "hark-deps-missing: line from hark or a gate"
+    when: "a command prints a line that starts hark-deps-missing: and exits 3"
+    depth: 1
+    source: {file: SKILL.md, section: Run it}
+  - phrase: "compare 2 mixes"
+    when: "a task asks which of 2 audio files is closer to a description or how B differs from A"
+    depth: 1
+    source: {file: references/review.md, section: "Loop 3: A/B a change"}
+  - phrase: "many hark calls in 1 session, MCP server"
+    when: "a session needs many hark calls and the model load cost matters"
+    depth: 1
+    source: {file: references/setup.md, section: MCP}
+  - phrase: "second opinion from an audio model"
+    when: "the user wants a critique in words from an audio model through agy"
+    depth: 1
+    source: {file: SKILL.md, section: "Second opinion in words (optional)"}
+  - phrase: "tagger unsure on a one-shot under 0.5 s"
+    when: "a tag looks wrong on a very short sound"
+    depth: 2
+    source: {file: references/listening.md, section: The tagger on short sounds}
+  - phrase: "head cut or tail cut flag on a trim"
+    when: "hark find flags a trim that starts or ends inside a sound"
+    depth: 2
+    source: {file: references/listening.md, section: find}
+  - phrase: "z near a boundary, try other wordings"
+    when: "a z score sits between 2 and 3"
+    depth: 2
+    source: {file: references/listening.md, section: Writing queries}
+  - phrase: "forge round with budget, reps, tone and robust"
+    when: "a forge search ran and its picks need reading"
+    depth: 2
+    source: {file: references/forge.md, section: "Loop 4: forge"}
+  - phrase: "fit a CC0 recording into recipe code or add it to the bank"
+    when: "the user has a recording to turn into a recipe or a bank fit"
+    depth: 2
+    source: {file: references/forge.md, section: "Fit: translate a recording into recipe code"}
+  - phrase: "kit check warning on a take"
+    when: "hark kit check names a click, truncated tail, comb ring, pitch_off or double attack"
+    depth: 2
+    source: {file: references/kit.md, section: Loop 5}
+  - phrase: "effects sit over the music bed with bed_db"
+    when: "a kit role sets bed_db or the launch preset is used"
+    depth: 2
+    source: {file: references/kit.md, section: Levels follow the music}
+  - phrase: "join a loop and judge the seam"
+    when: "a task cuts an ambience bed or hum into a loop"
+    depth: 2
+    source: {file: references/game-sfx.md, section: "5. Loops (ambience beds, engine hums)"}
+  - phrase: "game loudness per asset class, not -14 LUFS"
+    when: "a task sets loudness for game assets"
+    depth: 2
+    source: {file: references/game-sfx.md, section: 6. Loudness for games}
+skill_links:
+  - type: depends_on
+    target: sound-sourcing
+    when: ["the brief asks for real recorded sound, rights or credits"]
+    reason: "hark measures and picks; sound-sourcing finds real recordings and audits usage rights, which hark cannot check."
+  - type: composes_with
+    target: video-audio
+    when: ["a video project places hits to the beat grid or masters the mix"]
+    reason: "video-audio owns the voice-over, the beat grid, ducking and the -14 LUFS / -1 dBTP master; hark checks the result."
+  - type: composes_with
+    target: godot-sound-design
+    when: ["a game SFX pack is handed off to the engine"]
+    reason: "godot-sound-design owns latency, buses, the event-to-sound map and the in-game audit that follow hark's asset pack."
+  - type: composes_with
+    target: godot-game-audio
+    when: ["a Godot game needs seeded procedural effects wired and measured"]
+    reason: "godot-game-audio wires and measures a Godot game's audio; hark supplies the bank, forge and checks."
+  - type: similar_to
+    target: audio-review
+    reason: "audio-review writes a blind review by ear from agy plus hark numbers; hark gives the numbers and does not score taste."
+  - type: composes_with
+    target: make-videos
+    when: ["the film is made by the video pipeline and needs sound"]
+    reason: "make-videos produces the picture and cues that hark's timeline and kit loops review and dress."
+scenes:
+  - id: setup
+    type: PREPARE
+    goal: "Reach a working launcher and pick the surface."
+    entry_conditions: ["a statement about audio is needed"]
+    exit_conditions: ["the launcher runs and the surface (CLI, MCP, Python) is chosen"]
+    steps:
+      - id: call-launcher
+        when: "a hark command is needed"
+        do: "Call scripts/hark by its path in the hark skill folder; do not assume hark is on PATH."
+        check: "the launcher prints output or exits 3 with a hark-deps-missing: line"
+        source: {file: SKILL.md, section: Run it}
+      - id: pick-surface
+        when: "the number of calls is known"
+        do: "Use the CLI for a few calls, hark mcp for many calls in 1 session, or 1 Python script for a batch; set HARK_THREADS=2 on a shared machine."
+        check: "1 surface is chosen and the first call accounts for a 20-60 s model load"
+        needs: [call-launcher]
+        optional: true
+        source: {file: references/setup.md, section: Surfaces and their cost}
+      - id: check-install
+        when: "a command fails for a missing package, ffmpeg or model"
+        do: "Run scripts/hark doctor; after an approved ML install run hark doctor --fetch."
+        check: "doctor lists packages, ffmpeg and models with no error"
+        needs: [call-launcher]
+        optional: true
+        source: {file: references/setup.md, section: The launcher and how a project tool finds it}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Get the candidate files, cues and spans."
+    entry_conditions: ["the launcher runs"]
+    exit_conditions: ["the candidates, cue times or event list exist"]
+    steps:
+      - id: export-cues
+        when: "the task is a film"
+        do: "Export cue frames from the picture code (contact, 50 % of a pop-in, velocity peak, first legible logo frame); do not type times by hand."
+        check: "a cues.json file holds the exported cue times"
+        optional: true
+        source: {file: SKILL.md, section: Video SFX workflow}
+      - id: list-events
+        when: "the task is game SFX"
+        do: "Write 1 row per game event with its rate, whether it carries a value and a source-material-action sound need; set the length from the rate."
+        check: "each event row holds name, rate, value flag and sound need"
+        optional: true
+        source: {file: references/game-sfx.md, section: 1. List the events}
+      - id: get-sound
+        when: "a sound is needed"
+        do: "Take it from the bank (sfx list, sfx render), a kit, forge, fit, or recordings through sound-sourcing."
+        check: "each event or role has a candidate file or a named source"
+        needs: [list-events]
+        optional: true
+        source: {file: references/game-sfx.md, section: 2. Get the sound}
+  - id: reason
+    type: REASON
+    goal: "Choose and read with measurements."
+    entry_conditions: ["candidates or a mix exist"]
+    exit_conditions: ["each claim has a reading and a trust level"]
+    steps:
+      - id: rank-and-find
+        when: "several candidates exist, or 1 long take holds the sound"
+        do: "Run hark rank on the folder, then hark find on the winner; write queries as source, material, action and character, with alternatives a listener could confuse."
+        check: "the output lists a shortlist and trims with start and end seconds"
+        needs: [get-sound]
+        optional: true
+        source: {file: references/listening.md, section: "Loop 1: choose an asset"}
+      - id: describe-and-realness
+        when: "a span is chosen"
+        do: "Run hark describe and hark realness on the exact span that ships; when the goal is synthetic audio report realness, do not filter by it."
+        check: "the output gives tags, attack, decay, p_real and the verdict for the span"
+        needs: [rank-and-find]
+        optional: true
+        source: {file: references/listening.md, section: Realness}
+      - id: compare-candidates
+        when: "2 candidates remain"
+        do: "Run hark ab with a query or --refs; give trim times for sounds inside longer files."
+        check: "the output names the closer file and describes B against A in measured terms"
+        needs: [describe-and-realness]
+        optional: true
+        source: {file: references/review.md, section: "Loop 3: A/B a change"}
+      - id: read-trust
+        when: "a reading is about to be quoted"
+        do: "Use measurements first, then verdicts, z values and probabilities; z 3 or more is strong, below 2 is no match; never report a cosine as a confidence; retry near-boundary z with 2-3 wordings."
+        check: "each quoted number has its trust class and no cosine is given as a confidence"
+        needs: [rank-and-find]
+        source: {file: references/listening.md, section: Reading the numbers}
+  - id: act
+    type: ACT
+    goal: "Make, place or build the sound."
+    entry_conditions: ["the choice is read, or a sound is missing"]
+    exit_conditions: ["the assets or the film mix exist with variation and placement applied"]
+    steps:
+      - id: build-kit
+        when: "a film needs designed effects from the bank"
+        do: "Run hark kit init --preset, set sound, edits, takes and level_db per role, then hark kit render; place hits on the cue onset, a whoosh on its peak and a riser on its end at the hit."
+        check: "kit.lock.json and the rendered takes exist in the kit output folder"
+        needs: [export-cues]
+        optional: true
+        source: {file: references/kit.md, section: Loop 5}
+      - id: forge-sound
+        when: "no bank sound or recording covers the need"
+        do: "Pick or write a recipe and run hark forge with --refs, --budget, --reps, --tone, --keep, --robust and --dir; judge picks by model-free tone words, robust mean, alt_zs and spectrograms."
+        check: "a round folder holds report.json and picks, and the report names the references' leave-one-out scores"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/forge.md, section: "Loop 4: forge"}
+      - id: fit-recording
+        when: "the user has a CC0 recording to turn into code"
+        do: "Run hark fit <file> -o recipe.py --takes."
+        check: "recipe.py renders without the recording"
+        optional: true
+        source: {file: references/forge.md, section: "Fit: translate a recording into recipe code"}
+      - id: build-pools
+        when: "an action repeats"
+        do: "Make at least 4 takes (8-12 for steps and typing), jitter level 1-2 dB, never repeat a take twice in a row, and add no variation to a sound that carries a value."
+        check: "each repeated action has a pool that meets these rules"
+        needs: [get-sound]
+        optional: true
+        source: {file: SKILL.md, section: Variation for repeated sounds}
+      - id: follow-music
+        when: "a role sets bed_db or the launch preset is used"
+        do: "Measure the music bed before each cue, derive the take gain capped at -1 dBFS, dip the music 6-12 dB only before a hit, drop or swell, and report the gains and bed levels."
+        check: "the report lists gains applied and bed levels measured"
+        needs: [build-kit]
+        optional: true
+        source: {file: references/kit.md, section: Levels follow the music}
+      - id: make-loop
+        when: "an ambience bed or hum needs a loop"
+        do: "Cut a clean window with hark find --kind texture and join the end to the start with an equal-power crossfade of 1-1.5 s for beds, shorter for hums."
+        check: "the loop file exists and its seam is measured in the verify scene"
+        optional: true
+        source: {file: references/game-sfx.md, section: "5. Loops (ambience beds, engine hums)"}
+  - id: verify
+    type: VERIFY
+    goal: "Measure the result, not the intent."
+    entry_conditions: ["assets or a mix exist"]
+    exit_conditions: ["every asset passes its check and each critical row is fixed or reported"]
+    steps:
+      - id: check-assets
+        when: "assets or kit takes exist"
+        do: "Run hark sfx check on files or hark kit check on a kit; replace any take that carries a warning; require onset within 1 ms and 20 dB under the peak within 5 ms."
+        check: "the check prints no warning for any kept take"
+        needs: [build-pools]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/game-sfx.md, section: 4. Check every asset}
+      - id: judge-seam
+        when: "a loop exists"
+        do: "Render 2 loop cycles back to back and measure the join: the level step stays below the window spread, no 14 kHz click, no loud event repeating every cycle."
+        check: "the seam readings are written down"
+        needs: [make-loop]
+        optional: true
+        source: {file: references/game-sfx.md, section: "5. Loops (ambience beds, engine hums)"}
+      - id: review-film
+        when: "a film or mix is dressed"
+        do: "Run hark timeline --cues, open hark sheet, run hark critique; fix critical rows first, render and repeat; accept sync only when it beats chance."
+        check: "timeline, sheet and critique ran after the last render and each cue shows sync or a reported gap"
+        needs: [build-kit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/review.md, section: "Loop 2: review a mix or a film"}
+      - id: ab-each-change
+        when: "a change is made to a mix"
+        do: "Run hark ab before and after with 1 change per comparison, then a fresh hark timeline."
+        check: "each change has 1 ab result and a timeline"
+        needs: [review-film]
+        optional: true
+        source: {file: SKILL.md, section: Video SFX workflow}
+      - id: blind-test-note
+        when: "a forged sound is called good"
+        do: "State the Goodhart risks and call a built sound as good as real only after a human blind test with shuffled order, matched loudness and the key hidden."
+        check: "the report names the risks and does not claim parity without a blind test"
+        needs: [forge-sound]
+        optional: true
+        source: {file: SKILL.md, section: "Forge: Goodhart risks"}
+  - id: recover
+    type: RECOVER
+    goal: "Handle missing dependencies and consent."
+    entry_conditions: ["a hark-deps-missing: line, a tool gap or an upload request"]
+    exit_conditions: ["the operator or user answered, or the stop was reported"]
+    steps:
+      - id: stop-on-deps-missing
+        when: "a line starts hark-deps-missing:"
+        do: "Install nothing. In a fleet, send horch tell orchestrator \"BLOCKED: hark-deps-missing: <the rest of the line>\" and end the turn; outside a fleet show the line to the user and ask."
+        check: "no pip or fix command ran before an approved answer"
+        optional: true
+        source: {file: SKILL.md, section: Run it}
+      - id: ask-before-upload
+        when: "a second opinion in words is wanted"
+        do: "Ask the user first because the audio leaves the machine; run hark llm <file> --yes-upload only after they agree; never set the consent flag for them."
+        check: "an agreement from the user exists before the command"
+        optional: true
+        source: {file: SKILL.md, section: "Second opinion in words (optional)"}
+      - id: confirm-llm-fixes
+        when: "hark llm gave suggested fixes"
+        do: "Confirm each fix with hark timeline and hark ab; treat its times as rough (0.2-0.3 s off)."
+        check: "each applied fix has a timeline or ab reading"
+        needs: [ask-before-upload]
+        optional: true
+        source: {file: references/setup.md, section: "Optional second opinion in words (LLM critique)"}
+  - id: report
+    type: FINALIZE
+    goal: "Quote readings and state limits."
+    entry_conditions: ["the claims are measured"]
+    exit_conditions: ["the report quotes each reading or says it was not measured"]
+    steps:
+      - id: quote-readings
+        when: "a report is written"
+        do: "Quote the reading behind each statement, for example \"z +3.4 (strong); p_real 0.91; -13.8 LUFS integrated\"; where nothing was measured, say that it was not measured."
+        check: "each audio claim in the report has a reading or a not-measured statement"
+        source: {file: SKILL.md}
+      - id: state-limits
+        when: "taste, rights, speech or air above 8 kHz is in question"
+        do: "State that hark measures identity and level, not taste; it cannot check rights, hear words or judge the tagger above 8 kHz."
+        check: "each applicable limit is named in the report"
+        needs: [quote-readings]
+        optional: true
+        source: {file: references/listening.md, section: Limits to state when they apply}
+      - id: hand-off-pack
+        when: "an asset pack goes to a game"
+        do: "Deliver files with a manifest of event, pool, take index, onset, peak, loudness and source; leave engine wiring to godot-sound-design."
+        check: "the manifest lists every file with these fields"
+        needs: [check-assets]
+        optional: true
+        source: {file: references/game-sfx.md, section: 7. Hand off}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the optional hark llm second opinion that uploads audio, the MCP server, or the loop seam and level-follows-music branches."
+    target: ask-before-upload
+  - code: untriggered_step
+    severity: low
+    detail: "hark gallery appears as a model-free command in SKILL.md and setup.md but is absent from the Which command table and from every reference; no step uses it."
+  - code: untriggered_step
+    severity: low
+    detail: "hark kit audition and hark fit --morph are documented in references but not in the SKILL.md command table."
+    target: build-kit
+  - code: other
+    severity: low
+    detail: "SKILL.md gives master -1 dBTP for film while references/listening.md states critique uses <= -1 dBTP for a master and <= 0 dBTP for decoded AAC or MP3; video-audio states -2 dBTP in its description; the 3 true-peak ceilings are not reconciled."
+  - code: missing_verify
+    severity: low
+    detail: "The Game SFX workflow and kit steps list no explicit step that runs hark measure per asset before hand-off; the check appears only in references/game-sfx.md section 4."
+    target: check-assets

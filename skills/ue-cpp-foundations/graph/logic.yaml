@@ -1,0 +1,238 @@
+schema_version: 1
+skill: ue-cpp-foundations
+source_digest: "sha256:c3b3f18fdf7715af67bbcf9c1f7e78cef6bbc614ba7e9a89a9c93b08a36c55de"
+kind: reference
+intent: >-
+  Write and review Unreal Engine 5.8 C++ for the reflection system and core
+  types: reflection macros and specifiers, containers, delegates, string types,
+  object lifetime and garbage collection, CDO access, subsystems, replicated
+  properties, logging and editor guards. SKILL.md holds a request-to-section
+  routing table, short examples, a table of deprecated 5.x APIs and a Common
+  Mistakes list; 3 reference files hold the deep branches: full UPROPERTY,
+  UFUNCTION, UCLASS, USTRUCT, UENUM and UINTERFACE specifier and meta tables,
+  TArray, TMap, TSet, TOptional, TVariant, sparse and indirect arrays, custom
+  key hashing, and every delegate macro, binding method, return-value delegate
+  and payload parameter.
+triggers:
+  - phrase: "write UCLASS, UPROPERTY, UFUNCTION, USTRUCT or UENUM code"
+    when: "a C++ file declares or edits a reflected Unreal type"
+    depth: 0
+    source: {file: SKILL.md, section: Reflection Macros}
+  - phrase: "TObjectPtr, TWeakObjectPtr, TSharedPtr or FGCObject"
+    when: "the task decides how a pointer keeps or does not keep an object alive"
+    depth: 0
+    source: {file: SKILL.md, section: Object Lifetime and Pointers}
+  - phrase: "TArray, TMap, TSet, TOptional or TVariant"
+    when: "the task picks or uses a core container"
+    depth: 0
+    source: {file: SKILL.md, section: Containers}
+  - phrase: "declare or bind a delegate"
+    when: "the task adds an event, AddDynamic binding or Broadcast call"
+    depth: 0
+    source: {file: SKILL.md, section: Delegates}
+  - phrase: "UGameInstanceSubsystem or UWorldSubsystem"
+    when: "the task adds a subsystem of any lifetime"
+    depth: 0
+    source: {file: SKILL.md, section: Subsystems}
+  - phrase: "garbage collection, CDO or smart pointers"
+    when: "the user names garbage collection, class default objects or smart pointers"
+    depth: 0
+    source: {file: SKILL.md, section: CDO Access and Non-Null Parameters}
+  - phrase: "code compiles on an older engine form that is deprecated"
+    when: "generated code may use an API that 5.3 to 5.8 deprecated, such as ClassDefaultObject or AddToRoot"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "UnrealHeaderTool rejects a header or a link error names _Implementation"
+    when: "a build fails on .generated.h order, a missing API macro or a missing BlueprintNativeEvent body"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "Replicated or ReplicatedUsing property"
+    when: "a property needs GetLifetimeReplicatedProps and DOREPLIFETIME"
+    depth: 1
+    source: {file: SKILL.md, section: Replicated Properties}
+  - phrase: "UE_LOG output does not show in the console"
+    when: "a log line at Log verbosity is missing from the console"
+    depth: 1
+    source: {file: SKILL.md, section: Logging}
+  - phrase: "WITH_EDITOR or UE_BUILD_SHIPPING guard"
+    when: "code must compile out of shipping or non-editor builds"
+    depth: 1
+    source: {file: SKILL.md, section: Conditional Compilation Guards}
+  - phrase: "which UPROPERTY or UFUNCTION specifier or meta key"
+    when: "the task needs a specifier that the short SKILL.md tables do not list, such as EditCondition, ClampMin or a replication flag"
+    depth: 2
+    source: {file: references/property-specifiers.md, section: UPROPERTY() Specifiers}
+  - phrase: "UINTERFACE with a C++ implementation"
+    when: "the task defines a UINTERFACE and an implementing class"
+    depth: 2
+    source: {file: references/property-specifiers.md, section: UINTERFACE() Specifiers}
+  - phrase: "USTRUCT or UENUM specifier"
+    when: "the task needs BlueprintType, Atomic, UMETA or enum flags"
+    depth: 2
+    source: {file: references/property-specifiers.md, section: USTRUCT() Specifiers}
+  - phrase: "container as a UPROPERTY member with GC tracking"
+    when: "a TArray, TMap or TSet of UObject pointers must stay alive"
+    depth: 2
+    source: {file: references/container-patterns.md, section: Containers as UPROPERTY Members}
+  - phrase: "custom struct as TMap key"
+    when: "a TMap or TSet key needs a GetTypeHash overload"
+    depth: 2
+    source: {file: references/container-patterns.md, section: Custom Key Hashing}
+  - phrase: "TArray inline allocator or sparse array"
+    when: "a TArray needs stack storage or stable indices after removal"
+    depth: 2
+    source: {file: references/container-patterns.md, section: Sparse and Indirect Arrays}
+  - phrase: "remove elements while iterating a TArray, TMap or TSet"
+    when: "a loop removes from the container it walks"
+    depth: 2
+    source: {file: references/container-patterns.md, section: Iteration Patterns}
+  - phrase: "delegate that returns a value"
+    when: "a callback must return a result to the caller"
+    depth: 2
+    source: {file: references/delegate-patterns.md, section: Return-Value Delegates}
+  - phrase: "delegate payload parameters"
+    when: "a bound function needs extra values stored at bind time"
+    depth: 2
+    source: {file: references/delegate-patterns.md, section: Payload Parameters}
+  - phrase: "lambda bound to a delegate keeps running after the object is gone"
+    when: "a lambda captures this and is bound with AddLambda"
+    depth: 2
+    source: {file: references/delegate-patterns.md, section: Binding Method Quick Reference}
+  - phrase: "pick between delegate, multicast, dynamic and dynamic multicast"
+    when: "the task must choose a delegate macro family"
+    depth: 2
+    source: {file: references/delegate-patterns.md, section: Delegate Type Overview}
+skill_links:
+  - type: composes_with
+    target: ue-actor-component-architecture
+    when: ["the reflected type is an AActor or UActorComponent that needs lifecycle, spawning or tick setup"]
+    reason: "this skill gives the reflection and pointer rules, and ue-actor-component-architecture owns Actor and component lifecycle."
+  - type: composes_with
+    target: ue-module-build-system
+    when: ["the build fails on a missing module dependency or an API export macro"]
+    reason: "Build.cs, module dependencies and include paths belong to ue-module-build-system."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    when: ["a function must be Blueprint-callable, a latent action or a Blueprint library function"]
+    reason: "ue-blueprint-cpp-interop owns BlueprintCallable libraries and latent actions; this skill only lists the UFUNCTION specifiers."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["a replicated property needs conditions, RPCs, push model or Iris"]
+    reason: "SKILL.md shows only the basic Replicated pattern; ue-networking-replication owns DOREPLIFETIME conditions and RPC rules."
+  - type: composes_with
+    target: ue-testing-debugging
+    when: ["the task needs log categories, structured logging, automation tests or profiling"]
+    reason: "SKILL.md names UE_LOG basics; ue-testing-debugging owns log categories and verbosity setup."
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["the container or struct is a data asset or data table row"]
+    reason: "ue-data-assets-tables owns data asset and table row design that uses these containers and structs."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    when: ["a delegate event should become a gameplay message"]
+    reason: "ue-gameplay-tags-messaging owns tag-based messaging as the loosely coupled alternative to direct delegates."
+  - type: composes_with
+    target: ue-serialization-savegames
+    when: ["a USTRUCT or UPROPERTY must be saved to disk"]
+    reason: "ue-serialization-savegames owns SaveGame properties and archive serialization."
+  - type: composes_with
+    target: ue-async-threading
+    when: ["a delegate or pointer crosses threads"]
+    reason: "ue-async-threading owns thread-safe delegates and tasks; this skill only names the DECLARE_TS_ variants."
+  - type: composes_with
+    target: ue-project-context
+    when: ["the file .agents/ue-project-context.md is missing"]
+    reason: "ue-project-context creates the project context file that the Context step reads."
+topics:
+  - id: context-routing
+    title: "Context and request routing"
+    triggers: ["UE C++", "ue-project-context.md", "which section covers my request", "UE 5.8 target"]
+    summary: "Reads the optional project context file and maps 10 request types to the SKILL.md section that covers them."
+    source: {file: SKILL.md, section: Context}
+  - id: reflection-macros
+    title: "Reflection macros"
+    triggers: ["GENERATED_BODY", "generated.h last include", "MYGAME_API", "UCLASS specifier", "UPROPERTY specifier", "UFUNCTION specifier", "BlueprintNativeEvent"]
+    summary: "UCLASS, UPROPERTY, UFUNCTION, USTRUCT, UENUM and UINTERFACE rules and short specifier tables, with header layout rules."
+    source: {file: SKILL.md, section: Reflection Macros}
+  - id: specifier-tables
+    title: "Full specifier and meta tables"
+    triggers: ["EditAnywhere", "BlueprintReadWrite", "EditCondition", "ClampMin", "meta keys", "UMETA", "UINTERFACE implementation"]
+    summary: "Complete UPROPERTY, UFUNCTION, UCLASS, USTRUCT, UENUM and UINTERFACE specifiers and meta keys, with an interface header and implementer example."
+    source: {file: references/property-specifiers.md, section: UPROPERTY() Specifiers}
+  - id: containers
+    title: "Containers"
+    triggers: ["TArray", "TMap", "TSet", "TOptional", "TVariant", "TArray of TObjectPtr", "never mutate inside ranged-for"]
+    summary: "Short container idioms and the rule that only UPROPERTY TArray of TObjectPtr is GC-tracked, with a TVariant visit pattern."
+    source: {file: SKILL.md, section: Containers}
+  - id: container-reference
+    title: "Container patterns reference"
+    triggers: ["RemoveAtSwap", "FindOrAdd", "GetTypeHash", "TInlineAllocator", "TSparseArray", "TIndirectArray", "container performance comparison"]
+    summary: "Full TArray, TMap and TSet operations, custom key hashing, memory notes, sparse and indirect arrays, UPROPERTY container members and a performance comparison."
+    source: {file: references/container-patterns.md, section: TArray}
+  - id: delegates
+    title: "Delegates"
+    triggers: ["DECLARE_DYNAMIC_MULTICAST_DELEGATE", "AddDynamic", "AddUObject", "BindWeakLambda", "FDelegateHandle", "ExecuteIfBound"]
+    summary: "Delegate macro families, a health component and listener example with bind in BeginPlay and unbind in EndPlay, and weak-lambda binding."
+    source: {file: SKILL.md, section: Delegates}
+  - id: delegate-reference
+    title: "Delegate patterns reference"
+    triggers: ["DECLARE_DELEGATE_RetVal", "payload parameters", "BindSP", "BindRaw", "AddUniqueDynamic", "Execute on unbound delegate", "delegate common mistakes"]
+    summary: "All declaration macros, binding methods and lifetime safety, a complete health component example, return-value delegates, payload parameters and common mistakes."
+    source: {file: references/delegate-patterns.md, section: Declaration Macros}
+  - id: string-types
+    title: "String types"
+    triggers: ["FName", "FString", "FText", "LOCTEXT", "LOCTEXT_NAMESPACE"]
+    summary: "When to use FName, FString and FText, comparison cost, and the LOCTEXT namespace pattern."
+    source: {file: SKILL.md, section: String Types}
+  - id: object-lifetime
+    title: "Object lifetime and pointers"
+    triggers: ["TObjectPtr", "TWeakObjectPtr", "TStrongObjectPtr", "TSharedPtr on UObject", "FGCObject", "MutableView", "AddReferencedObjects"]
+    summary: "Which pointer type keeps a UObject alive, legacy raw-pointer APIs, and the FGCObject pattern for non-UObject holders."
+    source: {file: SKILL.md, section: Object Lifetime and Pointers}
+  - id: cdo-notnull
+    title: "CDO access and non-null parameters"
+    triggers: ["GetDefault", "GetMutableDefault", "GetDefaultObject", "TNotNull", "ClassDefaultObject"]
+    summary: "Read class default objects with GetDefault and pass non-null pointers with TNotNull."
+    source: {file: SKILL.md, section: CDO Access and Non-Null Parameters}
+  - id: subsystems
+    title: "Subsystems"
+    triggers: ["UGameInstanceSubsystem", "UWorldSubsystem", "UTickableWorldSubsystem", "ULocalPlayerSubsystem", "UEngineSubsystem", "UEditorSubsystem", "ShouldCreateSubsystem"]
+    summary: "Subsystem types by lifetime, an inventory subsystem example, Super:: rules for tickable subsystems and the editor-only module need."
+    source: {file: SKILL.md, section: Subsystems}
+  - id: replicated-properties
+    title: "Replicated properties"
+    triggers: ["Replicated", "ReplicatedUsing", "GetLifetimeReplicatedProps", "DOREPLIFETIME", "Net/UnrealNetwork.h"]
+    summary: "Minimal replicated actor with OnRep function and the required include."
+    source: {file: SKILL.md, section: Replicated Properties}
+  - id: logging-guards
+    title: "Logging and compilation guards"
+    triggers: ["UE_LOG", "log verbosity", "WITH_EDITOR", "WITH_EDITORONLY_DATA", "UE_BUILD_SHIPPING"]
+    summary: "UE_LOG category use and the editor and shipping preprocessor guards."
+    source: {file: SKILL.md, section: Logging}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["UE_DEPRECATED", "GENERATED_USTRUCT_BODY", "AddToRoot", "ToRawPtrArrayUnsafe", "TIsConst", "FThreadSafeRefCountedObject", "HideAssetPicker"]
+    summary: "13 forms to avoid in 5.8, each with its replacement and the header that deprecates it."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["raw UObject pointer without UPROPERTY", "mutate TArray in ranged-for", "TSharedPtr around UObject", "AddDynamic non-UFUNCTION", "UPROPERTY above cpp definition", "_Implementation missing", "Super:: missing in subsystem"]
+    summary: "10 recurring errors with the wrong and right form of each."
+    source: {file: SKILL.md, section: Common Mistakes}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names no deprecated-API, logging, replication or WITH_EDITOR trigger, but SKILL.md has a Deprecated table, Logging, Replicated Properties and Conditional Compilation Guards sections."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "The delegate health-component example appears in SKILL.md and again in full in references/delegate-patterns.md (Complete Example)."
+    target: references/delegate-patterns.md
+  - code: other
+    severity: low
+    detail: "The Replicated Properties and Logging sections are short copies of topics that ue-networking-replication and ue-testing-debugging own; the description gives no hand-off cue for the deeper cases."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Context section reads .agents/ue-project-context.md but never names the ue-project-context skill that makes it; Related Skills omits it."
+    target: SKILL.md

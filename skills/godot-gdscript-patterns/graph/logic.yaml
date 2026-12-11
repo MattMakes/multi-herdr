@@ -1,0 +1,194 @@
+schema_version: 1
+skill: godot-gdscript-patterns
+source_digest: "sha256:f552c1789595b32ad98fcc2d666e9807633f513e3112ca3079304e318d9e9a98"
+kind: reference
+intent: >-
+  Reference for writing GDScript on Godot 4.3+: static typing and typed
+  collections, await and coroutine safety, lambdas and closures, match
+  patterns, export annotations, class_name and inner classes, super() in
+  virtual methods, common idioms and an annotations table. Deep branches in
+  references cover Godot 4.4 to 4.7 changes: uid:// paths for @export_file,
+  @export_file_path, variadic ...args, @abstract classes, the typed-return
+  inheritance rule of 4.7 and the type_exists() deprecation.
+triggers:
+  - phrase: "write or review GDScript"
+    when: "the task creates or edits a .gd script in a Godot 4 project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "static typing, await, lambda, match or export annotation in GDScript"
+    when: "the task asks about one of the core GDScript language features"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "typed array or typed dictionary"
+    when: "a collection needs element types such as Array[Enemy] or Dictionary[String, int]"
+    depth: 1
+    source: {file: SKILL.md, section: Typed Collections}
+  - phrase: "override returns nothing after upgrading to Godot 4.7"
+    when: "an overriding method without a return statement errors because it inherits a typed return"
+    depth: 1
+    source: {file: SKILL.md, section: Typed Return Inheritance in Overrides}
+  - phrase: "await resumes on a freed node"
+    when: "a coroutine uses another node after an await and that node may be freed"
+    depth: 1
+    source: {file: SKILL.md, section: Coroutine Safety}
+  - phrase: "lambda change to a local variable is lost"
+    when: "a closure must keep state between calls"
+    depth: 1
+    source: {file: SKILL.md, section: Closures (Capturing Variables)}
+  - phrase: "parent _ready did not run in the child"
+    when: "an overridden virtual method skips base class logic"
+    depth: 1
+    source: {file: SKILL.md, section: 7. super() in Virtual Methods}
+  - phrase: "type_exists is deprecated"
+    when: "the project targets Godot 4.7 and calls the global type_exists()"
+    depth: 1
+    source: {file: SKILL.md, section: 10. Common Pitfalls}
+  - phrase: "export range, enum, file, group or subgroup"
+    when: "a script variable needs an Inspector hint or a group heading"
+    depth: 2
+    source: {file: references/export-annotations.md, section: Range and Hints}
+  - phrase: "export_file stores uid path"
+    when: "code compares an @export_file value with a res:// string"
+    depth: 2
+    source: {file: references/fleet-additions.md, section: "`@export_file` stores a `uid://` path (since 4.4)"}
+  - phrase: "export_file_path for a literal res:// path"
+    when: "a tool or script needs a res:// path from an export (Godot 4.5+)"
+    depth: 2
+    source: {file: references/fleet-additions.md, section: "`@export_file_path` keeps a `res://` path (since 4.5)"}
+  - phrase: "variadic function with ...args"
+    when: "a function takes an open-ended list of trailing arguments (Godot 4.5+)"
+    depth: 2
+    source: {file: references/variadic-functions.md, section: 12. Variadic Functions (Godot 4.5+)}
+  - phrase: "abstract base class with @abstract"
+    when: "a base class must not be instantiated or subclasses must implement a method (Godot 4.5+)"
+    depth: 2
+    source: {file: references/abstract-classes.md, section: 13. Abstract Classes and Methods (Godot 4.5+)}
+  - phrase: "ternary, string format, dictionary get or setget"
+    when: "the task needs one of the small recurring GDScript idioms"
+    depth: 2
+    source: {file: references/common-idioms.md, section: 8. Common Idioms}
+  - phrase: "C# base.Method equivalent of super()"
+    when: "a C# override must call the parent method like GDScript super()"
+    depth: 2
+    source: {file: references/super-in-virtual-methods.md, section: C#}
+skill_links:
+  - type: specializes
+    target: godot-gdscript-advanced
+    reason: "godot-gdscript-advanced is the production-grade depth layer (performance idioms, metaprogramming, @tool lifecycle) above these basics."
+  - type: composes_with
+    target: godot-code-review
+    reason: "godot-code-review holds the style rules and anti-patterns that apply to the scripts this skill teaches."
+  - type: similar_to
+    target: godot-csharp-godot
+    reason: "godot-csharp-godot gives the GDScript-to-C# translation that this GDScript-only skill points to."
+  - type: composes_with
+    target: godot-csharp-signals
+    reason: "godot-csharp-signals covers C# signal patterns that the GDScript-only Note redirects to."
+  - type: composes_with
+    target: godot-state-machine
+    reason: "godot-state-machine builds state patterns on the match, enum and class features of this skill."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "godot-event-bus covers the signal architecture that the lambda and await sections use only in small form."
+topics:
+  - id: static-typing
+    title: "Static typing"
+    triggers: ["type hints", ":= inference", "typed Array", "is and as casts", "UNTYPED_DECLARATION"]
+    summary: "Add explicit type hints, use typed collections and loop variables, prefer an is check before an as cast, and raise typing warnings to Error in team projects."
+    source: {file: SKILL.md, section: 1. Static Typing}
+  - id: typed-return-inheritance
+    title: "Typed return inheritance in overrides (Godot 4.7)"
+    triggers: ["override without return", "inherits return type", "4.7 migration"]
+    summary: "From Godot 4.7 an override inherits the typed return of the parent method, so it needs an explicit return such as return null."
+    source: {file: SKILL.md, section: Typed Return Inheritance in Overrides}
+  - id: await-coroutines
+    title: "Await and coroutines"
+    triggers: ["await signal", "create_timer timeout", "is_instance_valid after await", "coroutine safety"]
+    summary: "await pauses a function until a signal fires; re-check other nodes with is_instance_valid after each await, and self needs no check because a freed node's coroutine never resumes."
+    source: {file: SKILL.md, section: 2. Await & Coroutines}
+  - id: lambdas
+    title: "Lambdas and closures"
+    triggers: ["inline lambda", "CONNECT_ONE_SHOT", "filter map reduce", "closure capture"]
+    summary: "Lambdas serve callbacks and array methods; locals are captured by value, so share mutable state through a Dictionary, Array or member."
+    source: {file: SKILL.md, section: 3. Lambda Functions}
+  - id: match-patterns
+    title: "Match and pattern matching"
+    triggers: ["match wildcard", "binding pattern", "array pattern", "dictionary pattern"]
+    summary: "match supports literal, binding, array and dictionary patterns; always add a _: default branch."
+    source: {file: SKILL.md, section: 4. Match / Pattern Matching}
+  - id: export-annotations
+    title: "Export annotations"
+    triggers: ["@export_range", "@export_enum", "@export_group", "node and Resource exports"]
+    summary: "@export exposes a variable to the Inspector; hint variants constrain input, and groups organize properties until the next group."
+    source: {file: SKILL.md, section: 5. Export Annotations}
+  - id: export-annotation-catalog
+    title: "Export annotation catalog"
+    triggers: ["basic exports", "range and hints", "export groups", "Array[Marker2D] export"]
+    summary: "Full examples of basic exports, range, file, dir, enum and color hints, group, subgroup and category headings, and node and Resource arrays."
+    source: {file: references/export-annotations.md, section: 5. Export Annotations}
+  - id: export-file-uid
+    title: "uid:// paths for export_file"
+    triggers: ["@export_file uid", "ResourceUID.ensure_path", "@export_file_path"]
+    summary: "Since 4.4 @export_file stores a uid:// path that survives moves; load() accepts both forms, and @export_file_path keeps a res:// path since 4.5."
+    source: {file: references/fleet-additions.md, section: "`@export_file` stores a `uid://` path (since 4.4)"}
+  - id: class-name-inner-classes
+    title: "class_name and inner classes"
+    triggers: ["class_name", "inner class", "global class"]
+    summary: "class_name registers a global script name without preload; an inner class groups small data types inside one script."
+    source: {file: SKILL.md, section: 6. Inner Classes & class_name}
+  - id: super-virtual-methods
+    title: "super() in virtual methods"
+    triggers: ["super()", "_ready override", "base class init did not run"]
+    summary: "Overridden virtual methods do not call the parent; call super() first when extending your own or third-party classes, but not for built-in engine classes."
+    source: {file: references/super-in-virtual-methods.md, section: 7. super() in Virtual Methods}
+  - id: common-idioms
+    title: "Common idioms"
+    triggers: ["ternary", "% formatting", "dictionary get default", "setget"]
+    summary: "Small recurring patterns: ternary expressions, printf-style formatting, null and empty checks, dictionary access and merge, array operations, and property setters."
+    source: {file: references/common-idioms.md, section: 8. Common Idioms}
+  - id: annotations-reference
+    title: "Annotations reference"
+    triggers: ["@onready", "@tool", "@icon", "@warning_ignore", "@static_unload"]
+    summary: "One table of the export and non-export annotations with the purpose of each."
+    source: {file: SKILL.md, section: 9. Annotations Reference}
+  - id: common-pitfalls
+    title: "Common pitfalls"
+    triggers: ["as returns null", "await never resumes", "@onready null", "type_exists deprecated"]
+    summary: "A symptom, cause and fix table, plus the Godot 4.7 type_exists() deprecation in favor of ClassDB.class_exists()."
+    source: {file: SKILL.md, section: 10. Common Pitfalls}
+  - id: variadic-functions
+    title: "Variadic functions (Godot 4.5+)"
+    triggers: ["...args", "variadic parameter", "trailing arguments"]
+    summary: "Put ...name last to collect trailing arguments into a plain Array; a function has at most one variadic parameter."
+    source: {file: references/variadic-functions.md, section: 12. Variadic Functions (Godot 4.5+)}
+  - id: abstract-classes
+    title: "Abstract classes and methods (Godot 4.5+)"
+    triggers: ["@abstract", "abstract base class", "BaseEnemy"]
+    summary: "@abstract on a class blocks direct instantiation and @abstract on a method forces subclasses to implement it."
+    source: {file: references/abstract-classes.md, section: 13. Abstract Classes and Methods (Godot 4.5+)}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["GDScript review", "GDScript done"]
+    summary: "13 checks: explicit types, typed arrays, is_instance_valid after await, simple lambdas, match default, export hints and groups, class_name use, is before as, setters, super(), variadics and @abstract."
+    source: {file: SKILL.md, section: 11. Implementation Checklist}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description omits deep branches in references: uid:// paths for @export_file, @export_file_path, variadic ...args, @abstract classes and the 4.7 typed-return rule."
+    target: references/fleet-additions.md
+  - code: other
+    severity: low
+    detail: "Section numbers run 1 to 10, then 12, 13, then 11. The checklist is numbered 11 but sits last, and the pitfalls row says 'see Section 7'."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The skill says all examples target Godot 4.3+ with no deprecated APIs, but it teaches Dictionary[K, V] (4.4), @export_file_path (4.5), variadics and @abstract (4.5) and a 4.7 override rule."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The reference files repeat the SKILL.md section numbers and the C# Note, so the reference files and the SKILL.md headings duplicate each other."
+    target: references/abstract-classes.md
+  - code: missing_verify
+    severity: low
+    detail: "The skill has no step that runs the script or the editor parser to confirm the typing warnings, await safety or abstract rules; only a manual checklist exists."
+    target: SKILL.md

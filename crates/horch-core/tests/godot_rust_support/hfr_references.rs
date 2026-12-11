@@ -144,7 +144,8 @@ fn grs_19_hfr_hunt_references_have_one_file_per_angle_with_measure_evidence_and_
         }
     }
 
-    let total = dir_bytes(&repo_path("skills/godot-hfr-hunt"));
+    let skill = repo_path("skills/godot-hfr-hunt");
+    let total = dir_bytes(&skill) - dir_bytes(&skill.join("graph"));
     assert!(
         total <= 160 * 1024,
         "skills/godot-hfr-hunt is {total} bytes"

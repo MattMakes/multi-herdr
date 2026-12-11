@@ -295,6 +295,10 @@ fn a_get_with_a_foreign_host_gets_403() {
         "/api/snapshot",
         "/api/stream",
         "/api/series",
+        "/api/skill-graph/summary",
+        "/api/skill-graph/teammate/rust-developer",
+        "/api/skill-graph/skill/tdd",
+        "/api/skill-graph/gaps",
     ];
     for host in &hosts {
         for path in paths {

@@ -1,0 +1,251 @@
+schema_version: 1
+skill: godot-sound-design
+source_digest: "sha256:6fba5c7715f624af64e6d3c1c426b2de9e30f8bd86144300c0acc32dce4e411a"
+kind: workflow
+intent: >-
+  Decide what a Godot 4.7 feedback sound is and how loud, how long and how
+  fast it plays: 12 rules with pass marks and evidence tags, a latency budget,
+  offline procedural synthesis with measurement, bus layout, loudness targets,
+  ducking, an event-to-sound map and a pass or fail audit. Deep branches cover
+  honest reward tiers, combo escalation, the director and its contract test,
+  the LatencyProbe, mix capture and the 6-part review report.
+triggers:
+  - phrase: "design or tune game sound effects in Godot"
+    when: "the task makes, mixes or reviews feedback sounds for a Godot game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "audit the sound of a game"
+    when: "the task asks for a sound review with pass or fail rows"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "cite a study for a sound rule"
+    when: "a claim about sound feedback needs a source or its limits"
+    depth: 1
+    source: {file: references/research.md, section: "1. Koepp et al. 1998: dopamine release during a video game"}
+  - phrase: "sound lags behind the action"
+    when: "a sound starts late or the latency must be measured"
+    depth: 1
+    source: {file: references/latency.md, section: 1. The budget}
+  - phrase: "reward sound size and loss sounds"
+    when: "a reward tier, a net loss or a combo step needs a sound"
+    depth: 1
+    source: {file: references/feedback-design.md, section: 4. Honest reward size}
+  - phrase: "make sound files with a script"
+    when: "sound assets must be generated and measured, not recorded"
+    depth: 1
+    source: {file: references/synthesis.md, section: "1. The kit: sfxkit.py"}
+  - phrase: "buses, LUFS targets, ducking or voice caps"
+    when: "the mix, loudness or masking needs numbers"
+    depth: 1
+    source: {file: references/mixing.md, section: 2. Loudness targets}
+  - phrase: "play sounds from event-bus signals through a data table"
+    when: "events must reach sounds without gameplay code calling play()"
+    depth: 1
+    source: {file: references/event-sound-map.md, section: 3. The director}
+  - phrase: "a study does not show this claim"
+    when: "a rule is cited for an effect outside the study's shown column"
+    depth: 2
+    source: {file: references/research.md, section: "2. Dixon et al. 2014: sound in multiline slot-machine play"}
+  - phrase: "press to ear flash and click test"
+    when: "the real press-to-ear delay must be measured on a device"
+    depth: 2
+    source: {file: references/latency.md, section: 5. Measure press to ear (flash and click)}
+  - phrase: "combo escalation on a pentatonic scale"
+    when: "a combo sound steps up in pitch and must cap and reset"
+    depth: 2
+    source: {file: references/feedback-design.md, section: 5. Escalation with a combo}
+  - phrase: "loop seam, onset or end click in a sound file"
+    when: "sfx_report.py reports a seam ratio, onset or end level that fails"
+    depth: 2
+    source: {file: references/synthesis.md, section: "4. Measure: sfx_report.py"}
+  - phrase: "record the Master bus to check the mix"
+    when: "session loudness or true peak needs a capture"
+    depth: 2
+    source: {file: references/mixing.md, section: 6. Record the mix and measure it}
+  - phrase: "contract test for the sound map"
+    when: "a bus signal has no cue or a cue has no signal"
+    depth: 2
+    source: {file: references/event-sound-map.md, section: 5. The contract test}
+  - phrase: "count emits per signal to find event rates"
+    when: "the rate of each event decides the sound length"
+    depth: 2
+    source: {file: references/review-checklist.md, section: 4. Runtime (run)}
+skill_links:
+  - type: depends_on
+    target: godot-audio-system
+    reason: "godot-audio-system owns players, the bus API, pools and music; this skill decides the sound and levels."
+  - type: composes_with
+    target: godot-event-bus
+    when: ["sounds are driven by event-bus signals"]
+    reason: "the sound director listens to the signals that godot-event-bus defines."
+  - type: composes_with
+    target: godot-resource-pattern
+    when: ["SoundCue, SoundMap or RewardTiers are data resources"]
+    reason: "godot-resource-pattern gives the data resource shape for the map rows."
+  - type: composes_with
+    target: godot-particles-vfx
+    reason: "visual feedback must match the sound in time and size."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "flash and shake tweens must match the sound in time and size."
+  - type: composes_with
+    target: godot-economy-system
+    when: ["a reward tier depends on a payout"]
+    reason: "godot-economy-system defines the net gain that picks the reward tier."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "the headless proofs run in the godot-build-verify check sequence."
+  - type: composes_with
+    target: godot-testing
+    when: ["the map contract test is added"]
+    reason: "godot-testing runs the contract test of the sound map."
+  - type: similar_to
+    target: godot-game-audio
+    reason: "godot-game-audio also makes, wires and measures Godot audio by numbers, with seeded procedural effects."
+  - type: similar_to
+    target: audio-review
+    reason: "audio-review scores WAV files by ear; this skill audits rules by measured values."
+scenes:
+  - id: set-up
+    type: PREPARE
+    goal: "Know the target platform and the event list."
+    entry_conditions: ["the task is a new sound set, a tune or a review of Godot game sound"]
+    exit_conditions: ["the loudness target is chosen and each event has a category and a rate"]
+    steps:
+      - id: choose-loudness-target
+        when: "the task starts"
+        do: "Use -24 LUFS for TV and speakers or -18 LUFS for handheld and laptop; when the task names no platform, use -18 LUFS and send 1 QUESTION: that names the -24 LUFS option."
+        check: "the target is written and the QUESTION: was sent when the platform was unnamed"
+        source: {file: SKILL.md, section: Report}
+      - id: list-events-and-rates
+        when: "the work is a new sound set"
+        do: "List the events and mark each as player action, reward, bad news, world, UI or silent, with its events per second."
+        check: "every event has a category and a rate"
+        needs: [choose-loudness-target]
+        source: {file: references/review-checklist.md, section: 1. Inventory (code)}
+  - id: audit
+    type: REASON
+    goal: "Find which rules fail before any fix."
+    entry_conditions: ["the game already has sounds"]
+    exit_conditions: ["a report row exists for each rule with a value or the words not run"]
+    steps:
+      - id: run-review-first
+        when: "the task tunes an existing game"
+        do: "Run the review: inventory, assets, code rules, runtime; then give step 5 to a person."
+        check: "each check is a row with value, pass mark and result"
+        needs: [list-events-and-rates]
+        source: {file: references/review-checklist.md, section: 6. Report format}
+      - id: write-not-run-rows
+        when: "a check cannot run, such as the listening step"
+        do: "Write not run with the reason; do not mark it pass."
+        check: "no row says pass for a check that was not run"
+        needs: [run-review-first]
+        source: {file: references/review-checklist.md, section: 5. Listening (a person)}
+  - id: build
+    type: ACT
+    goal: "Make the sounds, the buses and the map."
+    entry_conditions: ["events and rates are listed"]
+    exit_conditions: ["files, bus layout and the map exist"]
+    steps:
+      - id: design-feedback-sounds
+        when: "the work is a new sound set"
+        do: "Read research and feedback-design; set length by event rate, variation, reward tiers from net gain, combo steps and quieter bad news."
+        check: "each cue has a length inside its rate row and a reward tier rule"
+        needs: [list-events-and-rates]
+        source: {file: references/feedback-design.md, section: 2. Length by event rate}
+      - id: synthesize-files
+        when: "the cues are designed"
+        do: "Write the synthesis script, render the files and commit both."
+        check: "2 runs of the script give byte-identical files"
+        needs: [design-feedback-sounds]
+        source: {file: references/synthesis.md, section: "2. Recipes: recipes.py"}
+      - id: build-buses
+        when: "files exist"
+        do: "Build the category buses, the Master limiter at -1 dB and the duck."
+        check: "no player uses Master and the limiter is on Master"
+        needs: [synthesize-files]
+        source: {file: references/mixing.md, section: 1. Bus layout}
+      - id: build-sound-map
+        when: "buses exist"
+        do: "Write the SoundCue rows, the SoundMap and the director; gameplay code never calls play()."
+        check: "0 play() calls outside the sound director"
+        needs: [build-buses]
+        source: {file: references/event-sound-map.md, section: 4. Wiring}
+      - id: fix-in-order
+        when: "the review found failing rules"
+        do: "Fix in this order: honesty, latency, loudness and masking, repetition, taste."
+        check: "the fixes follow the order and each fix has a before value"
+        needs: [run-review-first]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: prove
+    type: VERIFY
+    goal: "Show each rule passes with a measured value."
+    entry_conditions: ["files, buses and the map exist or were changed"]
+    exit_conditions: ["every rule has a measured row or a not run row"]
+    steps:
+      - id: run-contract-test
+        when: "the map exists"
+        do: "Run the map contract test headless."
+        check: "the test exits 0"
+        needs: [build-sound-map]
+        source: {file: references/event-sound-map.md, section: 5. The contract test}
+      - id: measure-assets
+        when: "files exist"
+        do: "Run sfx_report.py on every file and compare to the pass marks."
+        check: "leading silence at most 1 ms, onset at most 5 ms, peak at most -1 dBFS"
+        needs: [synthesize-files]
+        source: {file: references/synthesis.md, section: "4. Measure: sfx_report.py"}
+      - id: measure-latency-and-loudness
+        when: "a windowed run on the target machine is possible"
+        do: "Read event-to-play frames, output latency, session LUFS, true peak and duck depth."
+        check: "0 frames event to play(), output latency at most 30 ms, true peak at most -1 dBTP"
+        needs: [build-buses]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/latency.md, section: 4. Measure in the engine}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a failed rule and measure again."
+    entry_conditions: ["a measured row fails its pass mark"]
+    exit_conditions: ["the row passes or is reported as failing"]
+    steps:
+      - id: fix-and-remeasure
+        when: "a row is FAIL"
+        do: "Change 1 thing, measure again and record the before and after values."
+        check: "the report shows both values for the changed row"
+        needs: [measure-assets]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: report
+    type: FINALIZE
+    goal: "Give the result as rows."
+    entry_conditions: ["the checks that can run have run"]
+    exit_conditions: ["the report is written"]
+    steps:
+      - id: write-report
+        when: "the checks are done"
+        do: "Write 1 row per rule with the measured value and the pass mark, then the fixes ordered by honesty, latency, loudness, repetition, taste."
+        check: "each row has a value or not run with a reason"
+        needs: [run-contract-test, measure-assets]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Report}
+findings:
+  - code: near_duplicate
+    severity: medium
+    detail: "godot-game-audio also covers seeded procedural effects, a file report and loudness numbers; neither skill names the other or says which one owns synthesis."
+    target: godot-game-audio
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: the map contract test, the LatencyProbe, the press-to-ear flash test, combo escalation and mix capture."
+    target: references/event-sound-map.md
+  - code: other
+    severity: low
+    detail: "The workflow tells the agent to send QUESTION: to the orchestrator, which only works in a fleet run; outside a fleet there is no target for it."
+    target: SKILL.md
+  - code: missing_finalize
+    severity: low
+    detail: "The Workflow section names no commit or hand-off step after the review; only the Report section ends the work."
+    target: SKILL.md

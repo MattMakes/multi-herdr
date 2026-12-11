@@ -1,0 +1,288 @@
+schema_version: 1
+skill: ue-editor-tools
+source_digest: "sha256:b94fbb86977e672008ae57e85db23eb980715c0cbc8c8feac43d5936b7e26c0b"
+kind: reference
+intent: >-
+  Reference for extending the Unreal Editor 5.8 from C++: the editor module
+  and its register/unregister lifecycle, detail and property-type
+  customizations, editor utility widgets and scripted actions, UToolMenus
+  menus and toolbars, editor subsystems, transactions, UEdMode modes, asset
+  definitions with factories and thumbnails, asset editor toolkits, data
+  validation, and a table of deprecated APIs. Deep branches in
+  references/detail-customization-patterns.md cover row fluent modifiers,
+  FDetailWidgetRow slots and IPropertyHandle access. Deep branches in
+  references/editor-module-setup.md cover TCommands, WITH_EDITOR guards in a
+  runtime class and a full mode and toolkit.
+triggers:
+  - phrase: "extend the Unreal Editor from C++"
+    when: "the task adds an editor module, menu, panel, mode or asset type to an Unreal project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "IDetailCustomization or IPropertyTypeCustomization"
+    when: "the task customizes a details panel for a class or struct"
+    depth: 0
+    source: {file: SKILL.md, section: Detail Customizations}
+  - phrase: "UToolMenus ExtendMenu or FToolMenuEntry"
+    when: "the task adds a menu, toolbar button or context-menu entry"
+    depth: 0
+    source: {file: SKILL.md, section: Menus and Toolbars}
+  - phrase: "UEditorUtilityWidget, UAssetActionUtility or UEditorSubsystem"
+    when: "the task builds a Blutility widget, a Content Browser action or an editor singleton"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UEdMode, UAssetDefinition, UFactory or FScopedTransaction"
+    when: "the task adds an editor mode, a Content Browser asset type, a factory or an undoable edit"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "editor code crashes on Live Coding reload"
+    when: "a Register call has no matching Unregister call in ShutdownModule"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "GEditor is null in StartupModule"
+    when: "an editor module at LoadingPhase Default touches GEditor"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "editor API is deprecated in 5.8"
+    when: "generated code uses FEditorStyle, GetSupportedClass, CloseWindow() or old validator overloads"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "runtime module fails to package with UnrealEd"
+    when: "a Runtime module depends on UnrealEd, PropertyEditor, Blutility or ToolMenus"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "AddCustomRow, DisplayName or EditCondition on a detail row"
+    when: "a detail row needs fluent modifiers such as visibility, enabled state or custom widgets"
+    depth: 2
+    source: {file: references/detail-customization-patterns.md, section: IDetailPropertyRow — fluent modifiers}
+  - phrase: "NameContent, ValueContent or WholeRowContent"
+    when: "a custom row needs a specific widget layout"
+    depth: 2
+    source: {file: references/detail-customization-patterns.md, section: FDetailWidgetRow}
+  - phrase: "per-object values of a multi-selected property"
+    when: "a customization must read GetValue results, MultipleValues or EnumerateRawData"
+    depth: 2
+    source: {file: references/detail-customization-patterns.md, section: IPropertyHandle}
+  - phrase: "object picker or class picker row in a details panel"
+    when: "a row needs SObjectPropertyEntryBox, SClassPropertyEntryBox or an add, remove or browse button"
+    depth: 2
+    source: {file: references/detail-customization-patterns.md, section: PropertyCustomizationHelpers}
+  - phrase: "register the same class layout from two modules"
+    when: "two modules customize one class and the order matters"
+    depth: 2
+    source: {file: references/detail-customization-patterns.md, section: Registration reference}
+  - phrase: "keyboard shortcut or reusable editor command with UI_COMMAND"
+    when: "a menu or toolbar action needs a TCommands chord"
+    depth: 2
+    source: {file: references/editor-module-setup.md, section: Commands with TCommands}
+  - phrase: "PostEditChangeProperty in a runtime class"
+    when: "a runtime UObject needs editor-only hooks without an editor module dependency"
+    depth: 2
+    source: {file: references/editor-module-setup.md, section: WITH_EDITOR in a runtime class}
+  - phrase: "custom asset type with factory and thumbnail"
+    when: "a UDataAsset needs its own Content Browser color, create-new entry and thumbnail"
+    depth: 2
+    source: {file: references/editor-module-setup.md, section: "Asset definition, factory and thumbnail"}
+  - phrase: "editor mode with a toolkit"
+    when: "a UEdMode needs a toolbar or palette through a mode toolkit"
+    depth: 2
+    source: {file: references/editor-module-setup.md, section: Editor mode with a toolkit}
+  - phrase: "tabbed asset editor window"
+    when: "an asset needs its own editor built on FAssetEditorToolkit"
+    depth: 2
+    source: {file: references/editor-module-setup.md, section: Asset editor toolkit}
+skill_links:
+  - type: depends_on
+    target: ue-module-build-system
+    class: gating
+    reason: "the description sends Build.cs wiring to ue-module-build-system, and an editor module needs a correct Build.cs and module type."
+  - type: depends_on
+    target: ue-ui-umg-slate
+    class: informational
+    reason: "the description sends Slate fundamentals to ue-ui-umg-slate, and every custom detail row is a Slate widget."
+  - type: composes_with
+    target: ue-cpp-foundations
+    class: informational
+    reason: "ue-cpp-foundations owns the UCLASS and UFUNCTION specifiers and the canonical subsystem type table that this skill points to."
+  - type: composes_with
+    target: ue-data-assets-tables
+    class: informational
+    reason: "the data asset and data table types that these customizations, definitions and factories wrap live in ue-data-assets-tables."
+  - type: composes_with
+    target: ue-testing-debugging
+    class: informational
+    reason: "ue-testing-debugging covers UE_LOG categories and automation tests for editor code."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    class: informational
+    reason: "ue-actor-component-architecture owns the actor and component classes whose details panels this skill customizes."
+  - type: composes_with
+    target: ue-project-context
+    class: informational
+    reason: "SKILL.md reads .agents/ue-project-context.md, which ue-project-context writes."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    class: informational
+    reason: "ue-blueprint-cpp-interop owns the UFUNCTION and UPROPERTY meta keys for exposing C++ to Blueprint."
+  - type: similar_to
+    target: ue-editor-scripting
+    class: informational
+    reason: "ue-editor-scripting also automates the Unreal Editor, but through scripting instead of C++ editor modules."
+topics:
+  - id: editor-module-setup
+    title: "Editor module setup and lifecycle"
+    triggers: ["Type Editor module", "LoadingPhase PostEngineInit", "StartupModule ShutdownModule", "IMPLEMENT_MODULE"]
+    summary: "An Editor-type module lists UnrealEd, Slate, PropertyEditor, ToolMenus and related modules in Build.cs, registers in StartupModule, undoes every registration in ShutdownModule, and places IMPLEMENT_MODULE last."
+    source: {file: SKILL.md, section: Editor Module Setup}
+  - id: detail-customizations
+    title: "Detail customizations"
+    triggers: ["IDetailCustomization", "IPropertyTypeCustomization", "RegisterCustomClassLayout", "CustomizeHeader", "CustomizeChildren"]
+    summary: "IDetailCustomization replaces the layout for a UClass and IPropertyTypeCustomization replaces the row for a struct; both register from StartupModule, and the key builder interfaces are tabulated."
+    source: {file: SKILL.md, section: Detail Customizations}
+  - id: utility-widgets-actions
+    title: "Editor utility widgets and scripted actions"
+    triggers: ["UEditorUtilityWidget", "UEditorUtilitySubsystem SpawnAndRegisterTab", "UAssetActionUtility", "CallInEditor", "SupportedClasses"]
+    summary: "Subclass UEditorUtilityWidget for helper functions, open it with SpawnAndRegisterTab, and expose Content Browser actions as CallInEditor functions on a UAssetActionUtility filtered by SupportedClasses."
+    source: {file: SKILL.md, section: Editor Utility Widgets and Scripted Actions}
+  - id: menus-toolbars
+    title: "Menus and toolbars"
+    triggers: ["UToolMenus", "ExtendMenu", "FToolMenuOwnerScoped", "RegisterStartupCallback", "InitToolBarButton"]
+    summary: "Extend menus from RegisterStartupCallback under FToolMenuOwnerScoped, and call UnRegisterStartupCallback and UnregisterOwner in ShutdownModule."
+    source: {file: SKILL.md, section: Menus and Toolbars}
+  - id: editor-subsystems
+    title: "Editor subsystems"
+    triggers: ["UEditorSubsystem", "GEditor->GetEditorSubsystem", "UEditorActorSubsystem", "UEditorAssetSubsystem"]
+    summary: "A UEditorSubsystem is created automatically once its module loads; chain to Super in Initialize and Deinitialize, and use the engine subsystems before writing your own."
+    source: {file: SKILL.md, section: Editor Subsystems}
+  - id: transactions-delegates
+    title: "Transactions and editor delegates"
+    triggers: ["FScopedTransaction", "Modify()", "MarkPackageDirty", "FEditorDelegates", "OnObjectPropertyChanged"]
+    summary: "Wrap every editor mutation of a UObject in an FScopedTransaction preceded by Modify(), and use the listed FEditorDelegates and FCoreUObjectDelegates signatures to react to editor events."
+    source: {file: SKILL.md, section: Transactions and Editor Delegates}
+  - id: editor-modes
+    title: "Editor modes"
+    triggers: ["UEdMode", "RegisterTool", "ActivateMode", "FEdMode legacy"]
+    summary: "UEdMode subclasses are discovered from their CDOs, so fill Info in the constructor and call Super in Enter and Exit; use FEdMode and its registry only for legacy modes."
+    source: {file: SKILL.md, section: Editor Modes}
+  - id: asset-types
+    title: "Asset definitions, factories and thumbnails"
+    triggers: ["UAssetDefinition", "UAssetDefinitionDefault", "UFactory FactoryCreateNew", "UThumbnailRenderer", "FARFilter"]
+    summary: "UAssetDefinition is the 5.8 Content Browser integration point and needs no registration; factories are auto-discovered, thumbnail renderers register in StartupModule, and FAssetTypeActions_Base is the old route."
+    source: {file: SKILL.md, section: Asset Types Factories and Thumbnails}
+  - id: asset-toolkits
+    title: "Asset editor toolkits"
+    triggers: ["FAssetEditorToolkit", "InitAssetEditor", "FindEditorForAsset"]
+    summary: "FAssetEditorToolkit hosts a tabbed asset editor; build a layout with FTabManager::NewLayout, call InitAssetEditor, and find or close an open editor through UAssetEditorSubsystem."
+    source: {file: SKILL.md, section: Asset Editor Toolkits}
+  - id: data-validation
+    title: "Data validation"
+    triggers: ["UEditorValidatorBase", "CanValidateAsset_Implementation", "-run=DataValidation"]
+    summary: "Validators come from the DataValidation plugin and are found from their CDOs; override the FAssetData and FDataValidationContext overloads and run headless with UnrealEditor-Cmd -run=DataValidation."
+    source: {file: SKILL.md, section: Data Validation}
+  - id: deprecated-apis
+    title: "Deprecated APIs in 5.8"
+    triggers: ["FEditorStyle", "GetSupportedClass", "CloseWindow", "GetDetailsView", "IAssetTypeActions"]
+    summary: "A table of 12 deprecated forms with the 5.8 replacement and the header that carries the UE_DEPRECATED marker."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["Runtime module with editor headers", "register without unregister", "ForceRefreshDetails", "GEditor in StartupModule"]
+    summary: "8 pitfalls: editor headers in a Runtime module, IMPLEMENT_MODULE order, missing unregister pairs, edits without a transaction, registering a UEdMode, raw this in Slate lambdas, ForceRefreshDetails on every change and GEditor at Default loading phase."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: layout-builder-signatures
+    title: "IDetailLayoutBuilder signatures and full class customization"
+    triggers: ["IDetailLayoutBuilder verbatim signatures", "EditCategory", "HideProperty", "full class customization"]
+    summary: "Verbatim IDetailLayoutBuilder signatures and a complete FMyDataAssetCustomization with custom rows, buttons and hidden properties."
+    source: {file: references/detail-customization-patterns.md, section: IDetailLayoutBuilder — verbatim signatures}
+  - id: category-children-builders
+    title: "Category and children builders"
+    triggers: ["IDetailCategoryBuilder", "IDetailChildrenBuilder", "AddGroup", "AddExternalObjects"]
+    summary: "AddProperty, AddCustomRow, AddCustomBuilder, AddGroup and AddExternalObjects on a category, with the same adders inside CustomizeChildren."
+    source: {file: references/detail-customization-patterns.md, section: IDetailCategoryBuilder and IDetailChildrenBuilder}
+  - id: property-row-modifiers
+    title: "IDetailPropertyRow fluent modifiers"
+    triggers: ["IDetailPropertyRow", "DisplayName", "EditCondition", "CustomWidget", "GetDefaultWidgets"]
+    summary: "Fluent modifiers on a property row for display name, tooltip, edit condition, visibility and enabled state, plus GetDefaultWidgets and CustomWidget."
+    source: {file: references/detail-customization-patterns.md, section: IDetailPropertyRow — fluent modifiers}
+  - id: widget-row-slots
+    title: "FDetailWidgetRow slots"
+    triggers: ["FDetailWidgetRow", "NameContent", "ValueContent", "WholeRowContent", "FilterString"]
+    summary: "NameContent and ValueContent build a two-column row, WholeRowContent spans it, and FilterString makes the row searchable."
+    source: {file: references/detail-customization-patterns.md, section: FDetailWidgetRow}
+  - id: property-type-customization
+    title: "IPropertyTypeCustomization full example"
+    triggers: ["FMyRangeCustomization", "struct row customization", "CustomizeHeader body"]
+    summary: "Full CustomizeHeader and CustomizeChildren bodies for the FMyRange struct."
+    source: {file: references/detail-customization-patterns.md, section: IPropertyTypeCustomization}
+  - id: property-handle
+    title: "IPropertyHandle access"
+    triggers: ["IPropertyHandle", "FPropertyAccess MultipleValues", "SetOnPropertyValueChanged", "EnumerateRawData", "NotifyPostChange"]
+    summary: "GetValue and SetValue return FPropertyAccess::Result, children are reached with GetChildHandle, and per-object values come from EnumerateRawData."
+    source: {file: references/detail-customization-patterns.md, section: IPropertyHandle}
+  - id: customization-helpers
+    title: "PropertyCustomizationHelpers and fonts"
+    triggers: ["PropertyCustomizationHelpers", "SObjectPropertyEntryBox", "MakeBrowseButton", "IDetailLayoutBuilder::GetDetailFont"]
+    summary: "Ready-made add, remove, clear, browse and use-selected buttons, object and class entry boxes, a property combo box, and the detail font helpers."
+    source: {file: references/detail-customization-patterns.md, section: PropertyCustomizationHelpers}
+  - id: registration-reference
+    title: "Customization registration reference"
+    triggers: ["RegisterCustomClassLayout", "RegisterCustomPropertyTypeLayout", "FRegisterCustomClassLayoutParams", "RegisterInstancedCustomPropertyTypeLayout"]
+    summary: "Registration and unregistration calls for class and property-type layouts, including the order option and instanced layouts."
+    source: {file: references/detail-customization-patterns.md, section: Registration reference}
+  - id: customization-checklist
+    title: "Detail customization checklist"
+    triggers: ["detail customization review", "customization done"]
+    summary: "Closing checklist for a detail customization."
+    source: {file: references/detail-customization-patterns.md, section: Checklist}
+  - id: module-layout-buildcs
+    title: "Directory layout, project configuration and Build.cs"
+    triggers: ["editor module directory layout", "uproject module entry", "editor Build.cs dependencies"]
+    summary: "Why the editor module is separate, the .uproject entry, the folder layout and the full Build.cs."
+    source: {file: references/editor-module-setup.md, section: Project configuration}
+  - id: module-header-impl
+    title: "Module header and implementation"
+    triggers: ["FMyGameEditorModule", "full StartupModule", "RegisterMenus"]
+    summary: "Full module class and implementation with every include, registrations and their unregistration."
+    source: {file: references/editor-module-setup.md, section: Module header and implementation}
+  - id: tcommands
+    title: "Commands with TCommands"
+    triggers: ["TCommands", "UI_COMMAND", "FUICommandList", "keyboard chord"]
+    summary: "A TCommands class with UI_COMMAND entries, bound through a command list to menus and toolbars."
+    source: {file: references/editor-module-setup.md, section: Commands with TCommands}
+  - id: with-editor-runtime
+    title: "WITH_EDITOR in a runtime class"
+    triggers: ["WITH_EDITOR", "PostEditChangeProperty", "runtime settings class"]
+    summary: "Guard editor-only hooks on a runtime UObject with #if WITH_EDITOR so the runtime module takes no editor dependency."
+    source: {file: references/editor-module-setup.md, section: WITH_EDITOR in a runtime class}
+  - id: definition-factory-thumbnail
+    title: "Asset definition, factory and thumbnail implementations"
+    triggers: ["UMyAssetDefinition", "UMyDataAssetFactory", "UMyThumbnailRenderer"]
+    summary: "Full headers and sources for an asset definition, a factory and a thumbnail renderer."
+    source: {file: references/editor-module-setup.md, section: "Asset definition, factory and thumbnail"}
+  - id: mode-with-toolkit
+    title: "Editor mode with a toolkit"
+    triggers: ["UMyEditorMode", "FModeToolkit", "CreateToolkit", "mode palette"]
+    summary: "A full UEdMode with a toolkit, tool registration and activation."
+    source: {file: references/editor-module-setup.md, section: Editor mode with a toolkit}
+  - id: asset-editor-toolkit-impl
+    title: "Asset editor toolkit implementation"
+    triggers: ["FMyAssetEditorToolkit", "FTabManager::NewLayout", "SpawnTab"]
+    summary: "A full FAssetEditorToolkit subclass with tab spawners and a standalone layout."
+    source: {file: references/editor-module-setup.md, section: Asset editor toolkit}
+  - id: new-module-checklist
+    title: "New editor module checklist"
+    triggers: ["new editor module review", "editor module done"]
+    summary: "Closing checklist for a new editor module."
+    source: {file: references/editor-module-setup.md, section: "Checklist: new editor module"}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in the 2 reference files: fluent row modifiers, IPropertyHandle access, TCommands, WITH_EDITOR guards, and the full mode and toolkit examples."
+    target: references/editor-module-setup.md
+  - code: missing_verify
+    severity: low
+    detail: "No SKILL.md section tells the reader to build and open the editor to check a customization, menu or mode. Only the 2 reference files end with a checklist."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The skill is also close to ue-editor-scripting in scope and neither description names the other, so a reader can pick the wrong one."
+    target: ue-editor-scripting

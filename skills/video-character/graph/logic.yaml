@@ -1,0 +1,179 @@
+schema_version: 1
+skill: video-character
+source_digest: "sha256:770569477cbd99ba290554539008492adff029468c179da003d92cd63efc85ee"
+kind: procedure
+intent: >-
+  Build a moving character, mascot or expressive icon for a video scene as a
+  layered SVG or Canvas rig with named pivots, where every value is a formula
+  of the frame index and follows the seek contract of video-motion. It adds
+  MOTION.md identity tokens, idle life (breath, blink), anticipation, squash
+  and stretch, follow-through, reaction states and lip-sync from precomputed
+  data. Deep branches: references/idle-life.md gives idle recipes (sway,
+  flicker, ripple) for things that are not a character, and
+  references/rig-and-visemes.md gives the full rig tree, formulas, ffmpeg
+  envelope command, viseme table and rig check.
+triggers:
+  - phrase: "video scene needs a character, mascot or expressive icon that moves"
+    when: "a scene in timeline.json has a character, mascot or expressive icon layer"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "MOTION.md asks for a character or the archetype is character-spot"
+    when: "the motion identity names a character"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "character looks stiff, twitchy or out of sync with the voice-over"
+    when: "an existing character rig needs a motion or sync repair"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "lip-sync driven by the voice-over"
+    when: "the character mouth must follow voice-over audio"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Lip-sync}
+  - phrase: "idle motion for a plant, flame, flag, water or badge"
+    when: "a non-character drawn thing holds still between moves"
+    depth: 2
+    source: {file: references/idle-life.md, section: Rules for all recipes}
+  - phrase: "flicker for a flame or neon sign"
+    when: "a thing needs uneven brightness change"
+    depth: 2
+    source: {file: references/idle-life.md, section: Flicker}
+  - phrase: "ripple rings for water, a tap or a radar"
+    when: "a thing needs rings that grow and fade from a point"
+    depth: 2
+    source: {file: references/idle-life.md, section: Ripple}
+  - phrase: "RMS amplitude envelope with ffmpeg astats"
+    when: "lip-sync uses a per-frame amplitude array and no phoneme data"
+    depth: 2
+    source: {file: references/rig-and-visemes.md, section: "Option A: amplitude envelope"}
+  - phrase: "viseme table from sync-sheet word timings"
+    when: "lip-sync uses word start and end times from audio/sync-sheet.json"
+    depth: 2
+    source: {file: references/rig-and-visemes.md, section: "Option B: viseme table"}
+skill_links:
+  - type: depends_on
+    target: video-motion
+    reason: "the rig follows the seek contract of video-motion and SeekTimeline.ease comes from its seek-timeline.js."
+  - type: composes_with
+    target: video-audio
+    reason: "video-audio produces audio/sync-sheet.json and the voice-over WAV files that drive the mouth."
+  - type: composes_with
+    target: video-storyboard
+    reason: "the storyboard defines the scenes and timeline.json cues where the character appears."
+  - type: similar_to
+    target: video-motion-craft
+    reason: "both shape how drawn things move; this skill covers a character rig and video-motion-craft covers general motion craft."
+  - type: composes_with
+    target: video-qa
+    when: ["the rendered scene needs a review"]
+    reason: "video-qa checks the rendered frames after the rig check passes."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Read the character identity and the scene inputs."
+    entry_conditions: ["a scene in timeline.json has a character layer"]
+    exit_conditions: ["MOTION.md holds the character tokens"]
+    steps:
+      - id: read-motion-md
+        when: "the character work starts"
+        do: "Read MOTION.md. Add the character identity tokens (id, palette, proportions, seed, breath, blink, anticipation, squash, follow, state blend, mouth hold) if they are missing. Do not use this skill for UI motion or type; use video-motion for those."
+        check: "MOTION.md has a Character section with every token the formulas read"
+        source: {file: SKILL.md, section: Workflow}
+  - id: build-rig
+    type: ACT
+    goal: "Draw the rig with named layers and pivots."
+    entry_conditions: ["the character tokens exist"]
+    exit_conditions: ["every animated group has a rig- id and an explicit pivot"]
+    steps:
+      - id: draw-rig
+        when: "the tokens exist"
+        do: "Draw the rig as nested SVG groups (or a Canvas tree) with the rig- hierarchy and set transform-box and transform-origin on every rotating or scaling group. Read colours, line weights, proportions and personality from the MOTION.md identity tokens, and do not invent a new look per scene. Design an original character for each project and do not copy an existing mascot."
+        check: "every animated group id starts with rig- and has an explicit transform-origin, and the character looks the same as in every other scene"
+        needs: [read-motion-md]
+        source: {file: SKILL.md, section: 1. Rig hierarchy}
+      - id: write-render-character
+        when: "the rig exists"
+        do: "Write renderCharacter(t, frameIndex) with idle life, state blends and the mouth lookup, all computed from t, and call it from window.__seekToFrame."
+        check: "the scene has no Math.random, Date.now, performance.now, setTimeout, setInterval or requestAnimationFrame"
+        needs: [draw-rig]
+        source: {file: SKILL.md, section: 2. Micro-motion from t}
+      - id: add-idle-recipes
+        when: "the scene has plants, flames, flags, water, badges or props that hold still"
+        do: "Add the breath, blink, sway, flicker or ripple recipe with its own seeded phase for each copy."
+        check: "no 2 copies of a thing move in step and no PRNG call runs inside the seek call"
+        needs: [write-render-character]
+        optional: true
+        source: {file: references/idle-life.md, section: Rules for all recipes}
+  - id: reason-states
+    type: REASON
+    goal: "Pick the reaction states and the lip-sync option."
+    entry_conditions: ["the scene voice-over and cue times are known"]
+    exit_conditions: ["a cue list and 1 lip-sync option are chosen"]
+    steps:
+      - id: write-cues
+        when: "the character changes state during the scene"
+        do: "Write the cue list of {t, state} entries to cues.json and blend poses over 150-300 ms with the enter ease after the anticipation frames."
+        check: "cues.json lists times in seconds and every state is one of idle, point, celebrate, think, warn, talk"
+        needs: [write-render-character]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Reaction states}
+      - id: precompute-lipsync
+        when: "the voice-over plays in the scene"
+        do: "Precompute the amplitude envelope with ffmpeg (option A) or the viseme table from audio/sync-sheet.json word timings (option B) into a JSON file beside the scene. Never analyse audio in the browser."
+        check: "envelope.json or visemes.json exists, holds each shape for at least 2 frames and closes the mouth within 3 frames after a word ends"
+        needs: [write-render-character]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 4. Lip-sync}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the rig is deterministic and matches the identity."
+    entry_conditions: ["the rig, cues and lip-sync data exist"]
+    exit_conditions: ["the rig check passes"]
+    steps:
+      - id: run-rig-check
+        when: "the rig exists; the cues and the lip-sync data exist when the scene needs them, and a scene with only the idle state or without voice-over skips them"
+        do: "Run the 8-item rig check in references/rig-and-visemes.md: rig- ids and pivots, limb turn, banned time APIs, forward and reverse frames, blink length, squash limit, mouth hold, cross-scene tokens."
+        check: "all 8 items pass"
+        needs: [write-render-character]
+        report_skip_reason: true
+        source: {file: references/rig-and-visemes.md, section: 6. Rig check}
+      - id: render-forward-reverse
+        when: "the rig check passes"
+        do: "Render 3 frames forward and in reverse."
+        check: "the 3 frames match in both orders"
+        needs: [run-rig-check]
+        source: {file: SKILL.md, section: Workflow}
+  - id: finalize
+    type: FINALIZE
+    goal: "Leave the outputs where the scene reads them."
+    entry_conditions: ["the forward and reverse render matches"]
+    exit_conditions: ["rig, data files and tokens are in place"]
+    steps:
+      - id: place-outputs
+        when: "the render check passes"
+        do: "Keep the rig in scenes/<scene-id>/index.html or character.svg, the data in visemes.json or envelope.json and cues.json, and the updated character tokens in MOTION.md."
+        check: "the files named in the Output section exist for the scene"
+        needs: [render-forward-reverse]
+        source: {file: SKILL.md, section: Output}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md says no pose change lasts less than 100 ms, but references/rig-and-visemes.md allows a 2 frame (about 33 ms at 60 fps) mouth hold and a 120 ms blink; the exemption for mouth and blink is not stated."
+    target: references/rig-and-visemes.md
+  - code: other
+    severity: low
+    detail: "SKILL.md names 3 frames after a word ends for the mouth to close, while rig-and-visemes.md also asks to lead the mouth 1-2 frames before the sound; SKILL.md omits the lead rule."
+    target: references/rig-and-visemes.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branch references/idle-life.md for idle motion of non-character things (sway, flicker, ripple)."
+    target: references/idle-life.md
+  - code: untriggered_step
+    severity: low
+    detail: "Option A envelope offset by the voice-over start and the estimated-timing rule (let the envelope decide) appear only in rig-and-visemes.md; the Workflow in SKILL.md has no step that names them."
+    target: precompute-lipsync
+  - code: other
+    severity: low
+    detail: "SKILL.md names no sibling skill for the voice-over or the storyboard, though it reads audio/sync-sheet.json and timeline.json that other video skills write."
+    target: video-audio

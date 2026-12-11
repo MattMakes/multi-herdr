@@ -1,0 +1,86 @@
+schema_version: 1
+skill: asc-cli-usage
+source_digest: "sha256:e88b78cd89516f032402a8c58ce744342be87a959eb0e720544841513fe9ce4b"
+kind: reference
+intent: >-
+  Guide asc command discovery, canonical verbs, flags, output, authentication,
+  pagination and timeouts. Explain availability bootstrap, public API limits,
+  the fleet handoff for App Store Connect mutations and the local Xcode edit exception.
+triggers:
+  - phrase: "run or design asc commands for App Store Connect"
+    when: "a task uses the asc CLI to interact with App Store Connect"
+    depth: 0
+    source: {file: SKILL.md, section: asc cli usage}
+  - phrase: "asc flags output pagination or authentication"
+    when: "a task needs asc CLI usage guidance"
+    depth: 0
+    source: {file: SKILL.md, section: asc cli usage}
+  - phrase: "discover App Store Connect endpoint schema or workflow capabilities"
+    when: "the command path, request fields or API coverage is unknown"
+    depth: 1
+    source: {file: SKILL.md, section: Command discovery}
+  - phrase: "bootstrap pricing availability before edit"
+    when: "app availability must be initialized before an update"
+    depth: 1
+    source: {file: SKILL.md, section: Canonical verbs (current asc)}
+  - phrase: "hand off App Store Connect state changes"
+    when: "an asc command would change App Store Connect state"
+    depth: 1
+    source: {file: SKILL.md, section: Flag conventions}
+  - phrase: "asc xcode version edit local project files"
+    when: "an Xcode version edit changes local project files"
+    depth: 1
+    source: {file: SKILL.md, section: Flag conventions}
+  - phrase: "asc upload timeout environment variables"
+    when: "a request or upload needs a timeout override"
+    depth: 1
+    source: {file: SKILL.md, section: Timeouts}
+skill_links:
+  - type: composes_with
+    class: informational
+    target: asc-id-resolver
+    reason: "The state-change handoff requires resolved IDs, which asc-id-resolver addresses."
+  - type: composes_with
+    class: informational
+    target: asc-metadata-sync
+    reason: "Metadata synchronization uses App Store Connect commands and their output and mutation rules."
+  - type: composes_with
+    class: informational
+    target: asc-submission-health
+    reason: "Submission health checks use App Store Connect command discovery and read-only output."
+topics:
+  - id: discovery
+    title: Command discovery
+    triggers: ["asc --help", "asc search", "asc schema", "asc capabilities"]
+    summary: "Use help for commands and flags, search for local command paths, schema for endpoint fields, and capabilities for workflow coverage and API limits."
+    source: {file: SKILL.md, section: Command discovery}
+  - id: canonical-verbs
+    title: Canonical verbs and availability bootstrap
+    triggers: ["asc view vs get", "availability create before edit", "asc set"]
+    summary: "Prefer view for reads and edit for update-only surfaces. Initialize availability with create before edit; report Apple public API bootstrap rejection for human configuration. Retain set where help defines it as canonical."
+    source: {file: SKILL.md, section: Canonical verbs (current asc)}
+  - id: flags-and-handoff
+    title: Flags and state-change handoff
+    triggers: ["asc --confirm", "asc --paginate", "App Store Connect mutation", "asc xcode version edit"]
+    summary: "Use explicit long flags and paginate for all pages. Destructive commands require confirm. Fleet workers hand App Store Connect mutations to the orchestrator with exact command, resolved IDs and read-only or dry-run evidence; xcode version edit changes local files."
+    source: {file: SKILL.md, section: Flag conventions}
+  - id: output
+    title: Output formats
+    triggers: ["asc --output", "asc --pretty", "TTY output"]
+    summary: "The default is table on a TTY and JSON otherwise. Table and markdown are for human-readable output; pretty applies only to JSON."
+    source: {file: SKILL.md, section: Output formats}
+  - id: authentication
+    title: Authentication and defaults
+    triggers: ["asc auth login", "ASC_KEY_ID", "ASC_APP_ID"]
+    summary: "Prefer keychain login. The skill lists fallback key, issuer and private-key environment variables and ASC_APP_ID as an optional default."
+    source: {file: SKILL.md, section: Authentication and defaults}
+  - id: timeouts
+    title: Request and upload timeouts
+    triggers: ["ASC_TIMEOUT", "ASC_TIMEOUT_SECONDS", "ASC_UPLOAD_TIMEOUT", "ASC_UPLOAD_TIMEOUT_SECONDS"]
+    summary: "Request and upload timeouts each have dedicated environment variable aliases."
+    source: {file: SKILL.md, section: Timeouts}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits schema and capabilities discovery, availability bootstrap, the mutation handoff and the local Xcode edit exception."
+    target: SKILL.md

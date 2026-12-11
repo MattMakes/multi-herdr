@@ -1,0 +1,197 @@
+schema_version: 1
+skill: swiftdata-testing
+source_digest: "sha256:0487a302b13f2469bf3e16c9dfb61b2b38eeec291c3471b2c4b0a2d69f03c0be"
+kind: procedure
+intent: >-
+  Write and review SwiftData test code so each test runs in isolation on an
+  in-memory store. It covers ModelContainer fixtures, repository mocks for
+  view-model tests, @ModelActor isolation, exact Decimal money assertions and
+  content-hash dedup tests. Deep branches in the references cover the
+  migrationPlan gotcha, the exact Decimal construction rules, fixed dates in
+  hash tests and import-summary count assertions.
+triggers:
+  - phrase: "write or review unit or integration tests for a SwiftData-backed app"
+    when: "the task adds or reviews tests for code that uses SwiftData"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "in-memory ModelContainer test fixture"
+    when: "a repository or integration test needs a store that never touches the device"
+    depth: 1
+    source: {file: references/model-container-fixtures.md, section: In-memory ModelContainer fixtures}
+  - phrase: "unit test a view model that depends on a repository protocol"
+    when: "the codebase has view models that take a repository protocol"
+    depth: 1
+    source: {file: references/mock-repositories.md, section: Mock repository pattern for ViewModel tests}
+  - phrase: "test code that uses @ModelActor"
+    when: "the code under test is a @ModelActor type"
+    depth: 1
+    source: {file: references/model-actor-testing.md, section: Testing @ModelActor code}
+  - phrase: "assert a Decimal money value"
+    when: "the model stores currency or money values"
+    depth: 1
+    source: {file: references/decimal-money-values.md, section: Testing Decimal money values}
+  - phrase: "test that importing the same file twice creates no duplicates"
+    when: "the code deduplicates imported records with a content hash"
+    depth: 1
+    source: {file: references/import-hash-dedup.md, section: Testing content-hash dedup (CSV/API import)}
+  - phrase: "save fails intermittently with an in-memory store and a migration plan"
+    when: "a test container applies a SchemaMigrationPlan to an isStoredInMemoryOnly configuration"
+    depth: 1
+    source: {file: SKILL.md, section: "Known Gotcha: migrationPlan + isStoredInMemoryOnly don't mix"}
+  - phrase: "test passes alone but fails in the full suite"
+    when: "tests share a ModelContext or ModelContainer, or omit a model from the Schema array"
+    depth: 2
+    source: {file: references/model-container-fixtures.md, section: Common mistakes}
+  - phrase: "Decimal(50.0) or a fractional Decimal literal in a test"
+    when: "a test seeds a money value with a Double-shaped literal"
+    depth: 2
+    source: {file: references/decimal-money-values.md, section: Construct Decimal values precisely}
+  - phrase: "split a Decimal total N ways"
+    when: "code divides a money amount and the parts must re-sum to the total"
+    depth: 2
+    source: {file: references/decimal-money-values.md, section: Rules}
+  - phrase: "dedup test is flaky because of Date.now"
+    when: "a hash test builds the date with .now instead of a fixed Date"
+    depth: 2
+    source: {file: references/import-hash-dedup.md, section: Rules}
+  - phrase: "assert import summary counts for imported and skippedAsDuplicate"
+    when: "an import test asserts only the final row count"
+    depth: 2
+    source: {file: references/import-hash-dedup.md, section: Rules}
+  - phrase: "actor progress stream test"
+    when: "a @ModelActor reports progress through an AsyncStream or a delegate"
+    depth: 2
+    source: {file: references/model-actor-testing.md, section: Rules}
+skill_links:
+  - type: composes_with
+    target: swift-testing-pro
+    reason: "swift-testing-pro owns the Testing framework syntax (@Suite, @Test, #expect, #require) that these fixtures use."
+  - type: composes_with
+    target: swiftdata-pro
+    reason: "swiftdata-pro owns the production SwiftData model and query rules that these tests exercise."
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["the code under test is a @ModelActor or crosses an actor boundary"]
+    reason: "swift-concurrency-pro owns actor isolation and Sendable rules behind the DTO-only boundary."
+  - type: composes_with
+    target: tdd
+    when: ["the task writes a new test before the implementation"]
+    reason: "tdd gives the red and green order; this skill gives the SwiftData fixture rules."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "both judge whether a test can detect the defect; test-oracle-audit audits any existing test."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Choose the fixture and the references that fit the code under test."
+    entry_conditions: ["the task is to write or review SwiftData tests"]
+    exit_conditions: ["the architecture is known and the matching references are loaded"]
+    steps:
+      - id: detect-architecture
+        when: "the task starts"
+        do: "Check whether the codebase has view models that depend on repository protocols or is an MV codebase with @Observable models and @Query in views."
+        check: "the notes name 1 of the 2 architectures"
+        source: {file: SKILL.md, section: Test-writing process}
+      - id: load-references
+        when: "the architecture and the code under test are known"
+        do: "Load only the references that match: fixtures, mock repositories, @ModelActor, Decimal money values, import hash dedup."
+        check: "each loaded reference matches 1 feature of the code under test"
+        needs: [detect-architecture]
+        source: {file: SKILL.md, section: Test-writing process}
+  - id: write-tests
+    type: ACT
+    goal: "Write or fix tests that follow the isolation rules."
+    entry_conditions: ["the references are loaded"]
+    exit_conditions: ["every new test uses a fresh in-memory container or no container"]
+    steps:
+      - id: build-container-fixture
+        when: "a repository or integration test touches SwiftData"
+        do: "Add a makeContainer() helper with isStoredInMemoryOnly: true that lists every @Model type, and call it fresh in each @Test."
+        check: "no test shares a ModelContainer or ModelContext and every configuration sets isStoredInMemoryOnly: true"
+        needs: [load-references]
+        source: {file: references/model-container-fixtures.md, section: In-memory ModelContainer fixtures}
+      - id: mock-repository
+        when: "the code under test is a view model that depends on a repository protocol"
+        do: "Inject a hand-written in-memory mock that records calls, and seed its backing array directly in the test."
+        check: "the view model test does not import SwiftData or build a ModelContainer"
+        needs: [load-references]
+        optional: true
+        source: {file: references/mock-repositories.md, section: Rules}
+      - id: test-model-actor
+        when: "the code under test uses @ModelActor"
+        do: "Build the actor from a shared ModelContainer, pass DTOs or PersistentIdentifier, await every call and assert from a separate ModelContext."
+        check: "no test passes a @Model across the actor boundary or reads actor.modelContext"
+        needs: [build-container-fixture]
+        optional: true
+        source: {file: references/model-actor-testing.md, section: Rules}
+      - id: assert-decimal-exact
+        when: "the model stores money values"
+        do: "Build fractional Decimal values from integers or Decimal(string:locale:), compare with ==, and assert that split parts re-sum to the total."
+        check: "no test uses an epsilon comparison, Decimal(someDouble) or a fractional Decimal literal"
+        needs: [load-references]
+        optional: true
+        source: {file: references/decimal-money-values.md, section: Rules}
+      - id: test-hash-dedup
+        when: "the code deduplicates imported records with a content hash"
+        do: "Test the hash directly with a fixed Date, then test the import twice and assert the imported and skippedAsDuplicate counts."
+        check: "the hash test needs no ModelContainer and the import test asserts summary counts and row count"
+        needs: [build-container-fixture]
+        optional: true
+        source: {file: references/import-hash-dedup.md, section: Rules}
+      - id: separate-business-logic
+        when: "a test imports SwiftData only to build a value it never persists or fetches"
+        do: "Flag that business logic is not separated from persistence instead of writing around it."
+        check: "the review output names each such test"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Core Instructions}
+  - id: handle-migration-gotcha
+    type: RECOVER
+    goal: "Fix an in-memory container that applies a migration plan."
+    entry_conditions: ["a test container or app launch code passes migrationPlan with isStoredInMemoryOnly"]
+    exit_conditions: ["the in-memory branch builds the container without migrationPlan"]
+    steps:
+      - id: skip-migration-plan
+        when: "the configuration is isStoredInMemoryOnly and a SchemaMigrationPlan is applied"
+        do: "Branch on config.isStoredInMemoryOnly and build the ModelContainer without migrationPlan on the in-memory branch."
+        check: "save() succeeds on repeated runs under load"
+        optional: true
+        source: {file: SKILL.md, section: "Known Gotcha: migrationPlan + isStoredInMemoryOnly don't mix"}
+  - id: report
+    type: FINALIZE
+    goal: "Deliver the review findings or the test changes."
+    entry_conditions: ["the tests are written or the review is done"]
+    exit_conditions: ["the findings report or the test changes are delivered"]
+    steps:
+      - id: deliver-output
+        when: "the task asks for a review"
+        do: "List findings by file with line, rule name and a before and after fix, skip clean files and end with a prioritized summary."
+        check: "each finding has a file, a rule and a fix, and clean files are absent"
+        needs: [load-references]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step tells the worker to run the new or fixed tests, and no check shows they pass or fail for the intended reason."
+    target: deliver-output
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the migrationPlan with isStoredInMemoryOnly gotcha and the Decimal construction rules, which sit in the body and references."
+    target: skip-migration-plan
+  - code: conflict
+    severity: medium
+    detail: "decimal-money-values.md bans Double-shaped money literals, but the examples in import-hash-dedup.md and model-actor-testing.md seed amount: 12.50 for a money amount."
+    target: references/import-hash-dedup.md
+  - code: other
+    severity: low
+    detail: "The model-actor-testing.md importSkipsDuplicateRows test is named for duplicates, but its actor example has no dedup logic and imports 1 row only."
+    target: references/model-actor-testing.md
+  - code: other
+    severity: low
+    detail: "decimal-money-values.md says to guard a Double fixture with #if compiler, which is not a valid condition for this purpose."
+    target: references/decimal-money-values.md
+  - code: other
+    severity: low
+    detail: "The Decimal(string: String(someDouble)) fix in the common mistakes table of decimal-money-values.md contradicts the locale-fixed Decimal(string:locale:) advice above it."
+    target: references/decimal-money-values.md

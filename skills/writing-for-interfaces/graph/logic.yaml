@@ -1,0 +1,197 @@
+schema_version: 1
+skill: writing-for-interfaces
+source_digest: "sha256:734016d7d3125abe4e4da27600113b2c5678d40e80fb5caafcdd838b04838d32"
+kind: procedure
+intent: >-
+  Write, rewrite or review text shown inside software. First fix the voice
+  (from project docs, inferred from existing copy, or asked from the
+  orchestrator), then classify the copy work, then apply the precedence chain
+  clarity over voice over craft rules, then deliver element-by-element
+  rewrites with rationale. Deep branches in references/patterns.md cover
+  alerts, errors, destructive actions, empty states, onboarding,
+  notifications, accessibility labels, buttons, inline copy and settings.
+  Dynamic strings, word lists and localisation are in the body.
+triggers:
+  - phrase: "write, rewrite or review interface text"
+    when: "the task changes text that a person reads inside software"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UI labels, buttons, errors, alerts, empty states, onboarding, notifications, CLI output"
+    when: "the text is 1 of the interface elements named in the description"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "find or infer the product voice"
+    when: "the task needs copy and no voice definition is known"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1: Establish voice and personality"}
+  - phrase: "build or maintain a word list"
+    when: "the same thing has different names on different screens"
+    depth: 1
+    source: {file: SKILL.md, section: Keep a word list}
+  - phrase: "templated string with a count or a name"
+    when: "the copy has placeholders such as zero, one or many values"
+    depth: 1
+    source: {file: SKILL.md, section: Write for dynamic content}
+  - phrase: "decide if an alert is the right element"
+    when: "the task proposes an alert or dialog for a message"
+    depth: 2
+    source: {file: references/patterns.md, section: Alerts and dialogs}
+  - phrase: "error message that tells how to fix the problem"
+    when: "the task writes or reviews an error"
+    depth: 2
+    source: {file: references/patterns.md, section: Error messages}
+  - phrase: "confirm a destructive action"
+    when: "the task writes a delete, reset or irreversible-action prompt"
+    depth: 2
+    source: {file: references/patterns.md, section: Destructive actions}
+  - phrase: "empty state or onboarding copy"
+    when: "the task writes first-run, setup or no-content screens"
+    depth: 2
+    source: {file: references/patterns.md, section: Empty states}
+  - phrase: "accessibility label or alt text"
+    when: "the task writes VoiceOver, screen reader or alt text"
+    depth: 2
+    source: {file: references/patterns.md, section: Accessibility labels}
+  - phrase: "button and action labels"
+    when: "the task names buttons or menu actions"
+    depth: 2
+    source: {file: references/patterns.md, section: Buttons and actions}
+  - phrase: "settings and preference descriptions"
+    when: "the task writes copy for toggles and preference screens"
+    depth: 2
+    source: {file: references/patterns.md, section: Settings and preferences}
+skill_links:
+  - type: composes_with
+    target: brand-identity
+    when: ["a brand voice or personality definition is needed for Step 1"]
+    reason: "brand-identity defines the voice qualities that this skill uses as the lens for copy."
+  - type: composes_with
+    target: design-system
+    when: ["the project has a design system with terminology or component copy rules"]
+    reason: "design-system documentation is a voice and word-list source named in Step 1."
+  - type: composes_with
+    target: swiftui-accessibility-auditor
+    when: ["the copy includes accessibility labels in a SwiftUI app"]
+    reason: "the auditor checks that the labels this skill writes are present and correct."
+  - type: composes_with
+    target: ui-redesign
+    when: ["the task redesigns a screen and its copy"]
+    reason: "ui-redesign changes layout; this skill rewrites the words that go with it."
+  - type: similar_to
+    target: document
+    reason: "both write prose for readers; this skill covers text inside software, document covers standalone documents."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the product voice before any copy decision."
+    entry_conditions: ["the task changes interface text"]
+    exit_conditions: ["a voice of 3 to 4 qualities is known, or provisional copy is marked"]
+    steps:
+      - id: find-voice-definition
+        when: "the task starts"
+        do: "Search for CLAUDE.md, AGENTS.md, a style guide, design system docs, brand guidelines or a word list that defines voice or tone."
+        check: "the notes name each voice source found, or say that none exists"
+        source: {file: SKILL.md, section: "Step 1: Establish voice and personality"}
+      - id: infer-voice
+        when: "no voice definition exists"
+        do: "Infer the voice from strings files, string catalogs, view code, onboarding and error messages; name 3 to 4 qualities and 1 productive tension."
+        check: "the notes hold 3 to 4 voice qualities and 1 tension"
+        needs: [find-voice-definition]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 1: Establish voice and personality"}
+      - id: ask-for-voice
+        when: "the existing copy is inconsistent or too thin to infer a voice"
+        do: "Send the orchestrator what you found and 3 questions: what the product does and for whom, why and where people use it, and 3 to 4 personality traits; continue with plain neutral copy marked provisional."
+        check: "the question is sent and the copy is marked provisional"
+        needs: [infer-voice]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 1: Establish voice and personality"}
+      - id: classify-request
+        when: "the voice is known or provisional"
+        do: "Name the copy work as new copy, review, rewrite or terminology, and read the matching sections of references/patterns.md for each interface pattern involved."
+        check: "the notes name the work type and each pattern section that was read"
+        needs: [find-voice-definition]
+        source: {file: SKILL.md, section: "Step 2: Evaluate the request"}
+  - id: reason
+    type: REASON
+    goal: "Decide the wording with clarity first, then voice, then craft rules."
+    entry_conditions: ["the work type and voice are known"]
+    exit_conditions: ["each piece of copy has passed the voice check, the principles and the craft rules in order"]
+    steps:
+      - id: check-voice-fit
+        when: "a piece of copy is drafted or reviewed"
+        do: "Read the copy against the 3 to 4 voice qualities and decide which qualities to dial up or down for this situation."
+        check: "the copy sounds like the voice and the situation dials are stated"
+        needs: [classify-request]
+        source: {file: SKILL.md, section: "Step 3: Apply voice, then principles"}
+      - id: apply-principles
+        when: "the voice fit is checked"
+        do: "Apply purpose, anticipation, context and empathy: name the 1 thing the person must know, say how to fix a problem, match density to attention and use plain inclusive language."
+        check: "each of the 4 principles is applied or shown not to apply"
+        needs: [check-voice-fit]
+        source: {file: SKILL.md, section: Core principles}
+      - id: apply-craft-rules
+        when: "the principles are applied"
+        do: "Remove filler, avoid repetition, be specific, use the word list and write dynamic strings for zero, one and many; cross-check each cut against the voice."
+        check: "each craft edit keeps clarity and does not weaken the voice"
+        needs: [apply-principles]
+        source: {file: SKILL.md, section: Writing craft}
+  - id: act
+    type: ACT
+    goal: "Deliver the copy changes."
+    entry_conditions: ["the copy passed the reasoning steps"]
+    exit_conditions: ["each element has an original, a rewrite and a rationale"]
+    steps:
+      - id: deliver-changes
+        when: "the craft rules are applied"
+        do: "Work element by element (title, body, buttons, labels): show the original, the rewrite and a short rationale tied to voice and principles; list changes that confuse or block people first."
+        check: "each changed element has original, rewrite and rationale"
+        needs: [apply-craft-rules]
+        source: {file: SKILL.md, section: "Step 4: Deliver changes"}
+  - id: verify
+    type: VERIFY
+    goal: "Check that the copy reads naturally."
+    entry_conditions: ["the changes are delivered"]
+    exit_conditions: ["the copy passes the read-aloud test and real-value substitution"]
+    steps:
+      - id: read-aloud
+        when: "the rewrites exist"
+        do: "Read the copy out loud and, for templated strings, substitute short and long names and small and large numbers."
+        check: "the copy sounds like a friend explaining it and every dynamic output reads naturally"
+        needs: [deliver-changes]
+        source: {file: SKILL.md, section: The simplest test}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand over the voice and the terminology."
+    entry_conditions: ["the copy is verified"]
+    exit_conditions: ["the result starts with the voice and ends with word list suggestions"]
+    steps:
+      - id: report-voice
+        when: "the result is written"
+        do: "Put the voice used (inferred or given) at the top of the result so the project can save it to its style guide or agent docs."
+        check: "the first lines of the result state the voice qualities"
+        needs: [deliver-changes]
+        source: {file: SKILL.md, section: "Step 1: Establish voice and personality"}
+      - id: suggest-word-list
+        when: "the review covers a flow and finds inconsistent terms"
+        do: "Flag terminology inconsistencies and add word list entries (use, do not use, definition) at the end of the result."
+        check: "the result ends with word list entries, or states that none are needed"
+        needs: [deliver-changes]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 4: Deliver changes"}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The only verify check is the read-aloud test in the body; no step runs an automated check, a string-catalog build or a layout check on the changed copy."
+    target: read-aloud
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the Settings and preferences pattern or dynamic-string and word-list work, which are in the body and references/patterns.md."
+    target: suggest-word-list
+  - code: other
+    severity: low
+    detail: "Step 1 tells the worker to message the orchestrator when voice cannot be inferred; the text names no wait rule or timeout, and the copy stays provisional with no later step to remove the mark."
+    target: ask-for-voice

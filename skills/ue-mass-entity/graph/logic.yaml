@@ -1,0 +1,216 @@
+schema_version: 1
+skill: ue-mass-entity
+source_digest: "sha256:431fa23d7f4ac8f79e95c5a0cc0d2fec87be36bbe881f3a34702a143b49ce656"
+kind: reference
+intent: >-
+  Reference for Mass Entity ECS code in Unreal Engine 5.8 C++: modules and
+  Build.cs, fragments, tags and archetypes, FMassEntityManager, processors,
+  queries, deferred commands, observers, FEntityBuilder, relations, traits and
+  spawning, representation and LOD, crowds and State Tree behavior. Deep
+  branches in the references cover archetype groups, subsystem thread-safety
+  traits, signals, chunk and shared fragments, the built-in trait list and the
+  deprecated-API table.
+triggers:
+  - phrase: "Mass Entity processor, query or fragment in Unreal C++"
+    when: "the task writes or debugs MassEntity ECS code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "thousands of agents or large-scale agent simulation"
+    when: "the task simulates many entities without one actor each"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add MassEntity to Build.cs"
+    when: "the task needs module names, include paths or the plugin to enable"
+    depth: 1
+    source: {file: SKILL.md, section: Modules and Build.cs}
+  - phrase: "structural change during ForEachEntityChunk"
+    when: "a processor adds or removes a fragment or tag while iterating"
+    depth: 1
+    source: {file: SKILL.md, section: Deferred Commands}
+  - phrase: "observer does not fire for a new entity"
+    when: "a UMassObserverProcessor misses entities created with the fragment"
+    depth: 1
+    source: {file: SKILL.md, section: UMassObserverProcessor}
+  - phrase: "time-slice a query with FExecutionLimiter"
+    when: "a processor must spread a large query over several frames"
+    depth: 1
+    source: {file: SKILL.md, section: Iteration and FMassExecutionContext}
+  - phrase: "ISM crowd with actor promotion by LOD"
+    when: "entities render as instanced meshes and swap to actors near the camera"
+    depth: 1
+    source: {file: SKILL.md, section: Representation and LOD}
+  - phrase: "migrate deprecated Mass 5.8 API"
+    when: "code uses ObservedType, RuntimeCheck defers or old Mass include paths"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "group archetypes with GroupBy and BatchGroupEntities"
+    when: "a query must walk archetypes in a controlled group order"
+    depth: 2
+    source: {file: references/mass-entity-patterns.md, section: Archetype groups}
+  - phrase: "TMassExternalSubsystemTraits specialization"
+    when: "a subsystem is read from a parallel processor"
+    depth: 2
+    source: {file: references/mass-entity-patterns.md, section: Subsystem thread-safety traits}
+  - phrase: "child-of relation with FRelationManager"
+    when: "entities need a typed parent or child link"
+    depth: 2
+    source: {file: references/mass-entity-patterns.md, section: Relations}
+  - phrase: "wake processors with UMassSignalSubsystem"
+    when: "entities must react to a signal instead of ticking every frame"
+    depth: 2
+    source: {file: references/mass-fragment-reference.md, section: Signals}
+  - phrase: "chunk fragment or const shared fragment binding"
+    when: "per-chunk or shared configuration data feeds a query"
+    depth: 2
+    source: {file: references/mass-fragment-reference.md, section: Chunk fragments}
+  - phrase: "which built-in Mass trait to use"
+    when: "an entity config asset needs visualization, replication, crowd or smart object traits"
+    depth: 2
+    source: {file: references/mass-fragment-reference.md, section: Traits}
+skill_links:
+  - type: composes_with
+    target: ue-state-trees
+    class: informational
+    when: ["entity behavior runs on a State Tree"]
+    reason: "ue-state-trees owns task and evaluator authoring that UMassStateTreeTrait attaches."
+  - type: composes_with
+    target: ue-ai-navigation
+    class: informational
+    when: ["entities use ZoneGraph lanes or Smart Objects"]
+    reason: "ue-ai-navigation owns ZoneGraph and Smart Objects that MassCrowd builds on."
+  - type: depends_on
+    target: ue-async-threading
+    class: informational
+    when: ["a processor runs in parallel or touches a subsystem"]
+    reason: "thread-safety rules for parallel processors come from ue-async-threading."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    class: informational
+    reason: "actors and components sit on the other side of UMassAgentComponent."
+  - type: depends_on
+    target: ue-cpp-foundations
+    class: informational
+    reason: "USTRUCT, UCLASS, subsystems and module layout underpin every fragment, processor and trait."
+  - type: composes_with
+    target: ue-animation-system
+    class: informational
+    when: ["entities are promoted to actors or skinned instances"]
+    reason: "ue-animation-system covers animation for promoted entities."
+  - type: composes_with
+    target: ue-procedural-generation
+    class: informational
+    when: ["PCG or ISM authoring feeds Mass spawning"]
+    reason: "ue-procedural-generation produces content that Mass spawning consumes."
+  - type: similar_to
+    target: ue-mover
+    class: informational
+    reason: "ue-mover is the Mover plugin for actor movement; Mass movement is the entity alternative."
+topics:
+  - id: modules-build-cs
+    title: "Modules and Build.cs"
+    triggers: ["MassEntity Build.cs", "Mass/ include path", "enable MassGameplay plugin"]
+    summary: "MassEntity and MassCore are runtime modules with no plugin to enable; only MassGameplay, MassAI and MassCrowd are plugins; core includes live under Mass/."
+    source: {file: SKILL.md, section: Modules and Build.cs}
+  - id: fragments-tags-archetypes
+    title: "Fragments, tags and archetypes"
+    triggers: ["FMassFragment", "FMassTag", "shared fragment", "sparse fragment"]
+    summary: "Element bases from Mass/EntityElementTypes.h; same composition shares an archetype, and adding or removing a fragment or tag moves the entity unless it is sparse."
+    source: {file: SKILL.md, section: "Fragments, Tags and Archetypes"}
+  - id: entity-manager
+    title: "FMassEntityManager"
+    triggers: ["UMassEntitySubsystem", "CreateEntity", "BatchCreateEntities", "IsEntityValid"]
+    summary: "Reach the manager through UMassEntitySubsystem; IsSet is not an existence test, so call IsEntityValid; direct structural mutation is legal outside processor iteration."
+    source: {file: SKILL.md, section: FMassEntityManager}
+  - id: processors
+    title: "UMassProcessor"
+    triggers: ["ConfigureQueries", "ProcessingPhase", "ExecutionOrder", "ExecuteInGroup"]
+    summary: "Build the query with *this, override ConfigureQueries and Execute as declared, and order by group or class name without the U prefix."
+    source: {file: SKILL.md, section: UMassProcessor}
+  - id: entity-query
+    title: "FMassEntityQuery"
+    triggers: ["AddRequirement", "EMassFragmentPresence", "AddSharedRequirement", "SetChunkFilter"]
+    summary: "Declare requirements only in ConfigureQueries; access is None, ReadOnly or ReadWrite and presence is All, Any, None or Optional."
+    source: {file: SKILL.md, section: FMassEntityQuery}
+  - id: iteration-context
+    title: "Iteration and FMassExecutionContext"
+    triggers: ["ForEachEntityChunk", "GetMutableFragmentView", "ParallelForEachEntityChunk", "FExecutionLimiter"]
+    summary: "The lambda takes only FMassExecutionContext; use parallel flags for threads and a persistent FExecutionLimiter member to time-slice."
+    source: {file: SKILL.md, section: Iteration and FMassExecutionContext}
+  - id: deferred-commands
+    title: "Deferred commands"
+    triggers: ["Context.Defer", "SwapTags", "PushCommand", "FMassBatchedCommand"]
+    summary: "Never change composition through the manager inside iteration; queue it on Context.Defer(), which flushes by operation bucket."
+    source: {file: SKILL.md, section: Deferred Commands}
+  - id: observers
+    title: "UMassObserverProcessor"
+    triggers: ["ObservedTypes", "ObservedOperations", "EMassObservedOperationFlags"]
+    summary: "Fill ObservedTypes and ObservedOperations; use Add or Remove composites so entities born with the fragment still fire."
+    source: {file: SKILL.md, section: UMassObserverProcessor}
+  - id: single-entity-builder
+    title: "Single-entity access and FEntityBuilder"
+    triggers: ["FMassEntityView", "FEntityBuilder", "Builder.Commit"]
+    summary: "FMassEntityView is transient and never cached; FEntityBuilder composes an entity and commits once."
+    source: {file: SKILL.md, section: Single-Entity Access and FEntityBuilder}
+  - id: relations-groups
+    title: "Relations and archetype groups"
+    triggers: ["FMassChildOfRelation", "FRelationManager", "GroupBy", "BatchGroupEntities"]
+    summary: "Typed entity links come from FRelationManager; archetype groups let a query walk archetypes in group order."
+    source: {file: SKILL.md, section: Relations and Archetype Groups}
+  - id: traits-spawning
+    title: "Traits, config assets and spawning"
+    triggers: ["UMassEntityTraitBase", "BuildTemplate", "UMassEntityConfigAsset", "AMassSpawner"]
+    summary: "Traits build an entity template; BuildTemplate and ValidateTemplate are const and ValidateTemplate takes 3 parameters; AMassSpawner spawns config assets."
+    source: {file: SKILL.md, section: "Traits, Config Assets and Spawning"}
+  - id: representation-lod
+    title: "Representation and LOD"
+    triggers: ["EMassRepresentationType", "EMassLOD", "UMassRepresentationSubsystem", "TMassExternalSubsystemTraits"]
+    summary: "ISM and pooled actors render crowds by LOD; subsystem thread-safety is declared with trait specializations in Mass/ExternalSubsystemTraits.h."
+    source: {file: SKILL.md, section: Representation and LOD}
+  - id: crowd-navigation-behavior
+    title: "Crowd, navigation and behavior"
+    triggers: ["UMassCrowdSubsystem", "FMassMoveTargetFragment", "UMassStateTreeTrait", "SignalEntity"]
+    summary: "MassCrowd tracks ZoneGraph lanes; behavior runs on State Trees and signals take the signal name first."
+    source: {file: SKILL.md, section: "Crowd, Navigation and Behavior"}
+  - id: deprecated-api
+    title: "Deprecated 5.8 API table"
+    triggers: ["ObservedType", "_RuntimeCheck", "MassEntityFragments.h", "GetOrSpawnActorFromTemplate"]
+    summary: "Table of 14 deprecated forms with their 5.8 replacement and source header."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["Mass as a plugin", "constructor requirements", "cached FMassEntityView", "access mismatch"]
+    summary: "10 failure modes, including structural change during iteration, unregistered default queries and observing only AddElement."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: patterns-templates
+    title: "Full code templates"
+    triggers: ["processor template", "observer template", "custom trait template"]
+    summary: "Complete header and source templates for element types, processors, observers, deferred commands, builders, relations, archetype groups, traits and subsystem traits."
+    source: {file: references/mass-entity-patterns.md, section: Processor}
+  - id: archetype-groups-detail
+    title: "Archetype groups detail"
+    triggers: ["FindOrAddArchetypeGroupType", "ResetGrouping", "GetGroupForEntity"]
+    summary: "GroupBy takes an optional sort predicate over group IDs; ResetGrouping clears it; GetGroupForEntity returns the entity's group handle."
+    source: {file: references/mass-entity-patterns.md, section: Archetype groups}
+  - id: fragment-reference
+    title: "Built-in fragment, trait and enum reference"
+    triggers: ["FMassVelocityFragment", "FMassMovementParameters", "built-in trait list", "EMassCommandOperationType"]
+    summary: "Tables of built-in fragments, chunk and shared fragments, traits with header and module, and enums with their headers."
+    source: {file: references/mass-fragment-reference.md, section: Per-entity fragments}
+  - id: signals
+    title: "Signals"
+    triggers: ["UMassSignalSubsystem", "DelaySignalEntity", "UMassSignalProcessorBase"]
+    summary: "SignalEntity, DelaySignalEntity and SignalEntityDeferred wake processors for chosen entities; the signal name comes first."
+    source: {file: references/mass-fragment-reference.md, section: Signals}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: archetype groups, signals, chunk and shared fragments, subsystem thread-safety traits and the built-in trait table."
+    target: references/mass-fragment-reference.md
+  - code: other
+    severity: low
+    detail: "The description names only ue-state-trees, ue-ai-navigation and ue-async-threading. The Related Skills list also names ue-mover, ue-actor-component-architecture, ue-cpp-foundations, ue-animation-system and ue-procedural-generation, which no section routes to."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md lists no verify step: it has a Common Mistakes section but no check such as a build or test command to run after writing a processor."
+    target: SKILL.md

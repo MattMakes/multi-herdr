@@ -1,0 +1,148 @@
+schema_version: 1
+skill: app-store-changelog
+source_digest: "sha256:475b1a9b158008f8b8fb1bb27518e97c317cb32c37e39d274aba326da38c52d8"
+kind: procedure
+intent: >-
+  Generate user-facing App Store "What's New" release notes by collecting
+  read-only git history since the last tag (or a specified ref, or full
+  history when no tags exist), filtering out internal-only commits, drafting
+  plain-language benefit-focused bullets, and validating against the commit
+  range. Deep branches in SKILL.md and references/release-notes-guidelines.md
+  cover keeping analytics changes that affect user privacy or behavior,
+  escalating ambiguous commits via horch tell orchestrator, storefront text
+  limits, and avoiding technical jargon, codenames, ticket IDs, and file paths.
+triggers:
+  - phrase: "App Store What's New release notes from git history"
+    when: "the task asks to generate App Store What's New text or release notes from git history"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "release changelog since last git tag or ref"
+    when: "the task asks for a user-facing release changelog since the last git tag or a specified ref"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "release notes in a repository with no git tags"
+    when: "git describe finds no tags and the changelog must scan full history up to HEAD"
+    depth: 1
+    source: {file: SKILL.md, section: "1) Collect changes"}
+  - phrase: "ambiguous or possibly internal-only commit in release notes"
+    when: "a commit in the release range has unclear user impact and needs an orchestrator check"
+    depth: 1
+    source: {file: SKILL.md, section: "4) Validate"}
+  - phrase: "storefront character limit for App Store release notes"
+    when: "the user provides a target App Store storefront length limit for release notes"
+    depth: 1
+    source: {file: SKILL.md, section: "Output Format"}
+  - phrase: "analytics or logging commit affecting user privacy or behavior"
+    when: "triaging an analytics or logging commit that changes user privacy or visible behavior"
+    depth: 2
+    source: {file: references/release-notes-guidelines.md, section: "Filtering Rules"}
+  - phrase: "scrub technical jargon, codenames, ticket IDs, or file paths from release notes"
+    when: "translating technical commit wording (API, refactor, nil, crash log, dependency) into plain verbs"
+    depth: 2
+    source: {file: references/release-notes-guidelines.md, section: "Language Guidance"}
+  - phrase: "App Store release notes QA checklist"
+    when: "checking drafted release notes for commit traceability, deduplication, jargon, and storefront limits"
+    depth: 2
+    source: {file: references/release-notes-guidelines.md, section: "QA Checklist"}
+skill_links:
+  - type: composes_with
+    target: asc-metadata-sync
+    class: informational
+    when: ["the drafted What's New bullets will be written into metadata/version/<version>/<locale>.json and validated for App Store Connect"]
+    reason: "asc-metadata-sync manages the version localization whatsNew field and validates metadata before dry-run."
+  - type: composes_with
+    target: appstore-review
+    class: informational
+    when: ["preparing a full App Store release submission"]
+    reason: "appstore-review audits submission metadata and release readiness alongside the release notes that app-store-changelog produces."
+  - type: composes_with
+    target: asc-submission-health
+    class: informational
+    when: ["diagnosing version readiness blockers for an App Store release"]
+    reason: "asc-submission-health checks submission readiness while app-store-changelog drafts the version's user-facing notes."
+  - type: similar_to
+    target: writing-for-interfaces
+    class: informational
+    reason: "both write clear user-facing copy, but writing-for-interfaces covers in-app UI strings and excludes store listings while app-store-changelog covers App Store What's New text."
+scenes:
+  - id: collect
+    type: ACQUIRE
+    goal: "Gather read-only commit history and touched files for the target release range."
+    entry_conditions: ["at the repository root with git history available"]
+    exit_conditions: ["commit summaries and touched file names for the target range are captured"]
+    steps:
+      - id: resolve-range
+        when: "release-note generation starts"
+        do: "Resolve the git range from the latest tag via git describe --tags --abbrev=0, a user-specified ref such as v1.2.3..HEAD, or full history HEAD when no tags exist."
+        check: "range is set to <tag>..HEAD, <ref>..HEAD, or HEAD using read-only git commands"
+        source: {file: SKILL.md, section: "1) Collect changes"}
+      - id: collect-commits
+        when: "the target git range is resolved"
+        do: "Run read-only git log --reverse for commit summaries (%h|%ad|%s) and touched file paths (--name-only) across the range."
+        check: "commit hashes, dates, subjects, and touched file lists are captured for every commit in the range"
+        needs: [resolve-range]
+        source: {file: SKILL.md, section: "1) Collect changes"}
+  - id: triage
+    type: REASON
+    goal: "Separate user-impacting changes from internal-only work and group them by theme."
+    entry_conditions: ["commit summaries and touched files for the range are captured"]
+    exit_conditions: ["deduplicated user-facing changes are grouped under New, Improved, and Fixed, and internal-only commits are excluded"]
+    steps:
+      - id: filter-user-impact
+        when: "commits and touched files are collected"
+        do: "Keep new features, UI changes, visible behavior changes, user-noticed bug fixes, visible performance improvements, and analytics changes that affect user privacy or behavior; drop build scripts, refactors, dependency bumps, CI, developer tooling, and purely internal logging."
+        check: "every commit in the range is classified as user-visible, dropped internal-only, or ambiguous"
+        needs: [collect-commits]
+        source: {file: references/release-notes-guidelines.md, section: "Filtering Rules"}
+      - id: group-and-deduplicate
+        when: "user-visible changes are filtered"
+        do: "Group user-impacting changes by theme (New, Improved, Fixed) and merge overlapping commits into single user-facing items."
+        check: "grouped themes hold no duplicate items describing the same user-visible change"
+        needs: [filter-user-impact]
+        source: {file: SKILL.md, section: "2) Triage for user impact"}
+  - id: draft
+    type: ACT
+    goal: "Translate grouped user-facing changes into plain-language App Store bullets."
+    entry_conditions: ["deduplicated user-facing changes are grouped by theme"]
+    exit_conditions: ["a concise bullet list of benefit-focused user-facing release notes is drafted"]
+    steps:
+      - id: draft-bullets
+        when: "grouped user-facing changes are ready"
+        do: "Write 5 to 10 short, benefit-focused one-sentence bullets (unless another length is requested), starting with clear verbs in present or past tense, translating technical terms and omitting jargon (API, refactor, nil, crash log, dependency), codenames, ticket IDs, and file paths; format as an optional title plus a bullet list only."
+        check: "draft has 5 to 10 one-sentence verb-led bullets (or the requested count) with no technical jargon, codenames, ticket IDs, or file paths"
+        needs: [group-and-deduplicate]
+        source: {file: SKILL.md, section: "3) Draft App Store notes"}
+  - id: validate
+    type: VERIFY
+    goal: "Verify commit traceability, deduplication, plain language, and storefront limits."
+    entry_conditions: ["draft App Store release notes exist"]
+    exit_conditions: ["every bullet traces to a commit in the range, passes the QA checklist, and any ambiguous change is escalated"]
+    steps:
+      - id: verify-qa-checklist
+        when: "the release notes draft is written"
+        do: "Confirm every bullet maps to a real commit in the git range, check for duplicates and overly technical wording or file paths, and verify the list fits any provided App Store storefront limit."
+        check: "every bullet maps to a commit in the range, 0 duplicates or jargon terms remain, and length fits the target storefront limit if provided"
+        needs: [draft-bullets]
+        report_skip_reason: true
+        source: {file: references/release-notes-guidelines.md, section: "QA Checklist"}
+      - id: escalate-ambiguous-changes
+        when: "a commit is ambiguous or possibly internal-only"
+        do: "Ask the orchestrator with horch tell orchestrator, state your assumption, and continue with it (describing it as a small improvement only if it is user-visible)."
+        check: "a horch tell orchestrator message names the ambiguous commit and states the assumption used"
+        needs: [filter-user-impact]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "4) Validate"}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The workflow ends at step 4 (Validate) without a FINALIZE step defining where to deliver the notes (response text, a file, or metadata/version/<version>/<locale>.json) or what to output when a commit range has 0 user-visible changes."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches in SKILL.md and references/release-notes-guidelines.md: the no-tags full-history fallback, keeping analytics changes that affect user privacy or behavior, storefront text limits, and escalating ambiguous commits via horch tell orchestrator."
+    target: references/release-notes-guidelines.md
+  - code: other
+    severity: low
+    detail: "SKILL.md Output Format specifies a flat bullet list and Example Output starts bullet 2 with a gerund ('Scrolling...') without theme headings, while step 2 and references/release-notes-guidelines.md ask for New/Improved/Fixed grouping and verb-led sentences ('Added', 'Improved', 'Fixed')."
+    target: SKILL.md

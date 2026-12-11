@@ -1,0 +1,216 @@
+schema_version: 1
+skill: ue-character-movement
+source_digest: "sha256:dec892b139415ec6db31f0c68e2c8d2d8d9ce8bd99468b49d1a881646f2a390e"
+kind: reference
+intent: >-
+  Reference for UCharacterMovementComponent (CMC) and ACharacter on UE 5.8:
+  movement modes, the 5.8 movement-base rework (FMovementBaseInterfaceData),
+  the Phys* pipeline, floor detection and step-up, custom movement modes
+  through PhysCustom, client prediction with FSavedMove_Character, compressed
+  flags and custom network move data, root motion sources, custom gravity,
+  navmesh walking and a deprecated-API table. Deep branches in
+  references/cmc-extension-patterns.md cover a full predicted climbing mode,
+  and references/movement-pipeline.md covers per-mode internals, the async
+  physics path and debugging.
+triggers:
+  - phrase: "UCharacterMovementComponent code or CMC subclass"
+    when: "the task writes or debugs CharacterMovementComponent code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "custom movement mode with PhysCustom or MOVE_Custom"
+    when: "the task adds wall-run, climb, dash or grapple movement"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "floor detection, step-up or walkable angle"
+    when: "the character falls through floors or fails to climb steps"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "client-side movement prediction or rubber-banding"
+    when: "a multiplayer character desyncs or corrects under latency"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between CMC and Mover"
+    when: "the movement system for a new pawn is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: CMC vs Mover}
+  - phrase: "standing on a lift, rotating platform or physics body"
+    when: "the character must move with its base or the code reads the movement base"
+    depth: 1
+    source: {file: SKILL.md, section: Movement Base}
+  - phrase: "GetMovementBase deprecated or UPrimitiveComponent base overload"
+    when: "code uses the pre-5.8 movement-base API or overrides a deprecated correction virtual"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "knockback, dash or homing motion with FRootMotionSource"
+    when: "gameplay code drives movement without an animation"
+    depth: 1
+    source: {file: SKILL.md, section: Root Motion}
+  - phrase: "walking on walls or planet gravity"
+    when: "the character needs a gravity direction other than world down"
+    depth: 1
+    source: {file: SKILL.md, section: Custom Gravity}
+  - phrase: "AI agent walking on the navmesh with RVO avoidance"
+    when: "the task sets NavWalking or avoidance properties"
+    depth: 1
+    source: {file: SKILL.md, section: NavMesh Walking}
+  - phrase: "full predicted climbing mode with saved move and compressed flags"
+    when: "a custom mode must be replicated and replayed after a correction"
+    depth: 2
+    source: {file: references/cmc-extension-patterns.md, section: 3. FSavedMove_Character subclass}
+  - phrase: "custom FCharacterNetworkMoveData container"
+    when: "mode state does not fit in the 4 custom compressed flag bits"
+    depth: 2
+    source: {file: references/cmc-extension-patterns.md, section: 5. Custom network move data}
+  - phrase: "movement base handling in a CMC subclass"
+    when: "a subclass overrides SetBase or the base-aware correction overloads"
+    depth: 2
+    source: {file: references/cmc-extension-patterns.md, section: 6. Movement base handling in a subclass}
+  - phrase: "checklist for a predicted custom mode"
+    when: "a custom mode is finished and needs a replication review"
+    depth: 2
+    source: {file: references/cmc-extension-patterns.md, section: 8. Checklist for a predicted custom mode}
+  - phrase: "where a tick goes through PhysWalking and PhysFalling"
+    when: "the task traces a tick, a sweep or a slide through the Phys functions"
+    depth: 2
+    source: {file: references/movement-pipeline.md, section: Tick dispatch}
+  - phrase: "async physics path with p.AsyncCharacterMovement"
+    when: "the CMC simulation runs on the physics thread"
+    depth: 2
+    source: {file: references/movement-pipeline.md, section: Async physics path}
+  - phrase: "debugging CMC movement"
+    when: "the task needs console variables or logs to find a movement fault"
+    depth: 2
+    source: {file: references/movement-pipeline.md, section: Debugging}
+skill_links:
+  - type: depends_on
+    target: ue-project-context
+    reason: "SKILL.md reads .agents/ue-project-context.md for module names, plugins and networking setup when it exists."
+  - type: conflicts_with
+    target: ue-mover
+    when: ["the pawn uses the Mover plugin"]
+    reason: "SKILL.md says not to mix CMC and Mover on 1 pawn; ue-mover owns the Mover plugin."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["the custom mode is replicated"]
+    reason: "CMC prediction rides on the RPC, role and relevancy rules that ue-networking-replication owns."
+  - type: composes_with
+    target: ue-animation-system
+    when: ["the motion comes from a montage or animation root motion"]
+    reason: "ue-animation-system owns montage authoring and SetRootMotionMode."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "ACharacter sits in the GameMode, Controller and Pawn hierarchy that ue-gameplay-framework owns."
+  - type: composes_with
+    target: ue-physics-collision
+    when: ["floor detection or step-up needs collision channel changes"]
+    reason: "floor sweeps and step-up use the channels and responses that ue-physics-collision owns."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    when: ["an ability triggers a movement mode or a root motion source"]
+    reason: "ue-gameplay-abilities owns the abilities and tasks that call into CMC."
+  - type: composes_with
+    target: ue-ai-navigation
+    when: ["the character uses NavWalking or avoidance"]
+    reason: "ue-ai-navigation owns navmesh generation, queries and avoidance configuration."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "ue-actor-component-architecture owns component lifecycle, spawning and tick setup for the CMC."
+  - type: composes_with
+    target: ue-gameplay-cameras
+    reason: "ue-gameplay-cameras owns spring arms and view targets that follow the character."
+  - type: composes_with
+    target: ue-input-system
+    reason: "ue-input-system owns the Enhanced Input actions that feed Jump, Crouch and movement input."
+topics:
+  - id: cmc-vs-mover
+    title: "CMC versus Mover"
+    triggers: ["CMC or Mover", "UMoverComponent", "rollback networking"]
+    summary: "Use CMC for shipping titles and ACharacter hierarchies; use Mover only for non-capsule movers or data-driven modes that accept Experimental API churn, and never both on 1 pawn."
+    source: {file: SKILL.md, section: CMC vs Mover}
+  - id: architecture-modes
+    title: "CMC architecture and movement modes"
+    triggers: ["EMovementMode", "SetMovementMode", "OnMovementModeChanged"]
+    summary: "CMC derives from UPawnMovementComponent; 7 EMovementMode values exist; put enter and exit logic for custom modes in the CMC OnMovementModeChanged override."
+    source: {file: SKILL.md, section: CMC Architecture}
+  - id: movement-base
+    title: "Movement base in 5.8"
+    triggers: ["FMovementBaseInterfaceData", "MovementBaseUtility", "SetBase", "GetMovementBaseObject"]
+    summary: "The base is FMovementBaseInterfaceData, not a UPrimitiveComponent; read it with GetMovementBaseInterfaceData, cast GetMovementBaseObject only when a component is needed, and override the new correction overloads."
+    source: {file: SKILL.md, section: Movement Base}
+  - id: movement-pipeline
+    title: "Movement pipeline and Phys functions"
+    triggers: ["PerformMovement", "StartNewPhysics", "SafeMoveUpdatedComponent", "SlideAlongSurface"]
+    summary: "PerformMovement dispatches to the virtual Phys functions; use CalcVelocity and SafeMoveUpdatedComponent inside them; simulated proxies use SimulateMovement."
+    source: {file: SKILL.md, section: Movement Pipeline}
+  - id: pipeline-internals
+    title: "Per-mode internals and async path"
+    triggers: ["PhysWalking internals", "step-up chain", "p.AsyncCharacterMovement"]
+    summary: "The reference file gives flow diagrams for tick dispatch, walking, step-up, floor detection chain, falling, navmesh walking, base update, root motion, the async physics path and debugging."
+    source: {file: references/movement-pipeline.md, section: Tick dispatch}
+  - id: floor-detection
+    title: "Floor detection, walkability and step-up"
+    triggers: ["FFindFloorResult", "FindFloor", "WalkableFloorAngle", "StepUp"]
+    summary: "FindFloor sweeps then line-traces and caches CurrentFloor; set the angle with SetWalkableFloorAngle, never WalkableFloorZ; override IsWalkable for per-surface rules."
+    source: {file: SKILL.md, section: Floor Detection}
+  - id: custom-modes
+    title: "Custom movement modes"
+    triggers: ["PhysCustom", "MOVE_Custom", "CustomMovementMode", "GetMaxSpeed"]
+    summary: "Call Super::PhysCustom first, then run the sub-mode; enter with SetMovementMode(MOVE_Custom, sub-mode) and cap speed in GetMaxSpeed."
+    source: {file: SKILL.md, section: Custom Movement Modes}
+  - id: extension-templates
+    title: "CMC extension templates"
+    triggers: ["MyCharacterMovement.h", "PhysClimb", "AllocateNewMove", "wire the component onto a character"]
+    summary: "The reference file holds 8 templates: subclass header, PhysCustom transitions, saved move, prediction data, network move data, movement base handling, ACharacter wiring and a predicted-mode checklist."
+    source: {file: references/cmc-extension-patterns.md, section: 1. Custom CMC subclass header}
+  - id: network-prediction
+    title: "Network prediction and correction"
+    triggers: ["FSavedMove_Character", "GetCompressedFlags", "ServerMovePacked", "FCharacterNetworkMoveData"]
+    summary: "Save custom state in SetMoveFor and restore it in PrepMoveFor or replay loses it; 4 custom flag bits exist; larger state needs a derived network move data container that outlives the component."
+    source: {file: SKILL.md, section: Network Prediction}
+  - id: root-motion
+    title: "Root motion sources"
+    triggers: ["FRootMotionSource", "ApplyRootMotionSource", "ConstantForce", "ApplyRootMotionToVelocity"]
+    summary: "Apply a TSharedPtr root motion source for knockback, radial force, move-to or jump arcs; animation root motion is a separate path owned by ue-animation-system."
+    source: {file: SKILL.md, section: Root Motion}
+  - id: custom-gravity
+    title: "Custom gravity"
+    triggers: ["SetGravityDirection", "ProjectToGravityFloor", "GetGravitySpaceZ"]
+    summary: "Set direction only through SetGravityDirection and use the gravity-space accessors instead of Velocity.Z in custom Phys code."
+    source: {file: SKILL.md, section: Custom Gravity}
+  - id: navmesh-walking
+    title: "NavMesh walking and avoidance"
+    triggers: ["MOVE_NavWalking", "FindNavFloor", "bUseRVOAvoidance", "SetAvoidanceGroupMask"]
+    summary: "NavWalking projects onto the navmesh for cheap crowds; tune bProjectNavMeshWalking and bSlideAlongNavMeshEdge; avoidance uses a FNavAvoidanceMask."
+    source: {file: SKILL.md, section: NavMesh Walking}
+  - id: key-properties
+    title: "Key movement properties"
+    triggers: ["MaxWalkSpeed", "JumpZVelocity", "AirControl", "bOrientRotationToMovement"]
+    summary: "A defaults table for speeds, friction, gravity scale, jump, step height and smoothing; bOrientRotationToMovement and bUseControllerDesiredRotation fight each other, so pick 1."
+    source: {file: SKILL.md, section: Key Properties}
+  - id: acharacter-api
+    title: "ACharacter jump, launch and crouch API"
+    triggers: ["Jump", "LaunchCharacter", "CanJumpInternal", "Crouch", "DoJump"]
+    summary: "Override CanJumpInternal_Implementation for jump rules; LaunchCharacter bXYOverride and bZOverride replace velocity components; crouch height uses SetCrouchedHalfHeight."
+    source: {file: SKILL.md, section: ACharacter API}
+  - id: deprecated-api
+    title: "Deprecated API in 5.8"
+    triggers: ["GetMovementBase", "DoJump(bool)", "ServerMove RPCs", "SetAvoidanceGroup"]
+    summary: "A table of 15 deprecated forms and their 5.8 replacements, including the movement-base members, the correction virtuals and the old movement RPCs."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["Velocity written directly", "MoveUpdatedComponent in Phys", "WalkableFloorZ set directly"]
+    summary: "Nine traps: component-typed base, deprecated correction overloads, Super::PhysCustom order, direct Velocity writes, MoveUpdatedComponent, unsaved custom state, dangling move data container, WalkableFloorZ and hard-coded Z."
+    source: {file: SKILL.md, section: Common Mistakes}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names no deep topic from references/movement-pipeline.md, such as the async physics path (p.AsyncCharacterMovement) or the debugging section."
+    target: pipeline-internals
+  - code: other
+    severity: low
+    detail: "SKILL.md points to .agents/ue-project-context.md and says not to stop if it is missing, but the skill names no step that creates it; ue-project-context is the likely owner."
+  - code: other
+    severity: low
+    detail: "SKILL.md says it is the authority on the Super::PhysCustom ordering, while references/cmc-extension-patterns.md repeats the pattern; the 2 files can drift."
+    target: custom-modes

@@ -6,8 +6,8 @@ use serde::Serialize;
 
 use super::model::{
     Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, Origin, OutboxEvent,
-    ReviewMode, StepName, TaskKind, TaskStatus, WorkKind, WorkerKind, WorkerStatus, WorktreeMode,
-    WorktreeStatus, MAX_TASK_SKILLS,
+    ProgressSource, ReviewMode, SkillStepReport, SkillStepStatus, StepName, TaskKind, TaskStatus,
+    WorkKind, WorkerKind, WorkerStatus, WorktreeMode, WorktreeStatus, MAX_TASK_SKILLS,
 };
 use super::outbox::{self, Wake};
 use super::runs::Run;
@@ -1242,6 +1242,74 @@ fn handoff_wake(w: &Worker, task: &Task, path: &str) -> Wake {
             w.label()
         ),
     )
+}
+
+pub struct NewSkillStep<'a> {
+    pub skill_id: &'a str,
+    pub step_id: &'a str,
+    pub status: SkillStepStatus,
+    pub note: Option<&'a str>,
+}
+
+pub fn record_skill_step(
+    tx: &Transaction,
+    worker_id: &str,
+    step: &NewSkillStep,
+) -> Result<SkillStepReport> {
+    let w = workers::get(tx, worker_id)?;
+    let Some(task_id) = w.task_id.as_deref() else {
+        bail!("worker {worker_id} holds no task; run horch ledger claim first");
+    };
+    let attempt = match w.attempt {
+        Some(a) => a,
+        None => get(tx, task_id)?.attempts,
+    };
+    let values = params![
+        task_id,
+        attempt,
+        step.skill_id,
+        step.step_id,
+        worker_id,
+        w.persona,
+        step.status.as_str(),
+        step.note,
+        util::now()
+    ];
+    let updated = tx.execute(
+        "UPDATE skill_steps SET worker_id = ?5, persona = ?6, status = ?7, note = ?8, recorded_at = ?9
+         WHERE task_id = ?1 AND attempt = ?2 AND skill_id = ?3 AND step_id = ?4",
+        values,
+    )?;
+    if updated == 0 {
+        tx.execute(
+            "INSERT INTO skill_steps (task_id, attempt, skill_id, step_id, worker_id, persona,
+                status, note, recorded_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            values,
+        )?;
+    }
+    let note = step.note.map(|n| format!(" ({n})")).unwrap_or_default();
+    let text = format!(
+        "Step {} {}: {}{note}.",
+        step.skill_id, step.step_id, step.status
+    );
+    workers::progress(
+        tx,
+        worker_id,
+        ProgressSource::Agent,
+        EventKind::Progress,
+        &text,
+    )?;
+    let report = tx.query_row(
+        &format!(
+            "SELECT {} FROM skill_steps
+             WHERE task_id = ?1 AND attempt = ?2 AND skill_id = ?3 AND step_id = ?4",
+            super::status::SKILL_STEP_COLUMNS
+        ),
+        params![task_id, attempt, step.skill_id, step.step_id],
+        super::status::skill_step_row,
+    )?;
+    Ok(report)
 }
 
 pub fn fallback(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {

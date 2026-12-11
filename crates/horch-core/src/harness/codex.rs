@@ -1748,13 +1748,22 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn within_1s<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
+    fn unblocked<T: Send + 'static>(fifo: &Path, read: impl FnOnce() -> T + Send + 'static) -> T {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::sync::mpsc::RecvTimeoutError;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(read());
         });
-        rx.recv_timeout(std::time::Duration::from_secs(1))
-            .expect("the read blocked")
+        let mut writer = std::fs::OpenOptions::new();
+        writer.write(true).custom_flags(libc::O_NONBLOCK);
+        loop {
+            match rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(got) => return got,
+                Err(RecvTimeoutError::Timeout) => drop(writer.open(fifo)),
+                Err(RecvTimeoutError::Disconnected) => panic!("the read panicked"),
+            }
+        }
     }
 
     #[cfg(unix)]
@@ -1764,7 +1773,7 @@ mod tests {
         let path = tmp.path().join("codex/config.toml");
         crate::test_support::mkfifo(&path);
         let read = path.clone();
-        assert_eq!(within_1s(move || read_config(&read)), None);
+        assert_eq!(unblocked(&path, move || read_config(&read)), None);
         drop(tmp);
     }
 

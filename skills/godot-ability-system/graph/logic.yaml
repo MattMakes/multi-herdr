@@ -1,0 +1,259 @@
+schema_version: 1
+skill: godot-ability-system
+source_digest: "sha256:f115428066a247bba3eccb137a02731d309685ff40790226a381a10ec48ddcef"
+kind: reference
+intent: >-
+  Reference for a data-driven Godot ability system without an addon: Ability
+  Resources, an AbilityComponent that owns cost, cooldown and activation,
+  timed Effects in an EffectHolder, StatSet modifiers, gameplay tags and HUD
+  signals. Deep branches in references/ cover a global cooldown, shared
+  cooldown groups, charges, combo finishers, per-caster state in shared
+  Resources, saving cooldowns in game or real time, the capped experience
+  curve, skill trees with ranks and respec, derived stats, the single damage
+  formula, tag immunities, the stun-blocks-casting example and charge pips.
+triggers:
+  - phrase: "character abilities with cost, cooldown and cast time"
+    when: "the task builds or reviews an ability or skill system for a Godot character"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "buffs, debuffs and stat modifiers"
+    when: "the task adds timed effects or temporary stat changes to a caster"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bind cooldowns to the HUD"
+    when: "a HUD must show cooldowns, resource bars or effect icons"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Resource-based ability that stays stateless"
+    when: "the design must keep runtime state out of a shared Ability Resource"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Architecture overview}
+  - phrase: "iterate and remove effects safely"
+    when: "an effect list is modified while it is iterated"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Buffs & debuffs (timed effects)}
+  - phrase: "stun or silence that blocks casting"
+    when: "a status must stop abilities from firing"
+    depth: 1
+    source: {file: references/tags-and-conditions.md, section: 4. Worked Example — "Stun Blocks Casting"}
+  - phrase: "global cooldown or shared cooldown group"
+    when: "abilities must lock each other after a cast"
+    depth: 2
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: "Global cooldown, groups and charges"}
+  - phrase: "ability charges that recharge one by one"
+    when: "an ability stores several uses"
+    depth: 2
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: "Global cooldown, groups and charges"}
+  - phrase: "combo chain that unlocks a finisher"
+    when: "a finisher becomes available after a sequence of casts"
+    depth: 2
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: Combo finishers}
+  - phrase: "per-caster runtime state in a shared Resource"
+    when: "one .tres file shared by many casters must hold timers or counters"
+    depth: 2
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: Where the timers live}
+  - phrase: "save cooldowns across sessions"
+    when: "cooldowns must survive a save or an offline period"
+    depth: 2
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: Saving cooldowns}
+  - phrase: "experience curve with a level cap"
+    when: "level thresholds grow too fast or overflow an int"
+    depth: 2
+    source: {file: references/progression-and-formulas.md, section: Experience curve}
+  - phrase: "skill tree with prerequisites, ranks and respec"
+    when: "unlocking skills costs points and depends on other skills"
+    depth: 2
+    source: {file: references/progression-and-formulas.md, section: Skill tree}
+  - phrase: "derived stats follow base stats"
+    when: "max health or crit chance must update when a base stat changes"
+    depth: 2
+    source: {file: references/progression-and-formulas.md, section: Derived stats}
+  - phrase: "one damage formula for every attacker"
+    when: "damage math is spread over character scripts"
+    depth: 2
+    source: {file: references/progression-and-formulas.md, section: One damage formula}
+  - phrase: "stacking versus refreshing a modifier"
+    when: "the same buff is applied again from the same or another source"
+    depth: 2
+    source: {file: references/stat-modifiers.md, section: 3. Stacking vs. Refresh}
+  - phrase: "immunity tag that blocks an effect"
+    when: "a target must resist a class of effects"
+    depth: 2
+    source: {file: references/tags-and-conditions.md, section: 3. Effect Immunities}
+  - phrase: "radial cooldown sweep and charge pips"
+    when: "an ability icon must show remaining cooldown or charges"
+    depth: 2
+    source: {file: references/ui-binding.md, section: 3. Charge pips}
+skill_links:
+  - type: depends_on
+    target: godot-resource-pattern
+    reason: "Ability, Effect, StatModifier and StatSet are Resource data containers that godot-resource-pattern owns."
+  - type: composes_with
+    target: godot-component-system
+    reason: "AbilityComponent and EffectHolder follow the component node pattern of godot-component-system."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "cross-system ability events go through the bus that godot-event-bus owns."
+  - type: composes_with
+    target: godot-state-machine
+    when: ["a caster has states such as casting or stunned"]
+    reason: "godot-state-machine owns the caster states that the tag gating reads."
+  - type: composes_with
+    target: godot-hud-system
+    reason: "godot-hud-system owns the HUD architecture that the cooldown and resource widgets plug into."
+  - type: composes_with
+    target: godot-ui
+    reason: "ui-binding.md points to godot-ui for Control-tree layout and theming."
+  - type: composes_with
+    target: godot-input-handling
+    when: ["the combo is a sequence of button inputs"]
+    reason: "the combo section covers ability-cast chains only; button sequences belong to godot-input-handling."
+  - type: composes_with
+    target: godot-save-load
+    when: ["cooldowns, ranks or levels must persist"]
+    reason: "godot-save-load owns the save file; this skill defines what to save."
+  - type: similar_to
+    target: godot-combat-system
+    reason: "godot-combat-system also covers abilities and cooldowns but centers on hitboxes and damage."
+topics:
+  - id: architecture
+    title: "Three-layer architecture"
+    triggers: ["data in Resources", "AbilityComponent", "signals not coupling"]
+    summary: "Ability Resources hold data, AbilityComponent holds runtime state and drives activation, and signals inform the rest of the game."
+    source: {file: SKILL.md, section: 1. Architecture overview}
+  - id: abilities
+    title: "Abilities, cost, cooldown and cast"
+    triggers: ["try_activate", "ability_failed reason", "resource_pool"]
+    summary: "try_activate checks grant, cooldown, resource cost and can_activate in order, then spends, activates and starts the cooldown; code is in GDScript and C#."
+    source: {file: SKILL.md, section: 2. Abilities (cost / cooldown / cast)}
+  - id: effects
+    title: "Buffs and debuffs"
+    triggers: ["Effect Resource", "EffectHolder", "tick_interval", "on_expire"]
+    summary: "An Effect has on_apply, on_tick and on_expire hooks; EffectHolder tracks elapsed time and removes expired entries after the loop, never during it."
+    source: {file: SKILL.md, section: 3. Buffs & debuffs (timed effects)}
+  - id: checklist
+    title: "Implementation checklist"
+    triggers: ["ability system review", "ability system done"]
+    summary: "7 checks: Resources hold data, activation validates before spending, cooldowns emit signals, effects emit signals, modifiers recompute and clamp, tags gate, HUD binds to signals."
+    source: {file: SKILL.md, section: Implementation checklist}
+  - id: stat-modifiers
+    title: "StatModifier and StatSet"
+    triggers: ["stat_changed", "ADD MULTIPLY OVERRIDE", "clamp_limits", "remove_all_from_source"]
+    summary: "StatSet keeps base values and one modifier per source and stat, computes ADD then MULTIPLY then OVERRIDE, clamps, and emits stat_changed."
+    source: {file: references/stat-modifiers.md, section: "2. StatSet — Base Values, Modifiers, and Computed Final"}
+  - id: stacking-refresh
+    title: "Stacking versus refresh"
+    triggers: ["same source refreshes", "different sources stack"]
+    summary: "Re-applying from the same source replaces the old modifier; different sources stack."
+    source: {file: references/stat-modifiers.md, section: 3. Stacking vs. Refresh}
+  - id: stat-hud
+    title: "Connect stat_changed to the HUD"
+    triggers: ["stat_changed signal", "speed change in movement"]
+    summary: "A stats component connects stat_changed to HUD nodes and movement components."
+    source: {file: references/stat-modifiers.md, section: 4. Connecting stat_changed to the HUD}
+  - id: gameplay-tags
+    title: "GameplayTagContainer"
+    triggers: ["GameplayTagContainer", "has_any", "has_all", "StringName tags"]
+    summary: "A child node stores StringName tags in a Dictionary for O(1) has, add and remove, with any and all queries."
+    source: {file: references/tags-and-conditions.md, section: 1. GameplayTagContainer}
+  - id: tag-gating
+    title: "Required and blocked tags"
+    triggers: ["required_tags", "blocked_tags", "conditions_unmet"]
+    summary: "Ability.can_activate reads the caster's container and fails when a required tag is missing or a blocked tag is present."
+    source: {file: references/tags-and-conditions.md, section: 2. Gating Abilities with Required and Blocked Tags}
+  - id: immunities
+    title: "Effect immunities"
+    triggers: ["immunity_tag", "immune.fire"]
+    summary: "EffectHolder.apply_effect skips an effect when the target has its immunity tag; an empty tag means never immune."
+    source: {file: references/tags-and-conditions.md, section: 3. Effect Immunities}
+  - id: stun-example
+    title: "Stun blocks casting example"
+    triggers: ["StunEffect", "status.stunned", "fireball fails"]
+    summary: "StunEffect adds status.stunned on apply and removes it on expire; a Fireball with that blocked tag fails with conditions_unmet."
+    source: {file: references/tags-and-conditions.md, section: 4. Worked Example — "Stun Blocks Casting"}
+  - id: hud-signals
+    title: "HUD signal contract"
+    triggers: ["init(player)", "never read _cooldowns"]
+    summary: "The HUD binds to 5 component signals through an init(player) call and never reads _cooldowns or _active."
+    source: {file: references/ui-binding.md, section: 1. Signal contract}
+  - id: cooldown-sweep
+    title: "Cooldown sweep"
+    triggers: ["TextureProgressBar radial", "cooldown_started duration"]
+    summary: "A radial TextureProgressBar records the duration on cooldown_started and snaps to zero on cooldown_finished."
+    source: {file: references/ui-binding.md, section: 2. Cooldown sweep with TextureProgressBar}
+  - id: charge-pips
+    title: "Charge pips"
+    triggers: ["charge_pips", "set_charges"]
+    summary: "Pip icons fill and empty as charges are spent and recovered; the caller feeds set_charges."
+    source: {file: references/ui-binding.md, section: 3. Charge pips}
+  - id: effect-icons
+    title: "Buff and debuff icon row"
+    triggers: ["EffectIconRow", "effect_applied", "remaining time label"]
+    summary: "A row builds one icon scene per applied effect and frees it on effect_expired."
+    source: {file: references/ui-binding.md, section: 4. Buff/debuff icon row}
+  - id: hud-wiring
+    title: "Wire the HUD"
+    triggers: ["hud.gd init", "AbilityIcon bind"]
+    summary: "hud.init(player) gets AbilityComponent and EffectHolder nodes and binds the icon and row widgets."
+    source: {file: references/ui-binding.md, section: 5. Wiring it up in the HUD}
+  - id: timer-ownership
+    title: "Where the timers live"
+    triggers: ["duplicate(true)", "resource_local_to_scene", "_physics_process cooldown"]
+    summary: "Runtime values live in a component, not in a shared Resource; if a Resource must hold state, duplicate it per caster or make it local to scene; tick where gameplay runs."
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: Where the timers live}
+  - id: gcd-groups-charges
+    title: "GCD, cooldown groups and charges"
+    triggers: ["CooldownBook", "uses_gcd", "max_charges", "group cooldown"]
+    summary: "CooldownBook.can_use checks the GCD, the group timer and charges; consume starts the timers; movement abilities set uses_gcd to false."
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: "Global cooldown, groups and charges"}
+  - id: combo-finishers
+    title: "Combo finishers"
+    triggers: ["AbilityCombo", "finisher_ready", "finisher_expired"]
+    summary: "A short cast history matches a recipe and makes a normal finisher ability available for a limited time; a combo.finisher_ready tag is an alternative gate."
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: Combo finishers}
+  - id: saving-cooldowns
+    title: "Saving cooldowns"
+    triggers: ["game time vs real time", "absolute end time", "device clock"]
+    summary: "Save seconds left for game-time cooldowns and an absolute end time for real-time ones; save charges with them; do not save the GCD or a ready finisher."
+    source: {file: references/cooldown-rules-charges-and-combos.md, section: Saving cooldowns}
+  - id: xp-curve
+    title: "Experience curve"
+    triggers: ["LevelCurve", "flat_after", "xp_to_next", "level-up reward set_base"]
+    summary: "Cap growth with flat_after and max_level, return 0 at max level, and apply level rewards with set_base, not as modifiers."
+    source: {file: references/progression-and-formulas.md, section: Experience curve}
+  - id: skill-tree
+    title: "Skill tree"
+    triggers: ["SkillDef", "requires", "rank_changed", "respec"]
+    summary: "Per-character ranks with prerequisites, level and point costs; rank_changed grants abilities; a full respec avoids dependency order; check for cycles; save ranks by id and clamp on load."
+    source: {file: references/progression-and-formulas.md, section: Skill tree}
+  - id: derived-stats
+    title: "Derived stats"
+    triggers: ["max health from vitality", "stat_changed recompute"]
+    summary: "Recompute a derived stat when a base stat changes, clamp it, and decide whether current health keeps its fraction or its number."
+    source: {file: references/progression-and-formulas.md, section: Derived stats}
+  - id: damage-formula
+    title: "One damage formula"
+    triggers: ["DamageMath", "armor mitigation curve", "rng passed in"]
+    summary: "One static function does all damage math with an armor curve that never reaches zero and an injected rng so tests repeat."
+    source: {file: references/progression-and-formulas.md, section: One damage formula}
+findings:
+  - code: other
+    severity: medium
+    detail: "The checklist says buff durations refresh or stack by source, but EffectHolder in SKILL.md section 3 has no refresh or stack logic: apply_effect keys _active by effect object only."
+    target: effects
+  - code: other
+    severity: low
+    detail: "Ability.cast_time is exported in section 2, but try_activate never reads it, so no code path delays activation."
+    target: abilities
+  - code: other
+    severity: medium
+    detail: "CooldownBook stores cooldown in its own abilities dictionary, while Ability.cooldown holds the same value; the text does not say which one is the single source of truth."
+    target: gcd-groups-charges
+  - code: other
+    severity: low
+    detail: "The HUD wiring in ui-binding.md section 5 binds only the cooldown icon and the effect row; nothing connects charges_changed from CooldownBook to the charge pips."
+    target: references/ui-binding.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the tag immunities, the stun worked example and the charge pips in the references."
+    target: references/tags-and-conditions.md

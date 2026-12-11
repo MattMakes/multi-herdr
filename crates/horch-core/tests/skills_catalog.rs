@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use horch_core::harness::HarnessKind;
 use horch_core::ids::SkillId;
 use horch_core::roster::{Phase, Roster, Teammate};
-use horch_core::skills::catalog::parse_copied;
+use horch_core::skills::catalog::{content_digest_dir, is_graph_path, parse_copied, Copied};
 use horch_core::skills::{
     self, briefing, BriefingContext, CatalogSource, InvocationPolicy, MaterializedSkills,
     SkillActivationPlan, SkillCatalog, SkillResolution, SupportCheck, BUNDLED_SKILL_EXECUTABLES,
@@ -215,6 +215,62 @@ fn skl_01_bundled_catalog_versions_and_digests() {
     }
 }
 
+fn write_bundled_skill(dir: &Path, id: &str) {
+    let prefix = format!("{id}/");
+    for (path, bytes) in BUNDLED_SKILL_FILES {
+        let Some(rel) = path.strip_prefix(&prefix) else {
+            continue;
+        };
+        let target = dir.join(rel);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, bytes).unwrap();
+        #[cfg(unix)]
+        if BUNDLED_SKILL_EXECUTABLES.contains(path) {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn skills_content_digest_is_the_tree_digest_without_the_graph_folder() {
+    let catalog = SkillCatalog::bundled().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    for entry in catalog.entries() {
+        let id = entry.id.as_str();
+        let dir = tmp.path().join(id);
+        write_bundled_skill(&dir, id);
+        assert_eq!(
+            content_digest_dir(&dir).unwrap(),
+            entry.content_digest,
+            "{id}"
+        );
+    }
+
+    let dir = tmp.path().join("tdd");
+    let before = content_digest_dir(&dir).unwrap();
+    let full = horch_marketplace::integrity::tree_digest(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("graph")).unwrap();
+    std::fs::write(dir.join("graph/logic.yaml"), "nodes: []\n").unwrap();
+    assert_eq!(content_digest_dir(&dir).unwrap(), before);
+    assert_ne!(
+        horch_marketplace::integrity::tree_digest(&dir).unwrap(),
+        full
+    );
+
+    std::fs::write(dir.join("SKILL.md"), "changed\n").unwrap();
+    assert_ne!(content_digest_dir(&dir).unwrap(), before);
+}
+
+#[test]
+fn skills_graph_path_is_the_graph_folder_only() {
+    assert!(is_graph_path("graph/logic.yaml"));
+    assert!(is_graph_path("graph/nested/x.md"));
+    assert!(!is_graph_path("graph.md"));
+    assert!(!is_graph_path("references/graph/x.md"));
+    assert!(!is_graph_path("SKILL.md"));
+}
+
 #[test]
 fn skills_copied_parses() {
     let text = r#"{
@@ -264,17 +320,48 @@ fn skills_verbatim_lists_every_file() {
             continue;
         };
         verbatim += 1;
-        let prefix = format!("{}/", entry.id);
-        for (path, _) in BUNDLED_SKILL_FILES {
-            if let Some(rel) = path.strip_prefix(&prefix) {
-                assert!(
-                    c.copied_files.iter().any(|f| f == rel),
-                    "{path}: verbatim skill holds a file that is not in copied_files"
-                );
-            }
-        }
+        let strays = verbatim_strays(entry.id.as_str(), c, BUNDLED_SKILL_FILES);
+        assert!(
+            strays.is_empty(),
+            "verbatim skill holds files that are not in copied_files: {strays:?}"
+        );
     }
     assert!(verbatim > 0);
+}
+
+fn verbatim_strays(id: &str, copied: &Copied, files: &[(&str, &[u8])]) -> Vec<String> {
+    let prefix = format!("{id}/");
+    files
+        .iter()
+        .filter_map(|(path, _)| path.strip_prefix(&prefix))
+        .filter(|rel| !is_graph_path(rel))
+        .filter(|rel| !copied.copied_files.iter().any(|f| f == rel))
+        .map(|rel| format!("{prefix}{rel}"))
+        .collect()
+}
+
+#[test]
+fn skills_verbatim_ignores_the_graph_folder() {
+    let copied = Copied {
+        copied_files: vec!["SKILL.md".into()],
+        verbatim: true,
+        budget_exempt: None,
+    };
+    let files: [(&str, &[u8]); 3] = [
+        ("demo/SKILL.md", b"body"),
+        ("demo/graph/logic.yaml", b"nodes: []"),
+        ("other/SKILL.md", b"body"),
+    ];
+    assert!(verbatim_strays("demo", &copied, &files).is_empty());
+    let with_stray: [(&str, &[u8]); 3] = [
+        ("demo/SKILL.md", b"body"),
+        ("demo/graph/logic.yaml", b"nodes: []"),
+        ("demo/references/extra.md", b"extra"),
+    ];
+    assert_eq!(
+        verbatim_strays("demo", &copied, &with_stray),
+        ["demo/references/extra.md"]
+    );
 }
 
 #[test]
@@ -331,12 +418,15 @@ fn budget_exempt() -> BTreeSet<String> {
         .collect()
 }
 
-fn skill_sizes() -> BTreeMap<&'static str, (usize, usize)> {
+fn skill_sizes<'a>(files: &[(&'a str, &[u8])]) -> BTreeMap<&'a str, (usize, usize)> {
     let mut sizes: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    for (path, bytes) in BUNDLED_SKILL_FILES {
+    for (path, bytes) in files {
         let Some((id, rel)) = path.split_once('/') else {
             continue;
         };
+        if is_graph_path(rel) {
+            continue;
+        }
         let size = sizes.entry(id).or_default();
         size.1 += bytes.len();
         if rel == "SKILL.md" {
@@ -349,7 +439,7 @@ fn skill_sizes() -> BTreeMap<&'static str, (usize, usize)> {
 #[test]
 fn skills_budget_exempt_only_over_budget() {
     let catalog = SkillCatalog::bundled().unwrap();
-    let sizes = skill_sizes();
+    let sizes = skill_sizes(BUNDLED_SKILL_FILES);
     for entry in catalog.entries() {
         if entry
             .copied
@@ -369,25 +459,23 @@ fn skills_budget_exempt_only_over_budget() {
 #[test]
 fn skills_bundled_size_budget() {
     let exempt = budget_exempt();
-    let mut dirs: BTreeMap<&str, usize> = BTreeMap::new();
-    for (path, bytes) in BUNDLED_SKILL_FILES {
-        let Some((id, rel)) = path.split_once('/') else {
-            continue;
-        };
-        *dirs.entry(id).or_default() += bytes.len();
-        if rel == "SKILL.md" && !exempt.contains(id) {
-            assert!(
-                bytes.len() <= MAX_SKILL_MD_BYTES,
-                "{id}/SKILL.md: {} bytes",
-                bytes.len()
-            );
-        }
-    }
-    for (id, total) in dirs {
+    for (id, (md, total)) in skill_sizes(BUNDLED_SKILL_FILES) {
         if !exempt.contains(id) {
+            assert!(md <= MAX_SKILL_MD_BYTES, "{id}/SKILL.md: {md} bytes");
             assert!(total <= MAX_SKILL_DIR_BYTES, "{id}: {total} bytes");
         }
     }
+}
+
+#[test]
+fn skills_size_budget_ignores_the_graph_folder() {
+    let big = vec![b'x'; MAX_SKILL_DIR_BYTES + 1];
+    let files: [(&str, &[u8]); 3] = [
+        ("demo/SKILL.md", b"body"),
+        ("demo/graph/logic.yaml", &big),
+        ("demo/references/a.md", b"refs"),
+    ];
+    assert_eq!(skill_sizes(&files)["demo"], (4, 8));
 }
 
 const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
@@ -455,14 +543,19 @@ const EXEMPT_FILES: &[&str] = &[
 
 #[test]
 fn skills_bundled_text_only() {
-    for (path, _) in BUNDLED_SKILL_FILES {
-        let Some((id, _)) = path.split_once('/') else {
+    for (path, bytes) in BUNDLED_SKILL_FILES {
+        let Some((id, rel)) = path.split_once('/') else {
             continue;
         };
         if EXEMPT_FROM_TEXT_ONLY.contains(&id) || EXEMPT_FILES.contains(path) {
             continue;
         }
-        assert!(path.ends_with(".md") || path.ends_with(".txt"), "{path}");
+        let graph_yaml = is_graph_path(rel) && path.ends_with(".yaml");
+        assert!(
+            path.ends_with(".md") || path.ends_with(".txt") || graph_yaml,
+            "{path}"
+        );
+        assert!(std::str::from_utf8(bytes).is_ok(), "{path} is not UTF-8");
     }
 }
 

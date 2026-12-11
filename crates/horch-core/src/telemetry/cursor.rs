@@ -1,9 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::query::skill_graph::MeasuredLoad;
+use super::skill_loads::SkillLoadRecord;
 use super::TokenClasses;
 
 pub(crate) const RECENT_IDS: usize = 8;
@@ -139,6 +141,80 @@ fn read_lines(
         }
     }
     Ok(consumed_any)
+}
+
+const SKILL_LOAD_PREFIX: &str = "skill-loads-";
+
+#[derive(Debug, Default)]
+struct TailedLog {
+    cursor: Cursor,
+    loads: Vec<MeasuredLoad>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SkillLoadTail {
+    files: BTreeMap<PathBuf, TailedLog>,
+}
+
+impl SkillLoadTail {
+    pub(crate) fn tick(&mut self, state_root: &Path) -> bool {
+        let paths = skill_load_logs(&super::dir(state_root));
+        let before = self.files.len();
+        self.files.retain(|p, _| paths.contains(p));
+        let mut changed = self.files.len() != before;
+        for path in paths {
+            changed |= self.follow(path);
+        }
+        changed
+    }
+
+    pub(crate) fn loads(&self) -> Vec<MeasuredLoad> {
+        (self.files.values())
+            .flat_map(|t| t.loads.iter().cloned())
+            .collect()
+    }
+
+    fn follow(&mut self, path: PathBuf) -> bool {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return self.files.remove(&path).is_some();
+        };
+        let (dev, ino) = file_identity(&meta);
+        let path_str = path.to_string_lossy().into_owned();
+        let log = self.files.entry(path.clone()).or_default();
+        let c = &log.cursor;
+        let moved = c.dev != dev || c.ino != ino || meta.len() < c.offset || c.path != path_str;
+        if !moved && c.offset == meta.len() {
+            return false;
+        }
+        if moved {
+            log.loads.clear();
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let name = name.unwrap_or_default();
+        let before = log.loads.len();
+        let loads = &mut log.loads;
+        let read = poll_lines_until(&path, &mut log.cursor, |_, at, line| {
+            if let Ok(row) = serde_json::from_str::<SkillLoadRecord>(line) {
+                loads.push(MeasuredLoad::from_cli(format!("{name}:{at}"), row));
+            }
+            true
+        });
+        moved || (read.is_ok() && log.loads.len() != before)
+    }
+}
+
+fn skill_load_logs(dir: &Path) -> BTreeSet<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return BTreeSet::new();
+    };
+    (entries.flatten())
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(SKILL_LOAD_PREFIX) && name.ends_with(".jsonl")
+        })
+        .map(|e| e.path())
+        .collect()
 }
 
 fn reset_if_moved(cursor: &mut Cursor, dev: u64, ino: u64, len: u64, path: String) {

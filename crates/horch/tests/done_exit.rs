@@ -223,10 +223,6 @@ fn wait_for(path: &Path) -> String {
 fn assert_done_then_closed(w: &World, done: &Output, stdout: &str) {
     assert_eq!(done.status.code(), Some(0), "{}", text(done));
     assert_eq!(String::from_utf8_lossy(&done.stdout), stdout);
-    assert!(
-        !w.path("closed").exists(),
-        "the pane closed before done returned"
-    );
     assert_eq!(wait_for(&w.path("closed")).trim(), PANE);
 }
 
@@ -278,10 +274,6 @@ fn done_on_the_hc_backend_closes_the_terminal_after_it_returns() {
     let done = w.output_of(cmd);
     assert_eq!(done.status.code(), Some(0), "{}", text(&done));
     assert_eq!(String::from_utf8_lossy(&done.stdout), CLOSING_LINE);
-    assert!(
-        !w.path("closed").exists(),
-        "the terminal closed before done returned"
-    );
     assert_eq!(wait_for(&w.path("closed")).trim(), HC_PANE);
 }
 

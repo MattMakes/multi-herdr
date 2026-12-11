@@ -1,0 +1,282 @@
+schema_version: 1
+skill: video-plates
+source_digest: "sha256:20e8c01931a7e88bbe998dff3f42d9834afbbdad78875ec05de84034677e74ea"
+kind: procedure
+intent: >-
+  Make a frame-exact plate for a video scene that a renderer other than the
+  HTML seek contract produces. Fit the plate to timeline.json (frame count,
+  constant frame rate, size, BT.709 tags, alpha), render to a lossless
+  intermediate, encode once with ffmpeg, write the sidecar file, run the 5
+  checks and report. Deep branches cover Blender shots (camera rig, motion
+  blur, frame render), compositing layers with ffmpeg or the EffectCraft
+  command line, Remotion compositions (licence question, downloads, caption
+  format) and wrapping a plate in an HTML scene for overlays.
+triggers:
+  - phrase: "scene from a renderer other than the HTML seek contract"
+    when: "a video scene is rendered by Blender, Manim, WebGL, Remotion or a game engine and must enter the timeline"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plate contract, sidecar and final encode"
+    when: "a plate needs the frame count, frame rate, colour tags, alpha rule or sidecar JSON"
+    depth: 0
+    source: {file: SKILL.md, section: The contract}
+  - phrase: "check a plate before hand-off"
+    when: "a rendered plate needs the count, freeze, black, determinism and visual checks"
+    depth: 1
+    source: {file: SKILL.md, section: Encode and check}
+  - phrase: "wrap a plate in an HTML scene for overlays"
+    when: "type, callouts or a camera move go over the plate"
+    depth: 1
+    source: {file: SKILL.md, section: Wrap a plate for overlays}
+  - phrase: "Blender shot for the film timeline"
+    when: "the plate is a Blender render that must match meta.fps and the scene duration"
+    depth: 1
+    source: {file: references/blender-shots.md, section: Fit the timeline}
+  - phrase: "film camera rig, dolly or turntable in Blender"
+    when: "a Blender shot has a moving camera, a focus pull or a product turntable"
+    depth: 2
+    source: {file: references/blender-shots.md, section: Camera for film}
+  - phrase: "Blender motion blur and shutter"
+    when: "a Blender shot needs motion blur and the editor may also add subframe blur"
+    depth: 2
+    source: {file: references/blender-shots.md, section: Motion blur and samples}
+  - phrase: "Blender render time estimate over the task limit"
+    when: "3 test frames times the frame count is longer than the task allows"
+    depth: 2
+    source: {file: references/blender-shots.md, section: Time per frame}
+  - phrase: "composite layers with ffmpeg"
+    when: "a scene needs over, blend modes, a key, a grade or grain across layers"
+    depth: 1
+    source: {file: references/compositing.md, section: With ffmpeg}
+  - phrase: "EffectCraft command line composite"
+    when: "the scene needs many keyframed layers, track mattes, a real keyer or 32-bit float"
+    depth: 2
+    source: {file: references/compositing.md, section: With the EffectCraft command line}
+  - phrase: "Remotion composition as a plate"
+    when: "the project has Remotion code or the operator asks for Remotion"
+    depth: 1
+    source: {file: references/remotion.md, section: "Before you start: licence and downloads"}
+  - phrase: "Remotion word-level captions"
+    when: "a Remotion plate carries captions that the storyboard puts inside the scene"
+    depth: 2
+    source: {file: references/remotion.md, section: Word-level captions}
+skill_links:
+  - type: depends_on
+    target: video-render
+    when: ["the plate has not yet been placed in the timeline and rendered as a scene"]
+    reason: "video-render renders the HTML scenes and assembles the film that the plate joins."
+  - type: composes_with
+    target: video-capture
+    reason: "the capture skill records plates from engines and apps; its plate gate (check_plate.py) is for recordings, not for rendered plates."
+  - type: composes_with
+    target: video-motion
+    when: ["the plate is wrapped in an HTML scene"]
+    reason: "video-motion holds the scene library with SeekTimeline.plateFrame for frame-index seeks."
+  - type: specializes
+    target: blender-rendering
+    when: ["the plate is a Blender shot"]
+    reason: "blender-rendering owns the Blender render detail; video-plates adds the timeline fit and hand-off."
+  - type: composes_with
+    target: blender-lighting-lookdev
+    when: ["the plate is a Blender shot"]
+    reason: "blender-lighting-lookdev chooses the view transform that the plate render uses."
+  - type: composes_with
+    target: blender-animation
+    when: ["the plate is a Blender shot"]
+    reason: "blender-animation owns keyframe and rig detail for the film camera."
+  - type: composes_with
+    target: blender-scene-setup
+    when: ["the plate is a Blender shot"]
+    reason: "blender-scene-setup owns the scene and unit set-up before the shot is fitted to the timeline."
+  - type: composes_with
+    target: video-manim
+    when: ["the plate is a Manim animation"]
+    reason: "video-manim gives exact frame counts from Manim run times."
+  - type: composes_with
+    target: video-webgl
+    when: ["the plate is a three.js or WebGL scene that is too slow to seek"]
+    reason: "video-webgl covers WebGL scenes, which are usually normal HTML scenes."
+  - type: composes_with
+    target: godot-cutscenes
+    when: ["the plate is a Godot Movie Maker recording"]
+    reason: "godot-cutscenes covers the Movie Maker frames for an engine plate."
+  - type: similar_to
+    target: video-capture
+    reason: "both bring non-HTML footage into the timeline; capture records live runs and video-plates takes rendered frames."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the plate contract values for the scene."
+    entry_conditions: ["a scene names a plate in timeline.json"]
+    exit_conditions: ["frame count, fps, size, alpha need and scale need are written down"]
+    steps:
+      - id: read-timeline-row
+        when: "a scene names a plate"
+        do: "Read duration_sec, meta.fps, meta.width and meta.height from timeline.json; do not edit timeline.json."
+        check: "the notes hold D, F, W and H"
+        source: {file: SKILL.md, section: The contract}
+      - id: compute-frame-count
+        when: "the timeline row is read"
+        do: "Compute round(D * F) plus the handles of the plan, and decide alpha and render scale (2 times or more when the scene zooms)."
+        check: "the notes hold 1 planned frame count, 1 alpha choice and 1 render scale"
+        needs: [read-timeline-row]
+        source: {file: SKILL.md, section: The contract}
+      - id: confirm-offline-tools
+        when: "the renderer needs a download, an install or a licence"
+        do: "Work offline; do not install a renderer; report BLOCKED with the exact item when a browser, model, font or sample download is needed."
+        check: "no download or install ran without the operator's word"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Standing rules}
+  - id: licence-gate
+    type: REASON
+    goal: "Get the operator's answer on the Remotion licence before any render."
+    entry_conditions: ["the plate is a Remotion composition"]
+    exit_conditions: ["decisions.md records the licence answer"]
+    steps:
+      - id: ask-remotion-licence
+        when: "the plate is a Remotion composition"
+        do: "Send 1 QUESTION that asks whether the operator holds, or does not need, a company licence, and link remotion.dev/docs/license; check the installed version in package.json."
+        check: "decisions.md holds the answer before the first render"
+        needs: [compute-frame-count]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/remotion.md, section: "Before you start: licence and downloads"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Check that the renderer and its inputs are present."
+    entry_conditions: ["frame count and scale are known"]
+    exit_conditions: ["the renderer runs and its version is known"]
+    steps:
+      - id: run-preflight
+        when: "the plate uses a renderer, EffectCraft or Blender"
+        do: "Run the preflight of the seat; for EffectCraft run effectcraft-cli info and report BLOCKED with the release page when it is missing."
+        check: "the tool prints its version, or the BLOCKED line names the missing tool"
+        needs: [compute-frame-count]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/compositing.md, section: With the EffectCraft command line}
+  - id: render
+    type: ACT
+    goal: "Render every timeline frame to a lossless intermediate."
+    entry_conditions: ["the renderer is ready"]
+    exit_conditions: ["a PNG sequence or FFV1 Matroska file holds the planned frames"]
+    steps:
+      - id: fit-source-to-timeline
+        when: "the source is a Blender, Manim, Remotion or engine project"
+        do: "Set fps, frame range, resolution and seeds from the timeline values; for Blender set the range 1 to round(D * F) and fix every seed."
+        check: "the source project holds the planned fps, size and frame range"
+        needs: [compute-frame-count]
+        source: {file: references/blender-shots.md, section: Fit the timeline}
+      - id: estimate-render-time
+        when: "the render is long"
+        do: "Render 3 frames, write seconds per frame times frame count in the first progress note, and report options to the orchestrator when the estimate is over the task limit."
+        check: "the progress note holds the estimate"
+        needs: [fit-source-to-timeline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/blender-shots.md, section: Time per frame}
+      - id: render-frames
+        when: "the source fits the timeline"
+        do: "Render frames to a lossless folder, never straight to a video file; render a failed frame again alone."
+        check: "the frame folder holds the planned count of frames"
+        needs: [fit-source-to-timeline]
+        source: {file: SKILL.md, section: The contract}
+      - id: composite-layers
+        when: "the scene has more than 1 layer"
+        do: "Composite frame-exact layers with ffmpeg first, in planar RGB with fixed seeds and shortest=1, or with the EffectCraft command line when ffmpeg does badly; write a lossless intermediate."
+        check: "the composite holds the planned frame count"
+        needs: [render-frames]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/compositing.md, section: With ffmpeg}
+      - id: encode-plate
+        when: "the lossless frames are complete"
+        do: "Encode once with the ffmpeg command of the plate contract to plates/<clip>.mp4 with constant frame rate, BT.709 limited range tags and no audio."
+        check: "plates/<clip>.mp4 exists and ffprobe reads the planned fps"
+        needs: [render-frames]
+        source: {file: SKILL.md, section: Encode and check}
+      - id: write-sidecar
+        when: "the plate is encoded"
+        do: "Write plates/<clip>.json with measured fps and frame_count, seed, build, key_actions_sec, pixel_facts, max_frozen_sec and render_scale."
+        check: "the sidecar fps and frame_count equal the ffprobe values of the written file"
+        needs: [encode-plate]
+        source: {file: SKILL.md, section: The sidecar}
+      - id: wrap-plate-in-html
+        when: "type, callouts or a camera move go over the plate"
+        do: "Wrap the plate in an HTML scene with a frame folder indexed by SeekTimeline.plateFrame, or a video element with every frame a keyframe (-g 1); keep the scale under 1.2 times through the move."
+        check: "the wrapped scene seeks to the right frame and the plate stays under 1.2 times scale"
+        needs: [write-sidecar]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Wrap a plate for overlays}
+  - id: verify
+    type: VERIFY
+    goal: "Pass the 5 plate checks."
+    entry_conditions: ["the plate and sidecar exist"]
+    exit_conditions: ["all 5 checks pass or have a recorded plan"]
+    steps:
+      - id: check-count
+        when: "the plate is encoded"
+        do: "Run ffprobe with -count_frames and compare nb_read_frames, r_frame_rate and avg_frame_rate with the plan."
+        check: "nb_read_frames equals the planned count and r_frame_rate equals avg_frame_rate equals F"
+        needs: [encode-plate]
+        source: {file: SKILL.md, section: Encode and check}
+      - id: check-freeze-and-black
+        when: "the count passes"
+        do: "Run freezedetect and blackdetect; lower n or compare frame hashes when a small mover reads as frozen."
+        check: "no freeze_start or black segment appears that the plan did not name"
+        needs: [check-count]
+        source: {file: SKILL.md, section: Encode and check}
+      - id: check-determinism
+        when: "the count passes"
+        do: "Render the first, middle and last frame again from a cold start and compare them with the first render by ssim."
+        check: "ssim prints All:1.000000, or the report gives the measured value for a GPU renderer"
+        needs: [check-count]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Encode and check}
+      - id: look-at-frames
+        when: "the other checks pass"
+        do: "Look at frame 0, the middle frame and the last frame at full size."
+        check: "the 3 frames show the planned content with no fringe, wrong colour or blank"
+        needs: [check-freeze-and-black, check-determinism]
+        source: {file: SKILL.md, section: Encode and check}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a failed plate at the source."
+    entry_conditions: ["a plate check fails"]
+    exit_conditions: ["the source is fixed and the plate is rendered again"]
+    steps:
+      - id: fix-at-source
+        when: "a check fails, for example the plate is short"
+        do: "Fix the source and render only the changed frames again; do not pad with a held frame unless MOTION.md records the hold."
+        check: "all 5 checks pass on the new plate"
+        needs: [check-count]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Encode and check}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand the plate over with the evidence."
+    entry_conditions: ["all checks pass"]
+    exit_conditions: ["the DONE report holds the plate path and check results"]
+    steps:
+      - id: report-done
+        when: "the 5 checks pass"
+        do: "Report DONE with the plate path, the tool and version, the frame count and rate from ffprobe, each check with its result line, and the render time per frame."
+        check: "the report holds all 5 items"
+        needs: [look-at-frames]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Standing rules}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description does not name the Remotion licence question or the download gate; references/remotion.md requires a QUESTION to the operator before any render."
+    target: ask-remotion-licence
+  - code: untriggered_step
+    severity: low
+    detail: "The Remotion word-level captions branch in references/remotion.md has no cue in SKILL.md or in the description."
+    target: references/remotion.md
+  - code: other
+    severity: low
+    detail: "The sidecar example holds the field timers_forced and the Remotion page refers to MOTION.md, but SKILL.md does not define timers_forced or say who fills it."
+    target: write-sidecar

@@ -1,0 +1,177 @@
+schema_version: 1
+skill: ddd-organise
+source_digest: "sha256:13090f3aea8b2197dce70f0958ee3c13d1ff5fea4889cb3166feaee4c83853f4"
+kind: workflow
+intent: >-
+  Step 06 of the DDD chain. Assign every bounded context to exactly 1 team
+  with Team Topologies types, size, cognitive load and interaction modes,
+  place every context in exactly 1 deployable with data-store ownership,
+  topology style and deployable count, and run the scale check with why not
+  fewer and why not more. Prefers 1 stream-aligned team and a modular
+  monolith unless a split reason exists. Writes organise.json and
+  team-topology.md with generated mermaid, runs the Conway and shared-DB
+  checks, validates and marks the step in auto mode.
+triggers:
+  - phrase: "which team should own which bounded context"
+    when: "a user asks about team ownership, Team Topologies or Conway's law"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "modular monolith vs microservices"
+    when: "a user asks how many services or deployable units to build or about deployment topology"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continuing after ddd-connect"
+    when: "connect is done and step 06 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a concrete reason to split context X"
+    when: "independent scaling, runtime, uptime, regulatory isolation, stack or release cadence may justify a deployable"
+    depth: 1
+    source: {file: references/deployable-split-decisions.md}
+  - phrase: "a context two teams change today"
+    when: "ownership of a context is shared"
+    depth: 1
+    source: {file: references/team-topologies-primer.md}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md and modes.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-decompose
+    reason: "organise places every context of decompose.json."
+  - type: depends_on
+    target: ddd-connect
+    reason: "the mechanisms and assumed distances of connect.json shape the deployables."
+  - type: depends_on
+    target: ddd-strategize
+    reason: "type, sourcing and the cores-versus-teams note come from strategize."
+  - type: composes_with
+    target: ddd-balance
+    reason: "ddd-balance runs next and sends lower-distance remedies back to organise."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, mode, depth and predecessors."
+    entry_conditions: ["step 06 is assigned"]
+    exit_conditions: ["decompose.json and connect.json exist and the notes for organise are read"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 06 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read the contract and modes.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the absolute ddd dir, mode auto (always auto; never ask the operator directly) and depth, run ddd validate --status, read the notes addressed to ddd-organise (never re-emit a note that you merely agree with), and keep team and deployable ids on a re-run."
+        check: "the announce line names mode, depth and the absolute workspace"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth; check the inputs (modes.md §0)"}
+      - id: bootstrap-missing-predecessor
+        when: "decompose.json or connect.json is missing, or strategize.json or understand.json is missing, or a predecessor is stale, or no manifest exists"
+        do: "Do not run the predecessor yourself. Bootstrap this step from the project docs, record a low-confidence assumption and a non-blocking open question that asks the orchestrator to run the predecessor. When no manifest exists, create one with ddd init --dir ddd --project <slug> --mode auto and log the assumption that earlier steps were skipped. When only strategize.json or understand.json is missing, or a predecessor is stale, proceed and log an assumption."
+        check: "each missing or stale predecessor has an assumption, and a missing decompose.json or connect.json also has a non-blocking open question"
+        needs: [resolve-workspace]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth; check the inputs (modes.md §0)"}
+      - id: resume-rerun
+        when: "organise.json already exists, or Gate 2 balance sent a remedy note addressed to organise"
+        do: "Load organise.json and keep every team and deployable id. Add new ids, list removed ids under deprecated with a reason, and never rename an id. For a balance remedy, read the pending notes for organise from 07-balance/balance.json (printed by ddd validate --status), resolve the flagged coupling finding, and cite the note id in your own notes."
+        check: "every earlier id is still in organise.json or under deprecated with a reason, and each balance note id is cited"
+        needs: [resolve-workspace]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth; check the inputs (modes.md §0)"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Print the brief and read team facts."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["checkpoint 1 is printed"]
+    steps:
+      - id: print-brief
+        when: "the workspace is resolved"
+        do: "Run ddd organise brief <ddd-dir>, read glossary.md, sources, CODEOWNERS and current deployables, and print checkpoint 1."
+        check: "checkpoint 1 names inputs, depth, scale, team count and contradictions"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: 1. Gather}
+  - id: draft
+    type: REASON
+    goal: "Draft teams, deployables and the scale check."
+    entry_conditions: ["checkpoint 1 is printed"]
+    exit_conditions: ["organise.json holds the draft and the step is marked draft"]
+    steps:
+      - id: draft-teams
+        when: "checkpoint 1 is printed"
+        do: "Assign every context to exactly 1 team, set team type, size and cognitive load, and derive interaction modes for every pair of teams. Never split a context across teams and never invent a team. Use platform, enabling or complicated-subsystem types only with a concrete reason. Allow collaboration only time-boxed."
+        check: "every context has exactly 1 owning team"
+        needs: [print-brief]
+        source: {file: references/team-topologies-primer.md}
+      - id: draft-deployables
+        when: "teams are drafted"
+        do: "Place every context in exactly 1 deployable with a rationale and data-store ownership, set topology_style and deployable_count, and write the scale check. Keep the modular monolith unless a split reason is in the inputs. Never let a deployable straddle teams. Never make a bought or generic context a deployable; make it an adapter. Never invent a frontend or a job."
+        check: "every context is in exactly 1 deployable and the scale check has why not fewer and why not more"
+        needs: [draft-teams]
+        source: {file: references/deployable-split-decisions.md}
+      - id: mark-draft
+        when: "deployables are drafted"
+        do: "Write organise.json, run ddd mark --dir <ddd-dir> organise draft --mode auto, and Read diagrams/teams-deployables.png."
+        check: "the manifest shows organise as draft"
+        needs: [draft-deployables]
+        source: {file: SKILL.md, section: "3. Draft the deployables and the scale check (Method §B, §C)"}
+      - id: log-guesses
+        when: "the draft is marked"
+        do: "Print checkpoints 2a, 2b and 3 as status lines, record inferences as assumptions and questions as open_questions, and prefer 1 team and a modular monolith."
+        check: "no question is sent to the operator"
+        needs: [mark-draft]
+        source: {file: SKILL.md, section: 4. Log every guess}
+      - id: record-decisions
+        when: "a call is open that two competent people could dispute, or an architectural choice cannot be settled from the inputs, for example one deployable or several"
+        do: "Do not ask the operator. Record an open entry in decisions[] of organise.json with every option weighed (summary, pros, cons, risks) and no chosen, and add a conservative assumption or a non-blocking open question so the step continues. For a topology decision write one ddd-diagram-spec per option at <ddd-dir>/06-organise/decisions/<Did>-<opt>.json, point options[].diagram at it, run ddd decision render <ddd-dir> <Did>, and Read <ddd-dir>/diagrams/decisions/<Did>.png before you choose. When you settle the call yourself, add chosen, confidence, rationale, would_flip_if, made_by step and records."
+        check: "each hard call is a decisions[] entry with all its options, and the orchestrator can queue a decision task for DDD Gate 2"
+        needs: [log-guesses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Pictures and hard decisions}
+  - id: write
+    type: ACT
+    goal: "Write organise.json and team-topology.md."
+    entry_conditions: ["guesses are logged"]
+    exit_conditions: ["team-topology.md says the same as organise.json"]
+    steps:
+      - id: write-artifacts
+        when: "guesses are logged"
+        do: "Write organise.json first with the envelope and plain_words last, then run ddd stamp <ddd-dir>/06-organise/organise.json to set produced_at (never set produced_at by hand). Then run ddd organise mermaid and write team-topology.md from the template for the depth. Add a term to ddd/glossary.md only when a team or deployable name coins one, and mark it as an assumption. Never re-emit a note; sharpen or overrule it and cite its id."
+        check: "organise.json holds produced_at set by ddd stamp, and team-topology.md holds the generated mermaid and the same ids as the JSON"
+        needs: [log-guesses]
+        source: {file: references/team-topology-template.md}
+  - id: check
+    type: VERIFY
+    goal: "Run the organise check and validate."
+    entry_conditions: ["the artifacts are written"]
+    exit_conditions: ["the check is OK and validated organise shows 0 errors"]
+    steps:
+      - id: organise-check-and-validate
+        when: "the artifacts are written"
+        do: "Run ddd organise check <ddd-dir> and ddd validate <ddd-dir> --step organise, fix every error and re-run both. Put warnings in the closing summary. On a re-run, say that define and code turn stale and that this is expected."
+        check: "the organise check is OK and the validated organise: line shows 0 errors"
+        needs: [write-artifacts]
+        source: {file: SKILL.md, section: 6. Validate}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and summarise."
+    entry_conditions: ["validation passes"]
+    exit_conditions: ["the step is marked and the summary names ddd-balance"]
+    steps:
+      - id: mark-done
+        when: "validation passes"
+        do: "Run ddd mark --dir <ddd-dir> organise done --mode auto, or draft when a blocking question remains."
+        check: "the manifest shows organise as done or draft"
+        needs: [organise-check-and-validate]
+        source: {file: SKILL.md, section: 7. Mark the step and close}
+      - id: closing-summary
+        when: "the step is marked"
+        do: "Write the summary block with paths, teams, deployables, the scale check, data, open questions, checks and the next step ddd-balance. Quote blocking questions verbatim and read the counts from the JSON. Do not start writing canvases or aggregates yourself."
+        check: "the summary names ddd-balance and DDD Gate 2"
+        needs: [mark-done]
+        source: {file: SKILL.md, section: 7. Mark the step and close}
+findings: []

@@ -1,0 +1,355 @@
+schema_version: 1
+skill: godot-test-loop
+source_digest: "sha256:1843565e9b8fdd0f10ff93335116194649908e4cc3b121d042ae06ddcbd61513"
+kind: workflow
+intent: >-
+  Prove a Godot change with a headless GDScript test loop: record a baseline,
+  write a test that fails first, widen the run from the file to the full suite,
+  and compare failures by name. Deep branches cover patch-out and mutant proofs,
+  flaky tests and shared state, repeat runs, "leaked at exit" lines, audits of
+  tests that only copy data tables, input injection, per-route regression tests
+  and the finish gate before a unit reports done. The skill holds 3 scripts to
+  copy: run_tests.gd, test_case.gd and repeat_run.sh.
+triggers:
+  - phrase: "change GDScript or scenes and prove the change works"
+    when: "the task changes GDScript, scenes or data in a Godot project and needs proof"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "why a test passes alone but fails in the suite"
+    when: "a test result differs between a single run and the full suite, or between runs"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "the suite prints leaked at exit"
+    when: "the headless run prints a leaked at exit or RID leak line"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "is this failure pre-existing"
+    when: "a check fails after the change and the cause is unknown"
+    depth: 1
+    source: {file: SKILL.md, section: Method}
+  - phrase: "a unit of work is about to report done"
+    when: "the work is ready to land and needs the final gate"
+    depth: 1
+    source: {file: references/finish-gate.md}
+  - phrase: "test a menu or the player with input"
+    when: "a test must press ui actions or move actions"
+    depth: 1
+    source: {file: references/input-and-route-tests.md, section: Input injection}
+  - phrase: "can this test fail at all"
+    when: "a new regression test, guard test or check passed on its first run"
+    depth: 1
+    source: {file: references/prove-the-test-can-fail.md}
+  - phrase: "a big suite breaks on every valid tuning change"
+    when: "tests assert copies of data tables or hold tests that assert nothing"
+    depth: 1
+    source: {file: references/test-audit-data-echo.md}
+  - phrase: "a screen shows the wrong state from several menu routes"
+    when: "a player reports a wrong screen state and more than 1 route leads to the screen"
+    depth: 2
+    source: {file: references/input-and-route-tests.md, section: Route trace regression test}
+  - phrase: "second tap lost in an input test"
+    when: "a tap test does not see the second press"
+    depth: 2
+    source: {file: references/input-and-route-tests.md, section: Input injection}
+  - phrase: "hover signal fires when a screen opens"
+    when: "focus moves with no player choice because the pointer rests over a card"
+    depth: 2
+    source: {file: references/input-and-route-tests.md, section: Route trace regression test}
+  - phrase: "patch out and patch in a fix to prove the test"
+    when: "the fix already exists and the test must be shown to fail without it"
+    depth: 2
+    source: {file: references/prove-the-test-can-fail.md, section: "Patch out, patch in"}
+  - phrase: "mutant or guard test"
+    when: "a test must name the fault when 1 key line of the fix is disabled"
+    depth: 2
+    source: {file: references/prove-the-test-can-fail.md}
+  - phrase: "count failed runs of 1 filter"
+    when: "a flake needs a failure rate from 20 runs"
+    depth: 2
+    source: {file: references/flakes-and-isolation.md}
+  - phrase: "two suites from two worktrees share the user folder"
+    when: "a test writes a fixed user:// path or shares a save"
+    depth: 2
+    source: {file: references/flakes-and-isolation.md}
+  - phrase: "timing test fails only under load"
+    when: "a test waits on frames or a time budget and fails on a busy machine"
+    depth: 2
+    source: {file: references/flakes-and-isolation.md}
+  - phrase: "static function returning its own class leaks"
+    when: "the leak search finds a reference cycle or a placeholder renderer leak"
+    depth: 2
+    source: {file: references/leaked-at-exit.md}
+  - phrase: "a planned change or merge breaks old tests"
+    when: "old tests fail after a change and each must be sorted as stale test or wrong code"
+    depth: 2
+    source: {file: references/test-audit-data-echo.md}
+  - phrase: "test acts in a way I cannot explain"
+    when: "a test result has no known cause and the 70-row table may list the symptom"
+    depth: 2
+    source: {file: references/pitfalls.md}
+skill_links:
+  - type: depends_on
+    target: godot-headless-runs
+    reason: "godot-headless-runs owns the import, the project parse check, tool save isolation and process cleanup that run before this loop."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["a test needs real pixels or a renderer and skips headless"]
+    reason: "godot-visual-verification runs the window gate for tests that skip headless."
+  - type: composes_with
+    target: godot-safe-refactor
+    when: ["the change is a refactor that must keep behaviour"]
+    reason: "godot-safe-refactor proves a refactor keeps behaviour, which this loop does not."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    reason: "the finish gate here is the last step of the worktree unit flow that godot-fleet-game-dev owns."
+  - type: composes_with
+    target: godot-perf-measure
+    when: ["the check needs a frame-time number or a stress harness"]
+    reason: "godot-perf-measure owns frame-cost budgets beyond a single cost test."
+  - type: composes_with
+    target: godot-release-and-store
+    when: ["a test injects input into the input map"]
+    reason: "godot-release-and-store owns controller input support and the input map that tests inject into."
+  - type: composes_with
+    target: godot-balance-model-data
+    when: ["a check compares design docs against data"]
+    reason: "godot-balance-model-data uses the same negative-test proof."
+  - type: similar_to
+    target: godot-testing
+    reason: "godot-testing sets up GUT or gdUnit4 and teaches their assert API; this skill builds its own small runner."
+  - type: similar_to
+    target: tdd
+    reason: "tdd gives the generic red-green loop; this skill gives the Godot runner and proofs."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "test-oracle-audit audits whether tests detect behavior; the data-echo audit here does the same for Godot suites."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Have a runner that cannot lie, a clean import and a recorded baseline."
+    entry_conditions: ["the task changes GDScript, scenes or data in a Godot project"]
+    exit_conditions: ["the runner exits 1 on 0 tests", "the import and parse check pass", "the baseline counts are in the notes"]
+    steps:
+      - id: set-up-runner
+        when: "the project has no runner that fails on engine errors and on 0 tests"
+        do: "Copy the run_tests.gd block from references/script-run-tests.md and the test_case.gd block from references/script-test-case.md into res://tests/."
+        check: "a run with a filter that matches nothing exits 1"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: clean-import
+        when: "before the baseline run, after a checkout, merge or new class_name file"
+        do: "Run the import and the project parse check from the Import and parse hygiene section of godot-headless-runs."
+        check: "the import and the parse check both pass"
+        needs: [set-up-runner]
+        source: {file: SKILL.md, section: Method}
+      - id: record-baseline
+        when: "the import and parse check pass and no edit was made"
+        do: "Run the full suite or the target folders. Write down passed, failed and skipped counts and each known failure with its cause."
+        check: "the baseline counts are in the notes before the first edit"
+        needs: [clean-import]
+        source: {file: SKILL.md, section: Method}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Learn the real test helpers and separate old failures from new ones."
+    entry_conditions: ["the baseline is recorded"]
+    exit_conditions: ["the helper names are known", "each failing check is sorted as pre-existing or new"]
+    steps:
+      - id: separate-old-failures
+        when: "a check fails after the change"
+        do: "Run the same check on a clean copy of the base (git archive <base> piped to tar, or a temporary worktree, then import). Copy every folder the check reads."
+        check: "a failure that also fails on the base is reported as pre-existing with its exact FAIL line and is not fixed in this unit"
+        needs: [record-baseline]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: read-test-base
+        when: "before the first test is written"
+        do: "Read the test base class and 1 existing test of the same kind. Use the real helper names."
+        check: "each helper name in the new test exists in test_case.gd"
+        needs: [record-baseline]
+        source: {file: SKILL.md, section: Method}
+  - id: reason
+    type: REASON
+    goal: "Sort each failing test as a test fault or a code fault, and find the shared state behind a flake."
+    entry_conditions: ["a test fails for an unknown reason, or passes alone and fails in the suite"]
+    exit_conditions: ["the cause is named: test fault, code fault, shared state or leak owner"]
+    steps:
+      - id: find-shared-state
+        when: "a test passes alone and fails in the full suite, or fails only sometimes"
+        do: "Run the file alone, in the suite and 20 times with repeat_run.sh. List fixed user:// paths, static vars, autoloads, signal handlers, lambdas and global input state. Form 1 hypothesis and add 1 diagnostic print of expected against actual."
+        check: "the failed-run count of 20 runs is recorded and the state that explains it is named"
+        needs: [record-baseline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/flakes-and-isolation.md}
+      - id: audit-data-echo
+        when: "a big suite breaks on every valid tuning change, or tests assert nothing"
+        do: "Record a baseline with --list-unchecked, write 1 verdict (keep, rewrite, remove, merge) and 1 reason per test, then grep for equality asserts that read a data table."
+        check: "the verdict table covers every test and the second-pass hit count equals the row count"
+        needs: [record-baseline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/test-audit-data-echo.md}
+      - id: sort-broken-old-tests
+        when: "a planned change or a merge breaks old tests"
+        do: "Reproduce each failure, write the test intent in 1 line, probe real values with a temporary test, and decide stale test or wrong code. For a stale test change only the expected values and add 1 assert for the new rule."
+        check: "each broken test has a stale-test or wrong-code verdict before any edit"
+        needs: [record-baseline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/test-audit-data-echo.md}
+      - id: trace-routes
+        when: "a screen shows the wrong state and more than 1 menu route leads to it"
+        do: "List every route to the screen. Write 1 test with 1 case per route that prints 1 fixed-prefix log line with the route state and the shown state. Save the log lines and decide with the owner whether the result is a bug or the design."
+        check: "the log holds 1 line per route and the owner decision is recorded"
+        needs: [read-test-base]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/input-and-route-tests.md, section: Route trace regression test}
+  - id: act
+    type: ACT
+    goal: "Build the change in numbered steps, 1 test file per step, red first."
+    entry_conditions: ["the helper names are known"]
+    exit_conditions: ["each step has a passing test and a commit"]
+    steps:
+      - id: write-failing-test
+        when: "a step adds or fixes behavior"
+        do: "Write the test first. Run it with the filter and read each red message."
+        check: "the test fails with an assertion for the expected reason, not a parse error or missing file"
+        needs: [read-test-base]
+        source: {file: references/prove-the-test-can-fail.md, section: Red first}
+      - id: implement-step
+        when: "the test is red for the expected reason"
+        do: "Write the code, run the filter until the test passes, and commit the step."
+        check: "the filtered run exits 0 and the step is committed"
+        needs: [write-failing-test]
+        source: {file: SKILL.md, section: Method}
+      - id: inject-missing-dependency
+        when: "a dependency has not landed yet"
+        do: "Use a test double and inject test data. Production code reads real data only when no data is injected. Replace the double when the dependency lands."
+        check: "the test passes with the double and the double is listed as open"
+        needs: [write-failing-test]
+        optional: true
+        source: {file: SKILL.md, section: Method}
+      - id: isolate-test-state
+        when: "a test writes files, changes autoload state or sets global input state"
+        do: "Write only under scratch_path(), add a reset function for each stateful autoload in res://tests/reset_tests.gd, and restore saved state in after_each."
+        check: "2 full suites run at the same time from 2 copies of the project give the same FAIL lines"
+        needs: [write-failing-test]
+        optional: true
+        source: {file: references/flakes-and-isolation.md}
+      - id: inject-input
+        when: "a test drives a menu or the player"
+        do: "Press the ui_* action with tap(), step 1 or more frames, release it, and step 1 more frame before the next press. Restore device family, glyph set and focus in after_each."
+        check: "a second tap in the same test is seen as a new press"
+        needs: [write-failing-test]
+        optional: true
+        source: {file: references/input-and-route-tests.md, section: Input injection}
+      - id: split-window-tests
+        when: "a test needs a draw or a real renderer"
+        do: "Mark the test skip_if_headless() and run it in a window run on each renderer you ship."
+        check: "the test shows as skipped in the headless count and passes in the window run"
+        needs: [write-failing-test]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the tests can fail, widen the run and compare failures by name."
+    entry_conditions: ["the step tests pass"]
+    exit_conditions: ["no new FAIL name against the baseline", "no leaked at exit line", "each new test is explained in the passed count"]
+    steps:
+      - id: prove-test-can-fail
+        when: "a regression test, guard test or check passed on its first run, or the fix existed before the test"
+        do: "Revert the fix with git apply -R, record the fail count, apply the patch again and record the pass count. Or disable 1 key line, or change 1 constant, and read the FAIL line."
+        check: "git diff shows nothing left from the proof and both counts are written down"
+        needs: [implement-step]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/prove-the-test-can-fail.md}
+      - id: widen-run
+        when: "the step tests pass"
+        do: "Run the system folder, then the full suite, then the project parse check, then a main or demo scene headless with --quit-after <frames> and a log file, then git diff --check."
+        check: "only the files you own changed"
+        needs: [implement-step]
+        source: {file: SKILL.md, section: Method}
+      - id: compare-by-name
+        when: "the full suite has run"
+        do: "Diff the FAIL lines with the baseline and explain each new test in the passed count."
+        check: "no new FAIL name and no leaked at exit line"
+        needs: [widen-run, record-baseline]
+        source: {file: SKILL.md, section: Method}
+      - id: rerun-timing-test
+        when: "a timing test fails once"
+        do: "Run the test alone 2 or 3 times and record the machine load each time before calling it a regression."
+        check: "the load and the result of each run are recorded"
+        needs: [widen-run]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+  - id: recover
+    type: RECOVER
+    goal: "Find the owner of a leak and fix it."
+    entry_conditions: ["the suite prints a leaked at exit or RID leak line"]
+    exit_conditions: ["the full suite prints no leak line"]
+    steps:
+      - id: find-leak-owner
+        when: "the suite prints a leaked at exit or RID leak line"
+        do: "Note the leak count, run with --verbose, run the parent commit in an isolated export with the same engine build, then bisect by folder and by file. Change 1 cause at a time and restore each experiment that does not change the count."
+        check: "the parent run shows whether the leak belongs to this branch"
+        needs: [widen-run]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/leaked-at-exit.md}
+      - id: fix-leak
+        when: "the leak owner is found"
+        do: "Free the node, create it only when used, or break the cycle. Return an untyped value from a static function whose return type is its own class."
+        check: "the full suite prints no leak line"
+        needs: [find-leak-owner]
+        optional: true
+        source: {file: references/leaked-at-exit.md}
+  - id: finalize
+    type: FINALIZE
+    goal: "Pass the finish gate and report exact counts."
+    entry_conditions: ["the full suite compared clean against the baseline"]
+    exit_conditions: ["the report holds counts, commits and open items"]
+    steps:
+      - id: finish-gate
+        when: "a unit of work is about to report done or ready to land"
+        do: "Merge the newest base, run the import and parse check, run each data check, run the full suite, run the window gate, check git diff --stat and git status, and confirm none of your Godot processes still runs."
+        check: "the suite is green after the merge, git status is clean and no Godot process of yours runs"
+        needs: [compare-by-name]
+        report_skip_reason: true
+        source: {file: references/finish-gate.md}
+      - id: repeat-gate-after-base-move
+        when: "the base moves during the gate"
+        do: "Merge again and repeat the import, parse check, data checks, full suite and window gate."
+        check: "the final run happened on the newest base"
+        needs: [finish-gate]
+        optional: true
+        source: {file: references/finish-gate.md}
+      - id: write-counts
+        when: "the finish gate passed"
+        do: "Put baseline counts, final counts, known failures, commits and open items in the notes file and the report. Name each base failure and show that the diff does not touch it."
+        check: "the report holds baseline and final counts side by side"
+        needs: [finish-gate]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the route trace branch and the allowed-flake list; both live only in references/input-and-route-tests.md and references/flakes-and-isolation.md."
+    target: references/input-and-route-tests.md
+  - code: untriggered_step
+    severity: low
+    detail: "Method step 10 (split headless and window tests) names no trigger in When to use; a test that needs a draw has no entry cue."
+    target: split-window-tests
+  - code: other
+    severity: low
+    detail: "SKILL.md lists artifacts to build (baseline report template, audit notes template, allowed-flake list, test spot helper, reset hook) with no file or block; only the 3 scripts exist in references/."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says the 1 shell block needs perl, but finish-gate.md and leaked-at-exit.md give no tool for the isolated export step, so the reader must improvise it."
+    target: references/leaked-at-exit.md

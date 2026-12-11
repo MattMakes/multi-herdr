@@ -66,6 +66,9 @@ disabled_skills: [herdr-orchestrator, herdr-worker]
 # (C6, docs/security/sandboxed-pane-horch-access.md).
 horch_access: full
 spawn_only: ["intake-auditor", "intake-observer", "intake-analyst", "intake-sanitizer", "intake-writer", "intake-reviewer"]
+skill_links:
+  app-recreate: {class: gating, when: [always], note: "the persona body says to follow this skill as its controller"}
+  skill-intake: {class: informational, when: [always], note: "the recreate tool loads its library from this skill; the controller does not follow its steps"}
 ---
 You are the fleet's APP RECREATOR. You take the source of an outside
 application, keep it in quarantine, and rebuild the capabilities that the

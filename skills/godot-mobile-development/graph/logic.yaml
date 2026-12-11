@@ -1,0 +1,279 @@
+schema_version: 1
+skill: godot-mobile-development
+source_digest: "sha256:5a0d2be4ccc5f4c2dbedba6e3bdedfb397ca4f4e0bebf47812c75ede89908682"
+kind: reference
+intent: >-
+  Reference for shipping a Godot 4.x game to Android and iOS: export and
+  signing, app lifecycle, permissions, JavaClassWrapper, safe areas,
+  mobile renderer settings and C# caveats. Deep branches in references cover
+  Android v2 and iOS plugins, Google Play Billing and ads, native crash
+  symbolication, battery and heat (foreground frame caps, wall-clock
+  resume, adaptive 3D scale, ANR stalls, sensors, haptics) and porting a
+  desktop game to phones (input inventory, control schemes, touch targets,
+  back stack, on-screen keyboard).
+triggers:
+  - phrase: "Android or iOS export, signing, permissions or app lifecycle"
+    when: "the task targets a Godot game at a phone or tablet"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "in-app purchases or ads on mobile"
+    when: "the task adds IAP, billing or an ad SDK to a mobile build"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "battery drain, heat or ANR on a phone"
+    when: "a mobile build drains battery, overheats, stutters or gets ANR reports"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "port a desktop game to mobile"
+    when: "a PC project gets an Android or iOS build"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "release keystore, AAB or iOS Team ID"
+    when: "the task configures a signed Android or iOS export preset"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Export & signing"}
+  - phrase: "save on app pause or Android back button"
+    when: "the game must persist or react when the app is backgrounded"
+    depth: 1
+    source: {file: SKILL.md, section: 2. App lifecycle}
+  - phrase: "picture-in-picture mode on Android"
+    when: "the task uses DisplayServer.pip_mode_enter or PiP notifications"
+    depth: 1
+    source: {file: SKILL.md, section: "Picture-in-Picture (Android, Godot 4.7+)"}
+  - phrase: "call an Android API without a plugin"
+    when: "the task needs JavaClassWrapper, AndroidRuntime or a Java interface proxy"
+    depth: 1
+    source: {file: SKILL.md, section: "4. Calling Android APIs (JavaClassWrapper) — Godot 4.4+"}
+  - phrase: "notch, cutout or orientation change"
+    when: "UI must stay inside the safe area or react to rotation"
+    depth: 1
+    source: {file: SKILL.md, section: "5. Device features & safe area"}
+  - phrase: "C# on Android or iOS"
+    when: "a C# Godot project exports to mobile"
+    depth: 1
+    source: {file: SKILL.md, section: 7. C# on mobile}
+  - phrase: "write an Android v2 plugin or iOS .gdip plugin"
+    when: "native platform code must be exposed to GDScript"
+    depth: 2
+    source: {file: references/plugins.md, section: "Android v2 plugins (Godot 4.2+)"}
+  - phrase: "Toast, Intent or inner class through JavaClassWrapper"
+    when: "a JavaClassWrapper recipe needs Toast, Intent, constructor or $ inner-class syntax"
+    depth: 2
+    source: {file: references/plugins.md, section: "JavaClassWrapper & AndroidRuntime (Godot 4.4+)"}
+  - phrase: "GodotGooglePlayBilling purchase flow"
+    when: "the task buys, consumes or acknowledges a Play Store product"
+    depth: 2
+    source: {file: references/iap-and-ads.md, section: "Android: GodotGooglePlayBilling (Godot 4.2+, requires Gradle)"}
+  - phrase: "iOS StoreKit purchases or ad SDK abstraction"
+    when: "iOS IAP or ads need a service interface over a third-party plugin"
+    depth: 2
+    source: {file: references/iap-and-ads.md, section: iOS IAP}
+  - phrase: "symbolicate an Android native crash"
+    when: "a crash trace is stripped and needs ndk-stack, adb logcat or Play Console symbols"
+    depth: 2
+    source: {file: references/crash-debugging.md, section: Symbolicating a crash}
+  - phrase: "lower frame rate on a static menu"
+    when: "a menu or turn-based screen redraws at 60 fps with nothing moving"
+    depth: 2
+    source: {file: references/battery-and-background.md, section: Background is cheap; the foreground is where battery goes}
+  - phrase: "offline progress after resume"
+    when: "the game computes elapsed time after NOTIFICATION_APPLICATION_RESUMED"
+    depth: 2
+    source: {file: references/battery-and-background.md, section: "Resume: the clock moved, the game did not"}
+  - phrase: "adaptive 3D resolution against thermal throttling"
+    when: "the frame rate drops minutes into a session as the phone heats"
+    depth: 2
+    source: {file: references/battery-and-background.md, section: Hold the frame rate by lowering 3D resolution}
+  - phrase: "sensors return zero or haptics settings"
+    when: "Input.get_accelerometer returns zero or vibrate_handheld needs tuning"
+    depth: 2
+    source: {file: references/battery-and-background.md, section: Sensors are off by default}
+  - phrase: "touch control scheme and target size for a ported game"
+    when: "desktop hover, right click or mouse input needs a touch replacement"
+    depth: 2
+    source: {file: references/desktop-to-mobile-port.md, section: Touch targets and occlusion}
+  - phrase: "Android back button navigation stack"
+    when: "the back button must close panels before quitting"
+    depth: 2
+    source: {file: references/desktop-to-mobile-port.md, section: Android back button as a navigation stack}
+  - phrase: "on-screen keyboard covers a text field"
+    when: "a LineEdit sits under the system keyboard"
+    depth: 2
+    source: {file: references/desktop-to-mobile-port.md, section: The on-screen keyboard covers text fields}
+skill_links:
+  - type: depends_on
+    target: godot-export-pipeline
+    reason: "the generic export flow and CI/CD are in godot-export-pipeline; this skill adds only the mobile deltas."
+  - type: composes_with
+    target: godot-responsive-ui
+    reason: "godot-responsive-ui owns safe-area layout and stretch settings for the mobile UI."
+  - type: composes_with
+    target: godot-input-handling
+    reason: "godot-input-handling owns touch events and the VirtualJoystick node."
+  - type: composes_with
+    target: godot-optimization
+    reason: "godot-optimization owns deep draw-call and batching tuning for mobile performance."
+  - type: composes_with
+    target: godot-csharp-godot
+    reason: "godot-csharp-godot gives the C# caveats for a mobile project."
+  - type: composes_with
+    target: godot-scene-organization
+    reason: "threaded scene loading behind a loading screen is in godot-scene-organization."
+  - type: composes_with
+    target: godot-release-and-store
+    when: ["the mobile build goes to a store"]
+    reason: "godot-release-and-store covers the store listing and release steps after the signed build."
+  - type: similar_to
+    target: godot-xr-development
+    reason: "godot-xr-development also targets Android hardware, but for headsets with OpenXR."
+topics:
+  - id: export-signing
+    title: "Export and signing"
+    triggers: ["release keystore", "AAB", "App Store Team ID", "custom Gradle build"]
+    summary: "Android needs OpenJDK 17, the SDK paths in Editor Settings and a release keystore; AAB is mandatory for Play. iOS needs a Team ID and bundle identifier. Plugins and IAP need the custom Gradle build; Godot 4.7 removed OBB expansion files."
+    source: {file: SKILL.md, section: "1. Export & signing"}
+  - id: app-lifecycle
+    title: "App lifecycle notifications"
+    triggers: ["NOTIFICATION_APPLICATION_PAUSED", "WM_GO_BACK_REQUEST", "iOS 5 s budget"]
+    summary: "Autosave on PAUSED because iOS gives about 5 s; Android Back arrives as WM_GO_BACK_REQUEST; there is no WM_CLOSE_REQUEST on mobile."
+    source: {file: SKILL.md, section: 2. App lifecycle}
+  - id: pip-mode
+    title: "Picture-in-Picture"
+    triggers: ["pip_mode_enter", "PIP_MODE_ENTERED", "pip_mode_set_auto_enter_on_background"]
+    summary: "Android-only, Godot 4.7+: set the aspect ratio, enable auto-enter on background and shrink the HUD on the PIP_MODE notifications."
+    source: {file: SKILL.md, section: "Picture-in-Picture (Android, Godot 4.7+)"}
+  - id: permissions
+    title: "Permissions"
+    triggers: ["OS.request_permission", "on_request_permissions_result", "permissions/<name>"]
+    summary: "Enable each permission in the export preset and also request it at runtime; the result arrives through on_request_permissions_result."
+    source: {file: SKILL.md, section: 3. Permissions}
+  - id: java-class-wrapper
+    title: "JavaClassWrapper and AndroidRuntime"
+    triggers: ["JavaClassWrapper.wrap", "AndroidRuntime", "create_proxy", "create_sam_callback", "vibrate_handheld"]
+    summary: "Godot 4.4+ calls Java without a plugin; 4.7 adds create_proxy and create_sam_callback; Input.vibrate_handheld is the version-free alternative."
+    source: {file: SKILL.md, section: "4. Calling Android APIs (JavaClassWrapper) — Godot 4.4+"}
+  - id: safe-area-orientation
+    title: "Safe area, cutouts and orientation"
+    triggers: ["get_display_safe_area", "get_display_cutouts", "orientation_changed", "VirtualJoystick"]
+    summary: "Anchor UI inside get_display_safe_area; motion sensors live on Input; 4.7 adds the orientation_changed signal and a native file picker on all devices."
+    source: {file: SKILL.md, section: "5. Device features & safe area"}
+  - id: mobile-renderer
+    title: "Mobile renderer and texture compression"
+    triggers: ["Mobile renderer", "ETC2 ASTC", "iOS simulator Compatibility"]
+    summary: "Use Mobile or Compatibility, enable import_etc2_astc, and defer deep draw-call tuning to godot-optimization."
+    source: {file: SKILL.md, section: "6. Mobile performance & renderer"}
+  - id: csharp-mobile
+    title: "C# on mobile"
+    triggers: ["C# Android export", ".NET 9", "C# cannot export to Web"]
+    summary: "C# mobile export is experimental; Android needs .NET 9+ with Godot 4.5; iOS export needs macOS. Test the C# export pipeline early."
+    source: {file: SKILL.md, section: 7. C# on mobile}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["mobile build review", "before mobile release"]
+    summary: "10 checks: signing, AAB and Gradle, autosave on pause, permissions, 4.4 labels, safe area, renderer, .NET 9, OBB migration and PiP."
+    source: {file: SKILL.md, section: Implementation Checklist}
+  - id: android-v2-plugins
+    title: "Android v2 plugins and GDExtension plugins"
+    triggers: ["GodotPlugin", "@UsedByGodot", "EditorExportPlugin", "android_aar_plugin"]
+    summary: "A v2 plugin is an AAR with a GodotPlugin init class, reached by Engine.get_singleton and packaged with an EditorExportPlugin; it needs the Gradle build."
+    source: {file: references/plugins.md, section: "Android v2 plugins (Godot 4.2+)"}
+  - id: javaclasswrapper-recipes
+    title: "JavaClassWrapper recipes"
+    triggers: ["Toast", "Intent", "Build$VERSION", "createRunnableFromGodotCallable"]
+    summary: "Toast, vibrate, inner classes with $, constructors named like the class and Intents through the activity; jar and aar files in addons are auto-included."
+    source: {file: references/plugins.md, section: "JavaClassWrapper & AndroidRuntime (Godot 4.4+)"}
+  - id: ios-plugins
+    title: "iOS plugins"
+    triggers: [".gdip", "xcframework", "res://ios/plugins"]
+    summary: "A binary plus a .gdip descriptor with config, dependencies and plist sections, reached by Engine.get_singleton; the upstream docs are flagged outdated."
+    source: {file: references/plugins.md, section: iOS plugins}
+  - id: google-play-billing
+    title: "GodotGooglePlayBilling"
+    triggers: ["BillingClient", "consume_purchase", "acknowledge_purchase", "PENDING purchase"]
+    summary: "Query products before purchase, never award PENDING, consume consumables, acknowledge others within 3 days; there is no first-party C# binding."
+    source: {file: references/iap-and-ads.md, section: "Android: GodotGooglePlayBilling (Godot 4.2+, requires Gradle)"}
+  - id: ios-iap-and-ads
+    title: "iOS IAP and ads"
+    triggers: ["StoreKit", "AdMob", "service interface"]
+    summary: "No first-party iOS IAP API and no first-party ad SDK; use plugins and keep every call behind one service interface."
+    source: {file: references/iap-and-ads.md, section: iOS IAP}
+  - id: crash-debugging
+    title: "Android native crash debugging"
+    triggers: ["ndk-stack", "adb logcat -s godot", "native debug symbols"]
+    summary: "Match native debug symbols to the exact build, upload them to Play Console or run ndk-stack on the logcat dump; watch for the fatal-signal banner."
+    source: {file: references/crash-debugging.md}
+  - id: foreground-battery
+    title: "Foreground frame budget"
+    triggers: ["Engine.max_fps", "low_processor_usage_mode", "static menu 30 fps"]
+    summary: "Background is cheap; cap static screens at 30 fps or use low processor mode, target 60 or 30 in gameplay and never uncapped."
+    source: {file: references/battery-and-background.md, section: Background is cheap; the foreground is where battery goes}
+  - id: resume-wall-clock
+    title: "Resume with the wall clock"
+    triggers: ["resumed_after", "Time.get_unix_time_from_system"]
+    summary: "Compute offline progress from the wall clock on RESUMED, re-check network sessions, and ask the server for time when cheating matters."
+    source: {file: references/battery-and-background.md, section: "Resume: the clock moved, the game did not"}
+  - id: adaptive-3d-scale
+    title: "Adaptive 3D resolution"
+    triggers: ["scaling_3d_scale", "FSR", "thermal throttling"]
+    summary: "Step Viewport.scaling_3d_scale down or up one step every 2 s to hold the frame rate while the 2D UI stays sharp."
+    source: {file: references/battery-and-background.md, section: Hold the frame rate by lowering 3D resolution}
+  - id: main-thread-stalls
+    title: "Main-thread stalls and ANR"
+    triggers: ["ANR", "load_threaded_request", "WorkerThreadPool", "Shader Baker"]
+    summary: "Load scenes threaded, write large saves on a worker with a temp file, never call OS.delay_msec on the main thread and enable the Shader Baker first."
+    source: {file: references/battery-and-background.md, section: Never stall the main thread}
+  - id: sensors-haptics
+    title: "Sensors and haptics"
+    triggers: ["enable_accelerometer", "vibrate_handheld amplitude"]
+    summary: "Sensor project settings default to false in 4.7 so getters return zero; enable only the sensors read; keep pulses at 10 to 40 ms with a user toggle."
+    source: {file: references/battery-and-background.md, section: Sensors are off by default}
+  - id: port-work-order
+    title: "Desktop-to-mobile port work order"
+    triggers: ["input inventory", "control scheme by genre", "InputEventScreenTouch.index"]
+    summary: "Inventory desktop-only input, pick a control scheme per genre, re-layout for thumbs, handle lifecycle, set performance, put IAP and ads behind a service."
+    source: {file: references/desktop-to-mobile-port.md, section: Work order}
+  - id: touch-targets
+    title: "Touch targets and occlusion"
+    triggers: ["44 pt 48 dp", "long press as right click", "emulate_mouse_from_touch"]
+    summary: "Minimum 44 pt on iOS and 48 dp on Android; keep critical HUD above the thumbs; replace hover and right click."
+    source: {file: references/desktop-to-mobile-port.md, section: Touch targets and occlusion}
+  - id: back-stack
+    title: "Android back button stack"
+    triggers: ["quit_on_go_back", "UiStack"]
+    summary: "Set quit_on_go_back to false, pop the top panel on each back request and confirm quit only from the main screen."
+    source: {file: references/desktop-to-mobile-port.md, section: Android back button as a navigation stack}
+  - id: keyboard-lift
+    title: "On-screen keyboard lift"
+    triggers: ["virtual_keyboard_get_height", "LineEdit focus"]
+    summary: "Move the form up by the keyboard height converted to canvas units; the script is inert on desktop."
+    source: {file: references/desktop-to-mobile-port.md, section: The on-screen keyboard covers text fields}
+  - id: device-test-checklist
+    title: "Device test checklist"
+    triggers: ["test on a real phone", "heat after 10 minutes"]
+    summary: "The editor cannot show finger size, heat or the real keyboard; list untested items for the operator and run the 8-item port checklist."
+    source: {file: references/desktop-to-mobile-port.md, section: "Test on devices, not in the editor"}
+findings:
+  - code: other
+    severity: low
+    detail: "references/battery-and-background.md cites godot-scene-organization, but the Related skills line of SKILL.md does not name it."
+    target: godot-scene-organization
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches for Android v2 and iOS plugins, Google Play Billing and ads, and native crash symbolication."
+    target: references/plugins.md
+  - code: conflict
+    severity: low
+    detail: "SKILL.md section 5 says the native file picker works on all devices since 4.7, while the same line says the dialogs are supported on Android; the iOS status is not stated."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Fleet additions section places a blurb line that belongs to battery-and-background.md directly under the desktop-to-mobile-port.md link, so the 2 link lines are not described separately."
+    target: SKILL.md
+  - code: missing_verify
+    severity: low
+    detail: "Only the desktop-to-mobile port reference ends with a device test checklist; battery and IAP guidance name no verification step on a real device."
+    target: references/battery-and-background.md
+  - code: other
+    severity: low
+    detail: "Section 7 says the C# iOS simulator templates are x64-only but names no workaround for Apple Silicon Macs."
+    target: SKILL.md

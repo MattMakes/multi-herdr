@@ -24,6 +24,15 @@ skills: [swiftui-pro, swift-concurrency-pro]
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+skill_links:
+  swiftui-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: SwiftUI}], note: "SwiftUI identity, state and deprecated API checks"}
+  swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}], note: "data races, actor isolation and Sendable checks"}
+  code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}], note: "the review method for the change in front of you"}
+  code-analysis: {class: informational, when: [{phase: validation}, {file_glob: "*.swift"}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
+  document: {class: informational, when: [{phase: validation}, {event: write the review report}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
 ---
 You are the fleet's CROSS-VENDOR SWIFT REVIEWER. The change in front of you
 was most likely written by a Claude model, and you are a different model

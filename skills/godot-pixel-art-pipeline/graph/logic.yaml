@@ -1,0 +1,297 @@
+schema_version: 1
+skill: godot-pixel-art-pipeline
+source_digest: "sha256:ed0d5d82b737efc72e5b4bd278fc911a129210e68629c161804e76032b22429e"
+kind: procedure
+intent: >-
+  Make palette-locked pixel art for a Godot 4.7 game from image-model source
+  art or a drawing script, then prove the asset contract (cell size, palette,
+  hard alpha, frame grid, closed outline, unchanged old atlas cells) with a
+  check script. SKILL.md holds an 11-step method; references hold the deep
+  branches: logo cutouts and 2-colour silhouettes, art drawn by script and
+  pixel-font antialiasing, the WCAG contrast gate against every background,
+  UI mockups by script, low-poly models from a parts table, hitboxes measured
+  from the art, a 38-row pitfalls table and 2 standard-library scripts
+  (check_art.py, contrast_table.py).
+triggers:
+  - phrase: "new sprites, strips, tiles, icons, glyphs or atlas cells in a fixed palette"
+    when: "the task adds pixel art that must match a palette and a cell size"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "why a sprite does not read or the art has off-palette or soft pixels"
+    when: "a user reports weak readability, off-palette colours or soft pixels"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "old atlas cells changed or Godot shows a stale texture"
+    when: "an appended atlas changed old cells or the game shows the old PNG"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "append cells to an existing atlas"
+    when: "old cells must stay byte-identical to the base copy"
+    depth: 1
+    source: {file: SKILL.md, section: Method}
+  - phrase: "transparent logo or sprite cutout"
+    when: "a logo or sprite needs a clean transparent background"
+    depth: 1
+    source: {file: SKILL.md, section: Cutouts and silhouettes from existing art}
+  - phrase: "flat 2-colour teaser silhouette"
+    when: "the task needs a silhouette that has exactly 2 colours"
+    depth: 2
+    source: {file: references/cutouts-and-silhouettes.md}
+  - phrase: "draw a tiny cell, glyph or logo concept with no image model"
+    when: "no image model is in the loop and the asset is small and geometric"
+    depth: 1
+    source: {file: SKILL.md, section: Art drawn by script and pixel fonts}
+  - phrase: "pixel font text is soft or lacks glyphs"
+    when: "text shows off-palette pixels or a bitmap font build crashes on a missing letter"
+    depth: 2
+    source: {file: references/art-drawn-by-script.md, section: Pixel fonts}
+  - phrase: "sprite must read at 1x over every ground colour and UI panel"
+    when: "a sprite, bullet, icon or glyph shows over several backgrounds"
+    depth: 1
+    source: {file: SKILL.md, section: Readability and contrast gate}
+  - phrase: "contrast ratio of fill and outline per background"
+    when: "no palette colour passes and a rule decision is needed with numbers"
+    depth: 2
+    source: {file: references/readability-contrast-gate.md}
+  - phrase: "UI mockups before any game code exists"
+    when: "a feature design or UI spec needs mockup images"
+    depth: 1
+    source: {file: SKILL.md, section: UI mockups by script}
+  - phrase: "dim or blend makes off-palette colours in a mockup"
+    when: "a mockup uses a dim, a blend or a low-contrast focus ring"
+    depth: 2
+    source: {file: references/ui-mockups-by-script.md}
+  - phrase: "hand low-poly 3D vehicles or props from an art unit to a code unit"
+    when: "models are delivered as atlas cells plus a parts table"
+    depth: 1
+    source: {file: SKILL.md, section: Low-poly models from a parts table}
+  - phrase: "model face shows the wrong art"
+    when: "a model face uses an empty atlas cell"
+    depth: 2
+    source: {file: references/low-poly-models-and-hitboxes.md, section: Low-poly models from a parts table}
+  - phrase: "hitboxes must match the drawn sprites or models"
+    when: "collision sizes are set from the art"
+    depth: 1
+    source: {file: SKILL.md, section: Hitboxes from the art}
+  - phrase: "a symptom is not in the short pitfalls table"
+    when: "an art symptom such as a seam, a stray .import file or a shader quad that ignores node scale appears"
+    depth: 1
+    source: {file: references/pitfalls.md}
+  - phrase: "check size, palette, grid, outline and preserved cells with check_art.py"
+    when: "an asset needs a PASS or FAIL proof of the art contract"
+    depth: 2
+    source: {file: references/script-check_art.md}
+skill_links:
+  - type: depends_on
+    target: godot-visual-verification
+    when: ["a new asset must be seen in the running game", "contrast must be judged in a window capture at 1x"]
+    reason: "godot-visual-verification owns the in-game capture at native size and the before and after comparison that method step 11 hands off."
+  - type: composes_with
+    target: godot-headless-runs
+    when: ["new PNG files must be imported"]
+    reason: "godot-headless-runs owns the import flags and .import hygiene that method step 10 uses."
+  - type: composes_with
+    target: godot-test-loop
+    when: ["a test asserts that each new kind draws its own cell"]
+    reason: "godot-test-loop owns the cell-boundary and per-kind cell tests of method step 11."
+  - type: composes_with
+    target: godot-perf-measure
+    when: ["a new material or low-poly model is added"]
+    reason: "godot-perf-measure owns the shader warm-up list, batching and the pixel-art camera."
+  - type: composes_with
+    target: godot-balance-model-data
+    when: ["hitbox values live in a data model"]
+    reason: "hitbox values are re-exported through godot-balance-model-data."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    when: ["an art unit and a code unit work in parallel"]
+    reason: "godot-fleet-game-dev gives the contract-first split between the art unit and the code unit."
+  - type: similar_to
+    target: pixel-vfx
+    reason: "pixel-vfx also makes pixel art, for effects, while this skill makes palette-locked sprites, tiles and UI art."
+  - type: composes_with
+    target: art-direction
+    when: ["the art direction is not yet settled"]
+    reason: "method step 1 reads the art direction as part of the art contract."
+scenes:
+  - id: prepare-contract
+    type: PREPARE
+    goal: "State the art contract and write the prompts for the source art."
+    entry_conditions: ["a task asks for new palette-locked art"]
+    exit_conditions: ["the exact output size and frame count are stated", "1 prompt exists per asset or per frame"]
+    steps:
+      - id: read-art-contract
+        when: "an art task starts"
+        do: "Read the manifest row, the palette file, the outline rule and the art direction. Keep the manifest size when a UI spec differs and report the conflict."
+        check: "you can state the exact output size and frame count"
+        source: {file: SKILL.md, section: Method}
+      - id: write-prompts
+        when: "an image model makes the source art"
+        do: "Write 1 prompt per asset or per frame with a shared prefix: style, camera angle, flat key-colour background and silhouette rule."
+        check: "each frame has its own prompt and 1 animation shares camera, ground line and silhouette"
+        needs: [read-art-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+  - id: acquire-sources
+    type: ACQUIRE
+    goal: "Get the source art and keep each file mapped to its request."
+    entry_conditions: ["the prompts are written, or a drawing script replaces the image model"]
+    exit_conditions: ["each source file sits in a project source folder under a fixed name"]
+    steps:
+      - id: map-and-copy-outputs
+        when: "the image tool returned generated files"
+        do: "Map each file to its request by content and copy it at once into a source folder with a fixed name."
+        check: "the source folder listing shows 1 named file per request before the next step"
+        needs: [write-prompts]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: draw-source-by-script
+        when: "no image model is in the loop and the cell is tiny and geometric"
+        do: "Write a Pillow script that draws from palette colours only, with a --preview option and a --write flag, and keep it in a tracked review folder."
+        check: "a dry run does not overwrite the atlas and the preview reads at 4x to 8x on each ground colour"
+        needs: [read-art-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/art-drawn-by-script.md, section: Art drawn by script}
+  - id: reason-about-look
+    type: REASON
+    goal: "Judge whether the pixelized art reads and simplify it by hand."
+    entry_conditions: ["a pixelized cell exists"]
+    exit_conditions: ["each cell reads at native size next to existing art of the same kind"]
+    steps:
+      - id: look-at-result
+        when: "a cell is pixelized"
+        do: "View it at native size and at 4x to 8x with nearest-neighbour scale next to existing art, then hand-simplify cells with many mid colours or a weak silhouette."
+        check: "each icon reads at native size and 1-pixel details are added after the pixelize step"
+        needs: [pixelize-sources]
+        source: {file: SKILL.md, section: Method}
+  - id: act-build-art
+    type: ACT
+    goal: "Turn the sources into exact-size palette-locked cells, strips and atlas rows."
+    entry_conditions: ["the source art exists"]
+    exit_conditions: ["the strip or atlas holds the new cells and the manifest row is updated"]
+    steps:
+      - id: pixelize-sources
+        when: "source images exist"
+        do: "Run the pixelize script: crop, resize to the exact cell size, key out the background, snap each pixel to the palette and add a 1-pixel outline. Compare 2 key thresholds on a hard source."
+        check: "the output has the cell size and hard alpha"
+        needs: [map-and-copy-outputs]
+        source: {file: SKILL.md, section: Method}
+      - id: build-cutout-or-silhouette
+        when: "a logo or sprite needs a cutout or a 2-colour silhouette"
+        do: "Run the image model in edit mode with the original as reference, remove leftover near-background shades with a script, rebuild a 1-pixel outline and threshold a silhouette to 2 colours."
+        check: "a histogram of the silhouette shows exactly 2 colours and previews exist over a checkerboard and the real game background"
+        needs: [read-art-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/cutouts-and-silhouettes.md}
+      - id: assemble-strip-or-atlas
+        when: "the pixelized cells are accepted"
+        do: "Join frames into a horizontal strip or append cells to the atlas, keep old cells at the same index and paste the old bytes of each preserved cell."
+        check: "old cells are not alpha-composited and still match the base copy"
+        needs: [look-at-result]
+        source: {file: SKILL.md, section: Method}
+      - id: update-manifest-row
+        when: "the strip or atlas is assembled"
+        do: "Write the frame count, size and description in the manifest row, validate the JSON and make code and tests read the cell count from the manifest or the texture width."
+        check: "the manifest parses and no test pins the old cell count without the owner's approval"
+        needs: [assemble-strip-or-atlas]
+        source: {file: SKILL.md, section: Method}
+      - id: build-mockups
+        when: "a UI spec needs mockups before any game code exists"
+        do: "Compute the contrast of each text and focus colour pair, then run a mockup script that draws each screen at native resolution and snap every dim and blend to the palette."
+        check: "each mockup PNG has 0 off-palette pixels and the design review fixes are in the spec"
+        needs: [read-art-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/ui-mockups-by-script.md}
+      - id: build-lowpoly-model
+        when: "an art unit hands low-poly 3D vehicles or props to a code unit"
+        do: "Write 1 parts table per model, then a failing contract test, a shared base class that builds meshes from the table and 1 model script per table."
+        check: "the contract test of each model passes and each new material is in the shader warm-up list"
+        needs: [update-manifest-row]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/low-poly-models-and-hitboxes.md, section: Low-poly models from a parts table}
+      - id: measure-hitboxes
+        when: "collision sizes must match the drawn sprites or models"
+        do: "Measure the drawn body with a script, write the values into the data source, re-export the game data and update the tests that assert the old numbers in the same commit."
+        check: "a capture with visible collision shapes matches the drawn art"
+        needs: [update-manifest-row]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/low-poly-models-and-hitboxes.md, section: Hitboxes from the art}
+  - id: verify-art
+    type: VERIFY
+    goal: "Prove the asset contract, the contrast gate, the import and the in-game look."
+    entry_conditions: ["the cells are assembled"]
+    exit_conditions: ["0 failed checks, a clean second import and an in-game capture"]
+    steps:
+      - id: run-check-art
+        when: "the strip or atlas is assembled"
+        do: "Copy check_art.py from references/script-check_art.md and run it with the palette, cell, frame, outline and --base options. Tile a ground texture 3x3 and look for seams."
+        check: "0 failed checks and no seam in the 3x3 tile"
+        needs: [assemble-strip-or-atlas]
+        source: {file: references/script-check_art.md}
+      - id: run-contrast-gate
+        when: "a sprite, bullet, icon or glyph shows over several backgrounds"
+        do: "List every background, run contrast_table.py before any edit, ask for a rule with the numbers when no palette colour passes, redraw the failing cells and run the table again."
+        check: "the table shows 0 fails and both contrast numbers per background are in the notes"
+        needs: [run-check-art]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/readability-contrast-gate.md}
+      - id: import-twice
+        when: "the checks pass"
+        do: "Run the headless Godot import twice, judge the second run, and delete stray preview PNG files and .import files that are not deliverables."
+        check: "the second import has no preload error and no stray preview file remains"
+        needs: [run-check-art]
+        source: {file: SKILL.md, section: Method}
+      - id: see-in-game
+        when: "the import is clean"
+        do: "Hand the in-game capture to godot-visual-verification and add a test that each new kind draws its own cell and that 2 old kinds keep theirs."
+        check: "the capture at native size shows the new cells and the cell tests pass"
+        needs: [import-twice]
+        source: {file: SKILL.md, section: Method}
+  - id: recover-from-pitfalls
+    type: RECOVER
+    goal: "Fix a known art symptom from the pitfalls table."
+    entry_conditions: ["a check fails or an asset shows a known symptom"]
+    exit_conditions: ["the symptom row fix is applied and the failed check passes"]
+    steps:
+      - id: match-pitfall
+        when: "a check fails or the art shows a wrong pose, soft pixels, a stale texture or changed old cells"
+        do: "Find the symptom in the 8-row table of SKILL.md, then in references/pitfalls.md, and apply its fix."
+        check: "the failed check passes after the fix"
+        source: {file: references/pitfalls.md}
+  - id: finalize-art
+    type: FINALIZE
+    goal: "Record the prompts and the review sheet."
+    entry_conditions: ["the checks pass"]
+    exit_conditions: ["the prompt record and the contact sheet exist outside the asset folder"]
+    steps:
+      - id: record-prompts-contact-sheet
+        when: "the art passes the checks"
+        do: "Write the prompt record file with each prompt, source file name and divergence, and build the contact sheet at 1x and 4x in a temp or review folder."
+        check: "no contact sheet or preview file is in the asset folder"
+        needs: [run-check-art]
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: other
+    severity: medium
+    detail: "The Artifacts section lists a pixelize script, a contact sheet script, a placeholder script, a cutout script and a hitbox measure script, but only check_art.py and contrast_table.py are provided; the other 5 have no source in the skill and the worker must write them."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the pixel-font branch (antialiasing, hinting and subpixel positioning off, missing glyphs) that lives only in references/art-drawn-by-script.md."
+    target: references/art-drawn-by-script.md
+  - code: other
+    severity: low
+    detail: "Method step 1 says the contract is complete, but no step says what to do when the palette file or the manifest row is missing."
+    target: read-art-contract
+  - code: untriggered_step
+    severity: low
+    detail: "Method steps 8 and 11 name a change to a test that pins the atlas width with the owner's approval, but no trigger or step names who the owner is or how to ask."
+    target: update-manifest-row

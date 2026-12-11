@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -8,8 +9,14 @@ use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::routing::snapshot::QuotaEnv;
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::{assemble, Inputs, SkillGraph, SkillsFrom, TeammatesFrom};
+use horch_core::skills::SkillCatalog;
+use horch_core::taskledger::model::SkillStepReport;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
 use horch_core::telemetry::lock::CollectorLock;
+use horch_core::telemetry::query::skill_graph::{
+    read_step_reports, LoadSource, SkillTelemetry, TranscriptLoads,
+};
 use horch_core::usage::Locations;
 
 use super::server::{self, Server};
@@ -32,6 +39,56 @@ pub struct Wake {
     changed: Condvar,
     waker: Mutex<Option<Sender<()>>>,
     quota_env: OnceLock<QuotaEnv>,
+    pub skill_graph: SkillGraphCache,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SkillUsage {
+    pub telemetry: SkillTelemetry,
+    pub steps: Vec<SkillStepReport>,
+}
+
+#[derive(Debug, Default)]
+pub struct SkillGraphCache {
+    graph: OnceLock<Result<Arc<SkillGraph>, String>>,
+    usage: RwLock<Arc<SkillUsage>>,
+}
+
+impl SkillGraphCache {
+    pub fn graph(&self, ctx: &RuntimeContext) -> Result<Arc<SkillGraph>, String> {
+        self.graph
+            .get_or_init(|| load_graph(ctx).map(Arc::new).map_err(|e| format!("{e:#}")))
+            .clone()
+    }
+
+    pub fn usage(&self) -> Arc<SkillUsage> {
+        Arc::clone(&self.usage.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub fn set_usage(&self, usage: SkillUsage) {
+        *self.usage.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(usage);
+    }
+}
+
+fn load_skill_graph_aside(ctx: &RuntimeContext, wake: &Arc<Wake>) {
+    let (ctx, wake) = (ctx.clone(), Arc::clone(wake));
+    let _ = std::thread::Builder::new()
+        .name("skill-graph".into())
+        .spawn(move || {
+            if let Err(e) = wake.skill_graph.graph(&ctx) {
+                eprintln!("horch: warning: could not load the skill graph: {e}");
+            }
+        });
+}
+
+fn load_graph(ctx: &RuntimeContext) -> anyhow::Result<SkillGraph> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = crate::cmd::load_roster_unwarned(ctx, None)?;
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )?;
+    Ok(assemble(&inputs))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +254,8 @@ pub struct Running {
     server: Option<Server>,
     pub collector: Collector,
     live: Live,
+    ledger_db: Option<PathBuf>,
+    transcripts: TranscriptLoads,
     _lock: CollectorLock,
 }
 
@@ -215,6 +274,8 @@ impl Running {
             clock::now(),
         )?;
         let mut running = Running::new(collector, lock);
+        running.ledger_db = Some(ctx.paths.ledger_db.clone());
+        load_skill_graph_aside(ctx, &running.live.wake);
         running.server = server::start(ctx, running.live.clone());
         Ok(running)
     }
@@ -229,6 +290,8 @@ impl Running {
             server: None,
             collector,
             live,
+            ledger_db: None,
+            transcripts: TranscriptLoads::default(),
             _lock: lock,
         }
     }
@@ -244,11 +307,34 @@ impl Running {
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
         let refreshes = self.live.wake.take_refreshes();
         let ticked = self.collector.tick_with_probe(now, !refreshes.is_empty());
+        self.refresh_skill_usage();
         self.live.wake.bump();
         if !refreshes.is_empty() {
             reply_to_refreshes(refreshes, &ticked);
         }
         ticked
+    }
+
+    fn refresh_skill_usage(&mut self) {
+        let cache = &self.live.wake.skill_graph;
+        let shared = self
+            .live
+            .shared
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let transcript = self
+            .transcripts
+            .refresh(&self.collector.loc, &shared.records);
+        let loads = self.collector.skill_loads().into_iter().chain(transcript);
+        let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
+        let telemetry = SkillTelemetry::new(&shared.records, loads, &sources);
+        drop(shared);
+        let steps = match self.ledger_db.as_deref().map(read_step_reports) {
+            None => Vec::new(),
+            Some(Ok(steps)) => steps,
+            Some(Err(_)) => cache.usage().steps.clone(),
+        };
+        cache.set_usage(SkillUsage { telemetry, steps });
     }
 }
 

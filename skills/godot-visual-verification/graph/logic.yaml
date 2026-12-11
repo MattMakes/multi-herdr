@@ -1,0 +1,376 @@
+schema_version: 1
+skill: godot-visual-verification
+source_digest: "sha256:6eec480a2a08d6a90b7adf21a1a30ffd25245ae08b5357bb78ea05cfd75f68de"
+kind: procedure
+intent: >-
+  Prove the look of a Godot 4.7 change with real window frames, because headless
+  Godot draws nothing: stage the exact state, fix the clock, capture before and
+  after with scripts/capture.sh, judge every image by eye and by number against a
+  base-against-base noise floor, and fix and recapture. Deep branches in the
+  references cover a windowless capture queue, fixed-seed capture and contact
+  sheets, a pixel diff, a windowed pass or fail gate and its deflake, UI state
+  review, layout invariant tests, a text fit check, reduced-motion coverage, a
+  visual QA matrix, the owner visual pick, and a table of about 90 pitfalls.
+triggers:
+  - phrase: "changed a shader, material, sprite, HUD, menu, tween, particle or camera"
+    when: "a Godot change can alter what the player sees"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "need a screenshot or a --write-movie clip"
+    when: "the task needs a real-window image or a Movie Maker video of a scene"
+    depth: 0
+    source: {file: SKILL.md, section: Do this first}
+  - phrase: "capture is blank or frozen"
+    when: "a window capture is black, empty or shows 1 frame twice"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "refactor or new render path must look the same as the old one"
+    when: "the change must give pixel identity against a base"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "change has motion and the game has a reduced-motion setting"
+    when: "a tween, flash, shake or particle is added or touched"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "reviewer reports overlap, clipping, off-screen focus or text that does not fit"
+    when: "a UI fault is reported and needs a capture and a layout test"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "owner must pick between 2 or 3 looks before final assets"
+    when: "a look choice is open and belongs to the owner"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "worker runs in a sandbox or headless and still needs real frames"
+    when: "the worker has no window and no free window lock"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "windowless worker queues a capture to a runner"
+    when: "a sandboxed worker writes a request file and waits for a done file"
+    depth: 2
+    source: {file: references/capture-queue.md, section: Procedure}
+  - phrase: "request file with 3 lines and no shell characters"
+    when: "a capture request is rejected or a reused id never runs"
+    depth: 2
+    source: {file: references/capture-queue.md, section: Request file}
+  - phrase: "2 captures of 1 build differ by many pixels"
+    when: "a diff shows noise from shaders, wind or wall-clock time"
+    depth: 2
+    source: {file: references/pixel-diff.md}
+  - phrase: "repeatable capture with a fixed seed, frame extraction or contact sheet"
+    when: "a caller needs byte-identical captures, frames from motion or a labelled sheet"
+    depth: 2
+    source: {file: references/fixed-seed-capture.md}
+  - phrase: "build, run or deflake the windowed visual gate"
+    when: "a gate flakes, hangs or must be added for shaders, materials or the palette"
+    depth: 2
+    source: {file: references/visual-gate.md}
+  - phrase: "review many UI states without clicking through them"
+    when: "a UI critique needs a harness that builds named states from fixtures"
+    depth: 2
+    source: {file: references/ui-review.md, section: UI state capture review}
+  - phrase: "turn a UI fault into a layout invariant test"
+    when: "a capture found an overlap, clip or off-view focus that must stay fixed"
+    depth: 2
+    source: {file: references/ui-review.md, section: UI layout invariant tests}
+  - phrase: "declutter UI text and count words per screen"
+    when: "a request asks to shorten screen text"
+    depth: 2
+    source: {file: references/ui-review.md, section: UI state capture review}
+  - phrase: "story or UI text must fit fixed boxes"
+    when: "new copy lands and a pre-commit character-limit check is needed"
+    depth: 2
+    source: {file: references/ui-review.md, section: Text fit check}
+  - phrase: "build UI while the design spec is still pending"
+    when: "UI work and its design spec run at the same time"
+    depth: 2
+    source: {file: references/ui-review.md, section: UI function first}
+  - phrase: "effect must read in every area, shape, level and setting"
+    when: "no one can check every combination by eye, or a plan assumes a visual cause"
+    depth: 2
+    source: {file: references/qa-matrix.md}
+  - phrase: "reduced-motion form of a tween, flash, shake or particle"
+    when: "a change adds or touches motion or a colour cue"
+    depth: 2
+    source: {file: references/reduced-motion.md}
+  - phrase: "owner picks between looks or concept variants"
+    when: "2 or 3 looks are built behind 1 switch and the pick is pending"
+    depth: 2
+    source: {file: references/owner-visual-pick.md}
+  - phrase: "capture, gate or UI test does something unexpected"
+    when: "a symptom needs the full pitfalls table"
+    depth: 2
+    source: {file: references/pitfalls.md}
+skill_links:
+  - type: depends_on
+    target: video-qa
+    reason: "frames.py of video-qa builds the 1 sheet that the Do this first step reads."
+  - type: composes_with
+    target: godot-test-loop
+    reason: "this skill hands each visual fault to godot-test-loop as a headless test."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "godot-headless-runs gives the rules for -s tool scripts that the capture tools follow."
+  - type: composes_with
+    target: godot-testing
+    reason: "godot-testing gives GUT and gdUnit4 basics for the layout and reduced-motion tests."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    when: ["many agents share 1 machine and 1 window lock"]
+    reason: "godot-fleet-game-dev owns locks, sandboxed workers and landing rules."
+  - type: composes_with
+    target: godot-feature-seams-and-saves
+    when: ["alternate looks need a flag or a prototype branch, or a scratch save is needed"]
+    reason: "godot-feature-seams-and-saves owns the flags and the scratch saves that staging uses."
+  - type: composes_with
+    target: godot-pixel-art-pipeline
+    when: ["the art is made from scratch before the in-game check"]
+    reason: "godot-pixel-art-pipeline makes the art that this skill then checks in the game."
+  - type: composes_with
+    target: godot-release-and-store
+    reason: "godot-release-and-store calls references/fixed-seed-capture.md, then owns clip selection and store deliverables."
+  - type: composes_with
+    target: godot-safe-refactor
+    when: ["a refactor must look the same"]
+    reason: "godot-safe-refactor proves behavior identity; this skill gives the pixel identity proof."
+  - type: similar_to
+    target: godot-upgrade-tree-design
+    reason: "its owner consult rule for mechanics is the same rule as the owner visual pick for looks."
+  - type: conflicts_with
+    target: godot-perf-measure
+    when: ["the question is frame cost and not the look"]
+    class: informational
+    reason: "godot-perf-measure owns frame cost; this skill owns the look."
+  - type: conflicts_with
+    target: game-highlight-reel
+    when: ["both skills need the window at once"]
+    class: gating
+    reason: "game-highlight-reel takes the same window lock /tmp/game-reel-window.lock, so only 1 capture runs at a time (exit 4)."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Find or copy a capture tool and stage the exact state on a fixed clock."
+    entry_conditions: ["a visible change exists and the project is imported"]
+    exit_conditions: ["the tool prints the built state and a first shot shows it"]
+    steps:
+      - id: find-capture-tool
+        when: "a Godot change can alter what the player sees"
+        do: "Copy the closest earlier capture tool into the review folder, or add optional demo-scene arguments; run scripts/capture.sh first when it is enough."
+        check: "with no arguments the demo behaves as before, so the visual gate does not move"
+        source: {file: SKILL.md, section: Method}
+      - id: stage-state
+        when: "the capture tool exists"
+        do: "Drive the real scene with real input actions on a scratch save; place the player or camera, drain toasts, focus the node, set the time of day and mirror the real scene setup."
+        check: "the tool prints the state it built and a first shot shows it"
+        needs: [find-capture-tool]
+        source: {file: SKILL.md, section: Method}
+      - id: fix-clock
+        when: "the state is staged"
+        do: "Run at a fixed fps with vsync and the frame cap off, stop the director or wave clock during a shot, hold a few frames per step and add a quit timer."
+        check: "game time is exact per frame and the tool quits by its own timer"
+        needs: [stage-state]
+        source: {file: SKILL.md, section: Method}
+      - id: fix-seed
+        when: "the captures must repeat byte for byte"
+        do: "Give the tool a --seed argument, seed every random number generator before the scene loads, and print the seed in the log."
+        check: "2 runs with the same seed give byte-identical 1x images by cmp"
+        needs: [fix-clock]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/fixed-seed-capture.md}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Take real window frames, before and after, at each renderer and size."
+    entry_conditions: ["the state is staged on a fixed clock"]
+    exit_conditions: ["a before set and an after set exist with the same shot names"]
+    steps:
+      - id: take-window
+        when: "the tool is ready and a window is possible"
+        do: "Take the window lock or queue the job; set the window size, always on top and no focus; wait about 60 frames; force a draw."
+        check: "2 shots a few frames apart differ when the scene moves, so the window is not frozen"
+        needs: [fix-clock]
+        source: {file: SKILL.md, section: Method}
+      - id: queue-windowless-capture
+        when: "the worker runs in a sandbox or headless, or every window lock is busy"
+        do: "Parse-check the capture script, write a 3-line request file with a new id, wait on the done file with 1 bounded wait, and read the log."
+        check: "the done file holds exit code 0 and the log has no script error"
+        needs: [stage-state]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/capture-queue.md, section: Procedure}
+      - id: save-two-images
+        when: "a window shot is taken"
+        do: "Save a true 1x image from your own viewport and a window image per target size, to absolute output paths; on macOS grab your own window by its id."
+        check: "the pixel size of each file is what you asked"
+        needs: [take-window]
+        source: {file: SKILL.md, section: Method}
+      - id: capture-before
+        when: "the images are saved"
+        do: "Capture the base on a detached worktree, or set the changed files aside, with the same tool, shot names, frames and camera spots."
+        check: "a before and after pair differs only where you expect"
+        needs: [save-two-images]
+        source: {file: SKILL.md, section: Method}
+      - id: capture-one-then-all
+        when: "the before set exists"
+        do: "Run 1 shot, look at it, fix the tool, then run the full set on each shipped renderer and window size, plus a reduced-motion set when the change has motion."
+        check: "the log shows the renderer you asked for and each file exists"
+        needs: [capture-before]
+        source: {file: SKILL.md, section: Method}
+  - id: reason
+    type: REASON
+    goal: "Judge every image by eye and by number."
+    entry_conditions: ["the after set exists"]
+    exit_conditions: ["each image has 1 line of judgment and each measured claim has a noise floor"]
+    steps:
+      - id: look-at-every-image
+        when: "the images exist"
+        do: "Open each image at native size, write 1 line per image, zoom 4x crops, build a labelled contact sheet for many shots and judge pixel art at 1x."
+        check: "every image has 1 line on what reads and what does not"
+        needs: [capture-one-then-all]
+        source: {file: SKILL.md, section: Method}
+      - id: measure-with-noise-floor
+        when: "a number can judge the change"
+        do: "Zero the time inputs, take a base-against-base control, then count changed pixels with pixdiff.py and judge only pixels that differ from both base captures."
+        check: "the notes hold the changed-pixel counts and the noise floor, and the diff frames show the subject"
+        needs: [look-at-every-image]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pixel-diff.md}
+      - id: review-ui-states
+        when: "the change touches many UI screens or states"
+        do: "Capture every named state from a fixture harness at 1x and window size, zoom tight areas, prove each suspected cause with a test state and write findings as blocker, major or minor."
+        check: "each finding has a severity and an image"
+        needs: [look-at-every-image]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/ui-review.md, section: UI state capture review}
+      - id: run-qa-matrix
+        when: "an effect must read in every area, shape, level and setting"
+        do: "Build the matrix, run the find pass headless and the shoot pass windowed, analyze with 1 check per defect and recalibrate each check that fails cells that look correct."
+        check: "a sample of failed cells was looked at by eye and the matrix run is resumable"
+        needs: [look-at-every-image]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/qa-matrix.md}
+      - id: owner-visual-pick
+        when: "the owner must choose between looks before final assets"
+        do: "Build 2 or 3 true options behind 1 switch, compose 1 labelled sheet per look, measure each look against the gate rules and send the sheets with a recommendation."
+        check: "the sheet paths, the measures and a recommendation per subject are sent and work stops until the pick"
+        needs: [look-at-every-image]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/owner-visual-pick.md}
+  - id: act
+    type: ACT
+    goal: "Fix what does not read and keep the fix covered by a test."
+    entry_conditions: ["a visual fault is judged"]
+    exit_conditions: ["the fault is fixed, tested where possible and recaptured under the same names"]
+    steps:
+      - id: fix-and-recapture
+        when: "an image does not read (low alpha, misleading shape, colour that matches the ground)"
+        do: "Fix the fault and capture again with the same shot names."
+        check: "the recaptured image reads and the pair differs only where expected"
+        needs: [look-at-every-image]
+        source: {file: SKILL.md, section: Method}
+      - id: layout-invariant-test
+        when: "a fault is a geometric rule such as overlap, clip, fit or off-view focus"
+        do: "State each rule as a check on real node rects, await a settle helper, confirm the test fails for the reported reason, then apply the smallest layout fix."
+        check: "the focused test fails before the fix and passes after, and the UI test folders pass"
+        needs: [fix-and-recapture]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/ui-review.md, section: UI layout invariant tests}
+      - id: text-fit-check
+        when: "new text must fit fixed boxes"
+        do: "Keep the lines in 1 source file by line kind and run text_fit.py before the commit; fix each line over its limit."
+        check: "text_fit.py exits 0"
+        needs: [fix-and-recapture]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/ui-review.md, section: Text fit check}
+      - id: reduced-motion-coverage
+        when: "the change adds or touches a tween, flash, glow, shake, particle or colour cue and the game has a reduced-motion setting"
+        do: "Define the still form of each effect, write a test that sets reduced motion and counts active tweens, restore the defaults, and capture the still form in a window."
+        check: "the test passes with no active tween, a settled shape is still there some seconds later, and each cue has a contrast of 3:1 or more"
+        needs: [fix-and-recapture]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/reduced-motion.md}
+  - id: verify
+    type: VERIFY
+    goal: "Show the look is still right with the gate and the measures."
+    entry_conditions: ["the fix is recaptured"]
+    exit_conditions: ["the gate prints PASS lines and the after set is reviewed"]
+    steps:
+      - id: run-visual-gate
+        when: "the change touches shaders, materials, the palette or the main renderer"
+        do: "Run the windowed gate under 1 window lock on each renderer and keep every PASS, FAIL and HANG line."
+        check: "each renderer and scene prints PASS with its measured values"
+        needs: [fix-and-recapture]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/visual-gate.md}
+      - id: review-after-set
+        when: "the after captures are taken"
+        do: "Look at each after image at native size and compare it with its before image."
+        check: "each after image has 1 line of judgment and no blank or frozen shot remains"
+        needs: [fix-and-recapture]
+        source: {file: SKILL.md, section: Method}
+  - id: recover
+    type: RECOVER
+    goal: "Find the cause when a capture, a gate or a UI test misbehaves."
+    entry_conditions: ["a capture is blank, frozen, the wrong size or renderer, noisy, or a gate flakes"]
+    exit_conditions: ["the cause is found and the capture or gate is run again"]
+    steps:
+      - id: read-pitfalls
+        when: "a capture, a gate or a UI test does something unexpected"
+        do: "Read the row of references/pitfalls.md that matches the symptom and apply its fix."
+        check: "the rerun shows the fixed behavior"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pitfalls.md}
+      - id: deflake-gate
+        when: "a gate fails once or hangs for many minutes"
+        do: "Count the flake rate over N runs, write a probe for the suspected condition, apply the fix and add a headless test that fails without it."
+        check: "20 runs under the bad condition pass, with the Godot run timed alone"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/visual-gate.md}
+      - id: no-window-fallback
+        when: "no window is possible at all"
+        do: "Build a reference image from the shipped sprites and write visual check not verified in the report."
+        check: "the report does not claim a look as checked from headless output"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+  - id: finalize
+    type: FINALIZE
+    goal: "Prune the review folder and record 1 line per image."
+    entry_conditions: ["the after set is reviewed"]
+    exit_conditions: ["the folder holds only chosen shots and notes that images confirm"]
+    steps:
+      - id: prune-and-record
+        when: "the review is done"
+        do: "Delete stale, duplicate and frozen shots, drop byte-identical files by cmp, check the folder size, and commit the tool, the chosen shots or contact sheets, and 1 line per image."
+        check: "no stale or duplicate file remains and each claim in the notes has an image"
+        needs: [review-after-set]
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "Method step 12 (no window at all) has no trigger in the description; the description names a blank or frozen capture but not a worker with no window."
+    target: no-window-fallback
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the owner visual pick, the visual QA matrix, the text fit check or the capture queue; only the body and the references list them."
+    target: owner-visual-pick
+  - code: missing_finalize
+    severity: low
+    detail: "The skill ends with a prune step but gives no report step that names the commands, the renderers and the images reviewed."
+    target: prune-and-record
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md names frames.py of skill video-qa, and references/fixed-seed-capture.md names it again; the skill body gives no path or check that the script exists."
+    target: video-qa
+  - code: other
+    severity: low
+    detail: "references/pitfalls.md says the table has about 90 rows but the file holds about 100; the count is not exact."

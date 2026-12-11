@@ -1,0 +1,224 @@
+schema_version: 1
+skill: blender-asset-qa
+source_digest: "sha256:68c44ca9847a496d93dc68c1252e04015e0b9776fb3a462aec4a72fc46711ea1"
+kind: procedure
+intent: >-
+  Run the mandatory automated and visual QA gate on any created or edited
+  Blender mesh before export or delivery: evaluate geometry, transforms, UVs,
+  skin weights, material slots and color spaces under 4 profiles (game, render,
+  print, roblox), fix errors until pass is true, inspect multi-angle shaded and
+  wireframe views (live MCP look or headless review_shots.py Workbench contact
+  sheets) plus manual silhouette/deformation checks, and report tris, fixes and
+  accepted warnings. Deep branches cover tuning flags (--eps, --tol,
+  --no-modifiers, --max-tris 300k high-poly fallback, --no-uv), Roblox 20k tri
+  and 0-1 UV bounds, back-to-back/enclosed/ground_z checks, and MCP vs @@JSON@@
+  CLI invocation.
+triggers:
+  - phrase: "mandatory review gate for a Blender mesh or asset before modeling, export or delivery"
+    when: "a mesh or asset was created or edited in Blender and is about to be exported or delivered"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "detect z-fighting, floating parts, inverted normals, non-manifold, UV, skin weights or material errors"
+    when: "a Blender asset needs automated geometry, transform, UV, skinning or texture verification"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "QA profile game, render, print or roblox"
+    when: "an asset targets a pipeline profile such as game, render, watertight 3D print or Roblox 20k tri limit"
+    depth: 1
+    source: {file: SKILL.md, section: Procedure}
+  - phrase: "multi-angle review contact sheet or wireframe visual check"
+    when: "an asset needs live MCP look angles or headless review_shots.py inspection in random and wire modes"
+    depth: 1
+    source: {file: SKILL.md, section: Procedure}
+  - phrase: "fix zfighting, back_to_back, enclosed, ground_z or sRGB data map findings"
+    when: "qa_check.py flags geometry, grounding, material slot or image colorspace errors or warnings"
+    depth: 1
+    source: {file: SKILL.md, section: "What each finding means → fix"}
+  - phrase: "manual visual QA for silhouette, shading artifacts, intersections or rig deformation"
+    when: "automated checks pass and the mesh still needs visual review for poles, clipping, xray internals or extreme poses"
+    depth: 1
+    source: {file: SKILL.md, section: "Manual checks the script can't fully judge"}
+  - phrase: "tune --eps, --tol, --no-modifiers or --max-tris QA thresholds"
+    when: "checking large environments, tiny jewelry, chunky kitbash, base meshes without modifiers or high-poly meshes over 300k tris"
+    depth: 1
+    source: {file: SKILL.md, section: Tuning}
+  - phrase: "skip UV checks with --no-uv or enforce Roblox 0-1 UV bounds"
+    when: "running qa_check.py on untextured geometry with --no-uv or validating uv_oob_pct under the roblox profile"
+    depth: 2
+    source: {file: scripts/qa_check.py, section: run}
+  - phrase: "headless Workbench contact sheet with custom --views, --res or --mode"
+    when: "no live Blender viewport is available and review_shots.py renders selected camera views to a PNG sheet"
+    depth: 2
+    source: {file: scripts/review_shots.py, section: run}
+  - phrase: "call qa_check.run or review_shots.run via MCP Python or @@JSON@@ CLI"
+    when: "invoking the QA scripts from blender-mcp Python import or headless blender -b -P with @@JSON@@ output"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "blender-core defines the live MCP execution pattern, look tool and headless run_in_blender.py wrapper that invoke qa_check.py and review_shots.py."
+  - type: composes_with
+    target: blender-retopology-uv
+    class: informational
+    when: ["qa_check.py reports uv_maps: 0, zero-area UV faces or excessive UV overlap"]
+    reason: "SKILL.md routes missing or broken UV unwraps to blender-retopology-uv."
+  - type: composes_with
+    target: blender-character-rigging
+    class: informational
+    when: ["qa_check.py reports unweighted vertices or vertices with >4 bone influences"]
+    reason: "SKILL.md routes skinning weight errors to blender-character-rigging and its rig_check.py."
+  - type: composes_with
+    target: blender-scene-setup
+    class: informational
+    when: ["qa_check.py reports missing texture files or broken asset paths"]
+    reason: "SKILL.md routes broken texture paths to blender-scene-setup path cleanup."
+  - type: composes_with
+    target: blender-export-pipelines
+    class: informational
+    when: ["the asset passed QA and is ready to export to glTF, FBX or USD"]
+    reason: "blender-asset-qa is the mandatory pre-export review gate required before blender-export-pipelines runs."
+  - type: composes_with
+    target: blender-game-optimization
+    class: informational
+    when: ["the asset exceeds triangle or draw-call budgets or has back_to_back hidden faces and unused material slots"]
+    reason: "blender-game-optimization reduces triangles, draw calls and LODs and then re-runs blender-asset-qa."
+  - type: composes_with
+    target: blender-pbr-materials
+    class: informational
+    when: ["qa_check.py flags sRGB data maps, Non-Color base color or material slot issues"]
+    reason: "blender-pbr-materials owns Principled BSDF node graphs and image color-space setup."
+  - type: similar_to
+    target: blender-3d-print
+    class: informational
+    when: ["the target is FDM or resin 3D printing needing wall-thickness, overhang or automated repair"]
+    reason: "qa_check.py --profile print checks watertightness and normals, while blender-3d-print runs slicer-specific wall, overhang and automated print_fix.py repairs."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Select one asset's objects together and pick the QA profile and tuning flags."
+    entry_conditions: ["a mesh or asset was created or edited in Blender"]
+    exit_conditions: ["the asset's mesh object list, profile and tuning flags are selected"]
+    steps:
+      - id: select-scope-and-profile
+        when: "starting QA on a created or edited Blender asset"
+        do: "Collect all mesh objects belonging to 1 asset together and pick the target profile (game, render, print or roblox) plus any needed tuning flags (--eps, --tol, --no-modifiers, --max-tris, --no-uv)."
+        check: "the object list covers the whole asset (so multi-part floating checks are valid) and the profile matches the delivery target"
+        source: {file: SKILL.md, section: Procedure}
+  - id: automated-check
+    type: ACQUIRE
+    goal: "Run automated geometry, transform, UV, skinning and material checks."
+    entry_conditions: ["the asset objects and profile are selected"]
+    exit_conditions: ["qa_check.py returns structured JSON with pass, errors, warnings and per-object metrics"]
+    steps:
+      - id: run-qa-check
+        when: "the asset objects and profile are ready"
+        do: "Run scripts/qa_check.py -- --objects <objects...> --profile <profile> (or call qa_check.run(...) via MCP) with any chosen tuning flags."
+        check: "output emits @@JSON@@ with ok: true, pass, errors, warnings, ground_z and per-object metrics"
+        needs: [select-scope-and-profile]
+        source: {file: scripts/qa_check.py, section: run}
+  - id: triage-and-fix
+    type: ACT
+    goal: "Fix every automated error and fix or explicitly accept every warning until pass is true."
+    entry_conditions: ["qa_check.py returned errors or warnings"]
+    exit_conditions: ["qa_check.py returns pass: true and every remaining warning has an explicit acceptance reason"]
+    steps:
+      - id: fix-geometry-and-transforms
+        when: "qa_check.py reports zfighting, back_to_back, floating, inside_out_islands, inconsistent_normals_edges, nonmanifold_edges, wire_edges, boundary_edges, degenerate_faces, zero_length_edges, duplicate_verts, ngons, unapplied/negative scale or ground_z != 0"
+        do: "Apply the mapped fix from the finding table: delete or offset z-fighting faces, remove back-to-back faces, snap or bridge floating islands, recalculate normals, dissolve degenerate geometry, merge duplicate vertices, cap boundary holes, apply rotation and scale, or place prop origin at z = 0."
+        check: "each reported geometry or transform defect is corrected in the .blend scene"
+        needs: [run-qa-check]
+        optional: true
+        source: {file: SKILL.md, section: "What each finding means → fix"}
+      - id: fix-uv-weights-and-materials
+        when: "qa_check.py reports missing or bad UVs, unweighted or >4 bone influences, empty or unused material slots, sRGB data maps, Non-Color base color or missing texture files"
+        do: "Assign or remove material slots, set image.colorspace_settings.is_data = True for data maps and sRGB for base color/emission, relink or pack textures via blender-scene-setup, unwrap via blender-retopology-uv, or repair skin weights via blender-character-rigging (rig_check.py)."
+        check: "each reported UV, skinning or material error is corrected in the .blend scene"
+        needs: [run-qa-check]
+        optional: true
+        source: {file: SKILL.md, section: "What each finding means → fix"}
+      - id: rerun-qa-until-pass
+        when: "automated checks ran and any required fixes were applied"
+        do: "Re-run scripts/qa_check.py with the same objects and profile until pass is true, and record an explicit acceptance reason for every remaining warning (such as enclosed eyes or intentional mirrored UV overlap)."
+        check: "qa_check.py JSON returns pass: true with empty errors, and every remaining warning is accepted with a written reason"
+        needs: [run-qa-check]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: high-poly-fallback
+    type: RECOVER
+    goal: "Check z-fighting and floating islands when total evaluated triangles exceed --max-tris (300k)."
+    entry_conditions: ["qa_check.py warns that total tris exceeded max_tris and skipped z-fighting/floating checks"]
+    exit_conditions: ["high-poly source parts are checked individually or the skip is explicitly accounted for"]
+    steps:
+      - id: check-high-poly-per-part
+        when: "qa_check.py warns that tris > max_tris and skips z-fighting and floating checks"
+        do: "Run scripts/qa_check.py per part or sub-assembly on high-poly sources instead of relying on the skipped full-asset check."
+        check: "each high-poly part runs under --max-tris with z-fighting and floating checks active, or the skip is documented"
+        needs: [run-qa-check]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Tuning}
+  - id: visual-and-manual-verify
+    type: VERIFY
+    goal: "Inspect multi-angle shaded and wireframe renders and verify manual quality criteria."
+    entry_conditions: ["automated QA returns pass: true"]
+    exit_conditions: ["multi-angle shaded and wireframe views are visually inspected and manual checks pass"]
+    steps:
+      - id: render-live-angles
+        when: "working in a live Blender MCP session"
+        do: "Call MCP look with mode=\"angles\" on the target objects once in material/solid shading and once in wireframe, and use xray for interior geometry."
+        check: "shaded, wireframe and (when needed) xray multi-angle renders are visually inspected"
+        needs: [rerun-qa-until-pass]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+      - id: render-headless-sheets
+        when: "working headless without live viewport access"
+        do: "Run scripts/review_shots.py -- --objects <objects...> --mode random to spot detached parts and again with --mode wire for topology, then open each returned contact-sheet PNG."
+        check: "review_shots.py returns ok: true with sheet paths for both random and wire modes, and both PNGs are opened and inspected"
+        needs: [rerun-qa-until-pass]
+        optional: true
+        report_skip_reason: true
+        source: {file: scripts/review_shots.py, section: run}
+      - id: manual-visual-checks
+        when: "the multi-angle shaded and wireframe renders are open"
+        do: "Inspect silhouette and real-world proportions (ob.dimensions), shading artifacts (hard edges, pole pinching), bad intersections, interior wasted geometry (xray), extreme rig deformation poses (elbow 140 deg, knee 150 deg, shoulder raised) and intended material assignment."
+        check: "no unaddressed silhouette, shading, clipping, deformation or material assignment defects remain"
+        needs: [rerun-qa-until-pass]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Manual checks the script can't fully judge"}
+  - id: report
+    type: FINALIZE
+    goal: "Report triangle counts, fixes made and accepted warnings before calling the task done."
+    entry_conditions: ["automated QA passed and visual/manual inspection completed"]
+    exit_conditions: ["the report lists tris per object, issues fixed and remaining accepted warnings"]
+    steps:
+      - id: report-qa-summary
+        when: "automated and visual checks are complete"
+        do: "Report triangle counts per object, every issue fixed and every remaining accepted warning with its reason."
+        check: "the report contains tris per object, the list of fixes applied and an explicit reason for each accepted warning"
+        needs: [manual-visual-checks]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md describes the roblox profile as 'watertight', but PROFILES['roblox'] in scripts/qa_check.py sets bd='w' and nm='w' (warnings, not errors), so non-watertight meshes still return pass: true."
+    target: scripts/qa_check.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The front-matter description omits the 4 profiles (game, render, print, roblox 20k tri limit), tuning flags (--eps, --tol, --no-modifiers, --max-tris 300k skip fallback), back_to_back/enclosed/ground_z checks, live MCP look vs headless review_shots.py modes, and the manual visual/deformation checklist."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "scripts/qa_check.py supports --no-uv and enforces 0-1 UV bounds (uv_oob_pct > 0) exclusively on the roblox profile, neither of which is mentioned in SKILL.md or the script's Usage docstring."
+    target: scripts/qa_check.py
+  - code: other
+    severity: low
+    detail: "Unlike sibling blender-* skills, SKILL.md invokes scripts/qa_check.py and scripts/review_shots.py without naming blender-core or its run_in_blender.py / blender -b -P wrapper."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "In scripts/review_shots.py --mode wire, each mesh object's o.color is overwritten to (0.8, 0.8, 0.8, 1) and not saved or restored in the finally cleanup block."
+    target: scripts/review_shots.py

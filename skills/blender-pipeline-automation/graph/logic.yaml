@@ -1,0 +1,183 @@
+schema_version: 1
+skill: blender-pipeline-automation
+source_digest: "sha256:332a8f639188874144c6c0f27ee9b438a08d7b3e8abb8d7da9609335ab30bdc1"
+kind: reference
+intent: >-
+  Automate Blender 5.2 at scale via headless CLI flags, sharded batch jobs
+  (scripts/batch_process.py), the standalone bpy pip module, 5.2 library and
+  path APIs, pipeline robustness rules and GitHub Actions CI. Deep branches in
+  the body and scripts cover BLENDER_USER_* and OCIO env vars, container GPU
+  and headless EEVEE/EGL limits, bpy.path.abspath("//") pitfalls, extra batch
+  formats (.gltf, .stl, .ply, .abc, .usda/.usdc/.usdz), --set exporter kwargs,
+  direct Python/MCP batch_process.run() calls, and the _bpyx @@JSON@@ contract.
+triggers:
+  - phrase: "batch convert, inventory or run a script over Blender or 3D files"
+    when: "the task processes multiple .blend, .fbx, .glb, .obj or .usd files in batch"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "automate Blender headless from CLI, CI or a render farm"
+    when: "the task runs Blender without a UI, sets up CI, or builds pipeline tooling"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "shard a Blender batch job across parallel processes"
+    when: "a batch job must scale across multiple CPU cores or GPUs using --shard"
+    depth: 1
+    source: {file: SKILL.md, section: Batch one-liners}
+  - phrase: "Blender headless CLI flags and left-to-right argument order"
+    when: "the task needs -b, --factory-startup, --python-exit-code, --addons, --command extension, --log or -- script args"
+    depth: 1
+    source: {file: SKILL.md, section: Headless CLI essentials}
+  - phrase: "Blender environment variables and custom OCIO color config"
+    when: "a pipeline sets BLENDER_USER_SCRIPTS, BLENDER_USER_EXTENSIONS, BLENDER_SYSTEM_PYTHON or OCIO"
+    depth: 1
+    source: {file: SKILL.md, section: Headless CLI essentials}
+  - phrase: "install bpy as a standalone Python pip module"
+    when: "pytest, CI or a web service imports bpy without the Blender binary"
+    depth: 1
+    source: {file: SKILL.md, section: bpy as a Python module}
+  - phrase: "append, link or write Blender library datablocks and remap file paths"
+    when: "a script uses libraries.load, libraries.write, file_path_foreach, blend_paths, all_ids or orphans_purge"
+    depth: 1
+    source: {file: SKILL.md, section: Library patterns}
+  - phrase: "GPU and EEVEE in headless Docker containers"
+    when: "Cycles CUDA/OptiX or headless EEVEE runs in a container or CI runner without a display"
+    depth: 1
+    source: {file: SKILL.md, section: Robustness rules}
+  - phrase: "bpy.path.abspath double-slash path bug in headless batches"
+    when: "a headless script resolves // relative paths before or after open_mainfile"
+    depth: 1
+    source: {file: SKILL.md, section: Robustness rules}
+  - phrase: "GitHub Actions CI recipe for headless Blender tests"
+    when: "a CI workflow downloads and caches the Blender 5.2 Linux tarball to run Python tests"
+    depth: 1
+    source: {file: SKILL.md, section: "CI recipe (GitHub Actions)"}
+  - phrase: "batch convert STL, PLY, Alembic (.abc) or USDZ files with --set exporter kwargs"
+    when: "batch_process.py converts extra formats or overrides exporter parameters via --set key=value"
+    depth: 2
+    source: {file: scripts/batch_process.py, section: run}
+  - phrase: "call batch_process.run() from MCP or Python without CLI streaming"
+    when: "a live session imports batch_process and calls run() directly, knowing it replaces the open file"
+    depth: 2
+    source: {file: scripts/batch_process.py, section: run}
+  - phrase: "batch inventory report of triangle counts, materials, missing images and actions"
+    when: "a library audit needs per-file evaluated mesh tris, object type counts and unpacked missing images"
+    depth: 2
+    source: {file: scripts/batch_process.py, section: inventory}
+  - phrase: "@@JSON@@ single-line output contract and background error exit"
+    when: "a Blender script parses args after --, emits marked JSON or exits 1 on unhandled errors in background mode"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "SKILL.md states the execution model (run_in_blender.py) and append/link patterns (references/bpy-patterns.md) live in blender-core."
+  - type: composes_with
+    target: blender-asset-qa
+    class: informational
+    when: ["a batch run validates a library of assets with qa_check.py"]
+    reason: "SKILL.md passes ../blender-asset-qa/scripts/qa_check.py to batch_process.py --op script to QA a whole library."
+  - type: composes_with
+    target: blender-game-optimization
+    class: informational
+    when: ["a batch run generates LODs across a folder of assets"]
+    reason: "SKILL.md passes ../blender-game-optimization/scripts/make_lods.py to batch_process.py --op script with --save-to."
+  - type: composes_with
+    target: blender-rendering
+    class: informational
+    when: ["headless CLI invocations render stills or frame ranges with -E, -o, -F, -s, -e and -a"]
+    reason: "SKILL.md points CLI render flags directly to blender-rendering."
+  - type: composes_with
+    target: blender-addon-development
+    class: informational
+    when: ["headless CLI builds, validates or installs extensions with --command extension"]
+    reason: "SKILL.md points the --command extension CLI flags directly to blender-addon-development."
+  - type: composes_with
+    target: blender-export-pipelines
+    class: informational
+    when: ["batch format conversion needs engine-verified presets rather than raw exporter defaults"]
+    reason: "batch_process.py wraps raw Blender exporters with --set overrides, while blender-export-pipelines provides engine-specific presets and post-export checks."
+  - type: similar_to
+    target: blender-scene-setup
+    class: informational
+    reason: "Both cover library linking, relative or packed image paths and orphan purging; blender-scene-setup audits single scenes while this skill automates libraries at scale."
+  - type: composes_with
+    target: blender-workflow-recipes
+    class: informational
+    when: ["a multi-stage asset playbook script runs over a folder of files"]
+    reason: "batch_process.py --op script executes any blender-* skill script that follows the run(**kwargs) contract used across blender-workflow-recipes."
+topics:
+  - id: batch-one-liners
+    title: "Batch CLI operations and sharding"
+    triggers: ["batch_process.py", "--op convert", "--op report", "--op script", "--shard", "--save-to"]
+    summary: "Run scripts/batch_process.py headless to convert formats, stream inventory JSON lines, or invoke any skill script's run(**kwargs) with --kwargs and --save-to. Per-file failures do not stop the batch; parallelize across CPU/GPU cores by launching N processes with --shard 0/N through N-1/N."
+    source: {file: SKILL.md, section: Batch one-liners}
+  - id: headless-cli-flags
+    title: "Headless CLI flags and environment variables"
+    triggers: ["blender -b", "--factory-startup", "--python-exit-code", "--addons", "--command extension", "BLENDER_USER_SCRIPTS", "OCIO"]
+    summary: "Put -b first, respect left-to-right argument order (open file.blend before -P), pass script arguments after --, use --factory-startup and --python-exit-code 1 for reproducible CI, and avoid regexing Blender 5.0+ log lines. Configure search paths and color management via BLENDER_USER_SCRIPTS, BLENDER_USER_EXTENSIONS, BLENDER_SYSTEM_PYTHON and OCIO."
+    source: {file: SKILL.md, section: Headless CLI essentials}
+  - id: bpy-pip-module
+    title: "bpy as a standalone Python module"
+    triggers: ["pip install bpy", "import bpy", "Python 3.13", "headless pytest"]
+    summary: "Install bpy==5.2.* on Python 3.13 to use Blender's data API in plain Python for pytest, CI or web services. The ~300 MB wheel has no UI or GPU module by default and should be version-locked to the target Blender release."
+    source: {file: SKILL.md, section: bpy as a Python module}
+  - id: library-and-path-patterns
+    title: "Library linking, writing and path management"
+    triggers: ["bpy.data.libraries.load", "bpy.data.libraries.write", "file_path_foreach", "blend_paths", "bpy.data.all_ids", "orphans_purge"]
+    summary: "Append or link datablocks with libraries.load (5.2 exposes data_from.libraries), write asset subsets with libraries.write(fake_user=True, path_remap='RELATIVE_ALL'), find external paths via file_path_foreach (5.2 EXPAND_TOKENS, EXPAND_SEQUENCES, EXPAND_CACHES) or blend_paths, relocate with find_missing_files, make_paths_relative, pack_all and lib.reload(), iterate with all_ids, and clean up with orphans_purge(do_recursive=True)."
+    source: {file: SKILL.md, section: Library patterns}
+  - id: robustness-and-containers
+    title: "Pipeline robustness, paths and container GPUs"
+    triggers: ["read_factory_settings", "bpy.path.abspath", "build_hash", "Cycles CUDA container", "headless EEVEE EGL"]
+    summary: "Prefer one task per process or reset state with read_factory_settings(use_empty=True), write outputs to separate --out or --save-to folders with copy=True, keep scripts idempotent with JSON logs and recorded version_string plus build_hash, resolve // paths carefully after open_mainfile, and note Cycles CUDA/OptiX needs NVIDIA container runtime while EEVEE requires a GPU/EGL context even headless."
+    source: {file: SKILL.md, section: Robustness rules}
+  - id: github-actions-ci
+    title: "GitHub Actions CI setup"
+    triggers: ["GitHub Actions Blender", "blender-5.2.3-linux-x64.tar.xz", "CI headless tests"]
+    summary: "Download and cache the Blender 5.2 Linux tarball in CI, then run tests with blender -b --factory-startup --python-exit-code 1 -P tests/run_all.py."
+    source: {file: SKILL.md, section: "CI recipe (GitHub Actions)"}
+  - id: batch-formats-and-exporter-options
+    title: "Batch importer/exporter formats and --set overrides"
+    triggers: ["IMPORTERS", "EXPORTERS", "--set key=value", "alembic .abc", "usdz", "add_leaf_bones"]
+    summary: "batch_process.py gathers folders, recursive globs or file lists matching .blend, .fbx, .glb, .gltf, .obj, .stl, .ply, .abc, .usd, .usda, .usdc and .usdz, and exports glb, fbx (defaulting add_leaf_bones=False), obj, stl, usd, usdz or blend with --set key=value boolean and string overrides."
+    source: {file: scripts/batch_process.py, section: run}
+  - id: batch-inventory-and-mcp-mode
+    title: "Batch inventory schema and Python/MCP execution"
+    triggers: ["inventory()", "missing_images", "batch_process.run", "stream=False"]
+    summary: "The report op evaluates depsgraph meshes to emit object-type counts, evaluated triangle totals, unique material counts, image counts, up to 10 missing unpacked file-image names and action counts. Calling batch_process.run() directly from Python or MCP returns results in memory (stream=False) and replaces the currently open Blender file."
+    source: {file: scripts/batch_process.py, section: inventory}
+  - id: shared-bpyx-cli-contract
+    title: "Shared _bpyx CLI and @@JSON@@ contract"
+    triggers: ["_bpyx.py", "@@JSON@@", "bx.cli", "bx.emit", "bx.argv"]
+    summary: "scripts/_bpyx.py implements the blender-agent-skills script contract: parse arguments after --, invoke run(**kwargs), optionally save via --save, emit compact @@JSON@@ lines, and catch exceptions into an ok:false JSON line with exit code 1 in background mode."
+    source: {file: scripts/_bpyx.py, section: cli}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md Robustness rules say never write into the source folder by default, but scripts/batch_process.py defaults --out to an empty string and falls back to os.path.dirname(f) during --op convert, writing outputs into the source directory (and overwriting source .blend files when --to blend)."
+    target: scripts/batch_process.py
+  - code: other
+    severity: medium
+    detail: "batch_process.py catches per-file exceptions and returns ok:false with a failed list without raising, so _bpyx.cli exits 0 even when files fail; CI jobs relying on --python-exit-code 1 will not fail unless they parse the JSON summary."
+    target: scripts/batch_process.py
+  - code: other
+    severity: medium
+    detail: "Both --op convert (--out) and --op script (--save-to) flatten outputs by basename, so recursive globs with duplicate filenames in different subdirectories silently overwrite earlier outputs; additionally --save-to resolves bpy.path.abspath inside the loop after open_mainfile while --out resolves once before the loop."
+    target: scripts/batch_process.py
+  - code: dead_command_ref
+    severity: low
+    detail: "CI recipe cites 'this repo's .github/workflows/ci.yml' and 'tests/run_all.py', which belong to the upstream blender-agent-skills repository and do not exist in this bundled skill."
+    target: SKILL.md
+  - code: dead_command_ref
+    severity: low
+    detail: "scripts/_bpyx.py references shared/_bpyx.py, tools/sync_shared.py and run_in_blender.py; none ships inside blender-pipeline-automation (run_in_blender.py lives in blender-core)."
+    target: scripts/_bpyx.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The SKILL.md description and body omit batch_process.py support for .gltf, .stl, .ply, .abc (Alembic), .usda/.usdc/.usdz, --set key=value exporter overrides, fbx add_leaf_bones=False default, and direct Python/MCP invocation via batch_process.run()."
+    target: scripts/batch_process.py
+  - code: other
+    severity: low
+    detail: "batch_process.py docstring uses repo-relative '--script skills/blender-asset-qa/scripts/qa_check.py' while SKILL.md uses skill-relative '../blender-asset-qa/scripts/qa_check.py', and --op script does not check that --script was provided before calling _module(None)."
+    target: scripts/batch_process.py

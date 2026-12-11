@@ -1,0 +1,210 @@
+schema_version: 1
+skill: godot-ui
+source_digest: "sha256:0801e112cc96b5b0c3ae140a46ee51db865dd08058b428790a9ea1028def164e"
+kind: reference
+intent: >-
+  Reference for Godot 4.3+ user interfaces built from Control nodes: anchors,
+  containers, themes, focus, signals, menu patterns, FoldableContainer and
+  stacked label effects, with Godot 4.7 notes. Deep branches in references
+  cover theme type variations, duplicate-before-change StyleBoxes, runtime
+  theme swaps, RichTextLabel with escaped player text, link routing, custom
+  RichTextEffect tags, reveal timing, capped logs, weighted size flags, flow
+  and aspect containers, width-driven grid columns, custom containers, 3D
+  previews in SubViewportContainer, scroll timing and virtual lists.
+triggers:
+  - phrase: "Control node UI, theme, anchor or container layout"
+    when: "the task builds or changes a Godot user interface"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "set anchors and offsets in code"
+    when: "a Control must fill or pin to a parent edge from a script"
+    depth: 1
+    source: {file: references/anchors-in-code.md, section: Setting Anchors in Code}
+  - phrase: "main menu, settings tabs or pause menu"
+    when: "the task builds one of the three canonical screens"
+    depth: 1
+    source: {file: references/ui-patterns.md, section: 6. Common UI Patterns}
+  - phrase: "gamepad focus neighbors and grab_focus"
+    when: "a menu must be navigable by keyboard or gamepad"
+    depth: 1
+    source: {file: references/focus-and-navigation.md, section: 5. Focus & Navigation}
+  - phrase: "accordion or collapsible panel"
+    when: "the UI needs a header that folds its children"
+    depth: 1
+    source: {file: references/foldable-container.md, section: Basic Usage}
+  - phrase: "theme type variation such as a danger button"
+    when: "one control type needs a second look without a copied scene"
+    depth: 2
+    source: {file: references/theme-variations-and-runtime-styling.md, section: 1. Type Variations Instead of Copied Scenes}
+  - phrase: "change a StyleBox at runtime"
+    when: "one node needs a tinted or modified StyleBox"
+    depth: 2
+    source: {file: references/theme-variations-and-runtime-styling.md, section: "2. Change a StyleBox at Runtime: Duplicate First"}
+  - phrase: "switch dark and high contrast themes"
+    when: "the whole UI look changes while the game runs"
+    depth: 2
+    source: {file: references/theme-variations-and-runtime-styling.md, section: 4. Swap the Whole Look at Runtime}
+  - phrase: "player chat text in a RichTextLabel"
+    when: "player-written text must not inject BBCode"
+    depth: 2
+    source: {file: references/rich-text-advanced.md, section: "1. Player-Written Text Is Data, Not Markup"}
+  - phrase: "clickable or hoverable link in RichTextLabel"
+    when: "meta_clicked or meta_hover_started must route to game actions"
+    depth: 2
+    source: {file: references/rich-text-advanced.md, section: "2. Links: Click, Hover and Cursor"}
+  - phrase: "custom RichTextEffect tag"
+    when: "text needs an animated custom BBCode tag"
+    depth: 2
+    source: {file: references/rich-text-advanced.md, section: 3. Custom Effect Tags (RichTextEffect)}
+  - phrase: "auto-scrolling log with a line cap"
+    when: "a feed or credits label grows over time"
+    depth: 2
+    source: {file: references/rich-text-advanced.md, section: "5. Logs, Feeds and Credits"}
+  - phrase: "stretch ratio sidebar or flow container"
+    when: "children must keep a size ratio or wrap"
+    depth: 2
+    source: {file: references/container-layout-advanced.md, section: 2. Pick the Container for the Shape}
+  - phrase: "grid columns that follow width"
+    when: "a GridContainer must change its column count on resize"
+    depth: 2
+    source: {file: references/container-layout-advanced.md, section: 3. A Grid Whose Column Count Follows Its Width}
+  - phrase: "3D model preview inside UI"
+    when: "a character or item preview needs its own 3D world"
+    depth: 2
+    source: {file: references/container-layout-advanced.md, section: 5. A 3D Preview Inside UI}
+  - phrase: "scroll to bottom after adding a row"
+    when: "a ScrollContainer scrolls before layout finishes"
+    depth: 2
+    source: {file: references/container-layout-advanced.md, section: "6. Scrolling: Wait for the Layout"}
+  - phrase: "list of thousands of rows"
+    when: "a list needs a virtual list that recycles controls"
+    depth: 2
+    source: {file: references/container-layout-advanced.md, section: "7. Thousands of Rows: Recycle a Few Controls"}
+  - phrase: "Godot 4.7 offset_transform or popup search bar"
+    when: "the project uses a Godot 4.7 Control addition"
+    depth: 2
+    source: {file: references/ui-patterns.md, section: Godot 4.7 Additions}
+skill_links:
+  - type: composes_with
+    target: godot-responsive-ui
+    reason: "godot-responsive-ui owns multi-resolution scaling and breakpoints that container-layout-advanced.md defers to."
+  - type: composes_with
+    target: godot-hud-system
+    reason: "SKILL.md names godot-hud-system for in-game HUD patterns."
+  - type: composes_with
+    target: godot-dialogue-system
+    reason: "rich-text-advanced.md defers dialogue presentation to godot-dialogue-system."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "SKILL.md names godot-tween-animation for UI transition effects."
+  - type: similar_to
+    target: ue-ui-umg-slate
+    reason: "ue-ui-umg-slate is the Unreal UI counterpart; use only one for a given engine."
+topics:
+  - id: control-hierarchy
+    title: "Control node basics"
+    triggers: ["Control vs Node2D", "CanvasLayer UI", "focus_mode"]
+    summary: "Control uses anchors, offsets, size and theme; place UI in a CanvasLayer; Godot 4.7 changes accessibility_live and adds custom_maximum_size."
+    source: {file: SKILL.md, section: 1. Control Node Hierarchy}
+  - id: common-containers
+    title: "Common container nodes"
+    triggers: ["VBoxContainer", "GridContainer", "MarginContainer", "TabContainer"]
+    summary: "Seven containers arrange children; use SIZE_EXPAND_FILL and custom_minimum_size; TabContainer.all_tabs_in_front is deprecated in 4.7."
+    source: {file: SKILL.md, section: 2. Common Container Nodes}
+  - id: anchors
+    title: "Anchors and offsets"
+    triggers: ["anchor preset", "set_anchors_and_offsets_preset", "Full Rect"]
+    summary: "Each edge is parent size times anchor plus offset; use presets and keep offsets near 0 for responsive layout."
+    source: {file: references/anchors-in-code.md, section: Anchor vs Offset}
+  - id: theme-basics
+    title: "Theme resource and StyleBox"
+    triggers: ["Theme resource", "StyleBoxFlat", "theme_override", "font override"]
+    summary: "One Theme at the screen root; StyleBoxFlat for flat panels; add_theme_*_override only for one-off changes; 4.7 adds FILL_CONIC."
+    source: {file: references/theme-system.md, section: 4. Theme System}
+  - id: theme-variations
+    title: "Theme variations and runtime styling"
+    triggers: ["type variation", "duplicate StyleBox", "theme-aware _draw", "runtime theme swap"]
+    summary: "Use type variations, duplicate a StyleBox before a per-node change, read colors from the theme in _draw, and swap whole themes by name."
+    source: {file: references/theme-variations-and-runtime-styling.md, section: 5. Rules That Prevent Common Bugs}
+  - id: focus-navigation
+    title: "Focus and navigation"
+    triggers: ["FOCUS_ALL", "focus_neighbor_top", "grab_focus"]
+    summary: "Interactive widgets use FOCUS_ALL, decorative ones FOCUS_NONE; wire neighbors for non-linear layouts; call grab_focus on the first widget."
+    source: {file: references/focus-and-navigation.md, section: 5. Focus & Navigation}
+  - id: ui-patterns
+    title: "Menu, settings and pause patterns"
+    triggers: ["main menu scene", "settings tabs", "pause menu", "process_mode always"]
+    summary: "Main menu is a centered VBoxContainer; settings use TabContainer; pause overlay uses a full-rect ColorRect and get_tree().paused with PROCESS_MODE_ALWAYS."
+    source: {file: references/ui-patterns.md, section: 6. Common UI Patterns}
+  - id: ui-signals
+    title: "UI signals"
+    triggers: ["Button.pressed", "gui_input", "mouse_entered"]
+    summary: "Connect pressed, gui_input and hover signals in _ready; update UI from signals and do not poll in _process."
+    source: {file: references/signals.md, section: 7. Signals}
+  - id: foldable-container
+    title: "FoldableContainer"
+    triggers: ["FoldableContainer", "folding_changed", "accordion"]
+    summary: "Godot 4.5+ built-in accordion: set title and folded, add children, listen to folding_changed(is_folded)."
+    source: {file: references/foldable-container.md, section: Basic Usage}
+  - id: stacked-label-effects
+    title: "Stacked label effects"
+    triggers: ["outline_size", "font_shadow_color", "stacked outlines"]
+    summary: "Godot 4.5+ layers outline and shadow on one Label through theme overrides instead of duplicated nodes."
+    source: {file: SKILL.md, section: 9. Stacked Label Effects (Godot 4.5+)}
+  - id: rich-text-safety
+    title: "Player text and BBCode"
+    triggers: ["escape BBCode", "append_text", "chat line"]
+    summary: "Treat player-written text as data: append it as plain text and format only the speaker name."
+    source: {file: references/rich-text-advanced.md, section: "1. Player-Written Text Is Data, Not Markup"}
+  - id: rich-text-links
+    title: "RichTextLabel links"
+    triggers: ["meta_clicked", "meta_hover_started", "cursor over link"]
+    summary: "Route link clicks and hover to game actions and set the cursor shape while a link is hovered."
+    source: {file: references/rich-text-advanced.md, section: "2. Links: Click, Hover and Cursor"}
+  - id: rich-text-effects
+    title: "Custom effects, reveal and logs"
+    triggers: ["RichTextEffect", "visible_ratio reveal", "scroll_following", "max lines"]
+    summary: "Custom tags use RichTextEffect; reveal text over a duration; cap log lines and follow the bottom; see the performance notes."
+    source: {file: references/rich-text-advanced.md, section: 6. Performance Notes}
+  - id: container-layout
+    title: "Advanced container layout"
+    triggers: ["size_flags_stretch_ratio", "FlowContainer", "AspectRatioContainer", "custom Container"]
+    summary: "Containers own child rects; pick flow, aspect or custom containers by shape; grid columns follow width; limit nesting depth."
+    source: {file: references/container-layout-advanced.md, section: 2. Pick the Container for the Shape}
+  - id: scroll-and-virtual-list
+    title: "Scroll timing and virtual lists"
+    triggers: ["ScrollContainer scroll_vertical", "virtual list", "recycle rows"]
+    summary: "Wait for layout before setting scroll; recycle a few row controls for thousands of rows; set mouse_filter so input passes through layers."
+    source: {file: references/container-layout-advanced.md, section: "7. Thousands of Rows: Recycle a Few Controls"}
+  - id: viewport-preview
+    title: "3D preview in UI"
+    triggers: ["SubViewportContainer", "transparent background", "own_world_3d"]
+    summary: "Show a 3D model in a SubViewportContainer with a transparent background and its own 3D world."
+    source: {file: references/container-layout-advanced.md, section: 5. A 3D Preview Inside UI}
+  - id: godot-47-additions
+    title: "Godot 4.7 UI additions"
+    triggers: ["offset_transform", "_get_cursor_shape", "search_bar_enabled", "STRETCH_TILE"]
+    summary: "4.7 adds visual-only offset transforms, per-position cursors, a PopupMenu search bar and AtlasTexture tiling."
+    source: {file: references/ui-patterns.md, section: Godot 4.7 Additions}
+  - id: checklist
+    title: "UI checklist"
+    triggers: ["UI review", "UI done"]
+    summary: "16 checks: Full Rect root, focus modes, grab_focus, pause process_mode, one Theme, containers, signals, FoldableContainer and stacked effects."
+    source: {file: SKILL.md, section: 10. Checklist}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md section 10 checklist has no item for the fleet additions: StyleBox duplication, escaped player text, virtual lists."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 10 says slider and volume code uses linear_to_db, but no section or reference shows slider or audio code."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md names godot-tween-animation and godot-responsive-ui but does not say when to load them, and sections 5 and 7 omit godot-input-handling."
+    target: godot-input-handling
+  - code: near_duplicate
+    severity: low
+    detail: "SKILL.md sections 4 to 7 repeat the summaries at the top of their reference files, so a change needs 2 edits."
+    target: references/theme-system.md

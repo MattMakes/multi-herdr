@@ -1,0 +1,212 @@
+schema_version: 1
+skill: ui-redesign
+source_digest: "sha256:ba31579b26f171f38e27e93adef852062f9fdd9486a15e63703f3eba9b8b268e"
+kind: workflow
+intent: >-
+  Upgrade an existing website or app UI in small reversible increments while
+  keeping routes, form fields, analytics, legal text, brand and accessibility,
+  and prove each gain with before/after screenshots and a score. It also covers
+  a read-only ranked audit, extraction of a design direction from a reference
+  URL or screenshot (with refusal and URL-safety checks), a do-not-change list,
+  multi-page shared systems, and the report template.
+triggers:
+  - phrase: "improve or modernize an existing UI without breaking it"
+    when: "the task restyles or de-slops an existing site, page or app screen"
+    depth: 0
+    source: {file: SKILL.md, section: "When to use"}
+  - phrase: "audit a current UI and rank the fixes"
+    when: "the task is a read-only audit that produces a ranked fix list"
+    depth: 0
+    source: {file: SKILL.md, section: "When to use"}
+  - phrase: "extract a design direction from a reference URL or screenshot"
+    when: "the task applies a reference design to an existing product"
+    depth: 0
+    source: {file: SKILL.md, section: "When to use"}
+  - phrase: "preserve or overhaul mode is unclear"
+    when: "the mode changes the work and the request does not state it"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "audit when ui-taste is not available"
+    when: "the ui-taste skill is missing and a rubric is needed"
+    depth: 1
+    source: {file: references/audit-checklist.md, section: "Audit checklist and fix priority"}
+  - phrase: "reference is a paid template or marketplace demo"
+    when: "the reference source is ThemeForest, Framer templates, Webflow templates or a Gumroad kit"
+    depth: 2
+    source: {file: references/extraction.md, section: "1. Safety and refusal (before any fetch)"}
+  - phrase: "reference URL is localhost, an IP literal or a private range"
+    when: "the reference URL fails the scheme or address checks"
+    depth: 2
+    source: {file: references/extraction.md, section: "1. Safety and refusal (before any fetch)"}
+  - phrase: "fetched page is an auth wall or single-page mount node"
+    when: "the fetched HTML has little text, a login form or a non-2xx status"
+    depth: 2
+    source: {file: references/extraction.md, section: "2. Choose the mode"}
+  - phrase: "rename a route, form field, element ID or analytics class"
+    when: "an increment touches routes, forms, navigation or shared styles"
+    depth: 2
+    source: {file: references/preservation.md, section: "Never change without explicit approval"}
+  - phrase: "delete or collapse components, routes or pages"
+    when: "the plan removes several components or replaces a route tree"
+    depth: 2
+    source: {file: references/preservation.md, section: "Non-destructive editing"}
+  - phrase: "no browser tool for screenshots"
+    when: "the harness has no browser and the project has no Playwright or Puppeteer"
+    depth: 2
+    source: {file: references/evidence.md, section: "Capture setup"}
+  - phrase: "attach to the shared Chrome with horch browser endpoint"
+    when: "horch is on PATH and a Playwright capture is needed"
+    depth: 3
+    source: {file: references/evidence.md, section: "Capture setup"}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the ui-taste skill is available for the audit rubric and anti-pattern searches"]
+    reason: "ui-taste gives the rubric and precedence rules that step 4 and the precedence paragraph name."
+  - type: composes_with
+    target: web-platform-guides
+    when: ["a widget or effect is replaced or added"]
+    reason: "web-platform-guides gives the platform guide that the audit fixes cite as category/name ids."
+  - type: composes_with
+    target: design-system
+    when: ["multi-page work needs a shared system file"]
+    reason: "design-system covers creating or writing the design-system file that the redesign reads."
+  - type: similar_to
+    target: brand-identity
+    reason: "brand-identity handles a brand change, which ui-redesign names as out of scope."
+  - type: similar_to
+    target: design-imagery
+    reason: "both touch images on a page; ui-redesign only slots the user's own assets and never copies reference images."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Decide mode and scope and capture the baseline."
+    entry_conditions: ["an existing UI is the target"]
+    exit_conditions: ["mode, scope and a reproducible before/ set exist"]
+    steps:
+      - id: classify-job
+        when: "the task starts"
+        do: "Decide preserve or overhaul and the scope; if the answer changes the work, ask once with horch tell orchestrator QUESTION and continue read-only steps."
+        check: "mode and scope are written in the notes"
+        source: {file: SKILL.md, section: Workflow}
+      - id: capture-baseline
+        when: "mode and scope are set"
+        do: "Run the project and take screenshots of every target page at the fixed widths, light and dark if both exist, and record commit, commands and console errors."
+        check: "a before/ set exists and one command reproduces it"
+        needs: [classify-job]
+        report_skip_reason: true
+        source: {file: references/evidence.md, section: "Capture setup"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Learn the code and write the do-not-change list."
+    entry_conditions: ["the baseline exists"]
+    exit_conditions: ["stack facts and the do-not-change list are written"]
+    steps:
+      - id: scan-code
+        when: "the baseline exists"
+        do: "Record framework, styling method, tokens, fonts, icon and motion libraries, routes and analytics hooks with file:line, and list what must not change."
+        check: "the do-not-change list is written"
+        needs: [capture-baseline]
+        source: {file: references/preservation.md, section: "Never change without explicit approval"}
+      - id: check-reference-safety
+        when: "a reference URL or screenshot is given"
+        do: "Run the refusal, URL-safety and untrusted-content checks before any fetch; refuse template marketplaces and unsafe URLs."
+        check: "the source status and refusal field are recorded"
+        needs: [classify-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/extraction.md, section: "1. Safety and refusal (before any fetch)"}
+  - id: reason
+    type: REASON
+    goal: "Score the UI, extract a direction and plan increments."
+    entry_conditions: ["the do-not-change list exists"]
+    exit_conditions: ["findings, optional diagnosis and an increment plan exist"]
+    steps:
+      - id: audit
+        when: "the code scan is done"
+        do: "Score the current UI with the ui-taste rubric or references/audit-checklist.md and record each finding with severity, evidence and a one-line fix."
+        check: "every finding has evidence and a baseline score exists"
+        needs: [scan-code]
+        source: {file: references/audit-checklist.md, section: "Audit checklist and fix priority"}
+      - id: extract-direction
+        when: "a reference URL or screenshot passed the safety checks"
+        do: "Pick the mode, run the five passes, fill the fields and write the diagnosis; never copy pixels, copy or images."
+        check: "the diagnosis is written and the adopted parts are named"
+        needs: [check-reference-safety, audit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/extraction.md, section: "3. The five passes"}
+      - id: plan-increments
+        when: "the audit is done"
+        do: "Order fixes by impact and risk, group them into one-concern increments, list files to modify or create, and get approval for any deletion."
+        check: "the plan lists increments, files and the check for each"
+        needs: [audit]
+        source: {file: references/audit-checklist.md, section: "Fix priority"}
+  - id: act
+    type: ACT
+    goal: "Apply one increment at a time."
+    entry_conditions: ["the plan exists", "the task is not read-only"]
+    exit_conditions: ["each increment passed its check"]
+    steps:
+      - id: apply-increment
+        when: "the plan exists and the task is not a read-only audit"
+        do: "Make one increment with the existing stack, then build, run tests, re-render the affected pages and compare with the baseline."
+        check: "the increment check passes and nothing on the do-not-change list moved"
+        needs: [plan-increments]
+        source: {file: references/preservation.md, section: "Increment discipline"}
+  - id: recover
+    type: RECOVER
+    goal: "Undo a failed increment."
+    entry_conditions: ["an increment failed its check or regressed"]
+    exit_conditions: ["the increment is reverted and the plan is updated"]
+    steps:
+      - id: revert-and-replan
+        when: "an increment failed its check or regressed"
+        do: "Revert the increment and re-plan; do not stack fixes on a broken step."
+        check: "the tree matches the last passing increment"
+        needs: [apply-increment]
+        optional: true
+        source: {file: references/preservation.md, section: "Increment discipline"}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the improvement with evidence."
+    entry_conditions: ["all increments passed"]
+    exit_conditions: ["every claim has a before/after pair or a measurement and no axis dropped"]
+    steps:
+      - id: capture-after
+        when: "all increments passed"
+        do: "Take the after/ set at the same widths and states, re-run the audit, record the new score, and compare each width with the do-not-change list."
+        check: "every claimed improvement has a pair or measurement and the score did not drop on any axis"
+        needs: [apply-increment]
+        report_skip_reason: true
+        source: {file: references/evidence.md, section: Comparing}
+  - id: finalize
+    type: FINALIZE
+    goal: "Deliver the report."
+    entry_conditions: ["the audit is done, or the after set exists"]
+    exit_conditions: ["the report is delivered"]
+    steps:
+      - id: write-report
+        when: "the after set exists, or a read-only audit reached step 4 or 5"
+        do: "Write the report with before/after pairs, score change, changes, preserved items, deferred items and checks that were not run."
+        check: "the report holds Result, Changes, Before / after, Preserved, Deferred and Not checked sections"
+        needs: [audit]
+        report_skip_reason: true
+        source: {file: references/evidence.md, section: "Report template"}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not announce the read-only audit that stops after step 4 or 5, nor the reference-refusal branch; both appear only in the body."
+    target: write-report
+  - code: near_duplicate
+    severity: low
+    detail: "references/audit-checklist.md duplicates the ui-taste rubric and anti-pattern lists; the body keeps both paths."
+    target: audit
+  - code: missing_verify
+    severity: low
+    detail: "The extraction step has no verify beyond the written diagnosis; nothing checks that no pixels, copy or images were copied."
+    target: extract-direction
+  - code: other
+    severity: low
+    detail: "The extraction file mentions asking for a screenshot when the fetch is unusable, but gives no horch tell command for that request."
+    target: extract-direction

@@ -1,0 +1,129 @@
+schema_version: 1
+skill: blender-animation
+source_digest: "sha256:3b68ee8125d50a791b2477bf8333f5215be8274537f5e80accf52e87a3e44a85"
+kind: reference
+intent: >-
+  Animate in Blender 5.2 with slotted actions, studio keyframing, game clips,
+  mocap retargeting, NLA and pose assets. The scripts also list actions,
+  restore live rig following, self-bake constraints, inspect bone maps,
+  preserve root travel when fixing loops, and report seam speed hitches.
+triggers:
+  - phrase: "Blender keyframes, actions, NLA or animation export"
+    when: "a Blender task creates or exports animation"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "retarget mocap or bake a control rig"
+    when: "motion must move between rigs or onto an export skeleton"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "action slots and channelbag F-curves"
+    when: "Blender 5 action data or keyframes need Python access"
+    depth: 1
+    source: {file: SKILL.md, section: 5.x data model (what changed)}
+  - phrase: "shape keys, materials or custom property animation"
+    when: "a non-bone property needs keys"
+    depth: 1
+    source: {file: SKILL.md, section: Shape keys and other properties}
+  - phrase: "list clips or restore live control rig following"
+    when: "the user needs action inventory or wants muted target constraints enabled again"
+    depth: 2
+    source: {file: scripts/bake_action.py, section: run}
+  - phrase: "self-bake IK and constraints or extract root motion"
+    when: "a rig needs visual keys on itself or hips travel moved to an export root"
+    depth: 2
+    source: {file: scripts/bake_action.py, section: run}
+  - phrase: "loop seam pops and speed hitches"
+    when: "an animation cycle needs evaluated pose and seam-speed checks"
+    depth: 2
+    source: {file: scripts/loop_check.py, section: _check}
+  - phrase: "inspect unmapped key bones or use a custom retarget map"
+    when: "automatic bone mapping misses key parts or the rig uses custom names"
+    depth: 2
+    source: {file: scripts/retarget.py, section: run}
+  - phrase: "marked JSON output and optional blend save"
+    when: "a script runs through Blender background CLI or MCP"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: informational
+    reason: "The skill refers to blender-core for the execution model and keyframe and driver patterns."
+  - type: composes_with
+    target: blender-character-rigging
+    class: informational
+    reason: "Character rigging supplies the rigs animated and baked here."
+  - type: composes_with
+    target: blender-rendering
+    class: informational
+    when: ["a workbench playblast is needed for animation review"]
+    reason: "Rendering supplies the playblast used to review motion."
+  - type: composes_with
+    target: blender-export-pipelines
+    class: informational
+    when: ["game clips must be exported"]
+    reason: "Export pipelines cover delivery of the baked actions to game formats."
+topics:
+  - id: action-model
+    title: "Slotted actions and channelbags"
+    triggers: ["action slot", "channelbag", "F-curve", "keyframe_insert"]
+    summary: "Actions contain slots, layers, strips and channelbags; assign a suitable slot and use anim_utils to access F-curves."
+    source: {file: SKILL.md, section: 5.x data model (what changed)}
+  - id: keyframe-workflow
+    title: "Studio keyframe workflow"
+    triggers: ["blocking", "breakdowns", "spline", "polish", "playblast"]
+    summary: "Block constant key poses, add breakdowns, spline with Bezier handles, polish motion and review frames or a playblast."
+    source: {file: SKILL.md, section: "Workflow (keyframe animation, studio style)"}
+  - id: game-clips
+    title: "Game animation clips"
+    triggers: ["clip FPS", "loop pose", "root motion", "additive clip", "bone scale"]
+    summary: "Keep one fake-user action per clip, author at 24 or 30 FPS, bake cycle modifiers, preserve engine channels and mark additive clips in the engine."
+    source: {file: SKILL.md, section: Game animation rules}
+  - id: bake-clips
+    title: "Bake control rig and self-bake"
+    triggers: ["bake_action", "list actions", "self-bake", "follow", "no-clean", "root-motion xyz"]
+    summary: "List or select actions and visually bake evaluated poses, constraints and IK; separate targets get muted constraints and muted CLIP_ NLA tracks. Self-bake clears constraints; follow unmutes target constraints and clears its active action. Root motion transfers selected hips displacement when a root and hips exist."
+    source: {file: scripts/bake_action.py, section: run}
+  - id: loop-check
+    title: "Loop seam verification and repair"
+    triggers: ["loop pop", "seam hitch", "loop_check --fix", "root travel"]
+    summary: "Compare evaluated first and last poses plus seam angular speed; fix copies first-frame curve values to the last frame while preserving root ground travel. Hitches require tangent or adjacent-pose adjustments."
+    source: {file: scripts/loop_check.py, section: run}
+  - id: retarget
+    title: "Mocap import and retargeting"
+    triggers: ["BVH", "Mixamo", "show-map", "custom bone map", "in-place"]
+    summary: "Match rest poses, inspect the automatic or JSON target-to-source map, then write a fake-user quaternion action from source world rotation changes; hips travel scales by height unless in-place. Clean mocap and bake for export."
+    source: {file: scripts/retarget.py, section: run}
+  - id: map-bones
+    title: "Automatic bone mapping"
+    triggers: ["Rigify DEF", "different spine lengths", "unmapped key parts"]
+    summary: "Normalize common rig prefixes and sides, map canonical body parts, distribute unequal spine chains proportionally and match other normalized names. Inspect unmapped key parts before retargeting."
+    source: {file: scripts/retarget.py, section: auto_map}
+  - id: nla-pose-assets
+    title: "NLA and pose library"
+    triggers: ["NLA strip", "blend clips", "pose library", "T pose asset"]
+    summary: "Layer or blend action strips with the correct action slot and store reusable hand, face and rest poses as pose assets."
+    source: {file: SKILL.md, section: NLA and pose library}
+  - id: property-keys
+    title: "Property keyframes and evaluation gotchas"
+    triggers: ["shape key", "material keyframe", "connected hips", "quaternion", "glTF sampling"]
+    summary: "Key shape keys, material inputs or custom properties; set the frame before pose matrices, leave translating hips unconnected, use consistent rotation modes and sample non-linear modifiers for glTF."
+    source: {file: SKILL.md, section: Gotchas}
+  - id: script-contract
+    title: "Script invocation and results"
+    triggers: ["MCP run", "Blender background CLI", "@@JSON@@", "save blend"]
+    summary: "Scripts expose run(**kwargs) for Python and parse arguments after -- for CLI; the helper emits marked JSON, optionally saves the blend and reports errors with a background failure exit."
+    source: {file: scripts/_bpyx.py, section: cli}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits action listing, restoring live rig following, self-bake and the shared CLI result and save contract."
+    target: scripts/bake_action.py
+  - code: other
+    severity: low
+    detail: "Loop repair copies endpoint curve values but does not repair speed hitches; the script reports a separate tangent or adjacent-pose remedy."
+    target: scripts/loop_check.py
+  - code: other
+    severity: low
+    detail: "Root-motion extraction is skipped when the target has no distinct root and hips child; the result records the skip."
+    target: scripts/bake_action.py

@@ -1,0 +1,240 @@
+schema_version: 1
+skill: godot-shader-basics
+source_digest: "sha256:58548fe0255a917da1c79f3284c90cfb29b5e897f356e4fba986036e9b2e678e"
+kind: reference
+intent: >-
+  Reference for shaders in Godot 4.3+: shader types, shading language basics,
+  uniforms and hints, 2D and 3D recipes, visual shaders, post-processing,
+  CompositorEffect, render modes, stencil buffer, SMAA and the Shader Baker.
+  Deep branches in the fleet references cover instance and global uniforms,
+  texture arrays, varyings, shader writing rules, alpha scissor and hash
+  cutouts, depth-to-world reconstruction, the reversed-Z full-screen quad,
+  triplanar mapping, fog volume shaders and first-use stutter warm-up.
+triggers:
+  - phrase: "write or fix a Godot shader"
+    when: "the task writes a .gdshader, a ShaderMaterial or a visual shader"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "post-processing or screen effect"
+    when: "the task needs a vignette, CRT, blur or other full-screen effect"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "dissolve, outline, flash or palette swap on a sprite"
+    when: "a 2D canvas_item effect is needed"
+    depth: 1
+    source: {file: references/2d-shader-recipes.md, section: Common 2D Shader Recipes}
+  - phrase: "toon shading, rim light or water surface"
+    when: "a 3D spatial material recipe is needed"
+    depth: 1
+    source: {file: references/3d-shader-recipes.md, section: Common 3D Shader Recipes}
+  - phrase: "CompositorEffect custom render pass"
+    when: "a ColorRect overlay is not enough, for example a multi-pass or depth-aware effect"
+    depth: 1
+    source: {file: references/compositor-effects.md, section: Compositor Effects}
+  - phrase: "stencil buffer portal or X-ray effect"
+    when: "the task needs stencil write and read in a spatial or canvas_item shader (Godot 4.5+)"
+    depth: 1
+    source: {file: references/stencil-buffer.md, section: Stencil Buffer Effects}
+  - phrase: "SMAA versus FXAA antialiasing"
+    when: "the task picks a screen-space antialiasing mode"
+    depth: 1
+    source: {file: SKILL.md, section: 10. SMAA Antialiasing}
+  - phrase: "shader stutter on first use"
+    when: "a release build hitches the first time a material or effect is drawn"
+    depth: 1
+    source: {file: references/shader-baker.md, section: Shader Baker}
+  - phrase: "per-object shader value without a new material"
+    when: "many objects share one shader but need different values, such as per-enemy flash or tint"
+    depth: 2
+    source: {file: references/per-instance-and-global-uniforms.md, section: Instance Uniforms}
+  - phrase: "world value shared by many materials"
+    when: "wind, time of day or player position must feed many materials through a global uniform"
+    depth: 2
+    source: {file: references/per-instance-and-global-uniforms.md, section: Global Uniforms}
+  - phrase: "different texture per object with one material"
+    when: "skins or variants must share a material through a Texture2DArray"
+    depth: 2
+    source: {file: references/per-instance-and-global-uniforms.md, section: A Different Texture per Object}
+  - phrase: "move work from fragment to vertex with a varying"
+    when: "a per-pixel calculation can run per vertex"
+    depth: 2
+    source: {file: references/per-instance-and-global-uniforms.md, section: Move Work from fragment() to vertex()}
+  - phrase: "foliage or fence that flickers and casts no shadow"
+    when: "a blended-alpha 3D material needs depth writes, shadows or a 3D dissolve through alpha scissor or alpha hash"
+    depth: 2
+    source: {file: references/cutout-depth-and-world-space.md, section: "1. Cutouts: Scissor or Hash, Not Blended Alpha"}
+  - phrase: "world position from the depth buffer"
+    when: "a depth-based effect such as fog, decals or intersection glow needs world coordinates"
+    depth: 2
+    source: {file: references/cutout-depth-and-world-space.md, section: 2. World Position from the Depth Buffer}
+  - phrase: "full-screen quad that disappears under reversed-Z"
+    when: "a spatial post-process quad must cover the screen in Godot 4"
+    depth: 2
+    source: {file: references/cutout-depth-and-world-space.md, section: 3. A Full-Screen Spatial Quad (Reversed-Z)}
+  - phrase: "texture a mesh without UVs using triplanar mapping"
+    when: "terrain or procedural meshes have no usable UVs"
+    depth: 2
+    source: {file: references/cutout-depth-and-world-space.md, section: 4. Triplanar Mapping Without UVs}
+  - phrase: "fog volume shader"
+    when: "the task writes shader_type fog for a FogVolume (Forward+ only)"
+    depth: 2
+    source: {file: references/cutout-depth-and-world-space.md, section: 5. Fog Volume Shaders (Forward+ Only)}
+  - phrase: "warm up shaders behind a loading screen"
+    when: "the Compatibility renderer or a heavy effect stutters on first draw and the baker is not enough"
+    depth: 2
+    source: {file: references/cutout-depth-and-world-space.md, section: 6. First-Use Stutter and Warm-Up}
+skill_links:
+  - type: composes_with
+    target: godot-animation-system
+    reason: "godot-animation-system drives shader effects such as hit flash."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "godot-tween-animation animates shader parameters at runtime."
+  - type: composes_with
+    target: godot-optimization
+    reason: "godot-optimization covers shader performance and draw-call cost."
+  - type: composes_with
+    target: godot-camera-system
+    reason: "godot-camera-system covers post-processing camera effects."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "godot-2d-essentials owns 2D lighting, pixel-art shaders and CanvasTexture normal maps."
+  - type: composes_with
+    target: godot-3d-essentials
+    reason: "godot-3d-essentials owns spatial shaders basics and environment materials."
+  - type: composes_with
+    target: godot-particles-vfx
+    reason: "godot-particles-vfx owns custom particle shaders."
+  - type: depends_on
+    target: godot-export-pipeline
+    when: ["the Shader Baker must be enabled in an export preset"]
+    reason: "the Shader Baker is set per export preset, which godot-export-pipeline configures."
+topics:
+  - id: shader-types
+    title: "Shader types and ShaderMaterial"
+    triggers: ["canvas_item vs spatial", "ShaderMaterial", "create a .gdshader"]
+    summary: "Pick canvas_item, spatial, particles, sky or fog by node type; one Shader can back many ShaderMaterial instances with different uniform values."
+    source: {file: SKILL.md, section: 1. Core Concepts}
+  - id: language-basics
+    title: "Shading language, built-ins and uniforms"
+    triggers: ["UV COLOR ALBEDO", "uniform hint", "set_shader_parameter", "hint_screen_texture"]
+    summary: "Minimal canvas_item and spatial shaders, built-in variables, uniform hints, and setting uniforms from GDScript or C#; SCREEN_TEXTURE is gone, so declare a hint_screen_texture uniform."
+    source: {file: SKILL.md, section: 2. Godot Shader Language Basics}
+  - id: recipes-2d
+    title: "2D shader recipes"
+    triggers: ["dissolve", "outline", "flash white", "color swap", "scrolling UV", "wave distortion"]
+    summary: "Six canvas_item recipes with full shader code in the reference."
+    source: {file: references/2d-shader-recipes.md, section: Common 2D Shader Recipes}
+  - id: recipes-3d
+    title: "3D shader recipes"
+    triggers: ["toon shading", "rim lighting", "Fresnel", "water surface"]
+    summary: "Three spatial recipes: banded cel shading, Fresnel rim light and a UV-scroll water surface."
+    source: {file: references/3d-shader-recipes.md, section: Common 3D Shader Recipes}
+  - id: visual-shaders
+    title: "Visual shaders"
+    triggers: ["VisualShader", "node-based shader", "LinearToSRGB clamp", "in_shadow_pass"]
+    summary: "Use visual shaders for prototyping and artist tweaks and code shaders for loops and precise control; there is no performance difference. 4.7 adds in_shadow_pass and specular_amount, and LinearToSRGB no longer clamps."
+    source: {file: SKILL.md, section: 5. Visual Shaders}
+  - id: post-processing
+    title: "Post-processing effects"
+    triggers: ["ColorRect overlay", "vignette", "CRT scanline", "SubViewport pipeline", "WorldEnvironment"]
+    summary: "Put a full-rect ColorRect with a canvas_item shader over the gameplay canvas; chain effects through a SubViewport; for 3D use WorldEnvironment."
+    source: {file: references/post-processing.md, section: Post-Processing Effects}
+  - id: compositor-effects
+    title: "Compositor effects"
+    triggers: ["CompositorEffect", "multi-pass effect", "depth-aware effect"]
+    summary: "CompositorEffect runs custom render passes inside the render pipeline; it has heavier setup, so use it only when a screen-space shader is not enough."
+    source: {file: references/compositor-effects.md, section: Compositor Effects}
+  - id: render-modes
+    title: "Render modes"
+    triggers: ["render_mode", "blend_add", "cull_disabled", "unshaded"]
+    summary: "Render modes follow shader_type and set lighting, blending, culling and depth behavior for canvas_item and spatial shaders."
+    source: {file: SKILL.md, section: 8. Render Modes}
+  - id: stencil-buffer
+    title: "Stencil buffer effects"
+    triggers: ["stencil_write_mode", "stencil_read_mode", "X-ray portal"]
+    summary: "Godot 4.5 exposes stencil render modes in spatial and canvas_item shaders; use two-pass materials with write first and read second."
+    source: {file: references/stencil-buffer.md, section: Stencil Buffer Effects}
+  - id: smaa
+    title: "SMAA antialiasing"
+    triggers: ["SMAA", "FXAA vs SMAA", "Screen Space AA"]
+    summary: "Set Project Settings Rendering Anti Aliasing Screen Space AA to SMAA for sharper edges than FXAA at similar cost; no shader code is needed."
+    source: {file: SKILL.md, section: 10. SMAA Antialiasing}
+  - id: shader-baker
+    title: "Shader Baker"
+    triggers: ["Shader Baker", "export-time pre-compilation", "first-use stutter"]
+    summary: "Enable Shader Baker per release export preset to bundle pre-compiled shaders; leave it off for development exports."
+    source: {file: references/shader-baker.md, section: Shader Baker}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["shader has no effect", "black transparent pixels", "textureQueryLod"]
+    summary: "Eight symptom, cause and fix rows; 4.7 makes textureQueryLod() outside fragment() a compile error."
+    source: {file: SKILL.md, section: 12. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["shader review", "shader done"]
+    summary: "12 checks: shader type matches node, uniform hints, shared Shader resource, post-process placement, TEXTURE sampled, alpha handling, tween-driven parameters, screen texture hint, profiling, stencil passes, SMAA and Shader Baker."
+    source: {file: SKILL.md, section: 13. Implementation Checklist}
+  - id: instance-uniforms
+    title: "Instance uniforms"
+    triggers: ["instance uniform", "set_instance_shader_parameter", "one material per object"]
+    summary: "Vary a value per node while all nodes share one material."
+    source: {file: references/per-instance-and-global-uniforms.md, section: 2. Instance Uniforms}
+  - id: global-uniforms
+    title: "Global uniforms"
+    triggers: ["global uniform", "RenderingServer.global_shader_parameter_set", "wind", "player position"]
+    summary: "Publish one world value to every material that declares the global uniform."
+    source: {file: references/per-instance-and-global-uniforms.md, section: 3. Global Uniforms}
+  - id: texture-arrays
+    title: "Texture arrays and varyings"
+    triggers: ["sampler2DArray", "Texture2DArray", "varying"]
+    summary: "Pick a texture layer per object with a texture array, and move work from fragment() to vertex() with varyings."
+    source: {file: references/per-instance-and-global-uniforms.md, section: 4. A Different Texture per Object}
+  - id: writing-rules
+    title: "Shader writing rules"
+    triggers: ["source_color on colors", "float compare", "branch on per-pixel data", "#define variant"]
+    summary: "Seven rules: source_color, TIME times a speed uniform, float tolerance, normalize, wrap UVs, prefer mix and step to if, and use a uniform instead of a #define."
+    source: {file: references/per-instance-and-global-uniforms.md, section: 6. Shader Writing Rules}
+  - id: cutouts
+    title: "Alpha scissor and alpha hash cutouts"
+    triggers: ["ALPHA_SCISSOR_THRESHOLD", "ALPHA_HASH_SCALE", "foliage", "3D dissolve"]
+    summary: "Keep cutouts opaque so they write depth and cast shadows; scissor gives a hard edge and hash gives a dithered soft edge."
+    source: {file: references/cutout-depth-and-world-space.md, section: "1. Cutouts: Scissor or Hash, Not Blended Alpha"}
+  - id: depth-world-position
+    title: "World position from depth"
+    triggers: ["hint_depth_texture", "INV_PROJECTION_MATRIX", "depth reconstruction"]
+    summary: "Rebuild a world position from the depth buffer for depth-aware effects."
+    source: {file: references/cutout-depth-and-world-space.md, section: 2. World Position from the Depth Buffer}
+  - id: reversed-z-quad
+    title: "Full-screen spatial quad"
+    triggers: ["reversed-Z", "post-process quad", "POSITION = vec4"]
+    summary: "Cover the screen with a spatial quad that writes POSITION directly and respects reversed-Z depth."
+    source: {file: references/cutout-depth-and-world-space.md, section: 3. A Full-Screen Spatial Quad (Reversed-Z)}
+  - id: triplanar
+    title: "Triplanar mapping"
+    triggers: ["triplanar", "no UVs"]
+    summary: "Project a texture along three world or object axes to texture a mesh with no UVs."
+    source: {file: references/cutout-depth-and-world-space.md, section: 4. Triplanar Mapping Without UVs}
+  - id: fog-volume
+    title: "Fog volume shaders"
+    triggers: ["shader_type fog", "FogVolume", "DENSITY"]
+    summary: "Write density and albedo in a fog shader for a FogVolume; the effect needs the Forward+ renderer."
+    source: {file: references/cutout-depth-and-world-space.md, section: 5. Fog Volume Shaders (Forward+ Only)}
+  - id: warm-up
+    title: "Shader warm-up"
+    triggers: ["pipeline compile stutter", "frame_post_draw", "loading screen warm-up"]
+    summary: "Draw each heavy material once in front of the camera behind a loading screen, wait two frames, then free it; use the baker too on export."
+    source: {file: references/cutout-depth-and-world-space.md, section: 6. First-Use Stutter and Warm-Up}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md names its 8 references only in sections 3, 4, 6, 7, 9, 11 and Fleet additions; the Fleet additions line lists the two fleet files but the description does not name stencil, SMAA or the Shader Baker."
+    target: SKILL.md
+  - code: missing_verify
+    severity: low
+    detail: "The skill has an Implementation checklist but no step that compiles or runs a shader, and both fleet references state 'proof: not run' because headless Godot compiles no shader."
+    target: references/cutout-depth-and-world-space.md
+  - code: other
+    severity: low
+    detail: "The Shader Baker reference points to godot-export-pipeline in prose only, and the skill description does not mention SMAA, stencil or the baker."
+    target: references/shader-baker.md

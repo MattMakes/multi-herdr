@@ -1,0 +1,180 @@
+schema_version: 1
+skill: brainstorm
+source_digest: "sha256:b4b584e10c701a8ed6693bcd103267369cac306a5c8a0db93d71d364e93338c1"
+kind: procedure
+intent: >-
+  Turn an assigned objective into a written design that another worker can
+  plan from without guessing contracts. It picks a path (new feature,
+  refactor or migration), compares approaches, records preservation
+  requirements for existing code, resolves unknowns from repository evidence,
+  and writes the design to the assigned path or ai_docs/designs. A migration
+  collects runtime evidence and labels behavior inferred only from code.
+triggers:
+  - phrase: "refine a feature, rewrite or refactor into a design"
+    when: "the task needs a design before implementation planning"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "design for a new feature"
+    when: "the task adds a feature and needs domain objects and data flow mapped"
+    depth: 1
+    source: {file: SKILL.md, section: Brainstorm}
+  - phrase: "design for a refactor that preserves behavior"
+    when: "the task is a refactor with external behavior to preserve"
+    depth: 1
+    source: {file: SKILL.md, section: Brainstorm}
+  - phrase: "design for a migration of an old implementation"
+    when: "the task replaces an old implementation and needs request, response and failure evidence"
+    depth: 1
+    source: {file: SKILL.md, section: Brainstorm}
+  - phrase: "preservation table for existing code"
+    when: "the design touches existing code with validation, contracts, locking, retries, events or caches"
+    depth: 2
+    source: {file: SKILL.md, section: Brainstorm}
+  - phrase: "credential sources and certificate rotation in a design"
+    when: "the design involves credentials, rotation or certificates"
+    depth: 2
+    source: {file: SKILL.md, section: Brainstorm}
+  - phrase: "legacy runtime unavailable"
+    when: "the old implementation cannot run, so parity evidence is limited"
+    depth: 2
+    source: {file: SKILL.md, section: Brainstorm}
+skill_links:
+  - type: composes_with
+    target: create-plan
+    reason: "create-plan turns the finished design into an implementation plan."
+  - type: composes_with
+    target: decision-options
+    when: ["several realistic approaches need a recorded comparison"]
+    reason: "decision-options structures the comparison of approaches with costs and failure modes."
+  - type: composes_with
+    target: research-codebase
+    when: ["the existing code or entry points are unfamiliar"]
+    reason: "research-codebase gathers the repository evidence that the design step reads."
+  - type: similar_to
+    target: godot-brainstorming
+    reason: "both turn an objective into a design before planning; godot-brainstorming is for Godot game work."
+  - type: similar_to
+    target: system-design
+    reason: "both produce a design before implementation; system-design covers service and system level design."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "State the outcome, scope, constraints and success criteria."
+    entry_conditions: ["a design objective is assigned"]
+    exit_conditions: ["outcome, scope, constraints and observable success criteria are identified"]
+    steps:
+      - id: read-brief-and-evidence
+        when: "the objective is assigned"
+        do: "Read the brief, requirements, project instructions, entry points and existing design evidence; do not restart questions already answered."
+        check: "the notes name the outcome, scope, constraints and observable success criteria"
+        source: {file: SKILL.md, section: Brainstorm}
+  - id: reason
+    type: REASON
+    goal: "Choose the path and the smallest complete approach."
+    entry_conditions: ["the outcome and scope are known"]
+    exit_conditions: ["1 approach is recommended with alternatives, costs and failure modes"]
+    steps:
+      - id: select-path
+        when: "the brief and evidence are read"
+        do: "Pick the path: for a feature map domain objects and data flow; for a refactor name the external behavior to preserve and the measurable internal gain; for a migration trace the old implementation."
+        check: "the notes name 1 path and its main input"
+        needs: [read-brief-and-evidence]
+        source: {file: SKILL.md, section: Brainstorm}
+      - id: collect-migration-evidence
+        when: "the path is a migration"
+        do: "Collect available runtime request and response, startup and failure evidence; label behavior inferred only from code."
+        check: "each migration behavior carries a label: observed at runtime or inferred from code"
+        needs: [select-path]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Brainstorm}
+      - id: compare-approaches
+        when: "the path is selected"
+        do: "Compare realistic approaches with costs, failure modes and integration impact; recommend the smallest complete approach and add no speculative features."
+        check: "the notes hold at least 2 approaches and 1 recommendation"
+        needs: [select-path]
+        source: {file: SKILL.md, section: Brainstorm}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Record what existing code must preserve and close material unknowns."
+    entry_conditions: ["an approach is recommended"]
+    exit_conditions: ["preservation items are recorded and each material unknown is resolved or reported"]
+    steps:
+      - id: record-preservation
+        when: "the design changes existing code"
+        do: "Record validation and errors, public contracts, domain defaults, concurrency and locking, retries, events, serialization and cache behavior; map abstractions to implementations and registration sites; record credential sources and rotation needs without secret values."
+        check: "the preservation table has a row for each listed topic or says it does not apply"
+        needs: [compare-approaches]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Brainstorm}
+      - id: resolve-unknowns
+        when: "a material unknown remains"
+        do: "Resolve it from repository evidence or ask the orchestrator 1 focused question; when the legacy runtime is unavailable, name the design decisions that depend on that evidence."
+        check: "each material unknown is resolved, or listed as open with the decision that depends on it"
+        needs: [compare-approaches]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Brainstorm}
+  - id: write-design
+    type: ACT
+    goal: "Write the design document."
+    entry_conditions: ["the approach, preservation items and unknowns are settled or listed"]
+    exit_conditions: ["the design file exists at the assigned path or ai_docs/designs/YYYY-MM-DD-topic-design.md"]
+    steps:
+      - id: write-design-file
+        when: "the approach is recommended and unknowns are handled"
+        do: "Write the design with the chosen approach, alternatives, components, data flow, failure handling, preservation table, open questions and acceptance checks with observable expected results."
+        check: "the design file exists and holds all 7 parts"
+        needs: [resolve-unknowns]
+        source: {file: SKILL.md, section: Brainstorm}
+  - id: verify
+    type: VERIFY
+    goal: "Check that another worker can plan from the design."
+    entry_conditions: ["the design file is written"]
+    exit_conditions: ["no contract in the design needs a guess"]
+    steps:
+      - id: check-plannable
+        when: "the design file is written"
+        do: "Read the design as the implementation planner and confirm that no contract, default or acceptance result needs a guess."
+        check: "each contract and acceptance check in the design states an observable result"
+        needs: [write-design-file]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Brainstorm}
+  - id: recover
+    type: RECOVER
+    goal: "Report a blocker without waiting on a human."
+    entry_conditions: ["a material ambiguity or missing prerequisite blocks a dependent action"]
+    exit_conditions: ["the blocker is reported and independent work continues"]
+    steps:
+      - id: report-blocker
+        when: "a material ambiguity or missing prerequisite blocks the work"
+        do: "Run horch tell orchestrator with a concise question, evidence and the affected task; continue independent work and block only the dependent action; if messaging fails, record the blocker in the worker result."
+        check: "the orchestrator message or the worker result names the question, evidence and affected task"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report unresolved decisions and continue authorized planning."
+    entry_conditions: ["the design is checked"]
+    exit_conditions: ["unresolved decisions are reported"]
+    steps:
+      - id: report-unresolved
+        when: "the design is checked"
+        do: "Report each unresolved decision, and continue already-authorized planning when the design is sufficiently supported."
+        check: "the worker result lists every open decision or says there are none"
+        needs: [check-plannable]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Brainstorm}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names only feature, rewrite and refactor; the migration branch with runtime evidence collection is not in the description."
+    target: collect-migration-evidence
+  - code: untriggered_step
+    severity: low
+    detail: "The preservation record applies to existing code only, but the body gives no condition for skipping it for a new feature."
+    target: record-preservation
+  - code: other
+    severity: low
+    detail: "The body says to write to the assigned artifact path, but gives no check that the design file exists or that another worker can plan from it."

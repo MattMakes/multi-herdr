@@ -1,0 +1,30 @@
+Improve Rust performance of the parser hot path	rust-developer	tune
+Review an unsafe block that uses raw pointers	rust-reviewer codex-reviewer	holdout
+Refactor validation defaults, fallback and operator-skill checks	refactor-guru sonnet-bugfix	tune
+The tests failed twice and the cause is unknown	sonnet-bugfix qa-engineer opus-hardening	holdout
+Prove the parser tests can fail with mutation testing	mutation-test-engineer qa-engineer	tune
+Run cargo mutants on the search crate and triage missed mutants	mutation-test-engineer rust-qa-engineer	holdout
+Mail: a pending file that a concurrent ack moved is skipped, not an error	opus-hardening sonnet-bugfix	tune
+Which reviews check boundaries and dependency direction of a design?	architect-reviewer architect-reviewer-light opus-architect	tune
+Reviewing a pull request before it merges	codex-reviewer architect-reviewer	holdout
+Security reviews of the token parser and its credentials	opus-hardening codex-reviewer	tune
+Write a regression test before the fix	qa-engineer sonnet-bugfix	holdout
+Add ui-prop-tester browser property tests for the Skill Graph view	qa-engineer frontend-developer	tune
+Test each Policy validation rule with an input that breaks only it	qa-engineer	holdout
+Write the spec recreate	spec-writer product-lead	tune
+Add fleet tickets for hark, the test-suite audit and the video lessons	ticket-writer	holdout
+Write the big-release changelog and fix stale doc lines	sonnet-sketch	holdout
+Write a save game system with resources	godot-systems-programmer	tune
+Add sfx for the jump and the coin pickup in the Godot game	sound-engineer godot-technical-artist	holdout
+Who handles performance of a Godot game that stutters?	godot-performance-engineer	tune
+Add translations of the menu strings for 3 languages	godot-ui-developer godot-narrative-programmer	holdout
+Add a health bar and a score counter to the HUD	godot-ui-developer ue-ui-engineer	tune
+Pixel art fire and explosion effects for the game	pixel-vfx-artist godot-technical-artist	holdout
+Blind review of a sound effect pack by ear	audio-reviewer sound-engineer	tune
+Find licensed sfx and music recordings for a product launch video	sound-engineer video-audio	holdout
+Build a landing page with a hero and a waitlist form	landing-page-builder frontend-developer	tune
+Add read-only Memory view and detail drawer to the Observatory web page	frontend-developer designer	holdout
+Improve visual taste of the UI	design-critic designer design-director	tune
+Design a relational schema for orders and invoices	database-dojo opus-architect backend-developer	tune
+Renaming columns of a large table without downtime	backend-developer database-dojo	holdout
+Trace an endpoint from the request to the job queue	researcher opus-architect	holdout

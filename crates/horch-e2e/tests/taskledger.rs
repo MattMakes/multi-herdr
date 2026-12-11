@@ -3285,7 +3285,14 @@ fn the_watchdog_of_a_closed_run_exits() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    std::thread::sleep(Duration::from_millis(1500));
+    let run_id = json_of(&h, &["ledger", "status", "--json"])["run"]["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_for("the watchdog to hold its lock", || {
+        horch_core::taskledger::watchdog::holder(&h.root.join("locks"), &run_id)
+            .filter(|w| w.pid == child.id())
+    });
     assert!(child.try_wait().unwrap().is_none(), "the watchdog runs");
     ok(&h, &["ledger", "run", "gate", "--check", "true"]);
     ok(&h, &["ledger", "run", "close"]);

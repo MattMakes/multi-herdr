@@ -282,7 +282,3 @@ def test_bench_category_with_stub_models(tmp_path, monkeypatch):
     assert lines[0].startswith("click: 2 made, 3 bench, 1 forge refs; inside")
     empty = bench.bench_category("glitch", [], reg, (_Vocab(), _Tagger()), log=None)
     assert empty == {"n_bench": 0, "n_forge": 0, "note": "", "made": [], "summary": {}}
-
-
-def test_B15_real_only_run_on_our_registry():
-    pytest.skip("needs-data: refs registry and the cut WAVs (licensed third-party recordings)")

@@ -8,7 +8,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 - `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
-- `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the `tiny_http` server on `127.0.0.1`
+- `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, 30 s for each request head and body, a strict parser; the rules are in ADR 0201)
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
 - `ui-tests/`: the `node --test` suites of the page's modules, 1 `<module>.test.mjs` per area
 - `tests/`: integration tests that run the real binary, and `tests/oracles/` for `horch skills` and `horch sessions` output
@@ -36,6 +36,8 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - To add a command, follow `docs/recipes/add-command.md`
 - `docs/command-flow.md` shows each command as a diagram, and which commands need herdr, a fleet or model money
 - The spec of the web page and its HTTP API is `docs/specs/telemetry-ui.md`
+- The Skill Graph view (`ui/views/skill-graph.js`) reads `GET /api/skill-graph/*` from the same server. It joins the graph of `horch_core::skill_graph` with the `skill_loads` that the collector tails from `skill-loads-*.jsonl` and the `skill_steps` rows of the task ledger. It renders with no sessions
+- `horch skills graph check`, `graph gaps` and `search` (in `src/cmd/skillscmd.rs`) only print what `skill_graph` returns. `horch skills read <id>` appends the step map and records 1 skill load; `--raw` and a named file print exact bytes
 
 ## Verification
 

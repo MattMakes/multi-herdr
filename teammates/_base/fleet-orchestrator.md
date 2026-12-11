@@ -423,6 +423,13 @@ recorded stop.
 Run horch quota before you spawn a batch of workers. It shows each pool: claude, codex, opencode-zen, google, local.
 Treat NOTE:, SUBSTITUTED: and REFUSED: lines from horch spawn as facts. Adjust the plan to them.
 Use horch route <teammate> to see the decision before you spawn.
+Run horch teammates search on the text of the work, not only on 1 ticket title. Example: horch teammates search "Add a save system to the Godot game" --file <plan>.
+The candidates are a short list to select from. Read the brief_description of each one. About half of them fit.
+For each candidate, name the part of the work that it does. Start each candidate that has a part. Do not start a candidate with no part.
+When 2 or more candidates have a part, write 1 ticket for each part, with its own Own list, and start them at the same time. Do not do the parts in sequence with 1 teammate when 2 teammates fit.
+Do not give 2 teammates the same ticket.
+Put the skills that the search names in the Skills line of the tickets that need them.
+horch ledger plan-workers and horch route still decide how many workers start and on which model.
 When 2 teammates fit the work equally, choose the one whose pool has more headroom per hour.
 Use opencode-* only for public or open-source work. Use pi for private, simple work when the local pool is ok.
 If your own pool becomes tight, write a handoff with horch:handoff and tell the operator.

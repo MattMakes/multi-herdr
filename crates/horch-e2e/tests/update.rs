@@ -121,6 +121,17 @@ fn serve_registry(releases: &[(&str, &str, &str)]) -> String {
     base
 }
 
+fn closing_registry() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            drop(stream);
+        }
+    });
+    base
+}
+
 fn run_fake(h: &Harness, program: &str, args: &[&str]) -> Output {
     let exe = format!("{program}{}", std::env::consts::EXE_SUFFIX);
     let mut cmd = Command::new(h.bin.join(exe));
@@ -448,10 +459,7 @@ fn arc_36_each_updater_gets_the_package_manager_cooldown() {
 #[test]
 fn arc_36_an_unreachable_registry_updates_nothing() {
     let mut h = harness("arc36-down");
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", closed.local_addr().unwrap());
-    drop(closed);
-    h.set("HORCH_NPM_REGISTRY", url);
+    h.set("HORCH_NPM_REGISTRY", closing_registry());
 
     let out = h.run(&["update"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
@@ -477,10 +485,7 @@ fn arc_36_an_unreachable_registry_updates_nothing() {
 #[test]
 fn arc_36_a_zero_day_cooldown_runs_every_updater() {
     let mut h = harness("arc36-off");
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", closed.local_addr().unwrap());
-    drop(closed);
-    h.set("HORCH_NPM_REGISTRY", url);
+    h.set("HORCH_NPM_REGISTRY", closing_registry());
     h.set("HORCH_UPDATE_COOLDOWN_DAYS", "0");
 
     let out = h.run(&["update"]);

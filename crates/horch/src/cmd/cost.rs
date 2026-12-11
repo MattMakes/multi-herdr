@@ -8,6 +8,8 @@ use horch_core::execution::legacy::Record;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::roster::{Phase, Roster};
 use horch_core::runtime::RuntimeContext;
+use horch_core::skills::InvocationPolicy;
+use horch_core::telemetry::query::skill_graph::{self, LoadSource, MeasuredLoad, SkillTelemetry};
 use horch_core::usage::{self, Locations, Missing, Price, Session, Span, Tokens};
 use serde::Serialize;
 
@@ -55,6 +57,8 @@ pub struct Row {
     pub transcript: Option<PathBuf>,
     pub skills_used: BTreeMap<String, u64>,
     pub expected_unused: Vec<String>,
+    #[serde(skip)]
+    pub expected: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,14 +109,31 @@ pub struct Report {
     pub partly_priced: Vec<PartlyPriced>,
 }
 
+pub struct Fleet {
+    pub records: Vec<Record>,
+    pub cli_loads: Vec<MeasuredLoad>,
+}
+
+impl From<Vec<Record>> for Fleet {
+    fn from(records: Vec<Record>) -> Fleet {
+        Fleet {
+            records,
+            cli_loads: Vec::new(),
+        }
+    }
+}
+
 pub fn cost(ctx: &RuntimeContext, args: CostArgs) -> Result<()> {
     let store = ExecutionStore::open_in(ctx)?;
-    let records = store.read()?;
+    let fleet = Fleet {
+        records: store.read()?,
+        cli_loads: skill_graph::read_cli_loads(&ctx.paths.state_root),
+    };
     let project = ctx.paths.project()?;
     let roster: Option<Roster> = super::load_roster(ctx, None).ok();
     let out = run(
         &args,
-        records,
+        fleet,
         roster.as_ref(),
         &Locations::from_context(ctx),
         clock::now(),
@@ -133,7 +154,7 @@ fn ledger_label(store: &ExecutionStore) -> String {
 
 pub fn run(
     args: &CostArgs,
-    records: Vec<Record>,
+    fleet: impl Into<Fleet>,
     roster: Option<&Roster>,
     loc: &Locations,
     now: DateTime<Utc>,
@@ -141,12 +162,14 @@ pub fn run(
     ledger: &str,
 ) -> Result<String> {
     let since = parse_since(args.since.as_deref())?;
-    let records = select_records(args, records)?;
+    let fleet = fleet.into();
+    let records = select_records(args, fleet.records)?;
     let prices = usage::load_prices(args.pricing.as_deref().map(Path::new))?;
     let reprice = checked_reprice(&prices, args.reprice.as_deref())?;
     let local = now.with_timezone(&Local);
     let prefix = local.format("%Y_%m_%d_%H%M%S").to_string();
-    let read = read_all(&records, loc);
+    let mut read = read_all(&records, loc);
+    add_cli_loads(&mut read, &records, fleet.cli_loads);
     let reports = Reports {
         args,
         read: &read,
@@ -361,6 +384,41 @@ fn family(phase: Option<Phase>, role: &str) -> String {
     .to_string()
 }
 
+fn add_cli_loads(
+    read: &mut [(&Record, std::result::Result<Session, Missing>)],
+    records: &[Record],
+    cli_loads: Vec<MeasuredLoad>,
+) {
+    let tel = SkillTelemetry::new(records, cli_loads, &[LoadSource::SkillsRead]);
+    for (r, found) in read.iter_mut() {
+        if let Ok(session) = found {
+            session
+                .skill_loads
+                .extend(tel.loads_of(&r.record_id).map(|l| usage::SkillLoad {
+                    ts: l.ts.clone(),
+                    skill: l.skill.clone(),
+                }));
+        }
+    }
+}
+
+fn expected_of(roster: Option<&Roster>, r: &Record) -> Vec<String> {
+    let resolved: Vec<String> = (r.skills.iter())
+        .filter(|s| {
+            matches!(
+                s.policy,
+                InvocationPolicy::Explicit | InvocationPolicy::Deterministic
+            )
+        })
+        .map(|s| s.id.as_str().to_string())
+        .collect();
+    if r.skills.is_empty() {
+        expected_skills(roster, &r.tier)
+    } else {
+        resolved
+    }
+}
+
 fn expected_skills(roster: Option<&Roster>, teammate: &str) -> Vec<String> {
     let Some(t) = roster.and_then(|r| r.get(teammate)) else {
         return Vec::new();
@@ -450,9 +508,10 @@ pub fn report(
         let (cost, unpriced) = session.cost(&span, prices, &r.model);
         let tokens = used.tokens();
         let skills_used = skills_loaded(&used);
-        let expected_unused = expected_skills(roster, &r.tier)
-            .into_iter()
-            .filter(|s| !skills_used.contains_key(s))
+        let expected = expected_of(roster, r);
+        let expected_unused = (expected.iter())
+            .filter(|s| !skills_used.contains_key(*s))
+            .cloned()
             .collect();
         report.add_row(Row {
             record_id: r.record_id.clone(),
@@ -471,10 +530,11 @@ pub fn report(
             transcript: Some(session.path.clone()),
             skills_used,
             expected_unused,
+            expected,
         });
     }
     report.tables = Tables::of(&report.rows);
-    report.skill_use = tables::skill_use(&report.rows, roster);
+    report.skill_use = tables::skill_use(&report.rows);
     report
 }
 

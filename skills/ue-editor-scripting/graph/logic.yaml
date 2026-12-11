@@ -1,0 +1,205 @@
+schema_version: 1
+skill: ue-editor-scripting
+source_digest: "sha256:75c099c977ca39d3bc60da34428ca9ad2347995a5664d60ba75108f5db333027"
+kind: procedure
+intent: >-
+  Change Unreal assets and Blueprints through editor Python run by a headless
+  commandlet, then verify in a fresh process. Never edit .uasset or .umap
+  bytes. Deep branches cover Git LFS locks, World Partition external actors,
+  the editor-open handoff, safe renames and deletes, data table fill, and the
+  5.8 limit that no call spawns arbitrary function-call nodes.
+triggers:
+  - phrase: "change a Blueprint or asset without hand-editing .uasset"
+    when: "an Unreal task must create or change assets, Blueprint defaults, variables or data tables"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "wire an exposed C++ function in a Blueprint"
+    when: "C++ was exposed to Blueprint and the result must be connected in an asset"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "run editor Python headless with a commandlet"
+    when: "a script must run with UnrealEditor-Cmd -run=pythonscript"
+    depth: 1
+    source: {file: references/commands.md, section: "Form 1: commandlet (default)"}
+  - phrase: "lock assets with git lfs before a save"
+    when: "an existing .uasset or .umap will be saved and the project uses Git LFS locks"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "operator's editor is open on this project"
+    when: "the editor holds the project open and would overwrite a second process's save"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "enable PythonScriptPlugin in the .uproject"
+    when: "the project lacks PythonScriptPlugin or EditorScriptingUtilities"
+    depth: 1
+    source: {file: references/commands.md, section: Plugins}
+  - phrase: "rename or move an asset and keep references"
+    when: "an asset must change name or folder without breaking referencers"
+    depth: 2
+    source: {file: references/python-recipes.md, section: "Create, rename, duplicate"}
+  - phrase: "fill a data table from CSV"
+    when: "a data table must be rebuilt from a CSV or JSON source"
+    depth: 2
+    source: {file: references/python-recipes.md, section: Data tables}
+  - phrase: "place actors in a level or World Partition map"
+    when: "a script spawns actors and saves a level, possibly with __ExternalActors__ files"
+    depth: 2
+    source: {file: references/python-recipes.md, section: Levels and actors}
+  - phrase: "set a pin value or connect existing pins"
+    when: "a Blueprint graph needs a pin value or a link between nodes the library returns"
+    depth: 2
+    source: {file: references/python-recipes.md, section: Pins}
+  - phrase: "commandlet exit code or marker missing from the log"
+    when: "a run finished and its result must be judged from exit code, -abslog and the marker"
+    depth: 2
+    source: {file: references/commands.md, section: Exit status and logs}
+skill_links:
+  - type: depends_on
+    target: ue-project-context
+    reason: "the Inputs section needs .agents/ue-project-context.md for the engine path and plugins."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "the skill hands C++ builds, automation tests and the full Git LFS lock rules to ue-build-verify."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    when: ["the change needs a UFUNCTION that a Blueprint override calls"]
+    reason: "new nodes cannot be spawned, so the logic is exposed as C++ that ue-blueprint-cpp-interop covers."
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["the change fills a data table or data asset"]
+    reason: "ue-data-assets-tables owns the row and asset design that the CSV fill writes."
+  - type: similar_to
+    target: ue-editor-tools
+    reason: "ue-editor-tools covers editor C++ tooling, which this skill excludes."
+  - type: composes_with
+    target: ue-world-level-streaming
+    when: ["the script edits a World Partition map"]
+    reason: "ue-world-level-streaming explains the external actor files that step 6 must expect."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Confirm plugins, the commandlet slot and the Git LFS locks before any save."
+    entry_conditions: ["the asset paths and exact end state are known", ".agents/ue-project-context.md exists"]
+    exit_conditions: ["both plugins are enabled", "no editor has the project open", "every existing asset to save is locked"]
+    steps:
+      - id: check-plugins
+        when: "the task starts"
+        do: "Check that the .uproject enables PythonScriptPlugin, and EditorScriptingUtilities for the editor-startup form; ask the orchestrator before adding one."
+        check: "both appear with Enabled true, or the orchestrator answered"
+        source: {file: SKILL.md, section: Workflow}
+      - id: get-slot
+        when: "the plugins are enabled"
+        do: "Run a commandlet only when the orchestrator assigned the slot and no build or other commandlet runs on the same working copy; confirm no editor has the project open."
+        check: "the assignment names you, and no editor has this project open"
+        needs: [check-plugins]
+        source: {file: SKILL.md, section: Workflow}
+      - id: lock-assets
+        when: "the script will save existing assets that the orchestrator assigned to you"
+        do: "Run git lfs lock on each existing asset, and on each existing __ExternalActors__ file a World Partition script changes; run git lfs pull first in a new worktree."
+        check: "git lfs locks lists every existing file you will save"
+        needs: [get-slot]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Learn the current state of every target asset."
+    entry_conditions: ["the slot and locks are in place"]
+    exit_conditions: ["a log shows the current value of every property to change"]
+    steps:
+      - id: read-state
+        when: "the slot is held"
+        do: "Write and run a read-only script that logs class, parent class, properties, variables, graphs and pins to be touched."
+        check: "the log shows every value you plan to change with its current value"
+        needs: [get-slot]
+        source: {file: SKILL.md, section: Workflow}
+  - id: act
+    type: ACT
+    goal: "Write the change script and run it headless."
+    entry_conditions: ["the current state is logged"]
+    exit_conditions: ["the commandlet exited 0 and the log has the marker and no LogPython: Error line"]
+    steps:
+      - id: write-change-script
+        when: "the current state is known"
+        do: "Write an idempotent script in the repository that uses editor API only, fails loudly, compiles each changed Blueprint, saves only changed assets and logs a unique marker."
+        check: "the script names every asset path it saves and has the marker line"
+        needs: [read-state]
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-headless
+        when: "the change script is written"
+        do: "Run UnrealEditor-Cmd with -run=pythonscript, -unattended -nullrhi -nosplash -stdout and -abslog in the background; load the level first when the script works on actors."
+        check: "exit code 0, the -abslog file has the marker, and it has 0 LogPython: Error lines"
+        needs: [write-change-script, lock-assets]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the result on disk in a fresh process."
+    entry_conditions: ["the change script ran clean"]
+    exit_conditions: ["only planned files changed and a fresh-process script passed"]
+    steps:
+      - id: check-disk-changes
+        when: "the run finished"
+        do: "List changed files with git status --porcelain and explain any file you did not plan."
+        check: "only the planned .uasset and .umap files plus the script changed"
+        needs: [run-headless]
+        source: {file: SKILL.md, section: Workflow}
+      - id: verify-fresh-process
+        when: "the changed files match the plan"
+        do: "Run a second read-only script in a new commandlet that loads each changed asset and asserts values, variables, pins, rows and compile; also run an automation test when one covers the behavior."
+        check: "every assertion passed in the new process and the verification marker is in the log"
+        needs: [check-disk-changes]
+        source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Hand off cleanly when the script cannot or must not save."
+    entry_conditions: ["the editor is open on the project, a lock is held by another user, or the API cannot make the change"]
+    exit_conditions: ["a BLOCKED line or a human step names the cause and the script path"]
+    steps:
+      - id: report-blocked
+        when: "the operator's editor is open, or another user holds a lock"
+        do: "Report BLOCKED with the asset path and lock owner from git lfs locks --path, or offer the script for File > Execute Python Script; never force-unlock."
+        check: "the BLOCKED line names the path, the owner or the script path"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: hand-to-human
+        when: "the API cannot make the change, such as spawning a new function-call node"
+        do: "Expose the logic as one C++ UFUNCTION that an override calls, or list the node work as a human step in DONE."
+        check: "DONE names the human step"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report so a reviewer can repeat the result."
+    entry_conditions: ["the fresh-process verification passed"]
+    exit_conditions: ["DONE names scripts, assets, locks, result and logs"]
+    steps:
+      - id: report-done
+        when: "verification passed"
+        do: "Write DONE naming the change script, every asset changed, the Git LFS locks held, the verification script and result, and the logs."
+        check: "a reviewer can run both scripts again and get the same result"
+        needs: [verify-fresh-process]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: dead_skill_ref
+    severity: low
+    detail: "Inputs tells the worker to ask for ue-tech-lead, which is a teammate and not a bundled skill; the catalog has no skill of that name."
+    target: ue-tech-lead
+  - code: dead_skill_ref
+    severity: low
+    detail: "Step 7 cites ue-build-verify step 8 for automation tests; the numbering in that skill is not checked by this skill."
+    target: ue-build-verify
+  - code: untriggered_step
+    severity: low
+    detail: "The Form 2 full editor start in references/commands.md has no cue in SKILL.md, which names only the commandlet form in step 5."
+    target: references/commands.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: Git LFS locks, the editor-open handoff, renames and deletes with reference checks, and World Partition external actors."
+    target: references/python-recipes.md
+  - code: other
+    severity: low
+    detail: "The 5.8 API is called Experimental in python-recipes.md, but SKILL.md Rules state API limits as fact for newer engines with no recheck step beyond a one-line note."
+    target: SKILL.md

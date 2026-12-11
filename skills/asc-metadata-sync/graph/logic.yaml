@@ -1,0 +1,168 @@
+schema_version: 1
+skill: asc-metadata-sync
+source_digest: "sha256:1874276cb2470f827a03e4c25fd639b284c65febed1fcd5c21e5efc94af177d4"
+kind: workflow
+intent: >-
+  Pull, edit, validate and preview App Store metadata without live writes;
+  send the apply command and evidence to the orchestrator. Cover review
+  artifacts, keyword-only updates, quick edits, localization files and
+  fastlane migration, including Deliverfile paths and misleading results.
+triggers:
+  - phrase: "update App Store metadata or localizations"
+    when: "canonical app-info or version metadata needs an update"
+    depth: 0
+    source: {file: SKILL.md, section: asc metadata sync}
+  - phrase: "migrate fastlane metadata or update keywords"
+    when: "the task uses existing fastlane metadata or keyword research"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "multiple app-info records"
+    when: "the app has multiple app-info records"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Pull canonical metadata}
+  - phrase: "subscription app Terms of Use validation"
+    when: "metadata belongs to a subscription app"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Validate before upload}
+  - phrase: "selective metadata review approval"
+    when: "the orchestrator requests a durable review artifact or selective approval"
+    depth: 1
+    source: {file: SKILL.md, section: "4. Preview, then send the apply to the orchestrator"}
+  - phrase: "quick version or app-info field edit"
+    when: "the request targets one field instead of canonical files"
+    depth: 1
+    source: {file: SKILL.md, section: Quick field updates}
+  - phrase: "Deliverfile paths or migration validation result"
+    when: "a fastlane import has path or validation issues"
+    depth: 1
+    source: {file: SKILL.md, section: Legacy fastlane metadata}
+skill_links:
+  - type: composes_with
+    target: asc-cli-usage
+    class: informational
+    reason: "asc-cli-usage covers the CLI used by the metadata workflow."
+  - type: composes_with
+    target: asc-id-resolver
+    class: informational
+    reason: "asc-id-resolver helps resolve app and version identifiers for metadata commands."
+  - type: composes_with
+    target: asc-submission-health
+    class: informational
+    reason: "asc-submission-health checks submission readiness after metadata work."
+scenes:
+  - id: choose-workflow
+    type: PREPARE
+    goal: "Select the metadata workflow and enforce dry-run-only access."
+    entry_conditions: ["a metadata task is requested"]
+    exit_conditions: ["the workflow and live-write boundary are identified"]
+    steps:
+      - id: select-workflow
+        when: "a metadata task starts"
+        do: "Choose canonical JSON by default; use strings or fastlane workflows only when requested, and never run a live write."
+        check: "the selected workflow matches the requested format and live commands are reserved for the orchestrator"
+        source: {file: SKILL.md, section: "Fleet rule: dry-run only"}
+  - id: acquire-metadata
+    type: ACQUIRE
+    goal: "Acquire the metadata and resolve the target."
+    entry_conditions: ["the workflow is selected"]
+    exit_conditions: ["local metadata and target identifiers are available"]
+    steps:
+      - id: pull-metadata
+        when: "canonical metadata is needed"
+        do: "Pull app and version metadata; list app-info records and select an explicit ID when multiple records exist."
+        check: "the local canonical files correspond to the requested app, version and app-info record"
+        needs: [select-workflow]
+        source: {file: SKILL.md, section: 1. Pull canonical metadata}
+      - id: acquire-alternate-format
+        when: "the request specifically needs strings files or existing fastlane metadata"
+        do: "List and download the requested version or app-info localizations, or export the fastlane tree."
+        check: "the requested files exist locally for the selected target"
+        needs: [select-workflow]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Lower-level localization files}
+  - id: edit
+    type: ACT
+    goal: "Prepare local changes or a precise live command."
+    entry_conditions: ["the target and requested fields are known"]
+    exit_conditions: ["local edits or proposed commands are ready for validation"]
+    steps:
+      - id: edit-local-fields
+        when: "canonical metadata fields change"
+        do: "Edit app-info and version locale JSON separately; send copyright updates as a versions update command."
+        check: "the fields are in their respective files and copyright is not treated as a localization"
+        needs: [pull-metadata]
+        source: {file: SKILL.md, section: 2. Edit local files}
+      - id: prepare-keywords
+        when: "only keywords change or keyword research is imported"
+        do: "Run keywords diff for keyword-only changes, or import research locally; reserve apply and sync for the orchestrator."
+        check: "the diff or local import is available and no live keyword command ran"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Keyword-only workflow}
+      - id: prepare-quick-edit
+        when: "a one-off field update is requested"
+        do: "Prepare the apps info edit or app-setup info set command; select the version by ID or version and platform for version fields."
+        check: "the proposed version-localization command contains an explicit version selector"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Quick field updates}
+      - id: prepare-review
+        when: "the orchestrator wants an approval artifact"
+        do: "Run metadata plan, approve and status; use key or scope for selective approval."
+        check: "the review artifact and status reflect the requested approvals"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "4. Preview, then send the apply to the orchestrator"}
+  - id: validate-preview
+    type: VERIFY
+    goal: "Validate and preview changes without live writes."
+    entry_conditions: ["the proposed changes are prepared"]
+    exit_conditions: ["validation and dry-run evidence is available"]
+    steps:
+      - id: validate-metadata
+        when: "a remote write is proposed"
+        do: "Run metadata validate, adding the subscription-app heuristic for subscription apps; validate fastlane trees when applicable."
+        check: "validation output is inspected, including valid and errorCount for fastlane validation"
+        source: {file: SKILL.md, section: 3. Validate before upload}
+      - id: preview-change
+        when: "the intended command supports a dry run"
+        do: "Run the matching push, apply, localization upload or migration import with --dry-run."
+        check: "the preview output identifies the intended changes and no live write ran"
+        needs: [validate-metadata]
+        source: {file: SKILL.md, section: "4. Preview, then send the apply to the orchestrator"}
+  - id: recover-migration
+    type: RECOVER
+    goal: "Resolve fastlane path and result issues."
+    entry_conditions: ["a fastlane migration has path or result issues"]
+    exit_conditions: ["paths and result details are understood"]
+    steps:
+      - id: inspect-migration
+        when: "fastlane validation or import reports a problem"
+        do: "Fix stale Deliverfile paths relative to the Deliverfile; keep external path flags off for untrusted imports and inspect partial status and failure details."
+        check: "the selected paths resolve correctly and validation body and import status are not inferred from exit code or stdout alone"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Legacy fastlane metadata}
+  - id: handoff
+    type: FINALIZE
+    goal: "Send the evidence and exact live command to the orchestrator."
+    entry_conditions: ["validation and preview are available"]
+    exit_conditions: ["the orchestrator has the proposed live command and evidence"]
+    steps:
+      - id: send-apply
+        when: "the preview is ready"
+        do: "Send validation output, dry-run output and the exact apply command to the orchestrator for a human to run."
+        check: "the message contains all 3 items and no live write was run by the worker"
+        needs: [preview-change]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Fleet rule: dry-run only"}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits review artifacts, selective approval, quick field edits and Deliverfile path handling."
+    target: SKILL.md
+  - code: missing_verify
+    severity: medium
+    detail: "The skill requires dry-run evidence for all remote writes but does not show dry-run commands for keyword apply or sync, quick edits, or copyright."
+    target: SKILL.md

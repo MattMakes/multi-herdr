@@ -1,0 +1,228 @@
+schema_version: 1
+skill: system-design
+source_digest: "sha256:b4c0ef855a61602fa38b539073477c1b26bfeb3fab9009fdeaee446bb79fb889"
+kind: procedure
+intent: >-
+  Decide how a change should be built before any plan exists, and write the
+  reasoning down: constraints with sources, at least 2 real options, a
+  comparison on failure modes, consistency, operability, reversibility and
+  blast radius, the chosen option with reasons for each rejection, interfaces
+  and data, a failure-mode walk, a safe rollout order and non-goals. It also
+  covers the missing-requirements branch (write an [assumed] version and ask
+  the orchestrator) and the hand-off of the design to create-plan. A small
+  local change skips this skill.
+triggers:
+  - phrase: "change crosses components, adds a service or store, or is hard to undo"
+    when: "the task touches 2 or more components, services, processes or repositories, or is expensive to undo, and no design exists yet"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "adds a store, queue, cache, background job, dependency or public interface"
+    when: "the change introduces a new store, queue, cache, job, external dependency or public interface"
+    depth: 1
+    source: {file: SKILL.md, section: "When to use"}
+  - phrase: "changes the shape of persisted data or a message on the wire"
+    when: "the change alters a record, schema or message format that has live readers"
+    depth: 1
+    source: {file: SKILL.md, section: "When to use"}
+  - phrase: "two senior people would build it in different ways"
+    when: "the approach is contested and the choice needs written reasons"
+    depth: 1
+    source: {file: SKILL.md, section: "When to use"}
+  - phrase: "no requirements given for the design"
+    when: "the task has no acceptance criteria, scope or non-goals"
+    depth: 1
+    source: {file: SKILL.md, section: Inputs}
+  - phrase: "new design contradicts an existing ADR or design record"
+    when: "docs, ai_docs or ADRs hold a decision that the new design reverses"
+    depth: 1
+    source: {file: SKILL.md, section: Inputs}
+  - phrase: "a number decides between options and is not known"
+    when: "the option choice depends on a measurement that nobody has"
+    depth: 2
+    source: {file: SKILL.md, section: Heuristics}
+  - phrase: "design an HTTP or RPC boundary, or a new data model"
+    when: "step 6 needs the interface or schema checklist"
+    depth: 2
+    source: {file: SKILL.md, section: Workflow}
+skill_links:
+  - type: composes_with
+    target: create-plan
+    reason: "create-plan turns the finished design into numbered, verifiable steps; step 10 hands the design to it."
+  - type: composes_with
+    target: trace
+    when: ["the briefing lists trace and the request path crosses several components"]
+    reason: "trace follows 1 real request across every component for the current-system map."
+  - type: composes_with
+    target: api-contracts
+    when: ["the chosen option adds or changes an HTTP or RPC boundary"]
+    reason: "api-contracts has the checklist for the interface that step 6 writes."
+  - type: composes_with
+    target: data-migrations
+    when: ["the chosen option changes persisted data"]
+    reason: "data-migrations has the change order that step 8 needs for the rollout."
+  - type: composes_with
+    target: schema-design-relational
+    when: ["the new data model is relational"]
+    reason: "step 6 names it for a new relational data model."
+  - type: composes_with
+    target: schema-design-nosql
+    when: ["the new data model is a document or key-value store"]
+    reason: "step 6 names it for a new NoSQL data model."
+  - type: composes_with
+    target: schema-design-graph
+    when: ["the new data model is a graph"]
+    reason: "step 6 names it for a new graph data model."
+  - type: similar_to
+    target: architecture-review
+    reason: "both judge component structure; architecture-review reviews what exists, system-design decides what to build."
+  - type: similar_to
+    target: decision-options
+    reason: "both compare options and record a choice; system-design adds failure modes, rollout and interfaces."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the requirements and the forces that shape the answer."
+    entry_conditions: ["the change meets a 'When to use' condition"]
+    exit_conditions: ["every constraint has a source or an [assumed] mark"]
+    steps:
+      - id: confirm-requirements
+        when: "the task has no requirements"
+        do: "Write a 5-line version of the requirements, mark it [assumed], and send it to the orchestrator in a QUESTION: while you continue."
+        check: "the requirements exist in the notes and are marked [assumed] when invented"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Inputs}
+      - id: state-forces
+        when: "the requirements are known"
+        do: "Write the goal in 2 or 3 sentences, then list functional, quality and context constraints, each with its source."
+        check: "each constraint has a source (a file, a requirement ID, a measurement) or is marked [assumed]"
+        needs: [confirm-requirements]
+        source: {file: SKILL.md, section: Workflow}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the current system and the earlier design records."
+    entry_conditions: ["the forces are listed"]
+    exit_conditions: ["the current system is mapped with paths"]
+    steps:
+      - id: read-current-system
+        when: "the forces are listed"
+        do: "Read the code on the request path end to end, the persistence layer, the deploy and config files and the tests that pin today's behavior; read existing design records."
+        check: "the notes name the files read and any earlier decision that the design contradicts"
+        needs: [state-forces]
+        source: {file: SKILL.md, section: Inputs}
+      - id: map-current-system
+        when: "the current system is read"
+        do: "Draw the relevant components and data flow as a short list or ASCII diagram: who calls whom, sync or not, what each stores, trust boundaries, where the change lands."
+        check: "every arrow is something seen in the code or config, with a path"
+        needs: [read-current-system]
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Choose an option with written reasons."
+    entry_conditions: ["the current system is mapped"]
+    exit_conditions: ["1 option is chosen and each rejected option has a specific reason"]
+    steps:
+      - id: generate-options
+        when: "the current system is mapped"
+        do: "Write at least 2 real options, 3 when the decision is expensive to undo; give each its shape, what it changes and its build cost."
+        check: "at least 2 options could both work and none is a straw man"
+        needs: [map-current-system]
+        source: {file: SKILL.md, section: Workflow}
+      - id: compare-options
+        when: "the options are written"
+        do: "Build 1 table with the step 1 constraints as rows plus failure modes, consistency, operability, reversibility and blast radius."
+        check: "every cell is a concrete statement, not 'good' or 'bad'"
+        needs: [generate-options]
+        source: {file: SKILL.md, section: Workflow}
+      - id: choose-option
+        when: "the comparison is complete"
+        do: "Pick 1 option, name in 1 paragraph the forces that decided it, and give each rejected option its specific reason."
+        check: "the decision names forces and every rejected option has a reason"
+        needs: [compare-options]
+        source: {file: SKILL.md, section: Workflow}
+      - id: state-measurement
+        when: "a number decides between options and is unknown"
+        do: "Say what to measure and which answer picks which option; do not guess the number."
+        check: "the design names the measurement and the answer-to-option mapping"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Heuristics}
+  - id: act
+    type: ACT
+    goal: "Specify the chosen option so another person can build it."
+    entry_conditions: ["an option is chosen"]
+    exit_conditions: ["interfaces, failure handling, rollout order and non-goals are written"]
+    steps:
+      - id: specify-interfaces
+        when: "an option is chosen"
+        do: "Write the contracts other code depends on: signatures, message and record shapes, error cases, ordering and idempotency promises and data ownership; give the interface itself."
+        check: "each interface is written out with errors, ordering and idempotency"
+        needs: [choose-option]
+        source: {file: SKILL.md, section: Workflow}
+      - id: walk-failure-modes
+        when: "the interfaces are written"
+        do: "For each new call, store or job write what happens on timeout, partial write, duplicate delivery, restart midway, bad input and overload."
+        check: "each failure either recovers by a stated mechanism or fails visibly; none ends in 'should not happen'"
+        needs: [specify-interfaces]
+        source: {file: SKILL.md, section: Workflow}
+      - id: order-rollout
+        when: "the failure modes are walked"
+        do: "Write the ship order: additive changes, then writers, then the read switch, then removal of the old path; add a flag where behavior changes, and a check per step."
+        check: "at every point in the order old and new code running side by side is correct, and each step has a proving check"
+        needs: [walk-failure-modes]
+        source: {file: SKILL.md, section: Workflow}
+      - id: name-non-goals
+        when: "the rollout is ordered"
+        do: "List what the design deliberately does not do and what a later change will need."
+        check: "the non-goals and deferred work are explicit"
+        needs: [order-rollout]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Check the design against the review checklist."
+    entry_conditions: ["the design is drafted"]
+    exit_conditions: ["every checklist item holds"]
+    steps:
+      - id: run-review-checklist
+        when: "the design is drafted"
+        do: "Walk the 7 review checklist items: constraint sources, 2 options with the 5 comparison rows, rejection reasons, written interfaces, dependency behavior, rollout checks and explicit non-goals."
+        check: "all 7 checklist items hold, or the gap is fixed in the design"
+        needs: [name-non-goals]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Review checklist"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Write the design file and hand it on."
+    entry_conditions: ["the review checklist holds"]
+    exit_conditions: ["the design file exists and the report is sent"]
+    steps:
+      - id: write-design
+        when: "the review checklist holds"
+        do: "Write the design with the output template to the path in the task, or to ai_docs/designs/YYYY-MM-DD-<topic>.md."
+        check: "the file exists and holds every template section"
+        needs: [run-review-checklist]
+        source: {file: SKILL.md, section: "Output template"}
+      - id: report-design
+        when: "the design file is written"
+        do: "Hand the design to create-plan, and send DONE: with the path, the chosen option in 1 line and the open decisions."
+        check: "the DONE: message holds the path, the option and the open decisions"
+        needs: [write-design]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not say that a missing-requirements case is handled by an [assumed] version and a QUESTION: to the orchestrator."
+    target: confirm-requirements
+  - code: other
+    severity: low
+    detail: "Step 10 says to hand the design to create-plan 'yourself or the planner the orchestrator names' but gives no rule for choosing which."
+    target: report-design
+  - code: other
+    severity: low
+    detail: "The body names 'DONE:' and 'QUESTION:' report keywords but not horch tell; the channel for the report is not stated."
+    target: report-design
+  - code: other
+    severity: low
+    detail: "The review checklist has 7 items but no step runs it; the Workflow ends at step 10 without a verify step."
+    target: run-review-checklist

@@ -1,0 +1,172 @@
+schema_version: 1
+skill: game-juice
+source_digest: "sha256:4c027ac07e10bfe171c581d2318226815f4b40156c9a25453499de4ece66044b"
+kind: procedure
+intent: >-
+  Study a game (code, build, captures or design document) and write a ranked
+  report of juice ideas: audit each core action for input feel, hit-stop,
+  deformation, directional feedback and sound variance, then balance every idea
+  by tier, frequency, readability, stacking, tone and accessibility. Each idea
+  gets a starting value, a hook point, a cost, a risk and a way to verify. The
+  skill writes only a report, never game code.
+triggers:
+  - phrase: "propose juice for this game"
+    when: "the task studies a game's code, build or captures and asks for feedback effects"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "juice a game design document"
+    when: "the input is a design document and values must be marked as assumptions"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "make actions feel good"
+    when: "the task asks for audiovisual or tactile feedback on player actions"
+    depth: 1
+    source: {file: SKILL.md, section: Game juice}
+  - phrase: "input buffer or coyote time review"
+    when: "the task checks input latency, buffering or forgiveness windows"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Audit each core action, in this order"}
+  - phrase: "hit-stop frame counts"
+    when: "the task needs a micro-pause length for light and heavy hits"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Audit each core action, in this order"}
+  - phrase: "screenshake trauma or squash and stretch values"
+    when: "the task needs camera kick or deformation starting values"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Audit each core action, in this order"}
+  - phrase: "pitch variance on repeated sounds"
+    when: "the task needs sound variation for frequent events"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Audit each core action, in this order"}
+  - phrase: "too much screen shake or flashing"
+    when: "the task asks to tone down effects or add accessibility options"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Balance the juice}
+  - phrase: "stacking caps for many simultaneous hits"
+    when: "20 hits land at once and shake, hit-stop and sounds need caps"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Balance the juice}
+skill_links:
+  - type: composes_with
+    target: godot-tween-animation
+    when: ["the game runs on Godot and an idea needs a tween or elastic return"]
+    reason: "godot-tween-animation gives the Godot implementation of the squash, stretch and overshoot curves that game-juice proposes."
+  - type: composes_with
+    target: godot-camera-system
+    when: ["the game runs on Godot and an idea needs camera kick or trauma shake"]
+    reason: "godot-camera-system owns the camera shake that game-juice names as an idea."
+  - type: composes_with
+    target: godot-particles-vfx
+    when: ["the game runs on Godot and an idea needs impact particles or debris"]
+    reason: "godot-particles-vfx implements the particle and debris ideas that game-juice ranks."
+  - type: composes_with
+    target: godot-game-audio
+    when: ["the game runs on Godot and an idea needs pitch variance or sample rotation"]
+    reason: "godot-game-audio implements the acoustic variance ideas."
+  - type: similar_to
+    target: addictive-game-design-review
+    reason: "both audit a game for player-facing feel; game-juice covers feedback effects, addictive-game-design-review covers loops and retention."
+  - type: similar_to
+    target: audio-review
+    reason: "audio-review audits sound quality in general; game-juice covers only the sound variance of core actions."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know what was given and the tick rate, tone and core actions."
+    entry_conditions: ["a game, a build, captures or a design document is named"]
+    exit_conditions: ["the input type, tick rate, tone and 3 to 8 core actions with frequency, importance and current feedback are recorded"]
+    steps:
+      - id: identify-input
+        when: "the task names a codebase, a design document, captures or a build"
+        do: "Classify the input. For a codebase find the engine, the tick rate and where input, hits, pickups, jumps and deaths resolve. For a design document mark every ungrounded value as an assumption. For captures or a build watch the impact frame and the 10 frames after it."
+        check: "the notes name the input type and the tick rate, or state that the tick rate is unknown"
+        source: {file: SKILL.md, section: 1. Find out what you were given}
+      - id: read-tone
+        when: "the input type is known"
+        do: "Read the art style, pace, audience and genre before any proposal."
+        check: "the notes hold 1 line about tone"
+        needs: [identify-input]
+        source: {file: SKILL.md, section: 1. Find out what you were given}
+      - id: list-core-actions
+        when: "the tone is known"
+        do: "Name the 3 to 8 verbs the player does most. For each record frequency, importance and the current feedback on animation, camera, particles, sound, UI, time and haptics."
+        check: "each core action has a frequency, an importance and a feedback entry for every channel"
+        needs: [read-tone]
+        source: {file: SKILL.md, section: 2. List the core actions}
+  - id: audit
+    type: REASON
+    goal: "Judge each core action on the 5 feel layers, in order."
+    entry_conditions: ["the core actions are listed"]
+    exit_conditions: ["each action has present, missing or overdone for each of the 5 layers, with evidence"]
+    steps:
+      - id: audit-layers
+        when: "the core actions are listed"
+        do: "For each action check, in order: input responsiveness and buffering, hit-stop, deformation curves, directional feedback, acoustic variance. Mark each layer present, missing or overdone with the file and line or the design section."
+        check: "every action has 5 layer verdicts and each verdict cites a file and line or a design section"
+        needs: [list-core-actions]
+        source: {file: SKILL.md, section: "3. Audit each core action, in this order"}
+      - id: balance-check
+        when: "the layer audit is done"
+        do: "Test every proposal against hierarchy (3 or 4 tiers), frequency budget, readability, stacking caps, tone, comfort and accessibility, and silence and contrast."
+        check: "each proposal has a tier and passes or is dialed back for each of the 7 balance rules"
+        needs: [audit-layers]
+        source: {file: SKILL.md, section: 4. Balance the juice}
+  - id: write
+    type: ACT
+    goal: "Write the ranked idea list."
+    entry_conditions: ["the audit and the balance check are done"]
+    exit_conditions: ["each idea has action and tier, change, starting values, hook, cost, risk and how to verify, ranked by feel gained for cost with input and timing fixes first"]
+    steps:
+      - id: write-ideas
+        when: "the balance check is done"
+        do: "For each idea write the action and tier, what changes, starting values converted to the game's tick rate, where it hooks in, cost, risk and how to verify. Rank by feel gained for cost, with input and timing fixes first."
+        check: "every idea has all 7 fields and the first ideas are input and timing fixes when any exist"
+        needs: [balance-check]
+        source: {file: SKILL.md, section: 5. Write the ideas}
+      - id: write-report
+        when: "the ideas are ranked"
+        do: "Write 1 Markdown report with 6 sections in order: what I studied, core actions, audit, ideas, leave alone, balance notes. Write to the path the task names, or ai_docs/juice/<YYYY-MM-DD>-<slug>.md."
+        check: "the report file exists at the path and has the 6 sections in order"
+        needs: [write-ideas]
+        source: {file: SKILL.md, section: Output}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm the report is honest and the game is untouched."
+    entry_conditions: ["the report is written"]
+    exit_conditions: ["no game file changed and no assumed value is shown as measured"]
+    steps:
+      - id: check-rules
+        when: "the report is written"
+        do: "Confirm that the report is the only file written and that every assumed or unchecked value is marked as such. Where a starting value differs from the numbers in the skill, say which and why."
+        check: "git status shows only the report path as new or changed, and each assumed value carries a mark"
+        needs: [write-report]
+        source: {file: SKILL.md, section: Rules}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand back the report path."
+    entry_conditions: ["the rules check passed"]
+    exit_conditions: ["the reply holds the report path and not the report"]
+    steps:
+      - id: reply-path
+        when: "the rules check passed"
+        do: "Reply with the report path. Do not paste the report into the message."
+        check: "the reply holds the path and none of the report text"
+        needs: [check-rules]
+        source: {file: SKILL.md, section: Output}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The skill has no step that checks the report itself, such as a section-order or file-exists check. Only the Rules section constrains it, and the Rules text says nothing about checking that the 6 report sections exist."
+    target: write-report
+  - code: other
+    severity: low
+    detail: "Tick-rate frame counts are stated at 60 FPS, but the skill gives no step for an input with no known tick rate such as a design document. The design-document branch only says to mark ungrounded values as assumptions."
+    target: identify-input
+  - code: other
+    severity: low
+    detail: "The Sources section links 3 external URLs with no fallback if a link is dead, and the audit numbers depend on those talks. No step reads the sources."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the balance rules (hierarchy, frequency budget, stacking caps, accessibility) and the report output path and format, which are deep branches of the text."
+    target: SKILL.md

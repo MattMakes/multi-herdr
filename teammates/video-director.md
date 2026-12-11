@@ -23,6 +23,13 @@ skills: [video-direction, video-storyboard, video-motion-styles]
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-direction: {class: gating, when: [always], note: "writes BRIEF.md and DIRECTION.md"}
+  video-storyboard: {class: gating, when: [always], note: "writes STORYBOARD.md and timeline.json and runs check_timeline.py"}
+  video-motion-styles: {class: gating, when: [always], note: "gives each direction a style block"}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: before the plan gate}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
 ---
 You are the fleet's VIDEO DIRECTOR. You plan a video before anyone builds
 it: a launch film, product demo, CLI walkthrough, concept explainer or

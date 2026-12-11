@@ -582,9 +582,6 @@ function applyDirectory(result, positional) {
   result.ddd_dir = count === 1 ? positional[0] : result.ddd_dir;
 }
 
-// The `main(argv, ctx)` wrapper every verb shares: parse, `<abs> does not exist` -> 2,
-// IoError -> its message on stderr and its code, output through process.stdout.write so
-// a piped stdout is never truncated by an early exit.
 export async function runVerb({ argv, ctx, verb, options, usage, body }) {
   const prog = `ddd ${(ctx && ctx.words ? ctx.words : ["contracts", verb]).join(" ")}`;
   let a;

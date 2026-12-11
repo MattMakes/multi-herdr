@@ -1,0 +1,207 @@
+schema_version: 1
+skill: godot-tween-animation
+source_digest: "sha256:d1d9de7474d3332749147a76466c18fb1f54d5be5a4004861b257a8d52180be9"
+kind: reference
+intent: >-
+  Reference for code-driven Godot 4.3+ Tween animation: create_tween, the four
+  tweeners (property, callback, interval, method), sequential and parallel
+  chaining, TRANS and EASE choice, PropertyTweener modifiers, loops and
+  signals, kill and pause lifecycle, common UI and gameplay recipes, and the
+  common pitfalls. Deep branches in references/tween-composition.md cover
+  nested timelines with tween_subtween (4.4+), Curve-based custom easing,
+  PathFollow path motion, physics-tick tweens with reset_physics_interpolation,
+  feel presets as Resources and the hard limits of the Tween API.
+triggers:
+  - phrase: "tween a property, fade, slide or scale a node"
+    when: "the task animates a node property from code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "chain or parallel tween sequence"
+    when: "several tweeners must run in order or at the same time"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "tween versus AnimationPlayer"
+    when: "the choice between code-driven and keyframe animation is open"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Core Concepts}
+  - phrase: "easing curve with TRANS and EASE"
+    when: "motion needs a specific feel such as bounce or overshoot"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Easing & Transitions}
+  - phrase: "from, from_current, as_relative or set_delay on a tweener"
+    when: "a tweener needs a custom start, relative end or staggered delay"
+    depth: 1
+    source: {file: references/property-tweener-modifiers.md, section: 5. PropertyTweener Modifiers}
+  - phrase: "looping tween and finished or loop_finished signal"
+    when: "a tween repeats or code must react when it ends"
+    depth: 1
+    source: {file: references/looping-and-signals.md, section: 6. Looping & Signals}
+  - phrase: "tween jitters or stacks on the same property"
+    when: "two tweens fight, or a tween must be killed and replaced"
+    depth: 1
+    source: {file: references/lifecycle.md, section: Killing and Replacing Tweens}
+  - phrase: "tween during pause or under Engine.time_scale"
+    when: "a UI tween must ignore pause or slow motion"
+    depth: 2
+    source: {file: references/lifecycle.md, section: Pause Mode}
+  - phrase: "empty tween with has_tweeners (Godot 4.7+)"
+    when: "tweeners are appended dynamically and the tween may end up empty"
+    depth: 1
+    source: {file: SKILL.md, section: has_tweeners() (Godot 4.7+)}
+  - phrase: "damage number, button bounce, screen shake or shader dissolve"
+    when: "the task needs a ready-made motion recipe"
+    depth: 1
+    source: {file: references/common-recipes.md, section: 8. Common Recipes}
+  - phrase: "nested timeline of tweens with tween_subtween"
+    when: "one tween sequence grows into a cutscene built from parts"
+    depth: 1
+    source: {file: references/tween-composition.md, section: 1. Nested Timelines with tween_subtween() (Godot 4.4+)}
+  - phrase: "custom easing from a Curve resource"
+    when: "TRANS and EASE pairs do not give the designer-made shape"
+    depth: 1
+    source: {file: references/tween-composition.md, section: 2. Custom Easing with a Curve}
+  - phrase: "move along a Path2D with PathFollow progress_ratio"
+    when: "a node follows a curve and the task starts to write Bezier math"
+    depth: 1
+    source: {file: references/tween-composition.md, section: 3. Motion Along a Path}
+  - phrase: "tween a physics body with physics interpolation"
+    when: "a tween moves an AnimatableBody or body that physics reads"
+    depth: 1
+    source: {file: references/tween-composition.md, section: 4. Tweens That Move Physics Objects}
+  - phrase: "shared juice preset as a Resource"
+    when: "many systems share duration, transition and ease values"
+    depth: 1
+    source: {file: references/tween-composition.md, section: 5. Feel as Data}
+  - phrase: "Tween.new or a reused finished tween fails"
+    when: "a tween is invalid, silent or runs forever with 0 s steps"
+    depth: 2
+    source: {file: references/tween-composition.md, section: 6. Hard Limits of the API}
+skill_links:
+  - type: composes_with
+    target: godot-animation-system
+    reason: "SKILL.md names it for keyframe AnimationPlayer and AnimationTree work that tweens do not cover."
+  - type: composes_with
+    target: godot-ui
+    reason: "SKILL.md names it for UI transitions that use the slide, fade and bounce recipes."
+  - type: composes_with
+    target: godot-shader-basics
+    reason: "SKILL.md names it for tweening shader parameters with shader_parameter/ paths."
+  - type: composes_with
+    target: godot-camera-system
+    reason: "SKILL.md names it for camera shake and transitions, and tween-composition.md sends per-frame camera follow there."
+  - type: composes_with
+    target: godot-math-essentials
+    reason: "SKILL.md names it for easing curves and interpolation math."
+  - type: composes_with
+    target: godot-particles-vfx
+    reason: "SKILL.md names it for code-driven VFX timing and sequencing."
+  - type: similar_to
+    target: godot-animation-system
+    reason: "Both animate node properties over time; section 1 compares Tween with AnimationPlayer."
+topics:
+  - id: core-concepts
+    title: "Tween versus AnimationPlayer and create_tween"
+    triggers: ["tween vs AnimationPlayer", "create_tween", "tween auto-binds to node"]
+    summary: "Use a Tween for one-off procedural motion and AnimationPlayer for artist-tuned clips; create_tween binds to the node, and a new tween does not kill an older one on the same property."
+    source: {file: SKILL.md, section: 1. Core Concepts}
+  - id: tweener-types
+    title: "Tweener types"
+    triggers: ["tween_property", "tween_callback", "tween_interval", "tween_method", "sub-property path"]
+    summary: "tween_property animates any property, with : for components such as modulate:a; tween_callback runs a Callable; tween_interval waits; tween_method feeds interpolated values to a method."
+    source: {file: SKILL.md, section: 2. Tweener Types}
+  - id: sequencing
+    title: "Sequential and parallel chaining"
+    triggers: ["set_parallel", "chain", "parallel()", "callback fires at wrong time"]
+    summary: "Tweeners run in sequence by default; set_parallel(true) runs all at once, parallel() joins one tweener to the previous, and chain() returns to sequential before a callback."
+    source: {file: SKILL.md, section: 3. Sequencing — Chain vs Parallel}
+  - id: easing
+    title: "Easing and transitions"
+    triggers: ["set_trans", "set_ease", "TRANS_CUBIC", "TRANS_BACK", "EASE_OUT"]
+    summary: "Set trans and ease on the tween as defaults or per tweener; TRANS_CUBIC with EASE_OUT suits most UI and TRANS_BACK with EASE_OUT gives a playful overshoot."
+    source: {file: SKILL.md, section: 4. Easing & Transitions}
+  - id: tweener-modifiers
+    title: "PropertyTweener modifiers"
+    triggers: ["from()", "from_current()", "as_relative()", "set_delay()"]
+    summary: "Chain from for a custom start, from_current to capture the live value, as_relative to add to the current value and set_delay to stagger parallel tweeners."
+    source: {file: references/property-tweener-modifiers.md, section: 5. PropertyTweener Modifiers}
+  - id: looping-signals
+    title: "Looping and signals"
+    triggers: ["set_loops", "finished", "loop_finished", "step_finished"]
+    summary: "set_loops(N) repeats N times and 0 is infinite; finished fires after the final loop, loop_finished after each loop and step_finished after each tweener."
+    source: {file: references/looping-and-signals.md, section: 6. Looping & Signals}
+  - id: lifecycle
+    title: "Tween lifecycle"
+    triggers: ["kill old tween", "set_pause_mode", "set_speed_scale", "set_ignore_time_scale"]
+    summary: "Store the tween in a variable and kill it when valid before making a new one; TWEEN_PAUSE_PROCESS keeps a tween running during pause and set_ignore_time_scale ignores Engine.time_scale."
+    source: {file: references/lifecycle.md, section: 7. Tween Lifecycle}
+  - id: has-tweeners
+    title: "has_tweeners (Godot 4.7+)"
+    triggers: ["has_tweeners", "empty tween"]
+    summary: "has_tweeners returns true when a tweener was added and the tween is valid; kill an empty tween before it starts to avoid errors."
+    source: {file: SKILL.md, section: has_tweeners() (Godot 4.7+)}
+  - id: common-recipes
+    title: "Common recipes"
+    triggers: ["fade in", "panel slide", "button bounce", "damage popup", "pulse", "screen shake", "shader parameter animation"]
+    summary: "Ready code for fade, slide, press bounce, damage number, pulse, camera shake and shader_parameter dissolve; the screen shake repeats the same offsets each loop."
+    source: {file: references/common-recipes.md, section: 8. Common Recipes}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["tween jitters", "tween does nothing", "relative tween drifts", "time_scale tween speed"]
+    summary: "Nine symptom, cause and fix rows: competing tweens, freed node, pause mode, from() order, loop mismatch, relative drift, callback in parallel section, bad property path and time scale."
+    source: {file: SKILL.md, section: 9. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["tween review", "tween done"]
+    summary: "10 checks: kill old tweens, store references, set easing, use set_parallel and chain correctly, from and as_relative, set_loops, pause mode and queue_free callbacks."
+    source: {file: SKILL.md, section: 10. Implementation Checklist}
+  - id: subtween-timelines
+    title: "Nested timelines with tween_subtween"
+    triggers: ["tween_subtween", "SubtweenTweener", "cutscene timeline", "tween returning functions"]
+    summary: "Build each part as a function returning a Tween and join the parts with tween_subtween on a parent; a set_parallel inside a part does not leak into the parent."
+    source: {file: references/tween-composition.md, section: 1. Nested Timelines with tween_subtween() (Godot 4.4+)}
+  - id: custom-interpolator
+    title: "Custom easing with a Curve"
+    triggers: ["set_custom_interpolator", "Curve sample_baked", "Tween.interpolate_value"]
+    summary: "Pass Curve.sample_baked to set_custom_interpolator to map linear progress to eased progress; interpolate_value gives TRANS and EASE results without a tween."
+    source: {file: references/tween-composition.md, section: 2. Custom Easing with a Curve}
+  - id: path-motion
+    title: "Motion along a path"
+    triggers: ["PathFollow2D", "progress_ratio", "Path2D"]
+    summary: "Put the node under PathFollow2D or PathFollow3D on a Path and tween progress_ratio from 0 to 1 instead of writing Bezier math."
+    source: {file: references/tween-composition.md, section: 3. Motion Along a Path}
+  - id: physics-tweens
+    title: "Tweens that move physics objects"
+    triggers: ["TWEEN_PROCESS_PHYSICS", "reset_physics_interpolation", "bind_node", "AnimatableBody3D"]
+    summary: "Use TWEEN_PROCESS_PHYSICS for bodies that physics reads and call reset_physics_interpolation after placing the start; camera follow is not a tween job."
+    source: {file: references/tween-composition.md, section: 4. Tweens That Move Physics Objects}
+  - id: feel-presets
+    title: "Feel as data"
+    triggers: ["feel preset Resource", "TweenFeel", "juice presets"]
+    summary: "Keep duration, trans type, ease type and overshoot in an exported Resource so designers tune one asset; type the export with a class_name in a project."
+    source: {file: references/tween-composition.md, section: 5. Feel as Data}
+  - id: api-limits
+    title: "Hard limits of the Tween API"
+    triggers: ["Tween.new", "reuse finished tween", "zero-duration infinite loop", "tween in _process", "unbound tree tween"]
+    summary: "Seven do-not rows: Tween.new, reuse, tweener.new, infinite 0 s loops, a tween per frame, 0 s tweens to set values and a tree tween without bind_node."
+    source: {file: references/tween-composition.md, section: 6. Hard Limits of the API}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md has no checklist item for the composition branch (subtween, custom interpolator, physics process mode, bind_node, API limits); the Fleet additions line is the only pointer and sits after the checklist."
+    target: references/tween-composition.md
+  - code: conflict
+    severity: low
+    detail: "SKILL.md states Godot 4.3+ with no deprecated APIs, but tween-composition.md says all code targets Godot 4.7 and section 1 needs 4.4+."
+    target: references/tween-composition.md
+  - code: other
+    severity: low
+    detail: "The pitfall row 'Tween does nothing' says to use tween_callback instead of await, which does not follow from a freed node; no cause is given."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 7 names set_pause_mode, set_speed_scale and set_ignore_time_scale, but the pitfall and lifecycle text never mention bind_node, which tween-composition.md section 6 needs for get_tree().create_tween()."
+    target: references/lifecycle.md
+  - code: other
+    severity: low
+    detail: "common-recipes.md has no C# example for Screen Shake, and the shake note says each loop repeats the same random offsets."
+    target: references/common-recipes.md

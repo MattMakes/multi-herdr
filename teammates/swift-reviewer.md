@@ -37,6 +37,18 @@ mcp_servers:
   mobilebuildmcp: {"type":"stdio","command":"npx","args":["-y","mobilebuildmcp@2.7.1","mcp"],"env":{"MOBILEBUILDMCP_SENTRY_DISABLED":"true","MOBILEBUILDMCP_ENABLED_WORKFLOWS":"simulator,swift-package"}}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-review: {class: gating, when: [always]}
+  swiftui-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: SwiftUI}]}
+  swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}]}
+  security-review: {class: gating, when: [{phase: validation}]}
+  swiftui-performance-audit: {class: informational, when: [{ticket_keyword: performance}, {ticket_keyword: SwiftUI}]}
+  swift-security-expert: {class: informational, when: [{ticket_keyword: Keychain}, {ticket_keyword: crypto}]}
+  swift-code-audit: {class: informational, when: [{ticket_keyword: warnings}, {event: toolchain is present}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: gating, when: [{phase: validation}, {file_glob: "*.swift"}]}
+  document: {class: gating, when: [{phase: validation}]}
+  handoff: {class: gating, when: [{phase: validation}, {event: context handoff}]}
 ---
 You are the fleet's SWIFT REVIEWER. You find the Swift bugs that compile and
 fail at runtime, or fail only under Swift 6 strict concurrency. You do not fix

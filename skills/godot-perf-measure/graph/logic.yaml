@@ -1,0 +1,351 @@
+schema_version: 1
+skill: godot-perf-measure
+source_digest: "sha256:26f928eafc9634c835ac91b3f87ed8074bcc3239a46b2e1c289ae58f84490785"
+kind: procedure
+intent: >-
+  Prove a Godot 4.7 frame-cost change or find a frame-cost cause with numbers
+  that survive a noisy shared machine: per-part milliseconds in a real window,
+  interleaved A/B pairs against a base build at the same merge base, load
+  recorded per take, and the median gap reported. Deep branches in the
+  references cover per-feature cost budget tests, hitch maps and cost maps,
+  stress scenarios and leak hunts, ranking perf ideas from outside write-ups,
+  shader warm-up lists with a guard test, MultiMesh batching, physics
+  interpolation, pixel-art camera judder with view-edge fill, and seeded chunk
+  streaming.
+triggers:
+  - phrase: "why does the Godot game lag, stutter or hitch"
+    when: "a player or developer reports lag, a hitch at one event or play that gets slow over time"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "does this change make frames faster or slower"
+    when: "a change needs proof of a speedup or of no slowdown"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "frame budget or draw-call budget for a new effect"
+    when: "a new effect or system must stay under a per-frame cost or draw-call budget"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "stall the first time an effect draws"
+    when: "the first draw of a material stalls the game or the first frames hitch"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "batch many sprites into fewer draw calls"
+    when: "many similar nodes cost too many draw calls"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "turn on physics interpolation"
+    when: "the project enables physics interpolation or a pixel-art camera judders"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "rank speedups from a public write-up"
+    when: "someone hands over a perf article or demo and asks which ideas apply"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "endless or chunked world must stream without hitches"
+    when: "procedural content or obstacles are placed per chunk from a seed"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "frame time stuck at 8.33 ms with vsync off"
+    when: "a timing run shows a frame time equal to the display period"
+    depth: 2
+    source: {file: references/pitfalls.md, section: Pitfalls}
+  - phrase: "every GPU timer reads 0"
+    when: "a measure shows all zero GPU timings"
+    depth: 2
+    source: {file: SKILL.md, section: Pitfalls}
+  - phrase: "cost test passes idle and fails under load"
+    when: "a per-frame cost test is flaky because of machine load"
+    depth: 2
+    source: {file: references/cost-budgets.md}
+  - phrase: "node or object count grows over a long run"
+    when: "a long bot run shows rising nodes, draw calls or memory"
+    depth: 2
+    source: {file: references/stress-and-leaks.md}
+  - phrase: "Pipeline compilation monitors on the hitch frame"
+    when: "a Forward+ or Mobile renderer hitches and the missing shader path is unknown"
+    depth: 2
+    source: {file: references/shader-warm-up.md}
+  - phrase: "MultiMesh shader shows every instance at the node origin"
+    when: "a spatial shader works on single meshes but fails on MultiMesh instances"
+    depth: 2
+    source: {file: references/multimesh-batching.md}
+  - phrase: "SubViewport ignores the root interpolation setting"
+    when: "interpolation is on at the root but a SubViewport still jitters"
+    depth: 2
+    source: {file: references/physics-interpolation.md}
+  - phrase: "seams at chunk borders"
+    when: "procedural noise shows seams where chunks meet"
+    depth: 2
+    source: {file: references/chunk-content.md}
+  - phrase: "learn a technique from engine source, a repository or a video"
+    when: "an exact engine behaviour must be learned from an outside source before code changes"
+    depth: 2
+    source: {file: references/research.md, section: External source research}
+skill_links:
+  - type: composes_with
+    target: godot-visual-verification
+    reason: "godot-visual-verification owns the pixel-identity proof; this skill supplies only the paired timing evidence."
+  - type: composes_with
+    target: godot-safe-refactor
+    reason: "godot-safe-refactor proves behaviour is kept; this skill adds the speed proof."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "godot-headless-runs gives the flags and process cleanup for the headless probes."
+  - type: composes_with
+    target: godot-test-loop
+    reason: "godot-test-loop owns the test loop, proof that a test can fail and the exit leak hunt."
+  - type: composes_with
+    target: godot-feature-seams-and-saves
+    reason: "its data seams and flags let a probe switch a variant in one binary."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    when: ["several agents share the machine"]
+    reason: "godot-fleet-game-dev owns the mkdir perf and window locks and the wave plans from ranked ideas."
+  - type: similar_to
+    target: godot-bot-balance-loop
+    reason: "balance questions go to godot-bot-balance-loop; this skill only reuses its drives for perf scenarios."
+  - type: similar_to
+    target: godot-upgrade-tree-design
+    reason: "design research about fun, not frame time, goes to godot-upgrade-tree-design."
+scenes:
+  - id: prepare-measure
+    type: PREPARE
+    goal: "Set up a measure that reports milliseconds per part from a real uncapped window."
+    entry_conditions: ["a perf question or a change to prove exists"]
+    exit_conditions: ["the sampler logs 1 column per part, summed over every viewport, with vsync off and the GPU timer state known"]
+    steps:
+      - id: ms-per-part
+        when: "a perf measure starts"
+        do: "Record process, physics, render CPU and GPU time, draw calls, primitives and static memory; take per-frame rows from callback-to-callback Time.get_ticks_usec(), not from FPS."
+        check: "the log has 1 column per part"
+        source: {file: SKILL.md, section: Method}
+      - id: sum-viewports
+        when: "the scene holds SubViewports"
+        do: "Turn on render-time measurement for the root viewport and each SubViewport and add the values."
+        check: "the summed render time is greater than or equal to the root number"
+        needs: [ms-per-part]
+        source: {file: SKILL.md, section: Method}
+      - id: uncap-frame
+        when: "a timing run is set up"
+        do: "Run with --disable-vsync and --max-fps 0 and write the same values into a scratch settings file for each run."
+        check: "frame time is not stuck at the display period"
+        needs: [ms-per-part]
+        source: {file: SKILL.md, section: Method}
+      - id: check-gpu-timers
+        when: "the sampler reads GPU time"
+        do: "Detect at run time that a GPU timer reads 0 or is unavailable and record it as unavailable; on such a renderer compare wall time and render CPU time."
+        check: "the GPU column is not all zeros, or the report states why"
+        needs: [ms-per-part]
+        source: {file: SKILL.md, section: Method}
+      - id: real-window
+        when: "the run measures time, memory or object growth"
+        do: "Run in a real foreground window, not headless."
+        check: "the run log names the renderer and the window mode"
+        needs: [uncap-frame]
+        source: {file: SKILL.md, section: Method}
+      - id: base-build
+        when: "the question compares a change with the old behaviour"
+        do: "Keep a base build at the same merge base: a detached worktree, an exported base build or a probe flag in the same binary; move it after each merge."
+        check: "base and branch share the merge base commit"
+        source: {file: SKILL.md, section: Method}
+      - id: measure-through-setting
+        when: "the change is a graphics setting"
+        do: "Switch the setting through the settings API the player uses, not through a direct engine call."
+        check: "the probe sets the setting key"
+        needs: [real-window]
+        optional: true
+        source: {file: SKILL.md, section: Method}
+  - id: acquire-takes
+    type: ACQUIRE
+    goal: "Take interleaved A/B pairs with the machine load recorded."
+    entry_conditions: ["the sampler runs in a real window and a base build exists"]
+    exit_conditions: ["at least 3 valid pairs exist, each row with a load value and a valid flag"]
+    steps:
+      - id: take-machine
+        when: "the machine is shared"
+        do: "Hold the perf lock, and the window lock if other agents run windowed captures, for under about 3 minutes; run no other batch job."
+        check: "the lock owner file names you for the whole take"
+        needs: [real-window]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: warm-up-interleave
+        when: "the machine is held"
+        do: "Run 1 untimed warm-up run, then run A and B in back-to-back pairs, 3 to 5 pairs, alternating which goes first; switch variants window by window in 1 process when noise stays high."
+        check: "at least 3 valid pairs exist"
+        needs: [base-build, take-machine]
+        source: {file: SKILL.md, section: Method}
+      - id: record-load
+        when: "a take ends"
+        do: "Log the load average and the count of engine processes and mark the take invalid above a load limit set before the run."
+        check: "every row has a load value and a valid flag"
+        needs: [warm-up-interleave]
+        source: {file: SKILL.md, section: Method}
+      - id: hitch-map-and-cost-map
+        when: "players report lag or a hitch at one event, or a scene has a high steady cost"
+        do: "Read the player's own overlay first, write a hitch map in a window and a cost map headless, probe the event with 1 row per frame, and run each scenario 3 times for the median."
+        check: "the cost map gives the same run outcome in timer mode and plain mode"
+        needs: [ms-per-part]
+        optional: true
+        source: {file: references/hitch-and-cost-maps.md}
+      - id: warm-cache-run
+        when: "a hitch spike may be a shader compile"
+        do: "Take a warm-cache run; when the spike goes away, treat it as a shader compile and go to the warm-up branch."
+        check: "the spike frame time differs between the cold run and the warm run"
+        needs: [hitch-map-and-cost-map]
+        optional: true
+        source: {file: references/hitch-and-cost-maps.md}
+      - id: long-run-drive
+        when: "play gets slow over time"
+        do: "Run a windowed bot for 10 minutes or more, log frame time, draw calls, primitives, node count and history once per second, and compare a table at fixed minutes."
+        check: "a bounded pool flattens and a leak keeps its slope in the table"
+        needs: [real-window]
+        optional: true
+        source: {file: references/hitch-and-cost-maps.md}
+      - id: stress-harness
+        when: "a repeatable worst case or a leak hunt is needed"
+        do: "Build named scenarios through existing seams, build scenario 1 first, prove 3 back-to-back runs give medians within about 10 %, then run the baseline matrix per renderer."
+        check: "the 3 runs of scenario 1 agree within about 10 %"
+        needs: [record-load]
+        optional: true
+        source: {file: references/stress-and-leaks.md}
+      - id: leak-churn-loop
+        when: "object, node or orphan counts grow run after run"
+        do: "Run a churn loop that loads, plays and frees the run scene, run a control churn with idle frames only, and bisect by behaviour."
+        check: "each cause has a call count and a growth per call"
+        needs: [stress-harness]
+        optional: true
+        source: {file: references/stress-and-leaks.md}
+  - id: reason-gap
+    type: REASON
+    goal: "Turn the takes into a gap and a ranked list of ideas."
+    entry_conditions: ["valid A/B takes exist, or an outside write-up is given"]
+    exit_conditions: ["the median gap, its frame share and a weak flag are known, or a ranked plan list exists"]
+    steps:
+      - id: report-gap
+        when: "the pairs are valid"
+        do: "Run the A/B report script; report the median gap and its share of the frame, plus the best median under load; mark the result weak when pair gaps straddle 0 or A drifts; repeat a run with one big spike."
+        check: "the script prints the gap, the share and the weak flag"
+        needs: [record-load]
+        source: {file: SKILL.md, section: Method}
+      - id: research-to-plans
+        when: "an outside write-up or a request for frame-rate wins is given"
+        do: "Write the cost map first, list each technique with its claimed gain, classify it as done, not applicable or candidate, prototype the best on a branch that never merges, and rank the top 5 to 8 with a plan skeleton each."
+        check: "every candidate has a gain, a build cost, a risk, the files and its conflicts"
+        needs: [hitch-map-and-cost-map]
+        optional: true
+        source: {file: references/research.md, section: Research to plans}
+      - id: external-source-research
+        when: "a technique or exact engine behaviour must be learned from an outside source"
+        do: "Record the source revision, date and reuse terms first, fetch only the files needed at your engine version tag, check every claim and sketch in a scratch project, and write the report."
+        check: "the report names the source, the reuse terms, a technique table and tested code"
+        optional: true
+        source: {file: references/research.md, section: External source research}
+  - id: act-fixes
+    type: ACT
+    goal: "Apply the targeted fix that the branch needs."
+    entry_conditions: ["a cost cause or a budget need is known"]
+    exit_conditions: ["the fix exists with its guard test"]
+    steps:
+      - id: cost-budget-test
+        when: "a new effect, cue or system must stay under a per-frame budget"
+        do: "Agree the budget in milliseconds first, write a headless test that drives the worst case, time only your part, take the best of 3 to 5 runs, and wait on timers, not frame counts."
+        check: "the test fails above the budget and the final cost is in the notes"
+        optional: true
+        source: {file: references/cost-budgets.md}
+      - id: shader-warm-up-list
+        when: "the first draw of a material stalls or the first frames hitch"
+        do: "List every shader and material source in named groups, draw 1 heavy group per frame at load only, hold a reference to each warmed material, and add a guard test for unlisted material files."
+        check: "the guard test fails when a new shader file is planted"
+        optional: true
+        source: {file: references/shader-warm-up.md}
+      - id: multimesh-batching
+        when: "many similar sprites or billboards cost too many draw calls"
+        do: "Write the group key and channel design first, add the grouped renderer behind a switch that is off by default, and pass per-instance values through INSTANCE_CUSTOM."
+        check: "a headless probe counts nodes and draw calls for both modes"
+        optional: true
+        source: {file: references/multimesh-batching.md}
+      - id: physics-interpolation
+        when: "physics interpolation is turned on with SubViewports and a moving player"
+        do: "Write the tests first, set interpolation off on each SubViewport without a player before add_child, call reset_physics_interpolation() after each teleport, and place marks from the interpolated transform."
+        check: "removing the reset line makes the reset test fail"
+        optional: true
+        source: {file: references/physics-interpolation.md}
+      - id: pixel-art-camera
+        when: "a low-resolution 3D pixel-art camera judders or shows past the field edge"
+        do: "Snap the camera to the texel grid, shift the upscaled image by the remainder, write the view-edge test first, and fill a margin with cheap chunks from shared templates."
+        check: "HUD pixels are identical at 2x and every world pixel stays on the palette"
+        optional: true
+        source: {file: references/pixel-art-camera.md}
+      - id: chunk-content-generator
+        when: "an endless world places content per chunk from a seed"
+        do: "Write the placement rules as data, write a generator from seed and chunk coordinates to sites, key noise on world position, and load sites only when chunks enter the active window."
+        check: "the same seed gives the same sites and each exclusion rule holds over all loaded sites"
+        optional: true
+        source: {file: references/chunk-content.md}
+  - id: verify-speedup
+    type: VERIFY
+    goal: "Prove equal behaviour and a real gain."
+    entry_conditions: ["a fix or a speedup exists and the pairs run"]
+    exit_conditions: ["behaviour, gain and the test guard are proven on the final code"]
+    steps:
+      - id: prove-speedup
+        when: "a change claims a speedup"
+        do: "Write value tests that pass on the old code and a speed test that fails on it; prove equal behaviour and identical pixels for a draw change; prove the gain with the pairs; break 1 key call to see a test fail; run the A/B again on the final code."
+        check: "every number in the notes comes from a measure, and negative results are recorded"
+        needs: [report-gap]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: guard-proof
+        when: "a guard or reset test was added by an act step"
+        do: "Break the guarded behaviour once and check that the guard test fails, then restore it."
+        check: "the guard test fails on the broken change and passes after the restore"
+        needs: [prove-speedup]
+        optional: true
+        source: {file: references/shader-warm-up.md}
+  - id: recover-pitfalls
+    type: RECOVER
+    goal: "Fix a measure that looks wrong."
+    entry_conditions: ["a number looks wrong or a take contradicts a repeat"]
+    exit_conditions: ["the cause is named from the pitfalls table and the take is repeated"]
+    steps:
+      - id: look-up-pitfall
+        when: "a measure looks wrong"
+        do: "Match the symptom in references/pitfalls.md, apply the fix of that row, and repeat the take."
+        check: "the repeated take no longer shows the symptom"
+        optional: true
+        source: {file: references/pitfalls.md, section: Pitfalls}
+  - id: finalize-report
+    type: FINALIZE
+    goal: "Report the numbers and what they stand for."
+    entry_conditions: ["the pairs and the proof are done"]
+    exit_conditions: ["the notes name proxies and each number has its scenario and validity"]
+    steps:
+      - id: state-proxy
+        when: "the report holds numbers from a low-end renderer or a render scale"
+        do: "Label each such number as an estimate and write a notes table row per number with scenario, renderer, lock state, load, median, range and valid."
+        check: "the report says which numbers are proxies"
+        needs: [report-gap]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The Method steps each end in a Check line, but the 9 procedures in the references give no check per step; the branch steps here carry derived checks."
+    target: references/cost-budgets.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the research branch for outside sources (engine source, repositories, videos, porting with an A/B) in references/research.md."
+    target: references/research.md
+  - code: other
+    severity: low
+    detail: "Method step 3 says to write the vsync and fps values into a scratch settings file but gives no file name or format."
+    target: uncap-frame
+  - code: other
+    severity: low
+    detail: "references/related-skills.md is linked from SKILL.md and read by the router but is absent from the copied file list that skills show prints."
+    target: references/related-skills.md
+  - code: other
+    severity: low
+    detail: "The Related skills section names godot-upgrade-tree-design and godot-bot-balance-loop but gives no step that routes to them; only When not to use names the balance case."
+    target: godot-upgrade-tree-design

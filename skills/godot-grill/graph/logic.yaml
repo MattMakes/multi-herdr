@@ -1,0 +1,192 @@
+schema_version: 1
+skill: godot-grill
+source_digest: "sha256:344b96d127a591d4768d9bc59f8e433b9caa45666f25fd73d42eb8a3ed359a63"
+kind: procedure
+intent: >-
+  Settle the decisions only the operator knows before any Godot design or
+  code: read existing decision records, walk a seeded dependency tree with
+  scope first, write a decision record with a [proposed] answer per open
+  row, and send the orchestrator 1 numbered QUESTION. It also covers merging
+  the answers, reopening a recorded decision only by asking, and the fallback
+  of putting the record in the horch done summary when files cannot be
+  written.
+triggers:
+  - phrase: "open design decisions for a new Godot system"
+    when: "a new Godot system or feature has decisions only the operator can make"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what do I need to decide before building"
+    when: "the task asks which decisions to settle before design or code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "settle the scope first"
+    when: "scope is open: throwaway slice, one feature or a system others build on"
+    depth: 1
+    source: {file: SKILL.md, section: 2. The seeded dependency tree}
+  - phrase: "networked game, who is authoritative"
+    when: "the answer to authority is networked and creates new branches"
+    depth: 1
+    source: {file: SKILL.md, section: 2. The seeded dependency tree}
+  - phrase: "decision record already exists in the project"
+    when: "a plan file, AGENTS.md or an ADR directory already records decisions"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Fill the record, then ask once"}
+  - phrase: "orchestrator answer contradicts a recorded decision"
+    when: "a reply overrides a settled row of the decision record"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Fill the record, then ask once"}
+  - phrase: "cannot write files for the decision record"
+    when: "the worker has no file write access"
+    depth: 1
+    source: {file: SKILL.md, section: 5. The decision record}
+skill_links:
+  - type: composes_with
+    target: godot-brainstorming
+    when: ["the record is complete and the work needs a scene tree, signal map or plan"]
+    reason: "godot-brainstorming takes the settled record into its Step 2 approaches."
+  - type: similar_to
+    target: godot-scene-organization
+    reason: "SKILL.md names it for composition versus inheritance trade-offs, which godot-grill only records as a decision."
+  - type: conflicts_with
+    target: godot-brainstorming
+    when: ["the request is a choice between nodes or APIs"]
+    reason: "godot-grill refuses fact questions; node selection belongs to godot-brainstorming references."
+    class: informational
+scenes:
+  - id: read-records
+    type: PREPARE
+    goal: "Find every decision the project already settled."
+    entry_conditions: ["a new Godot system or feature has open design decisions"]
+    exit_conditions: ["recorded decisions are known and the frontier starts past them"]
+    steps:
+      - id: read-existing-records
+        when: "before writing any record"
+        do: "Read the plan file and the project agent instructions file, then any decisions or ADR directory, and treat each recorded decision as settled."
+        check: "the notes list each recorded decision or state that none exists"
+        source: {file: SKILL.md, section: "3. Fill the record, then ask once"}
+      - id: skip-answered-roots
+        when: "the request or the project files already answer a root"
+        do: "Skip every root that the request, project.godot or existing scripts already answer."
+        check: "each skipped root names the file or request line that answers it"
+        needs: [read-existing-records]
+        optional: true
+        source: {file: SKILL.md, section: 2. The seeded dependency tree}
+  - id: find-frontier
+    type: REASON
+    goal: "Pick only decisions the operator alone can make."
+    entry_conditions: ["recorded decisions are known"]
+    exit_conditions: ["the open decisions are listed, scope first, each with a proposed answer"]
+    steps:
+      - id: classify-decisions
+        when: "a candidate question exists"
+        do: "Ask only intent, constraints, priorities and taste; look up node types, API signatures and version facts, decide them and record the choice."
+        check: "no candidate question is a fact and each architecture choice is asked as its constraint"
+        needs: [read-existing-records]
+        source: {file: SKILL.md, section: "1. Decisions, not facts"}
+      - id: walk-tree
+        when: "decisions are classified"
+        do: "Walk the seeded tree from the roots Scope, Dimension, Language and Authority; take scope first and add branches that answers create."
+        check: "every open decision has all prerequisites settled or is marked as depending on an earlier one"
+        needs: [classify-decisions]
+        source: {file: SKILL.md, section: 2. The seeded dependency tree}
+  - id: write-record
+    type: ACT
+    goal: "Write the decision record with a proposed answer per open row."
+    entry_conditions: ["the frontier is known"]
+    exit_conditions: ["the record file exists at a stable path"]
+    steps:
+      - id: write-record-file
+        when: "the frontier is known"
+        do: "Write YYYY-MM-DD-<topic>.md where the project keeps decisions, or docs/decisions/, with columns Decision, Choice, Why and Revisit when, and mark each open answer [proposed]."
+        check: "every open row has a [proposed] answer and scope is the first row"
+        needs: [walk-tree]
+        source: {file: SKILL.md, section: 5. The decision record}
+      - id: record-in-summary
+        when: "the worker cannot write files"
+        do: "Put the decision record in the horch done summary."
+        check: "the horch done summary holds the full table"
+        needs: [walk-tree]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. The decision record}
+      - id: send-question
+        when: "the record is written"
+        do: "Send 1 horch tell orchestrator QUESTION: that lists all open decisions, numbered, scope first, each with options and a proposed answer."
+        check: "exactly 1 QUESTION: message was sent and it holds the record path"
+        needs: [write-record-file]
+        source: {file: SKILL.md, section: "3. Fill the record, then ask once"}
+  - id: proceed
+    type: ACT
+    goal: "Keep working without waiting for the reply."
+    entry_conditions: ["the QUESTION: was sent"]
+    exit_conditions: ["dependent work uses only settled or [proposed] rows"]
+    steps:
+      - id: work-on-proposed
+        when: "work depends only on settled or [proposed] rows"
+        do: "Start that work without waiting for the orchestrator reply."
+        check: "no work waits on a reply for a row that has a [proposed] answer"
+        needs: [send-question]
+        optional: true
+        source: {file: SKILL.md, section: 4. Ending the grill}
+  - id: merge-answers
+    type: RECOVER
+    goal: "Merge orchestrator answers without losing recorded reasons."
+    entry_conditions: ["an orchestrator answer arrived"]
+    exit_conditions: ["each overridden [proposed] is replaced and no settled row was overwritten silently"]
+    steps:
+      - id: apply-answers
+        when: "the orchestrator answers"
+        do: "Replace each overridden [proposed] with the answer."
+        check: "the record holds no [proposed] marker on an answered row"
+        needs: [write-record-file]
+        source: {file: SKILL.md, section: "3. Fill the record, then ask once"}
+      - id: ask-reopen
+        when: "an answer contradicts a recorded decision"
+        do: "Say so in the reply and ask whether to reopen the decision; keep the old row until the answer arrives."
+        check: "the settled row is unchanged and the reopen question was sent"
+        needs: [apply-answers]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "3. Fill the record, then ask once"}
+  - id: verify-checklist
+    type: VERIFY
+    goal: "Check the record and the question against the checklist."
+    entry_conditions: ["the question was sent"]
+    exit_conditions: ["all 7 checklist items hold"]
+    steps:
+      - id: run-checklist
+        when: "before the hand-off"
+        do: "Check the 7 checklist items: records read, scope first, every open row proposed, every question a numbered decision, 1 QUESTION, record written, answers merged."
+        check: "each of the 7 items is true or the report names the item that is not"
+        needs: [send-question]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Checklist}
+  - id: hand-off
+    type: FINALIZE
+    goal: "Route the settled record to the next skill."
+    entry_conditions: ["no open row lacks a [proposed] or settled answer"]
+    exit_conditions: ["the next skill is named"]
+    steps:
+      - id: route-next-skill
+        when: "the grill ends"
+        do: "Hand off to godot-brainstorming from Step 2 when the work needs a scene tree, signal map or plan, or to the matching domain skill for a single known change."
+        check: "the final report names the next skill and the record path"
+        needs: [run-checklist]
+        source: {file: SKILL.md, section: 4. Ending the grill}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the branches for an existing decision record, for an answer that contradicts a recorded decision and for the horch done summary fallback."
+    target: SKILL.md
+  - code: untriggered_step
+    severity: low
+    detail: "The branch where an orchestrator answer contradicts a recorded decision has no trigger in the description; it appears only in section 3."
+    target: ask-reopen
+  - code: other
+    severity: low
+    detail: "Section 3 says to write the record, then ask; section 4 says the grill ends once the orchestrator has had the 1 QUESTION. Neither section says how to end when no decision is open and no QUESTION is needed."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-scene-organization for composition versus inheritance, but section 4 hand-off lists only godot-brainstorming and the domain skills."
+    target: godot-scene-organization

@@ -1,0 +1,132 @@
+schema_version: 1
+skill: godot-hud-system
+source_digest: "sha256:c6027ea773f189dad9f661071a67e242eabe409722c88df5812aacf972ff0bb9"
+kind: reference
+intent: >-
+  Reference for in-game HUDs in Godot 4.3+ with GDScript and C#: CanvasLayer
+  architecture, health bar bound to a HealthComponent, score counter, and a
+  checklist. Deep branches in references/ cover pooled floating damage
+  numbers, a toast notification stack, a SubViewport minimap with a circular
+  mask, and screen-space interaction prompts driven by Area2D.
+triggers:
+  - phrase: "in-game HUD with health bar, score, minimap, notifications or damage numbers"
+    when: "the task builds or changes HUD elements in a Godot game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "HUD stays fixed when the camera moves"
+    when: "HUD nodes move or scale with a Camera2D or Camera3D"
+    depth: 1
+    source: {file: SKILL.md, section: 1. HUD Architecture}
+  - phrase: "smooth health bar tween bound to a signal"
+    when: "a ProgressBar or TextureProgressBar must follow HealthComponent.health_changed"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Health Bar}
+  - phrase: "animated score counter"
+    when: "a Label must count from the old score to the new score"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Score / Label Display}
+  - phrase: "floating damage numbers with a pool"
+    when: "hits must show rising and fading labels above the hit point"
+    depth: 2
+    source: {file: references/damage-numbers.md, section: 4. Damage Numbers}
+  - phrase: "toast notification stack with max visible and auto-dismiss"
+    when: "messages must queue and expire in a top-right VBoxContainer"
+    depth: 2
+    source: {file: references/notifications.md, section: 5. Notification System}
+  - phrase: "minimap with SubViewport and circular mask"
+    when: "the HUD needs a top-down view that follows the player"
+    depth: 2
+    source: {file: references/minimap.md, section: 6. Minimap Concept}
+  - phrase: "press E to interact prompt that shows the bound key"
+    when: "a prompt must follow an interactable and show the current key binding"
+    depth: 2
+    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+  - phrase: "world-space label above an interactable instead of a HUD label"
+    when: "the prompt should float in the world and not in the HUD layer"
+    depth: 3
+    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+skill_links:
+  - type: depends_on
+    target: godot-component-system
+    reason: "the health bar binds to HealthComponent from godot-component-system."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "score, damage and notification signals use the EventBus autoload from godot-event-bus."
+  - type: composes_with
+    target: godot-ui
+    reason: "godot-ui owns Control node layout and themes that the HUD containers use."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "godot-2d-essentials owns CanvasLayer setup and draw order."
+  - type: composes_with
+    target: godot-inventory-system
+    reason: "inventory UI patterns live in godot-inventory-system, not in the HUD."
+  - type: composes_with
+    target: godot-ability-system
+    reason: "godot-ability-system gives the cooldown bar and resource bar binding patterns."
+  - type: similar_to
+    target: godot-camera-system
+    reason: "the minimap uses a dedicated Camera2D that godot-camera-system also covers."
+topics:
+  - id: hud-architecture
+    title: "HUD architecture with CanvasLayer"
+    triggers: ["CanvasLayer layer", "HUD follows camera", "HUD scene tree"]
+    summary: "Put all HUD nodes under 1 CanvasLayer with layer 1 or higher so camera transforms do not move them; use higher layers for pause overlays."
+    source: {file: SKILL.md, section: 1. HUD Architecture}
+  - id: health-bar
+    title: "Health bar"
+    triggers: ["ProgressBar vs TextureProgressBar", "health_changed", "bind HealthComponent"]
+    summary: "Set step to 0, connect to health_changed, kill the old Tween before a new one, and expose bind() for a player that spawns after the HUD."
+    source: {file: SKILL.md, section: 2. Health Bar}
+  - id: score-display
+    title: "Score counter"
+    triggers: ["score_changed", "tween_method counter"]
+    summary: "A Label listens to EventBus.score_changed and uses tween_method to interpolate the displayed integer."
+    source: {file: SKILL.md, section: 3. Score / Label Display}
+  - id: damage-numbers
+    title: "Damage numbers"
+    triggers: ["DamageNumber", "damage_dealt", "get_canvas_transform", "pool size"]
+    summary: "A pooled spawner converts the world position with get_canvas_transform, spawns a rising and fading Label, and tints crits; a pool that is too small recycles labels mid-animation."
+    source: {file: references/damage-numbers.md, section: 4. Damage Numbers}
+  - id: notifications
+    title: "Notification stack"
+    triggers: ["notification_requested", "max_visible", "toast auto-dismiss Timer"]
+    summary: "A VBoxContainer queues messages, shows at most max_visible toasts, dismisses each with a Timer node, and re-checks the queue after each dismissal."
+    source: {file: references/notifications.md, section: 5. Notification System}
+  - id: minimap
+    title: "Minimap"
+    triggers: ["SubViewport minimap", "MinimapCamera", "circle_mask shader", "cull_mask"]
+    summary: "A SubViewport with UPDATE_ALWAYS and a following Camera2D feeds a container; cull masks pick the visible layers and a canvas_item shader can clip it to a circle."
+    source: {file: references/minimap.md, section: 6. Minimap Concept}
+  - id: interaction-prompts
+    title: "Interaction prompts"
+    triggers: ["interaction prompt", "body_entered", "InputMap.action_get_events", "Interactable Area2D"]
+    summary: "A HUD Label follows the interactable's screen position each frame, shows the key from InputMap.action_get_events, and is shown or hidden by Area2D body signals."
+    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+  - id: world-space-prompt
+    title: "World-space prompt alternative"
+    triggers: ["Label3D prompt", "top_level Label"]
+    summary: "A Label3D or a top_level Label in the interactable scene floats in the world but is not kept inside screen bounds."
+    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+  - id: hud-checklist
+    title: "HUD checklist"
+    triggers: ["HUD review", "HUD done", "mouse_filter IGNORE"]
+    summary: "14 checks covering CanvasLayer, step 0, signal binding, tween kill, pool size, max_visible, Timer dismissal, minimap update mode and mouse_filter."
+    source: {file: SKILL.md, section: 8. Checklist}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/: pooled damage numbers, toast stack, SubViewport minimap with circular mask and interaction prompts."
+    target: references/damage-numbers.md
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 1 says damage numbers use get_viewport().get_screen_transform(), but section 4, the checklist and damage-numbers.md use get_canvas_transform()."
+    target: damage-numbers
+  - code: other
+    severity: low
+    detail: "The checklist says to use mouse_filter IGNORE on HUD nodes, but no section or reference shows where to set it."
+    target: hud-checklist
+  - code: missing_verify
+    severity: low
+    detail: "The skill has no step to run the scene and confirm the HUD stays fixed while the camera moves; the checklist only lists static properties."
+    target: hud-checklist

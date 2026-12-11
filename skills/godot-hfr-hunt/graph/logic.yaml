@@ -1,0 +1,207 @@
+schema_version: 1
+skill: godot-hfr-hunt
+source_digest: "sha256:ba588aa3fc258b2ff1cf39152e7a9e2cfe3cacb730a53433008379fe24a0ef03"
+kind: workflow
+intent: >-
+  Find and remove what keeps a Godot 4.7 game from 200 to 300 fps by working on
+  frame time in milliseconds, never on average FPS. Uncap the run, record 1 fixed
+  scenario, read percentiles against the 5.00, 4.17 and 3.33 ms budgets, classify
+  the hot spot, apply 1 ranked technique and prove it with a paired compare. Deep
+  branches cover the cap search, the escalation ladder for unexplained wall time,
+  drift invalidation, the hfr_bench.py verdict lines and exit codes, and 16 to 18
+  ranked techniques in each of 4 class reference files.
+triggers:
+  - phrase: "Godot game must run at 144, 165, 240 or 360 Hz"
+    when: "the task targets a high refresh rate or 200 to 300 fps"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "frame times above 3.33 to 5 ms or a poor 1% low"
+    when: "a Godot game misses its frame budget or has frame-time spikes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a change must not make a 240 fps game slower"
+    when: "a change needs proof against a frame-time regression"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the frame rate stays near 145 fps or at the display period"
+    when: "a frame cap, V-Sync or low-processor mode may still be active"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "find every frame cap in the project"
+    when: "the run must reject caps in project.godot or startup code"
+    depth: 1
+    source: {file: references/detection.md, section: Before you classify}
+  - phrase: "compare a baseline and a candidate build"
+    when: "a change needs a paired interleaved frame-time verdict"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "wall time is high but every built-in category is low"
+    when: "built-in monitors do not explain the slow frames"
+    depth: 2
+    source: {file: references/measure-harness.md, section: Escalation ladder}
+  - phrase: "results drift across consecutive takes"
+    when: "baseline-first and baseline-last p50 differ or the machine is hot"
+    depth: 2
+    source: {file: references/detection.md, section: Unexplained wall time and drift}
+  - phrase: "pipeline compilation or a load stalls one frame"
+    when: "a slow frame lines up with a SURFACE or DRAW counter delta, instantiate() or add_child()"
+    depth: 2
+    source: {file: references/native-memory-hitches.md, section: Ranked techniques}
+  - phrase: "physics runs above 60 TPS or collision pairs grow"
+    when: "PHYSICS_*_COLLISION_PAIRS grow while the entity count stays flat"
+    depth: 2
+    source: {file: references/physics-servers-threads.md, section: Ranked techniques}
+  - phrase: "C# allocations or GDExtension call overhead per frame"
+    when: "a boundary loop makes thousands of native calls or a managed GC event lines up with a slow frame"
+    depth: 3
+    source: {file: references/native-memory-hitches.md, section: Ranked techniques}
+skill_links:
+  - type: composes_with
+    target: godot-perf-measure
+    reason: "godot-perf-measure owns general Godot measurement; this skill owns the 200 to 300 fps frame-time workflow."
+  - type: similar_to
+    target: godot-optimization
+    reason: "godot-optimization gives general performance advice, while this skill proves each change by percentile compare."
+  - type: composes_with
+    target: godot-physics-system
+    when: ["the hot spot class is physics"]
+    reason: "godot-physics-system owns the physics setup that the physics techniques change."
+  - type: composes_with
+    target: godot-multithreading
+    when: ["a technique moves work to a worker thread or a physics thread"]
+    reason: "godot-multithreading owns thread-safety rules for the thread techniques."
+  - type: composes_with
+    target: godot-gdextension
+    when: ["a measured compute loop moves to GDExtension"]
+    reason: "godot-gdextension owns the GDExtension build that the native-code techniques need."
+  - type: composes_with
+    target: godot-ai-navigation
+    when: ["navigation owns the physics-class time"]
+    reason: "godot-ai-navigation owns the agent and avoidance settings that the navigation techniques tune."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "a headless run is valid only for the pure simulation companion benchmark."
+scenes:
+  - id: uncap
+    type: PREPARE
+    goal: "Get a run that no frame cap, V-Sync or sleep limits."
+    entry_conditions: ["a release export of the game exists"]
+    exit_conditions: ["run-time asserts pass and no frame time clusters at the display period or 6.9 ms"]
+    steps:
+      - id: search-caps
+        when: "the project is new to the hunt"
+        do: "Search project.godot and startup code for max_fps, low_processor_mode, frame_delay_msec, Engine.max_fps, low_processor_usage_mode, window_set_vsync_mode and --fixed-fps."
+        check: "every cap hit is explained or removed"
+        source: {file: references/detection.md, section: Before you classify}
+      - id: uncap-run
+        when: "the caps are explained"
+        do: "Run a foreground release export with --disable-vsync --max-fps 0 and assert Engine.max_fps, low_processor_usage_mode, frame_delay_msec and --fixed-fps at run time."
+        check: "Engine.max_fps == 0, OS.low_processor_usage_mode == false, frame_delay_msec == 0 and no --fixed-fps argument"
+        needs: [search-caps]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: record
+    type: ACQUIRE
+    goal: "Record 1 fixed scenario and read its percentiles."
+    entry_conditions: ["the uncapped run is valid"]
+    exit_conditions: ["a take file exists with p50, p95, p99, worst and 1% low"]
+    steps:
+      - id: add-recorder
+        when: "the game has no hfr recorder"
+        do: "Copy the GDScript recorder from references/measure-harness.md and make 1 fixed scenario with a fixed seed, start state, resolution and duration in seconds."
+        check: "the scenario settles, warms up for 5 s and records for 30 s"
+        needs: [uncap-run]
+        source: {file: references/measure-harness.md, section: Scenario contract}
+      - id: run-take
+        when: "the recorder and scenario exist"
+        do: "Run python3 scripts/hfr_bench.py summarize on a take file, or compare to produce takes."
+        check: "1 JSON take file holds the raw frames"
+        needs: [add-recorder]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: read-percentiles
+        when: "a take exists"
+        do: "Read p50, p95, p99, the worst frame and 1% low (1000 / frame_ms_p99) against 5.00, 4.17 and 3.33 ms, and read the p50 to p99 shape."
+        check: "the notes name spike problem or steady-cost problem"
+        needs: [run-take]
+        source: {file: SKILL.md, section: Workflow}
+  - id: classify
+    type: REASON
+    goal: "Put the hot spot in 1 of 5 classes."
+    entry_conditions: ["p99 is over the target budget"]
+    exit_conditions: ["the class and its reference file are named"]
+    steps:
+      - id: classify-hot-spot
+        when: "p99 is over the target budget"
+        do: "Match the signature to script CPU, render thread, GPU, physics or spikes using references/detection.md and open that class reference file."
+        check: "1 class is named with the signature that supports it"
+        needs: [read-percentiles]
+        source: {file: SKILL.md, section: Workflow}
+      - id: escalate-wall-time
+        when: "wall time is high but every built-in category is low"
+        do: "Follow the escalation ladder: a native sampling profiler, then Tracy, then a GPU frame capture, each on a frame range from the harness."
+        check: "the escalation names a function, pass, wait or draw event"
+        needs: [classify-hot-spot]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/measure-harness.md, section: Escalation ladder}
+  - id: apply
+    type: ACT
+    goal: "Change 1 thing with the matching ranked technique."
+    entry_conditions: ["the class reference file is open"]
+    exit_conditions: ["1 change is made and its Trap was read"]
+    steps:
+      - id: apply-technique
+        when: "the class is named"
+        do: "Pick the highest-ranked technique whose signature matches, read its Trap, and change 1 thing."
+        check: "the diff holds 1 technique"
+        needs: [classify-hot-spot]
+        source: {file: SKILL.md, section: Workflow}
+  - id: prove
+    type: VERIFY
+    goal: "Prove the change with a paired compare."
+    entry_conditions: ["a baseline and a candidate build exist"]
+    exit_conditions: ["the verdict is PASS and the end-of-scenario game state is the same"]
+    steps:
+      - id: paired-compare
+        when: "the candidate build exists"
+        do: "Run hfr_bench.py compare: 1 untimed warm-up take, then 5 interleaved baseline and candidate pairs on a dedicated machine."
+        check: "the verdict is PASS (exit 0) and the game state at the end of the scenario matches"
+        needs: [apply-technique]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: invalid-run
+    type: RECOVER
+    goal: "Fix the machine or the change when the compare does not pass."
+    entry_conditions: ["the verdict is not PASS"]
+    exit_conditions: ["a new compare passes or the non-pass takes are kept"]
+    steps:
+      - id: handle-verdict
+        when: "the verdict is FRAME_TIME_REGRESSION, a FPS_BUDGET_FAILURE or INFRASTRUCTURE_INVALID"
+        do: "For INFRASTRUCTURE_INVALID fix the machine (power, thermals, foreground), not the code. Otherwise go back to read-percentiles with the new take. Keep every take file of a non-pass."
+        check: "the take files are kept and the next step is named"
+        needs: [paired-compare]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The workflow ends with 'stop when p99 is inside the target budget' and names no final report of the before and after p50, p95, p99 and the verdict."
+    target: paired-compare
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the escalation ladder, the drift invalidation and the 4 class reference files with 16 to 18 ranked techniques each."
+    target: references/measure-harness.md
+  - code: untriggered_step
+    severity: low
+    detail: "The headless logic companion benchmark (measure-harness.md technique 14) has no trigger in SKILL.md; only the Workflow step 1 says a headless run is valid for pure simulation."
+    target: references/measure-harness.md
+  - code: other
+    severity: low
+    detail: "SKILL.md step 3 says the harness never averages FPS, but the recorder and take-file contract live only in measure-harness.md, and SKILL.md gives no check that the recorder was copied correctly."
+    target: add-recorder
+  - code: other
+    severity: low
+    detail: "Step 5 says to go back to step 3 after a pass, but the stop rule 'p99 inside the target budget' is stated only as a closing sentence; the loop exit has no explicit check."
+    target: paired-compare

@@ -1,0 +1,212 @@
+schema_version: 1
+skill: godot-ai-navigation
+source_digest: "sha256:0cec7f6eb19dd532a4f0a8a699151e58da6159d7eee6cc7e916d9f14ae8b7d34"
+kind: reference
+intent: >-
+  Reference for AI movement in Godot 4.3+: NavigationRegion setup and baking,
+  NavigationAgent2D/3D usage, steering behaviors, patrol loops, a lightweight
+  behavior tree, and a patrol-chase-attack state machine. Deep branches in the
+  fleet references cover region enter and travel costs, NavigationLink
+  traversal, obstacle avoidance versus mesh carving, unreachable targets,
+  stuck recovery, formations, server-side avoidance agents, reused path
+  queries, procedural bakes, async region updates (4.5) and AStar start
+  points (4.6).
+triggers:
+  - phrase: "NavigationAgent2D or NavigationAgent3D pathfinding"
+    when: "an enemy or NPC must follow a navmesh path to a target"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "steering behaviors, patrol or behavior tree for AI movement"
+    when: "the task adds seek, flee, arrive, wander, patrol or a behavior tree"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "agent finds no path"
+    when: "an agent stands still or the path is empty"
+    depth: 1
+    source: {file: SKILL.md, section: 9. Common Pitfalls}
+  - phrase: "bake navigation mesh at runtime without frame drops"
+    when: "levels are generated or terrain changes at runtime"
+    depth: 1
+    source: {file: references/async-baking.md, section: Async Navigation Baking (Godot 4.4+)}
+  - phrase: "chase the player then attack, return to patrol"
+    when: "an enemy needs patrol, chase and attack states with a cooldown"
+    depth: 1
+    source: {file: references/chase-attack.md, section: Chase + Attack Pattern}
+  - phrase: "prefer roads over mud with region travel costs"
+    when: "paths must favor some areas by enter or travel cost"
+    depth: 2
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: "Region costs: prefer roads over mud"}
+  - phrase: "NavigationLink jump, ladder or teleport"
+    when: "agents cross gaps or levels through a link and react to link_reached"
+    depth: 2
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: "Navigation links: jumps, ladders and teleports"}
+  - phrase: "moving obstacle avoidance or carving"
+    when: "a dynamic obstacle must block or be avoided by agents"
+    depth: 2
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: "Moving obstacles: avoidance or carving"}
+  - phrase: "target is unreachable or the agent is stuck"
+    when: "the target sits off the navmesh or the agent stops making progress"
+    depth: 2
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: Stuck detection}
+  - phrase: "leader-relative formation"
+    when: "followers keep offsets behind a leader, such as a wedge"
+    depth: 2
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: Formations}
+  - phrase: "hundreds of agents on NavigationServer without nodes"
+    when: "crowd size makes NavigationAgent nodes too costly"
+    depth: 2
+    source: {file: references/server-crowds-and-queries.md, section: Avoidance agents on the server}
+  - phrase: "reuse NavigationPathQueryParameters and result objects"
+    when: "many path queries per frame allocate too much"
+    depth: 2
+    source: {file: references/server-crowds-and-queries.md, section: Reused path queries}
+  - phrase: "bake a generated level from parsed source geometry"
+    when: "a navmesh is built in code from generated meshes or polygons"
+    depth: 2
+    source: {file: references/server-crowds-and-queries.md, section: Bake a generated level}
+  - phrase: "empty AStar path from a disabled or solid start"
+    when: "an AStar path comes back empty on Godot 4.6"
+    depth: 3
+    source: {file: references/server-crowds-and-queries.md, section: "Version notes: async region updates and AStar start points"}
+skill_links:
+  - type: composes_with
+    target: godot-state-machine
+    reason: "section 7 chase and attack states use the FSM that godot-state-machine provides."
+  - type: composes_with
+    target: godot-limboai
+    reason: "godot-limboai gives a full behavior tree and HSM with a visual editor when the lightweight tree here is not enough."
+  - type: similar_to
+    target: godot-beehave
+    reason: "godot-beehave is the lightweight GDScript behavior tree addon that the BT section points to."
+  - type: composes_with
+    target: godot-component-system
+    reason: "modular AI behaviors attach to the enemy as components."
+  - type: composes_with
+    target: godot-player-controller
+    reason: "movement physics patterns for the CharacterBody that the agent drives."
+  - type: composes_with
+    target: godot-math-essentials
+    reason: "pathfinding vectors and steering math."
+topics:
+  - id: navigation-setup
+    title: "Navigation setup and baking"
+    triggers: ["NavigationRegion2D", "bake_navigation_polygon", "navigation_layers"]
+    summary: "Add a NavigationRegion with a NavigationPolygon or NavigationMesh, bake at edit time or runtime, and match navigation_layers between region and agent."
+    source: {file: SKILL.md, section: 1. Navigation Setup}
+  - id: async-baking
+    title: "Async baking"
+    triggers: ["bake_finished", "bake_navigation_mesh(true)", "background thread bake"]
+    summary: "Pass true to the bake call on Godot 4.4+ and connect bake_finished with CONNECT_ONE_SHOT to avoid frame drops."
+    source: {file: references/async-baking.md, section: Async Navigation Baking (Godot 4.4+)}
+  - id: agent-2d
+    title: "NavigationAgent2D usage"
+    triggers: ["get_next_path_position", "velocity_computed", "is_navigation_finished"]
+    summary: "Set target_position, move toward get_next_path_position each physics frame, and route velocity through velocity_computed when avoidance is enabled."
+    source: {file: SKILL.md, section: 2. NavigationAgent2D Basic Usage}
+  - id: agent-3d
+    title: "NavigationAgent3D usage"
+    triggers: ["CharacterBody3D gravity", "NavigationAgent3D"]
+    summary: "Same loop as 2D, with gravity accumulated separately and only X and Z taken from the path direction."
+    source: {file: SKILL.md, section: 3. NavigationAgent3D Basic Usage}
+  - id: steering
+    title: "Steering behaviors"
+    triggers: ["seek", "flee", "arrive", "wander"]
+    summary: "Per-frame vector calculations that need no navmesh; sum them or assign one to velocity."
+    source: {file: references/steering-behaviors.md}
+  - id: patrol
+    title: "Patrol patterns"
+    triggers: ["Marker2D waypoints", "wait timer"]
+    summary: "Cycle a waypoint index on a Timer timeout and set target_position once is_navigation_finished is true."
+    source: {file: references/patrol-patterns.md}
+  - id: behavior-tree
+    title: "Lightweight behavior tree"
+    triggers: ["Sequence", "Selector", "BTNode"]
+    summary: "Sequence is AND, Selector is OR, Action is a leaf; a worked enemy chooses chase or patrol."
+    source: {file: references/behavior-trees.md}
+  - id: chase-attack
+    title: "Chase and attack states"
+    triggers: ["PATROL CHASE ATTACK", "detect_range", "attack cooldown"]
+    summary: "Three states with range-based transitions, an attack cooldown timer and a hand-off back to patrol when the player escapes."
+    source: {file: references/chase-attack.md}
+  - id: navigation-server-2d
+    title: "Dedicated 2D navigation server (4.5+)"
+    triggers: ["NavigationServer2D split", "disable NavigationServer3D module"]
+    summary: "The 2D server is independent from 4.5 with no API change; 2D-only projects may disable the 3D module to shrink exports."
+    source: {file: SKILL.md, section: 8. Dedicated 2D Navigation Server (Godot 4.5+)}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["avoidance jitter", "empty path on first frame", "recalculation too frequent"]
+    summary: "Eight failure symptoms with fixes, plus a 4.7 note that map_get_closest_point_normal now returns a normalized vector."
+    source: {file: SKILL.md, section: 9. Common Pitfalls}
+  - id: checklist
+    title: "Navigation checklist"
+    triggers: ["navigation review", "navigation done"]
+    summary: "12 checks: region and baked mesh, matching layers, agent as child, velocity_computed, finish check, throttled retargeting, radius, gravity, async baking, 2D module."
+    source: {file: SKILL.md, section: 10. Checklist}
+  - id: region-costs
+    title: "Region costs"
+    triggers: ["enter_cost", "travel_cost"]
+    summary: "Set enter and travel costs on regions so paths prefer cheap terrain."
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: "Region costs: prefer roads over mud"}
+  - id: nav-links
+    title: "Navigation links"
+    triggers: ["NavigationLink2D", "link_reached", "jump or ladder"]
+    summary: "Links connect regions for jumps, ladders and teleports; the agent signals link_reached so the script runs the traversal."
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: "Navigation links: jumps, ladders and teleports"}
+  - id: obstacles
+    title: "Moving obstacles"
+    triggers: ["NavigationObstacle", "affect_navigation_mesh", "carve"]
+    summary: "Choose avoidance for moving obstacles or mesh carving for static ones."
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: "Moving obstacles: avoidance or carving"}
+  - id: unreachable
+    title: "Unreachable targets"
+    triggers: ["is_target_reachable", "get_final_position"]
+    summary: "The agent paths to the closest reachable point and reports finished; check is_target_reachable after the next physics frame and skip the point."
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: Unreachable targets}
+  - id: stuck-recovery
+    title: "Stuck detection and recovery"
+    triggers: ["stuck timer", "progress check", "repath"]
+    summary: "Measure progress over time and recover by repathing or backing off when the agent stops advancing."
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: Stuck detection}
+  - id: formations
+    title: "Formations"
+    triggers: ["leader offset", "wedge rows"]
+    summary: "Followers target leader-relative offsets, for example a wedge with two followers per row."
+    source: {file: references/costs-links-obstacles-and-recovery.md, section: Formations}
+  - id: server-agents
+    title: "Server avoidance agents"
+    triggers: ["NavigationServer2D agent_create", "agent_set_avoidance_callback"]
+    summary: "For large crowds create avoidance agents on the server and drive them without nodes."
+    source: {file: references/server-crowds-and-queries.md, section: Avoidance agents on the server}
+  - id: query-path
+    title: "Reused path queries"
+    triggers: ["query_path", "NavigationPathQueryResult"]
+    summary: "Reuse the parameters and result objects across calls; the returned array is a copy you may keep."
+    source: {file: references/server-crowds-and-queries.md, section: Reused path queries}
+  - id: procedural-bake
+    title: "Procedural bake"
+    triggers: ["NavigationMeshSourceGeometryData", "parse source geometry"]
+    summary: "Parse source geometry into data, bake it with the server, and apply the result to a region."
+    source: {file: references/server-crowds-and-queries.md, section: Bake a generated level}
+  - id: version-notes
+    title: "Version notes 4.5 and 4.6"
+    triggers: ["async region update", "AStar disabled start"]
+    summary: "4.5 updates regions asynchronously; 4.6 AStar returns an empty path from a disabled or solid start point."
+    source: {file: references/server-crowds-and-queries.md, section: "Version notes: async region updates and AStar start points"}
+findings:
+  - code: other
+    severity: low
+    detail: "The pitfalls table and checklist say agent_radius, but the NavigationAgent property is radius, as the property table in section 2 shows."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The checklist names get_target_position(), which is not a NavigationAgent method; the path call is get_next_path_position()."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The Fleet additions section lists both reference files at the end, after the checklist, and no numbered section links to them, so a reader who stops at the checklist misses region costs, links, stuck recovery and server crowds."
+    target: references/costs-links-obstacles-and-recovery.md
+  - code: missing_verify
+    severity: low
+    detail: "The skill has no step that verifies a path exists, for example checking a non-empty path or is_target_reachable, before the agent moves."
+    target: SKILL.md

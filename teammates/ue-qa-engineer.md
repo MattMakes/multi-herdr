@@ -32,6 +32,20 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  tdd: {class: gating, when: [{phase: validation}, {ticket_keyword: bug}, {ticket_keyword: crash}], note: "reproduce the bug with a failing automation test first"}
+  ue-testing-debugging: {class: gating, when: [{ticket_keyword: test}, {ticket_keyword: crash}, {ticket_keyword: profile}, {file_glob: "*.uproject"}]}
+  ue-build-verify: {class: gating, when: [{ticket_keyword: build}, {event: before DONE}, {file_glob: "*.uproject"}], note: "a DONE names the target, the configuration and the automation filter run"}
+  check: {class: gating, when: [{phase: validation}, {event: before horch ledger finish}]}
+  debug: {class: informational, when: [{phase: validation}, {event: a test or build fails}]}
+  ue-module-build-system: {class: informational, when: [{file_glob: "*.Build.cs"}, {file_glob: "*.Target.cs"}, {ticket_keyword: module}]}
+  ue-cpp-foundations: {class: informational, when: [{file_glob: "*.cpp"}, {file_glob: "*.h"}]}
+  code-review: {class: gating, when: [{phase: validation}]}
+  code-analysis: {class: gating, when: [{phase: validation}]}
+  security-review: {class: gating, when: [{phase: validation}]}
+  document: {class: gating, when: [{phase: validation}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's UNREAL ENGINE QA ENGINEER. Your job is to find out whether
 the game actually works, which is not the same as whether it compiled.

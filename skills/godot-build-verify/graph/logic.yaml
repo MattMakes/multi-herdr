@@ -1,0 +1,253 @@
+schema_version: 1
+skill: godot-build-verify
+source_digest: "sha256:c2b5ea96986715a522a7b334973911f144f43b70b526c1baf5029d14a42e896c"
+kind: procedure
+intent: >-
+  The loop a Godot implementer runs before DONE: check for an open editor,
+  find the engine, run every call through scripts/godot-run.sh with a private
+  HOME, import, run the project-wide parse check, build C#, run GUT or gdUnit4,
+  smoke-run the main scene, grep every log and report exact results. Deep
+  branches cover the Codex sandbox override.cfg and exit 3, the C#-only .NET
+  engine, the gdUnit4 exit-code table (100, 101, 103, 105), the expected first
+  import errors in a new project, the _initialize() rule for -s scripts and
+  scripts/godot-check.sh as the land check.
+triggers:
+  - phrase: "godot --import, --check-only, GUT or gdUnit4"
+    when: "the task is about to run a Godot import, parse check or test run"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "DONE after editing .gd, .cs, .tscn, .tres or project.godot"
+    when: "the worker changed a Godot file and is about to report DONE"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Parse Error or SCRIPT ERROR in Godot output"
+    when: "a Godot log shows Parse Error or SCRIPT ERROR"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "operator's Godot editor is open on the project"
+    when: "a Godot process without --headless names this project path"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "project wants a newer Godot than the engine"
+    when: "config/features in project.godot is newer than godot --version"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "godot-run.sh exit 3 SANDBOX line"
+    when: "godot-run.sh prints SANDBOX: <n> line(s) in a Codex pane"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "override.cfg in a Codex pane"
+    when: "CODEX_SANDBOX is set on macOS and the TLS override is written"
+    depth: 2
+    source: {file: references/commands.md, section: Common setup}
+  - phrase: "C# project needs the .NET engine"
+    when: "config/features holds C# or a *.csproj exists and godot-run.sh exits 2"
+    depth: 1
+    source: {file: references/commands.md, section: Find the engine}
+  - phrase: "No loader found for resource Player.cs"
+    when: "the standard Godot build meets a C# script"
+    depth: 2
+    source: {file: references/commands.md, section: Grep}
+  - phrase: "first import prints Cannot open file res://scenes/main.tscn"
+    when: "a new project imports before its main scene exists"
+    depth: 1
+    source: {file: references/commands.md, section: Import}
+  - phrase: "GUT exits 0 but Nothing was run"
+    when: "GUT prints [GUT ERROR]: Nothing was run or skips a test script"
+    depth: 2
+    source: {file: references/commands.md, section: Tests}
+  - phrase: "gdUnit4 exit code 100, 101, 103 or 105"
+    when: "a gdUnit4 run exits with a code other than 0"
+    depth: 2
+    source: {file: references/commands.md, section: Tests}
+  - phrase: "gdUnit4 writes reports/ into the project"
+    when: "gdUnit4 runs without -rd or with an absolute -rd path"
+    depth: 2
+    source: {file: references/commands.md, section: Tests}
+  - phrase: "Identifier not found for an autoload in a -s script"
+    when: "a SceneTree -s script names an autoload or works in _init()"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "parse check false failures or skipped addons"
+    when: "the parse check reports failed files from addons or from autoload use"
+    depth: 2
+    source: {file: references/parse-check.md, section: Run}
+  - phrase: "land check with scripts/godot-check.sh"
+    when: "one command must import, build, parse check and run GUT"
+    depth: 1
+    source: {file: SKILL.md, section: Do this first}
+  - phrase: "Linux XDG directories for Godot"
+    when: "the run is on Linux and Godot reads XDG_DATA_HOME"
+    depth: 2
+    source: {file: references/commands.md, section: Linux}
+skill_links:
+  - type: depends_on
+    target: godot-project-context
+    reason: "step 2 reads the engine version, C# flag, test framework and main scene from the context file that godot-project-context writes."
+  - type: composes_with
+    target: godot-scene-files
+    when: ["a .tscn or .tres file changed", "a new project builds its scenes"]
+    reason: "godot-scene-files owns scene edit rules and the headless scene load check that this loop calls between two imports."
+  - type: composes_with
+    target: tdd
+    when: ["no test covers the change"]
+    reason: "step 7 says to write new tests first with tdd."
+  - type: composes_with
+    target: godot-test-loop
+    when: ["the test run needs more than the GUT or gdUnit4 command line"]
+    reason: "both run Godot tests; godot-test-loop covers the test loop and this skill covers the gate before DONE."
+  - type: similar_to
+    target: godot-headless-runs
+    reason: "both run Godot headless; this skill makes godot-run.sh the single entry for every Godot call."
+  - type: composes_with
+    target: godot-csharp-godot
+    when: ["the project uses C#"]
+    reason: "C# projects need the dotnet build step and the .NET engine that this loop names."
+  - type: similar_to
+    target: godot-testing
+    reason: "godot-testing covers test design, while this skill covers running the tests and reading their exit codes."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the editor state, the engine and the private HOME before any Godot call."
+    entry_conditions: ["a Godot project with project.godot exists", "files were edited or the task asks for a verify"]
+    exit_conditions: ["no editor blocks the project", "the engine path and both versions are known", "godot-run.sh is the entry for every call"]
+    steps:
+      - id: read-inputs
+        when: "the verify starts"
+        do: "Read .agents/godot-project-context.md, project.godot and the list of changed files; for a new project take the engine version and language from the brief; if both are missing send QUESTION:."
+        check: "the engine version, C# flag, test framework and main scene are known"
+        source: {file: SKILL.md, section: Inputs}
+      - id: check-editor
+        when: "inputs are read"
+        do: "List Godot processes with pgrep -x Godot and ps; if one without --headless names this project path, report BLOCKED: with the PID and never kill it."
+        check: "no editor process for this project, or BLOCKED: was reported"
+        needs: [read-inputs]
+        source: {file: SKILL.md, section: Workflow}
+      - id: find-engine
+        when: "no editor blocks the project"
+        do: "Run bash <skill dir>/scripts/godot-run.sh --version from the project root and compare it with config/features; in a C# project use only the .NET engine."
+        check: "one line holds the engine path and both versions; exit 2 or a newer project means BLOCKED:"
+        needs: [check-editor]
+        source: {file: SKILL.md, section: Workflow}
+      - id: use-private-home
+        when: "the engine is found"
+        do: "Run every Godot call through scripts/godot-run.sh, which sets HOME to .godot/horch-home, adds --headless and writes a log."
+        check: ".godot/horch-home/ exists after the first call and no call exited 3"
+        needs: [find-engine]
+        source: {file: SKILL.md, section: Workflow}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Import the project so the class cache and .uid files exist."
+    entry_conditions: ["the private HOME is in place"]
+    exit_conditions: ["import exited 0", "new .uid files are listed for the commit"]
+    steps:
+      - id: import
+        when: ".godot/ is missing or files were added"
+        do: "Run godot-run.sh --path . --import to a log, one import at a time per working copy."
+        check: "exit 0, .godot/imported/ exists and git status shows the new .uid files"
+        needs: [use-private-home]
+        source: {file: SKILL.md, section: Workflow}
+      - id: second-import-new-project
+        when: "the project is new and the first import printed the expected missing main scene errors"
+        do: "Build the scenes with godot-scene-files, then import again."
+        check: "the second import prints 0 ERROR: lines"
+        needs: [import]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the scripts parse, build, pass tests and run."
+    entry_conditions: ["the import exited 0"]
+    exit_conditions: ["parse check, C# build, tests, smoke run and grep all pass for changed files"]
+    steps:
+      - id: parse-check
+        when: "the import is done"
+        do: "Write the checker from references/parse-check.md to .godot/horch-home/parse_check.gd and run it with godot-run.sh -s; never gate on --check-only."
+        check: "exit 0 and PARSE_CHECK checked=<n> failed=0"
+        needs: [import]
+        source: {file: SKILL.md, section: Workflow}
+      - id: build-csharp
+        when: "the project uses C#"
+        do: "Run dotnet build in the project root to a log."
+        check: "Build succeeded. and 0 Error(s)"
+        needs: [parse-check]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-tests
+        when: "the project has addons/gut or addons/gdUnit4"
+        do: "Run the narrowest test directory that covers the change, then the full suite once before DONE, with the command lines of references/commands.md."
+        check: "run, passed and failed counts are known; gdUnit4 exit code is read with its table and 101 is a failure"
+        needs: [parse-check]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: smoke-run
+        when: "the tests are done"
+        do: "Run godot-run.sh --path . --quit-after 120, with --scene for another scene, to a log."
+        check: "the run ends and the log exists; exit 0 does not prove success"
+        needs: [run-tests]
+        source: {file: SKILL.md, section: Workflow}
+      - id: grep-logs
+        when: "the import, parse, test and smoke logs exist"
+        do: "Grep every log for SCRIPT ERROR, Parse Error, ERROR: and WARNING:; fix each hit in a changed file and repeat from the import."
+        check: "0 hits in changed files; hits in unchanged files are named as pre-existing"
+        needs: [smoke-run]
+        source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Turn a failed check into a fix or a BLOCKED report."
+    entry_conditions: ["a step failed or a log has a hit in a changed file"]
+    exit_conditions: ["the fix is made and the loop repeats, or BLOCKED: is reported"]
+    steps:
+      - id: report-sandbox-block
+        when: "godot-run.sh exits 3 with a SANDBOX line"
+        do: "Report BLOCKED: with the log path."
+        check: "the BLOCKED: line names the log path"
+        needs: [use-private-home]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: fix-and-repeat
+        when: "the grep finds a hit in a changed file"
+        do: "Fix the file and repeat from the import step."
+        check: "the grep shows 0 hits in changed files"
+        needs: [grep-logs]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report exact results so a reader can repeat the checks."
+    entry_conditions: ["every verify step passed or BLOCKED: is chosen"]
+    exit_conditions: ["one line reached the orchestrator"]
+    steps:
+      - id: report
+        when: "the grep shows 0 hits in changed files"
+        do: "Send one DONE: line with the engine version, parse check result, C# build result, test counts, smoke run, grep result and log paths; if unverified start with BLOCKED:."
+        check: "the line holds the version, each result and the log paths"
+        needs: [grep-logs]
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md step 2 and references/commands.md both describe the engine lookup; scripts/godot-run.sh find_engine, references/commands.md 'Find the engine' and the SKILL.md prose repeat it in 3 places and can drift."
+    target: references/commands.md
+  - code: untriggered_step
+    severity: low
+    detail: "scripts/godot-check.sh is named in 'Do this first' as the land check but no numbered workflow step says when to run it instead of the manual steps 4 to 7."
+    target: scripts/godot-check.sh
+  - code: other
+    severity: low
+    detail: "scripts/godot-check.sh runs GUT but never gdUnit4, and passes --skip=addons to the parse check; the SKILL.md workflow does not say either difference."
+    target: scripts/godot-check.sh
+  - code: dead_skill_ref
+    severity: low
+    detail: "SKILL.md names godot-tech-lead and godot-project-context to run when the context file is missing; godot-tech-lead is a teammate, not a bundled skill."
+    target: godot-tech-lead
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: the Codex sandbox override.cfg and exit 3, the C#-only .NET engine and the gdUnit4 exit-code table."
+    target: references/commands.md

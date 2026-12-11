@@ -40,6 +40,8 @@ mod skills_path;
 mod skills_read_cli;
 #[path = "stack_check_cli.rs"]
 mod stack_check_cli;
+#[path = "teammates_search_cli.rs"]
+mod teammates_search_cli;
 #[path = "trf_11_add_map_cli.rs"]
 mod trf_11_add_map_cli;
 #[path = "trf_37_ledger_handoff_cli.rs"]

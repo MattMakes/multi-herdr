@@ -62,11 +62,11 @@ pub fn send_line_with(
     }
     let landed = wait_for_tail(ws, pane, message, &timing);
     if !landed {
-        std::thread::sleep(before_enter(settle));
+        sleep(before_enter(settle));
     }
     ws.pane_send_keys(pane, "enter")?;
     if landed {
-        std::thread::sleep(before_enter(timing.second_enter));
+        sleep(before_enter(timing.second_enter));
         ws.pane_send_keys(pane, "enter")?;
     }
     Ok(())
@@ -102,7 +102,7 @@ fn wait_for(
     wait: &Readiness,
     ready: impl Fn(&Pane) -> bool,
 ) -> bool {
-    let deadline = within_budget(Instant::now() + wait.timeout);
+    let deadline = within_budget(now() + wait.timeout);
     poll_until(deadline, wait.poll, wait.poll, || {
         ws.pane_get(pane).is_ok_and(|p| ready(&p))
     })
@@ -118,10 +118,10 @@ fn poll_until(
         if done() {
             break true;
         }
-        if Instant::now() >= deadline {
+        if now() >= deadline {
             break false;
         }
-        std::thread::sleep(delay.min(deadline.saturating_duration_since(Instant::now())));
+        sleep(delay.min(deadline.saturating_duration_since(now())));
         delay = (delay * 2).min(max_delay);
     }
 }
@@ -188,6 +188,28 @@ thread_local! {
     static PUSH_DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_NOW: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(at) = TEST_NOW.with(std::cell::Cell::get) {
+        return at;
+    }
+    Instant::now()
+}
+
+fn sleep(time: Duration) {
+    #[cfg(test)]
+    if let Some(at) = TEST_NOW.with(std::cell::Cell::get) {
+        TEST_NOW.with(|now| now.set(Some(at + time)));
+        return;
+    }
+    std::thread::sleep(time);
+}
+
 #[must_use = "the budget ends when this is dropped"]
 pub struct PushBudget(std::marker::PhantomData<*const ()>);
 
@@ -202,7 +224,7 @@ pub fn start_push_budget(total: Duration) -> Option<PushBudget> {
         if deadline.get().is_some() {
             return None;
         }
-        deadline.set(Some(Instant::now() + total));
+        deadline.set(Some(now() + total));
         Some(PushBudget(std::marker::PhantomData))
     })
 }
@@ -212,11 +234,7 @@ pub fn push_deadline() -> Option<Instant> {
 }
 
 pub fn push_time_left() -> Option<Duration> {
-    PUSH_DEADLINE.with(|deadline| {
-        deadline
-            .get()
-            .map(|at| at.saturating_duration_since(Instant::now()))
-    })
+    PUSH_DEADLINE.with(|deadline| deadline.get().map(|at| at.saturating_duration_since(now())))
 }
 
 pub fn capped(wait: Duration) -> Duration {
@@ -232,7 +250,7 @@ fn wait_for_tail(ws: &dyn WorkspaceClient, pane: &str, message: &str, timing: &T
     if needle.is_empty() {
         return true;
     }
-    let deadline = within_budget(Instant::now() + timing.tail_timeout);
+    let deadline = within_budget(now() + timing.tail_timeout);
     poll_until(deadline, timing.poll_start, timing.poll_max, || {
         ws.pane_read(pane, "visible")
             .is_ok_and(|screen| squash(&screen).contains(&needle))
@@ -257,6 +275,211 @@ mod tests {
 
     use crate::workspace::model::{Direction, NewWorkspace};
     use crate::workspace::testing::FakeWorkspace;
+
+    fn test_clock() -> Instant {
+        let at = Instant::now();
+        TEST_NOW.with(|now| now.set(Some(at)));
+        at
+    }
+
+    fn one_pane() -> (FakeWorkspace, String) {
+        let ws = FakeWorkspace::new();
+        let pane = ws
+            .workspace_create("fleet", None, false)
+            .unwrap()
+            .root_pane_id;
+        (ws, pane)
+    }
+
+    fn trace(ws: &FakeWorkspace) -> Vec<String> {
+        ws.calls()
+            .into_iter()
+            .filter(|c| c.method != "workspace_create")
+            .map(|c| format!("{} {}", c.method, c.args.join(" ")))
+            .collect()
+    }
+
+    const FAST: Timing = Timing {
+        tail_timeout: Duration::from_millis(50),
+        poll_start: Duration::from_millis(1),
+        poll_max: Duration::from_millis(5),
+        settle_short: Duration::from_millis(1),
+        settle_long: Duration::from_millis(1),
+        second_enter: Duration::from_millis(1),
+    };
+
+    const READY_FAST: Readiness = Readiness {
+        timeout: Duration::from_millis(40),
+        poll: Duration::from_millis(1),
+    };
+
+    #[test]
+    fn arc_20_fallback_waits_tail() {
+        test_clock();
+        let message = "[sonnet-1] DONE: No file was unclassifiable.";
+
+        let (ws, pane) = one_pane();
+        ws.fail_next("agent_prompt", "no agent detected");
+        ws.set_screen(
+            &pane,
+            "\u{2502} > [sonnet-1] DONE: No file was uncl \u{2502}\n\u{2502}   assifiable.      \u{2502}\n",
+        );
+        send_line_with(&ws, &pane, message, &FAST).unwrap();
+        assert_eq!(
+            trace(&ws),
+            vec![
+                format!("agent_prompt {pane} {message}"),
+                format!("pane_send_text {pane} {message}"),
+                format!("pane_read {pane} visible"),
+                format!("pane_send_keys {pane} enter"),
+                format!("pane_send_keys {pane} enter"),
+            ]
+        );
+
+        let (ws, pane) = one_pane();
+        ws.fail_next("agent_prompt", "no agent detected");
+        ws.set_screen(&pane, "something else entirely");
+        send_line_with(&ws, &pane, message, &FAST).unwrap();
+        let calls = trace(&ws);
+        assert_eq!(calls[0], format!("agent_prompt {pane} {message}"));
+        assert_eq!(calls[1], format!("pane_send_text {pane} {message}"));
+        assert_eq!(
+            calls.last().unwrap(),
+            &format!("pane_send_keys {pane} enter")
+        );
+        let reads = &calls[2..calls.len() - 1];
+        assert!(reads.len() > 1, "it polled more than once: {calls:?}");
+        assert!(reads
+            .iter()
+            .all(|c| c == &format!("pane_read {pane} visible")));
+
+        let (ws, pane) = one_pane();
+        ws.fail_next("agent_prompt", "no agent detected");
+        ws.fail_next("pane_send_text", "herdr pane send-text failed");
+        let err = send_line_with(&ws, &pane, message, &FAST).unwrap_err();
+        assert_eq!(err.to_string(), "herdr pane send-text failed");
+        assert_eq!(trace(&ws).len(), 2);
+    }
+
+    #[test]
+    fn deliver_when_idle_waits_for_idle() {
+        test_clock();
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (None, None),
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("idle")),
+            ],
+        );
+        deliver_when_idle(&ws, &pane, "task", &READY_FAST, &FAST).unwrap();
+        assert_eq!(
+            trace(&ws),
+            vec![
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("agent_prompt {pane} task"),
+            ]
+        );
+    }
+
+    #[test]
+    fn deliver_when_idle_types_into_an_agent_that_reads_done() {
+        test_clock();
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("working")),
+                (Some("opencode"), Some("blocked")),
+                (Some("opencode"), Some("done")),
+            ],
+        );
+        deliver_when_idle(&ws, &pane, "task", &READY_FAST, &FAST).unwrap();
+        let calls = trace(&ws);
+        assert_eq!(calls.last().unwrap(), &format!("agent_prompt {pane} task"));
+        let gets = calls.iter().filter(|c| c.starts_with("pane_get ")).count();
+        assert_eq!(gets, 4, "typed only at `done`: {calls:?}");
+    }
+
+    #[test]
+    fn send_line_when_ready_waits_only_for_a_starting_agent() {
+        test_clock();
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("idle")),
+            ],
+        );
+        send_line_when_ready(&ws, &pane, "msg", Duration::ZERO, &READY_FAST, &FAST).unwrap();
+        assert_eq!(
+            trace(&ws),
+            vec![
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("agent_prompt {pane} msg"),
+            ]
+        );
+
+        for (agent, status) in [(None, None), (Some("claude"), Some("working"))] {
+            let (ws, pane) = one_pane();
+            ws.set_agent_states(&pane, &[(agent, status)]);
+            send_line_when_ready(&ws, &pane, "msg", Duration::ZERO, &READY_FAST, &FAST).unwrap();
+            assert_eq!(
+                trace(&ws),
+                vec![
+                    format!("pane_get {pane}"),
+                    format!("agent_prompt {pane} msg")
+                ],
+                "{agent:?} {status:?}"
+            );
+        }
+
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(&pane, &[(Some("opencode"), Some("unknown"))]);
+        let err = send_line_when_ready(&ws, &pane, "msg", Duration::ZERO, &READY_FAST, &FAST)
+            .unwrap_err();
+        assert!(err.to_string().contains("still starting"), "{err}");
+        assert!(trace(&ws).iter().all(|c| c.starts_with("pane_get ")));
+    }
+
+    #[test]
+    fn send_line_when_ready_gives_a_fresh_role_time_to_show_its_agent() {
+        test_clock();
+        let grace = Duration::from_millis(40);
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (None, None),
+                (None, None),
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("idle")),
+            ],
+        );
+        send_line_when_ready(&ws, &pane, "msg", grace, &READY_FAST, &FAST).unwrap();
+        let calls = trace(&ws);
+        assert_eq!(calls.last().unwrap(), &format!("agent_prompt {pane} msg"));
+        let gets = calls.iter().filter(|c| c.starts_with("pane_get ")).count();
+        assert_eq!(gets, 4, "{calls:?}");
+        assert_eq!(calls.len(), 5, "only the gets, then the prompt: {calls:?}");
+
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(&pane, &[(None, None)]);
+        let started = now();
+        send_line_when_ready(&ws, &pane, "msg", grace, &READY_FAST, &FAST).unwrap();
+        assert!(now() - started >= grace, "it waited out the grace");
+        let calls = trace(&ws);
+        assert!(calls.len() > 3, "it polled during the grace: {calls:?}");
+        assert_eq!(calls.last().unwrap(), &format!("agent_prompt {pane} msg"));
+    }
 
     #[test]
     fn poll_until_stops_at_the_first_true_and_sleeps_between_tests() {
@@ -321,7 +544,7 @@ mod tests {
         };
         let starting = (Some("claude"), Some("unknown"));
         ws.set_agent_states(&pane, &[(None, None), starting]);
-        let started = Instant::now();
+        let started = test_clock();
         let guard = start_push_budget(budget).expect("no budget runs yet");
         assert!(
             start_push_budget(Duration::from_secs(60)).is_none(),
@@ -335,22 +558,14 @@ mod tests {
             error.contains("still starting after 0 s"),
             "the wait it had: {error}"
         );
-        assert!(
-            started.elapsed() < budget + Duration::from_millis(300),
-            "{:?}",
-            started.elapsed()
-        );
+        assert_eq!(now() - started, budget);
 
         ws.fail_next("agent_prompt", "no agent");
-        let spent = Instant::now();
+        let spent = now();
         let typed = send_line_with(&ws, &pane, "[r] DONE: x", &Timing::DEFAULT);
         assert!(typed.is_err(), "nothing is typed");
         assert!(!ws.calls().iter().any(|c| c.method == "pane_send_text"));
-        assert!(
-            spent.elapsed() < Duration::from_millis(300),
-            "{:?}",
-            spent.elapsed()
-        );
+        assert_eq!(now(), spent);
 
         drop(guard);
         assert_eq!(push_time_left(), None, "the budget ends with its guard");
@@ -366,11 +581,11 @@ mod tests {
             ..Timing::DEFAULT
         };
         let budget = Duration::from_millis(350) + ENTER_CALLS;
-        let started = Instant::now();
+        let started = test_clock();
         let guard = start_push_budget(budget).expect("no budget runs yet");
         ws.fail_next("agent_prompt", "no agent");
         send_line_with(&ws, &pane, "[r] DONE: x", &timing).unwrap();
-        let took = started.elapsed();
+        let took = now() - started;
         assert!(
             took >= Duration::from_millis(250),
             "the tail poll ran: {took:?}"
@@ -416,11 +631,11 @@ mod tests {
             bail!("no agent")
         }
         fn pane_send_text(&self, pane: &str, text: &str) -> Result<()> {
-            std::thread::sleep(self.typing);
+            sleep(self.typing);
             self.fake.pane_send_text(pane, text)
         }
         fn pane_send_keys(&self, pane: &str, keys: &str) -> Result<()> {
-            self.enters.borrow_mut().push(Instant::now());
+            self.enters.borrow_mut().push(now());
             self.fake.pane_send_keys(pane, keys)
         }
         fn pane_read(&self, pane: &str, source: &str) -> Result<String> {
@@ -456,6 +671,7 @@ mod tests {
             ..Timing::DEFAULT
         };
         let budget = Duration::from_millis(300) + ENTER_CALLS;
+        test_clock();
         let guard = start_push_budget(budget).expect("no budget runs yet");
         let deadline = push_deadline().expect("the budget runs");
         send_line_with(&ws, &pane, "[r] DONE: x", &timing).unwrap();

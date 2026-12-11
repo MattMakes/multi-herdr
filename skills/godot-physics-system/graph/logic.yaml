@@ -1,0 +1,251 @@
+schema_version: 1
+skill: godot-physics-system
+source_digest: "sha256:551aedf9e0178c90fabc2123b78d8dd865e4af9cf1dd3ff33fdec4f8f39b9de0"
+kind: reference
+intent: >-
+  Reference for the Godot 4.3+ physics system: body types, RigidBody forces and
+  _integrate_forces, StaticBody and AnimatableBody, Area, collision shapes,
+  layers and masks, raycasts, Jolt, physics interpolation, ragdolls and
+  SoftBody3D, with GDScript and C# examples. Deep branches in the references
+  cover ShapeCast and space queries, piercing and reflecting rays, field of
+  view, stuck detection, swept data bullets, PhysicsServer2D bodies, 3D stair
+  stepping, ray-spring hover bodies and VehicleBody3D tuning.
+triggers:
+  - phrase: "physics body, collision shape or raycast in Godot"
+    when: "the task sets up or debugs bodies, shapes, layers or rays"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Jolt versus GodotPhysics"
+    when: "a 3D project picks or migrates a physics engine"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Jolt Physics}
+  - phrase: "physics interpolation jitter"
+    when: "motion looks like stairs when the physics tick differs from the frame rate"
+    depth: 1
+    source: {file: SKILL.md, section: 9. Physics Interpolation}
+  - phrase: "ragdoll or SoftBody3D cloth"
+    when: "a character needs a physical skeleton or a deformable mesh"
+    depth: 1
+    source: {file: SKILL.md, section: 10. Ragdoll System}
+  - phrase: "fast bullets tunnel through walls"
+    when: "projectiles pass through thin colliders"
+    depth: 1
+    source: {file: SKILL.md, section: 13. Troubleshooting Physics Issues}
+  - phrase: "ShapeCast2D or intersect_shape query"
+    when: "a thick ray, area overlap or point query is needed in code"
+    depth: 2
+    source: {file: references/queries-and-casts.md, section: Choose the cheapest query}
+  - phrase: "cast result is stale after moving the node"
+    when: "a cast node reads a hit on the same frame it moved"
+    depth: 2
+    source: {file: references/queries-and-casts.md, section: Timing rules}
+  - phrase: "piercing or reflecting ray for lasers"
+    when: "a ray must hit several bodies or bounce"
+    depth: 2
+    source: {file: references/queries-and-casts.md, section: "Reflecting ray: lasers and ricochets"}
+  - phrase: "field-of-view check with line of sight"
+    when: "an enemy must see a target through a cone"
+    depth: 2
+    source: {file: references/queries-and-casts.md, section: Field-of-view check}
+  - phrase: "character stuck inside geometry"
+    when: "a body must detect or escape an overlap with get_rest_info"
+    depth: 2
+    source: {file: references/queries-and-casts.md, section: Stuck detection}
+  - phrase: "footstep sound by surface type"
+    when: "a hit collider must report its surface material"
+    depth: 2
+    source: {file: references/queries-and-casts.md, section: Surface type for footsteps and decals}
+  - phrase: "hundreds of bullets without nodes"
+    when: "node-based projectiles cost too much"
+    depth: 2
+    source: {file: references/server-bodies-and-bullets.md, section: Bullets as data}
+  - phrase: "PhysicsServer2D body with free_rid"
+    when: "bodies are created through the server and must be freed by hand"
+    depth: 2
+    source: {file: references/server-bodies-and-bullets.md, section: Bodies on PhysicsServer2D}
+  - phrase: "CharacterBody3D climbs stairs"
+    when: "a 3D character must step up stairs"
+    depth: 2
+    source: {file: references/3d-stairs-hover-and-vehicles.md, section: Stairs for CharacterBody3D}
+  - phrase: "ray-spring hover or VehicleBody3D tuning"
+    when: "a hovering body or a vehicle needs suspension settings"
+    depth: 2
+    source: {file: references/3d-stairs-hover-and-vehicles.md, section: Hover suspension with rays}
+skill_links:
+  - type: composes_with
+    target: godot-player-controller
+    reason: "CharacterBody2D/3D movement lives in godot-player-controller; this skill owns the bodies and queries it uses."
+    class: informational
+  - type: composes_with
+    target: godot-component-system
+    reason: "hitbox and hurtbox composition sits on the Area signals this skill describes."
+    class: informational
+  - type: composes_with
+    target: godot-optimization
+    reason: "godot-optimization owns physics performance tuning beyond the rules here."
+    class: informational
+  - type: composes_with
+    target: godot-camera-system
+    reason: "camera follow under physics interpolation is shared with godot-camera-system."
+    class: informational
+  - type: composes_with
+    target: godot-multiplayer-sync
+    reason: "networked physics is covered by godot-multiplayer-sync."
+    class: informational
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "tile collision setup and 2D canvas layers are in godot-2d-essentials."
+    class: informational
+  - type: similar_to
+    target: godot-3d-essentials
+    reason: "godot-3d-essentials also covers 3D body and collision setup."
+    class: informational
+topics:
+  - id: body-types
+    title: "Physics body types"
+    triggers: ["Area vs StaticBody vs RigidBody vs CharacterBody", "never scale collision shapes"]
+    summary: "Pick Area, StaticBody, RigidBody or CharacterBody by who moves it; every body needs a shape child and shapes are sized by parameters, never by scale."
+    source: {file: SKILL.md, section: 1. Physics Body Types}
+  - id: rigidbody
+    title: "RigidBody forces and _integrate_forces"
+    triggers: ["apply_force vs apply_impulse", "_integrate_forces", "contact_monitor", "freeze mode"]
+    summary: "Use forces for continuous push and impulses for instant change; modify state in _integrate_forces, not _physics_process; contact signals need contact_monitor and max_contacts_reported."
+    source: {file: SKILL.md, section: 2. RigidBody2D/3D}
+  - id: staticbody
+    title: "StaticBody and AnimatableBody"
+    triggers: ["conveyor belt", "moving platform", "AnimatableBody2D"]
+    summary: "StaticBody pushes through constant_linear_velocity; use AnimatableBody for code-moved platforms that must push CharacterBodies."
+    source: {file: SKILL.md, section: 3. StaticBody2D/3D}
+  - id: area
+    title: "Area overlap and space override"
+    triggers: ["body_entered", "gravity zone", "space_override", "Area3D SoftBody3D 4.7"]
+    summary: "Areas detect overlaps and override gravity, damping and audio bus; priority and space_override order stacked areas; Godot 4.7 Jolt reports Area3D overlaps with SoftBody3D."
+    source: {file: SKILL.md, section: 4. Area2D/3D}
+  - id: collision-shapes
+    title: "Collision shape choice"
+    triggers: ["convex vs concave", "CylinderShape3D", "one_way_collision_direction"]
+    summary: "Prefer primitives for dynamic bodies; concave shapes are StaticBody-only; do not transform shape nodes; 4.7 adds a one-way direction."
+    source: {file: SKILL.md, section: 5. Collision Shapes}
+  - id: layers-masks
+    title: "Collision layers and masks"
+    triggers: ["collision_layer vs collision_mask", "set_collision_mask_value"]
+    summary: "Layer is what the object is, mask is what it scans; 32 layers per dimension, 1-indexed in code, named in Project Settings."
+    source: {file: SKILL.md, section: 6. Collision Layers and Masks}
+  - id: raycasting
+    title: "RayCast nodes and intersect_ray"
+    triggers: ["RayCast3D", "intersect_ray", "mouse picking", "direct_space_state"]
+    summary: "RayCast nodes cast each physics frame; intersect_ray with PhysicsRayQueryParameters is safe only in _physics_process; exclude self by RID."
+    source: {file: SKILL.md, section: 7. Raycasting and Physics Queries}
+  - id: jolt
+    title: "Jolt Physics"
+    triggers: ["enable Jolt", "Jolt differences", "WorldBoundaryShape3D plane.d 4.7"]
+    summary: "Jolt is the default 3D engine since 4.6 and gives better stacking and cylinders; 4.7 flips the WorldBoundaryShape3D plane sign."
+    source: {file: SKILL.md, section: 8. Jolt Physics}
+  - id: interpolation
+    title: "Physics interpolation and camera"
+    triggers: ["reset_physics_interpolation", "get_global_transform_interpolated", "camera jitter"]
+    summary: "Run game logic in _physics_process, call reset_physics_interpolation after a teleport, and update the camera in _process from the interpolated target."
+    source: {file: SKILL.md, section: 9. Physics Interpolation}
+  - id: ragdoll
+    title: "Ragdoll setup and blending"
+    triggers: ["Create Physical Skeleton", "physical_bones_start_simulation", "ConeJoint vs HingeJoint"]
+    summary: "Generate bones from Skeleton3D, use cone joints for shoulders and hinges for knees, and blend with Influence."
+    source: {file: SKILL.md, section: 10. Ragdoll System}
+  - id: softbody
+    title: "SoftBody3D"
+    triggers: ["cloth", "cape", "simulation precision", "SoftBody3D mass 4.7"]
+    summary: "Use Jolt, set Simulation Precision 5 or more, set Pressure above 0 only on closed meshes; 4.7 sets default mass to 1 kg for the whole body."
+    source: {file: SKILL.md, section: 11. SoftBody3D}
+  - id: troubleshooting
+    title: "Physics troubleshooting table"
+    triggers: ["tunneling", "wobbly stack", "spiral of death", "float precision"]
+    summary: "Symptom-to-fix table: continuous_cd, higher tick rate, Jolt, shape size instead of scale, tile quadrants, and origin shifting."
+    source: {file: SKILL.md, section: 13. Troubleshooting Physics Issues}
+  - id: checklist
+    title: "Implementation checklist"
+    triggers: ["physics review", "physics done"]
+    summary: "10 checks: primitive shapes, named layers, no scale, _integrate_forces, contact_monitor, AnimatableBody platforms, raycasts in _physics_process, interpolation reset, ragdoll layer, Jolt."
+    source: {file: SKILL.md, section: 14. Implementation Checklist}
+  - id: query-choice
+    title: "Choose the cheapest query"
+    triggers: ["ShapeCast vs ray", "intersect_shape vs Area"]
+    summary: "Pick RayCast, ShapeCast, a space query or an Area by shape and frequency."
+    source: {file: references/queries-and-casts.md, section: Choose the cheapest query}
+  - id: query-timing
+    title: "Query timing rules"
+    triggers: ["force_shapecast_update", "stale cast result"]
+    summary: "Cast nodes update once per physics frame; force an update when the node moved in the same frame, and query only in the physics step."
+    source: {file: references/queries-and-casts.md, section: Timing rules}
+  - id: shapecast
+    title: "ShapeCast2D thick ray"
+    triggers: ["ShapeCast2D", "thick ray"]
+    summary: "ShapeCast sweeps a shape along a line and reports every hit."
+    source: {file: references/queries-and-casts.md, section: "ShapeCast2D: a ray with thickness"}
+  - id: overlap-query
+    title: "Overlap and point queries"
+    triggers: ["intersect_shape radius", "intersect_point click"]
+    summary: "intersect_shape finds everything in a radius and intersect_point finds what is under a click."
+    source: {file: references/queries-and-casts.md, section: "Overlap query: hit everything in a radius"}
+  - id: piercing-reflecting
+    title: "Piercing and reflecting rays"
+    triggers: ["piercing ray", "ricochet", "laser bounce"]
+    summary: "Re-cast from each hit with that collider excluded to pierce, or reflect the direction on the normal to bounce."
+    source: {file: references/queries-and-casts.md, section: "Piercing ray: several hits on one line"}
+  - id: field-of-view
+    title: "Field-of-view check"
+    triggers: ["vision cone", "line of sight"]
+    summary: "Test angle and distance first, then cast one ray to confirm nothing blocks the view."
+    source: {file: references/queries-and-casts.md, section: Field-of-view check}
+  - id: stuck-detection
+    title: "Stuck detection"
+    triggers: ["get_rest_info", "inside geometry"]
+    summary: "Use get_rest_info to detect and push out of an overlap."
+    source: {file: references/queries-and-casts.md, section: Stuck detection}
+  - id: surface-type
+    title: "Surface type for footsteps and decals"
+    triggers: ["surface metadata", "footstep material"]
+    summary: "Read metadata or groups on the hit collider to choose a sound or decal."
+    source: {file: references/queries-and-casts.md, section: Surface type for footsteps and decals}
+  - id: swept-bullets
+    title: "Bullets as data"
+    triggers: ["swept ray bullet", "many projectiles"]
+    summary: "Store bullets as arrays and sweep a ray per tick instead of one node per bullet."
+    source: {file: references/server-bodies-and-bullets.md, section: Bullets as data}
+  - id: server-bodies
+    title: "Bodies on PhysicsServer2D"
+    triggers: ["PhysicsServer2D", "body_create", "free_rid"]
+    summary: "Create bodies through the server for scale and free each RID yourself."
+    source: {file: references/server-bodies-and-bullets.md, section: Bodies on PhysicsServer2D}
+  - id: fast-projectiles
+    title: "Fast single projectiles"
+    triggers: ["continuous_cd bullet", "CCD single projectile"]
+    summary: "Use continuous collision detection or a sweep for one fast body."
+    source: {file: references/server-bodies-and-bullets.md, section: Fast single projectiles}
+  - id: stairs
+    title: "CharacterBody3D stairs"
+    triggers: ["step up", "stair stepping"]
+    summary: "Step the body up by testing motion at step height and snapping down after."
+    source: {file: references/3d-stairs-hover-and-vehicles.md, section: Stairs for CharacterBody3D}
+  - id: hover
+    title: "Ray-spring hover suspension"
+    triggers: ["hover bike", "spring ray"]
+    summary: "Cast rays down and apply a spring and damper force at the hit distance."
+    source: {file: references/3d-stairs-hover-and-vehicles.md, section: Hover suspension with rays}
+  - id: vehicle
+    title: "VehicleBody3D tuning"
+    triggers: ["VehicleBody3D", "VehicleWheel3D settings"]
+    summary: "Tune engine force, steering, suspension and friction on the wheels."
+    source: {file: references/3d-stairs-hover-and-vehicles.md, section: VehicleBody3D}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md numbers its sections 1 to 11, then 13 and 14. Section 12 is missing."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description lists the deep recipes, but the SKILL.md body names queries-and-casts.md, server-bodies-and-bullets.md and 3d-stairs-hover-and-vehicles.md only under Fleet additions at the end, not in sections 7 and 5."
+    target: references/queries-and-casts.md
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-3d-essentials nowhere, although godot-3d-essentials covers 3D body setup."
+    target: godot-3d-essentials

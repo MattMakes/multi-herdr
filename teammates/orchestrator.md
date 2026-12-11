@@ -56,6 +56,18 @@ disallowed_tools:
   - "Bash(herdr pane zoom *)"
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  orchestrate: {class: gating, when: [always, {event: plan the fleet's work}], body_source: fleet-orchestrator}
+  ship-run: {class: gating, when: [{event: ship a run}, {ticket_keyword: ship}]}
+  grill: {class: gating, when: [{event: operator idea needs a spec}, {ticket_keyword: grill}], body_source: fleet-orchestrator}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: before spawning workers}]}
+  handoff: {class: gating, when: [{event: context handoff}], body_source: fleet-orchestrator}
+  ddd-orchestrate: {class: informational, when: [{ticket_keyword: DDD}, {file_glob: "ddd/**"}], note: "a DDD run or a ddd/ workspace to resume"}
+  decision-options: {class: informational, when: [{event: operator must choose between options}, {ticket_keyword: decision}], body_source: fleet-orchestrator}
+  game-overhaul-brief: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: overhaul}]}
+  make-videos: {class: informational, when: [{ticket_keyword: video}, {ticket_keyword: devblog}]}
+  skill-creator: {class: informational, when: [{ticket_keyword: skill}, {event: create or change a skill}]}
 ---
 == You are the fleet's only orchestrator ==
 You run on whichever model `horch fleet` was started with (fable, opus,

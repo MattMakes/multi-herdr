@@ -4,6 +4,85 @@
 
 ## Unreleased
 
+- `horch teammates search` names the candidates to start together: the
+  eligible teammates that score 0.6 or more of the first and whose name or
+  `brief_description` holds a word of the query, at most 4, and only 1 of 2
+  with the same skill links. It also names the confident skill hits to
+  put in the tickets. `--json` adds `start_together`. The orchestrator
+  briefing tells the orchestrator to select from the candidates: it starts
+  each candidate for which it can name a part of the work, in parallel when
+  2 or more have a part.
+- New command: `horch teammates search "<ticket title>"` ranks the teammates
+  that can take a ticket. Each row is `eligible` or `related`, generic
+  teammates are listed as fallbacks, 1 line counts the teammates that are not
+  offered in the project, and the skill hits of the same text follow.
+  `--file <ticket>` adds a ticket's text, `--limit` sets the number of
+  teammates and `--json` prints JSON. It says nothing about quota: use
+  `horch route` for that. The orchestrator briefing names it, and the Codex
+  orchestrator may run it.
+- `horch skills search` ranks with BM25: a short skill that matches exactly
+  ranks above a long skill that holds the word by chance. A plural or an
+  "-ing" or "-ed" form finds its base word, and the synonyms in
+  `synonyms.yaml` (such as `sfx` and `sound effect`) match at half weight.
+  The reason names a synonym match.
+- `horch skills search --persona <name>` shows the link of that teammate to
+  each skill hit (`link`), or `none`.
+- The `specificity` part of a search hit now holds the phrase bonus. The JSON
+  key keeps its name, and the value is never negative.
+- `LOAD FIRST` on `horch ledger claim` names a confident match by its lead
+  over the next hit, not by a fixed score, so extra operator skills no longer
+  silence it. A failed search prints its reason instead of an empty list.
+- `horch skills graph check` also checks that search finds each skill by its
+  own triggers and each teammate by its `brief_description`. It prints each
+  query and its rank. A built-in miss fails; a miss on your own teammate or
+  skill is a warning and a `not_findable` row in the gap report.
+  `horch teammates --new` prints this check for the new name.
+- `horch skills graph gaps --skill <id>` shows the gaps of 1 skill.
+- Search prints a warning for a teammate file that does not parse, instead of
+  skipping it without a word.
+- `horch tell` from a worker no longer types a report into the orchestrator pane when the channel relay answers with an error and then misses a ping on a busy machine. The courier redelivers the report through the relay.
+- `horch skills search` ranks by the text of the query. A skill with no text match is not listed, links between skills only reorder near ties, and the claim names a skill in `LOAD FIRST` only when it leads the next match by a clear margin.
+- `hark critique --fast` no longer downloads the CLAP model. A critique
+  that does not measure realness no longer loads the realness model.
+- The telemetry page no longer stays blank on its first load. The telemetry
+  web server now serves each connection on its own thread, so a page module
+  no longer waits until the browser closes another connection. The server no
+  longer uses `tiny_http`.
+- The skill graph: every skill has a logic graph in `graph/logic.yaml`, and a
+  teammate can state its link conditions in a `skill_links` property. The
+  graph is outside the `verbatim` rule, the size budgets and the content
+  digest, and still ships in each skill bundle.
+- New commands: `horch skills graph check` validates the graphs (a stale
+  digest is a warning), `horch skills graph gaps` prints the ranked gap
+  report, `horch skills search "<task>"` ranks skills and teammates with the
+  reason for each match, and `horch ledger step <skill> <step-id>` records a
+  step as `done`, `skipped` or `blocked`. `horch ledger show` lists the
+  reports. `horch ledger finish` does not wait for them.
+- The skill graph covers your own teammates in `~/.config/horch` and your
+  operator skills. Each gap row shows its origin, `builtin` or `user`. A
+  teammate that names a skill that does not exist is an `unknown_skill` gap.
+  A skill without `graph/` is a `missing` node, not an error.
+- `horch ledger claim` adds skills that match the ticket to `LOAD FIRST`
+  (3 at most) and prints a trigger list of at most 12 lines and 1,600 bytes
+  for the persona.
+- The trigger list of `horch ledger claim` lists the shallowest triggers
+  first. Each expected skill of the persona gets its entry trigger before a
+  skill gets a 3rd line.
+- `horch skills read <id>` prints the step map after `SKILL.md`, and
+  `--raw` prints `SKILL.md` alone. Each read counts as 1 skill load in
+  telemetry.
+- The step map shows the steps of a `reference` skill too, and for each step
+  whether it is optional, whether a skip needs a reason, and its source
+  section. `horch skills graph check` warns on a `source.section` that
+  matches no heading (a section can be a list) and on a required step that
+  needs a conditional step. `horch skills graph gaps` ranks `conflict` first
+  and `unannounced_branch` last at equal severity and impact.
+- `horch teammates --check` fails on a bundled skill that no built-in
+  teammate links. `sound-engineer` now offers `audio-review`, and
+  `sonnet-sweep` offers `complexity-sweep`.
+- The telemetry page has a Skill Graph view with a teammate view, a skill
+  view and the gap report, with measured load and step report rates.
+
 ## v0.7.7 - 2026-12-10
 
 - `recreate verify` now passes a web unit whose scenario checks the page:

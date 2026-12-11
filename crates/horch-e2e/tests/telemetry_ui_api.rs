@@ -78,7 +78,31 @@ fn exchange(port: u16, raw: &str) -> Resp {
     stream.write_all(raw.as_bytes()).unwrap();
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).unwrap();
+    let end = find(&bytes, b"\r\n\r\n").map_or(bytes.len(), |at| at + 4);
+    let head = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
+    if head.contains("transfer-encoding: chunked") {
+        bytes = [&bytes[..end], &unchunk(&bytes[end..])].concat();
+    }
     parse(&String::from_utf8_lossy(&bytes))
+}
+
+fn find(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes.windows(needle.len()).position(|w| w == needle)
+}
+
+fn unchunk(mut rest: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(line) = find(rest, b"\r\n") {
+        let size = std::str::from_utf8(&rest[..line]).unwrap();
+        let size = usize::from_str_radix(size.trim(), 16).unwrap();
+        if size == 0 {
+            break;
+        }
+        let start = line + 2;
+        out.extend_from_slice(&rest[start..start + size]);
+        rest = &rest[start + size + 2..];
+    }
+    out
 }
 
 fn get(port: u16, path: &str) -> Resp {
@@ -573,6 +597,83 @@ fn a_bad_value_answers_400_and_an_unknown_route_answers_404_in_json() {
         assert!(got.json()["error"].is_string(), "{path}: {}", got.body);
     }
     assert_eq!(status_of(&s, "/api/session/rec-a2"), 200);
+}
+
+fn first_name(list: &Value) -> String {
+    list.as_array()
+        .and_then(|l| l.first())
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("an empty picker list: {list}"))
+        .to_string()
+}
+
+fn assert_skill_graph_views(s: &Served, summary: &Value) {
+    let teammate = first_name(&summary["teammate_names"]);
+    let body = ok(s, &format!("/api/skill-graph/teammate/{teammate}?{RANGE}"));
+    assert_has(
+        &body,
+        &[
+            "name", "sessions", "links", "skills", "findings", "from", "to",
+        ],
+    );
+    assert_eq!(body["name"], teammate.as_str());
+    let skill = first_name(&summary["skill_ids"]);
+    let body = ok(s, &format!("/api/skill-graph/skill/{skill}?{RANGE}"));
+    assert_has(
+        &body,
+        &[
+            "id",
+            "intent",
+            "kind",
+            "digest",
+            "triggers",
+            "teammates",
+            "scenes",
+            "topics",
+            "findings",
+        ],
+    );
+    let body = ok(s, &format!("/api/skill-graph/gaps?severity=medium&{RANGE}"));
+    let gaps = body["gaps"].as_array().unwrap();
+    assert!(gaps.iter().all(|g| g["severity"] == "medium"), "{body}");
+}
+
+#[test]
+fn the_skill_graph_routes_answer_with_0_sessions_and_refuse_bad_input() {
+    let h = world("tapi-skill-graph");
+    let s = serve(&h);
+    let summary = ok(&s, &format!("/api/skill-graph/summary?{RANGE}"));
+    assert_has(
+        &summary,
+        &[
+            "teammates",
+            "skills",
+            "links",
+            "stale",
+            "missing",
+            "gaps",
+            "teammate_names",
+            "skill_ids",
+        ],
+    );
+    assert_has(&summary["gaps"], &["high", "medium", "low"]);
+    assert_skill_graph_views(&s, &summary);
+    for path in [
+        "/api/skill-graph/teammate/nobody",
+        "/api/skill-graph/skill/no-such-skill",
+    ] {
+        assert_eq!(status_of(&s, path), 404, "{path}");
+    }
+    for path in [
+        "/api/skill-graph/gaps?severity=urgent",
+        "/api/skill-graph/gaps?from=yesterday",
+        "/api/skill-graph/summary?to=soon",
+        "/api/skill-graph/teammate/",
+    ] {
+        let got = get(s.port, path);
+        assert_eq!(got.status, 400, "{path}: {}", got.body);
+        assert!(got.json()["error"].is_string(), "{path}");
+    }
 }
 
 const SET_80: &str = r#"{"action":"set","pool":"claude","windows":[{"window":"7d","used":0.8}]}"#;

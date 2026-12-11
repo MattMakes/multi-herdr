@@ -1,0 +1,255 @@
+schema_version: 1
+skill: video-motion-craft
+source_digest: "sha256:93a41875180971e996279359c3733f57efc5a1b8a69be39b59d91853c50421c2"
+kind: workflow
+intent: >-
+  Make the motion of a video scene look designed by a trained animator. Write
+  the feeling, pick 1 personality, name the hero, set durations and easings by
+  role, layer the motion, check the budgets, plan each cut on both sides, then
+  audit for template motion. Deep branches cover springs in closed form,
+  ambient loops, word and counter timing, transition kinds, camera moves, blur
+  grammar, frame clocks, sound sync and a critic note format.
+triggers:
+  - phrase: "motion must look made by a trained animator"
+    when: "a video scene needs designed motion and not template motion"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "render looks generic, robotic, cheap or machine-made"
+    when: "a finished render reads as template or machine motion"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose a motion personality"
+    when: "the film has no personality, duration set or signature easing yet"
+    depth: 1
+    source: {file: SKILL.md, section: Personality}
+  - phrase: "stagger, overshoot or hold budget"
+    when: "a group of elements animates in a sequence or a hold may be too long or too still"
+    depth: 1
+    source: {file: SKILL.md, section: Budgets}
+  - phrase: "duration or easing for an element by size and distance"
+    when: "a move needs a duration in ms or a named easing curve"
+    depth: 2
+    source: {file: references/timing-and-easing.md, section: Duration by what moves}
+  - phrase: "spring from overshoot and settle time"
+    when: "a spring must be a closed-form function of t and not a simulation"
+    depth: 2
+    source: {file: references/timing-and-easing.md, section: Springs in closed form}
+  - phrase: "word-by-word or caption timing"
+    when: "on-screen words must land with a voice or a headline must enter"
+    depth: 2
+    source: {file: references/timing-and-easing.md, section: Words}
+  - phrase: "counter, button press, check mark or error shake"
+    when: "a small interface reaction needs frame timing"
+    depth: 2
+    source: {file: references/timing-and-easing.md, section: "Counters, presses, small things"}
+  - phrase: "ambient loop breathe, float or shimmer"
+    when: "a hold needs a living background loop with a period and phase"
+    depth: 2
+    source: {file: references/timing-and-easing.md, section: Ambient loops}
+  - phrase: "plan both sides of a cut"
+    when: "a transition between 2 scenes must be designed before either scene is built"
+    depth: 2
+    source: {file: references/transitions-and-camera.md, section: Plan both sides of a cut}
+  - phrase: "camera push, dive, whip pan or parallax"
+    when: "a scene needs a camera move"
+    depth: 2
+    source: {file: references/transitions-and-camera.md, section: Camera}
+  - phrase: "blur grammar or frame clock on 2s or 3s"
+    when: "the film needs 1 blur style or a stepped drawn look"
+    depth: 2
+    source: {file: references/transitions-and-camera.md, section: Blur grammar}
+  - phrase: "template motion tells and troubleshooting by symptom"
+    when: "a film looks robotic, busy, slow, nervous or floaty and the cause is unknown"
+    depth: 2
+    source: {file: references/slop-audit.md, section: Troubleshooting by symptom}
+  - phrase: "write a motion critique with timecodes"
+    when: "feedback on a film must be a usable fix"
+    depth: 3
+    source: {file: references/slop-audit.md, section: What a critic writes}
+skill_links:
+  - type: depends_on
+    target: video-motion
+    reason: "video-motion owns the seek contract and scan_linear_motion.py that this skill's scenes and gate 1 use."
+  - type: composes_with
+    target: video-render
+    when: ["the film uses shutter blur"]
+    reason: "the shutter blur grammar uses the --subframes option of video-render."
+  - type: composes_with
+    target: video-audio
+    when: ["hits must sync to picture"]
+    reason: "video-audio owns the mix; this skill reports the times that sound must hit."
+  - type: composes_with
+    target: video-direction
+    reason: "video-direction sets the film's feeling and structure that this skill's step 1 serves."
+  - type: composes_with
+    target: video-qa
+    reason: "video-qa checks the rendered film; this skill's audit and gates check the motion design."
+  - type: similar_to
+    target: video-motion-styles
+    reason: "both pick motion character for a film; this skill gives timing numbers and an audit."
+  - type: similar_to
+    target: video-art-motion
+    reason: "both cover designed motion; this skill covers timing, easing and cuts."
+  - type: similar_to
+    target: motion-gsap
+    reason: "both give easing and timing guidance; motion-gsap is tied to the GSAP library."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the feeling, the personality and the hero of each beat."
+    entry_conditions: ["a video scene or film needs motion", "MOTION.md or BRAND.md tokens are read if they exist"]
+    exit_conditions: ["1 feeling line, 1 personality row and 1 hero per beat are written"]
+    steps:
+      - id: write-feeling
+        when: "motion work starts on a beat"
+        do: "Write 1 line for what the viewer should feel at this beat, such as trust, speed, delight or tension."
+        check: "1 feeling line exists for the beat"
+        source: {file: SKILL.md, section: Order of work}
+      - id: pick-personality
+        when: "the film has no personality in MOTION.md"
+        do: "Pick 1 row of the personality table for the whole film and write its 3 durations and 1 entrance as tokens."
+        check: "MOTION.md holds 1 personality with quick, standard and slow durations and 1 entrance pattern"
+        needs: [write-feeling]
+        source: {file: SKILL.md, section: Personality}
+      - id: name-hero
+        when: "the personality is set"
+        do: "Name the 1 element that leads each beat; it moves first or last and farthest, and nothing competes with it."
+        check: "each beat names exactly 1 hero"
+        needs: [pick-personality]
+        source: {file: SKILL.md, section: Order of work}
+  - id: reason
+    type: REASON
+    goal: "Choose duration, easing, layers and cut rows from the tables."
+    entry_conditions: ["the hero of each beat is named"]
+    exit_conditions: ["each move has a duration and an easing by role", "each cut has a 2-sided row"]
+    steps:
+      - id: set-timing
+        when: "a move has no duration or easing"
+        do: "Give each move a duration by element size and distance, then an easing by role, using references/timing-and-easing.md."
+        check: "each move names a duration in ms and an easing token from the catalogue or MOTION.md"
+        needs: [name-hero]
+        source: {file: references/timing-and-easing.md, section: Duration by what moves}
+      - id: design-springs
+        when: "a move needs a visible spring"
+        do: "Pick zeta from the overshoot target, compute omega as 4 / (zeta * settle_sec), and write the spring as a closed-form function of t."
+        check: "the film has at most 1 visible spring and the spring has no per-frame state"
+        needs: [set-timing]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/timing-and-easing.md, section: Springs in closed form}
+      - id: add-layers
+        when: "the beat is not a dense product shot"
+        do: "Add a secondary layer at 30 to 50 % of the primary amplitude, 50 to 100 ms later on a different curve, and an ambient layer at 10 to 20 %."
+        check: "the beat has a primary layer, and a secondary or ambient layer unless a skip reason is reported"
+        needs: [set-timing]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Order of work}
+      - id: plan-cuts
+        when: "2 scenes meet at a transition"
+        do: "Write 1 transition row in MOTION.md with object, position, scale, colour, blur and velocity for the last frame of A and the first frame of B before building either scene."
+        check: "the row has at least 2 matching fields, or 1 field that changes on purpose"
+        needs: [name-hero]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/transitions-and-camera.md, section: Plan both sides of a cut}
+      - id: pick-camera-and-blur
+        when: "the film uses a camera move or blur"
+        do: "Write the camera transform on 1 group and 1 blur grammar for the film in MOTION.md; use constant-ratio zoom for a dive."
+        check: "MOTION.md names 1 blur grammar and the camera never overshoots"
+        needs: [set-timing]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/transitions-and-camera.md, section: Camera}
+  - id: act
+    type: ACT
+    goal: "Build the scene code to the chosen numbers and budgets."
+    entry_conditions: ["timing, easing and cut rows are written"]
+    exit_conditions: ["the scene code uses the tokens and keeps every value a function of t"]
+    steps:
+      - id: build-motion
+        when: "the timing choices are written"
+        do: "Write the scene so every value is a function of t, a random offset comes from a seeded generator, and each token is recorded in MOTION.md before a second use."
+        check: "the scene code has no per-frame state and each new token is in MOTION.md"
+        needs: [set-timing]
+        source: {file: SKILL.md, section: Motion craft}
+      - id: apply-budgets
+        when: "the scene is built"
+        do: "Check the stagger, overshoot, hold, travel and moving-at-once budgets and fix every move that exceeds a limit."
+        check: "each budget row of the table is met or has a reason in MOTION.md"
+        needs: [build-motion]
+        source: {file: SKILL.md, section: Budgets}
+  - id: verify
+    type: VERIFY
+    goal: "Run the 6 gates and the tell-by-tell audit."
+    entry_conditions: ["the scene is built to the budgets"]
+    exit_conditions: ["every gate passes and every audit row is clear or explained"]
+    steps:
+      - id: run-gates
+        when: "the scene is built"
+        do: "Run scan_linear_motion.py of video-motion, count the distinct (duration, ease) pairs and the overshooting eases, check the stagger totals, and render a contact sheet with 1 hero sentence per frame."
+        check: "gate 1 exits 0, the pair count is above 1 and at most about 6, and each frame has exactly 1 hero"
+        needs: [apply-budgets]
+        source: {file: SKILL.md, section: Gates}
+      - id: run-slop-audit
+        when: "the gates ran"
+        do: "Mark each row of references/slop-audit.md clear or found on the contact sheet, the scene code and a half-speed play."
+        check: "every audit row is clear or has a line in MOTION.md that says why the film keeps it"
+        needs: [run-gates]
+        source: {file: references/slop-audit.md, section: The audit}
+  - id: recover
+    type: RECOVER
+    goal: "Fix found tells in the stated order."
+    entry_conditions: ["at least 1 audit row is found or a gate fails"]
+    exit_conditions: ["the found rows are fixed in order and the gates pass again"]
+    steps:
+      - id: fix-in-order
+        when: "an audit row is found or the render looks robotic, cheap, busy, slow, nervous, floaty or generic"
+        do: "Fix in the order truth, idea, connections, hierarchy, timing, finish, sound, and use the troubleshooting table for the symptom."
+        check: "each fix is a number change and the gates and audit pass on the next run"
+        needs: [run-slop-audit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/slop-audit.md, section: The order of fixes}
+      - id: sync-sound-times
+        when: "the film has sound hits"
+        do: "Report the times that sound must hit, with the impact on its first transient, the whoosh on its loudest point and the riser on its end."
+        check: "the report lists 1 to 3 placed hits with a quiet 0.2 to 0.3 s before each"
+        needs: [run-slop-audit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/transitions-and-camera.md, section: Sound meets picture}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the gate results with counts."
+    entry_conditions: ["every gate and audit row passes"]
+    exit_conditions: ["the DONE report holds the gate results with counts"]
+    steps:
+      - id: report-gates
+        when: "the gates and the audit pass"
+        do: "Report the gate results in DONE: with the counts of distinct pairs, overshooting eases and audit rows kept."
+        check: "the DONE report names all 6 gates with counts"
+        needs: [run-slop-audit]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gates}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches for springs in closed form, ambient loops, words and counters, blur grammar, frame clocks and sound sync."
+    target: references/timing-and-easing.md
+  - code: other
+    severity: low
+    detail: "references/slop-audit.md lists 6 checks that a script can make (pair count, overshoot count, opacity without transform, still runs, end hold, scene text) but names no script for them; gate 1 names only scan_linear_motion.py."
+    target: references/slop-audit.md
+  - code: missing_verify
+    severity: low
+    detail: "Gates 2 to 6 are manual counts with no command; only gate 1 names a command, so a worker has no way to prove the gate results other than reporting counts."
+    target: run-gates
+  - code: untriggered_step
+    severity: low
+    detail: "Sections on type that holds, recipes and frame clocks are reference tables with no step in Order of work that tells the worker when to read them."
+    target: references/timing-and-easing.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says an exit takes 65 to 75 % of its entrance, but references/timing-and-easing.md gives exit eases without a duration rule, so the 2 files do not share 1 exit number."
+    target: references/timing-and-easing.md

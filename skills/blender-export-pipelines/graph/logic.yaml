@@ -1,0 +1,339 @@
+schema_version: 1
+skill: blender-export-pipelines
+source_digest: "sha256:af993135516e93e3c4cf607aa023dcc44eaaf898dfa01342844e7546c490e758"
+kind: procedure
+intent: >-
+  Export meshes, characters, animations and scenes from Blender 5.2 using
+  verified engine presets via scripts/export_asset.py (Roblox, Unity, Unreal,
+  Godot, web, glTF, USD) and verify every export by GLB chunk inspection,
+  FBX/USD empty-scene re-import and engine scale checks. Deep branches cover
+  pre-export QA/budget gates, Blender 4.2+ collection exporters, OBJ/STL/Alembic
+  formats, Roblox R15 _Geo/_Att/_OuterCage and layered-clothing cages, Unity
+  URP/HDRP channel packing and Hero@Clip sharing, Unreal Mannequin facing,
+  UBX/USP/UCP/SOCKET conventions and DirectX/ORM maps, Godot import suffixes
+  (-col, -colonly, -convcolonly, -rigid, -loop), and web KTX2/Basis/gltfpack
+  post-optimization.
+triggers:
+  - phrase: "export an asset from Blender to a game engine or web"
+    when: "a mesh, character, rig or scene leaves Blender as FBX, GLB, glTF or USD"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "batch export Blender objects to separate files at origin"
+    when: "multiple top-level Blender objects need individual exported files centered at 0,0,0"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "collection exporter one-click re-export in Blender"
+    when: "a scene needs saved per-collection export settings via collection.exporters and collection_export_all"
+    depth: 1
+    source: {file: SKILL.md, section: "Collection exporters (re-export in one click, 4.2+)"}
+  - phrase: "export OBJ, STL or Alembic point cache from Blender"
+    when: "static CAD/print geometry or deforming simulation caches need OBJ, STL or Alembic instead of FBX/glTF/USD"
+    depth: 1
+    source: {file: SKILL.md, section: "Format choice"}
+  - phrase: "FBX 100x armature scale, missing tangents on n-gons or blocked shape keys"
+    when: "an exported FBX imports with 100x root scale, missing tangent space or dropped blendshapes"
+    depth: 1
+    source: {file: SKILL.md, section: "Gotchas"}
+  - phrase: "glTF missing animations or EXR texture conversion"
+    when: "an exported GLB skips unlinked actions or needs export_animation_mode or image format conversion"
+    depth: 1
+    source: {file: SKILL.md, section: "Gotchas"}
+  - phrase: "verify exported GLB, FBX or USD asset"
+    when: "an export finishes and needs GLB chunk inspection or FBX/USD empty-scene re-import verification"
+    depth: 1
+    source: {file: SKILL.md, section: "Verify after export (required)"}
+  - phrase: "Roblox R15 avatar body parts, _Att attachments and _OuterCage"
+    when: "exporting a 15-part Roblox R15 character body with _Geo meshes, _Att empties, outer cages or FACS dynamic heads"
+    depth: 2
+    source: {file: references/roblox.md, section: "Avatar character bodies (R15)"}
+  - phrase: "Roblox layered clothing _InnerCage and _OuterCage"
+    when: "exporting Roblox rigid accessories or layered clothing skinned to R15 with template inner and outer cages"
+    depth: 2
+    source: {file: references/roblox.md, section: "Accessories and layered clothing"}
+  - phrase: "Roblox SurfaceAppearance maps and AlphaMode"
+    when: "preparing separate grayscale MetalnessMap, RoughnessMap, OpenGL NormalMap and AlphaMode for Roblox"
+    depth: 2
+    source: {file: references/roblox.md, section: "Textures / SurfaceAppearance"}
+  - phrase: "Unity Humanoid Mecanim T-pose rig and Hero@Clip FBX"
+    when: "exporting a Unity Humanoid skeletal rig, root motion or shared-avatar Hero@Clip animation FBX files"
+    depth: 2
+    source: {file: references/unity.md, section: "Humanoid (Mecanim) rigs"}
+  - phrase: "Unity URP Metallic-Smoothness or HDRP MaskMap channel packing"
+    when: "packing Metallic, AO, Detail and inverted-roughness Smoothness channels for Unity URP or HDRP Lit"
+    depth: 2
+    source: {file: references/unity.md, section: "Materials"}
+  - phrase: "Unreal Mannequin skeleton, Armature root drop and X-along bone axis"
+    when: "matching UE5 Manny/Quinn skeleton hierarchy, +Y facing, Armature vs root object naming or X-along bone axes"
+    depth: 2
+    source: {file: references/unreal.md, section: "Skeleton conventions"}
+  - phrase: "Unreal UCX/UBX/USP/UCP collision, SOCKET_ empties and Nanite"
+    when: "exporting Unreal static mesh collision primitives, sockets, _LOD0..N groups or dense Nanite meshes"
+    depth: 2
+    source: {file: references/unreal.md, section: "Static meshes"}
+  - phrase: "Unreal DirectX normal map green channel and ORM mask packing"
+    when: "preparing DirectX normal maps and R=AO G=Roughness B=Metallic ORM textures for Unreal"
+    depth: 2
+    source: {file: references/unreal.md, section: "Materials and textures"}
+  - phrase: "Godot import name suffixes -col, -colonly, -convcolonly, -rigid, -loop"
+    when: "tagging Blender object or animation names with Godot 4 glTF import hints or custom-property extras"
+    depth: 2
+    source: {file: references/godot-web.md, section: "Godot 4 import"}
+  - phrase: "web GLB meshopt, Draco, KTX2/Basis and three.js tone mapping"
+    when: "optimizing a web GLB with meshopt, --draco, WebP, gltf-transform ktx2 or gltfpack for three.js or Babylon.js"
+    depth: 2
+    source: {file: references/godot-web.md, section: "Web (three.js, Babylon.js, model-viewer, R3F)"}
+  - phrase: "override Blender exporter kwargs with export_asset.py --set or MCP run()"
+    when: "an export needs custom FBX, glTF or USD kwargs via --set key=value, --no-anim, --collection or Python MCP call"
+    depth: 2
+    source: {file: scripts/export_asset.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "blender-core defines the Blender 5.2+ MCP and headless CLI execution contract used to run scripts/export_asset.py."
+  - type: depends_on
+    target: blender-asset-qa
+    class: gating
+    reason: "SKILL.md requires running blender-asset-qa (with --profile roblox for Roblox) before exporting any asset."
+  - type: composes_with
+    target: blender-game-optimization
+    class: informational
+    when: ["the asset must satisfy platform triangle, draw-call, bone or texture budgets"]
+    reason: "blender-game-optimization checks and reduces geometry, materials and LODs before export."
+  - type: composes_with
+    target: blender-animation
+    class: informational
+    when: ["exporting animated armatures with constraints or IK"]
+    reason: "SKILL.md requires baking constraints and IK to action keys via blender-animation before exporting clips."
+  - type: composes_with
+    target: blender-scene-setup
+    class: informational
+    when: ["configuring per-collection exporters, scene units or library overrides"]
+    reason: "blender-scene-setup owns collection.exporters setup and scene/library organization referenced in SKILL.md."
+  - type: composes_with
+    target: blender-character-rigging
+    class: informational
+    when: ["exporting a skinned mesh or Roblox R15 rig"]
+    reason: "references/roblox.md invokes blender-character-rigging rig_check.py --profile roblox to verify bone freezes and 4-weight limits."
+  - type: composes_with
+    target: blender-facial-shapekeys
+    class: informational
+    when: ["exporting Roblox dynamic heads or FACS/ARKit morph targets and blendshapes"]
+    reason: "references/roblox.md delegates FACS and ARKit shape-key mapping to blender-facial-shapekeys."
+  - type: composes_with
+    target: blender-texture-baking
+    class: informational
+    when: ["baking procedural materials, DirectX normal maps or URP/HDRP/ORM channel-packed maps"]
+    reason: "references/unity.md and references/unreal.md rely on blender-texture-baking for packed PBR masks and DirectX normals."
+  - type: composes_with
+    target: blender-retopology-uv
+    class: informational
+    when: ["generating lightmap UV2 or packing UVs inside 0-1 before export"]
+    reason: "references/unity.md cites uv_pack.py --lightmap from blender-retopology-uv for lightmap UV2 generation."
+  - type: similar_to
+    target: blender-ue-pipeline
+    class: informational
+    when: ["the target engine is Unreal Engine 5"]
+    reason: "blender-ue-pipeline also defines Blender-to-Unreal FBX settings, UCX collision, LODs and skeleton rules, adding Git LFS and UE handoff."
+  - type: composes_with
+    target: godot-assets-pipeline
+    class: informational
+    when: ["the exported GLB or .blend is imported into a Godot 4 project"]
+    reason: "godot-assets-pipeline owns the Godot-side import pipeline that consumes the GLB and import suffixes exported here."
+  - type: similar_to
+    target: blender-3d-print
+    class: informational
+    when: ["exporting static OBJ or STL geometry for 3D printing"]
+    reason: "Format choice lists OBJ/STL for printing; blender-3d-print handles full watertightness, wall thickness and slicer-ready repair."
+scenes:
+  - id: pre-export-gate
+    type: PREPARE
+    goal: "Run QA and budget gates and satisfy the 9-point universal pre-export checklist."
+    entry_conditions: ["a Blender asset is ready to leave Blender"]
+    exit_conditions: ["QA passes and transforms, pivots, normals, materials, rigs, clips and names meet export rules"]
+    steps:
+      - id: run-pre-export-qa
+        when: "an export task begins"
+        do: "Run blender-asset-qa (with --profile roblox when targeting Roblox) and blender-game-optimization when targeting platform budgets before exporting."
+        check: "blender-asset-qa reports pass: true and platform budgets are met or explicitly accepted"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Export Pipelines"}
+      - id: apply-pre-export-checklist
+        when: "pre-export QA passes"
+        do: "Verify unit scale 1.0, applied object scale and rotation, bottom-center or origin pivot facing -Y, sharp-marked hard edges, baked image-texture Principled materials (M_*/T_*), deform-only armature with <=4 weights and root at origin, baked single-action clips (Rig_Clip) and unique ASCII names."
+        check: "all 9 checklist items hold for every target object before export runs"
+        needs: [run-pre-export-qa]
+        source: {file: SKILL.md, section: "Universal pre-export checklist"}
+  - id: select-target-pipeline
+    type: REASON
+    goal: "Pick the export format, preset and target engine conventions."
+    entry_conditions: ["the target engine or interchange format is known"]
+    exit_conditions: ["the matching engine reference is applied and the preset, format and flags are chosen"]
+    steps:
+      - id: load-engine-reference
+        when: "exporting to Roblox, Unity, Unreal, Godot or the web"
+        do: "Read only the matching engine reference file (references/roblox.md, references/unity.md, references/unreal.md or references/godot-web.md) and apply its rig, naming, collision, cage or texture-packing rules."
+        check: "target engine naming, bone, collision, cage and texture-channel rules are satisfied"
+        needs: [apply-pre-export-checklist]
+        optional: true
+        source: {file: SKILL.md, section: "Engine reference (load only the one you need)"}
+      - id: choose-format-and-preset
+        when: "target engine conventions are clear"
+        do: "Choose one export_asset.py preset (roblox, roblox_gltf, unity, unity_skeletal, unreal, unreal_skeletal, godot, web, gltf, usd) with --batch, --no-anim, --draco or --set overrides, or select wm.obj_export, wm.stl_export or wm.alembic_export for CAD/print/sim outputs."
+        check: "exact preset or operator name, selection (--objects or --collection) and output path are decided"
+        needs: [apply-pre-export-checklist]
+        source: {file: SKILL.md, section: "Format choice"}
+  - id: run-export
+    type: ACT
+    goal: "Write the exported exchange files from Blender."
+    entry_conditions: ["preset, selection and output path are chosen"]
+    exit_conditions: ["export command succeeds and writes every target file"]
+    steps:
+      - id: execute-export-script
+        when: "exporting FBX, glTF/GLB or USD"
+        do: "Run scripts/export_asset.py (via headless CLI or MCP export_asset.run) with the chosen --preset, --objects or --collection, --out and any --batch, --no-anim, --draco or --set key=value flags."
+        check: "script emits @@JSON@@ with ok: true, non-zero kb per file and no unresolved warnings"
+        needs: [choose-format-and-preset]
+        source: {file: scripts/export_asset.py}
+      - id: run-auxiliary-or-collection-export
+        when: "exporting OBJ/STL/Alembic or re-exporting Blender 4.2+ collection exporters"
+        do: "Invoke bpy.ops.wm.obj_export, wm.stl_export, wm.alembic_export or bpy.ops.wm.collection_export_all() per the chosen format or collection setup."
+        check: "operator returns FINISHED and the output file exists with non-zero size"
+        needs: [choose-format-and-preset]
+        optional: true
+        source: {file: SKILL.md, section: "Collection exporters (re-export in one click, 4.2+)"}
+      - id: post-optimize-web-glb
+        when: "delivering a web GLB that needs KTX2/Basis GPU texture compression or gltfpack"
+        do: "Run gltf-transform optimize in.glb out.glb --texture-compress ktx2 or gltfpack -cc -tc (or set export_use_gltfpack) and validate with the Khronos glTF Validator."
+        check: "optimized GLB meets web size budgets (hero <= 2-5 MB, scene <= 10-20 MB) and passes Khronos glTF Validator"
+        needs: [execute-export-script]
+        optional: true
+        source: {file: references/godot-web.md, section: "Web (three.js, Babylon.js, model-viewer, R3F)"}
+  - id: verify-export
+    type: VERIFY
+    goal: "Verify exported geometry, scale, rigs, textures and animations before handoff."
+    entry_conditions: ["the export file is written on disk"]
+    exit_conditions: ["script output, round-trip re-import and engine checks pass"]
+    steps:
+      - id: inspect-export-result
+        when: "scripts/export_asset.py completes"
+        do: "Check ok, file size (kb), warnings and (for .glb) the parsed summary (nodes, meshes, materials, images, animations, skins, tris, extensions, animation_names) against expectations."
+        check: "every expected mesh, material, image, skin, animation and extension count matches the source asset"
+        needs: [execute-export-script]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Verify after export (required)"}
+      - id: roundtrip-reimport-fbx-usd
+        when: "the exported format is FBX or USD"
+        do: "Re-import the file into an empty Blender scene with import_scene.fbx or wm.usd_import and inspect dimensions, armature scale and action count."
+        check: "dimensions match source, armature scale is 1 (not 100) and action count matches expected clips"
+        needs: [execute-export-script]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Verify after export (required)"}
+      - id: verify-in-engine
+        when: "the asset is imported into the target engine"
+        do: "Check scale against the engine reference (UE mannequin 180 cm, Unity capsule 2 m, Roblox character 5 studs), smoothing/normals, normal map green channel and animation root motion."
+        check: "reference scale, normals, normal-map green channel and root motion match target engine conventions"
+        needs: [inspect-export-result]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Verify after export (required)"}
+  - id: recover-export-issues
+    type: RECOVER
+    goal: "Fix common scale, tangent, shape-key, animation and orientation defects found during verification."
+    entry_conditions: ["export_asset.py emits warnings or round-trip/engine verification fails"]
+    exit_conditions: ["the underlying Blender scene or export flag issue is fixed and re-exported cleanly"]
+    steps:
+      - id: fix-export-gotchas
+        when: "verification finds 100x root scale, broken tangents, missing animations, dropped shape keys, wrong UE facing or linked-library blockers"
+        do: "Triangulate n-gons before FBX use_tspace, keep bake_space_transform off for armatures, link glTF actions via slots/NLA or adjust export_animation_mode, apply modifiers before Armature for FBX shape keys, make linked library data local/overridden when edits are needed, or rotate UE armatures +/-90 deg around Z and apply before re-exporting."
+        check: "re-running scripts/export_asset.py and round-trip verification passes with 0 warnings and correct scale/orientation"
+        needs: [inspect-export-result]
+        optional: true
+        source: {file: SKILL.md, section: "Gotchas"}
+topics:
+  - id: roblox-units-and-mesh-rules
+    title: "Roblox units, MeshParts and rigging rules"
+    triggers: ["1 stud 0.28 m", "Roblox 20000 tris", "RenderFidelity Automatic", "CollisionFidelity", "roblox_gltf"]
+    summary: "1 stud ~= 0.28 m; presets roblox (FBX Unit Scale, embedded textures) and roblox_gltf; one animation per file; <=20k watertight tris, 1 UV set in 0-1, frozen bones with <=4 weights and no weights on Root."
+    source: {file: references/roblox.md, section: "Units and export"}
+  - id: roblox-surface-appearance
+    title: "Roblox SurfaceAppearance and texture maps"
+    triggers: ["SurfaceAppearance", "ColorMap NormalMap MetalnessMap RoughnessMap", "EmissiveMaskContent", "AlphaMode TintMask"]
+    summary: "Separate grayscale MetalnessMap/RoughnessMap/EmissiveMaskContent (no packed ORM), OpenGL tangent-space NormalMap, size guidance 256-1024 (max 4096, Marketplace 2048) and AlphaMode (Overlay, Transparency, TintMask, Opaque)."
+    source: {file: references/roblox.md, section: "Textures / SurfaceAppearance"}
+  - id: roblox-r15-avatars-and-cages
+    title: "Roblox R15 avatar bodies and dynamic heads"
+    triggers: ["R15 _Geo", "_Att attachments", "_OuterCage", "HumanoidRigDescription", "dynamic heads FACS"]
+    summary: "15 watertight _Geo meshes totaling <=10,742 tris (DynamicHead 4,000), facing +Z up +Y in Roblox space, R15 skeleton from Root/LowerTorso at origin, _Att attachment empties, _OuterCage per part, Marketplace rules and FACS poses."
+    source: {file: references/roblox.md, section: "Avatar character bodies (R15)"}
+  - id: roblox-accessories-layered-clothing
+    title: "Roblox rigid accessories and layered clothing"
+    triggers: ["_InnerCage _OuterCage", "layered clothing 4000 tris", "Accessory Fitting Tool"]
+    summary: "Rigid accessories and layered clothing <=4,000 tris and <=1024 textures; layered clothing uses unmodified template _InnerCage and _OuterCage, skins to R15 bone names and validates in Studio Accessory Fitting Tool."
+    source: {file: references/roblox.md, section: "Accessories and layered clothing"}
+  - id: unity-fbx-and-humanoid
+    title: "Unity FBX settings and Humanoid Mecanim rigs"
+    triggers: ["Unity FBX All", "bake_space_transform", "Bake Axis Conversion", "Mecanim 15 bones", "T-pose Hips"]
+    summary: "FBX All, Forward -Z Up Y; bake_space_transform=True only for static meshes (never armatures, use Bake Axis Conversion in Unity); Humanoid needs >=15 bones in T-pose rooted at Hips with optional root-motion parent."
+    source: {file: references/unity.md, section: "Humanoid (Mecanim) rigs"}
+  - id: unity-clips-materials-lod
+    title: "Unity clips, URP/HDRP maps, lightmaps and LODs"
+    triggers: ["Hero@Run.fbx", "URP Metallic Smoothness", "HDRP MaskMap", "X_LOD0/1/2", "glTFast"]
+    summary: "Share avatars with Hero@Clip.fbx or bake_anim_use_all_actions; pack URP Metallic(R)+Smoothness(A) and HDRP MaskMap(R=M,G=AO,B=Detail,A=Smoothness); ship UV2 lightmaps, X_LOD0/1/2 auto-LODs and glTFast for glTF."
+    source: {file: references/unity.md, section: "Materials"}
+  - id: unreal-fbx-and-skeleton
+    title: "Unreal FBX settings and Mannequin skeleton"
+    triggers: ["FBX Units Scale UE", "Armature dropped root bone", "UE5 Manny Quinn", "primary_bone_axis X"]
+    summary: "FBX Units Scale avoids 100x root scale; Face smoothing, triangles and tangents on; naming the armature object Armature lets UE drop it so the first bone becomes root; match Manny/Quinn hierarchy, +Y asset facing and optional X-along bones."
+    source: {file: references/unreal.md, section: "Skeleton conventions"}
+  - id: unreal-static-collision-nanite
+    title: "Unreal static meshes, collision, sockets and Nanite"
+    triggers: ["UCX_ UBX_ USP_ UCP_", "SOCKET_ empties", "Nanite dense geometry", "Preserve Area foliage"]
+    summary: "Export convex UCX_ (<=255 verts), UBX_, USP_, UCP_ hulls, _LOD0..N meshes and SOCKET_ empties in the same FBX; Nanite supports dense opaque/masked static meshes without LODs or normal bakes (skinned experimental in 5.5+)."
+    source: {file: references/unreal.md, section: "Static meshes"}
+  - id: unreal-materials-and-animation
+    title: "Unreal DirectX normals, ORM packing and animation"
+    triggers: ["DirectX Flip Green Channel", "ORM R=AO G=Roughness B=Metallic", "T_Asset_BC _N _ORM", "UE Root Motion"]
+    summary: "Use DirectX normal maps (--directx or Flip Green Channel), linear ORM masks (R=AO, G=Roughness, B=Metallic, compression Masks), T_/M_/MI_ naming, per-clip FBX against existing Skeleton, root-bone root motion and morph targets."
+    source: {file: references/unreal.md, section: "Materials and textures"}
+  - id: godot-gltf-and-import-hints
+    title: "Godot 4 glTF basics and import suffixes"
+    triggers: ["godot preset export_extras", "-col -colonly -convcolonly", "-rigid -navmesh -noimp", "-loop -cycle", "SkeletonProfileHumanoid"]
+    summary: "glTF 2.0 Y-up meters with Principled BSDF pbrMetallicRoughness (G=roughness, B=metallic, R=AO via glTF Material Output), KHR extensions, extras metadata, Godot object/animation name suffixes, auto-LODs and SkeletonProfileHumanoid."
+    source: {file: references/godot-web.md, section: "Godot 4 import"}
+  - id: web-glb-compression-and-threejs
+    title: "Web GLB compression, budgets and three.js setup"
+    triggers: ["web preset meshopt WebP", "--draco DRACOLoader", "gltf-transform ktx2", "gltfpack", "SRGBColorSpace NeutralToneMapping"]
+    summary: "web preset uses GLB + meshopt + WebP q85 (--draco switches to Draco); target hero <=2-5 MB and scene <=10-20 MB; further optimize with gltf-transform ktx2 or gltfpack; configure three.js SRGBColorSpace and AgX/Neutral tone mapping."
+    source: {file: references/godot-web.md, section: "Web (three.js, Babylon.js, model-viewer, R3F)"}
+  - id: export-asset-script-contract
+    title: "scripts/export_asset.py presets, flags and JSON output"
+    triggers: ["export_asset.py", "--preset --collection --batch", "--no-anim --draco --set", "glb_summary", "@@JSON@@"]
+    summary: "CLI and MCP run() contract across 10 presets; gathers children and parent armatures, warns on unapplied scale and FBX n-gon tangents, moves batch roots to origin during export and parses .glb JSON chunks without re-importing."
+    source: {file: scripts/export_asset.py}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "references/roblox.md states 'Bake Animation off unless exporting a clip. That's preset roblox', but PRESETS['roblox'] in scripts/export_asset.py inherits bake_anim=True from FBX_BASE unless --no-anim is passed."
+    target: scripts/export_asset.py
+  - code: conflict
+    severity: medium
+    detail: "references/unreal.md and scripts/export_asset.py prescribe apply_scale_options='FBX_SCALE_UNITS' (FBX Units Scale) for Unreal FBX export, while catalog neighbor blender-ue-pipeline prescribes Apply Scalings = FBX All."
+    target: blender-ue-pipeline
+  - code: near_duplicate
+    severity: medium
+    detail: "references/unreal.md and the unreal/unreal_skeletal presets overlap substantially with blender-ue-pipeline on Unreal Engine 5 FBX settings, units, axes, UCX/UBX/USP/UCP collision, SOCKET_ empties, LODs, smoothing, triangulation and skeleton root rules; neither skill cross-references the other."
+    target: blender-ue-pipeline
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md ends at post-export verification and gotchas with no finalize step defining what export paths, preset, summary counts or warnings to report at handoff."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The 1,024-byte description omits deep branches: Blender 4.2+ collection exporters, OBJ/STL/Alembic formats, Godot import name suffixes (-col/-colonly/-convcolonly/-rigid/-loop), Unreal SOCKET_ empties and DirectX/ORM packing, Unity URP/HDRP channel packing and Hero@Clip naming, and web KTX2/gltfpack post-optimization."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "references/unity.md cites uv_pack.py --lightmap without naming its owning skill (blender-retopology-uv), and references/unreal.md cites --directx baking without naming blender-texture-baking."
+    target: references/unity.md

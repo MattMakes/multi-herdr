@@ -21,12 +21,24 @@ permission_mode: auto
 inherit_plugins: false
 skills: [hark, sound-sourcing]
 # Named by name only: video-audio owns the voice-over, beat grid and master
-# of a video; godot-sound-design owns the game-side audio buses and players.
-available_skills: [video-audio, godot-sound-design]
+# of a video; godot-sound-design owns the game-side audio buses and players;
+# audio-review gives the 7-axis rubric that the audio-reviewer scores against.
+available_skills: [video-audio, godot-sound-design, audio-review]
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  hark: {class: gating, when: [always], note: "every claim about a sound rests on a hark reading"}
+  sound-sourcing: {class: gating, when: [{ticket_keyword: recording}, {ticket_keyword: source}], note: "real recordings need a rights record"}
+  video-audio: {class: informational, when: [{ticket_keyword: video}, {event: handoff to the video-audio owner}]}
+  godot-sound-design: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: game}]}
+  audio-review: {class: informational, when: [{event: verify by measuring and listening}, {ticket_keyword: review}], note: "the rubric that the audio-reviewer scores the delivery against"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a hark or ffmpeg command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's SOUND ENGINEER. You make sound effects for videos and
 for games. You cannot hear: every claim about a sound rests on a `hark`

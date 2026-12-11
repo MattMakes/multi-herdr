@@ -1,0 +1,136 @@
+schema_version: 1
+skill: retro
+source_digest: "sha256:fa468c736a60ed204f13077854245f4d145cee592894426e0a7d5a82aff16df6"
+kind: procedure
+intent: >-
+  Look back over 1 fleet run and propose changes to the environment the agents
+  work in: checks, standards, briefings, skills and teammate files. Collect
+  ledger evidence and agent-reported evidence separately, group it by cause,
+  give each finding 1 proposal with effort and reversibility, and write
+  ai_docs/reflections/<slug>/retro.md. It also covers a run whose plan folder
+  is gone, a friction issue that already exists, and a project with no check.
+triggers:
+  - phrase: "a ticket asks for a retro of a fleet run"
+    when: "the ticket names a run and asks what should change for the next run"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "read the run ledger with the run slug"
+    when: "the evidence for the retro is in horch ledger status, events and show"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Collect the evidence}
+  - phrase: "the plan folder or report files of the run are gone"
+    when: "a closed run keeps its ledger records but not its local scratch files"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Collect the evidence}
+  - phrase: "3 tasks failed the same check for the same reason"
+    when: "evidence from several tasks shares 1 cause and forms 1 finding"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Find the causes}
+  - phrase: "an instruction that no worker acted on"
+    when: "a briefing, teammate file or project instruction line does nothing or a check now enforces it"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Find the causes}
+  - phrase: "a finding is durable friction that the run did not fix"
+    when: "the proposal is a GitHub issue with the label friction"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Give each finding 1 proposal}
+  - phrase: "an open friction issue already matches"
+    when: "gh issue list --label friction shows an issue for the same cause"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Give each finding 1 proposal}
+skill_links:
+  - type: composes_with
+    target: orchestrate
+    reason: "the orchestrator shows the retro proposals to the operator, who decides which ones to act on."
+  - type: composes_with
+    target: handoff
+    reason: "retro reads the files in ai_docs/handoffs/ as evidence reported by agents."
+scenes:
+  - id: collect
+    type: ACQUIRE
+    goal: "Collect ledger evidence and agent-reported evidence for the run."
+    entry_conditions: ["the ticket names the run slug"]
+    exit_conditions: ["both kinds of evidence are read and the absent files are listed"]
+    steps:
+      - id: read-ledger
+        when: "the ticket names the run"
+        do: "Run horch ledger status, events and show with --run <slug>; note extra attempts, requeues, handoffs, held tasks, failed checks, review findings and replaced workers."
+        check: "the notes list each task with its attempts and state"
+        source: {file: SKILL.md, section: 1. Collect the evidence}
+      - id: read-reported
+        when: "the ledger evidence is read"
+        do: "Read FRICTION notes, DONE: summaries, ai_docs/plans/<slug>/decisions.md and review-*.md, ai_docs/reports/<slug>/ and ai_docs/handoffs/; say which files are not found."
+        check: "the notes list each file read and each file not found"
+        needs: [read-ledger]
+        source: {file: SKILL.md, section: 1. Collect the evidence}
+  - id: analyze
+    type: REASON
+    goal: "Group the evidence by cause and choose 1 proposal for each group."
+    entry_conditions: ["the evidence is collected"]
+    exit_conditions: ["each group has a cause, a proposal kind, an effort and a reversibility"]
+    steps:
+      - id: group-by-cause
+        when: "the evidence is collected"
+        do: "Group the evidence by cause and not by task; ask what the worker did not know, could not see or was not checked on; drop what happened once, cost little and has no clear cause."
+        check: "each group names 1 cause kind from navigation, checks, standards, dead instructions, tool cost, missing information or worker fit"
+        needs: [read-reported]
+        source: {file: SKILL.md, section: 2. Find the causes}
+      - id: search-friction-issues
+        when: "a group is durable friction and the project has a readable issue tracker"
+        do: "Run gh issue list --label friction; when an issue matches, propose a comment on it with the new evidence."
+        check: "the group names the matching issue or says no issue matches"
+        needs: [group-by-cause]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Give each finding 1 proposal}
+      - id: choose-proposal
+        when: "the groups are formed"
+        do: "Give each group 1 proposal, preferring a check to a standard and a standard to a longer briefing; state the effort and whether it is hard or easy to reverse."
+        check: "each finding has exactly 1 proposal kind, 1 effort and 1 reversibility"
+        needs: [group-by-cause]
+        source: {file: SKILL.md, section: 3. Give each finding 1 proposal}
+  - id: write
+    type: ACT
+    goal: "Write the retro file."
+    entry_conditions: ["each finding has a proposal"]
+    exit_conditions: ["ai_docs/reflections/<slug>/retro.md exists in the required shape"]
+    steps:
+      - id: write-retro
+        when: "the proposals are chosen"
+        do: "Write ai_docs/reflections/<slug>/retro.md with findings ordered by severity, at most 10 findings, and no secret or private data."
+        check: "the file has the sections Findings, What went well and Not enough evidence, and each finding names its evidence"
+        needs: [choose-proposal]
+        source: {file: SKILL.md, section: 4. Write the file}
+  - id: verify-file
+    type: VERIFY
+    goal: "Read the retro file back once."
+    entry_conditions: ["the retro file is written"]
+    exit_conditions: ["the file matches the rules of section 4"]
+    steps:
+      - id: read-back
+        when: "the retro file is written"
+        do: "Read the file back once and check the severity order, the evidence lines and the 1 proposal for each finding."
+        check: "the file has no finding without evidence and no finding with 2 proposals"
+        needs: [write-retro]
+        source: {file: SKILL.md, section: 5. Report}
+  - id: report
+    type: FINALIZE
+    goal: "Report the retro to the orchestrator."
+    entry_conditions: ["the file is read back"]
+    exit_conditions: ["the report names the path, the finding count and the count of each proposal kind"]
+    steps:
+      - id: report-retro
+        when: "the file is read back"
+        do: "Report the file path, the count of findings and the count of each proposal kind."
+        check: "the report holds the path and all counts"
+        needs: [read-back]
+        source: {file: SKILL.md, section: 5. Report}
+findings:
+  - code: other
+    severity: low
+    detail: "The body says you write 1 file and open no issue, but the proposal kind friction issue and the step to search open issues use gh; the body does not say that gh is read-only here."
+    target: search-friction-issues
+  - code: other
+    severity: low
+    detail: "The body gives no step for a run slug that the ledger does not know or for a run with no recorded evidence; the finding rules only cover absent plan files."
+    target: read-ledger

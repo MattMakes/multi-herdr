@@ -1,0 +1,247 @@
+schema_version: 1
+skill: make-videos
+source_digest: "sha256:c4fbfce46b1dd524bd266aebe2293f842aebb15a9968720e5752f1f8ff6d14d4"
+kind: workflow
+intent: >-
+  Turn a game's git history into a series of short promotional videos for
+  players. Plan the series from milestones, hold 2 operator gates (the plan
+  table and the scripts), queue script tickets for opus, and hand rendering to
+  the orchestrate video pipeline. It also covers updating an existing series:
+  a change to 1 episode, a new cut, a series-wide rule change, or new episodes
+  for later commits. The studio logo intro and the short-cut exception are
+  handled in the render step.
+triggers:
+  - phrase: "make videos"
+    when: "the operator asks for promotional or devblog videos of a game from its git history"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "devblog or milestone video"
+    when: "the operator names a devblog, a milestone video or a devblog/ folder in a game project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "update the videos"
+    when: "devblog/00-index.md exists and the operator wants new episodes after more commits"
+    depth: 1
+    source: {file: SKILL.md, section: "7. Update a series"}
+  - phrase: "also on Steam"
+    when: "the operator asks for a new cut of episodes that exist"
+    depth: 1
+    source: {file: SKILL.md, section: "7. Update a series"}
+  - phrase: "change the rules for the whole series"
+    when: "the operator changes a video rule that touches every episode"
+    depth: 1
+    source: {file: SKILL.md, section: "7. Update a series"}
+  - phrase: "write a script cutdown for a vertical video"
+    when: "the series needs a 15 s to 30 s social vertical script"
+    depth: 2
+    source: {file: references/script-format.md, section: Packaging}
+  - phrase: "check a script against the video rules"
+    when: "a script needs the audience, logo, narration budget or accuracy rules"
+    depth: 2
+    source: {file: references/video-rules.md, section: "Audiences and logos"}
+skill_links:
+  - type: depends_on
+    class: gating
+    target: orchestrate
+    reason: "Step 6 follows references/video-pipeline.md of orchestrate, which owns every production rule."
+  - type: depends_on
+    class: gating
+    target: video-produce
+    reason: "The video-* teammates and skills render each cut; video-produce runs the production around a request."
+  - type: composes_with
+    class: informational
+    target: video-qa
+    reason: "The critic pass in step 6 decides whether a cut counts as a rendered master."
+  - type: composes_with
+    class: informational
+    target: video-capture
+    reason: "The capture list in the production notes feeds the capture seat."
+  - type: similar_to
+    class: informational
+    target: game-highlight-reel
+    reason: "Both make gameplay videos of a Godot game; make-videos plans an episode series from git history, game-highlight-reel makes a single reel."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Decide whether the series is new or an update."
+    entry_conditions: ["the operator asks for videos of a game"]
+    exit_conditions: ["the path is new series (steps 1 to 6) or update (step 7)"]
+    steps:
+      - id: detect-series
+        when: "a video request arrives for a game project"
+        do: "Look for devblog/00-index.md; absent means new series, present means read it and update."
+        check: "the new or update path is named"
+        source: {file: SKILL.md, section: "0. New series or update"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Learn the game and its history."
+    entry_conditions: ["the path is new series or the update has new commits"]
+    exit_conditions: ["the milestones are grouped into contiguous episodes"]
+    steps:
+      - id: read-game
+        when: "a new series starts"
+        do: "Read the README, docs, design notes and store copy to learn what the game is and what makes it fun."
+        check: "the game's player-facing appeal is stated"
+        needs: [detect-series]
+        source: {file: SKILL.md, section: "1. Understand the game"}
+      - id: read-history
+        when: "the game is understood"
+        do: "Run git log --first-parent --reverse --date=short --stat; read all reachable commits when first-parent is too thin; queue 1 researcher task for a long history."
+        check: "every commit has a player-facing meaning"
+        needs: [read-game]
+        source: {file: SKILL.md, section: "1. Understand the game"}
+  - id: reason
+    type: REASON
+    goal: "Group commits into milestones and plan the series."
+    entry_conditions: ["the history is read"]
+    exit_conditions: ["each commit sits in exactly 1 episode and ranges are contiguous"]
+    steps:
+      - id: group-milestones
+        when: "the history is read"
+        do: "Group commits into milestones; fold refactors and small fixes into the earlier episode; aim for 4 to 8 episodes."
+        check: "every commit is in exactly 1 contiguous episode"
+        needs: [read-history]
+        source: {file: SKILL.md, section: "2. Group commits into milestones"}
+  - id: gate-plan
+    type: VERIFY
+    goal: "Get the operator's OK on the plan table and series decisions."
+    entry_conditions: ["milestones are grouped"]
+    exit_conditions: ["the operator approved and devblog/00-index.md exists"]
+    steps:
+      - id: show-plan-table
+        when: "milestones are grouped and no script exists"
+        do: "Show the plan table, name the studio, ask for Format, Cuts, Call to action and Voice, then end the turn."
+        check: "no script is written before the operator's OK"
+        needs: [group-milestones]
+        source: {file: SKILL.md, section: "3. Operator gate 1: the plan table"}
+      - id: write-index
+        when: "the operator approved the plan"
+        do: "Write devblog/00-index.md in the script-format index format with each episode planned."
+        check: "the index holds the series decisions and 1 row per episode"
+        needs: [show-plan-table]
+        source: {file: references/script-format.md, section: "The index: devblog/00-index.md"}
+  - id: scripts
+    type: ACT
+    goal: "Have the scripts written and checked."
+    entry_conditions: ["the index exists"]
+    exit_conditions: ["every script passes the step 4 checks and is scripted"]
+    steps:
+      - id: queue-script-tickets
+        when: "the index exists"
+        do: "Queue 1 opus ticket per episode that owns devblog/<NN>-<slug>.md and names the plan table, commits, decisions and both reference read commands."
+        check: "each ticket owns 1 episode file"
+        needs: [write-index]
+        source: {file: SKILL.md, section: "4. Write the scripts"}
+      - id: check-scripts
+        when: "a script is finished"
+        do: "Check purpose, hero moment, openings and endings, narration budget, jargon, fresh hooks and claims; send a failed script back as a fix ticket."
+        check: "each script passes every step 4 check"
+        needs: [queue-script-tickets]
+        source: {file: SKILL.md, section: "4. Write the scripts"}
+      - id: mark-scripted
+        when: "a script passes the checks"
+        do: "Set the episode to scripted."
+        check: "the index status reads scripted"
+        needs: [check-scripts]
+        source: {file: SKILL.md, section: "4. Write the scripts"}
+  - id: gate-scripts
+    type: VERIFY
+    goal: "Get the operator's OK on the scripts."
+    entry_conditions: ["scripts are scripted"]
+    exit_conditions: ["approved episodes are set to approved"]
+    steps:
+      - id: show-script-table
+        when: "scripts are scripted"
+        do: "Show 1 table of episode, script file, runtimes, hook, hero moment and first title, list [inferred] flags, then end the turn."
+        check: "no production starts before the operator's OK"
+        needs: [mark-scripted]
+        source: {file: SKILL.md, section: "5. Operator gate 2: the scripts"}
+      - id: mark-approved
+        when: "the operator approved the scripts"
+        do: "Set each approved episode to approved."
+        check: "the index status reads approved"
+        needs: [show-script-table]
+        source: {file: SKILL.md, section: "5. Operator gate 2: the scripts"}
+  - id: render
+    type: ACT
+    goal: "Render each approved cut."
+    entry_conditions: ["episodes are approved"]
+    exit_conditions: ["each requested cut has a critic-passed master or a named failure"]
+    steps:
+      - id: build-logo-intro
+        when: "a social main cut needs the studio logo intro or a Steam cut needs the logo still"
+        do: "Build the studio logo intro once as its own unit, or reuse the file the index names, and record it in the index."
+        check: "the index Studio logo row names the intro and the still"
+        needs: [mark-approved]
+        optional: true
+        source: {file: SKILL.md, section: "6. Render"}
+      - id: render-cuts
+        when: "episodes are approved"
+        do: "Follow orchestrate references/video-pipeline.md; 1 cut is 1 production; put script path, cut, Format, aspect, call to action and voice in each request."
+        check: "each production request holds those 6 items"
+        needs: [mark-approved]
+        source: {file: SKILL.md, section: "6. Render"}
+      - id: short-cut-exception
+        when: "a short social main cut opens with the studio logo intro"
+        do: "Write 1 line in qa/accepted-exceptions.md before critic round 1; give vertical and Steam cuts no such line."
+        check: "the exception line exists only for short social main cuts"
+        needs: [render-cuts]
+        optional: true
+        source: {file: SKILL.md, section: "6. Render"}
+  - id: update
+    type: RECOVER
+    goal: "Change an existing series."
+    entry_conditions: ["devblog/00-index.md exists and the operator asks for a change"]
+    exit_conditions: ["touched scripts are scripted, approved and rendered, or new commits are reported as unassigned"]
+    steps:
+      - id: route-update
+        when: "devblog/00-index.md exists"
+        do: "Read the index and the top block of every episode; take the first row of the update table that matches the request."
+        check: "1 update row is chosen"
+        needs: [detect-series]
+        optional: true
+        source: {file: SKILL.md, section: "7. Update a series"}
+      - id: apply-update-rules
+        when: "a script changes in an update"
+        do: "Ask for missing series decisions, queue opus tickets, set the episode to scripted, name stale masters at gate 2 and never renumber or move ranges."
+        check: "no episode is renumbered and every touched episode meets the current rules"
+        needs: [route-update]
+        optional: true
+        source: {file: SKILL.md, section: "7. Update a series"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the series state."
+    entry_conditions: ["rendering ended or the update stopped"]
+    exit_conditions: ["the Done means list holds"]
+    steps:
+      - id: record-rendered-cuts
+        when: "the critic passes a cut"
+        do: "Add the cut to Rendered cuts of its episode and deliver the masters as the recipe says."
+        check: "Rendered cuts names only masters that match the approved script"
+        needs: [render-cuts]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "6. Render"}
+      - id: report-done
+        when: "the work ends"
+        do: "Confirm the index status, commit coverage, episode file contents and gates; name each cut that did not pass the critic and why."
+        check: "every Done means item holds or the report names the gap"
+        needs: [record-rendered-cuts]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Done means}
+findings:
+  - code: other
+    severity: low
+    detail: "Step 6 names the orchestrate file references/video-pipeline.md and the video-* skills without naming one entry skill; the exact rendering skill (video-produce or a video-* teammate) is not stated."
+    target: render-cuts
+  - code: untriggered_step
+    severity: low
+    detail: "The unnamed 'batch workflow' for 2 or more productions in step 6 has no trigger condition or command in the body."
+    target: render-cuts
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names new series, new episodes and changes, but not the add-a-cut and series-wide rule-change branches of step 7."
+    target: route-update
+  - code: missing_verify
+    severity: low
+    detail: "The body has no check that the series Format (short or long) matches the cut lengths before render; only the script checks of step 4 cover length."
+    target: check-scripts

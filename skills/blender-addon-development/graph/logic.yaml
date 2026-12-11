@@ -1,0 +1,216 @@
+schema_version: 1
+skill: blender-addon-development
+source_digest: "sha256:898168aa80844302bbb57983a35751976292b598c6d1ffc50a6190a582b355b8"
+kind: procedure
+intent: >-
+  Build a Blender 5.x add-on as an extension: copy the template, fill the
+  blender_manifest.toml, write prefixed operator, panel, menu, property group
+  and preferences classes, validate, build and install with the blender CLI,
+  and test headless. Deep branches cover bpy.props rules after 5.0, wheels
+  and permissions, modal and timer long tasks, persistent handlers, keymaps,
+  gpu overlay drawing without bgl, translations, publishing to
+  extensions.blender.org and the 5.0 to 5.2 API gotchas.
+triggers:
+  - phrase: "create or fix a Blender add-on, tool or UI"
+    when: "the task builds or repairs a Blender add-on, operator, panel or tool"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "blender_manifest.toml fields or extension validate error"
+    when: "the manifest id, version, license, tagline or blender_version_min needs a value or fix"
+    depth: 1
+    source: {file: SKILL.md, section: Procedure}
+  - phrase: "operator, panel, menu or property group class naming"
+    when: "a new Blender class needs a bl_idname or a prefix such as MYTOOL_OT_"
+    depth: 1
+    source: {file: SKILL.md, section: Procedure}
+  - phrase: "bpy.props after 5.0, scene[\"prop\"] no longer works"
+    when: "a property is read as a dict entry, needs READ_ONLY, or needs get_transform and set_transform"
+    depth: 1
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "bundle Python wheels, no pip install at runtime"
+    when: "the add-on needs a third-party Python package"
+    depth: 1
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "network or file permission for an extension"
+    when: "the add-on reads files, uses the network, clipboard, camera or microphone"
+    depth: 1
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "operator undo, poll and redo panel"
+    when: "an operator must give 1 undo step, guard its context or report to the user"
+    depth: 1
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "gpu overlay drawing, bgl removed"
+    when: "the add-on draws in the viewport or draws a texture"
+    depth: 2
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "modal operator with a timer or chunked bpy.app.timers work"
+    when: "a task runs for seconds and must not block the UI"
+    depth: 2
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "persistent handler, keymap or translation registration"
+    when: "the add-on adds a depsgraph handler, a shortcut or a translation dictionary"
+    depth: 2
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "unregister leaks or reload failures"
+    when: "disabling and re-enabling the add-on leaves classes, menus, handlers or keymaps behind"
+    depth: 2
+    source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - phrase: "publish to extensions.blender.org"
+    when: "the built zip goes to the Blender extensions platform"
+    depth: 1
+    source: {file: SKILL.md, section: "Publishing (extensions.blender.org)"}
+  - phrase: "crash after undo or file load with stored ID reference"
+    when: "Python globals hold a bpy.types.ID, or context.scene is None in a draw function"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "5.2 API change such as active_asset_library or template_palette"
+    when: "the add-on uses a Blender 5.0, 5.1 or 5.2 changed or removed API"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md says the execution model is in blender-core."
+  - type: composes_with
+    target: blender-geometry-nodes
+    when: ["the add-on reads Geometry Nodes properties.inputs and needs blender_version_min 5.2.0"]
+    reason: "step 1 names the GN properties.inputs API as the case for blender_version_min 5.2.0."
+  - type: similar_to
+    target: blender-pipeline-automation
+    reason: "both script Blender with bpy and the CLI; the add-on skill ships an installable extension."
+  - type: composes_with
+    target: blender-export-pipelines
+    when: ["the add-on wraps an import or export step"]
+    reason: "the add-on owns the operator and manifest; the export skill owns the format rules."
+  - type: similar_to
+    target: godot-addon-development
+    reason: "both package an editor add-on for a different host; compare only the packaging and unregister discipline."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Start from the validated template with a correct manifest."
+    entry_conditions: ["the task creates or changes a Blender add-on"]
+    exit_conditions: ["the manifest holds a final id, version, license and blender_version_min"]
+    steps:
+      - id: copy-template
+        when: "a new add-on starts"
+        do: "Copy assets/addon_template/ and set id (lowercase underscores, permanent), name, tagline (no trailing period, 64 chars at most), maintainer, version (semver), license (SPDX) and blender_version_min."
+        check: "blender_manifest.toml has all required fields and the id is lowercase with underscores"
+        source: {file: SKILL.md, section: Procedure}
+      - id: declare-deps-permissions
+        when: "the add-on uses wheels, files, network, clipboard, camera or microphone"
+        do: "List wheels under wheels = [...] with platforms = [...] when they are platform-specific, and declare each permission with a reason."
+        check: "the manifest lists every wheel and every permission the code uses"
+        needs: [copy-template]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - id: write
+    type: ACT
+    goal: "Write extension-era classes that register and unregister cleanly."
+    entry_conditions: ["the manifest exists"]
+    exit_conditions: ["operators, panels, menus and properties follow the 5.x rules"]
+    steps:
+      - id: name-classes
+        when: "a class is added"
+        do: "Use the prefixes MYTOOL_OT_, _PT_, _MT_, _PG_, _AP_ and _UL_, and name operator bl_idname my_tool.verb_noun."
+        check: "every class and bl_idname follows the prefix convention"
+        needs: [copy-template]
+        source: {file: SKILL.md, section: Procedure}
+      - id: apply-extension-rules
+        when: "code is written"
+        do: "Use relative imports, bl_idname = __package__ for preferences, no bl_info, attribute access for bpy.props, undo and poll on operators, and no network or file access at register time."
+        check: "no bl_info, no absolute self-import and no import-time network call exists in the code"
+        needs: [name-classes]
+        source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+      - id: long-tasks-and-draw
+        when: "the add-on runs long work, handlers, keymaps, translations or viewport drawing"
+        do: "Use a modal operator with wm.event_timer_add or chunked bpy.app.timers, persistent handlers, keymaps in wm.keyconfigs.addon, and gpu with gpu_extras.batch instead of bgl."
+        check: "no work blocks the UI for seconds and no bgl import exists"
+        needs: [apply-extension-rules]
+        optional: true
+        source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+      - id: unregister-reverse
+        when: "register code exists"
+        do: "Unregister classes, props, menus, handlers, timers, keymaps and draw handlers in reverse order."
+        check: "each item that register adds has a matching removal in unregister"
+        needs: [apply-extension-rules]
+        source: {file: SKILL.md, section: "Rules (extension-era, 5.x)"}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the extension validates, builds, installs and works headless."
+    entry_conditions: ["the code is written"]
+    exit_conditions: ["validate and build exit 0 and the headless test passes"]
+    steps:
+      - id: validate-build
+        when: "the code is written"
+        do: "Run blender --command extension validate ./my_tool, then extension build --source-dir ./my_tool --output-dir ./dist."
+        check: "both commands exit 0 and a zip exists in ./dist"
+        needs: [unregister-reverse]
+        source: {file: SKILL.md, section: Procedure}
+      - id: install-file
+        when: "the zip is built"
+        do: "Run blender --command extension install-file -r user_default -e ./dist/my_tool-1.0.0.zip."
+        check: "the command exits 0 and the add-on is listed as installed"
+        needs: [validate-build]
+        optional: true
+        source: {file: SKILL.md, section: Procedure}
+      - id: headless-test
+        when: "the add-on has operators"
+        do: "Register the package in-process, call operators with temp_override and assert on data."
+        check: "the headless test exits 0 and asserts on scene data, not only on the return value"
+        needs: [validate-build]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: recover
+    type: RECOVER
+    goal: "Fix the known 5.x failures."
+    entry_conditions: ["register, reload, undo or an import fails"]
+    exit_conditions: ["the failure is gone and the test passes again"]
+    steps:
+      - id: fix-gotchas
+        when: "register_class fails, a crash follows undo or file load, or a removed module import fails"
+        do: "Use : not = for property annotations, store names or session_uid instead of ID references, guard context.scene, and drop imports of the private 5.0 modules."
+        check: "the add-on registers, reloads and survives undo in the headless test"
+        needs: [headless-test]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand over a publishable zip."
+    entry_conditions: ["validate, build and test pass"]
+    exit_conditions: ["the zip meets the platform requirements"]
+    steps:
+      - id: publish-checks
+        when: "the extension goes to extensions.blender.org"
+        do: "Check for a valid manifest, a GPL-compatible license, no obfuscated code, no bundled binaries without source and declared permissions; use a higher version for each update."
+        check: "each of the 5 platform requirements is true and the version is higher than the last upload"
+        needs: [validate-build]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Publishing (extensions.blender.org)"}
+findings:
+  - code: dead_command_ref
+    severity: medium
+    detail: "Procedure step 4 points to tests/test_addon.py in this repo, which is not in the skill folder, so the headless test example is not available."
+    target: headless-test
+  - code: other
+    severity: low
+    detail: "The body says the template is validated, built and registered in CI, but the skill bundles no CI file or run command, so a reader cannot repeat that check."
+    target: copy-template
+  - code: conflict
+    severity: low
+    detail: "The description says Blender 5.2 add-ons, but the template manifest sets blender_version_min = 4.2.0 and the 5.0 property rules do not apply to 4.2 to 4.5 hosts."
+    target: assets/addon_template/blender_manifest.toml
+  - code: other
+    severity: low
+    detail: "The template operators.py defines distance and axis on both the PropertyGroup and the operator, and invoke copies them; the body does not explain this duplication."
+    target: assets/addon_template/operators.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the 5.0 to 5.2 API gotchas (private modules, user site-packages, active_asset_library offset, removed template_palette color) in the Gotchas section."
+    target: fix-gotchas
+  - code: untriggered_step
+    severity: low
+    detail: "The manifest comment says wheels need platforms only for platform-specific wheels, but the body gives no step to choose the platform list."
+    target: declare-deps-permissions

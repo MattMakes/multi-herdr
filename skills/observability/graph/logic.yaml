@@ -1,0 +1,234 @@
+schema_version: 1
+skill: observability
+source_digest: "sha256:f332dc054041ebfa552b885ef9a8a5023b08b3adf6800ef5c3799eb9fd244d5e"
+kind: reference
+intent: >-
+  Write and review Swift observability code on Apple platforms: Logger and
+  privacy, signposts, activity tracing, MetricKit, crash and hang reports,
+  symbolication, OSLogStore export and production telemetry. SKILL.md holds a
+  14-step review order, task routing, 2 decision trees and the core
+  never-rules; 13 reference files hold the deep branches: scripted device and
+  simulator log capture, DTrace for code you cannot instrument, the iOS 27
+  MetricManager API, StateReporting, OpenTelemetry pipelines, the App Store
+  Connect Power and Performance API, URLSessionTaskMetrics diagnosis and
+  third-party SDK selection.
+triggers:
+  - phrase: "adding logging or replacing print statements in Swift"
+    when: "a Swift change adds, reviews or replaces logging code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "instrument performance with signposts or MetricKit"
+    when: "the task measures duration or collects field metrics on an Apple platform"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "diagnose production crashes, hangs or exits"
+    when: "the task investigates a crash, hang, OOM or watchdog kill in a shipped app"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between print, Logger, signposts and analytics SDKs"
+    when: "the task picks the signal or vendor for an observability need"
+    depth: 1
+    source: {file: SKILL.md, section: Decision tree}
+  - phrase: "which log level persists on device"
+    when: "support must read a log from a user's device or the level choice is unclear"
+    depth: 1
+    source: {file: references/fundamentals.md, section: "Levels and persistence (the table that decides everything)"}
+  - phrase: "interpolated values show as <private>"
+    when: "a log value is redacted or user data may leak as .public"
+    depth: 1
+    source: {file: references/logger-api.md, section: Privacy}
+  - phrase: "capture device or simulator logs from a script"
+    when: "an agent needs logs while debugging without Console.app"
+    depth: 2
+    source: {file: references/log-cli-and-console.md, section: "Scripted capture workflows (agent-assisted debugging)"}
+  - phrase: "export logs from a user's device in-app"
+    when: "users must send logs to support or the app shows a debug console"
+    depth: 2
+    source: {file: references/oslogstore.md, section: Support-export design}
+  - phrase: "trace code you cannot instrument with DTrace"
+    when: "the target process or framework has no signposts and cannot be edited"
+    depth: 2
+    source: {file: references/signposts.md, section: "DTrace: tracing code you cannot instrument (macOS + simulator)"}
+  - phrase: "correlate logs of one user flow"
+    when: "related log lines span subsystems or queues"
+    depth: 2
+    source: {file: references/activity-tracing.md, section: "Correlation IDs (the portable mechanism)"}
+  - phrase: "adopt the iOS 27 MetricManager API"
+    when: "the app targets iOS 27 or replaces MXMetricManager subscription code"
+    depth: 2
+    source: {file: references/metrickit.md, section: "MetricManager (iOS 27+, Swift-native)"}
+  - phrase: "metrics grouped by app state with StateReporting"
+    when: "a metric must be split by foreground, background or custom state"
+    depth: 3
+    source: {file: references/metrickit.md, section: "State-contextualized metrics (StateReporting framework)"}
+  - phrase: "OOM kill leaves no crash report"
+    when: "the app is terminated for memory and no .ips file exists"
+    depth: 2
+    source: {file: references/crash-reporting.md, section: "OOM: observing what leaves no report"}
+  - phrase: "main thread hang triage"
+    when: "the main thread blocks for 250 ms or more"
+    depth: 2
+    source: {file: references/crash-reporting.md, section: Hangs}
+  - phrase: "symbolicate a MetricKit call stack tree"
+    when: "a diagnostic payload holds binaryUUID and offsets instead of names"
+    depth: 2
+    source: {file: references/symbolication.md, section: Symbolicating MetricKit call stack trees}
+  - phrase: "export OpenTelemetry spans or metrics from iOS"
+    when: "the team builds its own telemetry backend instead of a vendor SDK"
+    depth: 2
+    source: {file: references/production-monitoring.md, section: OpenTelemetry as the custom pipeline}
+  - phrase: "launch time looks wrong after prewarming"
+    when: "self-measured cold launch time is minutes long or skewed"
+    depth: 2
+    source: {file: references/production-monitoring.md, section: Launch metrics without self-deception}
+  - phrase: "which network errors to report as non-fatals"
+    when: "request failures flood a crash dashboard or hide real contract breaks"
+    depth: 2
+    source: {file: references/network-telemetry.md, section: "Error taxonomy: report, count, or drop"}
+  - phrase: "diagnose a slow request with URLSessionTaskMetrics"
+    when: "the task must split DNS, connect, TLS and first-byte time"
+    depth: 2
+    source: {file: references/network-telemetry.md, section: "URLSessionTaskMetrics: the anatomy of a request"}
+  - phrase: "pick or integrate Sentry, Crashlytics or Datadog"
+    when: "the task adds a third-party crash or telemetry SDK"
+    depth: 2
+    source: {file: references/third-party-sdks.md, section: "Evaluation checklist when asked \"which SDK\""}
+skill_links:
+  - type: composes_with
+    target: asc-crash-triage
+    class: informational
+    when: ["the crash or hang data comes from App Store Connect"]
+    reason: "asc-crash-triage reads the Organizer and API reports that observability explains and symbolicates."
+  - type: composes_with
+    target: swift-concurrency-pro
+    class: informational
+    when: ["the logging or telemetry code crosses actors or tasks"]
+    reason: "task-local span propagation and MetricKit background callbacks follow Swift concurrency rules."
+  - type: composes_with
+    target: swiftui-performance-audit
+    class: informational
+    when: ["a signpost interval or hang trace points at SwiftUI body or layout work"]
+    reason: "swiftui-performance-audit fixes the view cost that signposts and hang reports find."
+  - type: composes_with
+    target: swift-security-expert
+    class: informational
+    when: ["logs, exports or SDK payloads may hold credentials or personal data"]
+    reason: "swift-security-expert owns secret and privacy handling; observability owns log redaction."
+  - type: composes_with
+    target: background-execution
+    class: informational
+    when: ["a termination or watchdog kill comes from background work"]
+    reason: "background-execution explains the task limits that cause the exits observability reports."
+  - type: composes_with
+    target: ios-simulator-run
+    class: informational
+    when: ["logs are captured from a booted simulator"]
+    reason: "ios-simulator-run launches the simulator that the scripted log capture streams from."
+  - type: similar_to
+    target: swiftui-performance-audit
+    class: informational
+    reason: "both measure slow UI; observability covers field signals and swiftui-performance-audit covers view code."
+topics:
+  - id: review-order
+    title: "Review process"
+    triggers: ["review observability code", "load only the relevant reference files", "signal model"]
+    summary: "14 ordered checks from the signal model through Logger, log retrieval, signposts, MetricKit, crashes, symbolication, pipeline, network and SDKs."
+    source: {file: SKILL.md}
+  - id: task-routing
+    title: "Task-based routing"
+    triggers: ["add proper logging", "read logs from a device", "my app is crashing in production", "send telemetry to my backend", "logs missing or payloads never arrive"]
+    summary: "Maps 13 user goals to an ordered list of reference files."
+    source: {file: SKILL.md, section: Task-based routing}
+  - id: decision-trees
+    title: "Decision trees"
+    triggers: ["which signal should I emit", "which log level", "debug info notice error fault"]
+    summary: "2 trees pick the signal (Logger, signpost, mxSignpost, MetricKit, activity, OSLogStore, SDK) and the log level by persistence."
+    source: {file: SKILL.md, section: Decision tree}
+  - id: core-rules
+    title: "Core instructions and never-rules"
+    triggers: ["never ship print or NSLog", "PII public in logs", "two crash reporters", "MetricKit in the simulator", "prewarming launch"]
+    summary: "24 rules on Logger structure, privacy, levels, signposts, MetricKit timing, units, crash SDK exclusivity, dSYMs, hangs, OSLogStore and network reports."
+    source: {file: SKILL.md, section: Core Instructions}
+  - id: output-format
+    title: "Review output format"
+    triggers: ["review findings by file", "before and after fix", "prioritized summary"]
+    summary: "Findings per file with line, anti-pattern and a before/after fix, then a prioritized summary; a write request edits code directly."
+    source: {file: SKILL.md, section: Output Format}
+  - id: fundamentals
+    title: "Observability model"
+    triggers: ["three pillars on Apple platforms", "unified logging store", "who can see what", "free production observability"]
+    summary: "Maps logs, metrics and traces to Apple frameworks, the binary log store, the level and persistence table and 5 habits of an observable codebase."
+    source: {file: references/fundamentals.md}
+  - id: logger-api
+    title: "Logger and legacy os_log"
+    triggers: ["Logger subsystem and category", "privacy mask hash", "lazy interpolation wrapper", "multi-destination facade", "os_log Objective-C"]
+    summary: "Setup pattern, levels, privacy annotations, formatting, the lazy-evaluation performance model, a facade over several destinations and legacy os_log."
+    source: {file: references/logger-api.md}
+  - id: log-retrieval
+    title: "Console.app, log CLI and sysdiagnose"
+    triggers: ["log stream predicate", "log collect archive", "logging profile", "sysdiagnose", "Xcode console"]
+    summary: "Console.app workflow, log stream, show, collect and config, predicates, 3 scripted capture tiers, capture-behavior changes on macOS and sysdiagnose."
+    source: {file: references/log-cli-and-console.md}
+  - id: oslogstore
+    title: "OSLogStore runtime reads"
+    triggers: ["OSLogStore scope", "support log export", "in-app debug console", "roll your own log store"]
+    summary: "Scope and persistence limits, system store versus a custom store, a fetch recipe, export design and an in-app console."
+    source: {file: references/oslogstore.md}
+  - id: signposts
+    title: "Signposts and Instruments"
+    triggers: ["OSSignposter interval", "Points of Interest", "xctrace", "XCTest performance metrics", "mxSignpost histogram", "choose the timing mechanism"]
+    summary: "Intervals, events, IDs, aggregatable metadata, Instruments wiring, XCTest metrics, field histograms, DTrace and a mechanism chooser."
+    source: {file: references/signposts.md}
+  - id: activity-tracing
+    title: "Activity tracing and correlation"
+    triggers: ["os_activity scope", "labelUserAction", "correlation ID", "activities versus signposts"]
+    summary: "os_activity in Swift, portable correlation IDs and the split between activities, signposts and IDs."
+    source: {file: references/activity-tracing.md}
+  - id: metrickit
+    title: "MetricKit metrics and diagnostics"
+    triggers: ["MXMetricManager subscription", "MXMetricPayload", "MXDiagnosticPayload", "simulate MetricKit payloads", "extended launch tracking"]
+    summary: "iOS 13-25 manager API, payload fields, custom mxSignpost metrics, the iOS 27 MetricManager, StateReporting and testing on a device."
+    source: {file: references/metrickit.md}
+  - id: crash-reporting
+    title: "Crash, hang and OOM observability"
+    triggers: ["read an .ips crash report", "watchdog exit code", "MXAppExitMetric", "Organizer hang reports", "crash observability checklist"]
+    summary: "What leaves a report, .ips anatomy, OOM observation, hang tooling matrix, Organizer panes and a review checklist."
+    source: {file: references/crash-reporting.md}
+  - id: symbolication
+    title: "dSYMs and symbolication"
+    triggers: ["dSYM UUID mismatch", "atos recipe", "Swift demangling", "dyld shared cache", "symbol upload to SDK", "LLDB spot check"]
+    summary: "dSYM handling, .ips symbolication, how symbolication works, MetricKit stacks, SDK upload, dSYM lookup and a failure-mode checklist."
+    source: {file: references/symbolication.md}
+  - id: production-monitoring
+    title: "Production telemetry pipelines"
+    triggers: ["Power and Performance API", "OpenTelemetry on iOS", "percentiles versus means", "score index", "alert hygiene", "performance experiments"]
+    summary: "Lab versus field, Apple's own pipeline, custom pipeline shape, OpenTelemetry, launch skew, aggregation, SLIs and an operational checklist."
+    source: {file: references/production-monitoring.md}
+  - id: network-telemetry
+    title: "Request-level network observability"
+    triggers: ["non-fatal report design", "URLSessionTaskMetrics", "Firebase Performance network", "network telemetry recipes"]
+    summary: "Field versus lab, the report-count-drop taxonomy, readable custom errors, task metric phases, volume strategy and aggregate tools."
+    source: {file: references/network-telemetry.md}
+  - id: third-party-sdks
+    title: "Third-party SDKs"
+    triggers: ["Sentry versus MetricKit", "one crash handler rule", "bridge unified logging to an SDK", "assert in debug report in production", "privacy manifest for SDK"]
+    summary: "What SDKs add over the native stack, crash-handler exclusivity, integration rules, a logging bridge and an SDK evaluation checklist."
+    source: {file: references/third-party-sdks.md}
+  - id: anti-patterns
+    title: "Anti-pattern catalog"
+    triggers: ["print as logging", "string wrapper defeats lazy interpolation", "late MetricKit subscription", "swallowed errors", "uploading logs without user action"]
+    summary: "33 numbered mistakes in 7 groups: logging, signposts, MetricKit, launch, crashes and memory, process and network."
+    source: {file: references/anti-patterns.md}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md lists 13 reference files in its References section but describes the review as 14 steps; the 14th step is the anti-patterns reference and the count is not stated, so a reader can miscount."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md routing says 'Monitor network errors' reads network-telemetry first, but the review order lists network after production-monitoring; the 2 orders disagree on when network observability comes up."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name DTrace, OpenTelemetry, the iOS 27 MetricManager or scripted device log capture, which are the deepest branches in references/signposts.md, references/production-monitoring.md, references/metrickit.md and references/log-cli-and-console.md."
+    target: SKILL.md

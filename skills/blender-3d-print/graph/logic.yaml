@@ -1,0 +1,236 @@
+schema_version: 1
+skill: blender-3d-print
+source_digest: "sha256:a5862368c54d9f028b6c37d8964ccca423e134f6a8d18d88cb157b51e743fae5"
+kind: workflow
+intent: >-
+  Check and repair any mesh for FDM or resin 3D printing using headless Blender
+  scripts (`print_check.py`, `print_fix.py`) and a standard-library 3MF
+  reader/writer (`threemf.py`) without altering the input file, writing a binary
+  STL or 3MF copy plus JSON and Markdown reports. Deep branches cover unit-scale
+  diagnosis (`--units` and `--scale`), open-sheet solidification
+  (`--solidify-mm`), single-shell self-intersection voxel-remesh fallback,
+  concave resin hollowing and manual drain-hole fallbacks, acute-rim
+  wall-thickness acceptance, and QA re-check handoff.
+triggers:
+  - phrase: "prepare or repair a mesh for FDM or resin 3D printing"
+    when: "an STL, OBJ, PLY, 3MF, glTF or .blend mesh must become watertight and printable"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "slicer reports non-manifold edges, holes, flipped normals or wrong size"
+    when: "a slicer rejects a model or a print fails from thin walls, overhangs or trapped resin"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "part measures under 1 mm or 1000x too large in bbox_mm"
+    when: "print_check.py fails scale with below_1mm or over_printer_axes due to metre, centimetre or inch units"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "open sheet mesh such as a leaf, cloth or sign needs thickness"
+    when: "an open mesh has boundary edges that should be solidified with --solidify-mm instead of flat-capped"
+    depth: 1
+    source: {file: SKILL.md, section: "Fixes, in order"}
+  - phrase: "single shell intersects itself after safe fixes"
+    when: "print_fix.py prints WARN union-shells for a 1-shell self-intersection that EXACT boolean union cannot resolve"
+    depth: 1
+    source: {file: SKILL.md, section: "Fixes, in order"}
+  - phrase: "sharp blade or ear rim fails wall_thickness"
+    when: "wall_thickness fails only at an acute rim that must be rounded, thickened or accepted via thin_area_mm2"
+    depth: 1
+    source: {file: SKILL.md, section: Checks}
+  - phrase: "export or inspect 3MF without a Blender add-on"
+    when: "the slicer wants 3MF with millimeter units and no scale ambiguity, or an input 3MF uses build or component transforms"
+    depth: 1
+    source: {file: SKILL.md, section: Export}
+  - phrase: "hollow a resin part and cut drain holes"
+    when: "a resin part larger than a few cm needs an inner shell (1.5-2.5 mm) and drain holes (2-3.5 mm)"
+    depth: 1
+    source: {file: SKILL.md, section: Process rules}
+  - phrase: "deep concave resin part intersects inner shell when hollowed"
+    when: "hollowing a concave mesh causes inner-shell crossings and needs --remesh-voxel-mm before --hollow-mm"
+    depth: 2
+    source: {file: references/checks-and-fixes.md, section: Fixes}
+  - phrase: "coarse mesh with long sliver triangles misses thin wall spots"
+    when: "wall_thickness ray casts only from face centres and a coarse mesh needs denser sampling or voxel remesh"
+    depth: 2
+    source: {file: references/checks-and-fixes.md, section: Checks}
+  - phrase: "part exceeds printer build volume or needs supports or bisecting"
+    when: "a model only fits when rotated (--orient) or exceeds --printer-mm and must be cut with pins or keys in Blender"
+    depth: 2
+    source: {file: references/checks-and-fixes.md, section: What the scripts do not do}
+  - phrase: "QA verification of a 3D print check or fix report"
+    when: "a QA teammate checks result, failed, WARN lines and lossy fixes and re-runs print_check.py with matching flags"
+    depth: 2
+    source: {file: references/report-format.md, section: For the QA teammate}
+  - phrase: "no downward face near bottom for automatic resin drain holes"
+    when: "print_fix.py logs WARN drain-holes because no downward face sits within wall thickness of zmin"
+    depth: 2
+    source: {file: scripts/print_fix.py, section: hollow}
+  - phrase: "3MF component nesting, unit or transform error"
+    when: "threemf.py raises ThreeMFError on nested components (>8 levels), unsupported unit or invalid 12-number transform"
+    depth: 2
+    source: {file: scripts/threemf.py, section: read_3mf}
+skill_links:
+  - type: similar_to
+    target: blender-asset-qa
+    class: informational
+    reason: "both run numeric headless Blender mesh QA gates; blender-asset-qa covers game, render and print QA with review renders, while blender-3d-print owns print-specific repairs, wall thickness, overhangs, hollowing and 3MF export."
+  - type: composes_with
+    target: blender-modeling
+    class: informational
+    when: ["safe fixes fail and the source geometry must be repaired, bisected or redesigned before re-export"]
+    reason: "blender-3d-print scripts do not fix wrong shapes or split oversized parts; blender-modeling owns scripted mesh edits and cleanup."
+  - type: composes_with
+    target: blender-hardsurface-modeling
+    class: informational
+    when: ["a hard-surface part needs bevels, rounded acute rims, pins or boolean cleanup in source geometry"]
+    reason: "blender-hardsurface-modeling builds and fixes mechanical source geometry before print preparation."
+  - type: composes_with
+    target: blender-sculpting
+    class: informational
+    when: ["a sculpt mesh enters print preparation or needs source-level remesh before hollowing"]
+    reason: "blender-sculpting produces organic high-detail models that blender-3d-print validates, decimates, hollows and exports for printing."
+  - type: composes_with
+    target: blender-pipeline-automation
+    class: informational
+    when: ["a directory of meshes must be batch-checked or batch-repaired across parallel Blender processes"]
+    reason: "blender-pipeline-automation runs headless skill scripts in batches and shards over folders of meshes."
+  - type: similar_to
+    target: blender-export-pipelines
+    class: informational
+    reason: "blender-export-pipelines exports meshes to game engines and web (FBX, GLB, USD); blender-3d-print exports millimeter binary STL and 3MF for slicers."
+  - type: composes_with
+    target: blender-core
+    class: informational
+    when: ["Blender CLI discovery or 5.x bpy conventions are needed outside the standalone print scripts"]
+    reason: "blender-3d-print scripts run standalone with bpy, bmesh and mathutils, while blender-core owns shared Blender 5.x CLI conventions."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Collect the input mesh, print process, printer volume and wall limit."
+    entry_conditions: ["a mesh file is assigned for FDM or resin 3D printing"]
+    exit_conditions: ["input path, process (fdm or resin), printer build volume and minimum wall are recorded"]
+    steps:
+      - id: gather-brief
+        when: "the 3D print preparation task starts"
+        do: "Read the input file path (.stl, .obj, .ply, .3mf, .gltf, .glb or .blend), process (fdm or resin), printer build volume (--printer-mm) and minimum wall (--wall-mm); if no printer is named, use 256x256x256 mm and record the default for the report."
+        check: "the input file exists and process, printer volume and wall limit are written down"
+        source: {file: SKILL.md, section: Workflow}
+  - id: measure
+    type: ACQUIRE
+    goal: "Run headless print_check.py to measure dimensions and all 12 checks."
+    entry_conditions: ["input file and print parameters are known"]
+    exit_conditions: ["print_check.py exits 0 or 1 and emits CHECK and RESULT lines"]
+    steps:
+      - id: run-initial-check
+        when: "the brief parameters are recorded"
+        do: "Run headless Blender with --background --factory-startup --python-exit-code 2 --python scripts/print_check.py -- --in <file> and the matching --process, --wall-mm, --overhang-deg, --printer-mm, --units, --json and --md options."
+        check: "the command exits 0 (all hard checks pass) or 1 (hard check fails), not 2 (bad args, load failure or crash), and prints CHECK and RESULT lines"
+        needs: [gather-brief]
+        source: {file: SKILL.md, section: Run}
+  - id: diagnose
+    type: REASON
+    goal: "Diagnose unit scale first, then classify hard failures and report-only warnings."
+    entry_conditions: ["initial print_check.py report exists"]
+    exit_conditions: ["unit correction and required safe or lossy fix options are chosen"]
+    steps:
+      - id: check-units-and-scale
+        when: "print_check.py finishes"
+        do: "Read bbox_mm first; if the part is under 1 mm (below_1mm) or 1000x too large, treat it as a unit mismatch (m, cm or in) and pick --units or --scale before fixing mesh defects."
+        check: "bbox_mm matches expected millimetres, or the --units or --scale correction is selected"
+        needs: [run-initial-check]
+        source: {file: SKILL.md, section: Workflow}
+      - id: triage-failures-and-warnings
+        when: "units and scale are verified"
+        do: "Read every hard FAIL (manifold, intersections, normals, degenerate, loose, interior_faces, scale, wall_thickness) and report-only WARN (thin_features, overhang, bed); distinguish an open sheet (--solidify-mm) from holes to cap, and check whether wall_thickness fails only at an acute rim."
+        check: "each FAIL and WARN has a planned fix, acceptance note or escalation"
+        needs: [check-units-and-scale]
+        source: {file: SKILL.md, section: Checks}
+  - id: repair
+    type: ACT
+    goal: "Write a fixed STL or 3MF copy without modifying the input, starting with safe fixes only."
+    entry_conditions: ["failures, unit scaling, bed placement or export options are planned"]
+    exit_conditions: ["a new binary STL or 3MF copy is exported and re-checked by print_fix.py"]
+    steps:
+      - id: run-safe-fixes
+        when: "the mesh needs repair, scaling, bed placement or STL/3MF export"
+        do: "Run print_fix.py with a new --out path (.stl or .3mf) and no lossy options first (only --units/--scale or --solidify-mm for open sheets, plus --json and --md) so safe fixes run in order: apply transforms, scale, merge-by-distance, dissolve-degenerate, delete-loose, remove-interior-faces, fill-holes or solidify, recalc-normals, union-shells, drop-to-bed."
+        check: "output differs from input (no exit 2), FIX/WARN lines print and the built-in RECHECK prints RESULT"
+        needs: [triage-failures-and-warnings]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Fixes, in order"}
+      - id: apply-lossy-or-process-options
+        when: "safe fixes leave hard FAILs, or the brief requires thickening, triangle budget, resin hollowing or orientation"
+        do: "Add 1 lossy or process option at a time (--thicken-mm, --target-tris, --hollow-mm with --drain-mm, --orient, and --remesh-voxel-mm only as last resort after safe fixes and source edits) and record why each option was used."
+        check: "print_fix.py exits 0 or remaining FAIL/WARN is explained, and each lossy step has a recorded reason"
+        needs: [run-safe-fixes]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Resolve mesh edge cases that standard print_fix.py runs cannot fix automatically."
+    entry_conditions: ["print_fix.py warns on single-shell self-intersection, concave hollowing, missing bottom drain faces, acute rims or oversized bounds"]
+    exit_conditions: ["the edge case is resolved via voxel remesh, source edit, manual drain holes or documented acceptance"]
+    steps:
+      - id: handle-self-intersection-or-concave-hollow
+        when: "print_fix.py logs WARN union-shells (1-shell self-intersection) or hollowing a deep concave resin part causes inner-shell crossings"
+        do: "Repair the source model first if possible; otherwise run --remesh-voxel-mm (before --hollow-mm for deep concave parts) at a voxel size that keeps needed detail."
+        check: "intersections passes with face_pairs=0 and voxel detail loss is noted"
+        needs: [run-safe-fixes]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/checks-and-fixes.md, section: Fixes}
+      - id: handle-manual-limits
+        when: "part exceeds --printer-mm after --orient, no downward bottom face exists for drain holes, or an acute rim fails wall_thickness"
+        do: "Bisect oversized parts with pins or keys in Blender, add drain holes manually when WARN drain-holes fires, or round/thicken an acute rim (or document accepted thin_area_mm2 in the report)."
+        check: "scale passes or the manual split, drain-hole or rim-acceptance action is recorded"
+        needs: [triage-failures-and-warnings]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/checks-and-fixes.md, section: What the scripts do not do}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm the exported printable file passes every hard check under the target limits."
+    entry_conditions: ["exported STL or 3MF copy exists"]
+    exit_conditions: ["final print_check.py result matches print_fix.py with RESULT PASS or accepted exceptions"]
+    steps:
+      - id: recheck-export
+        when: "the output file is written, or another tool edited it after print_fix.py"
+        do: "Confirm print_fix.py's RECHECK passed, and run print_check.py on the final output with the same --process, --wall-mm, --overhang-deg and --printer-mm flags whenever another tool modified it or for QA confirmation."
+        check: "print_check.py exits 0 with RESULT PASS and failed=[] matching the fix report"
+        needs: [run-safe-fixes]
+        report_skip_reason: true
+        source: {file: references/report-format.md, section: For the QA teammate}
+  - id: report
+    type: FINALIZE
+    goal: "Hand off the printable file and structured JSON and Markdown reports."
+    entry_conditions: ["final check report exists"]
+    exit_conditions: ["output mesh, JSON report, Markdown report, WARN lines, printer default note and lossy-fix reasons are delivered"]
+    steps:
+      - id: deliver-reports
+        when: "re-check is complete"
+        do: "Give the exported STL or 3MF copy with the --json and --md reports to the QA teammate or orchestrator, including every WARN line, any default printer assumption and the reason for every lossy option used."
+        check: "output mesh, JSON report and Markdown report exist and every WARN and lossy fix is documented in the hand-off"
+        needs: [recheck-export]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "references/checks-and-fixes.md Units table lists .3mf alongside .stl, .obj and .ply with 'these formats hold no unit', contradicting SKILL.md Export ('3MF holds the unit, so it has no scale ambiguity') and scripts/threemf.py (which reads the 3MF unit attribute and scales to mm)."
+    target: references/checks-and-fixes.md
+  - code: conflict
+    severity: low
+    detail: "SKILL.md Run states that a WARN line names a change that loses detail and references/checks-and-fixes.md marks decimate as losing detail, but scripts/print_fix.py logs decimate without warn=True (printing FIX instead of WARN)."
+    target: scripts/print_fix.py
+  - code: other
+    severity: low
+    detail: "Fix-level WARN flags (union-shells, drain-holes, thicken, voxel-remesh, hollow) print only to stdout; print_fix.py omits the warn flag from JSON fixes entries and Markdown report bullets."
+    target: scripts/print_fix.py
+  - code: other
+    severity: low
+    detail: "When --hollow-mm and --orient are both given, print_fix.py cuts bottom drain holes in hollow() before orient() rotates the mesh, which can rotate the drain holes away from the lowest Z."
+    target: scripts/print_fix.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches: open-sheet solidification (--solidify-mm), single-shell self-intersection voxel-remesh fallback, concave resin remesh-before-hollow, acute-rim wall_thickness acceptance, and the QA re-check workflow."
+    target: references/checks-and-fixes.md

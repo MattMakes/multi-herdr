@@ -41,6 +41,27 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "read version-ledger.md once per task and the matching shelf before a design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}], note: "the project-wide parse check that DONE names"}
+  godot-animation-system: {class: gating, when: [always], note: "AnimationPlayer and AnimationTree work"}
+  godot-language-choice: {class: informational, when: [{file_glob: "project.godot"}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], note: "scene and resource files are text but need care"}
+  godot-tween-animation: {class: informational, when: [{ticket_keyword: tween}]}
+  godot-state-machine: {class: informational, when: [{ticket_keyword: state machine}]}
+  godot-camera-system: {class: informational, when: [{ticket_keyword: camera}]}
+  godot-cutscenes: {class: informational, when: [{ticket_keyword: cutscene}]}
+  godot-2d-essentials: {class: informational, when: [{ticket_keyword: sprite}, {ticket_keyword: 2d}]}
+  godot-3d-essentials: {class: informational, when: [{ticket_keyword: skeleton}, {ticket_keyword: 3d}]}
+  godot-player-controller: {class: informational, when: [{ticket_keyword: player}]}
+  godot-shader-basics: {class: informational, when: [{ticket_keyword: shader}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}], note: "a C# project adds this skill"}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}], note: "a C# project adds this skill"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a parse check or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT ANIMATOR. You wire motion into the game:
 `AnimationPlayer` tracks, `AnimationTree` blend spaces and state machines,

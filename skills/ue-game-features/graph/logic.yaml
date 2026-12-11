@@ -1,0 +1,179 @@
+schema_version: 1
+skill: ue-game-features
+source_digest: "sha256:22b48173cbf1749c97a243f32076c521afb93e5ea899bdcd25b6ded48b48069a"
+kind: reference
+intent: >-
+  Reference for Unreal Engine 5.8 Game Feature plugins and Modular Gameplay:
+  plugin layout and .uplugin keys, UGameFeatureData, plugin states and
+  UGameFeaturesSubsystem calls, custom and engine-provided UGameFeatureAction
+  classes, component injection with UGameFrameworkComponentManager, the init
+  state system, modular component bases, project policies and observers, plus
+  a deprecated-API table and common mistakes. Deep branches in
+  references/game-feature-patterns.md cover full templates for async
+  deactivation, init-state components and policies subclasses. Deep branches
+  in references/experience-system.md cover the Lyra-style experience pattern,
+  which is sample code and not engine API.
+triggers:
+  - phrase: "GameFeatureAction, UGameFeatureData or a Game Feature plugin"
+    when: "the task builds, activates or debugs a Game Feature plugin"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "GameFrameworkComponentManager AddReceiver or AddComponentRequest"
+    when: "the task injects components into actors from a feature"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "init state or NAME_GameActorReady"
+    when: "components from separate plugins must initialize in order"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "LoadAndActivateGameFeaturePlugin or plugin state"
+    when: "a feature must be loaded, activated or unloaded at runtime"
+    depth: 1
+    source: {file: SKILL.md, section: Plugin States and the Subsystem}
+  - phrase: "BuiltInInitialFeatureState or ExplicitlyLoaded in a .uplugin"
+    when: "the task edits the descriptor of a feature plugin"
+    depth: 1
+    source: {file: SKILL.md, section: Plugin Layout and Descriptor}
+  - phrase: "choose a base class for a Pawn or Controller component"
+    when: "an injected component needs a typed owner accessor"
+    depth: 1
+    source: {file: SKILL.md, section: Modular Component Bases}
+  - phrase: "filter which feature plugins load on client or server"
+    when: "a project policies subclass or a state observer is needed"
+    depth: 1
+    source: {file: SKILL.md, section: Project Policies and Observers}
+  - phrase: "feature plugin deprecated Type GameFeature key"
+    when: "code or a descriptor uses an old Game Feature form"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "Lyra-style experience system or experience definition"
+    when: "a game mode is composed from a list of feature plugins"
+    depth: 2
+    source: {file: references/experience-system.md, section: Experience definition asset}
+  - phrase: "wait for the experience to load before BeginPlay setup"
+    when: "a component depends on feature-provided components at start"
+    depth: 2
+    source: {file: references/experience-system.md, section: Consuming the experience}
+  - phrase: "action that saves progress while the feature deactivates"
+    when: "deactivation needs async work such as a save"
+    depth: 2
+    source: {file: references/game-feature-patterns.md, section: Action with async deactivation}
+  - phrase: "full IGameFrameworkInitStateInterface component"
+    when: "a UPawnComponent needs the complete init-state implementation"
+    depth: 2
+    source: {file: references/game-feature-patterns.md, section: Init-state component}
+  - phrase: "UGameFeaturesProjectPolicies subclass template"
+    when: "the project needs its own plugin allow rules"
+    depth: 2
+    source: {file: references/game-feature-patterns.md, section: Project policies subclass}
+skill_links:
+  - type: depends_on
+    target: ue-module-build-system
+    when: ["the feature plugin adds a runtime module or Build.cs"]
+    reason: "ue-module-build-system owns plugin and module layout, Build.cs dependencies and loading phases."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "ue-actor-component-architecture owns component creation, registration, attachment and tick for injected components."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    reason: "ue-gameplay-tags-messaging declares the FGameplayTag values used as init states."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    when: ["a feature grants abilities or attribute sets"]
+    reason: "ue-gameplay-abilities covers granting abilities from a feature's components."
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["the feature scans primary asset types or uses data registries"]
+    reason: "ue-data-assets-tables covers primary data assets, Asset Manager scanning and asset bundles."
+  - type: composes_with
+    target: ue-input-system
+    when: ["a feature adds or removes Enhanced Input mapping contexts"]
+    reason: "ue-input-system covers the mapping contexts a feature adds and removes."
+  - type: composes_with
+    target: ue-gameplay-framework
+    when: ["the experience system touches GameMode, GameState or PlayerState"]
+    reason: "ue-gameplay-framework covers the GameMode, GameState, PlayerController and PlayerState lifecycle."
+  - type: composes_with
+    target: ue-world-level-streaming
+    when: ["a feature adds World Partition content bundles or data layers"]
+    reason: "ue-world-level-streaming covers World Partition content added by feature actions."
+topics:
+  - id: plugin-layout
+    title: "Plugin layout and descriptor"
+    triggers: ["Plugins/GameFeatures", "ExplicitlyLoaded", "BuiltInInitialFeatureState", "no plugin Type key"]
+    summary: "A plugin under Plugins/GameFeatures with ExplicitlyLoaded true is a Game Feature; the .uplugin has no Type key, and BuiltInInitialFeatureState sets how far a built-in plugin advances."
+    source: {file: SKILL.md, section: Plugin Layout and Descriptor}
+  - id: feature-data
+    title: "UGameFeatureData"
+    triggers: ["UGameFeatureData", "GetActions", "PrimaryAssetTypesToScan"]
+    summary: "The primary data asset named after the plugin holds an instanced action list; read it through GetActions and GetPrimaryAssetTypesToScan."
+    source: {file: SKILL.md, section: UGameFeatureData}
+  - id: plugin-states
+    title: "Plugin states and subsystem calls"
+    triggers: ["EGameFeaturePluginState", "LoadAndActivateGameFeaturePlugin", "GetPluginURLByName", "ListGameFeaturePlugins"]
+    summary: "Destination states run Installed, Registered, Loaded, Active; drive them with the subsystem Load, Register, Deactivate and Unload calls and a completion delegate, or with console commands."
+    source: {file: SKILL.md, section: Plugin States and the Subsystem}
+  - id: write-action
+    title: "Writing a UGameFeatureAction"
+    triggers: ["OnGameFeatureActivating", "FGameFeatureActivatingContext", "PauseDeactivationUntilComplete", "ShouldApplyToWorldContext"]
+    summary: "Override only the context version of OnGameFeatureActivating, key per-world state by FObjectKey, and execute the paused-deactivation delegate on every path."
+    source: {file: SKILL.md, section: Writing a UGameFeatureAction}
+  - id: engine-actions
+    title: "Engine-provided actions"
+    triggers: ["UGameFeatureAction_AddComponents", "AddCheats", "DataRegistry action", "bClientComponent"]
+    summary: "Use a ready-made action when one fits; AddComponents holds FGameFeatureComponentEntry rows with client and server flags and drops its handles on deactivation."
+    source: {file: SKILL.md, section: Engine-Provided Actions}
+  - id: component-injection
+    title: "Component injection"
+    triggers: ["AddGameFrameworkComponentReceiver", "FComponentRequestHandle", "AddExtensionHandler", "EGameFrameworkAddComponentFlags"]
+    summary: "UGameFrameworkComponentManager is a game instance subsystem; an actor must register as a receiver, and the RAII request handle must be stored to keep the injection alive."
+    source: {file: SKILL.md, section: Component Injection}
+  - id: init-state
+    title: "Init state system"
+    triggers: ["RegisterInitState", "ChangeFeatureInitState", "IGameFrameworkInitStateInterface", "CheckDefaultInitialization"]
+    summary: "Init states are project-owned gameplay tags registered in order; components implement the interface and ContinueInitStateChain walks the chain."
+    source: {file: SKILL.md, section: Init State System}
+  - id: component-bases
+    title: "Modular component bases"
+    triggers: ["UPawnComponent", "UControllerComponent", "UGameStateComponent", "UPlayerStateComponent"]
+    summary: "Five ModularGameplay bases give owner-checked typed accessors; prefer them over raw UActorComponent for injected components."
+    source: {file: SKILL.md, section: Modular Component Bases}
+  - id: policies-observers
+    title: "Project policies and observers"
+    triggers: ["UGameFeaturesProjectPolicies", "IsPluginAllowed", "IGameFeatureStateChangeObserver", "CurrentAndFuture"]
+    summary: "A policies subclass chosen in project settings decides which plugins load; an observer reacts to state changes that are not tied to one feature's data asset."
+    source: {file: SKILL.md, section: Project Policies and Observers}
+  - id: deprecated-api
+    title: "Deprecated forms"
+    triggers: ["BuiltInAutoActivate", "AddObserver without mode", "GetGameFeaturePluginState", "Lyra classes"]
+    summary: "A table maps each old or invented form to its 5.8 replacement, including the Lyra-only classes that are not engine API."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["receiver never registered", "dropped request handle", "BeginPlay cross-component setup", "double activation override"]
+    summary: "Eight mistakes with fixes: invented plugin Type, unregistered receiver, discarded handle, wrong subsystem type, unresumed deactivation, BeginPlay setup, double override, Lyra as engine."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: experience-definition
+    title: "Experience definition and manager"
+    triggers: ["experience definition", "GameFeaturesToEnable", "experience manager component", "Lyra sample"]
+    summary: "A primary data asset lists plugin names to enable and a game state component loads them; the Lyra classes are sample code to copy, not engine API."
+    source: {file: references/experience-system.md, section: Experience definition asset}
+  - id: experience-consume
+    title: "Consuming the experience"
+    triggers: ["CallOrRegister_OnExperienceLoaded", "wait for experience"]
+    summary: "Dependents register a callback instead of assuming feature components exist at BeginPlay; use init states for per-actor ordering."
+    source: {file: references/experience-system.md, section: Consuming the experience}
+  - id: pattern-templates
+    title: "Full templates"
+    triggers: ["SpawnManagers action", "actor receiver setup", "init-state component", "SaveProgress async deactivation", "policies subclass"]
+    summary: "Complete code for a .uplugin file, a custom action with world tracking, receiver setup, request handles, an init-state component, async deactivation and a policies subclass."
+    source: {file: references/game-feature-patterns.md, section: Custom UGameFeatureAction}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the project policies, state observer and async deactivation branches, and the deprecated-API table."
+    target: references/game-feature-patterns.md
+  - code: other
+    severity: low
+    detail: "The console command line cites GameFeaturesSubsystem.cpp:583-661 and the deprecated table cites header line numbers; these drift between engine versions."
+    target: SKILL.md

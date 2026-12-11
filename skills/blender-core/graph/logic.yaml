@@ -1,0 +1,282 @@
+schema_version: 1
+skill: blender-core
+source_digest: "sha256:9bb8a5527182fbf0fe152802cbe4bb30a375eeeb90f32918125124567be02e45"
+kind: workflow
+intent: >-
+  Foundation for any Blender 5.2+ task an agent drives: route the task to a
+  specialized blender-* skill, run bpy live through blender-mcp or headless
+  through scripts/run_in_blender.py, follow the data-API-first rules, and verify
+  with numbers before saying done. Deep branches: references/api-changes-5x.md
+  is the 4.x to 5.2 migration table (slotted actions, compositor node group,
+  modifier inputs, bone collections, EEVEE engine name, media_type order);
+  references/bpy-patterns.md holds standalone snippets for bmesh, numpy,
+  attributes, temp_override, evaluated meshes, drivers, append and link,
+  transform baking, handlers and timers, and a headless still render;
+  scripts/env_report.py reports the session environment; scripts/_bpyx.py holds
+  the shared helpers and the @@JSON@@ output contract.
+triggers:
+  - phrase: "any Blender, bpy, .blend or 3D-asset request"
+    when: "the task opens, edits, builds or exports a Blender scene or asset"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "run bpy through blender-mcp or a headless CLI"
+    when: "the agent must execute Blender Python live or in the background"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which blender-* skill handles this task"
+    when: "the task names a Blender domain such as rigging, baking or export and the specialized skill is not chosen"
+    depth: 1
+    source: {file: SKILL.md, section: Route to the specialized skill}
+  - phrase: "AttributeError or KeyError from old Blender API names"
+    when: "bpy code fails on action.fcurves, scene.node_tree, use_nodes, BLENDER_EEVEE_NEXT or a modifier socket key"
+    depth: 1
+    source: {file: SKILL.md, section: 5.x API changes that break old tutorials/LLM memory}
+  - phrase: "operator fails with a context error in background mode"
+    when: "a bpy.ops call needs a 3D View, selection or active object that headless mode lacks"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "node name lookup breaks in a localized Blender"
+    when: "code finds a shader node by name instead of type"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "write keyframes with slotted actions"
+    when: "the task inserts f-curves and the legacy action.fcurves path fails"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: Keyframes with slotted actions (5.0+)}
+  - phrase: "set Geometry Nodes modifier inputs by identifier"
+    when: "the task sets a Geometry Nodes modifier socket value in 5.2"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: Geometry Nodes modifier inputs (5.2 RNA API)}
+  - phrase: "bulk read or write mesh data with numpy foreach_get"
+    when: "a mesh with many vertices must be read or changed without a per-vertex loop"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: numpy bulk read/write (100x faster than Python loops)}
+  - phrase: "bake rotation and scale into mesh data without selection"
+    when: "transforms must be applied and the mesh data can be shared by several objects"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: Apply transforms without selection juggling}
+  - phrase: "Blender not found or exit code 2 from run_in_blender.py"
+    when: "the headless runner cannot locate the Blender executable"
+    depth: 2
+    source: {file: scripts/run_in_blender.py}
+  - phrase: "report session version, engines, GPU and add-ons"
+    when: "this is the first Blender call of a session"
+    depth: 2
+    source: {file: scripts/env_report.py}
+  - phrase: "script prints @@JSON@@ lines or exits 1 on error"
+    when: "a skill script must emit a machine-readable result or fail in background mode"
+    depth: 2
+    source: {file: scripts/_bpyx.py}
+skill_links:
+  - type: composes_with
+    target: blender-asset-qa
+    reason: "the Verify section requires qa_check.py and review_shots.py from blender-asset-qa after geometry changes."
+  - type: composes_with
+    target: blender-scene-setup
+    reason: "the route table sends units, collections, naming and linking work to blender-scene-setup."
+  - type: composes_with
+    target: blender-pipeline-automation
+    when: ["the task is a batch or headless pipeline or a file conversion"]
+    reason: "the route table sends batch and headless pipelines to blender-pipeline-automation."
+  - type: composes_with
+    target: blender-export-pipelines
+    when: ["the task exports glTF, FBX or USD to an engine"]
+    reason: "the route table sends export work to blender-export-pipelines."
+  - type: composes_with
+    target: blender-workflow-recipes
+    when: ["the task is an end-to-end playbook such as a prop, a character or a product shot"]
+    reason: "the route table sends end-to-end playbooks to blender-workflow-recipes."
+  - type: composes_with
+    target: blender-addon-development
+    when: ["the task writes an add-on or extension"]
+    reason: "the route table sends add-on work to blender-addon-development; the 5.x table covers blender_manifest.toml."
+  - type: composes_with
+    target: blender-geometry-nodes
+    when: ["the task builds procedural geometry"]
+    reason: "the route table sends Geometry Nodes work to blender-geometry-nodes."
+  - type: composes_with
+    target: blender-animation
+    when: ["the task keys or retargets animation"]
+    reason: "the route table sends keyframe and action work to blender-animation; both use slotted actions."
+  - type: composes_with
+    target: blender-rendering
+    when: ["the task sets render engine, compositor or batch render"]
+    reason: "the route table sends render work to blender-rendering."
+  - type: composes_with
+    target: blender-texture-baking
+    when: ["the task bakes high to low maps"]
+    reason: "the route table sends baking to blender-texture-baking."
+  - type: similar_to
+    target: blender-baking
+    reason: "the catalog also holds blender-baking, which the route table does not name next to blender-texture-baking."
+  - type: similar_to
+    target: blender-modeling
+    reason: "the catalog holds blender-modeling and blender-rigging, which the route table does not name."
+findings:
+  - code: near_duplicate
+    severity: low
+    detail: "The route table names blender-texture-baking, but the catalog also holds blender-baking. The body does not say which one owns baking."
+    target: blender-baking
+  - code: untriggered_step
+    severity: low
+    detail: "The catalog holds blender-modeling and blender-rigging, but the route table does not route to them. Modeling and rigging tasks reach only the narrower hardsurface and character-rigging rows."
+    target: blender-modeling
+  - code: other
+    severity: medium
+    detail: "SKILL.md says every script here exposes run(**kw) and the same flags after --, but scripts/run_in_blender.py is a host-side runner with no run() and different flags (--blend, --expr, --which, --user-prefs)."
+    target: scripts/run_in_blender.py
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md shows --blend and --expr for run_in_blender.py but omits --which, --user-prefs and the exit codes (0 ok, 1 script error, 2 Blender not found)."
+    target: scripts/run_in_blender.py
+  - code: other
+    severity: low
+    detail: "scripts/env_report.py leaves the engines variable unbound if assigning the probe engine does not raise TypeError, so run() fails with an UnboundLocalError."
+    target: scripts/env_report.py
+  - code: missing_finalize
+    severity: low
+    detail: "The body has no finalize step. It says to save explicitly but gives no order for saving, cleaning up temp files and reporting after the Verify checks."
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/bpy-patterns.md: drivers, append and link with library overrides, handlers and timers, and the headless still render."
+    target: references/bpy-patterns.md
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the specialized skill, the run mode and learn the session environment."
+    entry_conditions: ["a Blender, bpy, .blend or 3D-asset task is given"]
+    exit_conditions: ["the target skill, the run mode and the environment report are known"]
+    steps:
+      - id: route-task
+        when: "the task belongs to a Blender domain in the route table"
+        do: "Match the task to 1 row of the route table and load that blender-* skill next to this one."
+        check: "the notes name the chosen blender-* skill or say that no row matches"
+        source: {file: SKILL.md, section: Route to the specialized skill}
+      - id: pick-run-mode
+        when: "a script must run in Blender"
+        do: "Use blender-mcp execute_blender_code for a live session, or scripts/run_in_blender.py for any agent with a shell."
+        check: "the notes name live or headless"
+        source: {file: SKILL.md, section: Execute}
+      - id: env-report
+        when: "this is the first Blender call of the session"
+        do: "Run scripts/env_report.py to get the version, engines, GPU, add-ons, units, color management and scene counts."
+        check: "the result is JSON with ok true and the blender version"
+        needs: [pick-run-mode]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Execute}
+  - id: act
+    type: ACT
+    goal: "Change the scene with data-API code that follows the rules."
+    entry_conditions: ["the run mode is chosen"]
+    exit_conditions: ["the script ran and every operator returned FINISHED"]
+    steps:
+      - id: protect-live-work
+        when: "the session is live or the batch edit is destructive"
+        do: "Save a backup copy with save_as_mainfile(copy=True), and never call read_factory_settings or delete data you did not create."
+        check: "the backup file exists before the first destructive call"
+        needs: [pick-run-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+      - id: write-data-api-script
+        when: "the task changes scene data"
+        do: "Use bpy.data, bmesh, mesh.attributes and numpy foreach_get/set; find nodes by type; read enums from bl_rna; keep object references and rename explicitly."
+        check: "the script holds no per-vertex bpy.ops call and no node lookup by name"
+        needs: [route-task]
+        source: {file: SKILL.md, section: Rules}
+      - id: override-operator-context
+        when: "an operator is unavoidable"
+        do: "Wrap the call in bpy.context.temp_override with object, active_object, selected_objects and selected_editable_objects."
+        check: "the operator result is {'FINISHED'}"
+        needs: [write-data-api-script]
+        optional: true
+        source: {file: SKILL.md, section: Rules}
+      - id: apply-transforms
+        when: "bevels, modifiers with distances, rigging, physics, baking or export follow"
+        do: "Apply rotation and scale at 1 unit = 1 m; copy shared mesh data first."
+        check: "ob.scale is (1, 1, 1) and rotation is 0 before the dependent step"
+        needs: [write-data-api-script]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/bpy-patterns.md, section: Apply transforms without selection juggling}
+      - id: run-script
+        when: "the script is ready"
+        do: "Run it live with a fresh import per call, or headless with run_in_blender.py; print only what you need."
+        check: "the runner prints JSON with ok true, or exits 0"
+        needs: [write-data-api-script]
+        source: {file: SKILL.md, section: Execute}
+  - id: recover
+    type: RECOVER
+    goal: "Fix API failures from old Blender knowledge."
+    entry_conditions: ["a script raised an error or an operator did not finish"]
+    exit_conditions: ["the script runs on Blender 5.2"]
+    steps:
+      - id: consult-api-changes
+        when: "the code fails with AttributeError or KeyError"
+        do: "Load references/api-changes-5x.md, find the old name and use the new one; else read dir(obj) and bl_rna.properties.keys()."
+        check: "the failing call uses a name from the 5.2 column or from dir(obj)"
+        needs: [run-script]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/api-changes-5x.md}
+      - id: recover-enum-error
+        when: "assigning a dynamic enum such as render.engine, view_transform or look raises TypeError"
+        do: "Assign inside try/except TypeError and read the valid values from the error message."
+        check: "the assigned value is in the message list"
+        needs: [run-script]
+        optional: true
+        source: {file: SKILL.md, section: Rules}
+      - id: avoid-freed-data
+        when: "a modifier is applied or an object or ID is removed"
+        do: "Collect names before the change and never use the old Python reference afterward."
+        check: "the script reads the data again through bpy.data by name"
+        needs: [run-script]
+        optional: true
+        source: {file: SKILL.md, section: Rules}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the result with numbers and a look before saying done."
+    entry_conditions: ["the script ran"]
+    exit_conditions: ["numbers, QA result, view and file checks are in the report"]
+    steps:
+      - id: report-numbers
+        when: "the script ran"
+        do: "Report tris, objects, materials, ob.dimensions and the output files written."
+        check: "the report holds numbers and not adjectives"
+        needs: [run-script]
+        source: {file: SKILL.md, section: Verify (required before saying "done")}
+      - id: run-qa-check
+        when: "geometry changed"
+        do: "Run blender-asset-qa qa_check.py for z-fighting, detached parts, non-manifold edges, flipped normals and scale."
+        check: "qa_check.run returns no error finding"
+        needs: [report-numbers]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Verify (required before saying "done")}
+      - id: look-at-result
+        when: "the result has a visible shape or material"
+        do: "Use MCP look with mode angles, or run blender-asset-qa review_shots.py headless."
+        check: "a view or contact sheet exists and was inspected"
+        needs: [report-numbers]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Verify (required before saying "done")}
+      - id: recheck-outputs
+        when: "the script wrote or exported files"
+        do: "Confirm that each exported file exists and has a size above 0."
+        check: "each output path exists with non-zero size"
+        needs: [run-script]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Verify (required before saying "done")}
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the work and report the evidence."
+    entry_conditions: ["the verify checks ran"]
+    exit_conditions: ["the .blend is saved when required and the report names the evidence"]
+    steps:
+      - id: save-and-report
+        when: "the checks pass"
+        do: "Save the .blend explicitly with a path from bpy.path.abspath when the task needs it, then report the numbers, the QA result and the files."
+        check: "the saved file exists and the report names the numbers, the QA result and the files"
+        needs: [recheck-outputs, run-qa-check]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}

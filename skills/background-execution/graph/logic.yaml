@@ -1,0 +1,132 @@
+schema_version: 1
+skill: background-execution
+source_digest: "sha256:665e5faa7dd543259494efd881f243738b7360dcd32883b39d8b5e433eded693"
+kind: reference
+intent: >-
+  Write or review Apple platform background execution using the appropriate
+  scheduler, assertion, transfer, push or mode. Cover expiration, relaunch,
+  audio recording, platform-specific behavior, user controls and device testing.
+triggers:
+  - phrase: "schedule or debug background execution"
+    when: "Swift code needs deferred work or background runtime"
+    depth: 0
+    source: {file: SKILL.md, section: Task-based routing}
+  - phrase: "background transfer, audio, push, or macOS scheduler"
+    when: "an app needs background transfers, modes, pushes or macOS activity"
+    depth: 0
+    source: {file: SKILL.md, section: Task-based routing}
+  - phrase: "continued processing GPU submission strategy"
+    when: "a user-started export continues after leaving the app"
+    depth: 2
+    source: {file: references/bg-task-scheduler.md, section: "BGContinuedProcessingTask (iOS / iPadOS 26)"}
+  - phrase: "extension task assertion expires twice"
+    when: "an extension or watchOS task must finish in-flight work"
+    depth: 2
+    source: {file: references/task-assertions.md, section: ProcessInfo.performExpiringActivity}
+  - phrase: "background download relaunch completion handler"
+    when: "a transfer completes after the app is suspended or terminated"
+    depth: 2
+    source: {file: references/background-url-session.md, section: The relaunch flow (the part everyone gets wrong)}
+  - phrase: "silent push headers and CallKit VoIP"
+    when: "a server wakes the app or sends a VoIP push"
+    depth: 2
+    source: {file: references/background-push.md, section: Background (silent) push}
+  - phrase: "locked screen recording engine tap and microphone permission"
+    when: "recording or dictation must continue with the screen locked"
+    depth: 2
+    source: {file: references/background-audio.md, section: Real-world gotchas (from production dictation code)}
+  - phrase: "location Bluetooth accessory push-to-talk background mode"
+    when: "an app declares specialized background modes"
+    depth: 2
+    source: {file: references/background-modes.md, section: "Bluetooth, external accessory, nearby interaction, push-to-talk"}
+  - phrase: "SwiftUI backgroundTask identifier and cancellation"
+    when: "a SwiftUI scene handles scheduled refresh or transfer completion"
+    depth: 2
+    source: {file: references/swiftui-background-tasks.md, section: The .backgroundTask scene modifier}
+  - phrase: "macOS App Nap and persistent background helper"
+    when: "a Mac app controls activity or registers a persistent helper"
+    depth: 2
+    source: {file: references/macos-background.md, section: SMAppService - persistent background helpers}
+  - phrase: "simulate task expiration on device"
+    when: "a scheduled task must be tested for expiration or launch"
+    depth: 2
+    source: {file: references/testing-and-debugging.md, section: Simulating BGTaskScheduler launch and expiration}
+skill_links:
+  - type: composes_with
+    target: swift-concurrency-pro
+    class: informational
+    reason: "Swift task cancellation and Sendable handlers interact with concurrency rules."
+  - type: composes_with
+    target: swiftui-pro
+    class: informational
+    reason: "SwiftUI scene lifecycle and backgroundTask handlers use SwiftUI scene APIs."
+  - type: composes_with
+    target: swift-testing-pro
+    class: informational
+    reason: "Background task bodies can be tested independently of scene wiring."
+topics:
+  - id: routing
+    title: "Task routing and API selection"
+    triggers: ["which background API", "deferred work", "finish in-flight work"]
+    summary: "Match the work and platform to a scheduler, assertion, transfer, push or supported background mode, and load only relevant references."
+    source: {file: SKILL.md, section: Task-based routing}
+  - id: execution-model
+    title: "Lifecycle and system constraints"
+    triggers: ["suspension", "force quit", "background budget", "user consent"]
+    summary: "Covers lifecycle states, opportunistic budgets, user control, force-quit, five principles and API selection."
+    source: {file: references/fundamentals.md, section: "Fundamentals: the background execution model"}
+  - id: scheduling
+    title: "Background task scheduling"
+    triggers: ["BGAppRefreshTask", "BGProcessingTask", "BGContinuedProcessingTask", "GPU", "expiration"]
+    summary: "Register at launch, configure identifiers and modes, submit requests, reschedule and complete once; handle continued processing, GPU and submission errors."
+    source: {file: references/bg-task-scheduler.md, section: BGTaskScheduler and the BackgroundTasks framework}
+  - id: assertions
+    title: "Finish existing work with assertions"
+    triggers: ["beginBackgroundTask", "performExpiringActivity", "backgroundTimeRemaining"]
+    summary: "Start assertions early, end each exactly once on normal and expiration paths, and use the extension-compatible expiring activity where appropriate."
+    source: {file: references/task-assertions.md, section: "Task assertions: finishing in-flight work"}
+  - id: transfers
+    title: "Background URLSession transfers"
+    triggers: ["background download", "upload", "relaunch", "resume data"]
+    summary: "Configure a delegate-based background session, recreate it at relaunch, preserve downloaded files, complete event delivery and handle constraints and resume data."
+    source: {file: references/background-url-session.md, section: Background URLSession}
+  - id: push
+    title: "Silent push and VoIP"
+    triggers: ["content-available", "APNs headers", "PushKit", "CallKit"]
+    summary: "Set silent-push payload and headers, complete handlers, account for throttling and report VoIP pushes to CallKit."
+    source: {file: references/background-push.md, section: Background push and PushKit / VoIP}
+  - id: modes
+    title: "Background modes"
+    triggers: ["location", "BLE", "external accessory", "push-to-talk", "background fetch"]
+    summary: "Select justified modes and handle location, audio, Bluetooth, accessories and deprecated fetch."
+    source: {file: references/background-modes.md, section: Background modes (UIBackgroundModes)}
+  - id: audio
+    title: "Background playback and recording"
+    triggers: ["locked recording", "microphone permission", "audio session", "engine tap"]
+    summary: "Configure an active audio session and mode, handle permission, interruptions and routes, and use correct engine tap and file formats."
+    source: {file: references/background-audio.md, section: Background audio (playback and recording)}
+  - id: swiftui
+    title: "SwiftUI lifecycle and task handling"
+    triggers: ["ScenePhase", ".backgroundTask", "cancellation", "matching identifier"]
+    summary: "Observe scene phase, submit the request separately, match identifiers and handle cooperative cancellation."
+    source: {file: references/swiftui-background-tasks.md, section: SwiftUI background tasks}
+  - id: macos
+    title: "macOS scheduling and helpers"
+    triggers: ["NSBackgroundActivityScheduler", "App Nap", "SMAppService"]
+    summary: "Use activity scheduling for maintenance, balanced activity tokens for App Nap and Service Management for persistent helpers."
+    source: {file: references/macos-background.md, section: macOS background execution}
+  - id: testing
+    title: "Device testing and constraints"
+    triggers: ["simulate launch", "simulate expiration", "Low Power Mode", "thermal state"]
+    summary: "Test launch and expiration on a physical device, inspect scheduling and respect refresh authorization, power, thermal and force-quit constraints."
+    source: {file: references/testing-and-debugging.md, section: "Testing, debugging, and system constraints"}
+  - id: anti-patterns
+    title: "Background execution anti-patterns"
+    triggers: ["task never runs", "unbalanced assertion", "missing completion", "background launch"]
+    summary: "Review mistakes in scheduling, assertions, transfers, push, modes, audio, lifecycle and platform-specific APIs."
+    source: {file: references/anti-patterns.md, section: "Anti-patterns: common background-execution mistakes"}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits app-extension expiring activities, locked-screen recording details, GPU continued processing, and persistent macOS helpers."
+    target: SKILL.md

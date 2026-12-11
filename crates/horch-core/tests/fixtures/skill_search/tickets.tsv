@@ -1,0 +1,40 @@
+Add `Requirement::Node` and `horch doctor` Node 18+ check	rust-testing	rust-developer
+Add read-only Memory view and detail drawer to the Observatory web page	web-platform-guides writing-for-interfaces	frontend-developer
+Add the 11 `ddd-*` teammates and Rust catalog, roster, hygiene, and doctor test suite	rust-testing	rust-developer
+Add ui-prop-tester browser property tests for the Skill Graph view	ui-prop-tester tdd	qa-engineer
+Append step map on horch skills read and record skill-load JSONL telemetry	tdd rust-testing	rust-developer
+Bless the Codex rules fixture that T-2 left behind	rust-testing debug	rust-developer
+Build the core memory SQLite store, causal validation, and project-wall model	tdd schema-design-relational rust-error-handling	rust-developer
+Build the prebuilt validator binary for the Stage 2 fan-out	rust-cargo-workspace	sonnet
+Bundle adapted tactical step skills 08–10 (`ddd-define`, `ddd-code`, `ddd-contracts`) with fan-out and merge modes	skill-intake skill-creator	opus
+Bundle the 10-step `ddd` CLI runtime, `ddd-orchestrate` skill, and renumbered `mealkit` fixture	skill-intake skill-creator	backend-developer
+Code review of pull request 516: Acquisition, state, entry, capability list and curation	code-review security-review	codex-reviewer
+Code review of pull request 516: GATE 2, copied-text check and the report	code-review	codex-reviewer
+Code review of pull request 516: Sandboxed runner and redaction	code-review security-review	codex-reviewer
+Code review of pull request 516: Skill text, role files, teammates, roster tests, decision records and docs	code-review	codex-reviewer
+Code review of pull request 516: Stand-in backend	code-review	codex-reviewer
+Cover the discover lint and render scripts with tests	tdd	backend-developer
+Expose read-only Observatory HTTP endpoints for memory	tdd api-contracts	backend-developer
+Fix the dead-code finding shared_skill_loads	check	rust-developer
+Gate steps green: lints, clippy and docs	check comment-pruning	rust-developer
+Implement `ddd balance` (Run 1 and Run 2) engine and `review.html` Coupling Balance table	tdd	opus-domain
+Implement deterministic graph search and horch skills search CLI	tdd rust-testing	opus-domain
+Implement memory recall filtering, phrase-and-link ranking, and citation staleness sweep	tdd rust-error-handling	rust-developer
+Implement review lifecycle, harm rule, never-recalled triage, abstraction, and Observatory queries	tdd rust-error-handling schema-design-relational	rust-developer
+Ingest skill-loads and skill_steps in telemetry collector, queries, and horch cost	tdd rust-testing	rust-developer
+Make horch telemetry stop within its limit after SIGTERM	debug rust-testing	rust-developer
+Make the whole-run gate green on fleet/fleet-memory	check debug	rust-developer
+Make the whole-run gate green on fleet/persona-skill-graph	check debug	rust-developer
+Merge main into the run branch fleet/fleet-memory and resolve the conflicts	check	rust-developer
+Merge origin/main into the run branch and resolve the CHANGELOG conflict	check	opus-hardening
+Move the 4 own ddd modules to a folder with the strict complexity config	complexity-sweep	backend-developer
+Record run spec and ticket location policy in docs/AGENTS.md	document	sonnet
+Refactor the context fan-out and merge module (`lib/context_fanout.mjs`) to the strict complexity default	tdd complexity-sweep	backend-developer
+Remove tautological tests and flaky causes from horch-core, file list core-part-ab	test-oracle-audit rust-testing	rust-developer
+Remove tautological tests and flaky causes from the horch crate	test-oracle-audit rust-testing debug	rust-developer
+Remove tautological tests from the hark engine tests	test-oracle-audit	rust-developer
+The run gate is red: cargo fmt on crates/horch/src/cmd/doctor.rs	check	rust-developer
+Triage precision on application code, and licence detection in a licence folder	tdd security-review	opus-hardening
+Update `GLOSSARY.md`, 4 ADRs, READMEs, `AGENTS.md` chain, and `CHANGELOG.md`	document	opus
+next shows verify and fix steps, the audit log is used, and a writer can test an http unit	tdd	opus-hardening
+persona-skill-graph (Stage 2 fan-out)	orchestrate	-

@@ -1,0 +1,165 @@
+schema_version: 1
+skill: ddd-strategize
+source_digest: "sha256:cfe034b78bcce072a4bda9fdfa1cadc10ea6f469dfe2c0aa9437911879a86be5"
+kind: workflow
+intent: >-
+  Step 04 of the DDD chain. Score each subdomain of decompose.json on business
+  differentiation and model complexity (0 to 10), classify it core,
+  supporting or generic by the first rule that fires, derive evolution,
+  sourcing (build, buy, open-source, outsource), the implementation pattern
+  gated on type, investment and Nick Tune future direction, list bets, and
+  check decisive cores against the team count. Writes strategize.json and the
+  core domain chart, renders, lints, validates and marks the step in auto
+  mode, with build-vs-buy calls it cannot settle as open decisions.
+triggers:
+  - phrase: "which parts are core vs supporting vs generic"
+    when: "a user asks for subdomain classification or a core domain chart"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "should we build or buy X"
+    when: "a user asks where to invest, what the differentiator is or about build versus buy"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which implementation pattern per subdomain"
+    when: "a user asks for transaction script, active record, domain model or event sourcing per subdomain"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continuing after ddd-decompose"
+    when: "decompose is done and step 04 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "decompose skipped"
+    when: "decompose.json is missing and strategize must bootstrap the subdomain list"
+    depth: 1
+    source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth"}
+  - phrase: "history is an asset"
+    when: "a core needs audit, disputes, state as of a date or analytics history"
+    depth: 1
+    source: {file: references/implementation-patterns.md}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md and modes.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-decompose
+    reason: "strategize classifies every subdomain of decompose.json."
+  - type: depends_on
+    target: ddd-understand
+    reason: "goals, capabilities with evolution and alternatives come from understand.json."
+  - type: composes_with
+    target: ddd-connect
+    reason: "ddd-connect is the next step of the chain."
+  - type: composes_with
+    target: ddd-organise
+    reason: "the cores-versus-teams decision goes to organise as a note."
+  - type: composes_with
+    target: decision-options
+    when: ["an open build-vs-buy decision goes to DDD Gate 1"]
+    reason: "the ddd-decision-strategist prepares each open decision with decision-options."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, mode, depth and predecessor."
+    entry_conditions: ["step 04 is assigned"]
+    exit_conditions: ["the ddd dir and status are known"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 04 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read the contract and modes.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the absolute ddd dir, mode auto and depth, run ddd validate --status, and on a re-run keep the ids of strategize.json."
+        check: "the absolute ddd dir is printed"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Print the worksheet per subdomain."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["the worksheet is printed and the inputs status line is written"]
+    steps:
+      - id: print-worksheet
+        when: "the workspace is resolved"
+        do: "Run ddd strategize worksheet <ddd-dir> and print the Inputs status line."
+        check: "the Inputs status line names counts, mode, depth, scale and oddities"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: 1. Gather}
+  - id: classify
+    type: REASON
+    goal: "Score, classify and decide per subdomain."
+    entry_conditions: ["the worksheet is printed"]
+    exit_conditions: ["every subdomain is classified exactly once"]
+    steps:
+      - id: score-and-classify
+        when: "the worksheet is printed"
+        do: "Score differentiation and complexity, classify by the first rule that fires, and check decisive cores against scale_target.teams."
+        check: "every subdomain has 2 scores and a type, and core_domains matches the core rows"
+        needs: [print-worksheet]
+        source: {file: references/classification-guide.md}
+      - id: decide-sourcing-and-pattern
+        when: "types are set"
+        do: "Derive evolution, sourcing, implementation pattern gated on type, investment, a rationale naming a goal and rule, future direction, and bets."
+        check: "no core is bought or outsourced and event sourcing appears only with history_is_asset true"
+        needs: [score-and-classify]
+        source: {file: references/implementation-patterns.md}
+      - id: mark-draft
+        when: "scores exist"
+        do: "Write strategize.json, run ddd strategize render --update-json and ddd mark --dir <ddd-dir> strategize draft --mode auto, and Read diagrams/core-domain-chart.png."
+        check: "the manifest shows strategize as draft"
+        needs: [decide-sourcing-and-pattern]
+        source: {file: SKILL.md, section: "2. Draft: score, classify, decide"}
+      - id: record-checkpoints
+        when: "the draft is marked"
+        do: "Print checkpoint A and B status lines, record questions as open_questions and unsettled build-vs-buy calls as open decisions."
+        check: "both status lines are printed and no question is sent to the operator"
+        needs: [mark-draft]
+        source: {file: SKILL.md, section: 3. Checkpoints}
+  - id: write
+    type: ACT
+    goal: "Render and lint."
+    entry_conditions: ["checkpoints are recorded"]
+    exit_conditions: ["lint has no errors and the Markdown matches the JSON"]
+    steps:
+      - id: render-and-lint
+        when: "checkpoints are recorded"
+        do: "Write plain_words last, run ddd strategize render --update-json, then ddd strategize lint; fix errors or justify warnings and re-render."
+        check: "ddd strategize lint reports no ERROR"
+        needs: [record-checkpoints]
+        source: {file: SKILL.md, section: "4. Write, render, lint, validate, mark, summarise — in this order"}
+  - id: check
+    type: VERIFY
+    goal: "Validate the step."
+    entry_conditions: ["lint passes"]
+    exit_conditions: ["validated strategize: 0 error(s)"]
+    steps:
+      - id: validate
+        when: "lint passes"
+        do: "Run ddd validate <ddd-dir> --step strategize."
+        check: "the output prints validated strategize: 0 error(s)"
+        needs: [render-and-lint]
+        source: {file: SKILL.md, section: "4. Write, render, lint, validate, mark, summarise — in this order"}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and summarise."
+    entry_conditions: ["validation passes"]
+    exit_conditions: ["the step is marked and the summary names ddd-connect"]
+    steps:
+      - id: mark-done
+        when: "validation passes"
+        do: "Run ddd mark --dir <ddd-dir> strategize done --mode auto, or draft when a blocking question remains."
+        check: "the manifest shows strategize as done or draft"
+        needs: [validate]
+        source: {file: SKILL.md, section: "4. Write, render, lint, validate, mark, summarise — in this order"}
+      - id: closing-summary
+        when: "the step is marked"
+        do: "Write the hand-off summary with paths, cores, sourcing, patterns, open questions, notes, validation and the next step ddd-connect."
+        check: "the summary names ddd-connect"
+        needs: [mark-done]
+        source: {file: SKILL.md}
+findings:
+  - code: other
+    severity: low
+    detail: "The workflow says to print checkpoint status lines and never wait, but the checkpoints keep interactive-style candidate questions; only open_questions[] receives them."
+    target: record-checkpoints

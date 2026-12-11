@@ -1,0 +1,259 @@
+schema_version: 1
+skill: ue-gameplay-framework
+source_digest: "sha256:d2f1f635b06fd7583b857b3b5ec2dac33bf0035a98aa6a0506ba8fb026a84eb3"
+kind: reference
+intent: >-
+  Reference for the Unreal Engine 5.8 gameplay framework classes (GameMode,
+  GameState, PlayerController, PlayerState, Pawn, Character, HUD,
+  GameInstance) and the flows they own: join sequence, pawn spawning, match
+  state, sessions, travel and non-GAS damage. Deep branches in
+  references/framework-class-map.md cover the authority and presence matrix,
+  seamless travel actor survival, logout, team-aware player starts, legacy
+  session search and join, the NetMode cheat sheet and a class selection
+  decision tree. SKILL.md also lists deprecated 5.8 forms to avoid.
+triggers:
+  - phrase: "GameMode, GameState, PlayerController, PlayerState, Pawn, Character, HUD or GameInstance code"
+    when: "the task writes or fixes an Unreal gameplay framework class"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "PostLogin, RestartPlayer, SpawnDefaultPawnFor or ChoosePlayerStart"
+    when: "the task overrides a player join or pawn spawn hook"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "match state, ServerTravel, seamless travel or create session"
+    when: "the task changes match flow, map travel or online sessions"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "TakeDamage or ApplyRadialDamage without GAS"
+    when: "the task deals or receives engine damage without Gameplay Abilities"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which class holds this data"
+    when: "the task must choose between GameMode, GameState, PlayerState, PlayerController or GameInstance for a value"
+    depth: 1
+    source: {file: SKILL.md, section: Class Responsibility Map}
+  - phrase: "GameMode is null on the client"
+    when: "code dereferences GetAuthGameMode and crashes or misbehaves on a client"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "replicated property never replicates"
+    when: "a Replicated or ReplicatedUsing property compiles but clients never see it"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "override Possess or UnPossess"
+    when: "the task needs a hook when a controller takes or loses a pawn"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "Possess is virtual final"
+    when: "a build error mentions Possess or UnPossess on AController"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "DispatchPostLogin or another deprecated 5.8 API"
+    when: "the generated code uses an API marked UE_DEPRECATED"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "stats lost after seamless travel"
+    when: "PlayerState values reset when the map changes"
+    depth: 1
+    source: {file: SKILL.md, section: PlayerState}
+  - phrase: "listen-server host runs code twice"
+    when: "code works on a dedicated server but doubles on a listen-server host"
+    depth: 1
+    source: {file: SKILL.md, section: PlayerController}
+  - phrase: "canvas HUD draw, hit box or showdebug"
+    when: "the task draws on the AHUD canvas or adds clickable hit boxes"
+    depth: 1
+    source: {file: SKILL.md, section: HUD}
+  - phrase: "host, find and join a session"
+    when: "the task uses OnlineSubsystem or Online Services v2 sessions"
+    depth: 1
+    source: {file: SKILL.md, section: Sessions}
+  - phrase: "which actors survive seamless travel"
+    when: "the task depends on what carries across the transition map"
+    depth: 2
+    source: {file: references/framework-class-map.md, section: Seamless Travel Actor Survival}
+  - phrase: "authority and presence matrix per NetMode"
+    when: "the task asks which class exists on server, client or dedicated server"
+    depth: 2
+    source: {file: references/framework-class-map.md, section: Authority and Presence Matrix}
+  - phrase: "player logout cleanup"
+    when: "the task handles a player leaving or inactive PlayerState"
+    depth: 2
+    source: {file: references/framework-class-map.md, section: Player Logout Sequence}
+  - phrase: "team-aware player start selection"
+    when: "the task picks a PlayerStart by team or tag"
+    depth: 2
+    source: {file: references/framework-class-map.md, section: Team-aware player start selection}
+  - phrase: "legacy session search and join code"
+    when: "the task needs the full FindSessions and JoinSession handler code"
+    depth: 2
+    source: {file: references/framework-class-map.md, section: Legacy Session Search and Join}
+  - phrase: "NetMode cheat sheet or class selection decision tree"
+    when: "the task must pick a base class or test a path in a NetMode"
+    depth: 2
+    source: {file: references/framework-class-map.md, section: Class Selection Decision Tree}
+skill_links:
+  - type: composes_with
+    target: ue-networking-replication
+    reason: "SKILL.md hands DOREPLIFETIME conditions, COND_*, RPC rules and push model to this skill."
+  - type: composes_with
+    target: ue-character-movement
+    reason: "CharacterMovementComponent tuning, movement modes and Mover belong to this skill."
+  - type: composes_with
+    target: ue-gameplay-cameras
+    reason: "PlayerCameraManager, view targets and camera modifiers belong to this skill."
+  - type: composes_with
+    target: ue-input-system
+    reason: "Enhanced Input mapping contexts, actions and triggers belong to this skill."
+  - type: conflicts_with
+    target: ue-gameplay-abilities
+    when: ["the project uses GAS for damage"]
+    reason: "Engine TakeDamage and ApplyDamage are the non-GAS alternative to GAS attributes and effects."
+  - type: composes_with
+    target: ue-ui-umg-slate
+    reason: "UMG is the retained-UI alternative to the immediate-mode AHUD canvas."
+  - type: composes_with
+    target: ue-serialization-savegames
+    reason: "USaveGame data persists off UGameInstance."
+  - type: composes_with
+    target: ue-world-level-streaming
+    reason: "Level streaming, World Partition and Data Layers sit outside the travel section."
+  - type: composes_with
+    target: ue-cpp-foundations
+    reason: "The UCLASS, UPROPERTY and UFUNCTION specifiers and the subsystem table live there."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "Actor lifecycle, components and tick groups sit under every framework class."
+  - type: similar_to
+    target: ue-mover
+    reason: "The Pawn section points to Mover as the Experimental movement alternative."
+  - type: depends_on
+    target: ue-project-context
+    reason: "The Context section reads .agents/ue-project-context.md, which that skill writes."
+topics:
+  - id: class-responsibility
+    title: "Class responsibility map"
+    triggers: ["which class holds this data", "server only or replicated", "never put here"]
+    summary: "Seven classes with presence, ownership and what not to put in each; GameMode is server only, GameState and PlayerState replicate, HUD is local only, GameInstance survives every level load."
+    source: {file: SKILL.md, section: Class Responsibility Map}
+  - id: gamemode-join
+    title: "GameMode join sequence and match state"
+    triggers: ["PostLogin", "OnPostLogin", "RestartPlayer", "SetMatchState", "BlueprintNativeEvent _Implementation"]
+    summary: "InitGame, PreLogin, Login, PostLogin, OnPostLogin, HandleStartingNewPlayer, RestartPlayer; AGameMode adds the match state machine, and BlueprintNativeEvent hooks need the _Implementation suffix."
+    source: {file: SKILL.md, section: GameMode (Server Only)}
+  - id: gamestate
+    title: "GameState replicated global state"
+    triggers: ["AGameStateBase", "PlayerArray", "ReplicatedUsing OnRep", "DOREPLIFETIME"]
+    summary: "Clients cannot see the GameMode, so scores, timers and match state go on GameState; each ReplicatedUsing needs an OnRep UFUNCTION and each property a DOREPLIFETIME line."
+    source: {file: SKILL.md, section: GameState (Everywhere)}
+  - id: player-controller
+    title: "PlayerController input, possession and input mode"
+    triggers: ["OnPossess", "SetupInputComponent", "SetInputMode", "AcknowledgedPawn", "IsLocalController"]
+    summary: "Override OnPossess and OnUnPossess because Possess is final; bind persistent input in SetupInputComponent; guard with IsLocalController on a listen server."
+    source: {file: SKILL.md, section: PlayerController}
+  - id: player-state
+    title: "PlayerState per-player replicated data"
+    triggers: ["APlayerState", "CopyProperties", "OverrideWith", "bAlwaysRelevant"]
+    summary: "PlayerState is always relevant, so scoreboards work at any distance; copy custom fields in CopyProperties so they survive seamless travel and disconnect."
+    source: {file: SKILL.md, section: PlayerState}
+  - id: pawn-character
+    title: "Pawn and Character"
+    triggers: ["PossessedBy", "OnRep_Controller", "NotifyControllerChanged", "SetupPlayerInputComponent"]
+    summary: "PossessedBy runs on the server only; NotifyControllerChanged fires on the server and owning client; Character adds capsule, mesh and movement component."
+    source: {file: SKILL.md, section: Pawn and Character}
+  - id: hud
+    title: "HUD canvas, hit boxes and debug display"
+    triggers: ["DrawHUD", "AddHitBox", "NotifyHitBoxClick", "showdebug"]
+    summary: "AHUD is an immediate-mode canvas on local players only; Canvas is valid only inside DrawHUD; use UMG for retained UI."
+    source: {file: SKILL.md, section: HUD}
+  - id: damage-no-gas
+    title: "Damage without GAS"
+    triggers: ["TakeDamage", "ApplyDamage", "ApplyRadialDamage", "FPointDamageEvent", "OnTakeAnyDamage"]
+    summary: "Four UGameplayStatics entry points feed the virtual TakeDamage; apply damage on the server only; delegates on AActor are the non-override path."
+    source: {file: SKILL.md, section: Damage without GAS}
+  - id: game-instance
+    title: "GameInstance and accessor table"
+    triggers: ["UGameInstance", "GetSubsystem", "GetAuthGameMode", "GetGameState"]
+    summary: "One per process and it survives every level load; Init, OnStart and Shutdown are the hooks; a table maps each need to its accessor call."
+    source: {file: SKILL.md, section: GameInstance}
+  - id: sessions
+    title: "Sessions: OnlineSubsystem and Online Services v2"
+    triggers: ["CreateSession", "FindSessions", "JoinSession", "GetSessionsInterface", "ClientTravel"]
+    summary: "Legacy OnlineSubsystem uses delegate handles; Online Services v2 returns async op handles; put session code on the game instance and clear every delegate handle."
+    source: {file: SKILL.md, section: Sessions}
+  - id: travel
+    title: "Travel"
+    triggers: ["ServerTravel", "ClientTravel", "OpenLevel", "bUseSeamlessTravel", "GetSeamlessTravelActorList"]
+    summary: "Server travel is seamless only when bUseSeamlessTravel is true; GameInstance, PlayerController and PlayerState carry over, GameMode, GameState and pawns do not."
+    source: {file: SKILL.md, section: Travel}
+  - id: deprecated-apis
+    title: "Deprecated 5.8 APIs"
+    triggers: ["DispatchPostLogin", "IsControlled", "GetMovementBase", "NetUpdateFrequency", "InputTouch"]
+    summary: "Table of 13 forms not to emit, each with its 5.8 replacement and header source line."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["GetAuthGameMode null", "missing DOREPLIFETIME", "bare BlueprintNativeEvent name", "dedicated server HUD", "PIE multi-player"]
+    summary: "Eight pitfalls: client GameMode crash, ReplicatedUsing with no OnRep, no DOREPLIFETIME, overriding Possess, bare native event name, presentation code on a dedicated server, wrong class for data, GetPawn before acknowledgement."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: authority-presence
+    title: "Authority and presence matrix"
+    triggers: ["server vs client presence", "ROLE_Authority", "dedicated server classes"]
+    summary: "Per-NetMode table of which framework class exists on the server, owning client and other clients."
+    source: {file: references/framework-class-map.md, section: Authority and Presence Matrix}
+  - id: class-ownership-chain
+    title: "Class ownership chain"
+    triggers: ["PlayerController owns Pawn", "PlayerState relationship"]
+    summary: "How GameMode, PlayerController, PlayerState, Pawn and HUD reference each other."
+    source: {file: references/framework-class-map.md, section: Class Ownership Chain}
+  - id: join-and-logout
+    title: "Join and logout sequences in detail"
+    triggers: ["player join order", "Logout", "inactive PlayerState"]
+    summary: "Server-side join sequence with detail beyond SKILL.md, plus the logout path and inactive PlayerState handling."
+    source: {file: references/framework-class-map.md, section: Player Join Sequence (Server Side)}
+  - id: seamless-survival
+    title: "Seamless travel actor survival"
+    triggers: ["actors that survive travel", "GetSeamlessTravelActorList"]
+    summary: "Which actors carry across the transition map and which are destroyed."
+    source: {file: references/framework-class-map.md, section: Seamless Travel Actor Survival}
+  - id: full-declarations
+    title: "Full class declarations"
+    triggers: ["AMyGameMode.h", "AMyPlayerController.h", "AMyHUD.h", "UMyGameInstance.h", "team start selection"]
+    summary: "Complete header declarations for the example GameMode, PlayerController, HUD and GameInstance, and a team-aware player start override."
+    source: {file: references/framework-class-map.md, section: Full Class Declarations}
+  - id: legacy-session-search
+    title: "Legacy session search and join"
+    triggers: ["FOnlineSessionSearch", "FindSessions handler", "JoinSession handler"]
+    summary: "Full search and join code with delegate handles for the legacy OnlineSubsystem."
+    source: {file: references/framework-class-map.md, section: Legacy Session Search and Join}
+  - id: key-properties
+    title: "Key properties quick reference"
+    triggers: ["DefaultPawnClass", "PlayerArray members", "AHUD members"]
+    summary: "Inherited property tables for GameModeBase, GameStateBase, PlayerController, Controller, PlayerState, Character and HUD."
+    source: {file: references/framework-class-map.md, section: Key Properties Quick Reference}
+  - id: netmode-and-decision-tree
+    title: "NetMode cheat sheet and class selection tree"
+    triggers: ["NM_DedicatedServer", "NM_ListenServer", "which base class"]
+    summary: "What runs in each NetMode, and a decision tree that picks the base class for a new framework type."
+    source: {file: references/framework-class-map.md, section: Class Selection Decision Tree}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/framework-class-map.md: presence matrix, seamless travel survival, logout, team start selection, legacy session search and the NetMode cheat sheet."
+    target: references/framework-class-map.md
+  - code: other
+    severity: medium
+    detail: "Related Skills lines for ue-gameplay-abilities and ue-gameplay-cameras end mid-phrase (\"the alternative to\", \"Gameplay\"), so the purpose of those links is cut off."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Movement Modes section of framework-class-map.md lists EMovementMode values although ue-character-movement owns that topic. The text only points to that skill."
+    target: references/framework-class-map.md
+  - code: near_duplicate
+    severity: low
+    detail: "The Damage without GAS section and ue-gameplay-abilities overlap on damage. SKILL.md routes only GAS users away and has no check that the project uses GAS."
+    target: ue-gameplay-abilities
+  - code: other
+    severity: low
+    detail: "SKILL.md reads .agents/ue-project-context.md but does not name the ue-project-context skill that creates it."
+    target: ue-project-context

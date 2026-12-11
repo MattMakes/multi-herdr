@@ -93,9 +93,17 @@ most of the struct-literal and field-copy mutations of groups 1 and 2, which is 
 hand-written tables. Version 27 deletes a field from a struct expression only when the expression
 has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `merge` get none.
 
-- `.cargo/mutants.toml` limits the run to `execution/service.rs`, `routing/decision.rs`,
-  `messaging/brief.rs` of `horch-core` and `cmd/spawn.rs` of `horch`. `horch-core` is too large for
-  a whole-crate run.
+- `.cargo/mutants.toml` limits the run to these files. `horch-core` is too large for a whole-crate
+  run.
+  - `horch-core`: `execution/service.rs`, `routing/decision.rs`, `messaging/brief.rs`
+  - `horch-core`, the skill graph modules of PR #519 (section 7): `skill_graph/gaps.rs`,
+    `skill_graph/graph.rs`, `skill_graph/loader.rs`, `skill_graph/mod.rs`, `skill_graph/render.rs`,
+    `skill_graph/schema.rs`, `skill_graph/validate.rs`, and 1 file for each unit of search:
+    `skill_graph/search/mod.rs`, `search/tokenize.rs`, `search/index.rs`, `search/score.rs`,
+    `search/propagate.rs`, `search/teammates.rs`, `search/load_first.rs`, `search/params.rs`,
+    `search/synonyms.rs`, `search/findability.rs`, `telemetry/query/skill_graph.rs`,
+    `telemetry/skill_loads.rs`
+  - `horch`: `cmd/spawn.rs`
 - `just mutants` runs it, 1 run per file with `--no-config -f <file>`: the file globs of the
   config and of `-f` add up, and in 27.1.0 the field-deletion mutants ignore `-F`. The run of
   `cmd/spawn.rs` is limited to the functions of section 3 (`caller`, `runs_as_worker`,
@@ -125,3 +133,124 @@ has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `
 - MUT-16: the line of `first_push` is 64, and what it controls.
 - Section 4 and section 5 item 4: what cargo-mutants 27 generates, how `just mutants` scopes a run,
   and the command builders extracted for MUT-09.
+
+## 7. Skill graph search and the modules of PR #519
+
+Each subsection holds the rows of 1 change. The rules of section 2 apply to every row.
+
+
+### 7.1 BM25 ranking
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-17 | A short skill that matches exactly outranks a long skill that holds the word. | Set `B` (`horch-core/src/skill_graph/search/params.rs`) to 0. | `mut_17_a_short_skill_that_matches_exactly_outranks_a_long_skill_that_holds_the_word` kills it. |
+| MUT-18 | A repeated word helps with diminishing effect. | In `saturate` (`search/score.rs`), return the term frequency in full. | `mut_18_a_repeated_word_helps_with_diminishing_effect` kills it. |
+| MUT-19 | A rarer word ranks its skill higher. | In `Corpus::word_rarity` (`search/index.rs`), return 1 for every word. | `mut_19_a_rarer_word_ranks_its_skill_higher` kills it. |
+| MUT-20 | A match in the id or a trigger beats the same word in a description. | In `Field::weight` (`search/index.rs`), return 1 for every field. | `mut_20_a_match_in_the_id_beats_the_same_word_in_a_description` and `mut_20_a_match_in_a_trigger_beats_the_same_word_in_a_description` kill it. `Field::weight` names each field in an arm and has no catch-all arm. |
+| MUT-21 | A long ticket text ranks as well as its title. | In `text_match` (`search/score.rs`), divide the word score and the phrase bonus by the number of query words. | `mut_21_a_long_ticket_text_ranks_as_well_as_its_title` kills it at the long text. The text lead of `x-strong` is 6 words, so a project boost does not decide the order. |
+| MUT-22 | A whole trigger phrase beats its words in another order. | In `phrase_bonus` (`search/score.rs`), return 0. | `mut_22_a_whole_trigger_phrase_beats_its_words_in_another_order` kills it. |
+| MUT-32 | The parts of a hit sum to its score. | In `ScoreBreakdown::total` (`search/score.rs`), leave 1 part out. 1 run per part. | `mut_32_the_parts_of_a_hit_sum_to_its_score` kills the 5 runs. Its request sets a persona and a project, and the test checks that each part is not 0 on some hit. |
+| MUT-33 | With `--persona`, a hit names the persona's strongest link. | In `name_persona_links` (`search/mod.rs`), always report `none`. | `mut_33_with_a_persona_a_hit_names_the_persona_s_strongest_link` kills it. |
+
+
+### 7.2 Word forms and synonyms
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-23 | A plural, an "-ing" form and an "-ed" form each find the base word. | In `Query::new` (`horch-core/src/skill_graph/search/tokenize.rs`), leave the query words unfolded, so only the index folds. 1 run per ending. | `mut_23_a_plural_with_s_finds_the_base_word`, `mut_23_a_plural_with_es_finds_the_base_word`, `mut_23_a_plural_with_ies_finds_the_base_word`, `mut_23_an_ing_form_finds_the_base_word` and `mut_23_an_ed_form_finds_the_base_word` kill it. |
+| MUT-24 | An ending is kept when its stem is not a word of the corpus. | In `Folder::is_fold` (`search/tokenize.rs`), remove the vocabulary check. | `mut_24_an_ending_stays_when_its_stem_is_not_a_word_of_the_corpus` kills it: "str" then finds the skill that says "string". |
+| MUT-25 | A pair on the exception list stays apart. | In `Folder::is_fold` (`search/tokenize.rs`), ignore the exception list. | `mut_25_a_pair_on_the_exception_list_stays_apart` kills it: "miss" then also finds the skill that says "missing". |
+| MUT-26 | A synonym finds its group, below an exact match. | In `unit_hits` (`search/score.rs`), drop the synonym hit. Then set `SYNONYM_DISCOUNT` (`search/params.rs`) to 1. | `mut_26_a_synonym_finds_its_group_below_an_exact_match` and `mut_26_a_phrase_synonym_finds_the_skill_that_writes_the_phrase` kill both runs. Without the discount the synonym match ties the exact match, and the name order puts it first. `mut_26_sfx_finds_godot_sound_design_through_its_synonym_in_the_top_5` kills the 1st run on the bundled corpus. |
+| MUT-27 | A document with the word and its synonym scores the larger, not the sum. | In `unit_hits` (`search/score.rs`), add the synonym score to the exact score. | `mut_27_a_skill_with_the_word_and_its_synonym_scores_the_larger_not_the_sum` kills it. The 2 skills tie without the sum. |
+| MUT-40 | The validator refuses a synonym term in 2 groups and a group of 1 term, and reports a term that no document holds. | In `Checker::groups` (`search/synonyms.rs`), accept a term in 2 groups. Then accept a group of 1 term. In `check_word_lists`, drop the unheld-term warning. | `mut_40_a_synonym_term_in_2_groups_is_refused`, `mut_40_a_group_of_1_term_is_refused` and `mut_40_a_term_that_no_document_holds_is_a_warning_not_a_problem` kill the 3 runs. |
+| MUT-41 | The reason names the synonym that caused a match, and a hit counts its matched query words. | In `synonym_hit` (`search/score.rs`), leave the synonym out of the reason. Then, in `unit_hits`, report a matched count of 0 for a synonym match. | `mut_41_the_reason_names_the_synonym_that_matched` kills the 1st run. `mut_41_a_synonym_match_counts_in_matched` kills the 2nd. |
+
+
+### 7.3 Eligibility
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-28 | A teammate that is not offered, or whose `offer_when` does not match the project, is left out and counted. | In `TeammateNode::offered_in` (`horch-core/src/skill_graph/graph.rs`), pass `offered: true`. Then pass an empty `offer_when`. In `teammate_hits` (`search/teammates.rs`), report a count of 0. | `mut_28_a_teammate_not_offered_or_off_project_is_left_out_and_counted` kills the 3 runs. The teammate that is not offered would rank first. `TeammateNode::offered_in` calls the roster rule `offered_in` and holds no copy of it. |
+| MUT-29 | A strong link gives `eligible`. A weak link or an unmatched conditional link gives `related`. | In `gives_eligible` (`search/teammates.rs`), return true for every link type. Then return true for every `conditional` link. | `mut_29_a_strong_link_gives_eligible_and_a_weak_link_gives_related` kills the 1st run. `mut_29_a_conditional_link_is_strong_only_when_its_when_matches` kills the 2nd. Both teammates of each test link the same skill. |
+| MUT-30 | A `brief_description` match needs 2 query words for `eligible`. | Set `ELIGIBLE_IDENTITY_WORDS` (`search/params.rs`) to 1. | `mut_30_a_brief_description_needs_2_query_words_for_eligible` kills it. |
+| MUT-31 | Generic teammates appear only in `fallbacks`. | In `place` (`search/teammates.rs`), put a generic teammate in the main list. | `mut_31_a_generic_teammate_is_only_in_the_fallbacks` kills it. The generic teammate would rank first. |
+| MUT-39 | `--limit` sets the number of teammates, and `--file` adds the ticket text to the query. | In `search` (`horch/src/cmd/teammatescmd.rs`), apply the limit to skills. In `query_text`, ignore the file. | `mut_39_limit_sets_the_number_of_teammates_and_not_of_skills` kills the 1st run with a limit of 1. `mut_39_file_adds_the_ticket_text_to_the_query` kills the 2nd. |
+| MUT-72 | An eligible teammate starts together only when its score is `START_TOGETHER_SHARE` (0.6) or more of the score of the first eligible teammate. | Set `START_TOGETHER_SHARE` (`search/params.rs`) to 0. | `mut_72_an_eligible_teammate_under_the_share_of_the_first_is_not_started_together` kills it: `one-dev` is eligible at about 0.27 of the first score. |
+| MUT-73 | A `related` teammate and a generic fallback never start together. | In `start_together` (`search/teammates.rs`), drop the `eligible` class filter. | `mut_73_a_related_or_generic_teammate_is_never_started_together` kills it: `loose-dev` is `related` and scores over the share. `mut_75_no_teammate_starts_together_without_eligibility` also kills it. |
+| MUT-74 | Of 2 eligible teammates with the same non-empty set of gating skill links, only the one with the higher score starts together. | In `start_together`, never count 2 teammates as the same job. | `mut_74_of_2_teammates_with_the_same_gating_links_only_the_higher_score_starts` and `mut_72_...` kill it: `twin-dev` joins the set. |
+| MUT-75 | At most `START_TOGETHER_LIMIT` (4) teammates start together. | Set `START_TOGETHER_LIMIT` to 5. | `mut_75_at_most_4_teammates_start_together` kills it with 6 eligible teammates of equal score. |
+| MUT-76 | The text output prints the set after the teammates, 1 teammate on each line with its reason, and the closing line only for 2 or more. | In `print_start_together` (`horch/src/cmd/teammatescmd.rs`), print the closing line for 1. Then do not call `print_start_together`. | `mut_76_text_prints_no_closing_line_for_1_teammate` kills the 1st run. Both `mut_76_*` tests kill the 2nd. |
+| MUT-77 | The JSON output has `start_together`, the names in rank order. | In `search`, give `SearchView` an empty `start_together`. | `mut_77_json_lists_the_start_together_names_in_rank_order` kills it. |
+| MUT-78 | The skills line names only the skill hits that the `LOAD FIRST` rule of `load_first.rs` calls confident. | In `skills_to_name` (`search/mod.rs`), keep every hit. | `mut_78_the_skills_to_name_are_the_confident_hits_of_the_query` (core) and `mut_78_text_names_the_confident_skills_on_1_line` (CLI) kill it. |
+| MUT-79 | The orchestrator briefing holds the 6 start together rules in place of the old search line. | Put the old `horch teammates search` line back in `teammates/_base/fleet-orchestrator.md`. | `mut_79_the_orchestrator_briefing_holds_the_start_together_rules` and `the_orchestrator_briefing_differs_only_where_sanctioned` kill it. |
+
+
+### 7.4 Confident match
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-34 | A confident match needs 2 matched words, 1 of them in the id, a trigger or a topic trigger, a text score of at least 1.25 times the next hit, and a place in the top 10 for the full text. | In `is_confident` (`horch-core/src/skill_graph/search/load_first.rs`), remove `matched >= MIN_MATCHED_WORDS`. Then remove `key_match`. Then remove the ratio over the next hit. In `confident_matches`, remove `by_both.contains(id)`. | `mut_34_a_confident_match_needs_2_matched_words`, `mut_34_a_confident_match_needs_a_word_in_the_id_or_a_trigger`, `mut_34_a_confident_match_needs_a_margin_over_the_next_hit` and `mut_34_a_confident_match_needs_a_place_in_the_top_10_for_the_full_text` kill the 4 runs. |
+| MUT-35 | `LOAD FIRST` is the same with 20 unrelated skills added. | In `confident_matches`, put a fixed score cut-off back: a text score of at least 10, a lexical score of at least 8 and a margin of 7 over the next hit. | `mut_35_load_first_is_the_same_with_20_unrelated_skills_added` kills it: without the 20 skills the fixed cut-off names nothing. |
+| MUT-71 | When the claim has a persona and the hit has no link to it, a confident match needs 2 matched words in the id, a trigger or a topic trigger. | In `is_backed` (`horch-core/src/skill_graph/search/load_first.rs`), return true. Then drop the link condition. | `mut_71_an_unlinked_match_needs_2_words_in_the_id_or_a_trigger` kills both runs. |
+
+
+### 7.5 Findability
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-36 | A skill that is valid and linked but not findable fails the check. | In `findability` (`horch-core/src/skill_graph/validate.rs`), return no results. Then set `SKILL_TRIGGER_RANK` (`search/findability.rs`) to the top 10. | `mut_36_a_skill_whose_trigger_only_it_holds_passes` and `mut_36_a_valid_linked_skill_whose_trigger_5_others_hold_fails_with_its_query_and_rank` kill the 1st run. The 2nd test kills the 2nd run: 5 skills hold the trigger in their id, trigger and description, so the skill ranks 6th. |
+| MUT-37 | A built-in miss is a problem. A user-origin miss is a warning and a `not_findable` gap row. | In `FindabilityOutcome::of` (`validate.rs`), swap the 2 outcomes of a miss. | `mut_37_a_builtin_miss_is_a_problem_and_a_user_miss_is_a_warning_with_a_gap_row` kills it. |
+| MUT-38 | A baseline entry that now passes fails the bundled completeness test. | In `baseline_drift` (`horch-core/tests/skill_graph/bundled.rs`), report no stale entries. | `mut_38_a_baseline_entry_that_now_passes_fails_the_test` kills it. The baseline is `tests/fixtures/skill_graph/findability_baseline.txt`. |
+| MUT-42 | A skill that no eligible teammate reaches fails the orchestrator side, and a teammate fails when a gating link does not return it. | In `Finder::skill` (`search/findability.rs`), skip the orchestrator side. Then, in `Finder::teammate`, skip the gating links. | `mut_42_a_skill_that_no_eligible_teammate_reaches_fails_the_orchestrator_side` and `mut_42_a_skill_with_only_weak_links_names_the_missing_strong_link` kill the 1st run. `mut_42_a_teammate_fails_when_a_gating_link_does_not_return_it` kills the 2nd. `mut_42_an_orchestrator_only_skill_is_exempt_from_the_orchestrator_side` fails when the exemption is removed. |
+| MUT-43 | The teammate scaffold prints the check command for the new name. | In `new` (`horch/src/cmd/teammatescmd.rs`), print nothing after the file is written. | `mut_43_the_teammate_scaffold_prints_the_check_command_for_the_new_name` kills it. |
+
+
+### 7.6 Graph inputs and assembly
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-44 | A link gets its type from the activation policy: explicit gives `expects`, phase gives `in_phase`, offered gives `may_use`. A skill that the teammate does not name gets no link. | In `policy_type` (`horch-core/src/skill_graph/graph.rs`), map 1 policy to another type. 1 run per policy. | `mut_44_each_activation_policy_gives_its_link_type` kills the 3 runs. The `Available` arm gives no link. Changing it to a type is equivalent: `plan.activated` never holds `Available`, because `split_catalog` puts those refs in `plan.available`. |
+| MUT-45 | A `skills_when` entry gives a `conditional` link that carries its file glob. | In `teammate_links`, drop the glob. Then make the link `expects`. | `mut_45_a_skills_when_entry_gives_a_conditional_link_with_its_glob` kills both. |
+| MUT-47 | A `body_ref` link exists only for a `skill_links` entry with `body_source` whose skill is not activated. | In `teammate_links`, remove the `body_source` condition. Then remove the activated condition. | `mut_47_a_body_ref_needs_a_body_source_and_a_skill_that_is_not_activated` kills both. |
+| MUT-48 | A teammate that names an unknown skill is reported, and its other links stay. | In `assemble_checked`, drop the unknown skill rows. Then drop the teammate. | `mut_48_a_user_teammate_that_names_an_unknown_skill_gives_1_finding` kills both. |
+| MUT-49 | The class of a link comes from `skill_links`, else gating for strong and `blocks` links and informational for weak links. | In `new_link`, ignore the stated class. Then swap the 2 defaults of `LinkType::default_class`. | `mut_49_a_link_class_in_skill_links_overrides_the_default` kills the 1st, `mut_49_each_link_source_gets_its_type_and_default_class` the 2nd. |
+| MUT-50 | A logic graph is fresh when its digest matches with or without the `sha256:` prefix, stale when it differs, missing with no file, invalid when it does not parse. | In `freshness`, report every graph fresh. Then keep the prefix in the compare. In `skill_node_of`, report an invalid graph as fresh. | `mut_50_the_graph_state_follows_the_digest_and_the_parse` kills the 3. `mut_50_a_stale_digest_warns_and_is_a_gap_but_no_problem` also kills the 1st. |
+| MUT-70 | A user teammate, an operator skill or an installed skill has the origin `user`, a built-in one `builtin`. A skill whose files cannot be read still has a node. | In `origin_of` (`loader.rs`), give every skill `builtin`. In `dir_map`, give a user teammate `builtin`. In `roster_teammates`, give a built-in teammate `user`. In `Inputs::load`, drop the skill that cannot be read. | `mut_70_a_user_skill_has_the_user_origin` kills the 1st. `mut_70_a_user_teammate_has_the_user_origin_and_a_builtin_teammate_the_builtin_origin` kills the 2nd and the 3rd. `mut_70_an_installed_skill_whose_folder_is_gone_keeps_its_node` kills the 4th. |
+
+
+### 7.7 Validator
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-51 | The validator refuses an unsupported schema version, a graph with no entry trigger and a skill link to a skill outside the catalog. | In `header_problems` (`horch-core/src/skill_graph/validate.rs`), remove each check. 1 run per check. | `mut_51_an_unsupported_schema_version_is_refused`, `mut_51_a_graph_with_no_entry_trigger_is_refused` and `mut_51_an_unknown_link_target_is_refused` kill 1 run each. |
+| MUT-52 | A procedure or workflow needs a scene, a reference needs a scene or a topic, a scene needs a step. | In `kind_problems`, drop `Procedure` from the scene arm, then drop `Workflow`, then remove the reference arm. In `part_problems`, remove the step check. | `mut_52_a_procedure_without_scenes_is_refused`, `mut_52_a_workflow_without_scenes_is_refused`, `mut_52_a_reference_without_scenes_or_topics_is_refused` and `mut_52_a_scene_without_steps_is_refused_at_the_scene` kill 1 run each. `kind_problems` names each `SkillKind` in an arm and has no catch-all arm. |
+| MUT-53 | A step or topic id is lowercase kebab-case and unique in its skill. | In `part_id`, remove each check. | `mut_53_a_step_id_that_is_not_kebab_case_is_refused` and `mut_53_a_duplicate_step_id_is_refused_at_the_second_one` kill 1 run each. |
+| MUT-54 | A `needs` entry names a step that exists, and `needs` form no cycle. The message names the cycle. | In `needs_problems`, remove the check. In `cycle_problems`, remove the check, then print no path. | `mut_54_needs_on_an_unknown_step_is_refused` kills the 1st. `mut_54_a_needs_cycle_is_refused_and_named` kills the 2nd and the 3rd. |
+| MUT-55 | A source file outside the skill, inside `graph/` or missing is a problem. A section that is no heading is a warning. | In `LogicCheck::source_ref`, remove each check. In `sections`, make the warning a problem. | `mut_55_a_source_file_outside_the_skill_is_refused_as_outside` kills the 1st: without the check, "does not exist" fires for a file that exists. `mut_55_a_source_file_in_graph_is_refused`, `mut_55_a_dead_source_file_is_refused` and `mut_55_a_section_that_matches_no_heading_is_a_warning_at_its_source` kill the others. |
+| MUT-56 | A `skill_links` entry is refused for an unknown skill, an empty `when`, or a skill that nothing activates and no `body_source` explains. An activated skill without an entry is refused. | In `teammate_problems`, remove each check. | `mut_56_a_teammate_link_to_an_unknown_skill_is_refused`, `mut_56_a_teammate_link_with_an_empty_when_is_refused`, `mut_56_a_phantom_teammate_link_without_body_source_is_refused` and `mut_56_an_activated_skill_without_a_link_entry_is_refused` kill 1 run each. |
+| MUT-57 | A named target that does not exist is refused, `--require-all` makes a missing graph a problem, and a named target reports only its own problems. | In `target_problems`, remove the unknown skill rule, the unknown teammate rule and the `--require-all` rule. In `narrow`, remove the filter of problems, of stale warnings and of logic warnings. | `mut_57_a_named_skill_without_a_graph_or_unknown_is_refused` kills the skill and `--require-all` runs. `mut_57_an_unknown_named_teammate_is_refused` kills the teammate run. `mut_57_a_named_target_reports_only_its_own_problems` kills the 3 `narrow` runs: the fixture gives the other skill a problem, a stale warning and a logic warning. |
+| MUT-58 | A problem names the file and the line of the key at fault. | In `ValidationProblem::new`, report line 1 for every problem. | `mut_58_a_skill_that_differs_from_the_folder_is_refused_at_its_line` kills it. |
+| MUT-59 | A required step that needs a conditional step that is not optional gives a warning. | In `conditional_need_warnings`, drop the warning. | `mut_59_a_required_step_that_needs_a_conditional_step_is_a_warning` kills it. |
+
+
+### 7.8 Gap report and telemetry
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-46 | A disabled skill gives a `blocks` link, and a `blocks` link is no coverage. | In `teammate_links` (`horch-core/src/skill_graph/graph.rs`), skip the `blocks` link. Then in `coverage` (`gaps.rs`), count a `blocks` link as coverage. | `mut_46_a_skill_whose_only_link_is_blocks_is_an_unlinked_skill` kills both. Under the 2nd, the skill gets `weak_only_coverage` and `single_teammate` in place of `unlinked_skill`. |
+| MUT-60 | The gap report has a row for an unlinked skill, weak-only coverage, a single teammate, a stale graph, a missing graph, a teammate that expects more than 3 skills and an unknown skill. | In `build_gap_report`, remove each kind. 1 run per kind. Then move `OVERLOADED_EXPECTS` to 4, then to 2. | `mut_60_the_gap_report_ranks_every_category_deterministically` kills the runs of the first 6 kinds and the limit 4. `mut_60_a_teammate_that_names_an_unknown_skill_is_a_high_gap` kills the unknown skill run. `mut_60_a_teammate_with_3_expects_is_not_overloaded_and_1_with_4_is` kills the overloaded run and both limit runs. |
+| MUT-61 | Gaps are ordered by severity, then by impact with the larger first. Impact is linking teammates plus measured loads. | In `rank`, sort impact ascending. Then in `build_gap_report`, leave the loads out of impact. | `mut_61_telemetry_loads_raise_the_impact_weight` kills both: the loads put `c3` and `c2` before `c1`, which sorts first by name. |
+| MUT-62 | A finding that targets a step or a topic names that part. Any other finding names the skill. | In `finding_gaps`, always name the skill. Then name the part for a target that is no step and no topic. | `mut_62_a_finding_names_its_step_or_topic_and_else_the_skill` kills both. `kind_weight` names each `GapKind` and `FindingCode` in an arm and has no catch-all arm. |
+| MUT-69 | A strong link with 3 or more eligible sessions and a load rate under 0.25 is a `low_usage` gap. A weak link never is. | In `low_usage` (`horch-core/src/telemetry/query/skill_graph.rs`), move `LOW_USAGE_SESSIONS` to 4, then to 2. Move `LOW_USAGE_RATE` to 0.26, then to 0.24. Change `>=` to `>`, then `<` to `<=`. Then include weak links. | `mut_69_a_strong_link_with_3_sessions_and_a_rate_under_a_quarter_is_low_usage` kills the 7 runs. Its links have 2 sessions, 3 sessions, and rates 1 of 4, 6 of 25 and 13 of 50. `gaps_add_low_usage_and_filter_by_each_field` also kills the sessions 4, `>` and weak link runs. |
+
+
+### 7.9 Renderers, step report and skill load
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-63 | The trigger list holds at most 12 lines and 1,600 bytes, and 1 last line counts the triggers left out. | In `CuePicker::take` (`horch-core/src/skill_graph/render.rs`), remove the line limit. Then remove the byte limit. Then in `render_trigger_list`, drop the count line. | `mut_63_the_trigger_list_caps_lines_and_names_the_omitted_count` kills the line limit and the count line runs. `mut_63_the_trigger_list_caps_bytes_before_lines_for_long_conditions` kills the byte limit run. |
+| MUT-64 | The trigger list shows gating links first and, inside a class, 1 trigger of each skill before a second, and never a `blocks` link. | In `CUE_ROUNDS`, skip the first round. Then in `persona_cues`, show `blocks` links. | `mut_64_inside_a_class_the_trigger_list_shows_1_trigger_of_each_skill_before_a_second` kills the first run. It has 7 gating skills of 2 triggers each, and the first triggers of `skill-06` are deeper than the second triggers of the others: without the first round, the cap of 12 lines leaves out `skill-06`. `mut_64_the_trigger_list_orders_by_link_strength_then_depth_and_drops_blocked_skills` kills the second run. |
+| MUT-65 | A trigger condition is cut at 120 characters with its white space collapsed. | In `trigger_line`, remove the cut. | `mut_65_the_trigger_list_cuts_a_condition_at_120_characters_and_collapses_white_space` kills it. Its condition has runs of spaces and tabs, and the cut falls inside a word. |
+| MUT-66 | A reference skill without scenes prints a topic map. Any other skill prints a step map with each step's `when`, `do`, `check`, `needs` and optional flag, and the 2 report commands. | In `render_step_map`, swap the choice. Then in `push_step` and `step_map`, leave out each line in turn: `when`, `do`, `check`, `needs`, the optional flag, the report line, the skip line. | `mut_66_render_step_map_lists_scenes_steps_and_the_report_command` kills the 8 runs. `mut_66_render_step_map_prints_a_topic_map_for_a_reference_skill` also kills the swap. |
+| MUT-67 | `horch ledger step` refuses an unknown skill and an unknown step and names the valid ids, accepts the `horch:` prefix, and a later report of a step replaces the earlier one. | In `checked_skill` (`horch/src/cmd/taskledger.rs`), remove the unknown skill refusal. Then remove the unknown step refusal. Then keep the `horch:` prefix. Then in `record_skill_step` (`horch-core/src/taskledger/tasks.rs`), keep both reports. | `mut_67_step_refuses_an_unknown_skill_and_a_bad_status`, `mut_67_step_checks_the_step_id_against_the_logic_graph_of_the_skill` and `mut_67_step_records_a_done_report_that_show_prints` kill the first 3 runs in that order. `mut_67_a_later_report_of_a_step_replaces_the_earlier_one` kills the last run. |
+| MUT-68 | `horch skills read` prints the step map after the skill text and records 1 skill load. `--raw` leaves the map out. | In `read` (`horch/src/cmd/skillscmd.rs`), record no load. Then print the map with `--raw`. Then never print the map. | `mut_68_each_read_records_one_skill_load` kills the first run. `mut_68_raw_and_named_file_reads_print_the_exact_bytes` kills the second run. `mut_68_read_appends_the_step_map_after_skill_md` kills the third run. |

@@ -1,0 +1,254 @@
+schema_version: 1
+skill: pixel-vfx
+source_digest: "sha256:90a5133516f9a09d210dd0ac53d3600ae4754dddbc324130020f9a271c65b486"
+kind: workflow
+intent: >-
+  Make a pixel-art effect as code: write a small JavaScript module (pure loop
+  or simulated one-shot), render it with the bundled pxfx.mjs and pxact.mjs
+  tools, look at the contact sheet, GIF and act strip, fix the worst flaw over
+  at least 3 rounds, check the effect contract, and export a sprite sheet with
+  JSON timing for Godot, Unity, Phaser or a live JS canvas. Branches that the
+  description omits: moves that chain effects, on-body effects that use
+  o.actor, acts with hit-stop and shake timing, recolouring, side-by-side
+  drafts, and a native port when neither a sheet nor live JS fits.
+triggers:
+  - phrase: "pixel-art effect or short effect animation for a game"
+    when: "a game needs fire, an explosion, an impact, a slash, a projectile, a spell, an aura, a pickup, UI juice, weather or a screen transition"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "effect looks mushy, floaty, flat, washed out or speckled"
+    when: "an existing effect reads badly at 1x or has no impact in game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "loop has a seam or a one-shot pops off"
+    when: "an effect loop jumps at the wrap or a one-shot does not end empty"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "existing effect needs a new colour, size, direction or seed"
+    when: "the task recolours or retunes an effect that already exists"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "export a sprite sheet and JSON for an engine"
+    when: "a finished effect must reach Godot, Unity, Phaser or another engine"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "move that chains a charge, a projectile and a burst"
+    when: "the task is a whole move with wind-up, throw and hit"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "hit-stop and camera shake timing for an attack"
+    when: "an attack or hit effect needs meta.timing with freeze, shake and amp"
+    depth: 1
+    source: {file: SKILL.md, section: Game-feel timing}
+  - phrase: "status, spawn, death or aura effect on the character body"
+    when: "the effect recolours or outlines the character through meta.actor and o.actor"
+    depth: 2
+    source: {file: references/acts.md, section: On-body effects}
+  - phrase: "act strip does not read as wind-up, hit, recovery"
+    when: "the act.png flip book has no ready pose, held coil, release drawing or follow-through"
+    depth: 2
+    source: {file: references/acts.md, section: How to judge an act strip}
+  - phrase: "combo of two strokes with shiftKeys and shiftHits"
+    when: "an act must repeat an earlier stroke later on the timeline"
+    depth: 2
+    source: {file: references/moves.md, section: Reusing acts}
+  - phrase: "bundler warns about node: imports in pxfx.mjs"
+    when: "a JS canvas or WebGL game imports pxfx.mjs and the bundler fails on the CLI section"
+    depth: 2
+    source: {file: references/engines.md, section: Live in a JS canvas or WebGL game}
+  - phrase: "glow looks dull over a bright scene"
+    when: "an exported sheet is used on a bright background"
+    depth: 2
+    source: {file: references/engines.md, section: Sprite sheets for any engine}
+  - phrase: "effect tracks a moving target or stretches between two points"
+    when: "neither a sprite sheet nor live JS can run the effect, such as a beam or a chain of lightning"
+    depth: 2
+    source: {file: references/engines.md, section: Native port}
+  - phrase: "screen wipe with the Bayer threshold"
+    when: "the effect is a full-screen transition"
+    depth: 2
+    source: {file: references/techniques.md, section: Screen transitions}
+skill_links:
+  - type: depends_on
+    target: pixel-vfx-library
+    reason: "step 1 searches the library with lib list and extracts effects with lib get; the library pages hold the reusable effects."
+  - type: composes_with
+    target: godot-particles-vfx
+    when: ["the effect must be a GPU particle system or a shader inside Godot"]
+    reason: "the When not to use section sends GPU particle and shader work to godot-particles-vfx."
+  - type: composes_with
+    target: godot-pixel-art-pipeline
+    when: ["the exported sheet needs palette-locked sprites, atlases or their checks in Godot"]
+    reason: "godot-pixel-art-pipeline owns palette locks, atlases and their checks after the sheet export."
+  - type: similar_to
+    target: godot-particles-vfx
+    reason: "both make game visual effects; pixel-vfx writes pixel-grid code that renders to sheets, godot-particles-vfx uses engine particles."
+scenes:
+  - id: set-up
+    type: PREPARE
+    goal: "Put pxfx.mjs and pxact.mjs in a folder where node can run them."
+    entry_conditions: ["the task needs a new or changed effect"]
+    exit_conditions: ["node pxfx.mjs --help runs"]
+    steps:
+      - id: copy-tool
+        when: "pxfx.mjs and pxact.mjs are not in the project or a scratch folder"
+        do: "Copy the blocks from references/script-pxfx.md and references/script-pxact.md into pxfx.mjs and pxact.mjs side by side, then run node pxfx.mjs --help."
+        check: "node pxfx.mjs --help prints the usage line"
+        source: {file: SKILL.md, section: Workflow}
+  - id: find-and-brief
+    type: ACQUIRE
+    goal: "Find reusable effects and fix the brief."
+    entry_conditions: ["the tool runs"]
+    exit_conditions: ["a library or project effect is chosen to reuse, or a 1-line brief is written"]
+    steps:
+      - id: search-library
+        when: "the tool runs"
+        do: "Run node pxfx.mjs lib <pixel-vfx-library references folder> list <words>, look in the project too, and extract a match with lib get <id> --to fx; reuse it with options before writing a new effect."
+        check: "the notes name the effects found, or state that none matched"
+        needs: [copy-tool]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: write-brief
+        when: "no existing effect fits"
+        do: "Write 1 line that names the subject, the motion, the palette and the timing."
+        check: "the brief line holds all 4 items"
+        needs: [search-library]
+        source: {file: SKILL.md, section: Workflow}
+      - id: read-references
+        when: "the brief is written"
+        do: "Read the closest library and project effects, references/effect-contract.md before you write, and references/techniques.md for the recipe that matches the subject; borrow techniques, not designs."
+        check: "the notes name the contract rules and the technique that the draft uses"
+        needs: [write-brief]
+        source: {file: SKILL.md, section: Workflow}
+  - id: draft-choice
+    type: REASON
+    goal: "Choose the look when the task leaves it open."
+    entry_conditions: ["the brief is written"]
+    exit_conditions: ["1 draft is the pick and the orchestrator has the pick and the runner-up"]
+    steps:
+      - id: compare-drafts
+        when: "the task leaves the look open"
+        do: "Write 3 to 5 really different drafts named <name>-a.mjs, <name>-b.mjs, run node pxfx.mjs compare 'fx/<name>-*.mjs', and open pxfx-out/compare.png."
+        check: "pxfx-out/compare.png exists and shows every draft in 1 row each"
+        needs: [read-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: send-pick
+        when: "the drafts are compared"
+        do: "Run horch tell orchestrator with the pick and the runner-up, then continue with the pick without waiting."
+        check: "the horch tell command exits 0"
+        needs: [compare-drafts]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: draft-and-refine
+    type: ACT
+    goal: "Write the effect and fix its worst flaw over at least 3 looked-at rounds."
+    entry_conditions: ["the brief is written"]
+    exit_conditions: ["the contact sheet passes the quality bar after at least 3 rounds"]
+    steps:
+      - id: draft-effect
+        when: "the brief is written"
+        do: "Run node pxfx.mjs new fx/<name>.mjs (add --loop for a pure loop) and edit the starter so it matches the brief and the effect contract."
+        check: "fx/<name>.mjs exists and node pxfx.mjs check fx/<name>.mjs does not FAIL"
+        needs: [read-references]
+        source: {file: SKILL.md, section: Workflow}
+      - id: render-look-fix
+        when: "a draft exists"
+        do: "Run node pxfx.mjs render fx/<name>.mjs --gif, open pxfx-out/<name>/contact.png, judge it against references/quality-bar.md, fix the worst flaw and render again; look at every frame with --all or --frames a-b --zoom 6."
+        check: "at least 3 render rounds ran and each round names the flaw that it fixed"
+        needs: [draft-effect]
+        source: {file: SKILL.md, section: Workflow}
+      - id: act-it-out
+        when: "a character does the effect: melee, a cast, a throw or a hit it takes"
+        do: "Export act with poses, target and hits, run node pxfx.mjs act fx/<name>.mjs, and read act.png as a flip book of consecutive 12 fps frames until it shows wind-up, hit and recovery at 1x."
+        check: "act.png shows a ready pose, a wind-up away from the blow, a release frame, a freeze on contact and a settle"
+        needs: [render-look-fix]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: set-timing
+        when: "the effect is an attack or hit effect"
+        do: "Set meta.timing with windup, hits (t, freeze, shake, amp) and recovery, taking each hit time from a constant such as HIT, or derive it from act."
+        check: "hit times sort ascending, lie in 0..duration, and no freeze exceeds 0.3 s"
+        needs: [render-look-fix]
+        optional: true
+        source: {file: SKILL.md, section: Game-feel timing}
+      - id: build-move
+        when: "the task is a whole move that chains effects"
+        do: "Export create = chain([...cues]) with each loop cue given an until, size the canvas for the whole flight, and set meta.duration past the last cue's smoke."
+        check: "node pxfx.mjs check passes the move cues and the move as a whole"
+        needs: [render-look-fix]
+        optional: true
+        source: {file: references/moves.md, section: Checks and tips}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the effect meets the library bar and the contract."
+    entry_conditions: ["the effect passes the quality bar by eye"]
+    exit_conditions: ["every check line passes and no unused draft remains"]
+    steps:
+      - id: benchmark
+        when: "the effect is judged good by eye"
+        do: "Run node pxfx.mjs compare fx/<name>.mjs fx/<lib-effect>.mjs against the best library effect of the same category and size; if the library effect has more detail, light or life, return to render-look-fix."
+        check: "the compare image shows the new effect at the same level of detail, light and life as the library effect"
+        needs: [render-look-fix]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-contract
+        when: "the benchmark passes"
+        do: "Run node pxfx.mjs check fx/<name>.mjs until every line passes, and delete unused drafts."
+        check: "the check command exits 0 with no FAIL line and no unused draft file remains"
+        needs: [benchmark]
+        source: {file: SKILL.md, section: Workflow}
+  - id: fix-failures
+    type: RECOVER
+    goal: "Repair a check failure or a known symptom."
+    entry_conditions: ["a check line FAILs or the render shows a symptom from the table"]
+    exit_conditions: ["the symptom is gone in the next render"]
+    steps:
+      - id: apply-symptom-fix
+        when: "the render shows mush, a floaty hit, stiff motion, checkerboard smoke, a loop seam, a pop-off or a dead character"
+        do: "Look up the symptom in the Symptom -> fix table, or the full table in references/quality-bar.md, apply that fix and render again."
+        check: "the next render no longer shows the symptom"
+        optional: true
+        source: {file: SKILL.md, section: Symptom -> fix (short)}
+  - id: export
+    type: FINALIZE
+    goal: "Export the sheet, wire it into the engine and report."
+    entry_conditions: ["node pxfx.mjs check passes"]
+    exit_conditions: ["the DONE report lists every artifact path"]
+    steps:
+      - id: export-sheet
+        when: "the check passes"
+        do: "Run node pxfx.mjs sheet fx/<name>.mjs (or a folder, which adds index.json) and wire the PNG and JSON into the engine with references/engines.md; export --layer back and --layer front sheets when the effect passes behind the character."
+        check: "<name>.png and <name>.json exist and the JSON holds meta.vfx"
+        needs: [check-contract]
+        source: {file: SKILL.md, section: Workflow}
+      - id: report-done
+        when: "the sheet is exported"
+        do: "Write the DONE report with the effect files, contact sheet, act strip and GIF paths, sheet and JSON paths, the check output, and the refine rounds with what each one fixed."
+        check: "the report holds all 6 items"
+        needs: [export-sheet]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description does not name moves (chain of effects), on-body effects (meta.actor), recolouring or the native port; they appear only in the body and references."
+    target: build-move
+  - code: other
+    severity: low
+    detail: "Step 4 tells the worker to run horch tell orchestrator with the pick and the runner-up, but SKILL.md does not say what to do when no orchestrator is registered."
+    target: send-pick
+  - code: other
+    severity: low
+    detail: "The Check step says to run check until every line passes, but the meaning of PASS, WARN, INFO and FAIL lives only in references/script-pxfx.md; SKILL.md does not say whether a WARN is acceptable."
+    target: check-contract
+  - code: missing_verify
+    severity: low
+    detail: "The Export step has no check that the exported sheet loads in the target engine; the body ends at the DONE report."
+    target: export-sheet
+  - code: other
+    severity: low
+    detail: "Step 0 depends on a companion skill and on 2 copy blocks (about 97 KB of script text), but SKILL.md gives no check that the copied text is complete."
+    target: copy-tool

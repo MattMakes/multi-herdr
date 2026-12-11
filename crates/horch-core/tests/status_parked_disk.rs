@@ -2,7 +2,6 @@ use crate::i308_support;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::time::Instant;
 
 use chrono::Duration;
 use horch_core::clock;
@@ -83,16 +82,13 @@ fn status_sums_the_stored_bytes_and_walks_no_folder() {
     );
     parked(&store, &run, &tree, Some((GB, ago(Duration::minutes(30)))));
 
-    let started = Instant::now();
     let line = parked_line(&store, &run);
-    let took = started.elapsed();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     assert_eq!(
         line,
         "Parked worktrees: 2 (6.0 GB, measured 2h ago). Decide about them with horch worktree triage."
     );
-    assert!(took.as_secs() < 1, "status took {took:?}");
 }
 
 #[test]

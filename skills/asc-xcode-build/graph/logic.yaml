@@ -1,0 +1,182 @@
+schema_version: 1
+skill: asc-xcode-build
+source_digest: "sha256:de7fa19b2bb2b7cddcbce7fb8a744f735aa4d4cecf1dcbbb9178f60b775df037"
+kind: procedure
+intent: >-
+  Build an Xcode app from source and prepare a local artifact for App Store
+  Connect with the asc xcode helpers: compile, archive, export an IPA or PKG,
+  generate export options, and edit version and build numbers. It also covers
+  macOS PKG export, release-testing exports for registered devices, the raw
+  xcodebuild fallback and 3 troubleshooting cases. In the fleet it never
+  uploads: the worker sends the exact upload command to the orchestrator.
+triggers:
+  - phrase: "create an IPA or PKG for App Store Connect, TestFlight or release testing"
+    when: "the task asks for a build artifact of an Xcode app"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bump or set the version and build number"
+    when: "the task edits the marketing version or the build number"
+    depth: 1
+    source: {file: SKILL.md, section: Manage version and build numbers}
+  - phrase: "compile without archiving for simulator or CI validation"
+    when: "the task needs only a validation build, not an archive"
+    depth: 1
+    source: {file: SKILL.md, section: Compile without archiving}
+  - phrase: "IPA installable on registered devices"
+    when: "the task asks for a release-testing export"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Export with asc}
+  - phrase: "upload the build or publish to TestFlight or the App Store"
+    when: "the task asks for an upload; the worker writes the command and does not run it"
+    depth: 1
+    source: {file: SKILL.md, section: "Fleet rule: App Store Connect writes"}
+  - phrase: "macOS App Store PKG"
+    when: "the target platform is macOS"
+    depth: 1
+    source: {file: SKILL.md, section: macOS App Store flow}
+  - phrase: "No profiles for bundle ID during export"
+    when: "the export fails because of provisioning profiles"
+    depth: 1
+    source: {file: SKILL.md, section: No profiles for bundle ID during export}
+  - phrase: "CFBundleVersion too low"
+    when: "App Store Connect rejects the build number"
+    depth: 1
+    source: {file: SKILL.md, section: CFBundleVersion too low}
+  - phrase: "archive fails with exit 65 in the sandbox"
+    when: "the default derived data cache is outside the project"
+    depth: 1
+    source: {file: SKILL.md, section: Compile without archiving}
+skill_links:
+  - type: depends_on
+    target: asc-cli-usage
+    reason: "the steps run asc commands; asc-cli-usage explains the CLI flags and output."
+  - type: composes_with
+    target: asc-id-resolver
+    when: ["the upload command needs APP_ID or another resolved ID"]
+    reason: "the upload command sent to the orchestrator needs resolved IDs."
+  - type: composes_with
+    target: asc-submission-health
+    reason: "the Notes section names it for submission readiness after the build."
+  - type: similar_to
+    target: ios-simulator-run
+    reason: "both build an iOS app; ios-simulator-run runs it in the simulator and does not export."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Confirm the tools and the project inputs."
+    entry_conditions: ["the task asks for a build or export"]
+    exit_conditions: ["the workspace or project, the scheme and the platform are known"]
+    steps:
+      - id: check-preconditions
+        when: "the task asks for a build or export"
+        do: "Confirm Xcode and command line tools, a signing identity or automatic signing, and asc auth when upload or build lookup is needed."
+        check: "the workspace or project, the scheme and the platform are named"
+        source: {file: SKILL.md, section: Preconditions}
+  - id: versioning
+    type: ACT
+    goal: "Set the version and build number."
+    entry_conditions: ["the task changes the version or build number"]
+    exit_conditions: ["the project holds the intended version and build number"]
+    steps:
+      - id: edit-version
+        when: "the task changes the version or build number"
+        do: "Run asc xcode version view, then edit or bump; use --next-build-number with --app and --platform for a remote-safe build number."
+        check: "the command output lists the changed configurations and files"
+        needs: [check-preconditions]
+        optional: true
+        source: {file: SKILL.md, section: Manage version and build numbers}
+  - id: build
+    type: ACT
+    goal: "Compile or archive the app."
+    entry_conditions: ["the project inputs are known"]
+    exit_conditions: ["the build or the archive exists"]
+    steps:
+      - id: compile-only
+        when: "the task needs only a validation build"
+        do: "Run asc xcode build with 1 project or workspace, a scheme, a destination and --derived-data-path build/DerivedData."
+        check: "the command exits 0 and the JSON result is on stdout"
+        needs: [check-preconditions]
+        optional: true
+        source: {file: SKILL.md, section: Compile without archiving}
+      - id: archive
+        when: "the task needs an artifact for App Store Connect"
+        do: "Run asc xcode archive with the scheme, Release, --clean, an archive path under .asc/artifacts, --derived-data-path build/DerivedData and the platform destination flag."
+        check: "the .xcarchive exists at the archive path"
+        needs: [check-preconditions, edit-version]
+        source: {file: SKILL.md, section: 1. Archive with asc}
+  - id: export
+    type: ACT
+    goal: "Export an IPA or PKG locally."
+    entry_conditions: ["the archive exists"]
+    exit_conditions: ["the IPA or PKG exists at the output path"]
+    steps:
+      - id: export-artifact
+        when: "the archive exists"
+        do: "Run asc xcode export with the archive path and --ipa-path or --pkg-path; add --method release-testing with manual signing and a team ID for registered devices; do not use --wait."
+        check: "the IPA or PKG exists at the output path"
+        needs: [archive]
+        source: {file: SKILL.md, section: 2. Export with asc}
+      - id: generate-export-options
+        when: "the export plist needs review, reuse or manual signing"
+        do: "Run asc xcode export-options generate with the archive path and an output path; add --overwrite only to replace a file on purpose."
+        check: "the plist exists at the output path"
+        needs: [archive]
+        optional: true
+        source: {file: SKILL.md, section: 2. Export with asc}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a known build or export failure."
+    entry_conditions: ["a build or export step failed"]
+    exit_conditions: ["the cause is fixed or reported to the orchestrator"]
+    steps:
+      - id: fix-profile-error
+        when: "the export reports no profiles for the bundle ID"
+        do: "Do not add -allowProvisioningUpdates; report the bundle ID and the export error to the orchestrator."
+        check: "the orchestrator message holds the bundle ID and the error text"
+        needs: [export-artifact]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: No profiles for bundle ID during export}
+      - id: fix-low-build-number
+        when: "the build number is too low"
+        do: "Run asc xcode version edit --next-build-number with --app and --platform, then rebuild."
+        check: "the new build number is higher than the remote value"
+        needs: [edit-version]
+        optional: true
+        source: {file: SKILL.md, section: CFBundleVersion too low}
+      - id: fix-macos-icon
+        when: "the build is rejected for a missing macOS icon"
+        do: "Fix the asset catalog so the ICNS icon has all required sizes, then rebuild and export again."
+        check: "the new export succeeds"
+        needs: [export-artifact]
+        optional: true
+        source: {file: SKILL.md, section: Build rejected for missing macOS icon}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand the upload command to a human."
+    entry_conditions: ["the export succeeded"]
+    exit_conditions: ["the orchestrator holds the upload command, the resolved IDs and the artifact path"]
+    steps:
+      - id: send-upload-command
+        when: "the export succeeded and the task wants an upload"
+        do: "Send the exact upload command with every value filled in, the resolved IDs and the artifact path to the orchestrator with horch tell orchestrator; do not run it."
+        check: "the horch tell message holds the command, the IDs and the artifact path"
+        needs: [export-artifact]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Fleet rule: App Store Connect writes"}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step checks the exported artifact beyond the command output; the body gives no check that the IPA or PKG exists, has the intended version or has the intended signing."
+    target: export-artifact
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names IPA and PKG for App Store Connect; the compile-only build and the raw xcodebuild fallback are not in the description."
+    target: compile-only
+  - code: dead_skill_ref
+    severity: low
+    detail: "The body says to report device and profile reconciliation, isolated signing, private publication, resumability and live verification to the orchestrator, but names no skill or command for those stages."
+  - code: other
+    severity: low
+    detail: "The body shows the IPA flow with iOS, tvOS and visionOS in the heading but gives only an iOS destination; no destination is shown for tvOS or visionOS."
+    target: archive

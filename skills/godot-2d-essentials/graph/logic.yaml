@@ -1,0 +1,225 @@
+schema_version: 1
+skill: godot-2d-essentials
+source_digest: "sha256:df14da5ba69f92ab881f045b6d0c6cfda2396b0839171d3aa5e3b97d4f34ec22"
+kind: reference
+intent: >-
+  Reference for 2D-specific systems in Godot 4.3+: canvas layers and draw
+  order, TileSet and TileMapLayer setup, Parallax2D, 2D lights and shadows,
+  2D particles, custom _draw(), 2D meshes, antialiasing and pixel snapping.
+  Deep branches cover TileMapLayer edits at runtime (batch writes, terrain
+  paint from code, TileMapPattern stamps, per-cell state outside the shared
+  TileData, runtime TileData overrides, collision and navigation after
+  edits, physics_quadrant_size, cached custom-data reads, isometric Y-sort)
+  in references/tilemap-runtime.md.
+triggers:
+  - phrase: "2D tilemap, parallax, light, particle or custom draw work"
+    when: "the task touches a 2D-specific system in Godot 4.3+"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "change a TileMapLayer from code while the game runs"
+    when: "procgen, digging, building or destruction edits tiles at runtime"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "draw order or HUD layer"
+    when: "nodes draw in the wrong order or a HUD must ignore the camera"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Canvas Layers and Draw Order}
+  - phrase: "TileSet atlas, physics, terrain or custom data setup"
+    when: "the editor TileSet needs atlases, collision, terrains or custom data"
+    depth: 1
+    source: {file: references/tilemap.md, section: TileSet Resource Setup}
+  - phrase: "character snags on tile edges"
+    when: "a CharacterBody2D catches on seams between tile colliders"
+    depth: 2
+    source: {file: references/tilemap.md, section: Tile Collision Bumps}
+  - phrase: "parallax layer gaps or texture not repeating"
+    when: "Parallax2D shows gaps, or the texture is centered or too small"
+    depth: 2
+    source: {file: references/parallax.md, section: Common Mistakes}
+  - phrase: "split-screen parallax"
+    when: "each SubViewport needs its own parallax nodes"
+    depth: 2
+    source: {file: references/parallax.md, section: Split Screen Parallax}
+  - phrase: "pixelated lighting for pixel art"
+    when: "2D light must snap to texel size"
+    depth: 2
+    source: {file: references/lights-and-shadows.md, section: Pixel-Art Lighting}
+  - phrase: "normal map on a 2D sprite"
+    when: "a sprite needs per-pixel lighting with CanvasTexture"
+    depth: 2
+    source: {file: references/lights-and-shadows.md, section: Normal Maps for 2D}
+  - phrase: "particles vanish when the emitter leaves the screen"
+    when: "GPUParticles2D disappears offscreen"
+    depth: 2
+    source: {file: references/2d-particles.md, section: Visibility Rect}
+  - phrase: "particles spawn from a texture shape or play a flipbook"
+    when: "an emission mask or sprite-sheet animation is needed"
+    depth: 2
+    source: {file: references/2d-particles.md, section: Emission Shapes from Textures}
+  - phrase: "blurry odd-width lines in _draw"
+    when: "custom drawn 1px or 3px lines look blurred"
+    depth: 2
+    source: {file: references/custom-drawing.md, section: Line Width Tip}
+  - phrase: "antialiased lines look thinner after upgrading to 4.7"
+    when: "a project moves to Godot 4.7 and lines render thinner"
+    depth: 1
+    source: {file: SKILL.md, section: 8. 2D Antialiasing}
+  - phrase: "tile health or per-cell state"
+    when: "a destructible tile needs hit points or a crop growth stage"
+    depth: 2
+    source: {file: references/tilemap-runtime.md, section: "Per-cell state: keep it outside `TileData`"}
+  - phrase: "paint terrain or stamp a prefab room from code"
+    when: "code writes many cells, a terrain path or a TileMapPattern"
+    depth: 2
+    source: {file: references/tilemap-runtime.md, section: Write many cells at once}
+  - phrase: "raycast right after digging or exact cell from a collider"
+    when: "collision must be current in the same frame or the hit cell must be exact"
+    depth: 2
+    source: {file: references/tilemap-runtime.md, section: Collision and navigation after edits}
+  - phrase: "isometric actors walk behind tall tiles"
+    when: "Y-sort order is wrong on an isometric map"
+    depth: 2
+    source: {file: references/tilemap-runtime.md, section: Isometric and Y-sort}
+skill_links:
+  - type: composes_with
+    target: godot-player-controller
+    class: informational
+    reason: "CharacterBody2D movement on these tile maps is owned by godot-player-controller."
+  - type: composes_with
+    target: godot-animation-system
+    class: informational
+    reason: "AnimatedSprite2D and sprite animation are named in the Related skills line."
+  - type: composes_with
+    target: godot-physics-system
+    class: informational
+    when: ["tile collision shapes or raycasts need troubleshooting"]
+    reason: "the tile collision bump section sends collision troubleshooting to godot-physics-system."
+  - type: composes_with
+    target: godot-camera-system
+    class: informational
+    reason: "Camera2D follow and shake drive the parallax and canvas transform."
+  - type: composes_with
+    target: godot-shader-basics
+    class: informational
+    when: ["the 2D effect needs a canvas_item shader"]
+    reason: "2D shaders and post-processing are named in the Related skills line."
+  - type: composes_with
+    target: godot-optimization
+    class: informational
+    when: ["draw calls or fill rate need tuning"]
+    reason: "rendering and draw call tuning is named in the Related skills line."
+  - type: composes_with
+    target: godot-ai-navigation
+    class: informational
+    when: ["a digging layer bakes a NavigationRegion2D in batches"]
+    reason: "tilemap-runtime.md sends navigation baking to godot-ai-navigation."
+  - type: similar_to
+    target: godot-particles-vfx
+    reason: "both cover particle setup, and this skill covers only the 2D nodes."
+topics:
+  - id: canvas-layers
+    title: "Canvas layers and draw order"
+    triggers: ["z_index", "CanvasLayer", "canvas_transform", "local to screen coordinates"]
+    summary: "Nodes in one layer draw in tree order and z_index overrides it; CanvasLayer is for HUD, parallax and transitions that ignore the camera."
+    source: {file: SKILL.md, section: 1. Canvas Layers and Draw Order}
+  - id: tileset-setup
+    title: "TileSet and TileMapLayer editor setup"
+    triggers: ["TileSet", "atlas", "terrain peering bits", "physics layer on tiles"]
+    summary: "TileMapLayer replaces the deprecated TileMap; set tile size before atlases, save the TileSet as .tres, enable texture padding, and use terrains, custom data and scene collection tiles."
+    source: {file: references/tilemap.md, section: TileSet Resource Setup}
+  - id: tile-collision-bumps
+    title: "Tile collision bumps"
+    triggers: ["physics_quadrant_size", "floor_snap_length", "edge snagging"]
+    summary: "Physics quadrants merge tile colliders since 4.5; merge polygons by hand or set floor_snap_length above 0 for persistent snags."
+    source: {file: references/tilemap.md, section: Tile Collision Bumps}
+  - id: parallax
+    title: "Parallax2D scrolling"
+    triggers: ["Parallax2D", "scroll_scale", "repeat_size", "repeat_times"]
+    summary: "Set scroll_scale per layer and repeat_size to the texture size; keep the texture top-left at (0,0) and raise repeat_times for zoom-out."
+    source: {file: references/parallax.md, section: Parallax2D Node (Recommended)}
+  - id: lights-shadows
+    title: "2D lights and shadows"
+    triggers: ["PointLight2D", "LightOccluder2D", "CanvasModulate", "cull mask"]
+    summary: "CanvasModulate sets ambient color, lights need a texture and energy, shadows need Shadow Enabled plus occluders, and the clear color does not receive light."
+    source: {file: references/lights-and-shadows.md, section: Basic Setup}
+  - id: normal-maps-2d
+    title: "Normal maps and pixel-art lighting"
+    triggers: ["CanvasTexture", "LIGHT_VERTEX", "additive sprite fake light"]
+    summary: "CanvasTexture pairs diffuse and normal maps; a canvas_item shader snaps LIGHT_VERTEX for pixelated light; additive sprites are a cheap light with no shadows."
+    source: {file: references/lights-and-shadows.md, section: Normal Maps for 2D}
+  - id: particles-2d
+    title: "2D particle systems"
+    triggers: ["GPUParticles2D", "CPUParticles2D", "ParticleProcessMaterial", "visibility rect"]
+    summary: "Use GPUParticles2D by default; initial velocity must be above 0 for spread; generate the visibility rect; recipes cover fire, sparks and dust."
+    source: {file: references/2d-particles.md, section: GPUParticles2D vs CPUParticles2D}
+  - id: custom-drawing
+    title: "Custom drawing with _draw"
+    triggers: ["_draw", "queue_redraw", "draw_polyline", "@tool preview"]
+    summary: "Override _draw on a CanvasItem and call queue_redraw to refresh; never call _draw directly; offset odd-width lines by 0.5."
+    source: {file: references/custom-drawing.md, section: The _draw() Method}
+  - id: meshes-2d
+    title: "2D meshes"
+    triggers: ["MeshInstance2D", "Convert to MeshInstance2D"]
+    summary: "Convert a large transparent Sprite2D to MeshInstance2D to cut fill rate on mobile and low-end GPUs."
+    source: {file: SKILL.md, section: 7. 2D Meshes}
+  - id: antialiasing-2d
+    title: "2D antialiasing"
+    triggers: ["antialiased", "MSAA 2D", "Line2D"]
+    summary: "Prefer the per-node antialiased parameter; MSAA 2D is Forward+ and Mobile only and blurs pixel art; 4.7 antialiased lines render thinner."
+    source: {file: SKILL.md, section: 8. 2D Antialiasing}
+  - id: pixel-snapping
+    title: "Snapping and pixel-perfect"
+    triggers: ["Snap 2D Transforms to Pixel", "Snap 2D Vertices to Pixel"]
+    summary: "Enable the project settings for 2D transforms, vertices and controls to stop subpixel jitter in pixel-art games."
+    source: {file: SKILL.md, section: 9. 2D Snapping and Pixel-Perfect}
+  - id: runtime-cells
+    title: "TileMapLayer cell API and batch writes"
+    triggers: ["set_cell", "set_cells_terrain_connect", "TileMapPattern", "local_to_map"]
+    summary: "Convert positions with to_local before local_to_map; batch with terrain connect or path and pattern stamps instead of thousands of set_cell calls."
+    source: {file: references/tilemap-runtime.md, section: Write many cells at once}
+  - id: per-cell-state
+    title: "Per-cell state and runtime TileData overrides"
+    triggers: ["get_cell_tile_data shared", "_tile_data_runtime_update", "notify_runtime_tile_data_update"]
+    summary: "TileData is shared across cells, so keep health in a dictionary keyed by cell and override visuals only for marked cells."
+    source: {file: references/tilemap-runtime.md, section: "Per-cell state: keep it outside `TileData`"}
+  - id: runtime-collision-nav
+    title: "Collision and navigation after edits"
+    triggers: ["update_internals", "get_coords_for_body_rid", "use_kinematic_bodies", "navigation_enabled"]
+    summary: "Call update_internals for same-frame collision, set physics_quadrant_size to 1 for exact hit cells, and bake navigation in batches for heavy digging."
+    source: {file: references/tilemap-runtime.md, section: Collision and navigation after edits}
+  - id: custom-data-cache
+    title: "Cached custom-data reads"
+    triggers: ["TilePropertyCache", "tile friction lookup"]
+    summary: "Cache per-cell custom data and invalidate in the code that edits the cell; the layer changed signal is not reliable on 4.7.2."
+    source: {file: references/tilemap-runtime.md, section: Cache hot custom-data reads}
+  - id: iso-ysort
+    title: "Isometric Y-sort and multiple layers"
+    triggers: ["y_sort_enabled", "y_sort_origin", "sibling TileMapLayer"]
+    summary: "Y-sort the layer and its parent with actors under the same parent, set y_sort_origin on tall tiles, and keep the floor on a non-sorted layer."
+    source: {file: references/tilemap-runtime.md, section: Isometric and Y-sort}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["2D review", "2D done"]
+    summary: "12 checks: lit background node, external TileSet, texture padding, Parallax2D origin and repeat_size, occluders and cull masks, particle visibility rect, queue_redraw, tile physics layers and mesh conversion."
+    source: {file: SKILL.md, section: 10. Implementation Checklist}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 2 says TileMapLayer is Godot 4.5+, but references/tilemap.md says the TileMap node is deprecated as of 4.3 and the skill targets 4.3+. The first version of TileMapLayer is not stated consistently."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md section 2 does not point to references/tilemap-runtime.md. Only the Fleet additions line at the end of the file names it."
+    target: references/tilemap-runtime.md
+  - code: other
+    severity: low
+    detail: "The Related skills line omits godot-ai-navigation, which references/tilemap-runtime.md names for navigation baking."
+    target: godot-ai-navigation
+  - code: missing_verify
+    severity: low
+    detail: "The section 10 checklist has no item for the runtime TileMapLayer branch, such as per-cell state outside TileData, update_internals or the physics_quadrant_size setting."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "references/tilemap-runtime.md cites 'unit GW10' as proof for the physics_quadrant_size cost, but no file or skill in the catalog defines that unit."
+    target: references/tilemap-runtime.md

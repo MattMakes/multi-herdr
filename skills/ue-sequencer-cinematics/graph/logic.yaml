@@ -1,0 +1,224 @@
+schema_version: 1
+skill: ue-sequencer-cinematics
+source_digest: "sha256:3326049fb8eb2c87fabec3b8f920bb160c377fcffd0450342e8ef9306d537650"
+kind: reference
+intent: >-
+  Reference for UE 5.8 Sequencer and cinematics in C++: Build.cs modules,
+  runtime versus editor-only APIs, playing Level Sequences, runtime actor
+  bindings, event tracks on a director class, the MovieScene data model,
+  cine cameras and rigs, and Movie Render Graph rendering. Deep branches in
+  references/sequencer-patterns.md cover a skippable cutscene, camera beats
+  without input lockout, looping sequences, segment chaining, reading the
+  active shot, replicated cutscenes and runtime renders with render layers.
+triggers:
+  - phrase: "play a Level Sequence or cutscene from C++"
+    when: "the task starts, stops, seeks or loops a Level Sequence at runtime"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bind actors to sequence tracks at runtime"
+    when: "a sequence must resolve to gameplay actors through SetBindingByTag or SetBinding"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Sequencer event track calling C++"
+    when: "a key on the timeline must call a function in game code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "render with Movie Render Graph or Movie Render Queue"
+    when: "the task renders frames or video from a sequence"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "CineCamera focus, filmback or lens settings"
+    when: "the task sets up a cine camera, a rail or a crane"
+    depth: 1
+    source: {file: SKILL.md, section: Cine Cameras and Camera Rigs}
+  - phrase: "which modules to add to Build.cs for Sequencer"
+    when: "a project needs LevelSequence, MovieScene, MovieSceneTracks or CinematicCamera"
+    depth: 1
+    source: {file: SKILL.md, section: Build.cs Modules}
+  - phrase: "edit sequence tracks at runtime"
+    when: "game code wants to add tracks or sections to a sequence in a shipped build"
+    depth: 1
+    source: {file: SKILL.md, section: Runtime vs Editor}
+  - phrase: "sub-sequence offsets or frame-rate conversion"
+    when: "the task mixes display-rate frames and tick-resolution frames"
+    depth: 1
+    source: {file: SKILL.md, section: MovieScene Data Model}
+  - phrase: "cutscene with a skip button"
+    when: "the player must be able to skip a full-screen cutscene"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 1: Full-Screen Cutscene With Skip"}
+  - phrase: "camera beat without locking input"
+    when: "an in-game camera moment must leave player input active"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 2: In-Game Camera Beat Without Input Lockout"}
+  - phrase: "director function triggered by a gameplay event"
+    when: "a scripted event runs through a director subclass and a Blueprint trigger"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 3: Director-Driven Scripted Event"}
+  - phrase: "looping ambient sequence"
+    when: "a sequence must loop as ambient world motion"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 4: Looping Ambient Sequence"}
+  - phrase: "play part of a sequence or chain segments"
+    when: "playback uses a time range or runs sequences back to back"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 6: Partial Playback and Segment Chaining"}
+  - phrase: "which shot is active in a sequence"
+    when: "code must read the current camera cut or shot"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 7: Reading the Active Shot"}
+  - phrase: "replicate a cutscene in multiplayer"
+    when: "a sequence must play on server and clients"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 8: Replicated Cutscene"}
+  - phrase: "render layers or legacy Movie Render Queue config at runtime"
+    when: "a runtime render needs layer modifiers or the legacy pipeline settings"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: Render layers}
+skill_links:
+  - type: composes_with
+    target: ue-animation-system
+    reason: "skeletal animation assets, montages and notifies are what the sequence animation tracks play."
+  - type: composes_with
+    target: ue-gameplay-cameras
+    when: ["the camera is a gameplay camera, shake or view-target blend outside Sequencer"]
+    reason: "the description sends gameplay cameras and shakes to ue-gameplay-cameras."
+  - type: composes_with
+    target: ue-audio-system
+    when: ["the sequence has audio tracks"]
+    reason: "the description sends sequence audio to ue-audio-system."
+  - type: composes_with
+    target: ue-niagara-effects
+    reason: "a cinematic triggers or keys the particle systems that ue-niagara-effects owns."
+  - type: composes_with
+    target: ue-materials-rendering
+    reason: "post process, Lumen and material setup decide what render passes capture."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "spawning and owning the actors that a sequence possesses is covered there."
+  - type: composes_with
+    target: ue-world-level-streaming
+    when: ["levels stream in before a cutscene or Data Layers change during a render"]
+    reason: "streaming and Data Layer state affect cutscene and render setup."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["the cutscene plays in multiplayer"]
+    reason: "Pattern 8 replicates playback and depends on replication rules."
+  - type: composes_with
+    target: ue-module-build-system
+    when: ["Build.cs or plugin enablement for MovieRenderPipeline needs changes"]
+    reason: "the Build.cs module and plugin rules sit with ue-module-build-system."
+topics:
+  - id: build-modules
+    title: "Build.cs modules"
+    triggers: ["LevelSequence module", "MovieScene", "MovieRenderPipelineCore"]
+    summary: "Add LevelSequence, MovieScene, MovieSceneTracks and CinematicCamera; offline rendering needs MovieRenderPipelineCore and the plugin enabled in the .uproject."
+    source: {file: SKILL.md, section: Build.cs Modules}
+  - id: runtime-vs-editor
+    title: "Runtime versus editor APIs"
+    triggers: ["editor only", "ULevelSequenceEditorSubsystem", "AddTrack in shipped game"]
+    summary: "Shipping code plays and re-binds sequences but does not build them; AddTrack and AddSequence compile at runtime but mutate the asset, so use them only in editor tooling."
+    source: {file: SKILL.md, section: Runtime vs Editor}
+  - id: playing-sequence
+    title: "Playing a Level Sequence"
+    triggers: ["CreateLevelSequencePlayer", "PlaybackSettings", "PlayTo", "OnFinished"]
+    summary: "Get the player from a placed actor or CreateLevelSequencePlayer; keep the actor and player in UPROPERTY members, bind delegates before Play(), and use PlayTo when events must fire."
+    source: {file: SKILL.md, section: Playing a Level Sequence}
+  - id: runtime-binding
+    title: "Binding actors at runtime"
+    triggers: ["SetBindingByTag", "FMovieSceneObjectBindingID", "possessable vs spawnable"]
+    summary: "Override possessable bindings by tag before Play(); never assign binding ID fields directly; DefaultInstanceData relocates a whole sequence."
+    source: {file: SKILL.md, section: Binding Actors at Runtime}
+  - id: event-tracks
+    title: "Sequencer event tracks"
+    triggers: ["ULevelSequenceDirector", "CallInEditor", "event endpoint signature"]
+    summary: "An event endpoint is a UFUNCTION on a ULevelSequenceDirector subclass with no parameters or one by-value object parameter; Jump seeks skip events."
+    source: {file: SKILL.md, section: Sequencer Event Tracks}
+  - id: movie-scene-model
+    title: "MovieScene data model"
+    triggers: ["UMovieScene", "UMovieSceneSubTrack", "tick resolution"]
+    summary: "Read bindings, tracks and ranges through UMovieScene getters; sub-section offsets use tick-resolution frames and TimeScale uses Set()."
+    source: {file: SKILL.md, section: MovieScene Data Model}
+  - id: cine-cameras
+    title: "Cine cameras and rigs"
+    triggers: ["ACineCameraActor", "FCameraFocusSettings", "ACameraRig_Rail", "ACameraRig_Crane"]
+    summary: "Set filmback, lens and focus through UCineCameraComponent setters; attach the camera to a rig and key the rig Interp properties."
+    source: {file: SKILL.md, section: Cine Cameras and Camera Rigs}
+  - id: movie-render-graph
+    title: "Movie Render Graph"
+    triggers: ["UMoviePipelineQueueEngineSubsystem", "UMovieGraphConfig", "legacy Movie Render Queue"]
+    summary: "Runtime renders use the engine subsystem; the editor subsystem breaks packaged builds; a job uses a graph preset or a legacy configuration, never both."
+    source: {file: SKILL.md, section: Movie Render Graph}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["SequencePlayer deprecated", "bAutoPlay", "AddModifier"]
+    summary: "Table of 12 deprecated forms with their 5.8 replacements, such as GetSequencePlayer(), PlaybackSettings.bAutoPlay and AddLayerModifier()."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["event never fires", "camera never returns", "binding after Play"]
+    summary: "10 checks: free-function endpoints, wrong signatures, preview needing CallInEditor, binding before Play, GC of spawned actor, camera restore, mid-pose skip, editor subsystem use, graph and legacy mix, frame-rate mix and camera-cut replication."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: pattern-skippable-cutscene
+    title: "Full-screen cutscene with skip"
+    triggers: ["skip cutscene", "bDisableMovementInput", "ForceRestoreState"]
+    summary: "Spawn the player with input locked and HUD hidden, bind OnFinished and OnStop, and skip with a restore-state completion override."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 1: Full-Screen Cutscene With Skip"}
+  - id: pattern-camera-beat
+    title: "In-game camera beat"
+    triggers: ["camera beat", "no input lockout"]
+    summary: "A scripted camera move during gameplay: the player keeps control, the HUD stays up and audio reacts to each camera cut."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 2: In-Game Camera Beat Without Input Lockout"}
+  - id: pattern-director-event
+    title: "Director-driven scripted event"
+    triggers: ["Director Blueprint reparent", "scripted event trigger"]
+    summary: "Reparent the Director Blueprint to a C++ director, then trigger the sequence from gameplay."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 3: Director-Driven Scripted Event"}
+  - id: pattern-looping
+    title: "Looping ambient sequence"
+    triggers: ["PlayLooping", "ambient loop"]
+    summary: "Drive ambient elements such as light flicker and foliage sway forever without touching the player."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 4: Looping Ambient Sequence"}
+  - id: pattern-camera-rig
+    title: "Cine camera and rig setup"
+    triggers: ["rail camera", "crane camera"]
+    summary: "Worked setup of a cine camera on a rail or crane rig."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 5: Cine Camera and Rig Setup"}
+  - id: pattern-partial-playback
+    title: "Partial playback and segment chaining"
+    triggers: ["SetTimeRange", "SetFrameRange", "chain sequences"]
+    summary: "Play frames 0-60 as an intro, then loop frames 61-119 with the range setters."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 6: Partial Playback and Segment Chaining"}
+  - id: pattern-active-shot
+    title: "Reading the active shot"
+    triggers: ["active shot", "TakeFrameSnapshot"]
+    summary: "A root sequence of sub-sequences reports the playing shot through ULevelSequencePlayer::TakeFrameSnapshot."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 7: Reading the Active Shot"}
+  - id: pattern-replicated
+    title: "Replicated cutscene"
+    triggers: ["AReplicatedLevelSequenceActor", "SetReplicatePlayback"]
+    summary: "The server drives playback time and each client applies its own camera cut."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 8: Replicated Cutscene"}
+  - id: pattern-runtime-render
+    title: "Runtime render with Movie Render Graph"
+    triggers: ["RenderJob", "render layers", "legacy MRQ config"]
+    summary: "Allocate a job, set the graph preset, render through the engine subsystem; subsections cover render layers and the legacy configuration."
+    source: {file: references/sequencer-patterns.md, section: "Pattern 9: Runtime Render With Movie Render Graph"}
+  - id: api-quick-reference
+    title: "API quick reference"
+    triggers: ["ULevelSequencePlayer members", "FMovieSceneSequencePlaybackSettings fields"]
+    summary: "Member lists for the player, playback settings, level sequence actor, director, cine camera component and camera rigs."
+    source: {file: references/sequencer-patterns.md, section: API Quick Reference}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the 9 worked patterns in references/sequencer-patterns.md, such as skippable cutscenes, replicated cutscenes and segment chaining."
+    target: references/sequencer-patterns.md
+  - code: other
+    severity: low
+    detail: "SKILL.md Related Skills does not name ue-networking-replication, but the replicated-cutscene pattern and the camera-cut replication mistake depend on it."
+    target: ue-networking-replication
+  - code: other
+    severity: low
+    detail: "SKILL.md Related Skills does not name ue-module-build-system, although the Build.cs Modules section and the plugin enablement note belong there."
+    target: ue-module-build-system

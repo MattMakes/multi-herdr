@@ -1,0 +1,158 @@
+schema_version: 1
+skill: godot-csharp-godot
+source_digest: "sha256:c40f0095901d596bdd23c468d2c4369a0a565734af5b0888c98cbbc27c5199b3"
+kind: reference
+intent: >-
+  Reference for C# in Godot 4.3+: GDScript-to-C# syntax mapping, csproj and
+  NuGet setup, the Godot 4.7 preview bindings opt-in, IDE setup, the partial
+  class rule, naming, signals, async with ToSignal, GDScript interop and
+  Variant marshalling, C# versus GDScript performance, common gotchas and the
+  Godot 4.7 C# breaking changes listed in section 9.
+triggers:
+  - phrase: "C# in Godot or GodotSharp"
+    when: "the task writes or reviews C# scripts in a Godot project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "translate GDScript to C#"
+    when: "the task ports a GDScript idiom such as @export, @onready or await to C#"
+    depth: 0
+    source: {file: SKILL.md, section: 1. C# vs GDScript Syntax Comparison}
+  - phrase: "partial class error CS0260"
+    when: "a Godot C# class fails to build or its signals and exports do not register"
+    depth: 1
+    source: {file: SKILL.md, section: 3. The partial class Requirement}
+  - phrase: "add a NuGet package to a Godot project"
+    when: "the task edits the csproj for a package or target framework"
+    depth: 1
+    source: {file: SKILL.md, section: NuGet Packages}
+  - phrase: "Godot.NET preview bindings"
+    when: "the project targets Godot 4.7 and considers EnableGodotDotNetPreview"
+    depth: 1
+    source: {file: SKILL.md, section: Godot.NET Preview Bindings (Godot 4.7+)}
+  - phrase: "debug Godot C# in Rider, VS Code or Visual Studio"
+    when: "the task sets up an IDE or debugger for a Godot C# project"
+    depth: 1
+    source: {file: SKILL.md, section: IDE Setup}
+  - phrase: "await a Godot signal in C#"
+    when: "the task waits on a timer or animation with ToSignal"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Async / Await}
+  - phrase: "call GDScript from C# or C# from GDScript"
+    when: "the project mixes languages and passes values across the boundary"
+    depth: 1
+    source: {file: SKILL.md, section: 7. GDScript Interop}
+  - phrase: "Variant cast throws or null becomes default(Variant)"
+    when: "a cross-language call returns a wrong type or a null check fails"
+    depth: 2
+    source: {file: SKILL.md, section: Variant Marshalling Gotchas}
+  - phrase: "Task.Run touching Godot objects"
+    when: "CPU-bound work moves off the main thread"
+    depth: 2
+    source: {file: SKILL.md, section: Task-Based Patterns}
+  - phrase: "choose C# or GDScript for performance"
+    when: "the task decides which language a system uses"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Performance}
+  - phrase: "Godot 4.7 C# compatibility break"
+    when: "the project upgrades to Godot 4.7 and a C# symbol fails to compile, such as Animation.Length or AccessibilityLive"
+    depth: 2
+    source: {file: SKILL.md, section: 9. Common Gotchas}
+skill_links:
+  - type: composes_with
+    target: godot-csharp-signals
+    reason: "section 5 gives the basics and defers one-shot, static typed and cross-language signal patterns to this skill."
+  - type: composes_with
+    target: godot-project-setup
+    reason: "the Related skills line names it for C# project scaffolding."
+  - type: composes_with
+    target: godot-testing
+    reason: "the Related skills line names it for C# tests with gdUnit4."
+  - type: composes_with
+    target: godot-gdextension
+    reason: "the Related skills line names it for native C++ when C# is not enough."
+  - type: composes_with
+    target: godot-multithreading
+    reason: "the Related skills line names it for C# concurrency beyond the Task.Run basics."
+topics:
+  - id: syntax-comparison
+    title: "GDScript to C# syntax table"
+    triggers: ["@export to [Export]", "@onready to _Ready", "preload to GD.Load", "await to ToSignal"]
+    summary: "A 15-row table maps GDScript constructs to C#: PascalCase methods, [Signal] delegates with the EventHandler suffix, [GlobalClass], Godot.Collections types."
+    source: {file: SKILL.md, section: 1. C# vs GDScript Syntax Comparison}
+  - id: project-setup
+    title: "csproj, NuGet and solution"
+    triggers: ["csproj", "NuGet", "Godot.NET.Sdk", "dotnet restore"]
+    summary: "Godot generates the csproj and sln with the first C# script; edit the csproj only to add PackageReference items, then restore."
+    source: {file: SKILL.md, section: 2. Project Setup}
+  - id: preview-bindings
+    title: "Godot.NET preview bindings"
+    triggers: ["EnableGodotDotNetPreview", "Godot.Bindings", "Godot 4.7"]
+    summary: "Godot 4.7 has an opt-in MSBuild property for experimental Godot.NET bindings; leave it unset for production projects."
+    source: {file: SKILL.md, section: Godot.NET Preview Bindings (Godot 4.7+)}
+  - id: ide-setup
+    title: "IDE setup"
+    triggers: ["Rider", "VS Code C# Dev Kit", "Visual Studio extension", "open the .sln"]
+    summary: "Rider needs the bundled Godot plugin, VS Code needs C# Dev Kit and Godot Tools plus launch.json, Visual Studio needs the extension; open the .sln file."
+    source: {file: SKILL.md, section: IDE Setup}
+  - id: partial-class
+    title: "The partial class requirement"
+    triggers: ["partial class", "CS0260", "source generators"]
+    summary: "Every class extending a Godot type, including intermediate bases, must be partial or signals and exports silently fail to register."
+    source: {file: SKILL.md, section: 3. The partial class Requirement}
+  - id: naming
+    title: "Naming conventions"
+    triggers: ["PascalCase", "_camelCase field", "GodotSharp names"]
+    summary: "Methods, properties, exports and signals use PascalCase; private fields use _camelCase; Godot API names are PascalCase translations such as IsOnFloor()."
+    source: {file: SKILL.md, section: 4. Naming Conventions}
+  - id: signals
+    title: "Signals in C#"
+    triggers: ["[Signal] delegate", "EmitSignal(SignalName.X)", "+= connect"]
+    summary: "Declare a delegate ending in EventHandler, emit with SignalName.X, connect with += and disconnect with -=."
+    source: {file: SKILL.md, section: 5. Signals in C#}
+  - id: async-await
+    title: "Async and await"
+    triggers: ["ToSignal", "SignalAwaiter", "Task.Run", "async void"]
+    summary: "Await Godot signals with ToSignal; use Task.Run only for pure C# computation and never touch Godot objects off the main thread."
+    source: {file: SKILL.md, section: 6. Async / Await}
+  - id: gdscript-interop
+    title: "GDScript interop"
+    triggers: ["Call Get Set", "GlobalClass", "Variant marshalling"]
+    summary: "C# calls GDScript with Call, Get and Set; GDScript uses C# types only if they carry [GlobalClass]; convert List<T> and int[] to Godot arrays at the boundary."
+    source: {file: SKILL.md, section: 7. GDScript Interop}
+  - id: performance
+    title: "C# versus GDScript performance"
+    triggers: ["C# faster", "StringName cost", "typed arrays"]
+    summary: "C# wins on tight loops and large collections; Godot API calls and scene tree work are about equal; GDScript wins for prototyping and @tool scripts."
+    source: {file: SKILL.md, section: 8. Performance}
+  - id: gotchas
+    title: "Common gotchas"
+    triggers: ["Variant cast", "IsInstanceValid", "async void", "unique node names"]
+    summary: "9 traps with fixes: use AsSingle() not casts, cache StringName, type exported arrays, use %Name paths, prefer async Task over async void."
+    source: {file: SKILL.md, section: 9. Common Gotchas}
+  - id: godot-4-7-breaks
+    title: "Godot 4.7 C# compatibility breaks"
+    triggers: ["Animation.Length double", "AccessibilityLive", "UpdateWidthUnit", "TapBackPos"]
+    summary: "4.7 changes Animation.Length to double and AccessibilityLive to the AccessibilityServer enum, renames or moves 2 more symbols and removes TapBackPos; rebuild and fix the symbols."
+    source: {file: SKILL.md, section: 9. Common Gotchas}
+  - id: checklist
+    title: "Checklist"
+    triggers: ["C# Godot review", "C# Godot done"]
+    summary: "12 checks: partial classes, PascalCase names, signal delegates, ToSignal, Godot collections at boundaries, IsInstanceValid, cached StringName, no Godot calls in Task.Run."
+    source: {file: SKILL.md, section: 10. Checklist}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "The text targets Godot 4.3+ and the sample csproj pins Godot.NET.Sdk/4.3.0, but the 4.7 sections tell the reader to use 4.7 bindings and fix 4.7 breaks without saying which SDK version to pin."
+    target: project-setup
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-csharp-signals, godot-project-setup, godot-testing, godot-gdextension and godot-multithreading, but no section tells the reader when to load each one except section 5."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The 4.7 compatibility note is a single 1,000-character paragraph inside the Common Gotchas section instead of its own section, so it is hard to find from the headings."
+    target: godot-4-7-breaks
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the Godot 4.7 preview bindings, the 4.7 compatibility breaks and the async and performance sections."
+    target: SKILL.md

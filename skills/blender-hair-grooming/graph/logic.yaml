@@ -1,0 +1,223 @@
+schema_version: 1
+skill: blender-hair-grooming
+source_digest: "sha256:d2c693796b0eb6ae4e5aea78e0abd449c710f91e25eb7123e48947082429eefb"
+kind: workflow
+intent: >-
+  Groom hair, fur, beards, eyebrows and grass tufts in Blender 5.2 with
+  scripts/groom.py: hair curves on a UV-mapped surface, guides with
+  interpolated children, density masks from a vertex group, and a Principled
+  Hair BSDF. Deep branches cover game hair cards with a rendered strand atlas
+  (--cards), Alembic or USD groom export, reference numbers for melanin,
+  radius and density, and gotchas about missing UVs, topology changes, scale
+  and Hair Dynamics baking.
+triggers:
+  - phrase: "hair, fur, beards, eyebrows or grass tufts in Blender"
+    when: "the task creates or edits strand hair on a Blender surface"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "hair curves with guides and interpolated children"
+    when: "the groom needs a few guides that carry the shape and many children for volume"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "game hair cards with a rendered strand atlas"
+    when: "the target is a game engine and strand hair is too heavy"
+    depth: 1
+    source: {file: SKILL.md, section: Game hair cards (--cards HAIR)}
+  - phrase: "export a groom to Alembic or USD for UE Groom or Houdini"
+    when: "the hair must leave Blender as strand curves"
+    depth: 1
+    source: {file: SKILL.md, section: Export grooms}
+  - phrase: "hair color from melanin value"
+    when: "the task picks a hair color such as blond, brown, red or grey"
+    depth: 1
+    source: {file: SKILL.md, section: Numbers}
+  - phrase: "hair comb by hand with Curves Sculpt mode"
+    when: "a hero groom needs a hand-made hairstyle and not only procedural droop"
+    depth: 1
+    source: {file: SKILL.md, section: How pros groom}
+  - phrase: "hair does not attach or clump collapses into tufts"
+    when: "a groom shows no hair, detached roots or a few big tufts"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "hair dynamics bake before animated render"
+    when: "the hair moves in an animation and the node Hair Dynamics modifier is active"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "farthest-point sampling of strands for cards"
+    when: "the task needs well-spread card strands or a flat ribbon along each strand"
+    depth: 2
+    source: {file: scripts/groom.py, section: build_cards}
+  - phrase: "strand atlas BC, RootTip and ID maps"
+    when: "the task needs the 3 atlas textures rendered with Cycles"
+    depth: 2
+    source: {file: scripts/groom.py, section: render_atlas}
+  - phrase: "set a node-asset input by name or Name:Type"
+    when: "a script or MCP call sets modifier inputs of a hair node asset whose input names repeat"
+    depth: 2
+    source: {file: scripts/groom.py, section: _modifier}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md names blender-core as the owner of the execution model that groom.py runs in."
+  - type: composes_with
+    target: blender-simulation
+    when: ["the hair moves in an animation"]
+    reason: "SKILL.md sends hair physics details and the Hair Dynamics bake to blender-simulation."
+  - type: composes_with
+    target: blender-lighting-lookdev
+    reason: "SKILL.md sends look-dev under the final lights to blender-lighting-lookdev."
+  - type: composes_with
+    target: blender-game-optimization
+    when: ["the groom becomes game hair cards"]
+    reason: "card triangle budgets and engine alpha handling are game asset concerns."
+  - type: composes_with
+    target: blender-export-pipelines
+    when: ["the groom leaves Blender as Alembic or USD"]
+    reason: "blender-export-pipelines owns file export for other tools."
+  - type: composes_with
+    target: blender-retopology-uv
+    when: ["the surface has no UV map"]
+    reason: "groom.py refuses a surface without UVs; blender-retopology-uv adds them."
+  - type: similar_to
+    target: blender-geometry-nodes
+    reason: "the groom is a stack of geometry node assets as modifiers."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Check the surface and the target before any strand is made."
+    entry_conditions: ["a hair or fur task names a surface mesh"]
+    exit_conditions: ["the surface has UVs, an optional mask group and a known scale; the target is strands or cards"]
+    steps:
+      - id: check-surface
+        when: "a groom starts"
+        do: "Confirm the surface mesh has a UV map, applied scale and a vertex group painted for the density mask if hair must stop at a hairline."
+        check: "the surface has at least 1 UV layer, scale 1, and the named vertex group exists"
+        source: {file: SKILL.md, section: Gotchas}
+      - id: pick-target
+        when: "the groom purpose is known"
+        do: "Choose strand hair, or game hair cards, and the lengths, densities and melanin from the Numbers table."
+        check: "the notes name strand or cards and a length and density"
+        source: {file: SKILL.md, section: Numbers}
+  - id: groom-strands
+    type: ACT
+    goal: "Build the guides, children and shape modifiers with 1 call."
+    entry_conditions: ["the surface is ready"]
+    exit_conditions: ["a Curves object with the modifier stack and a hair material exists"]
+    steps:
+      - id: run-groom
+        when: "the surface is ready"
+        do: "Run scripts/groom.py -- --surface <name> with --mask, --length, --children, --clump, --curl, --droop, --melanin as needed."
+        check: "the JSON line has ok true and lists the modifiers"
+        needs: [check-surface, pick-target]
+        source: {file: SKILL.md, section: One call each}
+      - id: tune-modifiers
+        when: "the first result needs another look"
+        do: "Tweak the live asset modifier inputs by name, one layer at a time: length, clump, curl, noise, profile."
+        check: "each changed input is on its own modifier and the stats are read again"
+        needs: [run-groom]
+        optional: true
+        source: {file: SKILL.md, section: groom.py}
+      - id: comb-by-hand
+        when: "the groom is a hero asset"
+        do: "Comb the guides in Curves Sculpt mode with Comb, Add, Puff, Pinch, Grow/Shrink, Smooth, Slide, Density, Delete and Pull Tips."
+        check: "the guides were styled and the children were not"
+        needs: [run-groom]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: How pros groom}
+  - id: reason
+    type: REASON
+    goal: "Read the numbers the script reports."
+    entry_conditions: ["the groom ran"]
+    exit_conditions: ["the curve count, mean length and root gap are judged"]
+    steps:
+      - id: read-stats
+        when: "run-groom returned"
+        do: "Read curves, length_mean_m, root_gap_max_m and the modifier stacks in the JSON line."
+        check: "root_gap_max_m is near 0 and the curve count matches the plan"
+        needs: [run-groom]
+        source: {file: SKILL.md, section: groom.py}
+  - id: cards
+    type: ACT
+    goal: "Turn a groom into game hair cards with a strand atlas."
+    entry_conditions: ["a finished groom exists and the target is a game engine"]
+    exit_conditions: ["a card mesh, 3 atlas textures and a card material exist"]
+    steps:
+      - id: run-cards
+        when: "the target is a game engine"
+        do: "Run scripts/groom.py -- --cards <Hair> with --card-count, --card-width, --atlas-columns, --atlas-res and --out."
+        check: "the JSON line has ok true, card_count, tris and the paths for BC, RootTip and ID"
+        needs: [run-groom]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Game hair cards (--cards HAIR)}
+      - id: layer-cards
+        when: "the card mesh exists"
+        do: "Layer cards from the scalp outward: dense opaque cards, mid layers, then thin flyaway cards; bend them in S or C shapes."
+        check: "the card triangle count is inside the hero or NPC budget and the cards look right from every angle"
+        needs: [run-cards]
+        optional: true
+        source: {file: SKILL.md, section: Game hair cards (--cards HAIR)}
+  - id: verify
+    type: VERIFY
+    goal: "Judge the groom under the final lights."
+    entry_conditions: ["the groom or the cards exist"]
+    exit_conditions: ["the look is checked in a render and the stats are in range"]
+    steps:
+      - id: lookdev-check
+        when: "the groom exists"
+        do: "Render under the final lights and judge specular and clump depth, then compare the strand count with the Numbers table."
+        check: "a render was viewed and the strand count and radius are in the table range"
+        needs: [read-stats]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: How pros groom}
+  - id: recover
+    type: RECOVER
+    goal: "Repair a groom that fails."
+    entry_conditions: ["no hair shows, the roots float or the clumps collapse"]
+    exit_conditions: ["the cause from the Gotchas list is fixed and the groom is run again"]
+    steps:
+      - id: fix-gotcha
+        when: "the groom fails or the surface topology changed"
+        do: "Add UVs, apply scale, lower --viewport to 0.2 or less, or re-run the groom after a topology change."
+        check: "root_gap_max_m is near 0 and the curve count is above 0"
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Bake or export the groom."
+    entry_conditions: ["the groom passed the check"]
+    exit_conditions: ["the hair is baked for animation or exported, or the report says it was not needed"]
+    steps:
+      - id: bake-dynamics
+        when: "the render is animated"
+        do: "Bake the node Hair Dynamics modifier with blender-simulation before the animated render."
+        check: "the bake exists, or the frame is a still on frame 1"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: export-groom
+        when: "the target tool needs strand curves"
+        do: "Export with wm.alembic_export or wm.usd_export(export_curves=True); bake the modifier stack first if the target needs guides only."
+        check: "the exported file holds the evaluated curve count"
+        needs: [read-stats]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Export grooms}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The Curves Sculpt comb step has no script and no tool call; the body lists brush names only."
+    target: comb-by-hand
+  - code: missing_verify
+    severity: low
+    detail: "The body gives no pass limit for root_gap_max_m beyond 'must be ~0'; the groom.py cards path returns no root-gap or curve check."
+    target: lookdev-check
+  - code: other
+    severity: low
+    detail: "The Export grooms section names no script for Alembic or USD export; the agent writes the wm.* calls itself."
+    target: export-groom
+  - code: other
+    severity: low
+    detail: "The Hair Dynamics bake step points to blender-simulation but gives no command; groom.py always adds the modifier, even for stills."
+    target: bake-dynamics

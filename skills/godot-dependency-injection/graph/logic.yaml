@@ -1,0 +1,201 @@
+schema_version: 1
+skill: godot-dependency-injection
+source_digest: "sha256:3f19e58d09292fbf60bb874b1bc4c993af4073f8985ce49b7d315936db65d66d"
+kind: reference
+intent: >-
+  Reference for wiring dependencies between Godot 4.3+ systems: when to use an
+  autoload, @export injection, a service locator or scene injection, the
+  anti-patterns, and test doubles (GUT, GdUnit4). Deep branches in
+  references/autoload-lifecycle.md cover the measured autoload start-up order,
+  the two-phase Boot start, static var state, Engine.register_singleton,
+  Mutex and call_deferred thread access, PROCESS_MODE_ALWAYS and a headless
+  autoload health check.
+triggers:
+  - phrase: "dependency injection, autoload, service locator or @export wiring"
+    when: "the task wires dependencies between Godot systems or decouples a global autoload"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "autoload is null or half set up at start-up"
+    when: "one autoload calls another in _init or _ready, or an autoload state is missing in some code path"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between autoload, @export, service locator and scene injection"
+    when: "the pattern for sharing a dependency is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 8. When to Use What}
+  - phrase: "replace direct autoload calls with injected dependencies"
+    when: "nodes call AudioManager or GetNode(/root/...) directly and must become testable"
+    depth: 1
+    source: {file: SKILL.md, section: 1. The Problem}
+  - phrase: "test a node with a stub or mock dependency"
+    when: "a unit test needs a fake service instead of the real autoload"
+    depth: 1
+    source: {file: references/testing-with-di.md, section: 7. Testing with Dependency Injection}
+  - phrase: "parent sets child dependencies in _ready"
+    when: "a level or HUD must give enemies or sub-panels a shared reference"
+    depth: 1
+    source: {file: references/scene-injection.md, section: 6. Scene Injection}
+  - phrase: "two autoloads need each other at start-up"
+    when: "autoload A needs state that autoload B sets up in its _ready"
+    depth: 2
+    source: {file: references/autoload-lifecycle.md, section: Two-phase start}
+  - phrase: "order of _init, _enter_tree and _ready for autoloads"
+    when: "code depends on which autoload is ready first or on get_tree in _init"
+    depth: 2
+    source: {file: references/autoload-lifecycle.md, section: Start-up order}
+  - phrase: "global state without a node"
+    when: "shared state needs no _process, signals or tree"
+    depth: 2
+    source: {file: references/autoload-lifecycle.md, section: Plain shared state without a node}
+  - phrase: "Engine.register_singleton for a non-node service"
+    when: "an editor plugin or GDExtension must find a service that is not a Node"
+    depth: 2
+    source: {file: references/autoload-lifecycle.md, section: Non-node services with Engine.register_singleton}
+  - phrase: "autoload state read from a worker thread"
+    when: "a thread writes autoload fields or needs to change the scene tree"
+    depth: 2
+    source: {file: references/autoload-lifecycle.md, section: Threads}
+  - phrase: "autoload must keep working while the game is paused"
+    when: "music, a debug console or a pause menu controller stops when the tree pauses"
+    depth: 2
+    source: {file: references/autoload-lifecycle.md, section: Paused game}
+  - phrase: "headless check that autoloads exist"
+    when: "a CI step must prove the autoloads start clean"
+    depth: 2
+    source: {file: references/autoload-lifecycle.md, section: A headless health check}
+skill_links:
+  - type: composes_with
+    target: godot-testing
+    when: ["the node under change needs tests"]
+    reason: "godot-testing gives the test-friendly architecture that injected stubs plug into."
+  - type: composes_with
+    target: godot-event-bus
+    when: ["a dependency cycle must be broken with a signal"]
+    reason: "godot-event-bus owns the signal-based decoupling that the circular-dependency anti-pattern points to."
+  - type: depends_on
+    target: godot-project-setup
+    when: ["an autoload must be registered"]
+    reason: "godot-project-setup owns autoload registration in Project Settings."
+  - type: similar_to
+    target: godot-scene-organization
+    reason: "godot-scene-organization also decides which node owns which child and its wiring."
+topics:
+  - id: problem
+    title: "Tight coupling through direct autoload access"
+    triggers: ["AudioManager.play_sfx everywhere", "GetNode /root/AudioManager", "hidden dependencies"]
+    summary: "Direct autoload calls couple every caller to one concrete class, block unit tests and hide what a class needs."
+    source: {file: SKILL.md, section: 1. The Problem}
+  - id: approach-comparison
+    title: "Approach comparison"
+    triggers: ["autoload vs @export vs locator", "testability of each pattern"]
+    summary: "Autoloads suit true globals, @export suits most nodes, Service Locator suits swappable systems, scene injection suits parent-to-child wiring."
+    source: {file: SKILL.md, section: 2. Approach Comparison}
+  - id: autoloads
+    title: "Autoloads as singletons"
+    triggers: ["register autoload", "AudioManager example", "autoload ordering bugs"]
+    summary: "Autoload only genuinely global services such as audio, settings and scene transitions; the AudioManager example plays one-shot SFX and crossfades music."
+    source: {file: references/autoloads.md, section: 3. Autoloads as Singletons}
+  - id: export-injection
+    title: "@export node injection"
+    triggers: ["@export var health_component", "[Export] property", "Inspector wiring"]
+    summary: "Declare a collaborator as @export and wire it in the Inspector or from a parent; exports are set before _ready."
+    source: {file: references/export-injection.md, section: 4. @export Node Injection}
+  - id: service-locator
+    title: "Service Locator"
+    triggers: ["ServiceLocator.register", "get_typed", "unregister in _exit_tree"]
+    summary: "A registry autoload maps names to services; services register in _ready, unregister in _exit_tree, and consumers cast the result."
+    source: {file: references/service-locator.md, section: 5. Service Locator Pattern}
+  - id: scene-injection
+    title: "Scene injection"
+    triggers: ["Level injects player into enemies", "get_nodes_in_group enemies"]
+    summary: "The parent scene sets child dependencies in its _ready, so children never search the tree."
+    source: {file: references/scene-injection.md, section: 6. Scene Injection}
+  - id: testing
+    title: "Testing with injected doubles"
+    triggers: ["StubAudio", "GUT add_child_autofree", "GdUnit4 AssertSignal"]
+    summary: "Swap the real service for a stub through the export or property; GUT tests GDScript and GdUnit4 tests C#."
+    source: {file: references/testing-with-di.md, section: 7. Testing with Dependency Injection}
+  - id: when-to-use-what
+    title: "When to use what"
+    triggers: ["decision guide", "should this be an autoload"]
+    summary: "A decision chain: autoload if every scene needs it, @export if wired in the editor, locator if swapped at runtime, scene injection if a parent owns both."
+    source: {file: SKILL.md, section: 8. When to Use What}
+  - id: anti-patterns
+    title: "Anti-patterns"
+    triggers: ["autoload for everything", "deep dependency chain", "circular dependency", "locator as god object", "null check after injection"]
+    summary: "Five anti-patterns with fixes: keep autoloads few, flatten chains, break cycles with signals, register only stable services, assert injected exports."
+    source: {file: SKILL.md, section: 9. Anti-patterns}
+  - id: checklist
+    title: "Checklist"
+    triggers: ["DI review", "DI done"]
+    summary: "10 checks: global-only autoloads, explicit dependencies, validated exports, unregister in _exit_tree, parent-side injection, no cycles, no deep chains, plain-node stubs, C# subscription cleanup, no short-lived nodes in the locator."
+    source: {file: SKILL.md, section: 10. Checklist}
+  - id: autoload-start-up-order
+    title: "Autoload start-up order"
+    triggers: ["_init before tree", "_enter_tree order", "Second._ready"]
+    summary: "Measured on 4.7.2: all _init run first with no tree, then all enter the tree, then _ready runs in list order before the main scene; put needed autoloads at the top."
+    source: {file: references/autoload-lifecycle.md, section: Start-up order}
+  - id: two-phase-start
+    title: "Two-phase start"
+    triggers: ["Boot autoload", "start_service", "services_started"]
+    summary: "Each autoload sets itself up in _ready; the last autoload then calls start_service on every other autoload and emits services_started."
+    source: {file: references/autoload-lifecycle.md, section: Two-phase start}
+  - id: static-var-state
+    title: "Plain shared state with static var"
+    triggers: ["class_name RunStats", "static var", "reset on new game"]
+    summary: "A class_name script with static var needs no node but survives scene changes, so call reset on new game and in each test setup."
+    source: {file: references/autoload-lifecycle.md, section: Plain shared state without a node}
+  - id: engine-singleton
+    title: "Engine.register_singleton"
+    triggers: ["Engine.get_singleton", "RefCounted singleton disallowed", "unregister_singleton"]
+    summary: "Register an Object subclass, not a RefCounted, keep it alive and free it in _exit_tree; prefer the service locator unless a plugin or GDExtension needs it."
+    source: {file: references/autoload-lifecycle.md, section: Non-node services with Engine.register_singleton}
+  - id: threads
+    title: "Thread-safe autoload state"
+    triggers: ["Mutex lock", "emit.call_deferred", "worker thread"]
+    summary: "Guard shared fields with a Mutex and never change the tree from a worker; use call_deferred to run listeners on the main thread."
+    source: {file: references/autoload-lifecycle.md, section: Threads}
+  - id: paused-game
+    title: "Autoload while paused"
+    triggers: ["PROCESS_MODE_ALWAYS", "get_tree().paused"]
+    summary: "Set process_mode to PROCESS_MODE_ALWAYS on an autoload that must run while the tree is paused."
+    source: {file: references/autoload-lifecycle.md, section: Paused game}
+  - id: never-free-autoload
+    title: "Never free an autoload"
+    triggers: ["queue_free autoload", "reset an autoload"]
+    summary: "Do not free an autoload or remove it from the root; give it a reset method."
+    source: {file: references/autoload-lifecycle.md, section: Never free an autoload}
+  - id: health-check
+    title: "Headless autoload health check"
+    triggers: ["--headless --script", "REQUIRED autoloads", "await process_frame"]
+    summary: "A SceneTree script awaits one frame, checks each required autoload under root and exits 1 when any is missing."
+    source: {file: references/autoload-lifecycle.md, section: A headless health check}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md section 5 says consumers call ServiceLocator.get(name), but the reference defines get_service and get_typed. The name get also clashes with Object.get."
+    target: SKILL.md
+  - code: conflict
+    severity: medium
+    detail: "export-injection.md types the export as AudioManager, but autoloads.md defines audio_manager.gd with no class_name, so the type does not resolve in GDScript. The test reference also injects StubAudio, a Node, into that AudioManager-typed export."
+    target: references/export-injection.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 5 says services register themselves in _ready, but autoload-lifecycle.md says an autoload must not use another autoload's _ready state. The SKILL.md text gives no start-up order caveat for a locator that registers in _ready."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md body only lists autoload-lifecycle.md in the Fleet additions line, not in section 3 where a reader of the autoload advice looks; the section 3 start-up order warning has no link."
+    target: references/autoload-lifecycle.md
+  - code: other
+    severity: low
+    detail: "SKILL.md Related skills names godot-testing, godot-event-bus and godot-project-setup but not godot-scene-organization, which owns scene ownership that scene injection depends on."
+    target: godot-scene-organization
+  - code: other
+    severity: low
+    detail: "copied.json lists no references/autoload-lifecycle.md in copied_files, so the digest-pinned upstream copy list omits the fleet-written file."
+    target: references/autoload-lifecycle.md
+  - code: other
+    severity: low
+    detail: "testing-with-di.md test_no_sfx_when_audio_is_null asserts nothing: it ends with pass, so it cannot fail."
+    target: references/testing-with-di.md

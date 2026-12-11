@@ -1,0 +1,237 @@
+schema_version: 1
+skill: ue-world-level-streaming
+source_digest: "sha256:501353109e80e883a92aaa0defeffe34473a11279dafd33b572612c7b3dfcf3c"
+kind: reference
+intent: >-
+  Reference for UE 5.8 world composition and swapping at runtime: choosing
+  between World Partition, data layers, level instances, sub-level streaming
+  and map travel, plus HLOD, Level Streaming Persistence and world subsystems.
+  Deep branches in references/streaming-patterns.md cover 5 game-type
+  configurations, a custom streaming source provider, multiplayer instance
+  names, seamless travel actor lists, streaming volumes taken off volume
+  control, dedicated server streaming and budget guidelines.
+triggers:
+  - phrase: "level streaming or World Partition setup"
+    when: "the task streams levels in and out or configures World Partition"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "data layer runtime state"
+    when: "the task toggles content with UDataLayerManager or SetDataLayerRuntimeState"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "OpenLevel, ServerTravel or seamless travel"
+    when: "the task moves between maps"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between World Partition and sub-levels"
+    when: "the streaming model for a map is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: Choosing a Streaming Model}
+  - phrase: "latent LoadStreamLevel callback never fires"
+    when: "a FLatentActionInfo continuation does not run"
+    depth: 1
+    source: {file: SKILL.md, section: Latent load and unload}
+  - phrase: "streaming source that is not a player"
+    when: "an actor such as a cinematic camera must pull World Partition cells in"
+    depth: 1
+    source: {file: SKILL.md, section: Streaming sources}
+  - phrase: "keep actor changes across a streaming cycle"
+    when: "a level that streams out and back in must return changed"
+    depth: 1
+    source: {file: SKILL.md, section: Level Streaming Persistence}
+  - phrase: "HLOD proxies for streamed-out cells"
+    when: "distant cells need stand-in meshes"
+    depth: 1
+    source: {file: SKILL.md, section: HLOD}
+  - phrase: "deprecated data layer or HLOD API"
+    when: "code uses UDataLayerSubsystem, AActor::DataLayers or HLOD hash functions"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "open world with World Partition and data layers"
+    when: "the game is a large continuous world with optional interiors"
+    depth: 2
+    source: {file: references/streaming-patterns.md, section: "Pattern 1: Open World with World Partition"}
+  - phrase: "hub-and-spoke zones with a loading screen"
+    when: "discrete zones stream through a zone manager and a loading screen waits for LoadedVisible"
+    depth: 2
+    source: {file: references/streaming-patterns.md, section: "Pattern 2: Hub-and-Spoke with Manual Sub-Level Streaming"}
+  - phrase: "procedural rooms with matching names in multiplayer"
+    when: "ULevelStreamingDynamic instances must line up on server and clients"
+    depth: 2
+    source: {file: references/streaming-patterns.md, section: "Pattern 3: Procedural and Instanced Level Streaming"}
+  - phrase: "chapter travel keeping a manager across seamless travel"
+    when: "a linear game travels between chapter maps and must carry actors"
+    depth: 2
+    source: {file: references/streaming-patterns.md, section: "Pattern 4: Linear Chapter Structure"}
+  - phrase: "boss arena taken off streaming volume control"
+    when: "code must own a sub-level that a streaming volume would otherwise drive"
+    depth: 2
+    source: {file: references/streaming-patterns.md, section: "Pattern 5: Streaming Volume-Driven Interiors"}
+  - phrase: "dedicated server cells not streaming"
+    when: "actors are missing on a dedicated server in a partitioned world"
+    depth: 2
+    source: {file: references/streaming-patterns.md, section: Dedicated Server Streaming}
+  - phrase: "streaming budget per scenario"
+    when: "the task sizes cells or limits simultaneously resident zones"
+    depth: 2
+    source: {file: references/streaming-patterns.md, section: Budget Guidelines}
+skill_links:
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "ue-cpp-foundations holds the full subsystem type table, TSoftObjectPtr and GC lifetime rules that this skill relies on."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["streaming or travel runs in multiplayer"]
+    reason: "ue-networking-replication owns replication across travel, net relevancy and dedicated-server authority."
+  - type: composes_with
+    target: ue-gameplay-framework
+    when: ["the task overrides GameMode travel callbacks"]
+    reason: "ue-gameplay-framework owns GameMode and GameState travel callbacks and the UGameInstance role."
+  - type: composes_with
+    target: ue-serialization-savegames
+    when: ["streamed world state must be saved to disk"]
+    reason: "ue-serialization-savegames writes the Level Streaming Persistence payload into a USaveGame."
+  - type: composes_with
+    target: ue-data-assets-tables
+    reason: "UDataLayerAsset derives from UDataAsset, and async asset loading is covered there."
+  - type: composes_with
+    target: ue-procedural-generation
+    when: ["PCG content populates a partitioned level"]
+    reason: "ue-procedural-generation covers PCG-driven content in partitioned levels."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "streaming-source actors and world managers follow its component design rules."
+  - type: composes_with
+    target: ue-game-features
+    reason: "the Related Skills line lists Game Feature plugins as adjacent to world content."
+  - type: composes_with
+    target: ue-sequencer-cinematics
+    reason: "the Related Skills line lists Level Sequences and cine cameras as adjacent to streaming."
+topics:
+  - id: choosing-model
+    title: "Choosing a streaming model"
+    triggers: ["World Partition vs sub-levels", "ALevelInstance", "ULevelStreamingDynamic"]
+    summary: "Pick World Partition for one large continuous map, data layers for optional content, level instances for reuse, sub-levels for hand-authored zones, OpenLevel for a new map; World Partition and sub-levels exclude each other."
+    source: {file: SKILL.md, section: Choosing a Streaming Model}
+  - id: world-partition-runtime
+    title: "World Partition runtime"
+    triggers: ["UWorldPartitionSubsystem", "IsStreamingCompleted", "wp.Runtime CVars"]
+    summary: "UWorldPartitionSubsystem is the per-world entry point; query cell readiness with query sources and tune with the wp.Runtime CVars."
+    source: {file: SKILL.md, section: World Partition Runtime}
+  - id: streaming-sources
+    title: "Streaming sources"
+    triggers: ["IWorldPartitionStreamingSourceProvider", "RegisterStreamingSourceProvider", "bBlockOnSlowLoading"]
+    summary: "Implement the provider interface or add UWorldPartitionStreamingSourceComponent; register in BeginPlay and unregister in EndPlay; leave bBlockOnSlowLoading false for cosmetic sources."
+    source: {file: SKILL.md, section: Streaming sources}
+  - id: data-layers
+    title: "Data layers"
+    triggers: ["UDataLayerManager", "EDataLayerRuntimeState", "SetDataLayerRuntimeState"]
+    summary: "Use UDataLayerManager with Unloaded, Loaded or Activated states; runtime layers with no load filter respond only to server-side changes, which then replicate."
+    source: {file: SKILL.md, section: Data Layers}
+  - id: level-instances
+    title: "Level instances"
+    triggers: ["ALevelInstance", "ULevelInstanceSubsystem", "APackedLevelActor"]
+    summary: "ALevelInstance places a .umap as a reusable chunk; LoadLevelInstance is queued, so IsLoaded is false in the same frame; APackedLevelActor loads no level at runtime."
+    source: {file: SKILL.md, section: Level Instances}
+  - id: sub-level-streaming
+    title: "Sub-level streaming"
+    triggers: ["ULevelStreaming", "LoadStreamLevel", "FLatentActionInfo", "ELevelStreamingState"]
+    summary: "Drive sub-levels with SetShouldBeLoaded and SetShouldBeVisible; latent callbacks must be UFUNCTIONs declared in a header; never mutate UWorld::StreamingLevels directly."
+    source: {file: SKILL.md, section: Sub-Level Streaming}
+  - id: runtime-instancing
+    title: "Runtime level instancing"
+    triggers: ["FLoadLevelInstanceParams", "OptionalLevelNameOverride", "SetIsRequestingUnloadAndRemoval"]
+    summary: "Load one package at many transforms with the params-struct overload; set the same name override on server and clients; tear down by hiding, unloading, then requesting removal."
+    source: {file: SKILL.md, section: Runtime level instancing}
+  - id: streaming-volumes
+    title: "Streaming volumes"
+    triggers: ["ALevelStreamingVolume", "EStreamingVolumeUsage", "bDisableDistanceStreaming"]
+    summary: "Volumes drive sub-levels from camera position and do nothing in a partitioned world; set StreamingUsage and MinTimeBetweenVolumeUnloadRequests."
+    source: {file: SKILL.md, section: Streaming volumes}
+  - id: level-travel
+    title: "Level travel and seamless travel"
+    triggers: ["OpenLevel", "ServerTravel", "ClientTravel", "TransitionMap", "GetSeamlessTravelActorList"]
+    summary: "OpenLevel tears down the world; ServerTravel moves clients too; seamless travel needs bUseSeamlessTravel, a transition map and actor list overrides that add on both legs."
+    source: {file: SKILL.md, section: Level Travel}
+  - id: hlod
+    title: "HLOD"
+    triggers: ["UHLODLayer", "UWorldPartitionHLODRuntimeSubsystem", "IWorldPartitionHLODObject"]
+    summary: "HLOD proxies stand in for streamed-out cells and are tracked as IWorldPartitionHLODObject; build them before shipping or distant cells are absent."
+    source: {file: SKILL.md, section: HLOD}
+  - id: streaming-persistence
+    title: "Level Streaming Persistence"
+    triggers: ["ULevelStreamingPersistenceManager", "InitializeFrom", "SerializeTo"]
+    summary: "The Experimental plugin keeps property values and destroyed-actor records across a streaming cycle; call InitializeFrom once per map and early."
+    source: {file: SKILL.md, section: Level Streaming Persistence}
+  - id: world-subsystems
+    title: "World subsystems and cross-level state"
+    triggers: ["UWorldSubsystem", "UTickableWorldSubsystem", "UGameInstanceSubsystem"]
+    summary: "A UWorldSubsystem dies with its world; call Super:: in Initialize and Deinitialize of a tickable one; push state to UGameInstance before travel."
+    source: {file: SKILL.md, section: World Subsystems and Cross-Level State}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["UDataLayerSubsystem", "AActor::DataLayers", "RegisterHLODActor", "ECurrentState"]
+    summary: "14 deprecated forms map to DataLayerAssets, UDataLayerManager, GetLevelStreamingState, HLOD object APIs and TargetGrids."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["latent callback not firing", "UUID collision", "hard reference across levels"]
+    summary: "10 pitfalls: out-of-line UFUNCTION, reused UUID, blocking loads, client-side data layer state, mismatched instance names, hard cross-level references, volumes in World Partition, server streaming off, direct StreamingLevels edits, and missing Super calls."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: pattern-open-world
+    title: "Pattern 1: open world"
+    triggers: ["open world", "One File Per Actor", "HLOD setup"]
+    summary: "Enable World Partition on the persistent level, set loading range on the runtime partition, toggle interiors with data layers and build HLODs before cooking."
+    source: {file: references/streaming-patterns.md, section: "Pattern 1: Open World with World Partition"}
+  - id: custom-source-provider
+    title: "Custom streaming source provider"
+    triggers: ["AMyDirectorCamera", "FWorldPartitionStreamingSource", "wp.Runtime.DumpStreamingSources"]
+    summary: "A complete actor registers as a provider in BeginPlay; restrict with TargetGrids and TargetBehavior; confirm with DumpStreamingSources."
+    source: {file: references/streaming-patterns.md, section: Custom Streaming Source Provider}
+  - id: pattern-hub-spoke
+    title: "Pattern 2: hub-and-spoke"
+    triggers: ["UMyZoneManager", "PreloadAdjacentZone", "loading screen handoff"]
+    summary: "A world subsystem loads and unloads zone sub-levels with latent actions; a loading screen polls for LoadedVisible, or binds OnLevelShown when the streaming object exists."
+    source: {file: references/streaming-patterns.md, section: "Pattern 2: Hub-and-Spoke with Manual Sub-Level Streaming"}
+  - id: pattern-procedural
+    title: "Pattern 3: procedural and instanced streaming"
+    triggers: ["AMyDungeonGenerator", "multiplayer instance names", "bAllowReuseExitingLevelStreaming"]
+    summary: "The server picks instance names and replicates them on the GameState; clients pass the same OptionalLevelNameOverride."
+    source: {file: references/streaming-patterns.md, section: "Pattern 3: Procedural and Instanced Level Streaming"}
+  - id: pattern-chapters
+    title: "Pattern 4: linear chapters"
+    triggers: ["TravelToChapter", "TransitionMap", "bUseSeamlessTravel"]
+    summary: "Single player stashes progress in UGameInstance then calls OpenLevel; multiplayer uses ServerTravel with seamless travel and an actor list; unlisted actors are destroyed with the old world."
+    source: {file: references/streaming-patterns.md, section: "Pattern 4: Linear Chapter Structure"}
+  - id: pattern-volume-interiors
+    title: "Pattern 5: streaming volume interiors"
+    triggers: ["SVB_LoadingAndVisibility", "EditorStreamingVolumes", "boss room trigger"]
+    summary: "Link one sub-level per interior to a volume; set bDisableDistanceStreaming to hand a level to code; the 5 EStreamingVolumeUsage values are listed."
+    source: {file: references/streaming-patterns.md, section: "Pattern 5: Streaming Volume-Driven Interiors"}
+  - id: dedicated-server
+    title: "Dedicated server streaming"
+    triggers: ["wp.Runtime.EnableServerStreaming", "AServerStreamingLevelsVisibility", "UMyServerZoneSubsystem"]
+    summary: "Server cell streaming is off unless enabled and uses only registered sources; sub-levels need explicit SetShouldBeLoaded; never block on a server outside a map change."
+    source: {file: references/streaming-patterns.md, section: Dedicated Server Streaming}
+  - id: budget-guidelines
+    title: "Budget guidelines"
+    triggers: ["MaxLoadingStreamingCells", "FlushLevelStreaming"]
+    summary: "A table sizes cells per scenario; flushing collapses streaming into 1 frame and is acceptable only behind a loading screen."
+    source: {file: references/streaming-patterns.md, section: Budget Guidelines}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits level instances, HLOD, Level Streaming Persistence and dedicated server streaming."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the 5 patterns in references/streaming-patterns.md, including the custom streaming source provider and Budget Guidelines."
+    target: references/streaming-patterns.md
+  - code: other
+    severity: low
+    detail: "The Related Skills lines for ue-game-features and ue-sequencer-cinematics give no reason that ties them to level streaming, and the first has no final period."
+    target: ue-game-features
+  - code: other
+    severity: low
+    detail: "In streaming-patterns.md the section Custom Streaming Source Provider sits between Pattern 1 and Pattern 2 but belongs to World Partition streaming; it has no pattern number."
+    target: references/streaming-patterns.md

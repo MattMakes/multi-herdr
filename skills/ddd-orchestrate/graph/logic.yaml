@@ -1,0 +1,208 @@
+schema_version: 1
+skill: ddd-orchestrate
+source_digest: "sha256:e25d537a23a444c128df098a1ce822768466747030f3eeb0d32cb987203fe8e1"
+kind: workflow
+intent: >-
+  The orchestrator's procedure for a DDD run: resolve the bundled ddd CLI and
+  1 workspace, answer operator commands (status, next step, run from, skip,
+  strategic only, full run) with ddd plan, write 1 ticket per planned task,
+  queue decision-strategist tasks for open decisions, stop at DDD Gate 1
+  (after step 04) and DDD Gate 2 (after balance Run 1), fan out steps 08 to
+  10 per bounded context with merge tasks and Own paths, queue balance Run 2
+  after contracts, and hand off with the review page and a coverage summary
+  read from the JSON. It also ships the shared contract, modes and pipeline
+  references and the ddd CLI that every ddd-* step uses.
+triggers:
+  - phrase: "a Domain-Driven Design run"
+    when: "the operator asks the orchestrator for a DDD run or to design a system end to end"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "DDD status or the next DDD step"
+    when: "the operator asks where a DDD run stands or to continue it"
+    depth: 0
+    source: {file: SKILL.md, section: Operator commands}
+  - phrase: "a re-run or skip of a DDD step"
+    when: "the operator asks to redo or skip a step"
+    depth: 0
+    source: {file: SKILL.md, section: Operator commands}
+  - phrase: "the strategic part only"
+    when: "the operator wants steps 01 to 04 and DDD Gate 1 only"
+    depth: 0
+    source: {file: SKILL.md, section: Operator commands}
+  - phrase: "a ddd/ workspace in progress"
+    when: "the project has a ddd/ folder with a manifest"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the operator chooses a remedy owned by an earlier step"
+    when: "a Gate 2 remedy belongs to decompose, connect or organise"
+    depth: 1
+    source: {file: SKILL.md, section: "DDD Gate 2 (after step 07, Run 1)"}
+  - phrase: "Run 2 fails"
+    when: "ddd balance final finds a contract leak or a missing Slice 0 fitness test"
+    depth: 1
+    source: {file: SKILL.md, section: Run 2 of step 07}
+skill_links:
+  - type: composes_with
+    target: ddd-understand
+    reason: "step 01 worker persona."
+  - type: composes_with
+    target: ddd-discover
+    reason: "step 02 worker persona."
+  - type: composes_with
+    target: ddd-decompose
+    reason: "step 03 worker persona."
+  - type: composes_with
+    target: ddd-strategize
+    reason: "step 04 worker persona."
+  - type: composes_with
+    target: ddd-connect
+    reason: "step 05 worker persona."
+  - type: composes_with
+    target: ddd-organise
+    reason: "step 06 worker persona."
+  - type: composes_with
+    target: ddd-balance
+    reason: "step 07 Run 1 and the final Run 2."
+  - type: composes_with
+    target: ddd-define
+    reason: "step 08 context fan-out and merge."
+  - type: composes_with
+    target: ddd-code
+    reason: "step 09 context fan-out and merge."
+  - type: composes_with
+    target: ddd-contracts
+    reason: "step 10 context fan-out and merge."
+  - type: composes_with
+    target: decision-options
+    when: ["a step JSON has an open decision"]
+    reason: "the ddd-decision-strategist task prepares each open decision."
+  - type: specializes
+    target: orchestrate
+    reason: "a DDD run is a task ledger run with DDD-specific planning, tickets and gates."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve the CLI, the workspace and its state."
+    entry_conditions: ["the operator asks for DDD work"]
+    exit_conditions: ["the absolute ddd dir and the status are known"]
+    steps:
+      - id: resolve-cli
+        when: "the operator asks for DDD work"
+        do: "Run horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and use node <path> for every ddd command."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md, section: Resolve the CLI and the workspace once}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the workspace path, print it absolute, and run ddd validate <ddd-dir> --status; never start a second workspace."
+        check: "the status prints, or exit 2 shows that step 01 creates the workspace"
+        needs: [resolve-cli]
+        source: {file: SKILL.md, section: Resolve the CLI and the workspace once}
+  - id: plan
+    type: REASON
+    goal: "Turn the operator command into planned tasks."
+    entry_conditions: ["the workspace state is known"]
+    exit_conditions: ["the task list comes from ddd plan --json"]
+    steps:
+      - id: answer-operator-command
+        when: "the workspace state is known"
+        do: "Map the operator command to status, ddd plan --mode next, from:<step> after marking stale, skipped, strategic or full."
+        check: "the task list comes from ddd plan --json, not a hand-computed order"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: Operator commands}
+      - id: read-references
+        when: "the first ticket of a run is written"
+        do: "Read pipeline.md, artifact-contract.md and modes.md with horch skills read ddd-orchestrate references/<file>.md."
+        check: "the 3 references were read in this session"
+        needs: [answer-operator-command]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The pipeline}
+  - id: queue
+    type: ACT
+    goal: "Write tickets and queue tasks."
+    entry_conditions: ["tasks are planned"]
+    exit_conditions: ["1 ticket exists per planned task with its check"]
+    steps:
+      - id: write-step-tickets
+        when: "tasks are planned"
+        do: "Write 1 ticket per task naming the CLI, references, absolute ddd dir, depth, mode, persona, the notes verbatim and the check for its mode."
+        check: "each ticket names its mode, persona and check command"
+        needs: [answer-operator-command]
+        source: {file: SKILL.md, section: Step tickets}
+      - id: queue-fanout-own-paths
+        when: "steps 08 to 10 are planned"
+        do: "Queue 1 context task per bounded context with its Own paths and 1 merge task blocked by them, keeping 08, 09, 10 order as blockers."
+        check: "each context task has --own paths and each merge task is blocked by its context tasks"
+        needs: [write-step-tickets]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Context fan-out (steps 08, 09, 10)"}
+      - id: queue-decision-strategists
+        when: "a landed step JSON has a decisions[] entry without chosen and without its decision file"
+        do: "Queue 1 ddd-decision-strategist task per open decision and route each analysis to Gate 1, Gate 2 or the next dependent ticket."
+        check: "each open decision has a task or <ddd-dir>/decisions/<id>.md"
+        needs: [write-step-tickets]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Decision strategist}
+      - id: queue-balance-run2
+        when: "step 10 lands"
+        do: "Queue 1 ddd-balance task in final mode with check ddd balance final <ddd-dir>."
+        check: "the final-mode task is queued after contracts"
+        needs: [write-step-tickets]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Run 2 of step 07}
+  - id: gates
+    type: VERIFY
+    goal: "Stop at the 2 DDD gates and on a failed Run 2."
+    entry_conditions: ["step 04 or balance Run 1 or balance Run 2 lands"]
+    exit_conditions: ["the operator has the review page and the run waits for approval"]
+    steps:
+      - id: gate-1
+        when: "step 04 lands"
+        do: "Run ddd review, present review.html, open decisions with recommendations and blocking questions, and end the turn."
+        check: "step 05 is not queued before operator approval"
+        needs: [write-step-tickets]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "DDD Gate 1 (after step 04)"}
+      - id: gate-2
+        when: "balance Run 1 lands"
+        do: "Run ddd review, present the Coupling Balance findings and remedies, end the turn, and on an earlier-step remedy mark it stale and re-plan through step 07."
+        check: "step 08 is not queued before operator approval"
+        needs: [write-step-tickets]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "DDD Gate 2 (after step 07, Run 1)"}
+  - id: run2-failed
+    type: RECOVER
+    goal: "Stop the run when Run 2 fails."
+    entry_conditions: ["ddd balance final fails"]
+    exit_conditions: ["the operator has the findings and no fix task is queued"]
+    steps:
+      - id: stop-on-run2-failure
+        when: "ddd balance final fails"
+        do: "Stop the DDD run at once and show the operator the findings without queueing a fix task."
+        check: "no task is queued after the failure"
+        needs: [queue-balance-run2]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Run 2 of step 07}
+  - id: handoff
+    type: FINALIZE
+    goal: "Hand off with the review page and the coverage summary."
+    entry_conditions: ["balance Run 2 passes or the operator asks for status"]
+    exit_conditions: ["the coverage summary and paths are reported"]
+    steps:
+      - id: coverage-summary
+        when: "balance Run 2 passes or the operator asks for status"
+        do: "Run ddd review and report review.html, implementation-plan.md and contracts.md paths with the coverage summary read from the JSON."
+        check: "every count in the summary comes from a step JSON and blocking questions are quoted"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: Coverage summary}
+findings:
+  - code: other
+    severity: low
+    detail: "ddd plan assigns no Own paths for fan-out tasks, so the orchestrator must add them by hand from the skill text; a missed path lets 2 context workers collide."
+    target: queue-fanout-own-paths

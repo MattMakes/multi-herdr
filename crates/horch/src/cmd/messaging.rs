@@ -388,12 +388,16 @@ fn try_relay(tell: &Tell, mut line: String) -> Result<Option<String>> {
     let from = tell.sender.unwrap_or("orchestrator");
     match channel::send(&socket, from, &line, delivery::capped(send_timeout())) {
         Ok(()) => return Ok(None),
-        Err(error) if tell.sender.is_some() && channel::is_live(&socket) => {
+        Err(error) if tell.sender.is_some() && relay_answered_or_live(&error, &socket) => {
             bail!("the channel relay did not take or confirm the message ({error}); the courier redelivers it through the relay")
         }
-        Err(channel::SendError::NotDelivered(error)) if socket.exists() => eprintln!(
-            "horch tell: the channel relay did not take the message ({error}); typing it instead"
-        ),
+        Err(channel::SendError::NotDelivered(error) | channel::SendError::Refused(error))
+            if socket.exists() =>
+        {
+            eprintln!(
+                "horch tell: the channel relay did not take the message ({error}); typing it instead"
+            );
+        }
         Err(channel::SendError::Unconfirmed(error)) => {
             eprintln!(
                 "horch tell: the channel relay did not confirm the message ({error}); typing it again with a duplicate warning"
@@ -403,6 +407,10 @@ fn try_relay(tell: &Tell, mut line: String) -> Result<Option<String>> {
         Err(_) => {}
     }
     Ok(Some(line))
+}
+
+fn relay_answered_or_live(error: &channel::SendError, socket: &std::path::Path) -> bool {
+    matches!(error, channel::SendError::Refused(_)) || channel::is_live(socket)
 }
 
 fn send_timeout() -> std::time::Duration {

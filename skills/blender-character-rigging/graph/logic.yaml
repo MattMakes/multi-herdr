@@ -1,0 +1,156 @@
+schema_version: 1
+skill: blender-character-rigging
+source_digest: "sha256:1f9178d56ddc458ccbb202701ae4f87b6467ba3d804a6c86fa39943de0c0dd55"
+kind: workflow
+intent: >-
+  Prepare, rig, skin and validate Blender characters, including manual joint
+  placement, proxy weight transfer, corrective shapes, stress poses and
+  engine-specific skeleton checks for Unity, Unreal and Roblox R15.
+triggers:
+  - phrase: "Blender character rigging armature skinning or weights"
+    when: "a Blender character needs an armature or skin weights"
+    depth: 0
+    source: {file: SKILL.md, section: Character Rigging}
+  - phrase: "fit Rigify metarig and place joints"
+    when: "a character needs a fitted Rigify control rig"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
+  - phrase: "bone heat weights fail on non-manifold mesh"
+    when: "automatic weights leave too many vertices unweighted"
+    depth: 2
+    source: {file: scripts/bind_mesh.py}
+  - phrase: "corrective shape driven by bone rotation"
+    when: "weights alone cannot preserve joint volume"
+    depth: 1
+    source: {file: SKILL.md, section: Correctives (beyond weights)}
+  - phrase: "validate Unity Unreal or Roblox skeleton and weights"
+    when: "a game skeleton needs profile-specific checks"
+    depth: 2
+    source: {file: scripts/rig_check.py}
+  - phrase: "stress pose elbow knee shoulder and hip deformation"
+    when: "a skinned character needs extreme pose review"
+    depth: 2
+    source: {file: scripts/stress_poses.py}
+  - phrase: "remove QA stress action"
+    when: "temporary deformation test poses are no longer needed"
+    depth: 2
+    source: {file: scripts/stress_poses.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "blender-core defines the Blender execution model."
+  - type: depends_on
+    target: blender-asset-qa
+    reason: "Mesh preparation calls for asset QA before rigging."
+  - type: composes_with
+    target: blender-facial-shapekeys
+    reason: "Facial shape keys and corrective shapes complement the character rig."
+  - type: composes_with
+    target: blender-animation
+    reason: "Animation is baked from the control rig onto the game skeleton."
+  - type: composes_with
+    target: blender-export-pipelines
+    reason: "The export pipeline handles engine delivery and Roblox details."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Prepare a symmetric character mesh for rigging."
+    steps:
+      - id: prepare-mesh
+        when: "a character needs rigging"
+        do: "Run asset QA; apply scale and position the symmetric T- or A-pose mesh facing -Y with feet at Z=0 and center at X=0."
+        check: "The mesh meets the stated orientation, pose and transform requirements."
+        source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
+  - id: metarig
+    type: ACT
+    goal: "Fit and generate a control rig."
+    steps:
+      - id: fit-metarig
+        when: "the mesh is prepared"
+        do: "Add an appropriate Rigify metarig and fit it to the mesh; optionally remove the human face rig."
+        check: "A metarig is scaled and centered on the mesh."
+        needs: [prepare-mesh]
+        source: {file: scripts/rigify_build.py}
+      - id: place-joints
+        when: "the metarig is fitted"
+        do: "Place joints at rotation pivots in X-ray, bend elbows and knees in their natural directions, symmetrize and inspect."
+        check: "Joint positions and symmetry match the mesh in X-ray."
+        needs: [fit-metarig]
+        source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
+      - id: generate-rig
+        when: "joint placement is checked"
+        do: "Generate the selected active metarig and inspect the control and deform bones."
+        check: "Rigify returns a generated rig with deform bones."
+        needs: [place-joints]
+        source: {file: scripts/rigify_build.py}
+  - id: skin
+    type: ACT
+    goal: "Bind the mesh and prepare weights."
+    steps:
+      - id: bind-mesh
+        when: "the control rig exists"
+        do: "Bind meshes with automatic heat weights; use proxy transfer if more than 2% of vertices are unweighted, or select proxy, envelope or empty groups explicitly. Clean, limit and normalize weights unless using empty groups."
+        check: "Inspect the JSON report for method, unweighted vertices and maximum influences."
+        needs: [generate-rig]
+        source: {file: scripts/bind_mesh.py}
+      - id: refine-weights
+        when: "joint deformation needs refinement"
+        do: "Paint smooth joint falloffs, preserve elbow and knee volume, blend shoulders and hips, mirror weights and keep rigid props on one bone. Add driven corrective shapes when needed."
+        check: "Weights are normalized, respect the target influence limit and deform the mesh as intended."
+        needs: [bind-mesh]
+        optional: true
+        source: {file: SKILL.md, section: Weight painting rules (what pros check)}
+  - id: deformation-test
+    type: VERIFY
+    goal: "Inspect deformation at extreme poses."
+    steps:
+      - id: stress-test
+        when: "the mesh is skinned"
+        do: "Generate QA_Stress and inspect or render frames 1, 10, 20, 30, 40 and 50; fix visible collapses and creases."
+        check: "Review the poses and the JSON missing_roles list."
+        needs: [bind-mesh]
+        source: {file: scripts/stress_poses.py}
+  - id: engine
+    type: ACT
+    goal: "Create an engine skeleton when required."
+    steps:
+      - id: make-game-skeleton
+        when: "the character targets a game engine"
+        do: "Create a root and deform-only game skeleton constrained to the control rig and retarget skinned meshes; for Roblox R15 use its template or a manual hierarchy."
+        check: "The target skeleton and mesh bindings match the engine requirements."
+        needs: [stress-test]
+        optional: true
+        source: {file: SKILL.md, section: Engine skeleton specifics}
+  - id: validation
+    type: VERIFY
+    goal: "Validate skeleton and skin for the target."
+    steps:
+      - id: check-rig
+        when: "a skeleton and skin are ready for validation"
+        do: "Run rig_check with the game, unity, unreal or roblox profile; inspect transforms, roots, mirrored bones, skin weights and profile-specific mappings."
+        check: "The report has pass true and its warnings are reviewed."
+        source: {file: scripts/rig_check.py}
+      - id: fix-weights
+        when: "validation finds weight cleanup issues"
+        do: "Use the optional fix mode to clean and normalize weights and remove groups without bones; rerun validation."
+        check: "The new report has no remaining weight errors."
+        needs: [check-rig]
+        optional: true
+        source: {file: scripts/rig_check.py}
+  - id: finalize
+    type: FINALIZE
+    goal: "Prepare the rig for delivery."
+    steps:
+      - id: finish-rig
+        when: "rig validation and deformation review are complete"
+        do: "Clear temporary stress poses when no longer needed, save the blend file, and bake animation to the game skeleton before export when applicable."
+        check: "The saved artifact and target export contain the intended rig and animation."
+        needs: [check-rig]
+        source: {file: scripts/stress_poses.py}
+findings:
+  - code: other
+    severity: low
+    detail: "The skill says automatic heat switches to proxy when heat fails, but the script switches only when more than 2% of vertices remain unweighted."
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name envelope and empty binding methods or the stress action clear operation."

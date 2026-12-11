@@ -1,0 +1,201 @@
+schema_version: 1
+skill: godot-camera-system
+source_digest: "sha256:d0007d2470ce240d37831b9564204d7b9a7a2692a924d1e265e1c0a958fde8d3"
+kind: reference
+intent: >-
+  Reference for Godot cameras in 2D and 3D: Camera2D limits and drag, manual
+  smooth follow with look-ahead, trauma-based screen shake, room camera
+  zones, SpringArm3D third-person, orbit and first-person rigs, tween
+  transitions, and SubViewport split screen. Deep branches in the references
+  cover frame-rate independent smoothing and zoom, RemoteTransform decoupled
+  rigs, multi-target framing, a priority camera director, ray-based 3D
+  occlusion, look_at up-vector safety, head bob, weapon sway and a throttled
+  minimap SubViewport.
+triggers:
+  - phrase: "camera follows the player with smoothing"
+    when: "the task adds or fixes a Camera2D or Camera3D that tracks a target"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "screen shake on hit or explosion"
+    when: "the task adds camera shake driven by gameplay events"
+    depth: 0
+    source: {file: SKILL.md, section: 3. Screen Shake}
+  - phrase: "room-to-room camera in a metroidvania"
+    when: "the camera must change limits when the player enters a room"
+    depth: 1
+    source: {file: references/camera-zones.md, section: 4. Camera Zones / Rooms}
+  - phrase: "third-person or orbit camera"
+    when: "a 3D camera needs wall collision or mouse-drag orbit"
+    depth: 1
+    source: {file: references/camera3d-patterns.md, section: 5. Camera3D Patterns}
+  - phrase: "blend from one camera to another"
+    when: "a cutscene or area change needs a smooth switch between cameras"
+    depth: 1
+    source: {file: references/transitions.md, section: 6. Camera Transitions}
+  - phrase: "local multiplayer split screen"
+    when: "two or more players need separate viewports"
+    depth: 1
+    source: {file: references/split-screen.md, section: 7. Split Screen (Local Multiplayer)}
+  - phrase: "camera feels different at 30 and 144 fps"
+    when: "lerp follow or zoom speed changes with the frame rate"
+    depth: 2
+    source: {file: references/follow-rigs-and-framing.md, section: Smoothing that ignores the frame rate}
+  - phrase: "camera spins or jitters with the player body"
+    when: "the camera inherits player rotation or physics jitter"
+    depth: 2
+    source: {file: references/follow-rigs-and-framing.md, section: Decouple the camera from the body}
+  - phrase: "keep two or more targets in view"
+    when: "the camera must frame several players or objects with zoom"
+    depth: 2
+    source: {file: references/follow-rigs-and-framing.md, section: Frame several targets}
+  - phrase: "priority camera director"
+    when: "several cameras compete and one must win by priority"
+    depth: 2
+    source: {file: references/follow-rigs-and-framing.md, section: A camera director with priorities}
+  - phrase: "wall blocks the 3D camera without SpringArm3D"
+    when: "a SpringArm3D does not fit the rig and occlusion needs a ray"
+    depth: 2
+    source: {file: references/occlusion-bob-and-minimap.md, section: Occlusion with a ray}
+  - phrase: "look_at flips when the target is straight above"
+    when: "the camera flips or errors because the up vector is parallel to the view"
+    depth: 2
+    source: {file: references/occlusion-bob-and-minimap.md, section: look_at safety}
+  - phrase: "first-person head bob and weapon sway"
+    when: "a first-person view needs walking motion"
+    depth: 2
+    source: {file: references/occlusion-bob-and-minimap.md, section: Head bob and weapon sway}
+  - phrase: "minimap that does not cost every frame"
+    when: "a minimap SubViewport must render at a throttled rate"
+    depth: 2
+    source: {file: references/occlusion-bob-and-minimap.md, section: Minimap with a SubViewport}
+skill_links:
+  - type: depends_on
+    target: godot-player-controller
+    class: informational
+    reason: "SKILL.md sends first-person camera setup to godot-player-controller section 4."
+  - type: composes_with
+    target: godot-tween-animation
+    class: informational
+    reason: "Camera shake and cinematic transitions use Tween, which godot-tween-animation covers."
+  - type: composes_with
+    target: godot-state-machine
+    class: informational
+    reason: "A state machine can drive camera state changes."
+  - type: composes_with
+    target: godot-physics-system
+    class: informational
+    reason: "Physics interpolation and camera smoothing interact and godot-physics-system owns the physics side."
+  - type: composes_with
+    target: godot-optimization
+    class: informational
+    reason: "Camera culling and performance belong to godot-optimization."
+  - type: composes_with
+    target: godot-2d-essentials
+    class: informational
+    reason: "Canvas layers, parallax and coordinate conversion for a 2D camera live in godot-2d-essentials."
+  - type: composes_with
+    target: godot-math-essentials
+    class: informational
+    reason: "Smoothstep and lerp interpolation behind smooth follow are in godot-math-essentials."
+  - type: similar_to
+    target: godot-phantom-camera
+    class: informational
+    reason: "godot-phantom-camera is the Cinemachine-style addon alternative to the hand-written rigs here."
+topics:
+  - id: camera2d-basics
+    title: "Camera2D properties and limits"
+    triggers: ["position_smoothing_speed", "drag margins", "limit_left", "zoom"]
+    summary: "Set the four limits to the level bounds in world pixels, not tiles; built-in smoothing and drag zones are properties of Camera2D."
+    source: {file: SKILL.md, section: 1. Camera2D Basics}
+  - id: smooth-follow
+    title: "Manual smooth follow with look-ahead"
+    triggers: ["look_ahead_distance", "lerp follow", "_process camera"]
+    summary: "Disable built-in smoothing, lerp a look-ahead offset toward the move direction, then lerp the camera to target plus offset in _process."
+    source: {file: SKILL.md, section: 2. Smooth Follow}
+  - id: screen-shake
+    title: "Trauma-based screen shake"
+    triggers: ["add_trauma", "trauma squared", "FastNoiseLite shake"]
+    summary: "Trauma clamps to 1.0 and decays each frame; offset and roll scale with trauma squared; reset offset and rotation to zero at 0."
+    source: {file: SKILL.md, section: 3. Screen Shake}
+  - id: camera-zones
+    title: "Camera zones and rooms"
+    triggers: ["CameraZone Area2D", "body_entered limit tween", "room bounds"]
+    summary: "An Area2D per room tweens the active Camera2D limits to the room bounds on body_entered; set collision layers so only the player triggers it."
+    source: {file: references/camera-zones.md, section: 4. Camera Zones / Rooms}
+  - id: camera3d-patterns
+    title: "Third-person, orbit and first-person cameras"
+    triggers: ["SpringArm3D", "orbit camera", "pitch clamp"]
+    summary: "SpringArm3D handles wall collision for third-person; orbit uses mouse drag with clamped pitch; first-person setup is in godot-player-controller."
+    source: {file: references/camera3d-patterns.md, section: 5. Camera3D Patterns}
+  - id: transitions
+    title: "Camera transitions"
+    triggers: ["CameraTransitionManager", "make_current", "await ToSignal"]
+    summary: "Tween the next camera from the current camera's position and zoom or FOV, await the tween, then call make_current(); works in 2D and 3D."
+    source: {file: references/transitions.md, section: 6. Camera Transitions}
+  - id: split-screen
+    title: "Split screen"
+    triggers: ["SubViewportContainer", "per-player camera", "audio_listener_enable"]
+    summary: "One SubViewport per player in a box or grid container; resize on size_changed and enable the audio listener on only one viewport."
+    source: {file: references/split-screen.md, section: 7. Split Screen (Local Multiplayer)}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["camera review", "camera done"]
+    summary: "9 checks: limits match bounds, follow in _process, shake resets, trauma clamp, zone layers, SpringArm mask, transition await, viewport resize, one audio listener."
+    source: {file: SKILL.md, section: 8. Implementation Checklist}
+  - id: frame-rate-smoothing
+    title: "Frame-rate independent smoothing and zoom"
+    triggers: ["exponential smoothing", "delta decay", "exponential zoom"]
+    summary: "Use an exponential decay factor of delta instead of lerp with a fixed weight so follow and zoom look the same at any frame rate; about 5 is soft and 15 is tight."
+    source: {file: references/follow-rigs-and-framing.md, section: Smoothing that ignores the frame rate}
+  - id: decoupled-rig
+    title: "Decoupled camera rig"
+    triggers: ["RemoteTransform2D", "RemoteTransform3D", "top_level camera"]
+    summary: "Keep the camera outside the player subtree; a RemoteTransform on the player with update_rotation and update_scale off drives position only; keep shake on offset, not position."
+    source: {file: references/follow-rigs-and-framing.md, section: Decouple the camera from the body}
+  - id: multi-target-framing
+    title: "Multi-target framing"
+    triggers: ["frame several targets", "bounding rect zoom", "co-op camera"]
+    summary: "Compute the bounds of all targets, center on them and zoom to fit with margin."
+    source: {file: references/follow-rigs-and-framing.md, section: Frame several targets}
+  - id: camera-director
+    title: "Priority camera director"
+    triggers: ["camera priority", "highest priority wins", "cutscene camera"]
+    summary: "A director picks the camera with the highest priority; ties keep the current camera."
+    source: {file: references/follow-rigs-and-framing.md, section: A camera director with priorities}
+  - id: ray-occlusion
+    title: "Ray-based 3D occlusion"
+    triggers: ["intersect_ray camera", "occluded camera", "camera collision without spring arm"]
+    summary: "SpringArm3D is the first choice; for a rail or fixed offset rig, cast a ray from the pivot to the ideal position and place the camera in front of the hit with padding."
+    source: {file: references/occlusion-bob-and-minimap.md, section: Occlusion with a ray}
+  - id: look-at-safety
+    title: "look_at up-vector safety"
+    triggers: ["look_at up vector", "parallel up vector", "camera flip"]
+    summary: "look_at errors and does not turn when the view direction is parallel to the up vector; use another up vector and clamp orbit pitch to about 85 degrees."
+    source: {file: references/occlusion-bob-and-minimap.md, section: look_at safety}
+  - id: head-bob-sway
+    title: "Head bob and weapon sway"
+    triggers: ["head bob", "weapon sway", "first-person motion"]
+    summary: "Drive a sine bob from move speed and sway the weapon opposite to look input; reduce or disable both for motion-sickness options."
+    source: {file: references/occlusion-bob-and-minimap.md, section: Head bob and weapon sway}
+  - id: minimap
+    title: "Throttled minimap SubViewport"
+    triggers: ["minimap", "SubViewport update mode", "render_target_update_mode"]
+    summary: "Share the main world, set render_target_update_mode to UPDATE_DISABLED and re-render at updates_per_second instead of every frame; use cull layers to hide minimap icons from the main view."
+    source: {file: references/occlusion-bob-and-minimap.md, section: Minimap with a SubViewport}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md says all examples target Godot 4.3+, but follow-rigs-and-framing.md and occlusion-bob-and-minimap.md say all code targets Godot 4.7."
+    target: references/follow-rigs-and-framing.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 2 smooth follow uses lerp with follow_speed * delta, which is frame-rate dependent. follow-rigs-and-framing.md shows the fix, but SKILL.md does not point to it from section 2."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The Fleet additions list names exponential smoothing, rigs, director, occlusion, bob and minimap, but the checklist in section 8 has no checks for them."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The reference files camera-zones.md, camera3d-patterns.md, split-screen.md and transitions.md keep SKILL.md section numbers in their headings, while the 2 fleet references use unnumbered headings."
+    target: references/camera-zones.md

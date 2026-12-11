@@ -1,0 +1,180 @@
+schema_version: 1
+skill: ddd-decompose
+source_digest: "sha256:4dd6d911410d935d561ae5721edb011fbd8d326497a1a9ce7dd3187a648f87ba"
+kind: workflow
+intent: >-
+  Step 03 of the DDD chain. Cut the discovered domain into subdomains and
+  bounded contexts with the worksheet signals and the boundary heuristics in
+  priority order (language, pivotal event, actor, data ownership, rate of
+  change, regulatory, external system), run the Independent Service
+  Heuristics per context, decide adapter or wrapper context for each external
+  system, merge when unsure, and draw the context map with 1 named pattern
+  per relationship. Writes decompose.json and subdomains.md, stamps, renders
+  the map, syncs the glossary, validates and marks the step in auto mode.
+triggers:
+  - phrase: "how to break a system up"
+    when: "a user asks where to draw the lines, how to split a monolith or for service boundaries"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what the bounded contexts or subdomains should be"
+    when: "a user asks for bounded contexts, subdomains or a context map"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "after ddd-discover"
+    when: "ddd/02-discover/discover.json exists and step 03 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "discover step skipped"
+    when: "discover.json is missing and decompose must bootstrap from docs and understand.json"
+    depth: 1
+    source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth, predecessor (modes.md §0)"}
+  - phrase: "adapter or wrapper context for an external system"
+    when: "an external or legacy system sits in the storm"
+    depth: 1
+    source: {file: references/boundary-heuristics.md}
+  - phrase: "choose the context map pattern"
+    when: "a relationship direction or pattern is contested"
+    depth: 1
+    source: {file: references/context-map-patterns.md}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md, modes.md and pipeline.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-discover
+    reason: "decompose reads discover.json: events, commands, phases, pivotal events, hotspots and notes."
+  - type: composes_with
+    target: ddd-strategize
+    reason: "ddd-strategize classifies every subdomain next."
+  - type: composes_with
+    target: ddd-balance
+    reason: "ddd-balance adjudicates threshold conflicts and sends merge-or-split remedies back to decompose."
+  - type: composes_with
+    target: decision-options
+    when: ["an open decision goes to DDD Gate 1"]
+    reason: "the ddd-decision-strategist prepares each open decision with decision-options."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, mode, depth and predecessor."
+    entry_conditions: ["step 03 is assigned"]
+    exit_conditions: ["the ddd dir, depth, scale target and upstream notes are known"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 03 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read artifact-contract.md, modes.md and pipeline.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md, section: Requirements}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the absolute ddd dir, mode auto and depth, run ddd validate <ddd-dir> --status, read the notes for decompose, and on a re-run keep every id of decompose.json."
+        check: "the workspace, mode, depth and scale target are printed in 1 line"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, mode, depth, predecessor (modes.md §0)"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Read the inputs and print the worksheet."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["inputs[] is listed and the worksheet is printed"]
+    steps:
+      - id: gather-inputs
+        when: "the workspace is resolved"
+        do: "Read discover.json and understand.json notes for decompose first, then glossary.md, manifest, sources and repo module names."
+        check: "inputs[] names each file read"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: "1. Gather inputs (modes.md §1)"}
+      - id: print-worksheet
+        when: "inputs are gathered"
+        do: "Run ddd decompose worksheet <ddd-dir>."
+        check: "the worksheet prints the coverage checklist of every id to own"
+        needs: [gather-inputs]
+        source: {file: SKILL.md, section: 2. Print the worksheet and cluster the timeline}
+  - id: cut
+    type: REASON
+    goal: "Cluster the timeline and draft subdomains and contexts."
+    entry_conditions: ["the worksheet is printed"]
+    exit_conditions: ["each event and command is owned by exactly 1 context"]
+    steps:
+      - id: cluster-timeline
+        when: "the worksheet is printed"
+        do: "Cut at pivotal events, confirm with actors, overlay aggregate candidates, align with capabilities, find language shifts, decide adapter or wrapper per external system, isolate regulated data, then merge."
+        check: "each cluster has a name in the domain's words"
+        needs: [print-worksheet]
+        source: {file: references/boundary-heuristics.md}
+      - id: draft-contexts
+        when: "clusters are named"
+        do: "Write each subdomain and its bounded context with heuristics_applied, owned events, commands and aggregates, differing terms, wraps and the ISH answers and verdict."
+        check: "every event and command of the checklist is owned by exactly 1 context"
+        needs: [cluster-timeline]
+        source: {file: references/independent-service-heuristics.md}
+      - id: draw-relationships
+        when: "contexts are drafted"
+        do: "Write 1 relationship R<n> per pair joined by a worksheet signal with upstream, downstream, pattern and description, and separate-ways where nothing crosses."
+        check: "no relationship endpoint is an external system and each has 1 pattern"
+        needs: [draft-contexts]
+        source: {file: references/context-map-patterns.md}
+      - id: mark-draft
+        when: "relationships are drafted"
+        do: "Write decompose.json, run ddd mark --dir <ddd-dir> decompose draft --mode auto, and Read diagrams/context-map.png before settling relationships."
+        check: "the manifest shows decompose as draft"
+        needs: [draw-relationships]
+        source: {file: SKILL.md, section: 4. Relationships and the context map}
+      - id: record-auto-review
+        when: "the draft is marked"
+        do: "Take the conservative reading, record judgement calls as assumptions, unasked questions as open_questions, disputable calls as open decisions, and notes for define, organise, strategize and code."
+        check: "no question is sent to the operator"
+        needs: [mark-draft]
+        source: {file: SKILL.md, section: Output rules}
+  - id: write
+    type: ACT
+    goal: "Stamp, render the map, sync the glossary and write the Markdown."
+    entry_conditions: ["the review is recorded"]
+    exit_conditions: ["ddd decompose check reports RESULT: OK and subdomains.md matches the JSON"]
+    steps:
+      - id: check-stamp-map
+        when: "the review is recorded"
+        do: "Write plain_words last and run ddd decompose check <ddd-dir> --stamp --write-map --sync-glossary until RESULT: OK."
+        check: "the check prints RESULT: OK"
+        needs: [record-auto-review]
+        source: {file: SKILL.md, section: "5. Write (modes.md §3)"}
+      - id: write-subdomains-md
+        when: "the check passes"
+        do: "Write subdomains.md from the template with the rendered mermaid and the same ids as the JSON."
+        check: "subdomains.md and decompose.json agree on ids, counts and patterns"
+        needs: [check-stamp-map]
+        source: {file: references/subdomains-template.md}
+  - id: check
+    type: VERIFY
+    goal: "Validate the step."
+    entry_conditions: ["subdomains.md is written"]
+    exit_conditions: ["the validated decompose line shows 0 errors"]
+    steps:
+      - id: validate
+        when: "subdomains.md is written"
+        do: "Run ddd validate <ddd-dir> --step decompose; fix, re-stamp and re-validate on error."
+        check: "the validated decompose: line shows 0 errors"
+        needs: [write-subdomains-md]
+        source: {file: SKILL.md, section: "6. Validate, mark, summarise (modes.md §4)"}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and summarise."
+    entry_conditions: ["validation passes"]
+    exit_conditions: ["the step is marked and the summary names ddd-strategize"]
+    steps:
+      - id: mark-done
+        when: "validation passes"
+        do: "Run ddd mark --dir <ddd-dir> decompose done --mode auto, or draft when a blocking question remains, then ddd validate --status."
+        check: "the manifest shows decompose as done or draft"
+        needs: [validate]
+        source: {file: SKILL.md, section: "6. Validate, mark, summarise (modes.md §4)"}
+      - id: closing-summary
+        when: "the step is marked"
+        do: "Write the summary block with paths, boundaries, context map, assumptions, open questions, notes, validation and next step ddd-strategize."
+        check: "the summary names ddd-strategize"
+        needs: [mark-done]
+        source: {file: SKILL.md, section: "6. Validate, mark, summarise (modes.md §4)"}
+findings:
+  - code: other
+    severity: low
+    detail: "The validator treats an event owned by 0 or 2 contexts as a warning, while the skill tells the worker to treat it as an error; the gate does not enforce the stricter rule."
+    target: draft-contexts

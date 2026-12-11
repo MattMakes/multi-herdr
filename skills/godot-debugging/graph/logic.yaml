@@ -1,0 +1,229 @@
+schema_version: 1
+skill: godot-debugging
+source_digest: "sha256:7e3452e60a8648770d32fb2da571e4b0b95d9284e7cdfd8c2d204854ee5e671a"
+kind: reference
+intent: >-
+  Reference for debugging Godot projects in GDScript and C#: print and push_error
+  output, breakpoints and the remote debugger, signal inspection, a table of
+  common error messages with fixes, Profiler and Monitors reading, scene tree
+  dumps and a 7-step method. Deep branches in the references cover orphan-node
+  and object-count leak checks, a custom Logger (4.5+) with ScriptBacktrace,
+  release-safe checks, thread-safe logging, a headless run that fails on any
+  error, custom monitors, an in-game overlay, debug drawing, an
+  EditorDebuggerPlugin tab and Engine.is_editor_hint guards.
+triggers:
+  - phrase: "debug a Godot project"
+    when: "the task finds the cause of a bug, error message or odd runtime state in a Godot project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "remote debugger, breakpoints or print techniques"
+    when: "the task needs to pause, inspect or log a running Godot game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Godot error message such as null instance or Node not found"
+    when: "a known engine error text must be mapped to a cause and a fix"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Common Error Patterns}
+  - phrase: "signal connected twice or handler never runs"
+    when: "a signal fires twice, never reaches its handler or logs a freed lambda capture"
+    depth: 1
+    source: {file: references/signal-tracing.md, section: Common Signal Issues}
+  - phrase: "frame time, FPS or draw calls are too high"
+    when: "a performance problem must be measured with the Profiler or Monitors before it is fixed"
+    depth: 1
+    source: {file: references/performance-debugging.md, section: Profiler}
+  - phrase: "node is not where expected in the scene tree"
+    when: "a node path or tree layout must be confirmed with print_tree_pretty or the Remote tab"
+    depth: 1
+    source: {file: references/scene-tree-debugging.md, section: print_tree_pretty()}
+  - phrase: "bug without an obvious cause after prints and breakpoints"
+    when: "the cause is still unknown and a deliberate reproduce, isolate and trace process is needed"
+    depth: 1
+    source: {file: references/systematic-method.md, section: Step 1 — Reproduce}
+  - phrase: "orphan nodes or growing object count"
+    when: "memory or node count climbs during play or a test reports orphans"
+    depth: 2
+    source: {file: references/leaks-and-orphans.md, section: 3. A Leak Check Around a Repeated Action}
+  - phrase: "custom Logger or ScriptBacktrace"
+    when: "errors must reach a file, in-game console or crash report with a GDScript stack (Godot 4.5+)"
+    depth: 2
+    source: {file: references/logging-and-crash-context.md, section: 1. Catch Every Error with a Custom Logger (4.5+)}
+  - phrase: "assert is stripped in release"
+    when: "a check must still run in a release build"
+    depth: 2
+    source: {file: references/logging-and-crash-context.md, section: 3. Checks That Survive Release Builds}
+  - phrase: "logging from several threads"
+    when: "logs or checks run on worker threads and need a mutex or deferred call"
+    depth: 2
+    source: {file: references/logging-and-crash-context.md, section: 5. Thread Safety Checks}
+  - phrase: "headless run exits 0 despite push_error"
+    when: "a CI step or smoke run must fail on any script error"
+    depth: 2
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 1. A Headless Run Does Not Fail on Errors}
+  - phrase: "custom debugger monitor or in-game overlay"
+    when: "game metrics must be shown in the Monitors tab or on screen on a device without a console"
+    depth: 2
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 2. Custom Monitors}
+  - phrase: "draw sight range or ray lines for debugging"
+    when: "invisible state such as AI targets, ranges or rays must be drawn in 2D or 3D"
+    depth: 2
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 4. Draw What Code Cannot Show}
+  - phrase: "EditorDebuggerPlugin tab or Engine.is_editor_hint guard"
+    when: "the editor must receive game data in a custom tab, or a @tool script must separate editor and game paths"
+    depth: 2
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 5. A Custom Tab in the Editor Debugger}
+skill_links:
+  - type: composes_with
+    target: godot-optimization
+    when: ["the Profiler shows a bottleneck that needs a fix"]
+    reason: "godot-optimization owns the performance fixes and the memory-management rules that this skill points to."
+  - type: composes_with
+    target: godot-testing
+    when: ["a bug is fixed and needs a named regression test"]
+    reason: "godot-testing writes the regression test that step 7 of the method calls for."
+  - type: composes_with
+    target: godot-csharp-signals
+    when: ["the signal bug is in C# code"]
+    reason: "godot-csharp-signals owns the C# signal patterns that signal debugging relies on."
+  - type: composes_with
+    target: godot-build-verify
+    when: ["the headless run must be set up or verified"]
+    reason: "godot-build-verify owns the headless verify loop and the gd wrapper that the headless reference uses."
+  - type: composes_with
+    target: godot-multithreading
+    when: ["errors or logs come from worker threads"]
+    reason: "godot-multithreading owns the thread rules that the thread safety checks point to."
+  - type: composes_with
+    target: godot-addon-development
+    when: ["a custom EditorDebuggerPlugin needs plugin structure"]
+    reason: "godot-addon-development owns the plugin structure that the editor debugger tab needs."
+  - type: similar_to
+    target: debug
+    reason: "debug is the generic fleet debugging method; this skill gives the Godot-specific tools and error catalog."
+topics:
+  - id: print-debugging
+    title: "Print and error output"
+    triggers: ["print_rich", "push_error", "print_debug", "GD.Print"]
+    summary: "Pick print, print_rich, push_error, push_warning, print_debug or printerr by severity, release visibility and stack trace; C# uses GD.Print and GD.PushError."
+    source: {file: SKILL.md, section: 1. Print Debugging}
+  - id: breakpoints-remote
+    title: "Breakpoints and the remote debugger"
+    triggers: ["breakpoint statement", "F9", "Remote scene tree", "Monitors tab"]
+    summary: "Toggle breakpoints with F9 or the breakpoint statement, step with F10 and F11, inspect live nodes in the Remote tab, and watch metrics in Monitors; C# uses Debugger.Break."
+    source: {file: SKILL.md, section: 2. Breakpoints and the Remote Debugger}
+  - id: signal-debugging
+    title: "Signal debugging"
+    triggers: ["get_signal_connection_list", "Already connected", "Lambda capture freed"]
+    summary: "List connections with get_signal_connection_list, then check for double connect, wrong handler signature, deferred-free races and lambda captures."
+    source: {file: SKILL.md, section: 3. Signal Debugging}
+  - id: signal-issues-catalog
+    title: "Common signal issues"
+    triggers: ["CONNECT_ONE_SHOT", "signal handler argument mismatch", "autoload signal in _ready"]
+    summary: "Verify the signal exists, match the handler signature, use CONNECT_ONE_SHOT or disconnect before free, and defer emission from an autoload _ready."
+    source: {file: references/signal-tracing.md, section: Common Signal Issues}
+  - id: error-patterns
+    title: "Common error patterns"
+    triggers: ["Node not found", "null instance", "flushing queries", "Index out of bounds"]
+    summary: "A table of 10 engine errors with cause and fix, such as set_deferred for physics callbacks, is_instance_valid for freed nodes and a guard variable for recursive setters."
+    source: {file: SKILL.md, section: 4. Common Error Patterns}
+  - id: performance-debugging
+    title: "Performance debugging"
+    triggers: ["Profiler self time", "draw calls", "physics tick spiral of death"]
+    summary: "Open the Profiler and Monitors in the heaviest scenario, sort by Self time, watch draw calls and physics ticks, then hand fixes to godot-optimization."
+    source: {file: references/performance-debugging.md, section: Profiler}
+  - id: scene-tree-debugging
+    title: "Scene tree debugging"
+    triggers: ["print_tree_pretty", "node groups for debugging", "_get_configuration_warnings"]
+    summary: "Dump the tree with print_tree_pretty, use the Remote tab, tag nodes with groups for batch inspection and surface @tool errors with _get_configuration_warnings."
+    source: {file: references/scene-tree-debugging.md, section: 6. Scene Tree Debugging}
+  - id: systematic-method
+    title: "7-step systematic method"
+    triggers: ["reproduce isolate hypothesis", "binary search the bug", "minimal repro"]
+    summary: "Reproduce, isolate, hypothesize, trace, fix, verify, then add a named test; each step gates the next and verification can run GUT or gdUnit4 headless."
+    source: {file: references/systematic-method.md, section: 7. Systematic Debugging Checklist}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["debugging review", "debug done"]
+    summary: "10 checks: print_debug for verbose output, push_error for invalid state, breakpoints over prints, signal connection checks, Remote tree, Profiler first, Monitors for leaks, is_instance_valid after await, the 7-step order and a regression test."
+    source: {file: SKILL.md, section: 8. Implementation Checklist}
+  - id: leak-measure
+    title: "Measure leaks and orphans"
+    triggers: ["Performance.OBJECT_ORPHAN_NODE_COUNT", "print_orphan_nodes", "repeat-and-compare"]
+    summary: "Read the orphan and object monitors, repeat an action and compare node and orphan growth, waiting 2 frames after queue_free."
+    source: {file: references/leaks-and-orphans.md, section: 3. A Leak Check Around a Repeated Action}
+  - id: leak-causes
+    title: "Usual leak causes"
+    triggers: ["remove_child without free", "pool loses nodes", "autoload holds old nodes"]
+    summary: "A table of 6 causes with fixes, plus growing object counts without orphans, and a warning that a backtrace with locals keeps objects alive."
+    source: {file: references/leaks-and-orphans.md, section: 4. Usual Causes}
+  - id: custom-logger
+    title: "Custom Logger error collector"
+    triggers: ["OS.add_logger", "_log_error", "ErrorCollector"]
+    summary: "Subclass Logger (4.5+) and register it with OS.add_logger to collect errors with their GDScript backtraces."
+    source: {file: references/logging-and-crash-context.md, section: 1. Catch Every Error with a Custom Logger (4.5+)}
+  - id: backtrace-on-demand
+    title: "Backtraces on demand"
+    triggers: ["Engine.capture_script_backtraces", "log with call stack"]
+    summary: "Capture the GDScript call stack at any point to log a message with the path that led to it."
+    source: {file: references/logging-and-crash-context.md, section: 2. Backtraces on Demand}
+  - id: release-safe-checks
+    title: "Release-safe checks and debug-only output"
+    triggers: ["assert stripped", "OS.is_debug_build", "guard stays in release"]
+    summary: "assert is removed in release builds, so a guard that must stay uses an explicit check with push_error; debug-only output sits behind a debug-build test."
+    source: {file: references/logging-and-crash-context.md, section: 3. Checks That Survive Release Builds}
+  - id: thread-safety
+    title: "Thread safety checks"
+    triggers: ["Mutex in logger", "call_deferred from thread", "shared log state"]
+    summary: "Lock shared log state with a Mutex and move scene-tree work to the main thread; godot-multithreading holds the full rules."
+    source: {file: references/logging-and-crash-context.md, section: 5. Thread Safety Checks}
+  - id: headless-fail-on-error
+    title: "Fail a headless run on errors"
+    triggers: ["push_error exit code 0", "SCRIPT ERROR grep", "quit(1)"]
+    summary: "On 4.7.2 a headless run exits 0 after push_error; grep the output for SCRIPT ERROR, ERROR: and Parse Error, and install an error-counting Logger that calls quit(1)."
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 1. A Headless Run Does Not Fail on Errors}
+  - id: custom-monitors
+    title: "Custom debugger monitors"
+    triggers: ["Performance.add_custom_monitor"]
+    summary: "Register game metrics from a debug-only autoload so they appear in the Monitors tab."
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 2. Custom Monitors}
+  - id: in-game-overlay
+    title: "In-game debug overlay"
+    triggers: ["F3 overlay", "debug HUD on device"]
+    summary: "Show state on screen with a toggle key and remove the overlay in release builds."
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 3. An In-Game Overlay}
+  - id: debug-drawing
+    title: "2D and 3D debug drawing"
+    triggers: ["sight range circle", "world-space debug lines", "ImmediateMesh"]
+    summary: "Draw enemy ranges and targets in 2D, and one-frame world-space lines in 3D that clear every frame."
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 4. Draw What Code Cannot Show}
+  - id: editor-debugger-tab
+    title: "Custom editor debugger tab"
+    triggers: ["EditorDebuggerPlugin", "EngineDebugger.send_message"]
+    summary: "The game sends prefixed messages and an EditorDebuggerPlugin receives them and shows them in a tab in the editor."
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 5. A Custom Tab in the Editor Debugger}
+  - id: tool-guards
+    title: "Editor and game paths in @tool scripts"
+    triggers: ["Engine.is_editor_hint", "@tool script runs in editor"]
+    summary: "Guard game logic with Engine.is_editor_hint so a @tool script does not run it in the editor."
+    source: {file: references/headless-and-in-game-diagnostics.md, section: 6. Editor and Game Paths in `@tool` Scripts}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The Related skills line names 3 skills, but the references also point to godot-build-verify, godot-multithreading and godot-addon-development."
+    target: SKILL.md
+  - code: conflict
+    severity: low
+    detail: "SKILL.md says it covers Godot 4.3+, but the fleet references say all code targets Godot 4.7 and the custom Logger needs 4.5+."
+    target: references/logging-and-crash-context.md
+  - code: other
+    severity: low
+    detail: "The copied references keep upstream section numbers (5, 6, 7, 3) as their headings, so section numbers in them do not match their own order."
+    target: references/performance-debugging.md
+  - code: missing_verify
+    severity: low
+    detail: "Section 8 checklist ends with a regression test but gives no command to run it; the verify step is in references/systematic-method.md only."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "Section 8 checklist does not mention the leak, logging or headless-failure checks that the fleet additions add."
+    target: SKILL.md

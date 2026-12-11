@@ -1,0 +1,178 @@
+schema_version: 1
+skill: rust-cargo-workspace
+source_digest: "sha256:faaec04acd75e09de810053c69d7008cd7b2735465666dc7ee0ac52589827074"
+kind: procedure
+intent: >-
+  Make each Cargo change on purpose, keep it small, and check the whole
+  workspace after it. It also covers deep branches that the description
+  omits: edition and toolchain changes, [workspace.lints], internal crate
+  entries in [workspace.dependencies], resolver choice for a virtual
+  workspace, Cargo.lock merge conflicts, [patch.crates-io] placement, and
+  build.rs scripts that call an external tool.
+triggers:
+  - phrase: "adding or upgrading a dependency, adding a crate, changing a feature or MSRV, or touching Cargo.lock"
+    when: "the task changes a Cargo.toml, a feature flag, rust-version or Cargo.lock in a Rust project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "change edition, rust-toolchain.toml or workspace lints"
+    when: "the task edits edition, rust-toolchain.toml or [workspace.lints]"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "add an optional dependency feature with dep: syntax"
+    when: "a new optional = true dependency needs a feature entry"
+    depth: 1
+    source: {file: SKILL.md, section: Additive features}
+  - phrase: "crate builds in tests but not alone"
+    when: "a crate fails to build alone because a dev-dependency enables a feature"
+    depth: 1
+    source: {file: SKILL.md, section: Additive features}
+  - phrase: "dependency raises its own MSRV above the workspace value"
+    when: "an added or bumped dependency needs a newer rustc than rust-version"
+    depth: 1
+    source: {file: SKILL.md, section: MSRV}
+  - phrase: "Cargo.lock merge conflict"
+    when: "git reports a conflict in Cargo.lock"
+    depth: 1
+    source: {file: SKILL.md, section: Lockfile discipline}
+  - phrase: "lockfile diff adds an unexpected crate"
+    when: "git diff Cargo.lock shows a package that the change did not name"
+    depth: 1
+    source: {file: SKILL.md, section: Lockfile discipline}
+  - phrase: "run the gate: cargo fmt, cargo clippy and cargo test"
+    when: "the change must pass cargo fmt --all --check, cargo clippy -D warnings and cargo test before it is done"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "clippy lint warning fails the gate"
+    when: "cargo clippy -D warnings reports a lint in the changed code"
+    depth: 1
+    source: {file: SKILL.md, section: Clippy gate}
+  - phrase: "clippy gate fails on code the task did not touch"
+    when: "cargo clippy -D warnings reports a warning in untouched code"
+    depth: 1
+    source: {file: SKILL.md, section: Clippy gate}
+  - phrase: "patch.crates-io in a member crate or a new build.rs"
+    when: "the task adds a [patch] section or a build script that calls an external tool"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+skill_links:
+  - type: composes_with
+    target: rust-testing
+    reason: "rust-testing owns the placement and fixtures of the tests that cargo test --workspace runs in the gate."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished change against the plan after the gate and lockfile review pass."
+  - type: composes_with
+    target: debug
+    when: ["the gate or the MSRV build fails for an unknown reason"]
+    reason: "debug finds the cause of a failing build before any fix."
+  - type: similar_to
+    target: rust-perf
+    reason: "both change Cargo profile or feature settings, but rust-perf aims at speed and this skill aims at workspace consistency."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the workspace shape before any edit."
+    entry_conditions: ["the task changes Cargo setup"]
+    exit_conditions: ["each member crate and the resolver version are named"]
+    steps:
+      - id: read-workspace-shape
+        when: "the task touches a Cargo file"
+        do: "Read the root Cargo.toml, rust-toolchain.toml and .cargo/config.toml if they exist; run cargo metadata --no-deps --format-version 1 when the member globs are not clear."
+        check: "you can name each member crate and the resolver version"
+        source: {file: SKILL.md, section: Workflow}
+  - id: act
+    type: ACT
+    goal: "Make the change in the right file."
+    entry_conditions: ["the workspace shape is known"]
+    exit_conditions: ["cargo check --workspace --all-targets passes"]
+    steps:
+      - id: make-change
+        when: "the workspace shape is known"
+        do: "Edit the right Cargo.toml: put shared dependencies in [workspace.dependencies], keep features additive, and update Cargo.lock only with cargo update -p <crate>."
+        check: "cargo check --workspace --all-targets exits 0"
+        needs: [read-workspace-shape]
+        source: {file: SKILL.md, section: Workspace dependency inheritance}
+  - id: verify
+    type: VERIFY
+    goal: "Check features, MSRV, the gate and the lockfile diff."
+    entry_conditions: ["cargo check --workspace --all-targets passes"]
+    exit_conditions: ["feature builds, MSRV build, gate and lockfile review all pass"]
+    steps:
+      - id: check-features
+        when: "the change touches features or optional dependencies"
+        do: "Run cargo check -p <crate> --no-default-features and --all-features for each changed crate, or cargo hack check --each-feature when the repository uses it."
+        check: "both builds pass for each crate that you changed"
+        needs: [make-change]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Additive features}
+      - id: check-msrv
+        when: "the workspace sets rust-version"
+        do: "Run cargo +<rust-version> check --workspace --all-targets; when the toolchain is not installed, do not install it without permission."
+        check: "the MSRV build passes, or the rust-version bump is a stated part of the task, or the report says the build did not run"
+        needs: [make-change]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: MSRV}
+      - id: run-gate
+        when: "the change compiles"
+        do: "Run cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings and cargo test --workspace, or the project's own gate command."
+        check: "all 3 commands exit 0 with no new warnings"
+        needs: [make-change]
+        source: {file: SKILL.md, section: Clippy gate}
+      - id: review-lockfile-diff
+        when: "the gate passes"
+        do: "Run git diff --stat Cargo.lock and read the changed package names; run cargo tree -i <crate> for any package you did not expect."
+        check: "every changed package traces to your change"
+        needs: [run-gate]
+        source: {file: SKILL.md, section: Lockfile discipline}
+  - id: recover
+    type: RECOVER
+    goal: "Resolve a failed gate or a lockfile conflict without hiding it."
+    entry_conditions: ["the gate fails or Cargo.lock conflicts"]
+    exit_conditions: ["the failure is fixed or reported as outside the task"]
+    steps:
+      - id: resolve-lockfile-conflict
+        when: "git reports a conflict in Cargo.lock"
+        do: "Take one side of the lockfile and run cargo check so Cargo repairs it; do not edit Cargo.lock by hand."
+        check: "cargo check --locked exits 0 after the repair"
+        optional: true
+        source: {file: SKILL.md, section: Lockfile discipline}
+      - id: report-untouched-failure
+        when: "the clippy gate fails on code the task did not touch"
+        do: "Say so in the report and do not fix unrelated code inside the task."
+        check: "the report names the failing file and says the code is outside the task"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Clippy gate}
+  - id: finalize
+    type: FINALIZE
+    goal: "Give the reviewer the reason for each new dependency."
+    entry_conditions: ["the lockfile review passed"]
+    exit_conditions: ["the PR text states why each new dependency is needed"]
+    steps:
+      - id: justify-new-dependency
+        when: "the change adds a new dependency"
+        do: "State in the PR what the dependency does that the workspace cannot do now, its maintenance state, its licence and its transitive size from cargo tree -p <crate> --depth 1."
+        check: "the PR text holds all 4 items for each new dependency"
+        needs: [review-lockfile-diff]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Lockfile discipline}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The Workflow ends at the lockfile diff review. The new-dependency PR reasons sit only in the Lockfile discipline section and no workflow step asks for them."
+    target: justify-new-dependency
+  - code: untriggered_step
+    severity: low
+    detail: "Step 4 builds with the rust-version toolchain, but when the toolchain is missing the workflow gives no path other than a report line; the check does not say who decides to install it."
+    target: check-msrv
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits edition, rust-toolchain.toml, [workspace.lints], Cargo.lock merge conflicts and the Gotchas section (patch.crates-io, build.rs, path dependencies outside the workspace)."
+    target: SKILL.md
+  - code: dead_command_ref
+    severity: low
+    detail: "The text names cargo hack, cargo msrv, cargo deny and cargo +<rust-version> as tools the repository may have; none is installed by the skill and no step says what to do when cargo hack is absent."
+    target: check-features

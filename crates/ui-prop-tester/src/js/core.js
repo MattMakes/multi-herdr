@@ -999,15 +999,72 @@ function adaptState(state) {
   return adapted;
 }
 
+function copyReadyCell(out, [id, name]) {
+  const cell = registry.cells[id];
+  if (cell && cell.ready) {
+    out[name] = cell.value;
+  }
+}
+
 function cellsFor(names) {
   const out = {};
-  for (const [id, name] of names) {
-    const cell = registry.cells[id];
-    if (cell && cell.ready) {
-      out[name] = cell.value;
-    }
+  for (let cursor = 0; cursor < names.length; cursor += 1) {
+    copyReadyCell(out, names[cursor]);
   }
   return out;
+}
+
+function nameCell(exported, key, value) {
+  if (!isCell(value) || registry.cellNames.has(value.id)) {
+    return;
+  }
+  registry.cellNames.set(value.id, key);
+  exported?.push([value.id, key]);
+}
+
+function nameNamespaceCells(namespace, exported) {
+  const keys = Object.keys(namespace);
+  for (let cursor = 0; cursor < keys.length; cursor += 1) {
+    nameCell(exported, keys[cursor], namespace[keys[cursor]]);
+  }
+}
+
+function nameCells(spec, others) {
+  const exported = [];
+  nameNamespaceCells(spec, exported);
+  for (let cursor = 0; cursor < others.length; cursor += 1) {
+    nameNamespaceCells(others[cursor], null);
+  }
+  return exported;
+}
+
+const propertyEntry = (name, formula) => ({ name, formula, residual: null, started: false, done: false });
+
+function registerExport(key, value) {
+  if (isFormula(value)) {
+    return registry.properties.push(propertyEntry(key, value));
+  }
+  return isGenerator(value) && registry.categories.push({ name: key, generator: value });
+}
+
+function registerExports(spec) {
+  const keys = Object.keys(spec);
+  for (let cursor = 0; cursor < keys.length; cursor += 1) {
+    registerExport(keys[cursor], spec[keys[cursor]]);
+  }
+}
+
+const entryName = (entry) => entry.name;
+
+const describeCell = (cell) => ({ id: cell.id, name: cellName(cell), source: cell.fn.toString() });
+
+function describeExports() {
+  return JSON.stringify({
+    properties: registry.properties.map(entryName),
+    categories: registry.categories.map(entryName),
+    extractors: registry.cells.map(describeCell),
+    customActions: registry.customActions,
+  });
 }
 
 function readsToCells(reads, index) {
@@ -1049,36 +1106,9 @@ const engine = {
 
   install(spec, ...others) {
     registry.loading = false;
-    const exported = new Map();
-    for (let cursor = 0, entries = [spec, ...others]; cursor < entries.length; cursor += 1) {
-      const namespace = entries[cursor];
-      for (let cursor = 0, entries = Object.keys(namespace); cursor < entries.length; cursor += 1) {
-        const key = entries[cursor];
-        const value = namespace[key];
-        if (isCell(value) && !exported.has(value.id) && !registry.cellNames.has(value.id)) {
-          registry.cellNames.set(value.id, key);
-          if (namespace === spec) {
-            exported.set(value.id, key);
-          }
-        }
-      }
-    }
-    registry.exportedCells = exported;
-    for (let cursor = 0, entries = Object.keys(spec); cursor < entries.length; cursor += 1) {
-      const key = entries[cursor];
-      const value = spec[key];
-      if (isFormula(value)) {
-        registry.properties.push({ name: key, formula: value, residual: null, started: false, done: false });
-      } else if (isGenerator(value)) {
-        registry.categories.push({ name: key, generator: value });
-      }
-    }
-    return JSON.stringify({
-      properties: registry.properties.map((p) => p.name),
-      categories: registry.categories.map((c) => c.name),
-      extractors: registry.cells.map((cell) => ({ id: cell.id, name: cellName(cell), source: cell.fn.toString() })),
-      customActions: registry.customActions,
-    });
+    registry.exportedCells = nameCells(spec, others);
+    registerExports(spec);
+    return describeExports();
   },
 
   activity() {

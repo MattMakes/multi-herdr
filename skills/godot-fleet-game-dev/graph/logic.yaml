@@ -1,0 +1,366 @@
+schema_version: 1
+skill: godot-fleet-game-dev
+source_digest: "sha256:144f954b2907aa85c3758b001026d39505be13645c287c9bc54af8f9f0be26cf"
+kind: workflow
+intent: >-
+  Fleet method for a Godot 4.7 game built by many agent sessions: 1 worktree
+  per plan unit and a fixed loop of import, baseline, small steps, merge,
+  finish gate and land. Deep branches in the references cover scope
+  questions and blocks, dependency waits, phase-gated delivery, compaction
+  handoff, long command waits, the slot runner and resource locks, macOS
+  shell habits, sandboxed workers, merges in a worktree, asserted scripted
+  edits, claim checks, gameplay changes that go to the owner, and the lead,
+  steward and orchestrator duties (wave plans, contract-first modules, GO
+  protocol, land protocol, push policy, two fleets in 1 repo).
+triggers:
+  - phrase: "start a Godot ticket in a fresh worktree"
+    when: "a worker gets 1 plan unit of a Godot game and must land it on a moving base"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Identifier not declared after a merge"
+    when: "many UI tests fail with Identifier not declared or Compilation failed after a merge or in a new worktree"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "merge a moved base into a worktree"
+    when: "the base branch moved while the unit was in progress"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "run Godot beside other workers"
+    when: "several agents and a human share 1 machine, 1 display or 1 checkout"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "land a branch as a steward"
+    when: "the session lands other workers' unit branches on the base"
+    depth: 1
+    source: {file: references/fleet-roles.md, section: Steward land protocol}
+  - phrase: "question outside the plan"
+    when: "the unit needs a decision, a seam or a file outside its FILES list"
+    depth: 1
+    source: {file: references/waits-and-handoffs.md, section: Scope questions and blocks}
+  - phrase: "wait for another unit to land"
+    when: "the unit depends on a branch that has not landed"
+    depth: 1
+    source: {file: references/waits-and-handoffs.md, section: Dependency waits}
+  - phrase: "hand off before compaction"
+    when: "a long unit must continue in a fresh context"
+    depth: 1
+    source: {file: references/waits-and-handoffs.md, section: Compaction handoff}
+  - phrase: "sweep or batch longer than 1 tool call"
+    when: "a bot sweep or full suite runs longer than the call limit"
+    depth: 1
+    source: {file: references/waits-and-handoffs.md, section: Long command waits}
+  - phrase: "load average high while the owner plays"
+    when: "headless runs overload the shared machine"
+    depth: 1
+    source: {file: references/shared-machine.md, section: "Shared machine: slot runner and load"}
+  - phrase: "lock folder for a scarce resource"
+    when: "a window, the timing machine or the main checkout needs a lock"
+    depth: 1
+    source: {file: references/shared-machine.md, section: Resource locks}
+  - phrase: "timeout command not found on macOS"
+    when: "a GNU command or zsh word splitting fails in the shell"
+    depth: 1
+    source: {file: references/shared-machine.md, section: macOS shell}
+  - phrase: "worker in a sandbox cannot write .git"
+    when: "a fallback agent cannot commit, write user:// or open a window"
+    depth: 1
+    source: {file: references/shared-machine.md, section: Sandboxed workers}
+  - phrase: "sed changed the wrong row"
+    when: "a scripted edit must change 1 exact place in a shared file"
+    depth: 1
+    source: {file: references/merges-edits-and-claims.md, section: Asserted scripted edits}
+  - phrase: "check numbers in a DONE report"
+    when: "the unit writes a report with counts or cause claims"
+    depth: 1
+    source: {file: references/merges-edits-and-claims.md, section: Verify claims before you report}
+  - phrase: "fleet CLI rejects a flag"
+    when: "done --unlanded, done --handoff or worktree land is unknown"
+    depth: 1
+    source: {file: references/merges-edits-and-claims.md, section: Orchestration CLI drift}
+  - phrase: "new mechanic, verb or cue"
+    when: "a change adds or removes a mechanic, a cue or player-facing text"
+    depth: 1
+    source: {file: references/gameplay-changes.md}
+  - phrase: "plan a wave of parallel units"
+    when: "the session splits a large request into unit plans with a file ownership map"
+    depth: 1
+    source: {file: references/fleet-roles.md, section: Wave plans and the file ownership map}
+  - phrase: "parallel modules built before their peers exist"
+    when: "workers build modules that call each other against a contracts file"
+    depth: 2
+    source: {file: references/fleet-roles.md, section: Contract-first parallel modules}
+  - phrase: "lead proposal and GO"
+    when: "many workers tune parts of 1 economy under 1 lead"
+    depth: 2
+    source: {file: references/fleet-roles.md, section: Lead proposal and GO protocol}
+  - phrase: "push, PR consolidation or two fleets in 1 repo"
+    when: "the session pushes the base, consolidates PRs or shares the repo with a second fleet"
+    depth: 2
+    source: {file: references/fleet-roles.md, section: Push policy}
+  - phrase: "asserted edit helper rep.py"
+    when: "the worker needs the script that replaces text only when it matches once"
+    depth: 2
+    source: {file: references/script-rep.md}
+  - phrase: "slot-run.sh or with-lock.sh script"
+    when: "the worker copies the slot runner or the lock helper into the repo"
+    depth: 2
+    source: {file: references/script-slot-run.md}
+skill_links:
+  - type: depends_on
+    target: godot-test-loop
+    reason: "godot-test-loop owns the finish gate that step 9 runs."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "godot-headless-runs gives the Godot flags, import hygiene and run cleanup; this skill gives the slot and load rules."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["the unit touches anything on screen"]
+    reason: "godot-visual-verification owns the windowed gate and the capture queue inside a window lock."
+  - type: composes_with
+    target: godot-bot-balance-loop
+    when: ["the wave measures or proposes balance numbers"]
+    reason: "godot-bot-balance-loop owns the tables a balance wave measures."
+  - type: composes_with
+    target: godot-upgrade-tree-design
+    when: ["a change adds or removes a mechanic"]
+    reason: "godot-upgrade-tree-design is the design side of the gameplay-change rule."
+  - type: composes_with
+    target: godot-feature-seams-and-saves
+    when: ["a scope question asks for a seam"]
+    reason: "godot-feature-seams-and-saves shows what a seam looks like."
+  - type: composes_with
+    target: godot-safe-refactor
+    when: ["a steward lands review units or fix waves"]
+    reason: "godot-safe-refactor covers the review and fix waves that a steward lands."
+  - type: composes_with
+    target: orchestrate
+    reason: "orchestrate gives the generic orchestrator loop and the horch commands; this skill adds the game side."
+  - type: similar_to
+    target: godot-test-loop
+    reason: "a single agent on 1 branch uses godot-test-loop alone; this skill adds the multi-worker rules."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the unit, make an isolated worktree, import the project and record the baseline."
+    entry_conditions: ["the worker holds 1 plan unit of a Godot game"]
+    exit_conditions: ["the worktree is on the unit branch, the import log has no ERROR line and the before-failures are listed"]
+    steps:
+      - id: read-plan
+        when: "the unit starts"
+        do: "Read the plan, the wave common file, the fleet rules and the contract in full; read a named skill only when its step comes."
+        check: "you can name every file in your FILES list and every do-not-touch file"
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: make-worktree
+        when: "the plan is read"
+        do: "Make the worktree and branch from the base with the fleet's worktree command; never switch branches in the main checkout."
+        check: "git -C <worktree> branch --show-current names the unit branch"
+        needs: [read-plan]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: import-project
+        when: "the worktree is new"
+        do: "Copy the .godot cache from a working worktree if the rules allow, then run 1 headless import with a time limit."
+        check: "the import log has no ERROR line"
+        needs: [make-worktree]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: record-baseline
+        when: "the import is clean"
+        do: "Run the full suite or the folders you will touch, and every balance model or data generator; save the outputs as before."
+        check: "every failure that exists before the first edit is listed"
+        needs: [import-project]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+  - id: build
+    type: ACT
+    goal: "Build each plan step with its tests and commit it."
+    entry_conditions: ["the baseline is recorded"]
+    exit_conditions: ["every plan step is committed and its filtered tests pass"]
+    steps:
+      - id: build-step
+        when: "a plan step is next"
+        do: "Build the step with its tests; for a fix write the test first and see it fail for the expected reason; edit with an asserted script or the editor tool."
+        check: "the filtered tests pass"
+        needs: [record-baseline]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: commit-step
+        when: "the filtered tests of a step pass"
+        do: "Commit exact files, not folders; commit the .uid files of your own new scripts and leave other units' .uid files out."
+        check: "git status --short shows no stray file of yours"
+        needs: [build-step]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: send-milestone-note
+        when: "a milestone is reached"
+        do: "Send a note with counts: files, decisions and dead ends for a future session."
+        check: "the note holds counts and names files"
+        needs: [commit-step]
+        optional: true
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+  - id: ask
+    type: REASON
+    goal: "Get a decision or a grant for work outside the plan without blocking."
+    entry_conditions: ["the unit needs a decision, a seam, or a file outside FILES"]
+    exit_conditions: ["the answer and its date are in the notes file and only the approved change is applied"]
+    steps:
+      - id: send-question
+        when: "a decision outside the plan is needed"
+        do: "Send 1 QUESTION per decision through the message channel with the exact file and lines, 2 or more numbered options and a recommendation; copy it with measured numbers to the notes file; ask for the smallest grant."
+        check: "the question is in the message channel and in the notes file"
+        needs: [read-plan]
+        optional: true
+        source: {file: references/waits-and-handoffs.md, section: Scope questions and blocks}
+      - id: continue-independent
+        when: "the question is sent"
+        do: "Continue the independent steps and restore any trial change that depends on the answer."
+        check: "no trial change that depends on the answer is left in the tree"
+        needs: [send-question]
+        optional: true
+        source: {file: references/waits-and-handoffs.md, section: Scope questions and blocks}
+      - id: wait-for-dependency
+        when: "the unit depends on another unit's land"
+        do: "Report ready and the state, not BLOCKED; confirm the dependency landed with git branch --merged or git show --stat; do the independent work; wait with a monitor or end the turn, never poll with sleep."
+        check: "the dependency merge subject is in the base log before dependent work starts"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/waits-and-handoffs.md, section: Dependency waits}
+      - id: route-gameplay-change
+        when: "a change adds or removes a mechanic, a verb, a cue or player-facing text"
+        do: "Classify it as gameplay, write a numbered decision item with evidence, 2 to 4 options and 1 recommendation, ask the owner and hold only dependent work; quote the owner's exact words in the next plan."
+        check: "the decision file holds the item and the owner's exact words before the change is built"
+        optional: true
+        source: {file: references/gameplay-changes.md}
+  - id: merge-base
+    type: ACT
+    goal: "Merge the moved base into the worktree and prove the result."
+    entry_conditions: ["a relevant peer landed or the final checks are near"]
+    exit_conditions: ["the merged head imports, parses and passes the suite"]
+    steps:
+      - id: merge-moved-base
+        when: "a relevant peer lands and before the final checks"
+        do: "Read the incoming diff first; save uncommitted work as a patch; merge, resolve each conflict by reading both hunks, import, run the parse check, the focused tests and the full suite on the merged head."
+        check: "no Identifier not declared or Compilation failed line, and no MERGE_HEAD remains"
+        needs: [commit-step]
+        source: {file: references/merges-edits-and-claims.md, section: Merges in a worktree}
+      - id: isolate-merge-failure
+        when: "a failure appears only after a merge"
+        do: "Test the base alone in a detached worktree to find whether the merge or the base causes it."
+        check: "the base-only run result is written down"
+        needs: [merge-moved-base]
+        optional: true
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+  - id: run-machine
+    type: ACT
+    goal: "Run Godot without overloading the shared machine."
+    entry_conditions: ["a step needs a headless, timing or windowed run"]
+    exit_conditions: ["each run ended by itself and holds no slot or lock"]
+    steps:
+      - id: use-slot-runner
+        when: "a headless Godot run starts"
+        do: "Start the run through the slot runner with the alarm on the Godot command inside the slot; keep at most 1 Godot process per worker and end every run by itself."
+        check: "the run holds a slot with an owner file and ends with a frame limit, quit or the alarm"
+        needs: [record-baseline]
+        source: {file: references/shared-machine.md, section: "Shared machine: slot runner and load"}
+      - id: take-resource-lock
+        when: "a timing run, a windowed run or a shared-checkout commit starts"
+        do: "Take the lock folder in the if-mkdir shape through the lock helper, bound the wait, keep the hold short and release only after an owner check."
+        check: "the owner file names this role and the lock folder is gone after the run"
+        needs: [use-slot-runner]
+        optional: true
+        source: {file: references/shared-machine.md, section: Resource locks}
+      - id: split-long-run
+        when: "a batch runs longer than 1 tool call"
+        do: "Time 1 smoke call, split into chunks with a hard alarm and 1 log each, wait for the harness notice or an anchored monitor, and check the logs for script errors and the summary line."
+        check: "each chunk log holds the summary line and no script error"
+        needs: [use-slot-runner]
+        optional: true
+        source: {file: references/waits-and-handoffs.md, section: Long command waits}
+  - id: verify
+    type: VERIFY
+    goal: "Run the finish gate and prove the commits hold only the unit's files."
+    entry_conditions: ["every plan step is committed and the base is merged"]
+    exit_conditions: ["the gate passes with counts and the commit file list is inside FILES"]
+    steps:
+      - id: run-finish-gate
+        when: "the plan steps are done"
+        do: "Run the import, the project parse check, the full suite, the visual gate if anything on screen changed and every generator with a clean git status."
+        check: "the gate output and counts are in the notes and git status is clean after each generator"
+        needs: [merge-moved-base]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: list-own-commit-files
+        when: "the gate passes"
+        do: "List the files of your own commits, not the diff against the base."
+        check: "every file is in FILES or approved"
+        needs: [run-finish-gate]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: check-own-processes
+        when: "the gate passes"
+        do: "List Godot processes by binary and worktree path and stop only your own; check that you hold no lock."
+        check: "no Godot process of yours runs and no lock of yours exists"
+        needs: [run-finish-gate]
+        source: {file: references/shared-machine.md, section: "Shared machine: slot runner and load"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Write the notes, verify the claims, report and land."
+    entry_conditions: ["the finish gate passed"]
+    exit_conditions: ["READY or DONE is sent with the hash, test line and changed files"]
+    steps:
+      - id: write-notes
+        when: "the finish gate passed"
+        do: "Write the notes file with changes, checks with counts and gotchas for the next unit."
+        check: "the notes file holds counts and gotchas"
+        needs: [list-own-commit-files]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+      - id: verify-claims
+        when: "the report is drafted"
+        do: "List every number and every cause sentence and check each against a log or a file; remove what you cannot confirm."
+        check: "each number in the report matches a command output"
+        needs: [write-notes]
+        source: {file: references/merges-edits-and-claims.md, section: Verify claims before you report}
+      - id: report-and-land
+        when: "the claims are verified"
+        do: "Send READY or DONE with the commit hash, the test line and the changed files; land only if the plan allows it; ask which rule applies when the plan and the fleet rules disagree."
+        check: "the report names the hash, test line and files"
+        needs: [verify-claims, check-own-processes]
+        source: {file: SKILL.md, section: "Method: the unit lifecycle"}
+  - id: handoff
+    type: RECOVER
+    goal: "Continue after context loss without repeating done steps."
+    entry_conditions: ["the context is near its limit or the CLI rejects a planned command"]
+    exit_conditions: ["the handoff is committed and COMPACT-READY is sent, or the plain command form ran"]
+    steps:
+      - id: compaction-handoff
+        when: "a long unit outlives its context"
+        do: "Finish the current step, commit the state, write the handoff with the next step, commit it, send a note with its path, send COMPACT-READY and end the turn."
+        check: "the handoff is committed and names the next step"
+        needs: [commit-step]
+        optional: true
+        source: {file: references/waits-and-handoffs.md, section: Compaction handoff}
+      - id: use-plain-cli-form
+        when: "the fleet CLI rejects a flag named in the prompt"
+        do: "Read the usage line and run the plain form; put the reason in the done summary."
+        check: "the plain command exits 0 or the failure is reported to the orchestrator"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/merges-edits-and-claims.md, section: Orchestration CLI drift}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description names a fresh worktree, a merge and a land, but not the lead, steward and orchestrator duties in references/fleet-roles.md: wave plans, GO protocol, land protocol, push policy and two fleets in 1 repo."
+    target: references/fleet-roles.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the sandboxed-worker, macOS shell, compaction handoff and gameplay-change branches."
+    target: references/shared-machine.md
+  - code: dead_skill_ref
+    severity: low
+    detail: "The skill text names the godot-test-loop skill for the test loop and gate; check that godot-test-loop is installed with the fleet, because step 9 depends on it."
+    target: godot-test-loop
+  - code: dead_command_ref
+    severity: low
+    detail: "Orchestration CLI drift tells the worker to use done --unlanded and worktree land when present; SKILL.md names neither command and gives no horch ledger form."
+    target: references/merges-edits-and-claims.md
+  - code: other
+    severity: low
+    detail: "Step 13 says to ask which rule applies when the plan says never merge and the fleet rules say land, but gives no fallback when no answer arrives."
+    target: report-and-land
+  - code: other
+    severity: low
+    detail: "The skill is written for a plain orchestrator and a steward; in a horch ledger run it does not map its words (READY, DONE, COMPACT-READY) to horch ledger finish and horch done."
+    target: report-and-land

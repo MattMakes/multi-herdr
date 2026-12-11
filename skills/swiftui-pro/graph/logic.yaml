@@ -1,0 +1,278 @@
+schema_version: 1
+skill: swiftui-pro
+source_digest: "sha256:7b6fbf7dc618fae3af73b8b93f6802c957f6398e731e42f2eba675e201c37bb5"
+kind: workflow
+intent: >-
+  Review Swift and SwiftUI code in 9 ordered passes (deprecated API, views,
+  data flow, navigation, design, accessibility, performance, Swift language,
+  hygiene) and report only genuine problems, grouped by file, with a
+  before/after fix and a prioritized summary. A partial review loads only the
+  relevant reference files. Deep branches cover SwiftData with CloudKit,
+  Swift concurrency checks, VoiceOver and Reduce Motion rules, sheet and
+  confirmation dialog patterns, and Xcode MCP and string catalog hygiene.
+triggers:
+  - phrase: "reading, writing or reviewing SwiftUI projects"
+    when: "the task reads, writes or reviews SwiftUI code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review SwiftUI code for modern API and performance"
+    when: "the task asks for a review of Swift or SwiftUI code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "partial review of 1 concern"
+    when: "the task covers only 1 area such as navigation or accessibility"
+    depth: 1
+    source: {file: SKILL.md, section: Review process}
+  - phrase: "deprecated foregroundColor, cornerRadius, tabItem or NavigationView"
+    when: "the code uses a deprecated SwiftUI API"
+    depth: 1
+    source: {file: references/api.md}
+  - phrase: "onChange with 1 parameter or Text concatenation with +"
+    when: "the code uses a removed or deprecated modifier form"
+    depth: 2
+    source: {file: references/api.md}
+  - phrase: "@Entry macro for custom environment values"
+    when: "the code defines a custom EnvironmentKey by hand"
+    depth: 2
+    source: {file: references/api.md}
+  - phrase: "native WebView instead of WKWebView wrapper"
+    when: "the project targets iOS 26 and wraps WKWebView in UIViewRepresentable"
+    depth: 2
+    source: {file: references/api.md}
+  - phrase: "ObservableObject needs import Combine"
+    when: "an ObservableObject is unavoidable, for example a Combine debouncer"
+    depth: 2
+    source: {file: references/api.md, section: Using ObservableObject}
+  - phrase: "view body too long or some View computed properties"
+    when: "a view body is split by computed properties or methods"
+    depth: 1
+    source: {file: references/views.md}
+  - phrase: "animation without a value, chained withAnimation or @Animatable"
+    when: "the code animates views or builds animatableData by hand"
+    depth: 2
+    source: {file: references/views.md, section: Animating views}
+  - phrase: "@Observable missing @MainActor or Binding(get:set:)"
+    when: "the code shares state or builds manual bindings"
+    depth: 1
+    source: {file: references/data.md}
+  - phrase: "@AppStorage inside an @Observable class"
+    when: "a model class stores settings with @AppStorage"
+    depth: 2
+    source: {file: references/data.md, section: Working with data}
+  - phrase: "SwiftData with CloudKit constraints"
+    when: "the project uses SwiftData with CloudKit sync"
+    depth: 2
+    source: {file: references/data.md, section: If the project uses SwiftData with CloudKit}
+  - phrase: "NavigationView or NavigationLink(destination:)"
+    when: "the code navigates with the deprecated API or registers a destination twice"
+    depth: 1
+    source: {file: references/navigation.md}
+  - phrase: "sheet(item:) versus sheet(isPresented:) or confirmationDialog source"
+    when: "the code presents a sheet, alert or confirmation dialog"
+    depth: 2
+    source: {file: references/navigation.md, section: "Alerts, confirmation dialogs, and sheets"}
+  - phrase: "Human Interface Guidelines, tap target or ContentUnavailableView"
+    when: "the review covers design and standard system styling"
+    depth: 1
+    source: {file: references/design.md}
+  - phrase: "VoiceOver, Dynamic Type or Reduce Motion"
+    when: "the code has icon-only buttons, fixed font sizes or large animations"
+    depth: 1
+    source: {file: references/accessibility.md}
+  - phrase: "onTapGesture used as a button"
+    when: "a tappable element uses onTapGesture instead of Button"
+    depth: 2
+    source: {file: references/accessibility.md}
+  - phrase: "view body is slow, AnyView or eager stacks"
+    when: "the review covers SwiftUI rendering efficiency"
+    depth: 1
+    source: {file: references/performance.md}
+  - phrase: "DispatchQueue, Task.sleep(nanoseconds:) or data races"
+    when: "the code uses Grand Central Dispatch or unprotected shared state"
+    depth: 2
+    source: {file: references/swift.md, section: Swift Concurrency}
+  - phrase: "secrets, @AppStorage for passwords, SwiftLint or string catalog"
+    when: "the review covers repository and project hygiene"
+    depth: 1
+    source: {file: references/hygiene.md}
+skill_links:
+  - type: composes_with
+    target: swiftdata-pro
+    when: ["the code uses SwiftData"]
+    reason: "references/data.md sends SwiftData questions to swiftdata-pro."
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["the review finds concurrency problems"]
+    reason: "references/swift.md sends deeper concurrency questions to swift-concurrency-pro."
+  - type: composes_with
+    target: swift-testing-pro
+    when: ["a view model needs a test seam"]
+    reason: "references/views.md sends test questions to swift-testing-pro."
+  - type: similar_to
+    target: swiftui-accessibility-auditor
+    reason: "both check SwiftUI accessibility; swiftui-accessibility-auditor audits only accessibility."
+  - type: similar_to
+    target: swiftui-performance-audit
+    reason: "both check SwiftUI rendering efficiency; swiftui-performance-audit audits only performance."
+  - type: composes_with
+    target: swiftui-liquid-glass
+    when: ["the code adopts Liquid Glass"]
+    reason: "navigation.md ties confirmationDialog placement to Liquid Glass animation sources."
+  - type: similar_to
+    target: swift-code-audit
+    reason: "both review Swift code; swift-code-audit is not limited to SwiftUI."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Choose the scope of the review and the project settings that change the rules."
+    entry_conditions: ["Swift or SwiftUI code is available to review"]
+    exit_conditions: ["the reference files for the review are chosen"]
+    steps:
+      - id: choose-scope
+        when: "the review starts"
+        do: "Decide whether the review is full or partial; for a partial review load only the relevant reference files. Note the deployment target, the Swift version and whether the project uses Main Actor default isolation."
+        check: "the notes list the reference files to load and the deployment target"
+        source: {file: SKILL.md, section: Review process}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the reference file of each pass."
+    entry_conditions: ["the scope is chosen"]
+    exit_conditions: ["every chosen reference file is read"]
+    steps:
+      - id: load-references
+        when: "the scope is chosen"
+        do: "Read each chosen file under references/: api, views, data, navigation, design, accessibility, performance, swift and hygiene."
+        check: "each chosen reference file was read before its pass"
+        needs: [choose-scope]
+        source: {file: SKILL.md, section: References}
+  - id: review
+    type: REASON
+    goal: "Check the code against each reference in order."
+    entry_conditions: ["the reference files are read"]
+    exit_conditions: ["each chosen pass has a list of genuine problems"]
+    steps:
+      - id: check-api
+        when: "the code uses SwiftUI API"
+        do: "Check for deprecated API with references/api.md, such as foregroundColor, cornerRadius, tabItem, 1-parameter onChange, GeometryReader and Text concatenation."
+        check: "each deprecated use has a file, a line and a modern replacement"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/api.md}
+      - id: check-views
+        when: "the code defines views, modifiers or animations"
+        do: "Check view structure, extracted subviews, button actions, previews and animations with references/views.md."
+        check: "each finding names the rule from references/views.md"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/views.md}
+      - id: check-data
+        when: "the code holds shared or local state or bindings"
+        do: "Check @Observable, @MainActor, @State, @Binding, Identifiable and AppStorage use with references/data.md; apply the CloudKit rules only for SwiftData with CloudKit."
+        check: "each finding names the rule from references/data.md"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/data.md}
+      - id: check-navigation
+        when: "the code navigates or presents sheets, alerts or dialogs"
+        do: "Check NavigationStack, navigationDestination registration, confirmationDialog source and sheet(item:) with references/navigation.md."
+        check: "each finding names the rule from references/navigation.md"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/navigation.md}
+      - id: check-design
+        when: "the code sets fonts, frames, spacing or system styling"
+        do: "Check Human Interface Guidelines fit, tap area of 44x44 points, ContentUnavailableView, Label and shared design constants with references/design.md."
+        check: "each finding names the rule from references/design.md"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/design.md}
+      - id: check-accessibility
+        when: "the code has buttons, images, fonts or animations"
+        do: "Check Dynamic Type, VoiceOver labels, Reduce Motion, color-only cues and onTapGesture use with references/accessibility.md."
+        check: "each icon-only button, unlabeled image and onTapGesture is listed or cleared"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/accessibility.md}
+      - id: check-performance
+        when: "the code has view bodies, lists or scroll views"
+        do: "Check AnyView, view initializers, body cost, lazy stacks and task versus onAppear with references/performance.md."
+        check: "each finding names the rule from references/performance.md"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/performance.md}
+      - id: check-swift
+        when: "the code has Swift language or concurrency constructs"
+        do: "Check string, URL, date and number APIs, force unwraps and Swift concurrency with references/swift.md; read the Main Actor default isolation setting before you judge MainActor.run."
+        check: "each finding names the rule from references/swift.md"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/swift.md}
+      - id: check-hygiene
+        when: "the review reaches the final pass"
+        do: "Check secrets, comments, unit tests, AppStorage for sensitive data, SwiftLint and string catalog keys with references/hygiene.md; use Xcode MCP tools when they are configured."
+        check: "each finding names the rule from references/hygiene.md"
+        needs: [load-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/hygiene.md}
+  - id: verify
+    type: VERIFY
+    goal: "Drop invented issues before the report."
+    entry_conditions: ["the passes produced findings"]
+    exit_conditions: ["each remaining finding is a genuine problem"]
+    steps:
+      - id: confirm-genuine
+        when: "the passes are done"
+        do: "Re-read each finding against the code and drop any finding that is a nitpick or invented, because the skill reports only genuine problems."
+        check: "each remaining finding quotes a real line of the reviewed file"
+        needs: [check-api, check-views, check-data, check-navigation, check-design, check-accessibility, check-performance, check-swift, check-hygiene]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md}
+  - id: report
+    type: FINALIZE
+    goal: "Report the findings in the required format."
+    entry_conditions: ["the findings are confirmed"]
+    exit_conditions: ["the report is grouped by file and ends with a prioritized summary"]
+    steps:
+      - id: write-report
+        when: "the findings are confirmed"
+        do: "Group findings by file and skip files with no issues; for each issue give the line, the violated rule and a brief before and after fix; end with a prioritized summary of the most impactful changes."
+        check: "the report has 1 section per file with issues and 1 final summary"
+        needs: [confirm-genuine]
+        source: {file: SKILL.md, section: Output Format}
+      - id: ask-orchestrator
+        when: "a third-party framework seems necessary or new string keys need translation"
+        do: "Do not introduce a third-party framework unless the task allows it. Send the orchestrator a message that names the framework and the reason, or the new keys; wait for the answer on a framework; translate keys only if the task asks."
+        check: "the message was sent before any framework or translation work"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Core Instructions}
+findings:
+  - code: near_duplicate
+    severity: low
+    detail: "references/views.md states the rule against some View computed properties twice, once in the first bullet and once at the end of the list, and says so itself."
+    target: check-views
+  - code: unannounced_branch
+    severity: medium
+    detail: "references/data.md adds CloudKit rules and references/hygiene.md adds Xcode MCP and string catalog rules; the description names none of these branches."
+    target: check-data
+  - code: missing_verify
+    severity: low
+    detail: "The body has no step that confirms a finding is genuine against the code before the report; it only says to report genuine problems."
+    target: confirm-genuine
+  - code: untriggered_step
+    severity: low
+    detail: "The review process lists 9 passes with no condition for skipping a pass; only a general partial review sentence exists, so a pass for code with no matching constructs has no stated trigger."
+    target: check-design
+  - code: other
+    severity: low
+    detail: "SKILL.md lists the swiftdata-pro, swift-concurrency-pro and swift-testing-pro skills only inside reference files, so a reader of SKILL.md alone does not see these links."

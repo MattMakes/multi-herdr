@@ -1,0 +1,198 @@
+schema_version: 1
+skill: data-migrations
+source_digest: "sha256:e913a3f20fd1d2d568d093bf7be65f2415acaa9f07bad97d5ec7df3e6011f173"
+kind: procedure
+intent: >-
+  Change persisted data safely against existing rows and live traffic: split
+  the change into expand/contract deploys, make each DDL statement online-safe,
+  run the backfill as a batched, resumable, idempotent job, decide what happens
+  to rows that do not fit, plan a rollback that never loses user-written data,
+  and verify the result with written queries. Deep branches cover SQLite table
+  rebuilds, serialized files, caches (versioned keys) and queues or topics
+  with in-flight messages.
+triggers:
+  - phrase: "schema change, new or dropped column or index, type change"
+    when: "a change alters the shape of a database table"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "backfill or one-off data fix"
+    when: "existing rows must be rewritten or corrected"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "stored file, cache value, serialized message or event schema change"
+    when: "a format that lives outside a database changes"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "rename a column or table"
+    when: "a rename is requested; it is never one step"
+    depth: 1
+    source: {file: SKILL.md, section: The expand/contract order}
+  - phrase: "add NOT NULL, foreign key or check constraint on a large table"
+    when: "a constraint must be added without a full validation lock"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "build an index online"
+    when: "an index is added to a table with live traffic"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "SQLite change other than rename, add column or drop column"
+    when: "the engine is SQLite and a type, constraint or default changes"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "down migration that drops a column with new data"
+    when: "a rollback step would destroy data written by users"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "rows with nulls, duplicates, bad encodings or orphans"
+    when: "real data may not fit the new type or constraint"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "change a cache value shape"
+    when: "a cache entry changes and old and new code share the cache"
+    depth: 1
+    source: {file: SKILL.md, section: Non-database data}
+  - phrase: "queue or topic message format change"
+    when: "in-flight messages are read by new code or new messages by old code"
+    depth: 1
+    source: {file: SKILL.md, section: Non-database data}
+skill_links:
+  - type: composes_with
+    target: tdd
+    reason: "SKILL.md step 8 names tdd for behavior changes in the application code that accompany the migration."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished migration against its plan before the report."
+  - type: composes_with
+    target: debug
+    when: ["a migration, backfill or verification query fails for an unknown reason"]
+    reason: "debug finds the cause of a failing migration step."
+  - type: conflicts_with
+    target: schema-design-relational
+    when: ["the task designs a new relational data model"]
+    reason: "SKILL.md says not to use data-migrations for the design of a new data model; schema-design-relational owns it."
+  - type: conflicts_with
+    target: schema-design-nosql
+    when: ["the task designs a new document or key-value data model"]
+    reason: "SKILL.md routes new NoSQL model design to schema-design-nosql."
+  - type: conflicts_with
+    target: schema-design-graph
+    when: ["the task designs a new graph data model"]
+    reason: "SKILL.md routes new graph model design to schema-design-graph."
+  - type: composes_with
+    target: api-contracts
+    when: ["the stored format is also an API payload or event schema"]
+    reason: "api-contracts governs the wire contract that a message or event schema change must keep compatible."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the current schema, every reader and writer, and the size of the data."
+    entry_conditions: ["a change alters persisted data"]
+    exit_conditions: ["readers, writers and table sizes are listed with sources"]
+    steps:
+      - id: read-current-state
+        when: "a change alters persisted data"
+        do: "Find the real schema and every reader and writer of the data, including jobs, reports, exports, other services and raw SQL strings."
+        check: "a list of readers and writers with paths exists"
+        source: {file: SKILL.md, section: Workflow}
+      - id: size-the-data
+        when: "the affected tables are known"
+        do: "Find or estimate the row count and write rate of each affected table and say where the number comes from; assume large if unknown."
+        check: "each table has a size with a source, or the design states it assumes a large table"
+        needs: [read-current-state]
+        source: {file: SKILL.md, section: Workflow}
+  - id: plan
+    type: REASON
+    goal: "Choose expand/contract steps and make each DDL statement online-safe."
+    entry_conditions: ["readers, writers and sizes are known"]
+    exit_conditions: ["a numbered step list with lock notes and rollback notes exists"]
+    steps:
+      - id: choose-steps
+        when: "the data sizes are known"
+        do: "Write the expand/contract steps as a numbered list with, for each step, the change, why it is safe with the previous code running, and how to roll it back."
+        check: "each step has a safety reason and a rollback note"
+        needs: [size-the-data]
+        source: {file: SKILL.md, section: The expand/contract order}
+      - id: online-safe-ddl
+        when: "the steps contain DDL statements"
+        do: "Check each statement against the engine's locking behavior: nullable or constant-default columns, online index builds, NOT VALID constraints, a new column instead of an in-place type change, a lock timeout, and the SQLite table rebuild where needed."
+        check: "each statement has a note on what it locks and for how long, and a lock timeout is set"
+        needs: [choose-steps]
+        source: {file: SKILL.md, section: Workflow}
+      - id: handle-misfit-rows
+        when: "a backfill or a stricter constraint touches existing rows"
+        do: "Query for nulls, duplicates, bad encodings, orphans and out-of-range values, and write a decision for each case: convert, default, quarantine or stop and ask."
+        check: "each bad-row case has a written decision; a case that loses or changes user data went to the orchestrator as QUESTION:"
+        needs: [read-current-state]
+        source: {file: SKILL.md, section: Workflow}
+      - id: plan-rollback
+        when: "the step list exists"
+        do: "Write what rolling back means for each step; keep old values until the contract step and put destructive steps last with a restore-checked backup."
+        check: "no point in the order loses data written by users"
+        needs: [choose-steps]
+        source: {file: SKILL.md, section: Workflow}
+      - id: non-database-order
+        when: "the changed data is a file, cache value, message or event"
+        do: "Deploy readers that accept both formats first, then writers of the new one, then remove the old reader; version cache keys; keep both formats working for in-flight queue messages."
+        check: "readers accept old and new formats before any writer changes"
+        needs: [choose-steps]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Non-database data}
+  - id: act
+    type: ACT
+    goal: "Write the migrations and the backfill job."
+    entry_conditions: ["the step list, lock notes, bad-row decisions and rollback plan exist"]
+    exit_conditions: ["migration files and a backfill job exist"]
+    steps:
+      - id: write-backfill
+        when: "existing rows must be copied or fixed"
+        do: "Write the backfill as a batched job in key order with committed batches, saved progress, idempotent updates, throttling and a dry-run mode, kept out of the schema migration when large."
+        check: "the dry run prints the row count and a second real run changes 0 rows"
+        needs: [online-safe-ddl, handle-misfit-rows]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the migration and the result on realistic data."
+    entry_conditions: ["the migration files exist"]
+    exit_conditions: ["tests and verification queries pass on representative rows"]
+    steps:
+      - id: test-realistic-data
+        when: "the migration files exist"
+        do: "Run the migrations up on a database with representative and bad rows, run the old and the new code against the expanded schema, and run down then up where the tool supports it."
+        check: "the migration and test commands exit 0 with old code and new code"
+        needs: [online-safe-ddl]
+        source: {file: SKILL.md, section: Workflow}
+      - id: verify-result
+        when: "the backfill has run on test data"
+        do: "Compare row counts, a checksum or sample of old and new values, the count of unconverted rows and the constraint validation, and write the queries into the PR or runbook."
+        check: "the unconverted row count is 0 and the verification queries are written down"
+        needs: [test-realistic-data]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: report
+    type: FINALIZE
+    goal: "Report the steps, the deploy of each step and the rollback path."
+    entry_conditions: ["verification queries ran"]
+    exit_conditions: ["the DONE report holds all required items"]
+    steps:
+      - id: report-migration
+        when: "verification passed"
+        do: "Report the steps and the deploy of each, the lock notes, the backfill command and dry-run output, the verification queries and the rollback path; name any step that waits for a release cycle."
+        check: "the DONE message holds all 5 items and does not run the contract step in the same change"
+        needs: [verify-result, plan-rollback]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: other
+    severity: low
+    detail: "The skill says to use the docs tool for exact migration-tool behavior, but names no docs skill or command for the worker to call."
+  - code: untriggered_step
+    severity: low
+    detail: "The non-database data order has no trigger in the description; a file, cache or queue format change is named in the description only as a file or message format change."
+    target: non-database-order
+  - code: other
+    severity: low
+    detail: "The review checklist at the end repeats the workflow checks but has no step that runs it before the report."
+    target: report-migration

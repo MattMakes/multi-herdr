@@ -1,0 +1,240 @@
+schema_version: 1
+skill: godot-export-pipeline
+source_digest: "sha256:7b6542112cdd9b2d257b4e511a5f7c41f1a310d91a6bdafc2b397d75a08cdad1"
+kind: reference
+intent: >-
+  Reference for exporting and distributing Godot 4.3+ games: export presets,
+  per-platform settings, CLI export through the gd wrapper, GitHub Actions
+  CI, versioning, itch.io and Steam, Shader Baker and native Windows resource
+  editing. Deep branches in references cover feature tags and build size,
+  patch and DLC packs with EditorExportPlugin hooks and an export-all script,
+  desktop runtime, web runtime, console readiness and porting a mobile game
+  to desktop.
+triggers:
+  - phrase: "export a Godot game or set up export presets"
+    when: "the task creates or edits export_presets.cfg or exports a build"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Godot CI/CD with GitHub Actions"
+    when: "a workflow must export builds on push or tag"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "publish a Godot build to itch.io or Steam"
+    when: "a build must reach butler channels or Steam depots"
+    depth: 1
+    source: {file: SKILL.md, section: "6. Distribution: itch.io and Steam"}
+  - phrase: "Shader Baker or rcedit replacement"
+    when: "shader hitches on first render or Windows exe metadata needs setting"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Shader Baker (Godot 4.5+)}
+  - phrase: "feature tags, build variants or debug stripping"
+    when: "one codebase ships several build variants"
+    depth: 2
+    source: {file: references/feature-tags-and-build-size.md, section: Feature tags decide the variant at runtime}
+  - phrase: "export is larger than expected"
+    when: "a build size audit or export filter is needed"
+    depth: 2
+    source: {file: references/feature-tags-and-build-size.md, section: Find what makes a build large}
+  - phrase: "patch pack, DLC pack or --export-patch"
+    when: "a build needs runtime patches or DLC mounted with load_resource_pack"
+    depth: 2
+    source: {file: references/patch-packs-and-export-plugins.md, section: Mount a patch or DLC pack at runtime}
+  - phrase: "EditorExportPlugin or export every preset in one run"
+    when: "the export needs post-export hooks or a scripted multi-preset export"
+    depth: 2
+    source: {file: references/patch-packs-and-export-plugins.md, section: Hook into the export with EditorExportPlugin}
+  - phrase: "macOS notarization or signing and upload"
+    when: "a release needs signing, notarization or upload by the operator"
+    depth: 3
+    source: {file: references/patch-packs-and-export-plugins.md, section: "Signing, notarization and upload are the orchestrator's call"}
+  - phrase: "window modes, settings file, safe quit or focus loss on PC"
+    when: "the desktop build needs runtime behaviour players expect"
+    depth: 2
+    source: {file: references/desktop-runtime.md, section: Window modes}
+  - phrase: "store SDK behind a guard"
+    when: "the build must run without Steam or another store SDK present"
+    depth: 3
+    source: {file: references/desktop-runtime.md, section: Store SDKs behind a guard}
+  - phrase: "web build threads, hosting, saves or tab visibility"
+    when: "the project exports for the browser"
+    depth: 2
+    source: {file: references/web-runtime.md, section: Renderer and threads}
+  - phrase: "PWA updates or user gesture for audio and fullscreen"
+    when: "a web build needs update prompts or audio and mouse capture"
+    depth: 3
+    source: {file: references/web-runtime.md, section: Progressive web app updates}
+  - phrase: "console release or console-ready review"
+    when: "a console port is planned or a porting partner takes the project"
+    depth: 2
+    source: {file: references/console-targets.md, section: How a Godot game reaches a console}
+  - phrase: "port a mobile game to PC"
+    when: "a touch-first project gets a Windows, macOS or Linux build"
+    depth: 2
+    source: {file: references/mobile-to-desktop-port.md, section: Work order}
+skill_links:
+  - type: composes_with
+    target: godot-build-verify
+    reason: "the gd command in every export example runs through the godot-build-verify wrapper."
+  - type: composes_with
+    target: godot-testing
+    reason: "CI exports run beside the test jobs that godot-testing describes."
+  - type: composes_with
+    target: godot-optimization
+    reason: "pre-export performance checks belong to godot-optimization."
+  - type: composes_with
+    target: godot-responsive-ui
+    reason: "platform resolution settings and UI density for desktop come from godot-responsive-ui."
+  - type: composes_with
+    target: godot-input-handling
+    reason: "desktop runtime and console rules depend on input handling and controller rules."
+  - type: composes_with
+    target: godot-save-load
+    reason: "web saves and atomic console saves build on the save and load rules."
+  - type: composes_with
+    target: godot-scene-organization
+    reason: "the console hand-off checklist points to scene organization."
+  - type: composes_with
+    target: godot-mobile-development
+    reason: "Android and iOS export specifics live in godot-mobile-development; the port reference covers the reverse direction."
+topics:
+  - id: export-presets
+    title: "Export presets"
+    triggers: ["export_presets.cfg", "Add export preset", "runnable flag"]
+    summary: "Create presets in Project > Export, commit export_presets.cfg, keep secrets in env vars, and expect runnable to leave the file in Godot 4.7."
+    source: {file: SKILL.md, section: 1. Export Presets}
+  - id: platform-settings
+    title: "Platform-specific settings"
+    triggers: ["codesign", "notarization", "keystore", "COOP COEP headers"]
+    summary: "A table of the key setting per platform: Windows icon and signing, Linux chmod, macOS notarization, Web headers, Android keystore, iOS provisioning."
+    source: {file: SKILL.md, section: 2. Platform-Specific Settings}
+  - id: cli-export
+    title: "Export from the CLI"
+    triggers: ["--export-release", "--export-debug", "--export-pack", "PCKPacker"]
+    summary: "Run gd with --headless and a preset name that matches name= exactly; --export-pack ships data only, and PCKPacker.add_file_from_buffer needs 4.7."
+    source: {file: SKILL.md, section: 3. Export from CLI}
+  - id: ci-github-actions
+    title: "CI/CD with GitHub Actions"
+    triggers: ["setup-godot", "export.yml", "matrix presets"]
+    summary: "A matrix workflow exports Windows, Linux and Web, injects the git describe version, uploads artifacts and restores the Linux executable bit."
+    source: {file: references/ci-cd-github-actions.md, section: CI/CD with GitHub Actions}
+  - id: versioning
+    title: "Versioning"
+    triggers: ["application/config/version", "git describe", "inject_version"]
+    summary: "Read the version from project settings at runtime and inject it from git tags before export with sed or an EditorScript."
+    source: {file: SKILL.md, section: 5. Versioning}
+  - id: itch-steam
+    title: "itch.io and Steam distribution"
+    triggers: ["butler push", "BUTLER_API_KEY", "steamcmd", "GodotSteam"]
+    summary: "Push per-platform channels with Butler and a CI secret; Steam needs the SDK kept out of public repos, GodotSteam and depot configs."
+    source: {file: references/distribution-itch-steam.md, section: itch.io}
+  - id: shader-baker
+    title: "Shader Baker"
+    triggers: ["Shader Baker", "first-use shader stutter"]
+    summary: "Godot 4.5+ pre-compiles shaders at export from a preset option; no extra CLI flag is needed in CI."
+    source: {file: SKILL.md, section: 7. Shader Baker (Godot 4.5+)}
+  - id: windows-native-resources
+    title: "Windows native resource editing"
+    triggers: ["rcedit", "application/file_version", "company_name"]
+    summary: "Godot 4.5+ writes exe version, icon and company metadata from the preset, so rcedit steps can be removed."
+    source: {file: SKILL.md, section: 8. Windows Export — Native Resource Editing (Godot 4.5+)}
+  - id: export-checklist
+    title: "Export checklist"
+    triggers: ["export review", "release readiness"]
+    summary: "16 checks: templates, committed presets, secrets, preset names, output dirs, chmod, version, COOP and COEP, signing, artifacts, Butler key, Steam configs, Shader Baker."
+    source: {file: SKILL.md, section: 9. Checklist}
+  - id: feature-tags
+    title: "Feature tags and build variants"
+    triggers: ["OS.has_feature", "custom_features", "BuildFlags autoload"]
+    summary: "Decide variants at runtime with feature tags in one autoload; res:// is read-only in an export."
+    source: {file: references/feature-tags-and-build-size.md, section: Feature tags decide the variant at runtime}
+  - id: export-filters
+    title: "Export filters and texture compression"
+    triggers: ["exclude_filter", ".gdignore", "texture_format"]
+    summary: "Keep authoring files out of the pack and pick texture compression per target."
+    source: {file: references/feature-tags-and-build-size.md, section: Keep authoring files out of the pack}
+  - id: size-report
+    title: "Build size report"
+    triggers: ["size_report.gd", "large build"]
+    summary: "A headless script lists the largest files under res:// that no .gdignore excludes."
+    source: {file: references/feature-tags-and-build-size.md, section: Find what makes a build large}
+  - id: patch-packs
+    title: "Patch and DLC packs"
+    triggers: ["load_resource_pack", "--export-patch", "--patches"]
+    summary: "Mount packs with replace_files at runtime; build a patch against base.pck, and list every earlier pack for a second patch."
+    source: {file: references/patch-packs-and-export-plugins.md, section: Build a patch from the command line}
+  - id: export-plugin
+    title: "EditorExportPlugin hooks"
+    triggers: ["EditorExportPlugin", "build_info plugin"]
+    summary: "A plugin adds files or build info during export; plugin.cfg points script= at the plugin file."
+    source: {file: references/patch-packs-and-export-plugins.md, section: Hook into the export with EditorExportPlugin}
+  - id: export-all
+    title: "Export every preset in one run"
+    triggers: ["export_all.gd", "headless all presets"]
+    summary: "A SceneTree script walks the presets and exports each; run it with gd -s and a release or debug argument."
+    source: {file: references/patch-packs-and-export-plugins.md, section: Export every preset in one run}
+  - id: signing-upload-plan
+    title: "Signing, notarization and upload plan"
+    triggers: ["notarytool", "operator runs these"]
+    summary: "Signing, notarization and upload are operator steps; the reference lists the commands but a worker does not run them."
+    source: {file: references/patch-packs-and-export-plugins.md, section: "Signing, notarization and upload are the orchestrator's call"}
+  - id: desktop-window-settings
+    title: "Window modes and settings file"
+    triggers: ["DisplaySettings autoload", "window mode", "user:// settings"]
+    summary: "An autoload applies and saves window mode and display settings under user://."
+    source: {file: references/desktop-runtime.md, section: "A settings file under `user://`"}
+  - id: desktop-quit-focus
+    title: "Safe quit and focus loss"
+    triggers: ["quit_guard", "focus_guard", "stuck keys"]
+    summary: "Intercept quit to save first, and release held input when the window loses focus; launchers can drop to low-processor mode."
+    source: {file: references/desktop-runtime.md, section: Quit safely}
+  - id: store-sdk-guard
+    title: "Store SDK guard"
+    triggers: ["StoreService autoload", "SDK missing"]
+    summary: "Wrap the store SDK in an autoload that does nothing when the SDK is absent, so non-store builds run."
+    source: {file: references/desktop-runtime.md, section: Store SDKs behind a guard}
+  - id: web-renderer-threads
+    title: "Web renderer, threads and hosting"
+    triggers: ["thread_model", "SharedArrayBuffer", "hosting checklist"]
+    summary: "Pick a renderer and threading mode, and check that the host sends the cross-origin headers."
+    source: {file: references/web-runtime.md, section: Hosting checklist}
+  - id: web-saves-visibility
+    title: "Web saves and tab visibility"
+    triggers: ["localStorage wrapper", "tab_visibility"]
+    summary: "Wrap localStorage so non-web builds still work, and pause when the tab is hidden."
+    source: {file: references/web-runtime.md, section: Saves on the web}
+  - id: web-gesture-pwa
+    title: "User gesture, links and PWA updates"
+    triggers: ["click_to_play", "pwa_updater", "audio autoplay"]
+    summary: "Fullscreen, mouse capture and audio need a click first; a PWA updater handles new versions."
+    source: {file: references/web-runtime.md, section: Progressive web app updates}
+  - id: console-readiness
+    title: "Console readiness"
+    triggers: ["TRC", "Lotcheck", "controller_watch", "safe_save"]
+    summary: "Official builds have no console templates; prepare controller-first input, disconnect pause, atomic saves and fixed budgets for the porting partner."
+    source: {file: references/console-targets.md, section: Hand-off checklist for the porting partner}
+  - id: mobile-to-desktop
+    title: "Mobile to desktop port"
+    triggers: ["input parity table", "graphics quality ladder", "UI density"]
+    summary: "Follow the work order, map touch to mouse and keyboard, scale UI density and add a graphics quality ladder."
+    source: {file: references/mobile-to-desktop-port.md, section: Work order}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md section 1 shows runnable=true while a 4.7 note says it left the file; the sample targets 4.3-4.6 only in prose, not in a label."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Fleet additions list at the end of SKILL.md names the 6 deep references but gives no trigger cue; they are reachable only by that list."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 3 documents --export-pack but the patch workflow with --export-patch appears only in references/patch-packs-and-export-plugins.md."
+    target: references/patch-packs-and-export-plugins.md
+  - code: missing_verify
+    severity: low
+    detail: "No step checks that an exported build runs; sections 3 and 4 export but never launch the result headless or confirm the artifact exists."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The signing and upload commands are an operator plan with no named skill or owner step in SKILL.md."
+    target: references/patch-packs-and-export-plugins.md

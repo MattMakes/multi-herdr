@@ -14,6 +14,11 @@ prefix_rule(
     justification = "herdr-fleet: read a catalog skill that the bundle does not hold",
 )
 prefix_rule(
+    pattern = ["horch", "skills", "search"],
+    decision = "allow",
+    justification = "herdr-fleet: find the skills and teammates that match a task text",
+)
+prefix_rule(
     pattern = ["horch", "skills", "path"],
     decision = "allow",
     justification = "herdr-fleet: print a stable path to a bundled skill or its script",
@@ -37,6 +42,11 @@ prefix_rule(
     pattern = ["horch", "ledger", "progress"],
     decision = "allow",
     justification = "herdr-fleet: record a milestone of the worker's task",
+)
+prefix_rule(
+    pattern = ["horch", "ledger", "step"],
+    decision = "allow",
+    justification = "herdr-fleet: report 1 step of a skill the worker's task loaded",
 )
 prefix_rule(
     pattern = ["horch", "ledger", "status"],

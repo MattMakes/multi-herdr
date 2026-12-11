@@ -1,0 +1,226 @@
+schema_version: 1
+skill: blender-pbr-materials
+source_digest: "sha256:19ad44bd9526c2e832d8e088da26479cd1046510aab76d4b7965c3f231ed58fa"
+kind: procedure
+intent: >-
+  Build or fix a physically based material in Blender 5.2 from a texture set
+  or a measured preset, using the metal/roughness rules, correct color
+  spaces, and engine-ready packing and normal conventions. Deep branches
+  cover filename-token map detection in scripts/build_pbr_material.py,
+  DirectX normal flipping, ORM splitting, AO routing to a glTF output group,
+  alpha and displacement modes, view transforms, and the measured sanity
+  checks in references/pbr-values.md.
+triggers:
+  - phrase: "create, fix or export a PBR material or texture set"
+    when: "the task builds or repairs a Blender material or exports textures for an engine"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "texture set to material"
+    when: "a folder of basecolor, normal, roughness, metallic or ORM maps must become a material"
+    depth: 1
+    source: {file: SKILL.md, section: Fast paths}
+  - phrase: "solid material from a measured preset"
+    when: "a plausible gold, iron, plastic, rubber, wood, glass or skin material is needed without textures"
+    depth: 1
+    source: {file: SKILL.md, section: Fast paths}
+  - phrase: "washed-out normals or wrong roughness"
+    when: "a render looks wrong because of a color space error on data maps"
+    depth: 1
+    source: {file: SKILL.md, section: The rules (violations are what make renders look "CG")}
+  - phrase: "DirectX versus OpenGL normal map"
+    when: "a normal map comes from Unreal or Substance DirectX or goes to Blender, glTF, Unity or Roblox"
+    depth: 1
+    source: {file: SKILL.md, section: The rules (violations are what make renders look "CG")}
+  - phrase: "ORM or Unity MaskMap channel packing for an engine"
+    when: "the target engine needs packed AO, roughness and metallic channels"
+    depth: 1
+    source: {file: SKILL.md, section: Engine export rules}
+  - phrase: "cutout or transparent material alpha mode"
+    when: "a foliage, hair card, glass or UI material needs an alpha mode"
+    depth: 1
+    source: {file: SKILL.md, section: Alpha}
+  - phrase: "height map displacement"
+    when: "a material needs real displacement or bump from a height map"
+    depth: 1
+    source: {file: SKILL.md, section: Displacement}
+  - phrase: "judge a material under AgX or Khronos PBR Neutral"
+    when: "the view transform changes how the albedo looks during review"
+    depth: 1
+    source: {file: SKILL.md, section: View transform (judge materials under the right one)}
+  - phrase: "metal base color below sRGB 180"
+    when: "a texture set shows dark metal pixels or a uniform roughness map"
+    depth: 2
+    source: {file: references/pbr-values.md, section: Sanity checks for a texture set}
+  - phrase: "measured F0 or albedo value for a named metal or dielectric"
+    when: "the task needs the linear or sRGB value of gold, copper, concrete, skin and similar"
+    depth: 2
+    source: {file: references/pbr-values.md, section: "Metals (base color = F0, metallic 1)"}
+  - phrase: "AO missing from glTF export"
+    when: "ambient occlusion must reach an exported glTF though Principled BSDF has no AO input"
+    depth: 2
+    source: {file: scripts/build_pbr_material.py}
+  - phrase: "map not detected by filename"
+    when: "a texture file suffix is not recognized or two files map to the same slot"
+    depth: 2
+    source: {file: scripts/build_pbr_material.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md says the execution model is in blender-core."
+  - type: composes_with
+    target: blender-texture-baking
+    when: ["the material uses procedural nodes that must reach an engine"]
+    reason: "procedural, Mix and math nodes export as nothing, so blender-texture-baking bakes them to a texture set."
+  - type: composes_with
+    target: blender-game-optimization
+    when: ["the asset is for a game engine"]
+    reason: "SKILL.md names blender-game-optimization for the draw-call cost of extra materials."
+  - type: composes_with
+    target: blender-export-pipelines
+    when: ["the material must leave Blender as glTF, FBX or another engine format"]
+    reason: "the engine export rules here feed the export step that blender-export-pipelines owns."
+  - type: similar_to
+    target: blender-texturing
+    reason: "both cover surface texture work in Blender; this skill owns PBR values and color spaces."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the target engine and the source of the surface data."
+    entry_conditions: ["a material must be created, fixed or exported"]
+    exit_conditions: ["the target engine and the source (texture set or preset) are named"]
+    steps:
+      - id: pick-source-and-target
+        when: "the task starts"
+        do: "Decide whether the material comes from a texture set or from a measured preset, and name the target engine (Blender render, glTF, Unreal, Unity or Roblox)."
+        check: "the notes name the source and the target engine"
+        source: {file: SKILL.md, section: Fast paths}
+  - id: reason
+    type: REASON
+    goal: "Choose values and conventions that obey the PBR rules."
+    entry_conditions: ["the source and the target are named"]
+    exit_conditions: ["metallic, albedo, color space, normal and packing choices are known"]
+    steps:
+      - id: apply-pbr-rules
+        when: "the source is chosen"
+        do: "Check the 7 rules: binary metallic, albedo without lighting, roughness variation, color spaces, default IOR, normal map convention, and AO placement."
+        check: "each of the 7 rules is satisfied or the exception is written down"
+        needs: [pick-source-and-target]
+        source: {file: SKILL.md, section: The rules (violations are what make renders look "CG")}
+      - id: look-up-measured-values
+        when: "a named metal or dielectric needs a base color or roughness range"
+        do: "Read the matching row in references/pbr-values.md and use its linear value for socket defaults or its sRGB value for textures."
+        check: "the chosen base color and roughness fall inside the table range"
+        needs: [pick-source-and-target]
+        optional: true
+        source: {file: references/pbr-values.md, section: "Dielectrics (metallic 0, IOR 1.5 unless noted)"}
+      - id: choose-engine-packing
+        when: "the target is an engine"
+        do: "Pick the map list, channel packing and normal convention from the engine export table."
+        check: "packing and normal convention match the table row of the target engine"
+        needs: [pick-source-and-target]
+        optional: true
+        source: {file: SKILL.md, section: Engine export rules}
+  - id: build
+    type: ACT
+    goal: "Create the material with the correct color spaces and wiring."
+    entry_conditions: ["the conventions are chosen"]
+    exit_conditions: ["the material exists with Principled BSDF inputs set or wired"]
+    steps:
+      - id: run-build-script
+        when: "a texture set or a preset is the source"
+        do: "Run blender -b with scripts/build_pbr_material.py and --name plus --textures or --preset (optionally --color, --objects, --tile, --alpha, --displacement, --save)."
+        check: "the script prints the found maps or the preset name and the material exists on the objects"
+        needs: [apply-pbr-rules]
+        source: {file: scripts/build_pbr_material.py}
+      - id: set-alpha-mode
+        when: "the surface needs cutout or true transparency"
+        do: "Set mat.surface_render_method to DITHERED for cutout or BLENDED for true transparency and connect Alpha."
+        check: "the material shows the chosen alpha mode and the Alpha socket is linked"
+        needs: [run-build-script]
+        optional: true
+        source: {file: SKILL.md, section: Alpha}
+      - id: wire-displacement
+        when: "a height map must displace the surface"
+        do: "Link the height map through a Displacement node to the Material Output and set mat.displacement_method (BUMP, BOTH or DISPLACEMENT) with midlevel 0.5 for 8-bit or 0 for 32-bit EXR."
+        check: "the Displacement node reaches the Material Output and the method is set"
+        needs: [run-build-script]
+        optional: true
+        source: {file: SKILL.md, section: Displacement}
+      - id: bake-procedural-nodes
+        when: "the material uses procedural, Mix or math nodes and the target is an engine"
+        do: "Bake the procedural setup to a texture set with blender-texture-baking before export."
+        check: "only image-texture to BSDF chains remain in the material"
+        needs: [run-build-script]
+        optional: true
+        source: {file: SKILL.md, section: Procedural → texture}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the textures and values are physically plausible."
+    entry_conditions: ["the material is built"]
+    exit_conditions: ["the sanity checks pass under the right view transform"]
+    steps:
+      - id: run-sanity-checks
+        when: "the material is built from a texture set"
+        do: "Check average base color luminance, metal base color above sRGB 180, roughness variation, and the normal map average near (128, 128, 255), using img.pixels.foreach_get with numpy."
+        check: "every sanity check passes or the failing map is fixed"
+        needs: [run-build-script]
+        report_skip_reason: true
+        source: {file: references/pbr-values.md, section: Sanity checks for a texture set}
+      - id: judge-view-transform
+        when: "the material is reviewed visually"
+        do: "Set scene.view_settings.view_transform to Khronos PBR Neutral for asset review or Standard for pixel-exact textures, not an extreme AgX or Filmic look."
+        check: "the view transform matches the review purpose"
+        needs: [run-build-script]
+        optional: true
+        source: {file: SKILL.md, section: View transform (judge materials under the right one)}
+  - id: recover
+    type: RECOVER
+    goal: "Repair the usual material bugs."
+    entry_conditions: ["a sanity check or a visual review fails"]
+    exit_conditions: ["the failing cause is fixed and the check passes"]
+    steps:
+      - id: fix-color-space
+        when: "normals look washed out or roughness looks wrong"
+        do: "Set image.colorspace_settings.name to Non-Color for data maps and sRGB for Base Color and Emission before baking or export; change a shared image once."
+        check: "every data map image reports Non-Color"
+        needs: [run-sanity-checks]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: fix-normal-convention
+        when: "lighting on the normal map looks inverted in the target engine"
+        do: "Flip the green channel when converting between DirectX and OpenGL (pass dx_normal or use the _dx detection) and keep the same tangent basis."
+        check: "the normal map convention matches the target engine"
+        needs: [run-sanity-checks]
+        optional: true
+        source: {file: SKILL.md, section: The rules (violations are what make renders look "CG")}
+  - id: finalize
+    type: FINALIZE
+    goal: "Leave an engine-ready material."
+    entry_conditions: ["the material passes the checks"]
+    exit_conditions: ["the file is saved and the export rules are met"]
+    steps:
+      - id: confirm-export-rules
+        when: "the material is for an engine"
+        do: "Confirm one material per texture set, power-of-two sizes, PNG or TGA for data maps, and save the .blend with --save."
+        check: "texture sizes are powers of two and no normal map is JPEG"
+        needs: [run-sanity-checks]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Engine export rules}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md says build_pbr_material.py routes AO to glTF, but the AO group is wired only when an AO map or an ORM map is present."
+    target: scripts/build_pbr_material.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the preset list and the pixel sanity checks that live in references/pbr-values.md."
+    target: references/pbr-values.md
+  - code: missing_verify
+    severity: low
+    detail: "The body has no verification step for the final engine export; the sanity checks cover textures only."
+    target: confirm-export-rules
+  - code: other
+    severity: low
+    detail: "The script docstring lists a single-letter filename token table (d, a, r, m, n, e, h) that can match unrelated files."
+    target: scripts/build_pbr_material.py

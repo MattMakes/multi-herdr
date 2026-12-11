@@ -1,0 +1,224 @@
+schema_version: 1
+skill: godot-3d-essentials
+source_digest: "sha256:216c6446170c6b3fb8286b7701bc9531bbbcaae38dfc48d2cf05f1cf264b72c1"
+kind: reference
+intent: >-
+  Reference for 3D systems in Godot 4.3+: materials and transparency, lights
+  and shadows, environment and tonemap, global illumination, fog, decals,
+  LOD, culling and MultiMesh, renderer choice and common pitfalls. Deep
+  branches in the fleet references cover the shadowed-light budget, cascade
+  splits, VoxelGI and LightmapGI bake rules with shadowmask, a day-night
+  cycle, zone environment blends, instance uniforms, overlay passes,
+  triplanar mapping, vertex wind, subsurface scattering, dither distance
+  fade, Z-fighting, GridMap building from code with MeshLibrary checks and
+  marker tiles, GridMap navigation, and baking CSG to static meshes.
+triggers:
+  - phrase: "3D material, light, shadow or environment in Godot"
+    when: "the task sets up or tunes 3D rendering in a Godot 4.3+ project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "global illumination, fog, decals or LOD"
+    when: "the task adds GI, fog, decals, LOD or occlusion culling to a 3D scene"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose a renderer for the look"
+    when: "the target platform or the GI and fog features decide Forward+, Mobile or Compatibility"
+    depth: 1
+    source: {file: SKILL.md, section: 9. Renderer Comparison}
+  - phrase: "scene is black or shadows look wrong"
+    when: "a 3D scene shows black output, shadow acne, peter-panning or invisible decals"
+    depth: 1
+    source: {file: SKILL.md, section: 10. Common Pitfalls}
+  - phrase: "AreaLight3D, GridMap octants or CSG autosmooth"
+    when: "the project targets Godot 4.7 and uses the new 3D node features"
+    depth: 1
+    source: {file: SKILL.md, section: 1. 3D Coordinate System & Core Nodes}
+  - phrase: "how many shadowed lights a scene can afford"
+    when: "a scene has many lights, a shadow atlas flicker or a lighting cost problem"
+    depth: 2
+    source: {file: references/lighting-budget-and-bakes.md, section: The light budget}
+  - phrase: "sun cascade splits as fractions"
+    when: "outdoor sun shadows blur or pop at distance"
+    depth: 2
+    source: {file: references/lighting-budget-and-bakes.md, section: Cascade splits for the sun}
+  - phrase: "VoxelGI leaks or LightmapGI shadowmask"
+    when: "a baked GI scene leaks light through thin walls or needs baked sun shadows"
+    depth: 2
+    source: {file: references/lighting-budget-and-bakes.md, section: VoxelGI and LightmapGI rules}
+  - phrase: "day-night cycle or zone-based environment"
+    when: "lighting or environment must change over time or by area"
+    depth: 2
+    source: {file: references/lighting-budget-and-bakes.md, section: A day-night cycle}
+  - phrase: "instance uniforms or hit flash overlay pass"
+    when: "many meshes need per-instance variation or a flash or outline without new materials"
+    depth: 2
+    source: {file: references/materials-advanced.md, section: Overlay passes for hit flashes and outlines}
+  - phrase: "triplanar mapping, vertex wind or subsurface scattering"
+    when: "a material needs world-space texturing, foliage sway or skin and wax softness"
+    depth: 2
+    source: {file: references/materials-advanced.md, section: Triplanar mapping}
+  - phrase: "Z-fighting or dither distance fade"
+    when: "surfaces flicker at far depth or distant props must fade without transparent sorting"
+    depth: 2
+    source: {file: references/materials-advanced.md, section: Z-fighting}
+  - phrase: "GridMap placement and rotation from code"
+    when: "a level is built or edited with GridMap cells at runtime"
+    depth: 2
+    source: {file: references/gridmap-and-csg.md, section: Cells from code}
+  - phrase: "MeshLibrary item without collision"
+    when: "a MeshLibrary needs a check for missing collision shapes"
+    depth: 2
+    source: {file: references/gridmap-and-csg.md, section: "MeshLibrary: the tile set of a GridMap"}
+  - phrase: "bake CSG to a static mesh"
+    when: "greybox CSG geometry must ship as a MeshInstance3D with a collider"
+    depth: 2
+    source: {file: references/gridmap-and-csg.md, section: Bake CSG to a static mesh}
+skill_links:
+  - type: composes_with
+    target: godot-shader-basics
+    reason: "SKILL.md sends spatial shaders and post-processing to godot-shader-basics."
+  - type: composes_with
+    target: godot-optimization
+    reason: "SKILL.md sends 3D performance tuning to godot-optimization."
+  - type: composes_with
+    target: godot-camera-system
+    reason: "SKILL.md sends Camera3D follow and transitions to godot-camera-system."
+  - type: composes_with
+    target: godot-physics-system
+    reason: "SKILL.md sends 3D collision shapes and raycasting to godot-physics-system."
+  - type: composes_with
+    target: godot-player-controller
+    reason: "SKILL.md sends CharacterBody3D movement to godot-player-controller."
+  - type: composes_with
+    target: godot-animation-system
+    reason: "SKILL.md sends AnimationTree and 3D animation blending to godot-animation-system."
+  - type: composes_with
+    target: godot-scene-files
+    reason: "gridmap-and-csg.md names godot-scene-files for node owners when it saves baked CSG into a PackedScene."
+  - type: similar_to
+    target: godot-2d-essentials
+    reason: "godot-2d-essentials is the 2D counterpart for the same core-node coverage."
+topics:
+  - id: coordinate-system
+    title: "Coordinate system and core nodes"
+    triggers: ["right-handed Y up", "-Z forward", "3D node list"]
+    summary: "Godot is right-handed with Y up and 1 unit as 1 meter; cameras and lights face -Z; 4.7 adds GridMap octant queries and CSG autosmooth."
+    source: {file: SKILL.md, section: 1. 3D Coordinate System & Core Nodes}
+  - id: materials
+    title: "Materials and transparency"
+    triggers: ["StandardMaterial3D", "ORMMaterial3D", "alpha scissor", "material duplicate"]
+    summary: "Use StandardMaterial3D for PBR; prefer Alpha Scissor or Alpha Hash over plain Alpha; duplicate a material for a per-instance change."
+    source: {file: SKILL.md, section: 2. Materials}
+  - id: lighting
+    title: "Lights and shadows"
+    triggers: ["DirectionalLight3D", "shadow_normal_bias", "AreaLight3D", "bake mode"]
+    summary: "Keep the sun shadow distance at 50 to 100 m, use shadow_normal_bias against acne, and pick a bake mode; AreaLight3D is 4.7+ and costly in Forward+."
+    source: {file: SKILL.md, section: 3. Lighting}
+  - id: environment
+    title: "Environment and post-processing"
+    triggers: ["WorldEnvironment", "tonemap", "glow", "SSR", "roughness_layers"]
+    summary: "Set sky and tonemap on the Environment resource; glow runs before tonemapping from 4.6 and 4.7 changes the roughness_layers default to 8."
+    source: {file: SKILL.md, section: 4. Environment & Post-Processing}
+  - id: global-illumination
+    title: "Global illumination"
+    triggers: ["SDFGI", "VoxelGI", "LightmapGI", "ReflectionProbe", "bent normal map"]
+    summary: "Pick one GI method for the scene size and renderer; 4.5+ adds specular occlusion and a Bent Normal slot."
+    source: {file: SKILL.md, section: 5. Global Illumination}
+  - id: fog
+    title: "Fog"
+    triggers: ["volumetric fog", "FogVolume", "height fog", "use_legacy_blending"]
+    summary: "Depth and height fog work in every renderer, volumetric fog needs Forward+, and 4.7 blends it by transmittance."
+    source: {file: SKILL.md, section: 6. Fog}
+  - id: decals
+    title: "Decals"
+    triggers: ["Decal node", "bullet hole", "decal limits"]
+    summary: "A Decal projects a texture onto surfaces in its box; spawn from code and respect the per-renderer decal limits."
+    source: {file: SKILL.md, section: 7. Decals}
+  - id: lod-culling
+    title: "LOD, culling and MultiMesh"
+    triggers: ["mesh LOD", "VisibilityRange", "OccluderInstance3D", "MultiMeshInstance3D"]
+    summary: "Use automatic mesh LOD, manual visibility ranges, baked occlusion culling and MultiMesh for thousands of identical meshes."
+    source: {file: SKILL.md, section: "8. Optimization — LOD, Culling, MultiMesh"}
+  - id: renderer-comparison
+    title: "Renderer comparison"
+    triggers: ["Forward+ vs Mobile vs Compatibility", "SDFGI renderer support"]
+    summary: "Only Forward+ has SDFGI and volumetric fog; Compatibility drops most advanced lighting."
+    source: {file: references/renderer-comparison.md}
+  - id: common-pitfalls
+    title: "Common pitfalls"
+    triggers: ["black scene", "shadow acne", "peter-panning", "invisible MultiMesh"]
+    summary: "A symptom, cause and fix table for the usual 3D rendering failures."
+    source: {file: references/common-pitfalls.md}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["3D scene review", "3D setup done"]
+    summary: "18 checks from camera, light and WorldEnvironment through GI choice, LOD, culling and the 4.5 to 4.7 upgrade re-checks."
+    source: {file: SKILL.md, section: 11. Implementation Checklist}
+  - id: light-budget
+    title: "Light budget and distance fade"
+    triggers: ["shadowed light count", "shadow atlas", "distance_fade_enabled"]
+    summary: "Budget about 1 shadowed sun, 3 to 5 shadowed omni and 2 to 4 shadowed spot lights; keep ranges small and fade lights by distance."
+    source: {file: references/lighting-budget-and-bakes.md, section: The light budget}
+  - id: cascades-projectors
+    title: "Cascade splits and projector textures"
+    triggers: ["directional_shadow_split", "light_projector"]
+    summary: "Tune sun cascade splits as fractions of the shadow distance and use projector textures for cookie effects."
+    source: {file: references/lighting-budget-and-bakes.md, section: Cascade splits for the sun}
+  - id: gi-bake-rules
+    title: "VoxelGI and LightmapGI bake rules"
+    triggers: ["VoxelGI size", "light_bake_mode", "shadowmask_mode", "denoiser"]
+    summary: "Fit VoxelGI tightly, keep walls thicker than a voxel, set BAKE_DISABLED to keep a light out of a lightmap, and use shadowmask for baked far sun shadows."
+    source: {file: references/lighting-budget-and-bakes.md, section: VoxelGI and LightmapGI rules}
+  - id: day-night-zones
+    title: "Day-night cycle and zone blends"
+    triggers: ["day_night.gd", "environment_zone.gd"]
+    summary: "Drive the sun, sky and environment from one time value, and blend environment settings when the player enters a zone."
+    source: {file: references/lighting-budget-and-bakes.md, section: A day-night cycle}
+  - id: instance-uniforms-overlays
+    title: "Instance uniforms and overlay passes"
+    triggers: ["instance uniform", "next_pass", "material_overlay", "hit flash"]
+    summary: "Vary many instances without new materials by instance uniforms, and use overlay passes for hit flashes and outlines."
+    source: {file: references/materials-advanced.md, section: Vary instances without new materials}
+  - id: triplanar-wind-sss
+    title: "Triplanar, vertex wind and subsurface scattering"
+    triggers: ["triplanar", "vertex wind", "subsurf_scatter_enabled", "backlight"]
+    summary: "Triplanar mapping textures rocks without UVs, vertex wind sways foliage, and subsurface scattering is Forward+ only."
+    source: {file: references/materials-advanced.md, section: "Subsurface scattering (skin, wax, leaves)"}
+  - id: dither-fade-zfight
+    title: "Dither distance fade and Z-fighting"
+    triggers: ["DISTANCE_FADE_PIXEL_DITHER", "Camera3D near", "coplanar flicker"]
+    summary: "Dither fade keeps props opaque; fix Z-fighting by raising Camera3D.near first, then lowering far."
+    source: {file: references/materials-advanced.md, section: Z-fighting}
+  - id: mesh-library
+    title: "MeshLibrary checks and GridMap cells from code"
+    triggers: ["MeshLibrary collision check", "set_cell_item", "orthogonal index", "local_to_map"]
+    summary: "Check that every library item has a collision shape, place cells with a quarter-turn rotation around +Y, and convert between world and cell positions."
+    source: {file: references/gridmap-and-csg.md, section: Cells from code}
+  - id: marker-tiles-navigation
+    title: "Marker tiles and GridMap navigation"
+    triggers: ["marker tile spawner", "NavigationRegion3D GridMap", "bake_navigation"]
+    summary: "Swap marker tiles for gameplay scenes, and give a GridMap navigation by a bake or by per-item navigation meshes."
+    source: {file: references/gridmap-and-csg.md, section: Navigation on a GridMap}
+  - id: csg-baking
+    title: "CSG greybox and baking"
+    triggers: ["CSGCombiner3D", "manifold mesh", "csg_baker.gd"]
+    summary: "Use CSG for greybox only, never animate it, and bake the root CSG to a MeshInstance3D plus StaticBody3D before shipping."
+    source: {file: references/gridmap-and-csg.md, section: Bake CSG to a static mesh}
+  - id: godot-4-7-additions
+    title: "Godot 4.7 node additions"
+    triggers: ["cell_octant_size", "get_used_octants", "smoothing_angle"]
+    summary: "GridMap exposes octant queries for regional work and CSGShape3D gains autosmooth with a smoothing angle."
+    source: {file: references/godot-4.7-additions.md}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The three Fleet additions links at the end of SKILL.md are not tied to any step or section; a reader of sections 1 to 11 does not see the light budget, advanced materials or GridMap branches until the last lines."
+    target: references/lighting-budget-and-bakes.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 11 checklist has no item for the Fleet additions topics, such as the shadowed-light budget, the VoxelGI size rule or the MeshLibrary collision check."
+    target: implementation-checklist
+  - code: other
+    severity: low
+    detail: "The Z-fighting fix in materials-advanced.md changes Camera3D.near but does not link to godot-camera-system, which owns Camera3D setup."
+    target: references/materials-advanced.md

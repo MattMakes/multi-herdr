@@ -1,0 +1,204 @@
+schema_version: 1
+skill: blender-rendering
+source_digest: "sha256:0df0822ae9e34d49e3a33532d1641dfb32a42e273108532aa8b5624f9e192fba"
+kind: procedure
+intent: >-
+  Render a Blender 5.2 scene to stills, animations, turntables or multi-camera
+  batches with scripts/render_batch.py. SKILL.md holds the preset and GPU
+  defaults, the engine choice table, the Cycles quality levers, the color
+  management choice, the output format rules and the CLI render flags. Deep
+  branches are the 5.0 compositor node-group API, EXR multilayer passes,
+  frames-first video encoding, farm splitting with placeholders, headless
+  EEVEE and GPU limits, and firefly and caustic noise fixes.
+triggers:
+  - phrase: "render a still, animation or turntable"
+    when: "the task renders any image or frame sequence from a Blender scene"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "pick Cycles, EEVEE or Workbench"
+    when: "the task must choose a render engine"
+    depth: 1
+    source: {file: SKILL.md, section: Engine choice}
+  - phrase: "render fireflies or noisy glass and caustics"
+    when: "a render shows fireflies, noisy glass or caustics"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "choose AgX, Khronos PBR Neutral, Standard or ACES"
+    when: "the task sets the view transform or the display device"
+    depth: 1
+    source: {file: SKILL.md, section: "Color management (decide once per project)"}
+  - phrase: "export EXR multilayer with passes"
+    when: "the render feeds compositing or VFX and needs passes"
+    depth: 1
+    source: {file: SKILL.md, section: Output formats}
+  - phrase: "render several cameras in one run"
+    when: "the task renders shots from more than 1 camera"
+    depth: 1
+    source: {file: SKILL.md, section: One call}
+  - phrase: "5.0 compositor node group with Glare"
+    when: "the task builds a compositor tree through the 5.0 API"
+    depth: 2
+    source: {file: SKILL.md, section: "Compositor (5.0+ API)"}
+  - phrase: "render from the command line on a farm or in CI"
+    when: "the task renders with blender -b, splits frames across machines or runs without a GPU"
+    depth: 2
+    source: {file: SKILL.md, section: "CLI rendering (render farms, CI)"}
+  - phrase: "texture cache for texture-heavy scenes"
+    when: "a Cycles render runs out of memory on large textures"
+    depth: 2
+    source: {file: SKILL.md, section: "Cycles quality levers (ordered by impact)"}
+  - phrase: "transparent background render"
+    when: "the render needs alpha, including glass-only alpha"
+    depth: 2
+    source: {file: SKILL.md, section: Output formats}
+  - phrase: "render_batch.py run() from an MCP call"
+    when: "an agent calls the script as a Python module and not as a CLI"
+    depth: 2
+    source: {file: scripts/render_batch.py, section: run}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md names blender-core as the owner of the execution model that runs render_batch.py."
+  - type: composes_with
+    target: blender-lighting-lookdev
+    when: ["the scene has no camera or the lighting is not set"]
+    reason: "scene lighting and cameras are set there, and render_batch.py raises an error when the scene has no camera."
+  - type: composes_with
+    target: blender-geometry-nodes
+    when: ["the compositor Glare or other node sockets must be described"]
+    reason: "its gn_builder.py --describe lists the input sockets of the 5.0 compositor nodes."
+  - type: similar_to
+    target: blender-baking
+    reason: "both use Cycles; blender-baking writes baked maps and this skill writes rendered images."
+  - type: similar_to
+    target: blender-texture-baking
+    reason: "both use Cycles; blender-texture-baking writes baked texture maps and this skill writes rendered images."
+  - type: composes_with
+    target: blender-video-editing
+    when: ["rendered frames must be encoded or edited into a video"]
+    reason: "SKILL.md says to render frames first, then encode with FFmpeg or the VSE."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the engine, the preset and the color management before a render."
+    entry_conditions: ["the scene is built and lit"]
+    exit_conditions: ["engine, preset, view transform and output format are chosen"]
+    steps:
+      - id: choose-engine
+        when: "the engine is not set"
+        do: "Pick CYCLES for final quality, BLENDER_EEVEE for look-dev and previews, or BLENDER_WORKBENCH for playblasts."
+        check: "the engine id is 1 of CYCLES, BLENDER_EEVEE or BLENDER_WORKBENCH"
+        source: {file: SKILL.md, section: Engine choice}
+      - id: choose-color-management
+        when: "the project has no decided view transform"
+        do: "Pick AgX, Khronos PBR Neutral, Standard or ACES once per project and set global brightness with exposure."
+        check: "1 view transform is chosen and the choice is passed with --view"
+        needs: [choose-engine]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Color management (decide once per project)"}
+      - id: check-camera
+        when: "the render starts"
+        do: "Confirm the scene has a camera or name the cameras with --cameras."
+        check: "scene.camera is set, or every --cameras name is an object in the file"
+        source: {file: scripts/render_batch.py, section: run}
+  - id: render
+    type: ACT
+    goal: "Run render_batch.py with the chosen options."
+    entry_conditions: ["engine, preset and camera are known"]
+    exit_conditions: ["the script printed a JSON line with the written files"]
+    steps:
+      - id: run-render-batch
+        when: "the options are chosen"
+        do: "Run scripts/render_batch.py -- with --engine, --preset, --res, --out, --format and --frames or --cameras."
+        check: "the script prints @@JSON@@ with files and sec_per_image"
+        needs: [choose-engine, check-camera]
+        source: {file: SKILL.md, section: One call}
+      - id: build-compositor
+        when: "the render needs post effects in the compositor"
+        do: "Create a CompositorNodeTree, assign it to scene.compositing_node_group, link Render Layers to the Group Output and set options through input sockets."
+        check: "the group output is linked and no Composite node is used"
+        needs: [check-camera]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Compositor (5.0+ API)"}
+      - id: render-by-cli
+        when: "the render runs on a farm or in CI"
+        do: "Run blender -b with -E, -o, -F, -s, -e and -a, pass --cycles-device after --, and split frames with -s and -e or with placeholders and no overwrite."
+        check: "each machine writes its own frame range to the shared output path"
+        needs: [choose-engine]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "CLI rendering (render farms, CI)"}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm the output files exist and the noise is acceptable."
+    entry_conditions: ["the render finished"]
+    exit_conditions: ["every listed file exists and the image has no fireflies or heavy noise"]
+    steps:
+      - id: verify-output
+        when: "the render finished"
+        do: "Read the JSON result and confirm ok is true, every file in files exists and the res and view match the plan."
+        check: "ok is true and each path in files exists on disk"
+        needs: [run-render-batch]
+        report_skip_reason: true
+        source: {file: scripts/render_batch.py, section: run}
+  - id: recover
+    type: RECOVER
+    goal: "Fix noise, a missing GPU or a failed encode."
+    entry_conditions: ["the render shows noise or an error"]
+    exit_conditions: ["the cause is fixed and the render runs again"]
+    steps:
+      - id: reduce-noise
+        when: "the image has fireflies or noisy glass"
+        do: "Use adaptive sampling and denoise first, clamp indirect, set blur_glossy, enlarge lights, raise transmission bounces, or use Thin Wall for windows."
+        check: "the re-render shows no fireflies at the same sample count"
+        needs: [verify-output]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: handle-no-gpu
+        when: "the machine has no GPU"
+        do: "Use Cycles on the CPU with --device CPU or use Workbench, because EEVEE needs a GPU context even in the background."
+        check: "the JSON result shows device CPU or the engine is BLENDER_WORKBENCH"
+        needs: [choose-engine]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Encode video from frames and report the files."
+    entry_conditions: ["the frames exist"]
+    exit_conditions: ["the report lists files, resolution and seconds per image"]
+    steps:
+      - id: encode-video
+        when: "the delivery is a video"
+        do: "Render frames as PNG or EXR first and encode them with FFmpeg or the VSE; use direct MP4 only for previews."
+        check: "the video file exists and the frame files are kept"
+        needs: [verify-output]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output formats}
+      - id: report-files
+        when: "the render passed verification"
+        do: "Report the written files, resolution, view transform, device and seconds per image."
+        check: "the report holds all 5 items"
+        needs: [verify-output]
+        report_skip_reason: true
+        source: {file: scripts/render_batch.py, section: run}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md says Cycles 512 spp for final but gives the product preset only 1024 spp and a 0.005 threshold in the script; the body states the threshold as 0.01 for final and does not give the product threshold."
+    target: run-render-batch
+  - code: untriggered_step
+    severity: low
+    detail: "The EXR_MULTI pass list (Denoising Data, Cryptomatte, AO, Mist, Z) is named but no step enables the passes; render_batch.py sets the format and does not add passes."
+    target: run-render-batch
+  - code: other
+    severity: low
+    detail: "scripts/_bpyx.py says run_in_blender.py parses its output line; that script lives in blender-core and the body names no command to run it."
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the 5.0 compositor API or the CLI farm branch, which sit deep in the body."
+    target: build-compositor

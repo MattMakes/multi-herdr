@@ -1,0 +1,225 @@
+schema_version: 1
+skill: godot-scene-files
+source_digest: "sha256:225ed3cecb9b2f612adeb8d47ea6771cee8c9425a68dd114f6b05502e0ba5d9b"
+kind: procedure
+intent: >-
+  Change a Godot 4.7 .tscn or .tres file safely, by text edit or by a
+  SceneTree build script, then prove the change with the scene check and a
+  value read-back. Deep branches in references/worked-example.md cover
+  autoload scripts in a builder, instanced-scene overrides, misspelled
+  properties and an engine-made UID on demand. references/fleet-additions.md
+  covers the 4.6 unique_id format change.
+triggers:
+  - phrase: "edit or generate a .tscn or .tres file"
+    when: "the task changes a Godot scene or resource text file"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "scene load prints Parse Error, non-existent resource or has vanished"
+    when: "a scene load fails or prints a missing resource or parent error"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "build a new scene by script"
+    when: "the scene is new or has more than a few nodes"
+    depth: 1
+    source: {file: SKILL.md, section: Change a scene by script}
+  - phrase: "node missing from the saved scene"
+    when: "a generated node is absent because owner was not set"
+    depth: 1
+    source: {file: SKILL.md, section: Do this first}
+  - phrase: "need a stable uid:// now"
+    when: "another file must reference the scene by UID"
+    depth: 2
+    source: {file: references/worked-example.md, section: 6. A UID on demand}
+  - phrase: "builder script names an autoload"
+    when: "a build script sets a script that uses an autoload and the saved node has no script"
+    depth: 2
+    source: {file: references/worked-example.md, section: 1b. A script that names an autoload}
+  - phrase: "override a node of an instanced scene"
+    when: "a scene must change a property of a node inside an instanced scene"
+    depth: 2
+    source: {file: references/worked-example.md, section: 3. Override a node of an instanced scene}
+  - phrase: "misspelled property loads with no message"
+    when: "a text edit of a property must be proven"
+    depth: 2
+    source: {file: references/worked-example.md, section: 5. Read the values back}
+  - phrase: "load_steps or unique_id in a 4.6 scene"
+    when: "the task adds nodes by text or asks about the header format"
+    depth: 2
+    source: {file: references/fleet-additions.md, section: Scene format since 4.6}
+skill_links:
+  - type: depends_on
+    target: godot-build-verify
+    reason: "it gives the engine path, the gd helper, the parse check, the tests and the smoke run that this skill calls."
+  - type: composes_with
+    target: godot-scene-organization
+    when: ["the task decides how to split a game into scenes"]
+    reason: "godot-scene-organization decides the scene split; this skill edits the files safely."
+  - type: depends_on
+    target: godot-project-context
+    reason: "the engine version and main scene come from .agents/godot-project-context.md."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "the build, check and read-back scripts all run headless."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the engine, the helper and the safe state of the project."
+    entry_conditions: ["the task changes a .tscn or .tres file"]
+    exit_conditions: ["the context file is read, the gd helper is set and no editor has the project open"]
+    steps:
+      - id: read-context
+        when: "the task starts"
+        do: "Read .agents/godot-project-context.md for the engine version and main scene; for a new project use the version and scene in the brief and say so in DONE:."
+        check: "the engine version and main scene are known"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Inputs}
+      - id: set-up-gd
+        when: "the context is known"
+        do: "Set the engine path and the gd helper from godot-build-verify, with HOME=$PWD/.godot/horch-home."
+        check: "gd --version runs headless"
+        needs: [read-context]
+        source: {file: SKILL.md, section: Inputs}
+      - id: close-editor
+        when: "the scene may be open in an editor"
+        do: "Check that the operator's editor does not have the project open; report BLOCKED: when it does."
+        check: "no editor has this project open"
+        needs: [set-up-gd]
+        source: {file: SKILL.md, section: Rules}
+  - id: reason
+    type: REASON
+    goal: "Choose text edit or build script and keep the rules."
+    entry_conditions: ["the project is safe to edit"]
+    exit_conditions: ["the method is chosen and no rule forbids the edit"]
+    steps:
+      - id: choose-method
+        when: "the change is planned"
+        do: "Build by script for a new scene or more than a few nodes; edit by text for a small change to an existing scene."
+        check: "1 method is named for each scene"
+        needs: [close-editor]
+        source: {file: SKILL.md, section: Do this first}
+      - id: check-forbidden
+        when: "the method is chosen"
+        do: "Confirm that no edit touches .godot/, .import, .uid, .res or .scn files and that no uid:// or unique_id is typed."
+        check: "the file list holds only .tscn, .tres and .gd files"
+        needs: [choose-method]
+        source: {file: SKILL.md, section: Rules}
+  - id: act-text
+    type: ACT
+    goal: "Change an existing scene as text."
+    entry_conditions: ["the method is text edit"]
+    exit_conditions: ["the file is edited with the section order kept"]
+    steps:
+      - id: edit-text
+        when: "the method is text edit"
+        do: "Read the whole file, find the node by name and parent, edit the property line or add the section, and keep the section order and unique ids."
+        check: "every ExtResource and SubResource names an id defined in the file"
+        needs: [check-forbidden]
+        optional: true
+        source: {file: SKILL.md, section: Change a scene by text}
+  - id: act-script
+    type: ACT
+    goal: "Build or rebuild a scene by script."
+    entry_conditions: ["the method is build script"]
+    exit_conditions: ["the builder prints its success line and exits 0, and new scripts are imported"]
+    steps:
+      - id: write-builder
+        when: "the method is build script"
+        do: "Write a SceneTree script in .godot/horch-home/ that does its work in _initialize(), sets owner on every node below the root after add_child, and checks every script it sets."
+        check: "the builder checks pack() and save() and has a failing exit path"
+        needs: [check-forbidden]
+        optional: true
+        source: {file: SKILL.md, section: Change a scene by script}
+      - id: run-builder
+        when: "the builder is written"
+        do: "Run gd -s on the builder."
+        check: "it prints its own success line and exits 0"
+        needs: [write-builder]
+        optional: true
+        source: {file: SKILL.md, section: Change a scene by script}
+      - id: import-new-assets
+        when: "the builder added new scripts or assets"
+        do: "Run gd --import and commit each new .uid sidecar with its script, by path."
+        check: "git status lists each new .uid file in the commit"
+        needs: [run-builder]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+      - id: uid-on-demand
+        when: "the task needs a stable uid:// now"
+        do: "Run set_uid.gd on the scene and gd --import so the engine makes the UID."
+        check: "the script prints UID_SET or UID_KEEP and exits 0"
+        needs: [run-builder]
+        optional: true
+        source: {file: references/worked-example.md, section: 6. A UID on demand}
+  - id: verify
+    type: VERIFY
+    goal: "Prove that each changed scene loads and holds the intended values."
+    entry_conditions: ["the scene file is changed"]
+    exit_conditions: ["the scene check is clean and edited values read back"]
+    steps:
+      - id: run-scene-check
+        when: "a scene is changed"
+        do: "Run scene_check.gd on each changed scene and each scene that instances one, then grep the log for SCENE_CHECK, SCRIPT ERROR, ERROR: and WARNING:."
+        check: "exit 0 and 0 ERROR: or WARNING: lines for the changed scenes"
+        needs: [edit-text, run-builder]
+        source: {file: SKILL.md, section: "Prove the change: the scene check"}
+      - id: read-back-values
+        when: "a property was edited"
+        do: "Run a read-back script that prints the edited values from the instantiated scene."
+        check: "each printed value equals the intended value"
+        needs: [run-scene-check]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/worked-example.md, section: 5. Read the values back}
+      - id: run-build-verify
+        when: "the scene check is clean"
+        do: "Run godot-build-verify: parse check, tests and smoke run."
+        check: "the parse check, tests and smoke run all pass"
+        needs: [run-scene-check]
+        source: {file: SKILL.md, section: "Prove the change: the scene check"}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a scene that fails to load or prints a resource error."
+    entry_conditions: ["the scene check fails or a load prints Parse Error, non-existent resource or has vanished"]
+    exit_conditions: ["the cause from the wrong-edit table is fixed and the scene check is clean"]
+    steps:
+      - id: match-failure
+        when: "the scene check or a load reports an error"
+        do: "Match the message to the wrong-edit table, fix the id, path, parent, method or value, and run the scene check again."
+        check: "the scene check exits 0 with no ERROR: or WARNING: lines"
+        needs: [run-scene-check]
+        optional: true
+        source: {file: SKILL.md, section: "Prove the change: the scene check"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the proof."
+    entry_conditions: ["the scene check and godot-build-verify passed"]
+    exit_conditions: ["DONE: names each changed scene, the check output and each new .uid file"]
+    steps:
+      - id: review-checklist
+        when: "verification passed"
+        do: "Walk the 8-item review checklist: no editor, unique ids, no typed uid or unique_id, owner set, no forbidden files, clean check, values read back, .uid sidecars committed."
+        check: "all 8 items are true"
+        needs: [run-build-verify]
+        source: {file: SKILL.md, section: Review checklist}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names only editing and load errors; it omits the UID-on-demand branch and the autoload builder trap in references/worked-example.md."
+    target: references/worked-example.md
+  - code: dead_skill_ref
+    severity: low
+    detail: "SKILL.md says to ask godot-tech-lead when the context file is missing, but godot-tech-lead is a teammate, not a bundled skill, and no skill_link can name it."
+    target: godot-tech-lead
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md names godot-scene-organization only in the References list, with no condition for when to load it."
+    target: godot-scene-organization
+  - code: other
+    severity: low
+    detail: "The skill promises scene_check.gd and read_back.gd as scripts, but they exist only as inline code in references/worked-example.md; the worker must copy them by hand."
+    target: references/worked-example.md
+  - code: missing_finalize
+    severity: low
+    detail: "The review checklist is the last step, but the skill does not say to commit the changed scene files; only the .uid sidecars are named for the commit."
+    target: review-checklist

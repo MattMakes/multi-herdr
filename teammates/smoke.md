@@ -5,5 +5,6 @@ offered: false
 base: fleet-worker
 agent: none
 model: none
+skill_links: {}
 ---
 Your tier: SMOKE - test-only fake agent.

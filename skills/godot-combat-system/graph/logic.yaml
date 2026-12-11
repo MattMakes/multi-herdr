@@ -1,0 +1,266 @@
+schema_version: 1
+skill: godot-combat-system
+source_digest: "sha256:edb68acaf5575d1e87e2535ee3f5f35297d8dd8a24e46be1d720db1d30904a04"
+kind: reference
+intent: >-
+  Reference for combat in Godot 4.7 GDScript: the shared damage pipeline
+  (DamageInfo, resolver, health), real-time combat (active frames, one hit
+  per target per swing, hit-stop, knockback, death cleanup, damage numbers,
+  server-side damage) and turn-based combat (round queue, CTB timeline, ATB
+  gauges, action points and phases, AStarGrid2D grid tactics, undo, online
+  turn clocks). Deep branches in references/real-time.md and
+  references/turn-based.md cover the defense and resistance resolver, the
+  critical-hit roll, the seeded tie-break, turn-order preview and the
+  headless checks.
+triggers:
+  - phrase: "build combat in Godot, real-time or turn-based"
+    when: "the task adds damage, attacks or fights to a Godot 4.7 GDScript project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "typed damage payload instead of a bare number"
+    when: "damage is passed as an int or applied with target.health -= n"
+    depth: 1
+    source: {file: SKILL.md, section: The damage pipeline}
+  - phrase: "damage types as flags"
+    when: "damage types are strings or need to combine, such as fire and ice"
+    depth: 1
+    source: {file: SKILL.md, section: The damage pipeline}
+  - phrase: "hitbox only hits during active frames"
+    when: "an attack hits during wind-up or recovery"
+    depth: 1
+    source: {file: SKILL.md, section: Real-time combat}
+  - phrase: "hit-stop on a heavy hit"
+    when: "a hit needs a short freeze for impact"
+    depth: 1
+    source: {file: SKILL.md, section: Real-time combat}
+  - phrase: "turn order, initiative queue or CTB timeline"
+    when: "the game has turns and the order of actors must be decided"
+    depth: 1
+    source: {file: SKILL.md, section: Turn-based combat}
+  - phrase: "AStarGrid2D grid tactics"
+    when: "the game moves units on a grid and needs paths or walls"
+    depth: 1
+    source: {file: SKILL.md, section: Turn-based combat}
+  - phrase: "defense, resistance and critical hit resolver"
+    when: "final damage must account for defense, per-type resistance or a crit"
+    depth: 2
+    source: {file: references/real-time.md, section: The resolver}
+  - phrase: "same target hit twice in one swing"
+    when: "an overlap signal fires again for a target already hit in the swing"
+    depth: 2
+    source: {file: references/real-time.md, section: One hit per target per swing}
+  - phrase: "knockback with CharacterBody or RigidBody"
+    when: "a hit must push the target"
+    depth: 2
+    source: {file: references/real-time.md, section: Knockback}
+  - phrase: "dead enemy still blocks attacks"
+    when: "a dead body keeps live shapes"
+    depth: 2
+    source: {file: references/real-time.md, section: Death cleanup}
+  - phrase: "server decides damage online"
+    when: "a multiplayer game must not trust a client damage number"
+    depth: 2
+    source: {file: references/real-time.md, section: Online damage}
+  - phrase: "ATB gauge fills in real time"
+    when: "actors act when a gauge is full"
+    depth: 2
+    source: {file: references/turn-based.md, section: Gauges (ATB)}
+  - phrase: "action points and turn phases"
+    when: "a turn has a pool of points and ordered phases"
+    depth: 2
+    source: {file: references/turn-based.md, section: Action points and phases}
+  - phrase: "take back the move"
+    when: "a turn-based game needs undo for a move"
+    depth: 2
+    source: {file: references/turn-based.md, section: Undo}
+  - phrase: "turn timeout in an online game"
+    when: "the server must end a turn when the player is idle"
+    depth: 2
+    source: {file: references/turn-based.md, section: Online turns}
+skill_links:
+  - type: depends_on
+    target: godot-component-system
+    reason: "HitboxComponent, HurtboxComponent, HealthComponent and i-frames live there; this skill builds the damage payload they carry."
+  - type: composes_with
+    target: godot-ability-system
+    reason: "abilities pay the cost and start the cooldown before this skill builds the hit."
+  - type: composes_with
+    target: godot-state-machine
+    reason: "actor states (idle, attack, stagger, dead) and turn phases use a state machine."
+  - type: composes_with
+    target: godot-input-handling
+    reason: "input buffers for combos and dodges feed the attack choice."
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "stats and attack data are resources that each actor duplicates."
+  - type: composes_with
+    target: godot-physics-system
+    reason: "overlap queries, rays and collision layers find targets and filter hits."
+  - type: composes_with
+    target: godot-animation-system
+    reason: "attack animations key the active frames of the hitbox."
+  - type: composes_with
+    target: godot-hud-system
+    reason: "health bars, damage numbers and turn-order bars listen to the health signals."
+  - type: composes_with
+    target: godot-multiplayer-sync
+    when: ["the game is online"]
+    reason: "server-side damage and lag compensation live there."
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "enemy decisions and movement are owned there."
+  - type: composes_with
+    target: godot-limboai
+    reason: "behavior trees choose enemy attacks."
+  - type: composes_with
+    target: godot-beehave
+    reason: "Beehave is the lighter behavior tree option for enemy decisions."
+  - type: composes_with
+    target: godot-gameplay-loops
+    reason: "waves of enemies are owned there."
+  - type: composes_with
+    target: godot-economy-system
+    reason: "gold and loot from a kill are owned there."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "it runs the headless combat-math script and the project parse check."
+  - type: composes_with
+    target: godot-particles-vfx
+    reason: "hit reactions such as flashes and sparks use it."
+  - type: composes_with
+    target: godot-audio-system
+    reason: "hit reactions such as sound use it."
+topics:
+  - id: damage-pipeline
+    title: "The damage pipeline"
+    triggers: ["DamageInfo", "never write target.health -= n", "damage type flags"]
+    summary: "7 steps from attack choice to reaction; a hit is a typed DamageInfo with power-of-two type flags, resolved before health applies it, and the UI only listens to signals."
+    source: {file: SKILL.md, section: The damage pipeline}
+  - id: real-time-rules
+    title: "Real-time combat rules"
+    triggers: ["active frames", "collision layers filter hits", "hit-stop", "knockback", "damage numbers pool"]
+    summary: "Key hitbox monitoring in the attack animation, filter hits by layer, hit-stop with Engine.time_scale (never OS.delay_msec), knockback in the physics step, pooled damage labels."
+    source: {file: SKILL.md, section: Real-time combat}
+  - id: turn-model
+    title: "Choosing a turn model"
+    triggers: ["round queue", "CTB timeline", "ATB gauge", "action points"]
+    summary: "Pick round queue, timeline, gauge or action points with phases from how the game orders actors."
+    source: {file: SKILL.md, section: Turn-based combat}
+  - id: turn-rules
+    title: "Turn-based combat rules"
+    triggers: ["deterministic order", "await instead of while", "AStarGrid2D update", "server owns the turn clock"]
+    summary: "Tie-break with a fixed key and a seeded RNG, never edit the queue while looping, check before spend, signal after cleanup, await decisions, set walls after update(), server owns the clock."
+    source: {file: SKILL.md, section: Turn-based combat}
+  - id: other-owners
+    title: "Other skills own these parts"
+    triggers: ["hurtbox", "cooldown", "state machine", "multiplayer damage"]
+    summary: "A table maps 12 needs to the sibling skill that owns them."
+    source: {file: SKILL.md, section: Other skills own these parts}
+  - id: prove-it
+    title: "Prove it"
+    triggers: ["headless combat test", "gameplay_scenarios.py", "feel not checked"]
+    summary: "Test combat math headless in a SceneTree script with fixed stats and a seeded RNG; list hit-stop and knockback feel as not checked."
+    source: {file: SKILL.md, section: Prove it}
+  - id: hit-and-resolver
+    title: "The hit and the resolver"
+    triggers: ["DamageInfo class", "DefenseStats", "resistances", "is_critical", "roundi"]
+    summary: "DamageInfo carries amount, type flags, source, knockback and crit flag; the resolver applies defense, a per-type multiplier and a crit roll made once when the hit is built."
+    source: {file: references/real-time.md, section: The resolver}
+  - id: wire-components
+    title: "Wire the resolver to components"
+    triggers: ["hurtbox hit signal", "HealthComponent damage"]
+    summary: "The hurtbox resolves the incoming DamageInfo and passes the final number to the health component."
+    source: {file: references/real-time.md, section: Wire it to the components}
+  - id: one-hit-per-swing
+    title: "One hit per target per swing"
+    triggers: ["try_hit", "hit set cleared at swing start"]
+    summary: "Keep a set of targets hit in this swing; try_hit returns true the first time only; clear the set when the swing starts."
+    source: {file: references/real-time.md, section: One hit per target per swing}
+  - id: hit-stop
+    title: "Hit-stop"
+    triggers: ["Engine.time_scale", "ignore time scale timer"]
+    summary: "Lower Engine.time_scale for 40 to 100 ms and restore it with a timer that ignores the time scale."
+    source: {file: references/real-time.md, section: Hit-stop}
+  - id: knockback
+    title: "Knockback"
+    triggers: ["velocity decay", "apply_central_impulse"]
+    summary: "Add knockback to velocity on a CharacterBody and decay it in _physics_process; use apply_central_impulse for a RigidBody."
+    source: {file: references/real-time.md, section: Knockback}
+  - id: death-cleanup
+    title: "Death cleanup"
+    triggers: ["died signal", "set_deferred disabled", "queue_free after animation"]
+    summary: "On died disable hurtbox and body shape with set_deferred, play the death animation, then free."
+    source: {file: references/real-time.md, section: Death cleanup}
+  - id: online-damage
+    title: "Online damage"
+    triggers: ["RPC attack request", "never trust a client damage number"]
+    summary: "Clients send target and attack by RPC; the server checks alive, cooldown and range, runs the resolver and replicates health."
+    source: {file: references/real-time.md, section: Online damage}
+  - id: debug-collisions
+    title: "Debug collision shapes"
+    triggers: ["debug_collisions_hint", "debug_color"]
+    summary: "Turn on debug_collisions_hint and give hitboxes and hurtboxes different debug_color values."
+    source: {file: references/real-time.md, section: Debug}
+  - id: real-time-checks
+    title: "Real-time checks"
+    triggers: ["10 fire damage defense 2 resistance 0.5 equals 4", "critical hit 7", "immunity 0"]
+    summary: "4 exact-number checks for the resolver, a crit, an immunity and try_hit twice."
+    source: {file: references/real-time.md, section: Checks}
+  - id: actor
+    title: "The turn-based actor"
+    triggers: ["TurnActor", "speed stat", "is_dead"]
+    summary: "A small actor object holds speed, action points and a dead flag that the queue reads."
+    source: {file: references/turn-based.md, section: The actor}
+  - id: round-queue
+    title: "Round queue"
+    triggers: ["initiative sort", "next_turn", "resort on speed change"]
+    summary: "Sort by speed with a stable tie-break at round start and on speed change; next_turn skips dead actors and returns null when a side is gone."
+    source: {file: references/turn-based.md, section: Round queue}
+  - id: timeline-ctb
+    title: "Timeline (CTB)"
+    triggers: ["advance to threshold", "preview next count actors", "delay an actor"]
+    summary: "Advance time until an actor reaches the threshold; preview the next N turns from a copy of the state; delay pushes an actor back."
+    source: {file: references/turn-based.md, section: Timeline (CTB)}
+  - id: gauges-atb
+    title: "Gauges (ATB)"
+    triggers: ["gauge fill", "ready queue"]
+    summary: "Gauges fill with time and speed; a full gauge puts the actor in a ready queue."
+    source: {file: references/turn-based.md, section: Gauges (ATB)}
+  - id: action-points
+    title: "Action points and phases"
+    triggers: ["can_afford", "spend", "Phase enum with match"]
+    summary: "Phases are an enum with match; spend returns false and keeps the points when they are too few."
+    source: {file: references/turn-based.md, section: Action points and phases}
+  - id: grid-tactics
+    title: "Grid tactics"
+    triggers: ["AStarGrid2D", "set_point_solid", "set_point_weight_scale"]
+    summary: "Set region and cell_size, call update(), then set walls and weights; a later update() clears them."
+    source: {file: references/turn-based.md, section: Grid tactics}
+  - id: undo
+    title: "Undo"
+    triggers: ["UndoRedo", "create_action", "commit_action"]
+    summary: "Wrap each move in an UndoRedo action and clear the history when the turn ends."
+    source: {file: references/turn-based.md, section: Undo}
+  - id: online-turns
+    title: "Online turns"
+    triggers: ["turn timer on server", "call_group_flags deferred"]
+    summary: "The server owns the queue and timer, applies a default action on timeout, and validates each client command."
+    source: {file: references/turn-based.md, section: Online turns}
+  - id: turn-checks
+    title: "Turn-based checks"
+    triggers: ["speeds 10 30 30 order 2 3 1", "dead actor does not act"]
+    summary: "5 checks: queue order, a mid-round death, timeline preview counts, failed spend, a path around a wall."
+    source: {file: references/turn-based.md, section: Checks}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names only godot-component-system and godot-ability-system as owners; the other 10 owner skills appear only in the body table."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches for turn-based undo with UndoRedo and the debug collision overlay in real-time.md."
+    target: references/turn-based.md
+  - code: other
+    severity: low
+    detail: "The proof line says gameplay_scenarios.py runs the checks of both references in the gate, but the skill does not say how a worker runs it alone."
+    target: SKILL.md

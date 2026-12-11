@@ -1,0 +1,158 @@
+schema_version: 1
+skill: godot-csharp-signals
+source_digest: "sha256:9fc5f633c679abdd7da2ee3e98d47a3144ef488b4538fcf393960ff675a12ca5"
+kind: reference
+intent: >-
+  Reference for signals in C# on Godot 4.x: [Signal] delegates that end in
+  EventHandler, EmitSignal with generated SignalName constants, += and -=
+  connections in _Ready and _ExitTree, and a table of 8 common mistakes.
+  Deep branches in references/ cover why C# must disconnect, SafeDisconnect
+  with IsInstanceValid, await ToSignal with Task.WhenAny and
+  CancellationTokenSource timeouts, RefCounted payload classes, a static C#
+  event bus, a ConnectOnce helper, and Connect with Callable.From for
+  GDScript-declared signals.
+triggers:
+  - phrase: "[Signal] delegate or EmitSignal in C#"
+    when: "a C# Godot 4.x script declares, emits or connects a signal"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "event-driven architecture in a C# Godot project"
+    when: "the task designs signal-based communication between C# nodes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "signal name missing in the editor"
+    when: "a [Signal] delegate compiles but the signal does not appear or EmitSignal fails"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Common Mistakes}
+  - phrase: "handler fires twice or crashes after the node is freed"
+    when: "a signal handler runs twice, or a signal fires into a freed subscriber"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Common Mistakes}
+  - phrase: "memory leak from unsubscribed C# signal handlers"
+    when: "a node connects with += and the task needs matching cleanup"
+    depth: 2
+    source: {file: references/disconnecting.md, section: Why C# MUST disconnect (unlike GDScript)}
+  - phrase: "signal source may already be freed in _ExitTree"
+    when: "the emitter lives in another scene and may be gone before the subscriber exits"
+    depth: 2
+    source: {file: references/disconnecting.md, section: SafeDisconnect pattern}
+  - phrase: "await ToSignal with a timeout"
+    when: "an async method must stop waiting if a signal never fires"
+    depth: 2
+    source: {file: references/awaiting-signals.md, section: Timeout pattern with Task.WhenAny}
+  - phrase: "cancel a signal listener loop with CancellationToken"
+    when: "a loop awaits the same signal repeatedly and must stop on cancellation"
+    depth: 2
+    source: {file: references/awaiting-signals.md, section: Timeout pattern with CancellationTokenSource}
+  - phrase: "signal payload with many values"
+    when: "a signal must carry a group of values or a custom class"
+    depth: 2
+    source: {file: references/custom-signal-patterns.md, section: Typed event args via wrapper class}
+  - phrase: "static C# event bus instead of Godot signals"
+    when: "all producers and consumers are C# and no GDScript observes the events"
+    depth: 2
+    source: {file: references/custom-signal-patterns.md, section: C# signal bus (static events as alternative to Godot signals for pure-C# communication)}
+  - phrase: "connect once and disconnect after the first emission"
+    when: "a handler must run for only 1 emission"
+    depth: 2
+    source: {file: references/custom-signal-patterns.md, section: Generic signal helper}
+  - phrase: "C# listener for a signal declared in GDScript"
+    when: "a GDScript node or autoload emits and a C# node subscribes"
+    depth: 2
+    source: {file: references/connecting-gdscript-signals.md, section: 7. Connecting GDScript Signals from C#}
+skill_links:
+  - type: depends_on
+    target: godot-csharp-godot
+    reason: "SKILL.md sends the reader to godot-csharp-godot for C# conventions and project setup."
+  - type: composes_with
+    target: godot-event-bus
+    when: ["signals must reach nodes across scenes through a global hub"]
+    reason: "godot-event-bus owns the global signal hub design that these C# signals feed."
+  - type: composes_with
+    target: godot-component-system
+    when: ["components talk to each other through signals"]
+    reason: "godot-component-system uses signals for component communication."
+  - type: similar_to
+    target: godot-gdscript-patterns
+    reason: "godot-gdscript-patterns covers GDScript signal habits that differ from C# in disconnection and declaration."
+topics:
+  - id: signal-declaration
+    title: "Signal declaration"
+    triggers: ["[Signal] delegate", "EventHandler suffix", "marshallable parameter types"]
+    summary: "Declare public delegate void XxxEventHandler with [Signal] in a partial class; the suffix is stripped to form the engine name, and parameters must be Godot-marshallable types."
+    source: {file: SKILL.md, section: 1. Signal Declaration}
+  - id: emitting
+    title: "Emitting signals"
+    triggers: ["EmitSignal", "SignalName constants"]
+    summary: "Call EmitSignal(SignalName.X, args) with the generated constant; debug builds check argument count and types."
+    source: {file: SKILL.md, section: 2. Emitting Signals}
+  - id: connecting
+    title: "Connecting signals"
+    triggers: ["+= connection", "lambda connection", "connect in _Ready"]
+    summary: "Connect with += inside _Ready; store a lambda in a field if it must be disconnected later."
+    source: {file: SKILL.md, section: 3. Connecting Signals}
+  - id: disconnecting
+    title: "Disconnecting signals"
+    triggers: ["-= in _ExitTree", "SafeDisconnect", "IsInstanceValid"]
+    summary: "C# delegates are not cleaned up on free; mirror every += with -= in _ExitTree and guard with IsInstanceValid when the source may be gone."
+    source: {file: references/disconnecting.md, section: 4. Disconnecting Signals}
+  - id: awaiting
+    title: "Awaiting signals"
+    triggers: ["await ToSignal", "SignalAwaiter", "Task.WhenAny timeout", "CancellationTokenSource"]
+    summary: "await ToSignal(node, SignalName.X) returns the signal args; race it against a SceneTreeTimer or Task.Delay to avoid a permanent hang."
+    source: {file: references/awaiting-signals.md, section: 5. Awaiting Signals}
+  - id: custom-payload
+    title: "Typed event args"
+    triggers: ["RefCounted payload", "GodotObject payload class"]
+    summary: "Wrap related values in a RefCounted subclass and pass it as 1 signal parameter."
+    source: {file: references/custom-signal-patterns.md, section: Typed event args via wrapper class}
+  - id: static-event-bus
+    title: "Static C# event bus"
+    triggers: ["static event", "GameEvents", "pure C# communication"]
+    summary: "Use static Action events only when every peer is C#; GDScript, editor connections, ToSignal and the debugger need Godot [Signal]."
+    source: {file: references/custom-signal-patterns.md, section: C# signal bus (static events as alternative to Godot signals for pure-C# communication)}
+  - id: connect-once
+    title: "ConnectOnce helper"
+    triggers: ["ConnectOnce", "one-shot handler"]
+    summary: "An extension method connects a wrapper that disconnects itself after the first call."
+    source: {file: references/custom-signal-patterns.md, section: Generic signal helper}
+  - id: gdscript-signals
+    title: "Connecting GDScript signals"
+    triggers: ["Connect with Callable.From", "snake_case signal name"]
+    summary: "Call node.Connect with the snake_case name string and Callable.From<T>; the generic types must match the signal parameters, and no SignalName constant exists."
+    source: {file: references/connecting-gdscript-signals.md, section: 7. Connecting GDScript Signals from C#}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["signal not found", "double connect", "await in _Ready"]
+    summary: "8 mistakes with symptom and fix: missing suffix, wrong EmitSignal arguments, freed objects, missing disconnect, static events across languages, double connect and early await."
+    source: {file: SKILL.md, section: 8. Common Mistakes}
+  - id: checklist
+    title: "Signal checklist"
+    triggers: ["C# signal review", "signal code done"]
+    summary: "11 checks covering the suffix, SignalName constants, argument match, _Ready connections, paired -=, IsInstanceValid, stored lambdas, deferred awaits, GDScript connects and payload types."
+    source: {file: SKILL.md, section: 9. Checklist}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 5 says ToSignal returns Variant[]; references/awaiting-signals.md says SignalAwaiter resolves to a Godot.Collections.Array in the prose and Variant[] in the helper code."
+    target: awaiting
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 7 promises string-name and MethodName variants with new Callable(this, MethodName.Handler); references/connecting-gdscript-signals.md shows only Callable.From and does not show the MethodName variant."
+    target: gdscript-signals
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/: disconnect rules, await timeouts, payload classes, the static event bus, ConnectOnce and GDScript signal connections."
+    target: references/custom-signal-patterns.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 8 says to check if a handler is already connected, but no section shows how to test for an existing connection."
+    target: common-mistakes
+  - code: other
+    severity: low
+    detail: "The ConnectOnce helper in references/custom-signal-patterns.md disconnects with a new Callable.From(wrapper) and does not show that this equals the connected Callable."
+    target: connect-once
+  - code: other
+    severity: low
+    detail: "The reference files repeat section numbers 4 to 7 inside separate files, so a deep link names the number but not the file."
+    target: references/disconnecting.md

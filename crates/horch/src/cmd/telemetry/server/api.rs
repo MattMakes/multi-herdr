@@ -10,10 +10,12 @@ use horch_core::harness::HarnessKind;
 use horch_core::routing::quota::{QuotaFile, QuotaView};
 use horch_core::routing::quota_override::{merge_overrides, QuotaHistoryEntry};
 use horch_core::routing::snapshot::read_quota_history;
+use horch_core::skill_graph::schema::Severity;
 use horch_core::taskledger::{self, tasks};
 use horch_core::telemetry::collect::{done_record_ids, SharedState};
 use horch_core::telemetry::context::read_current;
 use horch_core::telemetry::invocations::{self, Invocation, INVOCATION_MEMORY_DAYS};
+use horch_core::telemetry::query::skill_graph::{self as graph_query, GapFilter};
 use horch_core::telemetry::query::*;
 use horch_core::telemetry::store::{self, read_table};
 use serde::Serialize;
@@ -151,7 +153,10 @@ pub fn get(ctx: &Arc<Ctx>, route: &str, query: &str) -> Reply {
         "invocations" => invocation_query(ctx, &params, now),
         "sessions" => sessions(ctx, &params, now),
         "quota/history" => quota_history(ctx, &params, now),
-        _ => return detail_route(ctx, route, now),
+        _ => match route.strip_prefix("skill-graph/") {
+            Some(rest) => skill_graph(ctx, rest, &params, now),
+            None => return detail_route(ctx, route, now),
+        },
     };
     match answer {
         Ok(value) => Reply::json(200, &value),
@@ -386,6 +391,91 @@ fn quota_history(ctx: &Ctx, p: &Params, now: DateTime<Utc>) -> Answer {
         entries.extend(read_quota_history(&ctx.state_root, &month).map_err(broken)?);
     }
     json(query_quota_history(&entries, &q, now)?)
+}
+
+enum GraphRoute {
+    Summary,
+    Gaps,
+    Teammate(String),
+    Skill(String),
+}
+
+fn graph_route(route: &str) -> std::result::Result<GraphRoute, Reply> {
+    match route {
+        "summary" => return Ok(GraphRoute::Summary),
+        "gaps" => return Ok(GraphRoute::Gaps),
+        _ => {}
+    }
+    if let Some(raw) = route.strip_prefix("teammate/") {
+        return graph_name(raw, "teammate name").map(GraphRoute::Teammate);
+    }
+    if let Some(raw) = route.strip_prefix("skill/") {
+        return graph_name(raw, "skill id").map(GraphRoute::Skill);
+    }
+    Err(Reply::not_found())
+}
+
+fn graph_name(raw: &str, what: &str) -> std::result::Result<String, Reply> {
+    match decode(raw) {
+        Ok(name) if !name.trim().is_empty() && !name.contains('/') => Ok(name),
+        _ => Err(Reply::error(400, &format!("invalid {what} `{raw}`"))),
+    }
+}
+
+fn severity(raw: &str) -> Result<Severity> {
+    match raw {
+        "high" => Ok(Severity::High),
+        "medium" => Ok(Severity::Medium),
+        "low" => Ok(Severity::Low),
+        _ => bail!("invalid severity `{raw}`: give high, medium or low"),
+    }
+}
+
+fn gap_filter(p: &Params, window: TimeWindow) -> Result<GapFilter> {
+    Ok(GapFilter {
+        window,
+        severity: p.text("severity").as_deref().map(severity).transpose()?,
+        kind: p.text("kind"),
+        teammate: p.text("teammate"),
+        skill: p.text("skill"),
+    })
+}
+
+fn in_window(value: impl Serialize, window: &TimeWindow) -> Answer {
+    let mut value = json(value)?;
+    if let Some(object) = value.as_object_mut() {
+        object.insert("from".into(), clock::stamp(window.from).into());
+        object.insert("to".into(), clock::stamp(window.to).into());
+    }
+    Ok(value)
+}
+
+fn skill_graph(ctx: &Ctx, route: &str, p: &Params, now: DateTime<Utc>) -> Answer {
+    let route = graph_route(route)?;
+    let window = p.range().resolve(now)?;
+    let cache = &ctx.live.wake.skill_graph;
+    let graph = cache
+        .graph(&ctx.runtime)
+        .map_err(|e| Reply::error(500, &e))?;
+    let usage = cache.usage();
+    let (tel, steps) = (&usage.telemetry, usage.steps.as_slice());
+    match route {
+        GraphRoute::Summary => {
+            in_window(graph_query::summary(&graph, tel, steps, &window), &window)
+        }
+        GraphRoute::Gaps => {
+            let rows = graph_query::gaps(&graph, tel, &gap_filter(p, window)?);
+            in_window(serde_json::json!({ "gaps": rows }), &window)
+        }
+        GraphRoute::Teammate(name) => match graph_query::teammate(&graph, tel, &name, &window) {
+            Some(view) => in_window(view, &window),
+            None => Err(Reply::error(404, &format!("no teammate `{name}`"))),
+        },
+        GraphRoute::Skill(id) => match graph_query::skill(&graph, tel, steps, &id, &window) {
+            Some(view) => in_window(view, &window),
+            None => Err(Reply::error(404, &format!("no skill `{id}`"))),
+        },
+    }
 }
 
 #[cfg(test)]

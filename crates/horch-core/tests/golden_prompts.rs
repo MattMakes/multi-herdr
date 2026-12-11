@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -571,9 +571,11 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
-        grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
-            fleet18_orchestrator_blocks(expected)
-        ))),
+        teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
+            telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
+                expected
+            )))
+        )),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -605,6 +607,7 @@ fn bal_07_usage_limits_block_sanctioned() {
 #[test]
 fn execpolicy_blocks_are_unchanged() {
     const SKILLS_READ: &str = "read a catalog skill that the bundle does not hold";
+    const SKILLS_SEARCH: &str = "find the skills and teammates that match a task text";
     const SKILLS_PATH: &str = "print a stable path to a bundled skill or its script";
     let r = roster();
     let ledger: Vec<(String, &str)> = r
@@ -617,6 +620,7 @@ fn execpolicy_blocks_are_unchanged() {
         ("claim", "allow"),
         ("worktree", "allow"),
         ("progress", "allow"),
+        ("step", "allow"),
         ("status", "allow"),
         ("show", "allow"),
         ("steps", "allow"),
@@ -644,6 +648,15 @@ fn execpolicy_blocks_are_unchanged() {
             );
             continue;
         }
+        if rule.justification == SKILLS_SEARCH {
+            assert_eq!(
+                prompts::codex_rule_block(rule),
+                "prefix_rule(\n    pattern = [\"horch\", \"skills\", \"search\"],\n    \
+                 decision = \"allow\",\n    justification = \"herdr-fleet: {SKILLS_SEARCH}\",\n)\n"
+                    .replace("{SKILLS_SEARCH}", SKILLS_SEARCH)
+            );
+            continue;
+        }
         if rule.justification == SKILLS_PATH {
             assert_eq!(
                 prompts::codex_rule_block(rule),
@@ -660,7 +673,7 @@ fn execpolicy_blocks_are_unchanged() {
             "{name} drifted"
         );
     }
-    assert_eq!(r.exec_rules().len(), 5 + want.len());
+    assert_eq!(r.exec_rules().len(), 6 + want.len());
 }
 
 #[test]
@@ -2318,7 +2331,97 @@ fn grill_retro_orchestrator_blocks(expected: String) -> String {
     replace_sanctioned(expected, GRILL_OLD_CLOSE, GRILL_NEW_CLOSE)
 }
 
+const SKILLS_READ_LINE: &str =
+    "- horch skills read <id> [<file>] - print a skill that is not in your bundle.\n";
+const SKILLS_SEARCH_LINE: &str =
+    "- horch skills search \"<task text>\" - find the skills that match a step.\n";
+
+fn skill_graph_search_worker_block(expected: String) -> String {
+    let with_search = format!("{SKILLS_READ_LINE}{SKILLS_SEARCH_LINE}");
+    replace_sanctioned(expected, SKILLS_READ_LINE, &with_search)
+}
+
 fn friction_worker_block(expected: String) -> String {
     let with_rule = format!("{FRICTION_SCOPE}{FRICTION_RULE}");
     replace_sanctioned(expected, FRICTION_SCOPE, &with_rule)
+}
+
+const SKILL_STEP_REPORT_ANCHOR: &str = "  checks is stopped, and its task goes to another worker.
+- horch ledger status, horch ledger show <task> and horch ledger steps -
+";
+const SKILL_STEP_REPORT_RULE: &str = "  checks is stopped, and its task goes to another worker.
+- horch ledger step <skill> <step-id> [--status done|skipped|blocked]
+  [--note \"<why>\"] - report 1 step of a loaded skill. The graph/logic.yaml
+  file of the skill names the step ids. Give a note for skipped or blocked.
+  The report counts as progress. finish does not require it.
+- horch ledger status, horch ledger show <task> and horch ledger steps -
+";
+
+fn skill_step_report_worker_block(expected: String) -> String {
+    replace_sanctioned(expected, SKILL_STEP_REPORT_ANCHOR, SKILL_STEP_REPORT_RULE)
+}
+
+const ROUTE_LINE: &str = "Use horch route <teammate> to see the decision before you spawn.\n";
+const START_TOGETHER_RULES: &str = "Run horch teammates search on the text of the work, not only \
+    on 1 ticket title. Example: horch teammates search \"Add a save system to the Godot game\" \
+    --file <plan>.
+The candidates are a short list to select from. Read the brief_description of each one. About \
+    half of them fit.
+For each candidate, name the part of the work that it does. Start each candidate that has a part. \
+    Do not start a candidate with no part.
+When 2 or more candidates have a part, write 1 ticket for each part, with its own Own list, and \
+    start them at the same time. Do not do the parts in sequence with 1 teammate when 2 teammates \
+    fit.
+Do not give 2 teammates the same ticket.
+Put the skills that the search names in the Skills line of the tickets that need them.
+horch ledger plan-workers and horch route still decide how many workers start and on which model.
+";
+
+fn teammates_search_orchestrator_block(expected: String) -> String {
+    let with_search = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
+    replace_sanctioned(expected, ROUTE_LINE, &with_search)
+}
+
+#[test]
+fn mut_79_the_orchestrator_briefing_holds_the_start_together_rules() {
+    let r = roster();
+    for name in ["orchestrator", "orchestrator-codex"] {
+        let p = prompts::agent_prompt(&r, r.require(name).unwrap(), "orchestrator").unwrap();
+        let block = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
+        assert_eq!(p.matches(&block).count(), 1, "{name}");
+        assert_eq!(START_TOGETHER_RULES.lines().count(), 7);
+        assert!(
+            p.contains("For each candidate, name the part of the work that it does."),
+            "{name}"
+        );
+        assert!(
+            !p.contains("to rank the teammates that can take a ticket"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_codex_orchestrator_may_run_teammates_search_and_a_worker_may_not() {
+    const JUSTIFICATION: &str = "rank the teammates that can take a ticket";
+    let r = roster();
+    let rendered: Vec<String> = r
+        .orchestrator_exec_rules()
+        .iter()
+        .filter(|rule| rule.pattern.contains("\"teammates\""))
+        .map(prompts::codex_rule_block)
+        .collect();
+    assert_eq!(
+        rendered,
+        [format!(
+            "prefix_rule(\n    pattern = [\"horch\", \"teammates\", \"search\"],\n    \
+             decision = \"allow\",\n    justification = \"herdr-fleet: {JUSTIFICATION}\",\n)\n"
+        )]
+    );
+    assert!(
+        !r.exec_rules()
+            .iter()
+            .any(|rule| rule.pattern.contains("\"teammates\"")),
+        "a worker gets no teammates rule"
+    );
 }

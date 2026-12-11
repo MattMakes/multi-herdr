@@ -1,0 +1,155 @@
+schema_version: 1
+skill: godot-beehave
+source_digest: "sha256:e9c33211a2665b33eafd9065764801f687b8d003f4eeae838870c6f567501156"
+kind: reference
+intent: >-
+  Reference for the Beehave addon (v2.9.2, Godot 4.1+, GDScript only): when to
+  pick it over a core FSM or LimboAI, install and autoloads, tree composition
+  with composites, decorators and leaves, the leaf tick contract, the
+  Blackboard, and the visual debugger. Deep branches in
+  references/custom-nodes.md cover custom decorators and conditions,
+  interrupt cleanup, MANUAL process thread ticking, shared Blackboards across
+  trees, weight-based random composites and the RepeaterDecorator
+  get_class_name bug.
+triggers:
+  - phrase: "Beehave behavior tree in GDScript"
+    when: "the project uses or plans the Beehave addon"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "ActionLeaf or ConditionLeaf tick with a Blackboard"
+    when: "the task writes a custom Beehave leaf or reads blackboard values"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between core FSM, Beehave and LimboAI"
+    when: "the AI approach for a Godot agent is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to use Beehave}
+  - phrase: "Beehave with C#"
+    when: "the Godot project uses C# and wants Beehave"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to use Beehave}
+  - phrase: "Beehave debugger tab or per-tree CPU monitor"
+    when: "the task inspects live tree state or tree cost at runtime"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Visual debugger}
+  - phrase: "custom decorator that wraps a child"
+    when: "a Decorator subclass must modify or log a child result"
+    depth: 2
+    source: {file: references/custom-nodes.md, section: Custom decorator}
+  - phrase: "action cleanup when a reactive composite interrupts"
+    when: "a running ActionLeaf writes Blackboard keys or velocity that must reset on interrupt"
+    depth: 2
+    source: {file: references/custom-nodes.md, section: Custom action with interrupt cleanup}
+  - phrase: "tick the tree manually for turn-based AI"
+    when: "AI must run once per turn or on a time slice instead of every frame"
+    depth: 2
+    source: {file: references/custom-nodes.md, section: Manual tick (MANUAL process thread)}
+  - phrase: "share one Blackboard between a combat tree and a movement tree"
+    when: "several BeehaveTree nodes on one actor need the same data or separate namespaces"
+    depth: 2
+    source: {file: references/custom-nodes.md, section: Sharing a Blackboard across multiple trees}
+  - phrase: "weighted random selector or sequence"
+    when: "random composite children need different pick weights"
+    depth: 2
+    source: {file: references/custom-nodes.md, section: Weight-based random composites}
+  - phrase: "RepeaterDecorator get_class_name returns LimiterDecorator"
+    when: "code checks node identity with get_class_name on a repeater"
+    depth: 2
+    source: {file: references/custom-nodes.md, section: Known issues (v2.9.2)}
+skill_links:
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "the movement leaves that Beehave drives are owned by godot-ai-navigation."
+  - type: similar_to
+    target: godot-state-machine
+    reason: "godot-state-machine gives a core-engine FSM with no addon for simple agents with fewer than 5 states."
+  - type: similar_to
+    target: godot-limboai
+    reason: "LimboAI is the heavier C++ behavior tree plus HSM alternative that section 1 compares against."
+  - type: composes_with
+    target: godot-brainstorming
+    when: ["the AI approach is not chosen"]
+    reason: "godot-brainstorming helps choose an AI approach before Beehave is set up."
+topics:
+  - id: when-to-use
+    title: "When to use Beehave"
+    triggers: ["Beehave vs LimboAI", "GDScript-only behavior tree", "C# with Beehave"]
+    summary: "Use Beehave for a lightweight GDScript-only tree in the scene tree; use the core FSM for under 5 states and LimboAI for BT plus HSM or C#."
+    source: {file: SKILL.md, section: 1. When to use Beehave}
+  - id: install
+    title: "Install and enable"
+    triggers: ["install Beehave", "AssetLib", "BeehaveGlobalDebugger autoload"]
+    summary: "Install from AssetLib or the GitHub release into res://addons/beehave/ and enable the plugin; it registers 2 autoloads."
+    source: {file: SKILL.md, section: 2. Install & enable}
+  - id: tree-composition
+    title: "Tree composition"
+    triggers: ["BeehaveTree", "SequenceComposite", "SelectorComposite", "decorator", "tick_rate"]
+    summary: "BeehaveTree ticks one child; composites give AND, OR and parallel flow, decorators wrap one child, leaves hold game logic; tune tick_rate and process_thread."
+    source: {file: SKILL.md, section: 3. Tree composition}
+  - id: leaf-contract
+    title: "The leaf contract"
+    triggers: ["ActionLeaf", "ConditionLeaf", "before_run", "after_run", "interrupt"]
+    summary: "Override tick(actor, blackboard) to return SUCCESS, FAILURE or RUNNING; only ActionLeaf returns RUNNING; before_run, after_run and interrupt are optional hooks."
+    source: {file: SKILL.md, section: 4. The leaf contract}
+  - id: blackboard
+    title: "Blackboard"
+    triggers: ["get_value", "set_value", "erase_value", "blackboard_name", "BlackboardSetAction"]
+    summary: "Shared key/value store passed to every tick; optional blackboard_name namespaces; built-in expression leaves edit it from the Inspector."
+    source: {file: SKILL.md, section: 5. Blackboard}
+  - id: visual-debugger
+    title: "Visual debugger"
+    triggers: ["Beehave tab", "custom_monitor", "start_detached"]
+    summary: "Run the project, open the Debugger panel Beehave tab and select a tree to see active nodes; custom_monitor adds a per-tree Performance monitor."
+    source: {file: SKILL.md, section: 6. Visual debugger}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["Beehave review", "Beehave done"]
+    summary: "9 checks: plugin enabled, tree under the actor, process_thread and tick_rate set, tick returns a status, no RUNNING from conditions, state in the Blackboard, cleanup, shared Blackboard, debugger check."
+    source: {file: SKILL.md, section: Implementation checklist}
+  - id: custom-decorator
+    title: "Custom decorator and condition"
+    triggers: ["extends Decorator", "_safe_tick", "HasAmmoCondition"]
+    summary: "A Decorator needs exactly 1 BeehaveNode child and calls its _safe_tick; a custom ConditionLeaf can read actor properties without the Blackboard."
+    source: {file: references/custom-nodes.md, section: Custom decorator}
+  - id: interrupt-cleanup
+    title: "Interrupt cleanup"
+    triggers: ["SequenceReactiveComposite interrupt", "MoveToTargetAction"]
+    summary: "Reactive composites call interrupt() on a running node when they re-evaluate; pair every per-run Blackboard write with cleanup in interrupt and after_run."
+    source: {file: references/custom-nodes.md, section: Custom action with interrupt cleanup}
+  - id: manual-tick
+    title: "Manual tick"
+    triggers: ["process_thread = MANUAL", "bt.tick()", "turn-based AI"]
+    summary: "In MANUAL mode the tree runs only when code calls bt.tick(), which returns the status code."
+    source: {file: references/custom-nodes.md, section: Manual tick (MANUAL process thread)}
+  - id: shared-blackboard
+    title: "Shared Blackboard across trees"
+    triggers: ["shared Blackboard node", "combat namespace"]
+    summary: "Assign one Blackboard node to several BeehaveTree nodes and use named namespaces to avoid key collisions."
+    source: {file: references/custom-nodes.md, section: Sharing a Blackboard across multiple trees}
+  - id: random-weights
+    title: "Weight-based random composites"
+    triggers: ["use_weights", "SelectorRandomComposite weights"]
+    summary: "Set use_weights in the Inspector to get per-child integer weights from 1 to 100; no runtime GDScript API sets them in v2.9.2."
+    source: {file: references/custom-nodes.md, section: Weight-based random composites}
+  - id: known-issues
+    title: "Known issues in v2.9.2"
+    triggers: ["get_class_name bug", "RepeaterDecorator identity"]
+    summary: "RepeaterDecorator.get_class_name returns LimiterDecorator; use the is operator and not get_class_name for identity checks."
+    source: {file: references/custom-nodes.md, section: Known issues (v2.9.2)}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep custom-nodes.md branches: custom decorators, interrupt cleanup, MANUAL ticking, shared Blackboards, random weights and the get_class_name bug."
+    target: references/custom-nodes.md
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-limboai but section 1 and the checklist never link godot-ai-navigation usage to a concrete step; leaf movement code is only shown in custom-nodes.md."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The custom decorator example calls the private-named _safe_tick on the child; the text does not say it is an internal API that can change between addon versions."
+    target: custom-decorator
+  - code: missing_verify
+    severity: low
+    detail: "Only the final checklist item mentions the debugger as a check; no step verifies a MANUAL-mode tree or an interrupt cleanup at runtime."
+    target: manual-tick

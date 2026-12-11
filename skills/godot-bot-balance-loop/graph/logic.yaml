@@ -1,0 +1,273 @@
+schema_version: 1
+skill: godot-bot-balance-loop
+source_digest: "sha256:90abfce9c92ddc986e536e8b611ba6441e90b134e8eeb352bea58cda1124c954"
+kind: workflow
+intent: >-
+  Balance a Godot boss, encounter or rule with scripted bots that play the real
+  game headless: write target bands first, build a fight tool with several
+  steerings, run fixed seeds with repeatable flags, build a table, name each
+  odd result BOT or GAME, tune 1 lever at a time and re-measure after merges.
+  Deep branches in the references cover meeting states from the balance model,
+  determinism flags, rule and effect probes, one shared pipeline for many
+  workers, wall triage by snapshot replay with +1 level probes, a
+  full-playthrough bot, coach text from a winning bot, and telegraph-to-hit
+  parity tests.
+triggers:
+  - phrase: "balance or retune a boss or encounter with bots"
+    when: "a boss or encounter must land in a target band of wins, tries, resource left or length"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "players or bots stall at an encounter"
+    when: "the cause of a stall is unknown and may be the bot, the economy or the encounter"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "measure a rule change with encounter bots"
+    when: "a rule, cap or effect change needs before and after numbers from real play"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bot that plays the whole game from a fresh save"
+    when: "the task needs runs, tries and walls per chapter from a full run"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "replays of 1 save differ between runs"
+    when: "2 runs of 1 seed give different results"
+    depth: 2
+    source: {file: references/determinism.md}
+  - phrase: "fight measured at a hand-set level map"
+    when: "a table needs a meeting state that a real player can reach"
+    depth: 2
+    source: {file: references/start-states.md}
+  - phrase: "question is 1 rule or effect, not 1 encounter"
+    when: "the measure counts events, live enemies, hits by source, nodes or draw calls"
+    depth: 2
+    source: {file: references/rule-probes.md}
+  - phrase: "many workers measure many cases"
+    when: "per-unit tools must give tables that compare on 1 joined branch"
+    depth: 2
+    source: {file: references/shared-pipeline.md}
+  - phrase: "bot fails an encounter try after try"
+    when: "a wall must be traced to BOT or GAME before data changes"
+    depth: 2
+    source: {file: references/wall-triage.md}
+  - phrase: "which single upgrade passes a wall"
+    when: "a snapshot replay with +1 level per upgrade must rank probes"
+    depth: 3
+    source: {file: references/wall-triage.md}
+  - phrase: "in-game hint that shows the move that wins"
+    when: "players stall at a boss and a coach row must come from a winning fight"
+    depth: 2
+    source: {file: references/coach-text.md}
+  - phrase: "hits that the warning shape did not show"
+    when: "players report unfair hits and the telegraph and the hit may disagree"
+    depth: 2
+    source: {file: references/telegraph-parity.md}
+  - phrase: "full-run bot findings and chapter tables"
+    when: "a whole-game bot run stops at a wall or ends a chapter"
+    depth: 2
+    source: {file: references/full-playthrough.md}
+skill_links:
+  - type: composes_with
+    target: godot-upgrade-tree-design
+    when: ["a wall probe needs the upgrade list and the buy policy"]
+    reason: "godot-upgrade-tree-design chooses the tree and buy policies; this skill measures fights at a state."
+  - type: composes_with
+    target: godot-balance-model-data
+    reason: "godot-balance-model-data owns the model, the row edit and model-to-game parity; this skill gives it game tables."
+  - type: depends_on
+    target: godot-headless-runs
+    reason: "godot-headless-runs owns the -s tool rules, the flags, process traces and run cleanup that every fight run uses."
+  - type: composes_with
+    target: godot-test-loop
+    reason: "godot-test-loop owns the test loop and the proof that a new test can fail."
+  - type: composes_with
+    target: godot-safe-refactor
+    reason: "godot-safe-refactor proves that a refactor keeps behaviour with a deterministic trace."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["a telegraph, coach card or phase must be judged from a captured frame"]
+    reason: "a headless run draws nothing, so godot-visual-verification owns window captures."
+  - type: depends_on
+    target: godot-fleet-game-dev
+    when: ["many workers measure or the proposal needs approval"]
+    reason: "godot-fleet-game-dev owns the proposal and approval protocol, long waits, the slot runner policy and landing."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the target bands and a reachable meeting state before any number exists."
+    entry_conditions: ["an encounter or rule must be tuned or diagnosed"]
+    exit_conditions: ["a band file exists and each fight tool starts from a reachable meeting state"]
+    steps:
+      - id: write-bands
+        when: "the task starts and no band file exists"
+        do: "Read the fight and write 1 band per encounter class (first-try wins, mean tries, resource left, length) in a file."
+        check: "the band file exists before the first table"
+        source: {file: SKILL.md, section: Method}
+      - id: build-start-states
+        when: "a fight tool needs a start state"
+        do: "Print 1 JSON meeting state per case from the balance model or a real bot run, and point every fight tool at the states file."
+        check: "each case gives the same meeting run as the landed model"
+        needs: [write-bands]
+        source: {file: references/start-states.md}
+      - id: build-fight-tool
+        when: "the bands exist"
+        do: "Copy the closest fight tool into your own work folder with its own role name, save tag and log folder, and print 1 JSON line per try."
+        check: "the tool parses and a dry call prints 1 valid line"
+        needs: [write-bands]
+        source: {file: SKILL.md, section: Method}
+      - id: add-steerings
+        when: "the fight tool exists"
+        do: "Add coached, tight, wide, wait and ram steerings that call game helpers and copy no game constant."
+        check: "grep of the tool finds no number that also lives in game data"
+        needs: [build-fight-tool]
+        source: {file: SKILL.md, section: Method}
+      - id: set-determinism-flags
+        when: "before the first table"
+        do: "Add --fixed-fps 60 and --delta-smoothing disable to every headless call, seed every random draw and save the tool state next to each snapshot."
+        check: "2 runs of 1 seed give the same output hash"
+        needs: [build-fight-tool]
+        source: {file: references/determinism.md}
+  - id: smoke
+    type: VERIFY
+    goal: "Prove each tool and steering runs the real encounter."
+    entry_conditions: ["the fight tool and steerings exist"]
+    exit_conditions: ["0 script errors and the reference row matches"]
+    steps:
+      - id: smoke-each-steering
+        when: "the steerings exist"
+        do: "Run 1 fight per steering with a trace flag and grep the log for SCRIPT ERROR and parse errors."
+        check: "the encounter rises, every verb fires, 0 script errors and any reference table row matches"
+        needs: [add-steerings, set-determinism-flags]
+        source: {file: SKILL.md, section: Method}
+  - id: measure
+    type: ACQUIRE
+    goal: "Produce the before table from real play."
+    entry_conditions: ["the smoke passed"]
+    exit_conditions: ["a table with full row counts exists"]
+    steps:
+      - id: run-before-table
+        when: "the smoke passed"
+        do: "Run each steering over 5 to 20 fixed seeds as its own headless process through the slot runner with a time alarm, in chunks under the tool time limit."
+        check: "every log has the full row count"
+        needs: [smoke-each-steering]
+        source: {file: SKILL.md, section: Method}
+      - id: build-table
+        when: "the logs exist"
+        do: "Copy the script in references/script-fight_table.md into fight_table.py and run it on the logs with the band file."
+        check: "the seed and try counts in the table equal the counts run"
+        needs: [run-before-table]
+        source: {file: references/script-fight_table.md}
+      - id: probe-rule
+        when: "the question is 1 rule or effect"
+        do: "Write a SceneTree probe with a switch for the old rule, run N states x M seeds x 2 steerings and build a median, p95 and max table."
+        check: "the before and after logs use different log names in each row key"
+        needs: [set-determinism-flags]
+        optional: true
+        source: {file: references/rule-probes.md}
+      - id: build-shared-pipeline
+        when: "many workers or many per-unit tools must give tables that compare"
+        do: "Generate the per-unit tools from one patch, write 1 entry script and reproduce 1 landed table before any fan-out."
+        check: "the pipeline reproduces the landed table"
+        needs: [build-start-states, set-determinism-flags]
+        optional: true
+        source: {file: references/shared-pipeline.md}
+  - id: diagnose
+    type: REASON
+    goal: "Name the cause of each odd number as BOT or GAME."
+    entry_conditions: ["a table exists"]
+    exit_conditions: ["each band and check has PASS or FAIL and each odd number has a named cause"]
+    steps:
+      - id: compare-bands
+        when: "the table exists"
+        do: "Pool the honest steerings, compare with the bands and run the coach check and the cheap check."
+        check: "each band and check prints PASS or FAIL"
+        needs: [build-table]
+        source: {file: SKILL.md, section: Method}
+      - id: trace-odd-result
+        when: "a number looks wrong"
+        do: "Trace 1 or 2 fights, log state every 0.25 s and name the cause BOT or GAME; fix a bot or tool fault before any data change."
+        check: "the trace shows the cause in a log line"
+        needs: [compare-bands]
+        source: {file: SKILL.md, section: Method}
+      - id: triage-wall
+        when: "a bot fails an encounter try after try"
+        do: "Read the end state of lost tries, run a control, trace a copy of the wall save and rank +1 level probes from the snapshot replay."
+        check: "the report gives the cause with numbers and 1 fix per factor"
+        needs: [trace-odd-result]
+        optional: true
+        source: {file: references/wall-triage.md}
+      - id: run-full-playthrough
+        when: "the question is whether the whole game plays from a fresh save"
+        do: "Drive the real flow with real input in segments under 9 minutes, log 1 JSON line per run and stop at a wall to report."
+        check: "chapter-end tables and a findings file exist"
+        needs: [set-determinism-flags]
+        optional: true
+        source: {file: references/full-playthrough.md}
+  - id: tune
+    type: ACT
+    goal: "Move the numbers into the bands with 1 lever at a time."
+    entry_conditions: ["a band fails and the cause is GAME"]
+    exit_conditions: ["the after table meets the bands"]
+    steps:
+      - id: tune-one-lever
+        when: "a band fails and the cause is GAME"
+        do: "Tune local timing and geometry first, then per-phase caps, then the global health multiplier; bracket on 5 seeds, then 20 seeds, and restore every probe edit."
+        check: "git diff on the data source is empty between sweeps"
+        needs: [trace-odd-result]
+        source: {file: SKILL.md, section: Method}
+      - id: confirm-near-edge
+        when: "a result is within about 5 points of a band edge"
+        do: "Run a second seed batch and pool both batches before the decision."
+        check: "the decision cites both batches"
+        needs: [tune-one-lever]
+        source: {file: SKILL.md, section: Method}
+      - id: write-coach-row
+        when: "players stall at a boss that a bot can win"
+        do: "Compare winning traces, write the move per phase as a data row within the card limits and propose it without changing encounter numbers."
+        check: "the row shows at the right loss count for that boss only and the bot wins at least as often with the hint on"
+        needs: [trace-odd-result]
+        optional: true
+        source: {file: references/coach-text.md}
+      - id: fix-telegraph
+        when: "players report hits that the telegraph did not show"
+        do: "Write a test per attack that records the telegraph then the hit, see it fail, then make both read the same data value."
+        check: "kind, centre and size agree and the encounter tests pass"
+        optional: true
+        source: {file: references/telegraph-parity.md}
+  - id: land
+    type: FINALIZE
+    goal: "Send the change for approval and land 1 row at a time."
+    entry_conditions: ["the after table meets the bands"]
+    exit_conditions: ["each row is committed alone with its table"]
+    steps:
+      - id: propose-and-apply
+        when: "the after table meets the bands"
+        do: "Send the before and after tables to the data owner; after approval apply the row, add 1 test per behaviour change and commit each row alone with its table."
+        check: "each commit has 1 row and 1 table"
+        needs: [confirm-near-edge]
+        source: {file: SKILL.md, section: Method}
+  - id: remeasure
+    type: RECOVER
+    goal: "Refresh the before table after the base branch moves."
+    entry_conditions: ["the base branch merged into the work"]
+    exit_conditions: ["a new before table is dated after the merge"]
+    steps:
+      - id: re-measure-after-merge
+        when: "the base branch was merged"
+        do: "Run the import, smoke each tool again and re-measure the unchanged encounter as the new before; after a global rule change re-test only encounters that take a large share of damage from the changed source."
+        check: "the new before table is dated after the merge"
+        needs: [smoke-each-steering]
+        optional: true
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: other
+    severity: low
+    detail: "pitfalls.md says its summary table holds 12 rows and that SKILL.md shows the summary in part; SKILL.md says it shows the 6 costliest and that pitfalls.md holds all 100 rows. The counts are not checked against each other."
+    target: references/pitfalls.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names the full-playthrough bot and wall triage but not the findings-file format (GAMEPLAY, BALANCE, PERF, BUG, POLISH) that references/artifacts.md and full-playthrough.md define."
+    target: write-bands
+  - code: other
+    severity: low
+    detail: "The steps for the shared skill draw, the tool generator and the row setter exist only as 1-line items in references/artifacts.md; no reference gives their procedure."
+    target: references/artifacts.md

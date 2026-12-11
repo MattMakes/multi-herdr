@@ -1,0 +1,232 @@
+schema_version: 1
+skill: blender-video-editing
+source_digest: "sha256:2309836e23969cd710a32c0700741bfa5e7f5c5757af7387e59115638a0a7d65"
+kind: workflow
+intent: >-
+  Cut rendered shots and footage into a video in Blender 5.2 with
+  scripts/vse_edit.py (clips, image sequences, stills, crossfades, title,
+  music bed with fade-out, H.264/AAC MP4 or PNG frames), and match-move a
+  camera with scripts/track_camera.py in a live session (feature detection,
+  two-way tracking, solve, tripod solve). Deep branches cover frame-rate
+  matching, proxies, per-strip color space, 5.2 stream and strip API changes,
+  scene orientation after a solve, plane tracks, 2D stabilization and
+  shooting tips for solvable footage.
+triggers:
+  - phrase: "cut renders or footage together in Blender"
+    when: "the task joins clips, image sequences or stills into 1 edit"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "match-move a camera from footage"
+    when: "the task needs a 3D camera solved from a clip"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "crossfade, title card or music fade in the sequencer"
+    when: "the edit needs transitions, a title strip or an audio bed with a fade-out"
+    depth: 1
+    source: {file: SKILL.md, section: vse_edit.py}
+  - phrase: "render the edit to H.264 MP4 or PNG frames"
+    when: "the edit must be written as a video file or a frame sequence"
+    depth: 1
+    source: {file: SKILL.md, section: vse_edit.py}
+  - phrase: "mixed frame rates drift the audio"
+    when: "source clips have a frame rate that differs from the edit rate"
+    depth: 1
+    source: {file: SKILL.md, section: Editing rules pros follow}
+  - phrase: "proxies for heavy footage"
+    when: "playback of large clips in the sequencer is slow"
+    depth: 1
+    source: {file: SKILL.md, section: Editing rules pros follow}
+  - phrase: "per-strip color space for 8-bit video or EXR renders"
+    when: "footage colors look wrong or EXR renders enter the edit"
+    depth: 2
+    source: {file: SKILL.md, section: Editing rules pros follow}
+  - phrase: "pick a stream from a multi-track file"
+    when: "a movie file holds several video or audio streams"
+    depth: 2
+    source: {file: SKILL.md, section: Editing rules pros follow}
+  - phrase: "nodal pan or tripod solve"
+    when: "the camera only rotates and a normal solve fails for lack of parallax"
+    depth: 1
+    source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
+  - phrase: "set floor, origin and scale after a solve"
+    when: "the solved scene has arbitrary scale or up direction"
+    depth: 2
+    source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
+  - phrase: "replace a screen or sign with a plane track"
+    when: "4 or more tracks lie on 1 planar surface"
+    depth: 2
+    source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
+  - phrase: "stabilize shaky footage or turn bundles into a mesh"
+    when: "the clip needs 2D stabilization or solved points are needed for modeling"
+    depth: 2
+    source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
+  - phrase: "footage that solves well"
+    when: "the shot is not filmed yet or a solve has a high error"
+    depth: 1
+    source: {file: SKILL.md, section: Shooting/footage tips that make solves work}
+  - phrase: "render shows black frames or an empty sequencer"
+    when: "render.render(animation=True) outputs no strips or an image sequence has gaps"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md names blender-core as the owner of the execution model that runs these scripts."
+  - type: composes_with
+    target: blender-rendering
+    reason: "blender-rendering renders the 3D shots that this skill cuts, and owns the compositor."
+  - type: composes_with
+    target: blender-pipeline-automation
+    when: ["the edit must run unattended in a batch pipeline"]
+    reason: "blender-pipeline-automation runs headless Blender jobs such as vse_edit.py."
+  - type: similar_to
+    target: video-render
+    reason: "both produce final video output; this skill cuts clips in the Blender sequencer, not in a web or motion-graphics renderer."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the edit frame rate, resolution and clip order before any strip is built."
+    entry_conditions: ["the clips, stills, frame folders or footage to edit are known"]
+    exit_conditions: ["the target fps and resolution are written down and every input path exists"]
+    steps:
+      - id: match-frame-rate
+        when: "the task cuts clips together"
+        do: "Set --fps to the footage or render rate; re-render or retime with a SPEED effect when source rates differ."
+        check: "every clip has the same rate as --fps or a retime step is planned"
+        source: {file: SKILL.md, section: Editing rules pros follow}
+      - id: check-inputs
+        when: "the clip list is known"
+        do: "Confirm each clip is a movie, a still, a folder of contiguous frames or a #### pattern, and that the file exists."
+        check: "no clip path raises unsupported clip or FileNotFoundError, and no frame is missing"
+        needs: [match-frame-rate]
+        source: {file: scripts/vse_edit.py, section: _add_clip}
+  - id: build-edit
+    type: ACT
+    goal: "Build the strips in the dedicated Edit scene."
+    entry_conditions: ["inputs are checked"]
+    exit_conditions: ["the Edit scene holds the clips, crossfades, title and music"]
+    steps:
+      - id: run-vse-edit
+        when: "the inputs are checked"
+        do: "Run scripts/vse_edit.py with --clips, --crossfade, optional --title and --audio, and --out; add --render to write the file."
+        check: "the JSON result has ok true, the clip list, frame_end and duration_s"
+        needs: [check-inputs]
+        source: {file: SKILL.md, section: One call each}
+      - id: build-proxies
+        when: "the footage is heavy and playback is slow"
+        do: "Set strip.use_proxy to True at 25 or 50 percent and run sequencer.rebuild_proxy."
+        check: "the strips show proxy sizes and playback is smooth"
+        needs: [run-vse-edit]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Editing rules pros follow}
+      - id: set-strip-colorspace
+        when: "the clips mix 8-bit video and EXR renders"
+        do: "Set strip.colorspace_settings.name to sRGB for 8-bit video and Linear Rec.709 for EXR renders; grade with strip modifiers, not the view transform."
+        check: "each strip color space matches its source and the view transform stays Standard"
+        needs: [run-vse-edit]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Editing rules pros follow}
+  - id: render-edit
+    type: ACT
+    goal: "Write the edit as H.264/AAC video or PNG frames."
+    entry_conditions: ["the Edit scene is built"]
+    exit_conditions: ["the output file or frame sequence exists"]
+    steps:
+      - id: render-output
+        when: "the edit is built and --out is given"
+        do: "Render the Edit scene with --render; use .mp4, .mov or .mkv for H.264 and AAC, or another path for PNG frames."
+        check: "the JSON result lists out and, for video, a bytes value above 0"
+        needs: [run-vse-edit]
+        source: {file: scripts/vse_edit.py, section: _output}
+  - id: track-camera
+    type: ACT
+    goal: "Solve a 3D camera from footage in a live Blender session."
+    entry_conditions: ["a Blender session with a window is open", "a clip path is known"]
+    exit_conditions: ["a camera with a Camera Solver constraint exists, or the failure cause is known"]
+    steps:
+      - id: run-track-camera
+        when: "the task needs a match-move camera"
+        do: "Import track_camera and run it with clip, focal and sensor when known; add tripod=True for nodal pans."
+        check: "the result has solved true and solve_error_px below 0.5"
+        source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
+      - id: orient-scene
+        when: "the solve is valid and the scene needs real scale and up"
+        do: "In the Clip Editor select 3 floor tracks and call clip.set_plane, 1 track and call clip.set_origin, 2 tracks a known distance apart and call clip.set_scale."
+        check: "the floor is level and a measured distance matches the scene"
+        needs: [run-track-camera]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
+      - id: other-track-jobs
+        when: "the shot needs a screen replacement, stabilization or modeling points"
+        do: "Call clip.create_plane_track on 4 or more planar tracks, enable tracking.stabilization.use_2d_stabilization, or call clip.bundles_to_mesh."
+        check: "the plane track, stabilization or bundle mesh exists"
+        needs: [run-track-camera]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a failed solve or a black or missing render."
+    entry_conditions: ["the solve warns or the render shows black frames or no strips"]
+    exit_conditions: ["the cause is fixed and the step reruns cleanly"]
+    steps:
+      - id: recover-solve
+        when: "the solve fails or the error is above 1 px"
+        do: "Give focal and sensor, track more frames, use tripod=True for pans, or reshoot with parallax and a fast shutter."
+        check: "a rerun gives solved true and a lower solve_error_px"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Shooting/footage tips that make solves work}
+      - id: recover-render
+        when: "the render is black or empty"
+        do: "Turn on scene.render.use_sequencer, render the scene that holds the strips, and fill any gap in the image sequence."
+        check: "the rendered frames show the strips"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: verify
+    type: VERIFY
+    goal: "Check the output against the plan."
+    entry_conditions: ["the render finished or the solve finished"]
+    exit_conditions: ["the duration, size and solve error are reported"]
+    steps:
+      - id: check-output
+        when: "the render finished"
+        do: "Compare the reported duration_s, frame_end and file size with the expected edit length; each crossfade shortens the edit by --crossfade frames."
+        check: "the frame count and size match the plan"
+        needs: [render-output]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: vse_edit.py}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the result."
+    entry_conditions: ["the output is checked"]
+    exit_conditions: ["the output path, duration and solve error are reported"]
+    steps:
+      - id: report-result
+        when: "the edit or the solve is done"
+        do: "Report the output path, duration, frame count and, for a solve, the solve_error_px and camera name."
+        check: "the report holds each value that the script returned"
+        needs: [check-output]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: vse_edit.py}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "SKILL.md says the test decodes the output back for frame count and size, but the skill ships no decode step. vse_edit.py reports only the file size."
+    target: check-output
+  - code: other
+    severity: low
+    detail: "track_camera.py warns 'give --focal/--sensor', but track_camera has no CLI and takes focal and sensor as keyword arguments."
+    target: recover-solve
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names proxies, color management, plane tracking and stabilization, but vse_edit.py and track_camera.py implement none of them; SKILL.md gives only prose."
+    target: other-track-jobs
+  - code: untriggered_step
+    severity: low
+    detail: "The orient-scene call set_plane, set_origin and set_scale needs a Clip Editor context, but SKILL.md names no script that builds that context."
+    target: orient-scene

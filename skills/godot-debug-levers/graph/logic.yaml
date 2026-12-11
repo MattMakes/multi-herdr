@@ -1,0 +1,209 @@
+schema_version: 1
+skill: godot-debug-levers
+source_digest: "sha256:c729886acd4c236bf974e305de67a23fac973fdb9c9dba450c80083020fa403e"
+kind: procedure
+intent: >-
+  Add debug levers to a Godot 4 game: start flags and a debug boot scene that
+  jump a tester, a playtest or a capture to any level, wave or state in
+  seconds by calling the game's own functions. It also covers the 4 rules
+  (1 source of truth, not shipped, never in an export build, never the player
+  save), how to pass flags by command line or DEBUG_LEVERS, the export-pack
+  proof, and how a ticket names a lever with full flags and the expected
+  DEBUG_BOOT line.
+triggers:
+  - phrase: "debug levers or debug boot for a Godot 4 game"
+    when: "a game goal starts, or a playtest, capture or review needs a point deep in progression"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "cheat flags, jump to a level or wave, skip the intro, god mode, unlock all"
+    when: "a ticket or the operator names a lever or asks to skip ahead"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "it takes too long to reach the late game, the boss or the ending"
+    when: "a point to test takes more than 2 minutes of play to reach"
+    depth: 1
+    source: {file: SKILL.md, section: When to add levers}
+  - phrase: "write a ticket that names a lever"
+    when: "a playtest, capture or review ticket needs a start point"
+    depth: 1
+    source: {file: SKILL.md, section: How a ticket names a lever}
+  - phrase: "lever must not ship or touch the player save"
+    when: "levers are added to a project that exports builds or loads a save"
+    depth: 1
+    source: {file: SKILL.md, section: The 4 rules}
+  - phrase: "pass levers to a headless run with DEBUG_LEVERS"
+    when: "a headless run or capture must start at a lever point"
+    depth: 1
+    source: {file: SKILL.md, section: How a lever is passed}
+  - phrase: "ROUTES row, group route or coroutine lever method"
+    when: "the worker fills ROUTES with the node and method of a game function"
+    depth: 2
+    source: {file: references/DebugLevers.gd}
+  - phrase: "DEBUG_BOOT ERROR or boot refuses to run"
+    when: "the boot exits 1, prints an unknown-flag error or the game does not open a scene"
+    depth: 2
+    source: {file: references/DebugBoot.gd}
+skill_links:
+  - type: depends_on
+    target: godot-build-verify
+    reason: "the run script and the parse checker of godot-build-verify run the export proof and the script check."
+  - type: similar_to
+    target: godot-bot-balance-loop
+    reason: "the description excludes automated balance bots, which godot-bot-balance-loop owns."
+  - type: composes_with
+    target: godot-headless-runs
+    when: ["a lever must be passed to a headless run"]
+    reason: "godot-headless-runs owns headless runs that read DEBUG_LEVERS."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["a capture must start at a lever point"]
+    reason: "godot-visual-verification captures the point that a lever reaches."
+  - type: composes_with
+    target: godot-save-load
+    reason: "the save-slot lever calls the save-slot function of the game save system."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    reason: "the fleet game flow loads this skill at the start of a game goal."
+  - type: similar_to
+    target: godot-test-loop
+    reason: "godot-test-loop also drives the game to a state for tests; levers serve manual and capture runs."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Decide the levers and place the templates."
+    entry_conditions: ["a game project needs a faster path to a late point"]
+    exit_conditions: ["the 2 templates are in tools/debug and the needed levers are chosen"]
+    steps:
+      - id: copy-templates
+        when: "the project has no tools/debug levers"
+        do: "Copy references/DebugLevers.gd and references/DebugBoot.gd to tools/debug/ of the project and delete the rows of levers that the game has no system for."
+        check: "ls tools/debug shows the 2 files"
+        source: {file: SKILL.md, section: Build the levers}
+      - id: write-boot-scene
+        when: "the templates are copied"
+        do: "Write tools/debug/DebugBoot.tscn with a Node that holds the DebugBoot.gd script."
+        check: "the project import prints no ERROR: line for it"
+        needs: [copy-templates]
+        source: {file: SKILL.md, section: Build the levers}
+  - id: wire
+    type: ACQUIRE
+    goal: "Route each lever to a function that the game already has."
+    entry_conditions: ["the boot scene exists"]
+    exit_conditions: ["every kept lever calls a game function and the save is guarded"]
+    steps:
+      - id: fill-routes
+        when: "the boot scene exists"
+        do: "Fill ROUTES with an autoload path or group and a method for each lever; send QUESTION: with the smallest function to expose when the game has none."
+        check: "grep -n '\"/root/\\|\"group:' tools/debug/DebugLevers.gd shows only names that the game has"
+        needs: [write-boot-scene]
+        source: {file: SKILL.md, section: Build the levers}
+      - id: guard-save
+        when: "an autoload may load or write a save before the boot scene starts"
+        do: "Read the _ready of each autoload and use the private home for every lever run when one writes a save."
+        check: "the checksum of the player save is the same before and after a run"
+        needs: [fill-routes]
+        source: {file: SKILL.md, section: Build the levers}
+  - id: prove-not-shipped
+    type: REASON
+    goal: "Prove that the levers do not reach an export."
+    entry_conditions: ["ROUTES are filled"]
+    exit_conditions: ["the folder is excluded, unnamed by the game and absent from the pack"]
+    steps:
+      - id: exclude-folder
+        when: "ROUTES are filled"
+        do: "Add tools/debug/* to exclude_filter of every preset in export_presets.cfg."
+        check: "the 2 grep -c counts of exclude_filter lines are equal"
+        needs: [fill-routes]
+        source: {file: SKILL.md, section: Build the levers}
+      - id: prove-no-reference
+        when: "the folder is excluded"
+        do: "Search the game files for tools/debug outside tools and .godot."
+        check: "the grep -rn command prints nothing"
+        needs: [exclude-folder]
+        source: {file: SKILL.md, section: Build the levers}
+      - id: prove-export
+        when: "no game file names the folder"
+        do: "Run godot-run.sh with --export-pack for a preset and list the zip."
+        check: "unzip -l /tmp/levers.zip | grep -i debug shows no lever file"
+        needs: [prove-no-reference]
+        source: {file: SKILL.md, section: Build the levers}
+  - id: run-levers
+    type: VERIFY
+    goal: "Run each lever and the parse check."
+    entry_conditions: ["the export proof passed"]
+    exit_conditions: ["every lever run prints DEBUG_BOOT ready and the parse check shows failed=0"]
+    steps:
+      - id: run-each-lever
+        when: "the export proof passed"
+        do: "Run each lever 1 time by command line or DEBUG_LEVERS, then run 1 bad flag."
+        check: "each good run prints DEBUG_BOOT ready with no SCRIPT ERROR; the bad run prints DEBUG_BOOT ERROR and exits 1"
+        needs: [prove-export]
+        source: {file: SKILL.md, section: How a lever is passed}
+      - id: parse-check
+        when: "the lever runs pass"
+        do: "Parse-check the scripts with the checker of godot-build-verify step 5 and do not gate on --check-only alone."
+        check: "the checker prints failed=0"
+        needs: [run-each-lever]
+        source: {file: SKILL.md, section: Build the levers}
+      - id: refuse-in-export
+        when: "the project has a debug export build"
+        do: "Confirm that the boot refuses outside the editor binary, because OS.is_debug_build() is true in a debug export."
+        check: "a debug export run prints DEBUG_BOOT ERROR levers run only from source"
+        needs: [run-each-lever]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/DebugBoot.gd}
+  - id: name-in-ticket
+    type: FINALIZE
+    goal: "Give a ticket or report the full flags and the last DEBUG_BOOT line."
+    entry_conditions: ["the levers run"]
+    exit_conditions: ["the ticket or report names each lever with its flags and its DEBUG_BOOT line"]
+    steps:
+      - id: write-ticket-start
+        when: "a playtest, capture or review ticket needs a start point"
+        do: "Write the Start line with the full flags and name the expected DEBUG_BOOT ready scene line; block on a lever ticket when no flag reaches the point."
+        check: "the ticket holds a Start line with flags and an expected DEBUG_BOOT line"
+        needs: [run-each-lever]
+        optional: true
+        source: {file: SKILL.md, section: How a ticket names a lever}
+      - id: report-lever-runs
+        when: "a worker ran a lever"
+        do: "Report each lever run with its flags and its last DEBUG_BOOT line."
+        check: "the report lists flags and a DEBUG_BOOT line for every run"
+        needs: [run-each-lever]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: How a ticket names a lever}
+  - id: refuse-bad-boot
+    type: RECOVER
+    goal: "Handle a boot that refuses or fails."
+    entry_conditions: ["a run prints DEBUG_BOOT ERROR or exits 1"]
+    exit_conditions: ["the cause is fixed and a run prints DEBUG_BOOT ready"]
+    steps:
+      - id: read-boot-error
+        when: "a run prints DEBUG_BOOT ERROR"
+        do: "Read the reason: a bad or unknown flag, a save slot without the debug prefix, a route that fails, or a game that opened no scene within 600 frames."
+        check: "the worker names the reason and the flag or route that caused it"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/DebugBoot.gd}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The boot refusal step and the 600-frame wait for a group route are described only in the scripts; the SKILL.md text does not say what the worker does when the boot prints 'the game did not open a scene'."
+    target: read-boot-error
+  - code: dead_command_ref
+    severity: low
+    detail: "The steps run <godot-build-verify dir>/scripts/godot-run.sh and name a godot-build-verify checker step 5, but the text gives no path and no check that the script exists in the project."
+    target: godot-build-verify
+  - code: missing_finalize
+    severity: low
+    detail: "The build steps end at the parse check; no step says to record or commit the levers or to report the levers added, only the ticket section reports lever runs."
+    target: parse-check
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the export-pack proof, the debug-export refusal, the private-home rule for windowed runs or the ROUTES group wait, which the body and templates hold."
+    target: references/DebugLevers.gd
+  - code: other
+    severity: low
+    detail: "The text says the levers run in the order of ORDER, but --speed is absent from ORDER and ROUTES; apply() sets Engine.time_scale after the ORDER loop, and the text does not say so."
+    target: references/DebugLevers.gd

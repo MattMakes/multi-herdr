@@ -123,7 +123,6 @@ fn nfr_05_no_new_runtime_crates() {
         "tar",
         "zip",
         "rusqlite",
-        "tiny_http",
     ];
     for d in deps(&repo().join("crates/horch/Cargo.toml")) {
         assert!(allowed.contains(&d.as_str()), "horch gained '{d}'");

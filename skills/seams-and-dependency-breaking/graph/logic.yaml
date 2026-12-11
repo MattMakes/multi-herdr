@@ -1,0 +1,177 @@
+schema_version: 1
+skill: seams-and-dependency-breaking
+source_digest: "sha256:94f697686870a08b78d47eb47cecdc88d1e7bf4e5800a4a86907087811bb4fe3"
+kind: procedure
+intent: >-
+  Get code into a test harness with no behavior change: try the smallest test,
+  name the need (separation or sensing), match the blocker to a technique,
+  prefer an existing seam, make 1 mechanical structure commit per break with
+  the safe-edit disciplines, verify the break with a deliberate failure,
+  record the debt with a guard, and return to characterization-tests. Covers
+  Rust and TypeScript seams, hidden inputs, libraries and global seams under
+  parallel tests.
+triggers:
+  - phrase: "cannot be built or run in a test harness"
+    when: "a constructor or parameter needs something a test cannot build"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a test cannot see an effect"
+    when: "the method returns nothing and writes to another object"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a dependency blocks a test - the clock, the file system, the network or a database"
+    when: "a global, singleton, static, library class or hidden input blocks a fake"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the test runs but does harm or is slow"
+    when: "the test sends mail, writes a real database, calls the network or waits on the clock"
+    depth: 1
+    source: {file: SKILL.md, section: "When to use it, and when not"}
+  - phrase: "break a dependency in Rust"
+    when: "the code under test is Rust"
+    depth: 1
+    source: {file: references/rust.md}
+  - phrase: "break a dependency in TypeScript"
+    when: "the code under test is TypeScript"
+    depth: 1
+    source: {file: references/typescript.md}
+  - phrase: "global seam under parallel tests"
+    when: "a global seam is the only option and the runner runs tests in parallel"
+    depth: 2
+    source: {file: references/hidden-inputs.md}
+  - phrase: "first technique of the blocker table does not fit"
+    when: "the first technique fails or 2 blockers interact"
+    depth: 1
+    source: {file: references/decision-tree.md}
+skill_links:
+  - type: depends_on
+    target: change-impact-map
+    reason: "the test points come from the impact map; a new effect goes back to the map."
+  - type: composes_with
+    target: characterization-tests
+    reason: "this skill runs from inside characterization-tests and returns there with the test point open."
+  - type: composes_with
+    target: safe-swap
+    reason: "safe-swap makes the behavior change after the tests exist and must not start while a break is uncommitted."
+  - type: composes_with
+    target: mutation-testing
+    when: ["the new tests must be proven to fail"]
+    reason: "mutation-testing proves the new tests can fail."
+  - type: composes_with
+    target: test-oracle-audit
+    when: ["a fake or test may have an assertion that cannot fail"]
+    reason: "test-oracle-audit reviews fakes and tests for weak assertions."
+  - type: composes_with
+    target: trace
+    when: ["the place where a dependency is created is unknown"]
+    reason: "trace follows the call path to the creation point."
+  - type: composes_with
+    target: tdd
+    when: ["logic pulled out of a dependency becomes new code"]
+    reason: "tdd writes the new function test-first."
+scenes:
+  - id: diagnose
+    type: PREPARE
+    goal: "See the blocker and name the need."
+    entry_conditions: ["a test point does not run in a harness"]
+    exit_conditions: ["the need and 1 blocker row are named"]
+    steps:
+      - id: try-smallest-test
+        when: "a test point does not run in a harness"
+        do: "Reuse existing fixture helpers and write the smallest test that builds and calls the code with no assertion, then run it."
+        check: "the first error message is recorded, or the test runs"
+        source: {file: SKILL.md, section: Procedure}
+      - id: name-need
+        when: "the first error or result is known"
+        do: "Name separation, sensing or both, and write 1 sentence about what the test must see."
+        check: "1 word and 1 sentence are written"
+        needs: [try-smallest-test]
+        source: {file: SKILL.md, section: Procedure}
+      - id: diagnose-blocker
+        when: "the need is named"
+        do: "Match the error to 1 row of the blocker table; when 2 rows match, fix the first error first."
+        check: "1 row of the blocker table is named"
+        needs: [name-need]
+        source: {file: SKILL.md, section: Blocker table}
+  - id: choose
+    type: REASON
+    goal: "Choose the seam and the technique."
+    entry_conditions: ["a blocker row is named"]
+    exit_conditions: ["the technique, its enabling point and 1 reason are named"]
+    steps:
+      - id: choose-seam
+        when: "a blocker row is named"
+        do: "List the seams at the problem call, prefer an existing seam, else take the first technique of the row or follow the decision tree, in the stated order of preference."
+        check: "the technique, its enabling point and 1 reason are named"
+        needs: [diagnose-blocker]
+        source: {file: references/decision-tree.md}
+      - id: read-language-guide
+        when: "the language is Rust or TypeScript"
+        do: "Read references/rust.md or references/typescript.md before the edit."
+        check: "the guide for the language was read"
+        needs: [choose-seam]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Blocker table}
+  - id: break
+    type: ACT
+    goal: "Make 1 mechanical structure-only edit."
+    entry_conditions: ["a technique is chosen and no existing seam fits"]
+    exit_conditions: ["1 structure commit opens the seam"]
+    steps:
+      - id: edit-with-disciplines
+        when: "a technique is chosen and no existing seam fits"
+        do: "Follow the technique procedure from the catalog file, copy signatures and bodies, lean on the compiler, and make 1 break per structure commit with no cleanup."
+        check: "each changed line belongs to a step of the technique"
+        needs: [choose-seam]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/safe-edit-disciplines.md}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the break kept behavior and opened the test point."
+    entry_conditions: ["the seam is open"]
+    exit_conditions: ["green build, same test count, mechanical diff and 1 deliberate failure seen"]
+    steps:
+      - id: verify-break
+        when: "the seam is open"
+        do: "Build every configuration, run the existing tests, read the full diff, run the new test, make the fake return a wrong value to see it fail, and revert."
+        check: "green build, same test count as before, no behavior edit in the diff, and 1 deliberate failure seen"
+        needs: [choose-seam]
+        source: {file: SKILL.md, section: Procedure}
+  - id: finish
+    type: FINALIZE
+    goal: "Record the debt and return to characterization-tests."
+    entry_conditions: ["the break is verified"]
+    exit_conditions: ["the debt row exists and the test point is handed back"]
+    steps:
+      - id: record-debt
+        when: "the break is verified"
+        do: "Add a debt row with commit, technique, where, debt, exit move and a guard that stops production from using test-only setters or constructors."
+        check: "the debt row exists with a guard"
+        needs: [verify-break]
+        source: {file: references/debt-and-exit.md}
+      - id: return-and-pay-debt
+        when: "the debt is recorded"
+        do: "Return to characterization-tests; after the tests pass, pay each debt row with the exit checklist in its own structure commit."
+        check: "each remaining debt row has a reason to stay"
+        needs: [record-debt]
+        source: {file: references/debt-and-exit.md}
+  - id: escalate
+    type: RECOVER
+    goal: "Stop and report when no safe break exists."
+    entry_conditions: ["a stop condition of the stop rule holds"]
+    exit_conditions: ["the task giver has the blocker and the options tried"]
+    steps:
+      - id: report-unsafe-break
+        when: "the only fitting technique changes behavior, the break is wider than 1 module without tests, or a global seam leaks under parallel tests"
+        do: "Stop and report the blocker and the options tried to the person who gave the task."
+        check: "the report names the blocker and each option tried"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Stop rule}
+findings:
+  - code: other
+    severity: low
+    detail: "Step 4 says to skip steps 5 and 7 when an existing seam fits, so edit-with-disciplines and record-debt are optional in that branch; the graph marks only the edit optional."
+    target: record-debt

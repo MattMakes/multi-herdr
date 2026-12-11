@@ -1,0 +1,189 @@
+schema_version: 1
+skill: godot-language-choice
+source_digest: "sha256:f43a8bbab9702cbb1fd4038b8e1e0ecc88281dd9aa40fdc7a8009aeda816b82e"
+kind: procedure
+intent: >-
+  Pick GDScript or C# for a Godot 4.7.2 project or system. The default is
+  GDScript only. Hard limits (no C# with Web export, experimental C# on
+  Android and iOS, GDScript for tool scripts) come first, then a per-system
+  table, then the decision rule: the first C# file in a GDScript-only project
+  is an orchestrator QUESTION. A mixed project uses a one-direction boundary
+  (C# exposes, GDScript calls) and a .NET editor build loop. Deep branches in
+  the steps cover GlobalClass exposure, name-based C# to GDScript calls, typed
+  array rejection and the report line. references/evidence.md holds the source
+  of each rule.
+triggers:
+  - phrase: "pick GDScript or C# for a Godot 4 project or system"
+    when: "a new project or system needs a language choice"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "slow GDScript script, should it move to C#"
+    when: "a script is slow and a move to C# is proposed"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 3: Choose per system"}
+  - phrase: "Web or mobile export target with C#"
+    when: "the project exports to Web, Android or iOS and C# is present or planned"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 2: Apply the hard limits"}
+  - phrase: "first C# file in a GDScript-only project"
+    when: "a builder wants to add C# to a project that has none"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 4: Who decides"}
+  - phrase: "call across the GDScript and C# boundary"
+    when: "GDScript calls C# or C# calls GDScript in a mixed project"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 5: Build the boundary in 1 direction"}
+  - phrase: "GlobalClass C# service called from GDScript"
+    when: "a C# class must be visible by name to GDScript and the editor"
+    depth: 2
+    source: {file: SKILL.md, section: "Step 5: Build the boundary in 1 direction"}
+  - phrase: "typed Array[Item] parameter rejects a C# array"
+    when: "an array from C# fails a typed GDScript parameter"
+    depth: 2
+    source: {file: SKILL.md, section: "Step 5: Build the boundary in 1 direction"}
+  - phrase: "C# class cannot extend a GDScript file"
+    when: "code tries inheritance across the two languages"
+    depth: 2
+    source: {file: SKILL.md, section: "Step 5: Build the boundary in 1 direction"}
+  - phrase: "dotnet build and Godot .NET editor binary for a mixed project"
+    when: "a project with C# must be built, imported or tested"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 6: Build and verify each language"}
+  - phrase: "source and date of a language rule or benchmark"
+    when: "a claim such as the 117 ms against 2 ms loop or the Web limit needs its source"
+    depth: 2
+    source: {file: references/evidence.md}
+skill_links:
+  - type: depends_on
+    target: godot-project-context
+    reason: "step 1 reads the project's language, platforms and decision records from the context file."
+  - type: composes_with
+    target: godot-grill
+    reason: "step 4 writes each language choice in the decision record that godot-grill owns."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "step 6 hands the build, test and smoke-run loop to godot-build-verify."
+  - type: composes_with
+    target: godot-optimization
+    when: ["a slow GDScript system might move to C#"]
+    reason: "step 3 requires a profiler measurement before a move, and godot-optimization gives it."
+  - type: composes_with
+    target: godot-gdextension
+    when: ["C# is not enough for a hot path"]
+    reason: "step 3 names GDExtension as the next step after C#."
+  - type: composes_with
+    target: godot-csharp-godot
+    when: ["the choice is C#"]
+    reason: "godot-csharp-godot says how to write the C# side."
+  - type: composes_with
+    target: godot-csharp-signals
+    when: ["the choice is C#"]
+    reason: "godot-csharp-signals says how to write the C# signals that cross the boundary."
+  - type: composes_with
+    target: godot-gdscript-patterns
+    when: ["the choice is GDScript"]
+    reason: "godot-gdscript-patterns says how to write the GDScript side."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the project's current language and every export target."
+    entry_conditions: ["a project or system needs a language"]
+    exit_conditions: ["the current language and every export target are named or marked [unknown]"]
+    steps:
+      - id: read-project-context
+        when: "a language choice is needed"
+        do: "Read .agents/godot-project-context.md for the language, target platforms and decision records; a C# project has a C# entry in config/features of project.godot or a csproj in the root."
+        check: "you can name the current language and every export target, or you wrote [unknown] for the field you could not prove"
+        source: {file: SKILL.md, section: "Step 1: Read the project first"}
+  - id: reason
+    type: REASON
+    goal: "Apply the hard limits, then the per-system table."
+    entry_conditions: ["the language and export targets are known"]
+    exit_conditions: ["each system has a language that no hard limit forbids"]
+    steps:
+      - id: apply-hard-limits
+        when: "the export targets are known"
+        do: "Apply the target table: no C# with Web export, GDScript for Android or iOS first, GDScript for tool scripts and editor plugins, both languages on desktop only."
+        check: "no chosen language breaks a hard limit for any export target"
+        needs: [read-project-context]
+        source: {file: SKILL.md, section: "Step 2: Apply the hard limits"}
+      - id: choose-per-system
+        when: "no hard limit decides the language"
+        do: "Choose per system with the table: GDScript for gameplay, UI, glue and hot paths over many nodes; C# for pure-compute systems, .NET libraries and large long-lived cores; tests follow the code under test."
+        check: "each system has 1 language and the table row that gives its reason"
+        needs: [apply-hard-limits]
+        source: {file: SKILL.md, section: "Step 3: Choose per system"}
+      - id: measure-before-move
+        when: "a slow GDScript system is proposed for C#"
+        do: "Use the profiler (godot-optimization) to show that the time is in the script's own loops; if the time is in engine calls keep GDScript, and if C# is not enough consider GDExtension."
+        check: "a profiler measurement shows the time in the script's own loops, or the move is dropped"
+        needs: [choose-per-system]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 3: Choose per system"}
+      - id: decide-who-decides
+        when: "a language choice is made"
+        do: "Send the orchestrator 1 QUESTION for the first C# file in a GDScript-only project; for a mixed project or a move to the other language write the choice and its reason in the decision record."
+        check: "every system you add has its language in a decision record, or the orchestrator answered your QUESTION"
+        needs: [choose-per-system]
+        source: {file: SKILL.md, section: "Step 4: Who decides"}
+  - id: act
+    type: ACT
+    goal: "Build the boundary in 1 direction in a mixed project."
+    entry_conditions: ["the project uses both languages"]
+    exit_conditions: ["C# exposes coarse methods and GDScript calls them"]
+    steps:
+      - id: build-boundary
+        when: "the project uses both GDScript and C#"
+        do: "Mark the C# class GlobalClass, expose coarse methods, signals and exported properties, call GDScript from C# only by snake_case name, pass Godot types, use composition not inheritance."
+        check: "GDScript calls the C# class by its C# name, no cross-language inheritance exists and no System.Collections.Generic type crosses"
+        needs: [decide-who-decides]
+        optional: true
+        source: {file: SKILL.md, section: "Step 5: Build the boundary in 1 direction"}
+  - id: verify
+    type: VERIFY
+    goal: "Build and test each language with the right editor."
+    entry_conditions: ["the language choice and boundary are in place"]
+    exit_conditions: ["the C# build, the import, the tests and the GDScript parse check pass"]
+    steps:
+      - id: build-and-verify
+        when: "the project has C#"
+        do: "Use the Godot .NET editor binary (GODOT_MONO_PATH, else the macOS Godot_mono path), run dotnet build before the import and the tests, and run the GDScript parse check too; the loop is godot-build-verify."
+        check: "dotnet build exits 0 and the GDScript parse check and the tests pass"
+        needs: [build-boundary]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 6: Build and verify each language"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the language choice in 1 sentence."
+    entry_conditions: ["a language was chosen or proposed"]
+    exit_conditions: ["the DONE or QUESTION line holds the system, the language and the reason"]
+    steps:
+      - id: report-choice
+        when: "a language choice was made or proposed"
+        do: "Put the system, the language and the table reason in 1 sentence of the DONE or QUESTION line."
+        check: "the line names the system, the language and the reason"
+        needs: [decide-who-decides]
+        source: {file: SKILL.md, section: Report}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the evidence file: references/evidence.md holds the sources, dates and benchmark figures for every rule and SKILL.md never says when to open it beyond the first paragraph."
+    target: references/evidence.md
+  - code: other
+    severity: low
+    detail: "Step 5 has no Check line, unlike steps 1 and 4, so the boundary rules have no stated pass condition."
+    target: "Step 5: Build the boundary in 1 direction"
+  - code: other
+    severity: low
+    detail: "The Report example is tagged godot-tech-lead, a role name that is not a skill in the catalog, and the skill never says which role runs it."
+    target: Report
+  - code: other
+    severity: low
+    detail: "Step 6 duplicates godot-build-verify and gives no check for the case that dotnet or the .NET editor binary is missing."
+    target: "Step 6: Build and verify each language"
+  - code: other
+    severity: low
+    detail: "The Related skills list names godot-csharp-signals and godot-csharp-godot but steps 5 and 6 never tell the reader when to load them."
+    target: Related skills

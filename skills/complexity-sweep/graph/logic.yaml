@@ -1,0 +1,165 @@
+schema_version: 1
+skill: complexity-sweep
+source_digest: "sha256:4f46e910553ed88922394334b1e20af5e11b9b21164aca54677cdcb8b6df6270"
+kind: workflow
+intent: >-
+  Clear every complexity finding on a change by refactoring to a named shape
+  per metric, then rerun horch ledger complexity and the tests until both
+  pass. It also separates parser artifacts (a finding on a comment, a call or
+  a module-scope comprehension) from real findings, and lists the forbidden
+  moves: suppressions, threshold raises, skipped tests, hiding lambdas, helpers
+  with no job, tuple packing and waivers.
+triggers:
+  - phrase: "horch ledger complexity reports findings"
+    when: "horch ledger complexity exits 1"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "complexity-sweep finish step fails"
+    when: "horch ledger finish stops at the complexity-sweep step"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "scopeDepthRatio nested callback or predicate"
+    when: "a finding names scopeDepthRatio or scopeDepthWeightedLoc"
+    depth: 1
+    source: {file: SKILL.md, section: "scopeDepthRatio, scopeDepthWeightedLoc"}
+  - phrase: "peakLiveVariables or variableSpan in a loop"
+    when: "a finding names peakLiveVariables, variableSpan or halsteadEffort"
+    depth: 1
+    source: {file: SKILL.md, section: "peakLiveVariables, variableSpan, halsteadEffort"}
+  - phrase: "Rust clippy cognitive_complexity in a test"
+    when: "Clippy reports cognitive_complexity, too_many_lines or too_many_arguments"
+    depth: 1
+    source: {file: SKILL.md, section: "Rust: clippy::cognitive_complexity, too_many_lines, too_many_arguments"}
+  - phrase: "GDScript cyclomaticComplexity from gdcomplexity.py"
+    when: "scripts/godot/gdcomplexity.py reports a finding"
+    depth: 1
+    source: {file: SKILL.md, section: "GDScript: gdcomplexity.py (cyclomaticComplexity, parameterCount)"}
+  - phrase: "finding on a comment or call site, not a function"
+    when: "the finding line is not a function definition"
+    depth: 2
+    source: {file: references/examples.md, section: "Parser artifacts: not a function"}
+  - phrase: "multi-phase test abcScore or halsteadEffort"
+    when: "a test function reports abcScore or halsteadEffort"
+    depth: 2
+    source: {file: references/examples.md, section: "Multi-phase test: abcScore 41.19 / 30, halsteadEffort 1.983e+04 / 10000"}
+  - phrase: "policy dispatch essentialComplexity"
+    when: "a finding names essentialComplexity on an if-chain that differs only in data"
+    depth: 2
+    source: {file: references/examples.md, section: "Policy dispatch: essentialComplexity 5 / 4"}
+skill_links:
+  - type: depends_on
+    target: check
+    when: ["the refactor is done and horch ledger finish is next"]
+    reason: "the sweep ends with horch ledger finish, which check must precede."
+  - type: composes_with
+    target: improve-codebase-architecture
+    reason: "both reshape code; improve-codebase-architecture works at module level, the sweep at function level."
+  - type: composes_with
+    target: godot-gdscript-patterns
+    when: ["the finding comes from scripts/godot/gdcomplexity.py"]
+    reason: "GDScript findings need the GDScript idioms that godot-gdscript-patterns gives."
+  - type: specializes
+    target: rust-testing
+    when: ["a Rust test reports clippy::cognitive_complexity"]
+    reason: "rust-testing names the setup, action and assertion helper shape the sweep asks for."
+scenes:
+  - id: collect
+    type: ACQUIRE
+    goal: "Get every finding of the change."
+    entry_conditions: ["the change is committed or staged in the worktree"]
+    exit_conditions: ["the full finding list is read"]
+    steps:
+      - id: run-analyzer
+        when: "the change is ready for finish, or finish failed at complexity-sweep"
+        do: "Run horch ledger complexity."
+        check: "exit 0 (no findings), 1 (findings) or 2 (no analysable file)"
+        source: {file: SKILL.md, section: 1. Workflow}
+      - id: read-all-findings
+        when: "horch ledger complexity exits 1"
+        do: "Read every finding, not only the 10 that the finish note shows."
+        check: "the count of findings read equals the count the analyzer prints"
+        needs: [run-analyzer]
+        source: {file: SKILL.md, section: 1. Workflow}
+  - id: triage
+    type: REASON
+    goal: "Separate real findings from parser artifacts and pick a shape."
+    entry_conditions: ["all findings are read"]
+    exit_conditions: ["each finding is a real function finding with a shape, or a reported parser defect"]
+    steps:
+      - id: confirm-function-line
+        when: "a finding is read"
+        do: "Confirm the finding line is a function definition in the diff."
+        check: "git diff shows a function definition at the file and line of the finding"
+        needs: [read-all-findings]
+        source: {file: SKILL.md, section: 1. Workflow}
+      - id: report-parser-defect
+        when: "the finding line is a comment, a call or an expression"
+        do: "Send horch tell orchestrator with the file, the line and the metric; do not rewrite the code."
+        check: "a horch tell message names the file, line and metric"
+        needs: [confirm-function-line]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Workflow}
+      - id: pick-shape
+        when: "the finding is on a function definition in the diff"
+        do: "Pick the shape for the metric from section 2, using the threshold from the nearest config."
+        check: "each finding has a named shape and the config path of its threshold"
+        needs: [confirm-function-line]
+        source: {file: SKILL.md, section: 2. Shapes per metric}
+  - id: refactor
+    type: ACT
+    goal: "Apply the shape without a forbidden move."
+    entry_conditions: ["each real finding has a shape"]
+    exit_conditions: ["the diff holds no suppression, threshold raise, skipped test, hiding lambda, jobless helper, tuple packing or waiver"]
+    steps:
+      - id: apply-shape
+        when: "a shape is picked"
+        do: "Refactor so each extracted function has 1 nameable job and takes its inputs as parameters."
+        check: "git diff adds no allow, eslint-disable, noqa, config exclude or threshold change"
+        needs: [pick-shape]
+        source: {file: SKILL.md, section: 3. Forbidden moves}
+  - id: verify
+    type: VERIFY
+    goal: "Show the findings are gone and behavior is kept."
+    entry_conditions: ["the refactor is done"]
+    exit_conditions: ["the analyzer and the tests pass"]
+    steps:
+      - id: rerun-analyzer
+        when: "the refactor is done"
+        do: "Run horch ledger complexity again; repeat the triage and refactor until it exits 0."
+        check: "horch ledger complexity exits 0"
+        needs: [apply-shape]
+        source: {file: SKILL.md, section: 1. Workflow}
+      - id: run-tests
+        when: "horch ledger complexity exits 0"
+        do: "Run the project tests."
+        check: "the project test command exits 0"
+        needs: [rerun-analyzer]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Workflow}
+  - id: close
+    type: FINALIZE
+    goal: "Commit and continue finish."
+    entry_conditions: ["the analyzer and tests pass"]
+    exit_conditions: ["horch ledger finish runs again"]
+    steps:
+      - id: commit-and-finish
+        when: "the tests pass"
+        do: "Commit the refactor, then run horch ledger finish."
+        check: "git log shows the refactor commit and horch ledger finish is started"
+        needs: [run-tests]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Workflow}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md step 3 says a finding on a comment or expression is a parser defect and the code must not change; references/examples.md 'Parser artifacts' tells the worker to move the comment or name the list, which is a code change."
+    target: references/examples.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The parser-artifact branch and the forbidden-moves list are deep branches; the description names only the metrics."
+    target: report-parser-defect
+  - code: other
+    severity: low
+    detail: "Exit 2 (no analysable file) has no next step in the workflow."
+    target: run-analyzer

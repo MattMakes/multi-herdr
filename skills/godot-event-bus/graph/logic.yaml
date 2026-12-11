@@ -1,0 +1,206 @@
+schema_version: 1
+skill: godot-event-bus
+source_digest: "sha256:97105bffddf6d0c36f5e6917702f443e959e2ba455a19c7f86d91dce47a74c56"
+kind: reference
+intent: >-
+  Reference for a global EventBus autoload with typed signals in Godot 4.3+:
+  when to use the bus and when a direct signal is simpler, GDScript and C#
+  declare, connect and emit patterns, typed and Resource payloads, anti-patterns
+  and GUT tests. Fleet additions in references/ cover connection flags
+  (deferred, one-shot, reference-counted, append source), bind and unbind
+  argument order, when Godot removes a connection (lambdas included), moving a
+  connection to a new emitter, awaiting bus events, listing connections and a
+  headless emit recorder that needs no test framework.
+triggers:
+  - phrase: "global EventBus autoload with signals"
+    when: "unrelated nodes must communicate without holding references to each other"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "decide between event bus and direct signal"
+    when: "the choice between a bus, a parent call or a direct signal is open"
+    depth: 1
+    source: {file: SKILL.md, section: 2. When to Use vs Direct Signals}
+  - phrase: "C# handler leaks after the node is freed"
+    when: "a C# consumer subscribes to the bus with += and must unsubscribe"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Connecting to Events}
+  - phrase: "signal payload with many parameters"
+    when: "a bus signal needs more than 2 or 3 primitive parameters"
+    depth: 1
+    source: {file: references/typed-signals.md, section: Option A — Resource payload (recommended for structured data)}
+  - phrase: "handler emits another signal or loops forever"
+    when: "a listener re-emits a signal or chains signals and the flow is hard to trace"
+    depth: 1
+    source: {file: references/anti-patterns.md, section: Circular event chains}
+  - phrase: "test bus signals with GUT"
+    when: "the project uses GUT and needs producer and consumer signal tests"
+    depth: 1
+    source: {file: references/testing.md, section: Testing signal emission (producer side)}
+  - phrase: "connect with CONNECT_DEFERRED or CONNECT_ONE_SHOT"
+    when: "a connection needs a flag, such as a deferred physics handler or a first-time-only handler"
+    depth: 1
+    source: {file: references/connection-lifetime.md, section: Flags}
+  - phrase: "already connected error from connect"
+    when: "a second connect of the same callable prints that the signal is already connected"
+    depth: 2
+    source: {file: references/connection-lifetime.md, section: Connecting twice is an error}
+  - phrase: "bind or unbind arguments on a signal handler"
+    when: "one handler serves many emitters or ignores signal arguments"
+    depth: 2
+    source: {file: references/connection-lifetime.md, section: Bound and unbound arguments}
+  - phrase: "lambda connection lifetime or freed capture"
+    when: "a lambda connected to a signal captures an object that may be freed first"
+    depth: 2
+    source: {file: references/connection-lifetime.md, section: When Godot removes a connection}
+  - phrase: "retarget a connection to a new emitter"
+    when: "a camera or HUD follows a current target that changes"
+    depth: 2
+    source: {file: references/connection-lifetime.md, section: Moving a connection to a new emitter}
+  - phrase: "await a bus signal"
+    when: "a function must wait for the next emit of a bus signal"
+    depth: 2
+    source: {file: references/connection-lifetime.md, section: Wait for a bus event with `await`}
+  - phrase: "handler does not run or runs twice"
+    when: "a bus handler is missing, late or doubled and the connections must be listed"
+    depth: 2
+    source: {file: references/inspecting-connections.md, section: Common causes of a handler that does not run}
+  - phrase: "prove a signal emit in a headless check without GUT"
+    when: "the project has no test framework and a build check must prove a bus event"
+    depth: 2
+    source: {file: references/inspecting-connections.md, section: Prove an emit in a headless check}
+skill_links:
+  - type: composes_with
+    target: godot-component-system
+    reason: "godot-component-system covers direct signal communication between components that the bus does not replace."
+  - type: composes_with
+    target: godot-csharp-signals
+    when: ["the project uses C#"]
+    reason: "godot-csharp-signals gives the C#-specific signal patterns for the bus delegates."
+  - type: similar_to
+    target: godot-dependency-injection
+    reason: "godot-dependency-injection is an alternative way to decouple nodes without a global bus."
+  - type: composes_with
+    target: godot-ability-system
+    reason: "godot-ability-system gives an EventBus usage example with ability events."
+  - type: composes_with
+    target: godot-gdscript-advanced
+    when: ["an await on a bus signal needs a timeout race"]
+    reason: "connection-lifetime.md sends the reader to godot-gdscript-advanced for the timeout race."
+  - type: composes_with
+    target: godot-testing
+    when: ["the bus signals need a test suite"]
+    reason: "godot-testing gives the test framework choice that testing.md applies to bus signals."
+topics:
+  - id: what-is-event-bus
+    title: "What an event bus is"
+    triggers: ["EventBus autoload", "decoupled nodes", "central signal hub"]
+    summary: "A singleton autoload holds the signals; producers emit on it and consumers connect to it, so no node holds a reference to another."
+    source: {file: SKILL.md, section: 1. What is an Event Bus}
+  - id: bus-vs-direct
+    title: "Event bus versus direct signals"
+    triggers: ["parent child signal", "get_node distant path", "over-decoupling"]
+    summary: "Use the bus for unrelated nodes, UI, audio and save reactions; use a direct signal or call for parent and child, siblings and tight loops."
+    source: {file: SKILL.md, section: 2. When to Use vs Direct Signals}
+  - id: declare-bus
+    title: "Declare the bus"
+    triggers: ["event_bus.gd", "Project Settings Autoload", "[Signal] delegate"]
+    summary: "Create res://autoloads/event_bus.gd or EventBus.cs, register it as autoload EventBus, and declare typed signals; C# uses [Signal] delegates ending in EventHandler."
+    source: {file: SKILL.md, section: 3. Basic EventBus}
+  - id: connect-consumers
+    title: "Connect consumers"
+    triggers: ["EventBus.player_died.connect", "_exit_tree disconnect", "GetNode /root/EventBus"]
+    summary: "Connect in _ready(); in C# subscribe with += and always unsubscribe in _ExitTree(), because C# delegates are not cleaned up when a node is freed."
+    source: {file: SKILL.md, section: 4. Connecting to Events}
+  - id: emit-events
+    title: "Emit events"
+    triggers: ["EventBus.health_changed.emit", "EmitSignal SignalName"]
+    summary: "Producers call EventBus.signal.emit(...) in GDScript or EmitSignal(EventBus.SignalName.X, ...) in C# and never know the listeners."
+    source: {file: SKILL.md, section: 5. Emitting Events}
+  - id: typed-signals
+    title: "Typed signal parameters"
+    triggers: ["typed signal", "Resource payload", "Dictionary payload"]
+    summary: "Type every parameter; pass a Resource or class_name data object for rich payloads; a Dictionary payload is acceptable only for prototypes and has no compile-time safety."
+    source: {file: references/typed-signals.md, section: Option A — Resource payload (recommended for structured data)}
+  - id: anti-patterns
+    title: "Bus anti-patterns"
+    triggers: ["over-decoupling", "chained emits", "circular chain", "C# leak"]
+    summary: "4 failures: everything through the bus, handlers that emit more signals, a listener that re-emits what it received, and C# connects with no disconnect."
+    source: {file: references/anti-patterns.md, section: Circular event chains}
+  - id: testing-bus
+    title: "Testing the bus"
+    triggers: ["watch_signals", "assert_signal_emitted_with_parameters", "GUT"]
+    summary: "Test producers with watch_signals on the real autoload and consumers by emitting on it, then asserting consumer state; get the bus from the root, not a fresh instance."
+    source: {file: references/testing.md, section: Testing signal emission (producer side)}
+  - id: checklist
+    title: "Bus checklist"
+    triggers: ["EventBus review", "EventBus done"]
+    summary: "10 checks: autoload registered, typed parameters, connect and disconnect pairs, emit through the bus, Resource payloads, no re-emit loops, no needless bus use, GUT tests, C# disconnect."
+    source: {file: SKILL.md, section: 9. Checklist}
+  - id: connection-flags
+    title: "Connection flags"
+    triggers: ["CONNECT_DEFERRED", "CONNECT_ONE_SHOT", "CONNECT_REFERENCE_COUNTED", "CONNECT_APPEND_SOURCE_OBJECT"]
+    summary: "Pass flags as the 2nd connect argument joined with |; deferred runs after the frame's processing, one-shot removes itself, reference-counted needs one disconnect per flagged connect."
+    source: {file: references/connection-lifetime.md, section: Flags}
+  - id: double-connect
+    title: "Connecting twice"
+    triggers: ["already connected", "is_connected guard", "ERR_INVALID_PARAMETER"]
+    summary: "A 2nd connect of the same callable fails; guard repeatable code with is_connected; two unbind values of the same method match."
+    source: {file: references/connection-lifetime.md, section: Connecting twice is an error}
+  - id: bind-unbind
+    title: "Bind and unbind order"
+    triggers: ["bind", "unbind", "one handler for many buttons"]
+    summary: "bind appends values after the signal arguments, unbind(n) drops the last n signal arguments, and the append-source flag adds the emitter after them."
+    source: {file: references/connection-lifetime.md, section: Bound and unbound arguments}
+  - id: connection-removal
+    title: "When Godot removes a connection"
+    triggers: ["freed listener", "lambda capture freed", "pooled node bus events"]
+    summary: "Freeing the listener removes its connections, lambdas included; a lambda that captures a shorter-lived object keeps the connection and later runs with null."
+    source: {file: references/connection-lifetime.md, section: When Godot removes a connection}
+  - id: retarget-connection
+    title: "Moving a connection to a new emitter"
+    triggers: ["track target", "tree_exiting disconnect"]
+    summary: "Disconnect the old emitter, guarded by is_instance_valid and is_connected, before connecting the new one."
+    source: {file: references/connection-lifetime.md, section: Moving a connection to a new emitter}
+  - id: emit-then-free
+    title: "Emit, then free"
+    triggers: ["queue_free after emit", "died signal"]
+    summary: "Emit before the emitter frees itself and use queue_free, not free, so same-frame handlers still see a valid object."
+    source: {file: references/connection-lifetime.md, section: "Emit, then free"}
+  - id: await-bus
+    title: "Await a bus event"
+    triggers: ["await signal", "level_completed wait"]
+    summary: "await suspends until the next emit and returns the argument, or an Array for several; the function never resumes if the awaiter is freed, so put no cleanup after it."
+    source: {file: references/connection-lifetime.md, section: Wait for a bus event with `await`}
+  - id: no-streaming
+    title: "No per-frame data through signals"
+    triggers: ["500 bullets positions", "signal cost"]
+    summary: "A signal call costs more than a direct call; for per-frame values of many objects poll a shared array or reference and keep signals for events."
+    source: {file: references/connection-lifetime.md, section: Do not stream data through signals}
+  - id: list-connections
+    title: "List who is connected"
+    triggers: ["get_connections", "get_signal_connection_list", "has_connections"]
+    summary: "Print one line per connection with signal, callable and flags to find a listener that is missing, freed or doubled."
+    source: {file: references/inspecting-connections.md, section: Who is connected}
+  - id: headless-recorder
+    title: "Headless signal recorder"
+    triggers: ["SignalRecorder", "--headless --script", "quit(1)"]
+    summary: "A RefCounted recorder counts emits and keeps the last arguments for signals with 0 to 3 arguments; await process_frame first and exit non-zero on failure."
+    source: {file: references/inspecting-connections.md, section: Prove an emit in a headless check}
+  - id: handler-not-running
+    title: "Why a handler does not run"
+    triggers: ["handler never runs", "runs twice", "runs one frame late"]
+    summary: "Causes: connected to another instance, listener freed, CONNECT_DEFERRED (flag 1), CONNECT_ONE_SHOT (flag 4), two different callables, or a plain double connect."
+    source: {file: references/inspecting-connections.md, section: Common causes of a handler that does not run}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names the fleet additions but omits the deep branches in references/typed-signals.md, references/anti-patterns.md and the emit-then-free and no-streaming rules."
+    target: references/connection-lifetime.md
+  - code: other
+    severity: low
+    detail: "connection-lifetime.md sends the reader to godot-gdscript-advanced for a timeout race, but the SKILL.md Related skills line does not name it."
+    target: godot-gdscript-advanced
+  - code: missing_verify
+    severity: low
+    detail: "Section 8 and the checklist name GUT only; the headless recorder in inspecting-connections.md is not linked from section 8 as the no-framework way to verify a bus event."
+    target: references/inspecting-connections.md

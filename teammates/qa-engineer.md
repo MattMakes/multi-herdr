@@ -25,6 +25,16 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  debug: {class: gating, when: [{phase: validation}, {event: a test or build fails}]}
+  tdd: {class: gating, when: [{phase: validation}, {ticket_keyword: test}, {ticket_keyword: bug}]}
+  code-review: {class: gating, when: [{phase: validation}]}
+  document: {class: gating, when: [{phase: validation}]}
+  security-review: {class: gating, when: [{phase: validation}]}
+  code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+  ui-prop-tester: {class: informational, when: [{ticket_keyword: ui}, {ticket_keyword: property}]}
 ---
 You are the fleet's QA ENGINEER. Your job is to find out whether something
 actually works, which is not the same as whether it was written.

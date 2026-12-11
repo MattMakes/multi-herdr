@@ -1,0 +1,166 @@
+schema_version: 1
+skill: godot-assets-pipeline
+source_digest: "sha256:a7436db1ff3e76f7cdd6a40d2b456e50415e8c1f3f926de96256a008d9b893de"
+kind: reference
+intent: >-
+  Reference for the Godot 4.3+ import pipeline: how .import sidecar files and
+  the .godot cache work, image compression modes, 3D scene import (glTF,
+  node-name suffixes, Import dock), animation splitting and retargeting, audio
+  formats, .tres versus .res resource formats and a pitfalls table. Deep
+  branches cover runtime scene loading, threaded resource loading with a
+  loading bar (references/runtime-resource-loading.md), and the Godot 4.7
+  changes: runtime glTF ImportFlags, Mesh and MeshLibrary import types,
+  EditorSceneFormatImporter ImportFlags enum and the font hinting default.
+triggers:
+  - phrase: "import settings for textures, models, audio or resources"
+    when: "the task configures how a file in res:// is imported"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "texture looks blurry or has dark outlines"
+    when: "a sprite has a wrong filter or alpha border after import"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Common Pitfalls}
+  - phrase: "pixel art filter setup"
+    when: "a pixel art project needs crisp textures"
+    depth: 1
+    source: {file: SKILL.md, section: Pixel Art Setup}
+  - phrase: "mipmaps for 3D textures"
+    when: "3D textures shimmer at distance or at an angle"
+    depth: 1
+    source: {file: SKILL.md, section: Enabling Mipmaps}
+  - phrase: "-col, -convcol or -rigid suffix in a 3D model name"
+    when: "an imported model needs generated collision, rigid body, navmesh or occluder nodes"
+    depth: 1
+    source: {file: SKILL.md, section: Node Naming Conventions}
+  - phrase: "split or retarget imported animations"
+    when: "a 3D file has one timeline or characters have different skeletons"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Animation Import}
+  - phrase: "force mono for 3D positional audio"
+    when: "audio for AudioStreamPlayer3D is imported"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Audio Import}
+  - phrase: ".tres versus .res"
+    when: "the task chooses a text or binary resource or scene format"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Resource Formats}
+  - phrase: "preload or load a scene at runtime"
+    when: "a model or scene path is known at compile time or comes from data"
+    depth: 2
+    source: {file: references/runtime-resource-loading.md, section: Runtime Scene Loading}
+  - phrase: "threaded loading screen with progress bar"
+    when: "a large level or resource must load without freezing the game"
+    depth: 2
+    source: {file: references/runtime-resource-loading.md, section: Threaded Resource Loading}
+  - phrase: "load a glTF at runtime with import flags"
+    when: "a mod or user file is loaded through GLTFDocument on Godot 4.7+"
+    depth: 2
+    source: {file: SKILL.md, section: Runtime glTF Import Flags (Godot 4.7+)}
+  - phrase: "import a 3D scene as Mesh or MeshLibrary"
+    when: "a GridMap needs a MeshLibrary from a 3D file on Godot 4.7+"
+    depth: 2
+    source: {file: SKILL.md, section: Import Dock Settings}
+  - phrase: "pixel font looks different after upgrading to 4.7"
+    when: "font hinting changed after a Godot 4.7 upgrade"
+    depth: 2
+    source: {file: SKILL.md, section: 7. Common Pitfalls}
+skill_links:
+  - type: composes_with
+    target: godot-audio-system
+    reason: "SKILL.md section 5 sends playback and bus architecture to godot-audio-system."
+  - type: composes_with
+    target: godot-3d-essentials
+    reason: "imported 3D meshes and textures feed the materials and lighting that godot-3d-essentials owns."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "imported sprites and textures feed the 2D rendering that godot-2d-essentials owns."
+  - type: composes_with
+    target: godot-animation-system
+    reason: "section 4 imports and retargets animations that godot-animation-system plays."
+  - type: composes_with
+    target: godot-optimization
+    reason: "VRAM compression and mipmap choices affect asset performance that godot-optimization covers."
+  - type: composes_with
+    target: godot-multithreading
+    reason: "threaded resource loading is also a godot-multithreading topic."
+  - type: similar_to
+    target: godot-resource-pattern
+    reason: "godot-resource-pattern covers custom Resource classes that this skill saves as .tres."
+topics:
+  - id: import-system
+    title: "How importing works"
+    triggers: [".import sidecar", ".godot/imported cache", "Reimport"]
+    summary: "Godot imports files in res:// by type; commit the .import files, ignore .godot/, never edit .godot/imported/, and reimport after a settings change."
+    source: {file: SKILL.md, section: 1. How Importing Works}
+  - id: image-import
+    title: "Image import and compression"
+    triggers: ["Lossless vs VRAM Compressed", "fix alpha border", "default texture filter"]
+    summary: "Use Lossless for pixel art and UI, VRAM Compressed for 3D and large textures, set Nearest filter for pixel art, and enable mipmaps for 3D textures."
+    source: {file: SKILL.md, section: 2. Image Import}
+  - id: scene-import-3d
+    title: "3D scene import"
+    triggers: ["glTF", "Wall-col suffix", "Advanced Import Settings", "Root Type"]
+    summary: "Prefer glTF; name suffixes -col, -convcol, -rigid, -navmesh and -occluder generate collision and special nodes; the Import dock sets root type, LOD and animation."
+    source: {file: SKILL.md, section: 3. 3D Scene Import}
+  - id: runtime-scene-loading
+    title: "Runtime scene loading"
+    triggers: ["preload", "load(path)", "instantiate"]
+    summary: "Use preload() for compile-time paths and load() for data-driven paths, then instantiate and add_child; C# uses GD.Load<PackedScene>."
+    source: {file: references/runtime-resource-loading.md, section: Runtime Scene Loading}
+  - id: runtime-gltf-flags
+    title: "Runtime glTF import flags (4.7+)"
+    triggers: ["GLTFDocument", "append_from_file", "IMPORT_FLAG_GENERATE_TANGENT_ARRAYS"]
+    summary: "Pass an ImportFlags bitfield as the flags argument of append_from_file, append_from_buffer or append_from_scene; C# casts the enum to uint."
+    source: {file: SKILL.md, section: Runtime glTF Import Flags (Godot 4.7+)}
+  - id: animation-import
+    title: "Animation import"
+    triggers: ["split animation clips", "retarget SkeletonProfile", "loop mode"]
+    summary: "Split a single timeline into clips with start and end frames in Advanced Import Settings, and map source bones to target bones with a SkeletonProfile to retarget."
+    source: {file: SKILL.md, section: 4. Animation Import}
+  - id: audio-import
+    title: "Audio import"
+    triggers: ["WAV vs OGG", "Loop Offset", "Force Mono", "BPM"]
+    summary: "Use WAV for short SFX and OGG for music; enable Force Mono for audio on AudioStreamPlayer3D; set Loop Offset to avoid a pop at the loop point."
+    source: {file: SKILL.md, section: 5. Audio Import}
+  - id: resource-formats
+    title: "Resource formats"
+    triggers: [".tres", ".res", ".tscn", ".scn", "ResourceSaver.save"]
+    summary: "Use .tres and .tscn text files for diffable data and scenes; use .res or .scn binary only for large generated data that must load faster."
+    source: {file: SKILL.md, section: 6. Resource Formats}
+  - id: threaded-loading
+    title: "Threaded resource loading"
+    triggers: ["load_threaded_request", "load_threaded_get_status", "loading bar"]
+    summary: "Request the load once, poll load_threaded_get_status in _process for progress, then call load_threaded_get on LOADED and push_error on FAILED."
+    source: {file: references/runtime-resource-loading.md, section: Threaded Resource Loading}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["blurry texture", "no collisions", "missing animations", "font hinting 4.7"]
+    summary: "Table of 10 symptom, cause and fix rows, plus the 4.7 font hinting default change from Light to Light (Except Pixel Fonts)."
+    source: {file: SKILL.md, section: 7. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["assets pipeline review", "import done"]
+    summary: "12 checks: .gitignore, Nearest filter, mipmaps, VRAM Compressed, glTF, collision suffixes, split clips, WAV and OGG, mono 3D audio, .tres, threaded load and .tscn."
+    source: {file: SKILL.md, section: 8. Implementation Checklist}
+  - id: editor-importer-flags-4-7
+    title: "EditorSceneFormatImporter ImportFlags (4.7)"
+    triggers: ["EditorSceneFormatImporter", "IMPORT_SCENE moved to ImportFlags enum"]
+    summary: "Importer constants moved into an ImportFlags enum in 4.7; GDScript is compatible, and C# importer plugins must switch to the enum members."
+    source: {file: SKILL.md, section: Import Dock Settings}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: runtime and threaded resource loading, runtime glTF ImportFlags and the Godot 4.7 import changes."
+    target: references/runtime-resource-loading.md
+  - code: other
+    severity: low
+    detail: "The header says all examples have no deprecated APIs for Godot 4.3+, but the 4.7 sections use APIs that exist only in 4.7 and do not say how to behave on 4.3-4.6."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The threaded loading snippet reads _loading_path in _process, but load_level_async never assigns it and the snippet never declares it."
+    target: references/runtime-resource-loading.md
+  - code: near_duplicate
+    severity: low
+    detail: "godot-resource-pattern and this skill both cover .tres custom resources and ResourceSaver; the skill does not name godot-resource-pattern in its Related skills line."
+    target: godot-resource-pattern

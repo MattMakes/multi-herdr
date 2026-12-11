@@ -1,0 +1,230 @@
+schema_version: 1
+skill: godot-economy-system
+source_digest: "sha256:894b0da220925982f8bee31fbe86e78876481a1e97aed7d02d5ce866f5cbde15"
+kind: reference
+intent: >-
+  Reference for a Godot 4.7 GDScript game economy: integer money in the
+  smallest unit, 1 Wallet autoload with caps, a ledger and all-or-nothing
+  multi-currency spends, CurrencyDef data, and server-decided spends online.
+  Deep branches in references/shops-and-loot.md cover shop stock, restock,
+  buy and sell spread, barter, seeded weighted loot tables, pity counters and
+  currency drops. Deep branches in references/balancing.md cover faucets and
+  sinks, gold-per-minute reports, scaling prices, big idle-game numbers and
+  telemetry in builds.
+triggers:
+  - phrase: "game economy, wallet or currency in Godot"
+    when: "the task adds currencies, balances or spends to a Godot 4.7 GDScript game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "shop with buy and sell prices"
+    when: "the task builds a shop, stock, restock or a price modifier"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "weighted loot table with seeded rolls"
+    when: "the task adds drop tables or loot rolls"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "money as an integer in cents"
+    when: "a balance or price is stored or shown as a float"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "spend 2 currencies at once or not at all"
+    when: "a price needs more than 1 currency"
+    depth: 1
+    source: {file: SKILL.md, section: The wallet}
+  - phrase: "wallet save and load keeps int balances"
+    when: "wallet balances are written to or read from a save file"
+    depth: 1
+    source: {file: SKILL.md, section: The wallet}
+  - phrase: "currency display name, icon and decimals as data"
+    when: "the HUD or a shop formats an amount from a resource"
+    depth: 1
+    source: {file: SKILL.md, section: Currencies as data}
+  - phrase: "client asks to buy, server applies the spend"
+    when: "a purchase runs in an online or multiplayer game"
+    depth: 1
+    source: {file: SKILL.md, section: Online}
+  - phrase: "sell price must stay below buy price"
+    when: "a discount or price modifier could let a player buy and sell back for profit"
+    depth: 2
+    source: {file: references/shops-and-loot.md, section: The shop}
+  - phrase: "restock while the game is closed"
+    when: "shop stock must refill by wall-clock time across sessions"
+    depth: 2
+    source: {file: references/shops-and-loot.md, section: The shop}
+  - phrase: "barter: items for items"
+    when: "a trade swaps items and no currency"
+    depth: 2
+    source: {file: references/shops-and-loot.md, section: Barter}
+  - phrase: "pity counter for a rare drop"
+    when: "a low-chance drop needs a miss counter or a forced drop"
+    depth: 2
+    source: {file: references/shops-and-loot.md, section: Pity counters}
+  - phrase: "currency drop is income only on pickup"
+    when: "an enemy drops coins that the player picks up"
+    depth: 2
+    source: {file: references/shops-and-loot.md, section: Currency drops}
+  - phrase: "inflation or too much late-game money"
+    when: "faucets beat sinks, or players sit at the cap with nothing to buy"
+    depth: 2
+    source: {file: references/balancing.md, section: Faucets and sinks}
+  - phrase: "gold per minute report from the ledger"
+    when: "income and spend per minute must be measured in a play test"
+    depth: 2
+    source: {file: references/balancing.md, section: Gold per minute}
+  - phrase: "exponential upgrade cost curve"
+    when: "an upgrade cost grows per level"
+    depth: 2
+    source: {file: references/balancing.md, section: Prices that scale}
+  - phrase: "idle game numbers past 9.2e18"
+    when: "a value can pass the 64-bit int limit"
+    depth: 2
+    source: {file: references/balancing.md, section: Very large numbers}
+  - phrase: "economy telemetry in a release build"
+    when: "the ledger is written to a file or sent out"
+    depth: 2
+    source: {file: references/balancing.md, section: Telemetry in builds}
+skill_links:
+  - type: composes_with
+    target: godot-inventory-system
+    reason: "the economy treats an item as an id; godot-inventory-system owns items, stacks and slots, and its weight-loot-crafting reference has a second LootTable."
+  - type: composes_with
+    target: godot-save-load
+    reason: "godot-save-load writes the file; the wallet only supplies to_save and from_save data."
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "CurrencyDef, ShopEntry and LootTable are Resource data described by godot-resource-pattern."
+  - type: composes_with
+    target: godot-multiplayer-sync
+    when: ["the game is online"]
+    reason: "godot-multiplayer-sync covers the RPC and authority that the server-decided spend needs."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "wallet change events can cross the game through godot-event-bus."
+  - type: composes_with
+    target: godot-hud-system
+    reason: "balance labels connect to balance_changed; godot-hud-system builds them."
+  - type: composes_with
+    target: godot-ui
+    reason: "shop screens are godot-ui work."
+  - type: composes_with
+    target: godot-quest-system
+    reason: "quest rewards are a faucet that calls the wallet."
+  - type: composes_with
+    target: godot-gameplay-loops
+    reason: "harvest and idle income loops and the pickup rule for currency drops live in godot-gameplay-loops."
+  - type: composes_with
+    target: godot-localization
+    reason: "thousands separators and number formats per language are in godot-localization."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "godot-build-verify runs the headless wallet test script."
+  - type: similar_to
+    target: godot-balance-model-data
+    reason: "both tune game balance numbers; this skill owns the wallet, shop and loot code."
+  - type: similar_to
+    target: godot-upgrade-tree-design
+    reason: "both set upgrade costs and sinks; the exponential cost curve here feeds that design."
+topics:
+  - id: money-rules
+    title: "Money rules"
+    triggers: ["int in the smallest unit", "cents not dollars", "check then change", "all or nothing", "sell for less than you buy"]
+    summary: "Store money as an int in the smallest unit, let 1 autoload own every balance, check before a spend, clamp at the cap, log every change with a reason, and keep sell below buy."
+    source: {file: SKILL.md, section: Rules}
+  - id: wallet
+    title: "Wallet autoload"
+    triggers: ["Wallet class", "spend", "grant", "balance_changed", "can_afford", "ledger"]
+    summary: "Wallet holds typed balances, spends a whole multi-currency cost or nothing, grants up to the cap and returns the amount added, and keeps a ring ledger of (currency, delta, reason)."
+    source: {file: SKILL.md, section: The wallet}
+  - id: wallet-save
+    title: "Wallet save data"
+    triggers: ["to_save", "from_save", "JSON floats back to int"]
+    summary: "from_save converts JSON floats to int, drops negatives and clamps to caps; currency ids are saved as strings."
+    source: {file: SKILL.md, section: The wallet}
+  - id: currency-def
+    title: "CurrencyDef resource"
+    triggers: ["CurrencyDef", "decimals", "format(1250)"]
+    summary: "A Resource gives id, display name, icon, decimals and cap; format turns 1250 into 12.50 for 2 decimals."
+    source: {file: SKILL.md, section: Currencies as data}
+  - id: online-economy
+    title: "Online economy"
+    triggers: ["server decides", "RPC buy", "read-only client wallet"]
+    summary: "The server owns the wallet and looks up prices from ids; the client sends ids only and shows a spinner until the server sends the new balance."
+    source: {file: SKILL.md, section: Online}
+  - id: shop
+    title: "Shop and ShopEntry"
+    triggers: ["try_buy", "sell_to_shop", "price_multiplier", "sell_back_ratio", "max_stock"]
+    summary: "ShopEntry data feeds a Shop whose sell_price clamps below buy_price; try_buy spends first and changes stock only after the spend succeeds."
+    source: {file: references/shops-and-loot.md, section: The shop}
+  - id: restock
+    title: "Restock and dynamic prices"
+    triggers: ["restock", "Time.get_unix_time_from_system", "reputation or sale multiplier"]
+    summary: "Restock by Unix seconds so time passes while the game is closed and save _stock and _last_restock; keep every price multiplier in 1 function so the sell clamp sees the final price."
+    source: {file: references/shops-and-loot.md, section: The shop}
+  - id: barter
+    title: "Barter"
+    triggers: ["item for item trade", "two Dictionary[StringName, int]"]
+    summary: "Check every required item before removing any, then remove and add as 1 step; the inventory owns the item checks."
+    source: {file: references/shops-and-loot.md, section: Barter}
+  - id: loot-table
+    title: "LootTable rolls"
+    triggers: ["LootTable", "rand_weighted", "nothing_weight", "seeded RandomNumberGenerator"]
+    summary: "roll uses rand_weighted over weights plus nothing_weight and returns an id or an empty StringName; keep arrays the same length and use 1 seeded generator per purpose."
+    source: {file: references/shops-and-loot.md, section: Loot tables}
+  - id: pity
+    title: "Pity counters"
+    triggers: ["pity counter", "published odds"]
+    summary: "Count misses per player and per table, raise the weight or force the drop at a limit, save the counter, and disclose odds where the drop costs real money."
+    source: {file: references/shops-and-loot.md, section: Pity counters}
+  - id: currency-drops
+    title: "Currency drops"
+    triggers: ["wallet.grant loot", "coin pickup"]
+    summary: "Grant on pickup, not on enemy death; an unpicked coin is not income."
+    source: {file: references/shops-and-loot.md, section: Currency drops}
+  - id: faucets-sinks
+    title: "Faucets and sinks"
+    triggers: ["faucet", "sink", "inflation", "late-game sink"]
+    summary: "List every faucet and sink with its reason id, estimate income per minute at 3 points, price purchases in minutes of play and add a repeatable late-game sink."
+    source: {file: references/balancing.md, section: Faucets and sinks}
+  - id: gold-per-minute
+    title: "Gold per minute"
+    triggers: ["EconomyReport", "per_minute", "net per minute", "seeded loot simulation"]
+    summary: "EconomyReport sums ledger entries into income and spend per minute by reason; watch net per minute, the largest faucet and balances at the cap."
+    source: {file: references/balancing.md, section: Gold per minute}
+  - id: price-curves
+    title: "Prices that scale"
+    triggers: ["linear cost", "exponential cost", "growth 1.07 to 1.15"]
+    summary: "Use base + step * level or roundi(base * pow(growth, level)); compute from 1 formula and test the first 100 levels for overflow and a 0 cost."
+    source: {file: references/balancing.md, section: Prices that scale}
+  - id: big-numbers
+    title: "Very large numbers"
+    triggers: ["int overflow", "mantissa and exponent", "idle game big number"]
+    summary: "int wraps silently past 9.2e18; use float or a mantissa-exponent pair for idle values, keep exact int for traded or premium values and cap every currency."
+    source: {file: references/balancing.md, section: Very large numbers}
+  - id: telemetry
+    title: "Telemetry in builds"
+    triggers: ["ledger to user://", "batch ledger writes", "consent flow"]
+    summary: "Write the ledger in batches under user:// in debug builds and strip it from release builds unless the game has a consent flow."
+    source: {file: references/balancing.md, section: Telemetry in builds}
+  - id: prove-it
+    title: "Prove it"
+    triggers: ["economy test", "headless wallet test", "gameplay_scenarios"]
+    summary: "A headless SceneTree script checks that a short multi-currency spend changes nothing, a grant clamps, sell stays below buy at every modifier, and a JSON save keeps int balances; godot-build-verify runs it."
+    source: {file: SKILL.md, section: Prove it}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md and shops-and-loot.md both declare class_name LootTable, and godot-inventory-system references/weight-loot-crafting.md declares another; a project must keep 1 or rename 1, but SKILL.md gives no rule for which."
+    target: loot-table
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the barter, pity counter, restock by Unix time and price-curve branches in the references."
+    target: references/shops-and-loot.md
+  - code: other
+    severity: low
+    detail: "The Prove it section names a gate script, scripts/godot/gameplay_scenarios.py, that is not in the skill folder; a project without the repo scripts cannot run it."
+    target: prove-it
+  - code: other
+    severity: low
+    detail: "try_buy has no inventory-full check; the text tells the reader to check before the spend or refund, but gives no code for either."
+    target: shop

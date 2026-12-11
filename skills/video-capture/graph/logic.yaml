@@ -1,0 +1,273 @@
+schema_version: 1
+skill: video-capture
+source_digest: "sha256:c80f43e7292215d66f006389d8a8d9c4678ee082eadd9091371fcc3be82dcde7"
+kind: procedure
+intent: >-
+  Record the capture scenes of a video project's timeline.json as plates that
+  are the same on every run. Write a take script, run the CDP harness
+  (locked clock, seeded random, local fonts, mocked network, human cursor and
+  typing, speed-ramped dead time), write captures/<scene-id>.mp4 and its
+  telemetry JSON, and prove the plate with check_plate.py and a double-run
+  frame-hash compare. Deep branches cover terminal scenes (rec-cast and
+  term.html replay), desktop app or engine capture (staging driver, zoom
+  plan, forced wall-clock timers, plates/<clip>.json sidecar, freeze check),
+  conversion of other recordings to 60 fps, harness self-tests, and brand
+  material capture of a product page into materials/ with materials.mjs
+  (local URL or --allow-network, --check).
+triggers:
+  - phrase: "timeline.json has capture scenes that need deterministic footage"
+    when: "a video project has scenes of kind capture and needs plates of a web UI or CLI"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "record a browser or terminal walkthrough as a plate with telemetry"
+    when: "the task asks for captures/<scene-id>.mp4 plus cursor, click, key, zoom and speed-ramp telemetry"
+    depth: 0
+    source: {file: SKILL.md, section: Telemetry}
+  - phrase: "terminal walkthrough"
+    when: "the scene shows a CLI command and its output"
+    depth: 1
+    source: {file: SKILL.md, section: "Rule 3: choreograph like a person"}
+  - phrase: "replay an asciinema cast file"
+    when: "an existing .cast file (v2) or a recorded command must play in term.html"
+    depth: 1
+    source: {file: references/cdp-harness.md, section: Terminal scenes}
+  - phrase: "capture a desktop app or game engine where CDP cannot reach"
+    when: "the product is a desktop app or an engine build and the clip goes to plates/<clip>.mp4"
+    depth: 1
+    source: {file: references/app-engine-capture.md, section: Build and isolation}
+  - phrase: "zoom plan with required_capture_scale"
+    when: "the storyboard lists plates with a required_capture_scale"
+    depth: 2
+    source: {file: references/app-engine-capture.md, section: Zoom plan}
+  - phrase: "wall-clock timers make takes differ"
+    when: "the engine product uses delta time or real-time timers such as a hit-stop"
+    depth: 2
+    source: {file: references/app-engine-capture.md, section: Wall-clock timers}
+  - phrase: "convert a QuickTime or other recording to a constant 60 fps plate"
+    when: "the footage comes from a screen recording and not from the harness"
+    depth: 1
+    source: {file: references/cdp-harness.md, section: Other recordings}
+  - phrase: "capture brand materials of a product site"
+    when: "the brief names a product site and the interface must be rebuilt from its colours, fonts, logos and wording"
+    depth: 0
+    source: {file: SKILL.md, section: Brand and material capture}
+  - phrase: "read an external site with --allow-network"
+    when: "the materials page is not local and the operator allows that site in the task"
+    depth: 2
+    source: {file: references/materials.md, section: Network rule}
+  - phrase: "harness fails for a reason that is not the take"
+    when: "capture.mjs or check_plate.py behaves wrongly and a self-test is needed"
+    depth: 1
+    source: {file: references/cdp-harness.md, section: Self-tests}
+  - phrase: "take differs between runs"
+    when: "framemd5 hashes of 2 runs of the same take are not equal"
+    depth: 2
+    source: {file: references/cdp-harness.md, section: Gotchas}
+skill_links:
+  - type: composes_with
+    target: video-storyboard
+    reason: "video-storyboard writes the STORYBOARD.md notes and timeline.json capture scenes that video-capture reads."
+  - type: composes_with
+    target: video-plates
+    reason: "video-plates covers the plate contract for other renderers; video-capture makes the plates of the CDP and app capture path."
+  - type: composes_with
+    target: video-audio
+    reason: "video-audio places click and key sounds from the telemetry JSON that video-capture writes."
+  - type: composes_with
+    target: video-render
+    reason: "video-render and the editor apply zoom_keyframes and speed_ramps from the telemetry to the plate."
+  - type: composes_with
+    target: video-direction
+    when: ["the brief needs brand materials or a palette for the rebuilt interface"]
+    reason: "video-direction reuses the colours and fonts that materials capture records."
+  - type: similar_to
+    target: video-plates
+    when: ["the scene is a game-engine recording"]
+    reason: "both define a sidecar file for a plate; video-capture sets the app sidecar shape that check_plate.py validates."
+  - type: depends_on
+    target: video-qa
+    when: ["the film is rendered and needs the final quality gate"]
+    reason: "video-qa judges the master video; video-capture proves only its own plates."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "List every capture scene and its actions with a time budget."
+    entry_conditions: ["timeline.json and STORYBOARD.md exist"]
+    exit_conditions: ["each capture scene has an action list, and the path (CDP, terminal, app or engine) is chosen"]
+    steps:
+      - id: read-capture-scenes
+        when: "the task starts"
+        do: "Read the capture scenes in timeline.json (meta.fps, width, height, scene id, kind, duration_sec) and their notes in STORYBOARD.md; list the actions of each scene with a time budget."
+        check: "each capture scene has a list of actions with a time budget"
+        source: {file: SKILL.md, section: Workflow}
+      - id: capture-materials
+        when: "the brief names a product site"
+        do: "Run materials.mjs for the page before writing a take; pass --allow-network only when the operator allows that site in the task."
+        check: "materials.mjs prints a JSON line with an empty fails list and materials/materials.md lists every file with its source URL"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Brand and material capture}
+      - id: check-materials
+        when: "materials were captured"
+        do: "Run materials.mjs --check on the project folder and read blocked requests and logos that were not saved."
+        check: "node materials.mjs --check . exits 0 with an empty fails list"
+        needs: [capture-materials]
+        optional: true
+        source: {file: references/materials.md, section: Check}
+      - id: choose-capture-path
+        when: "the product is not a web page"
+        do: "Pick terminal replay for a CLI, or the app and engine route when CDP cannot capture the product."
+        check: "the route is named in the notes before any take is written"
+        needs: [read-capture-scenes]
+        source: {file: references/app-engine-capture.md, section: Build and isolation}
+  - id: author
+    type: ACT
+    goal: "Write the take script or staging driver and record the source for terminal scenes."
+    entry_conditions: ["action lists exist"]
+    exit_conditions: ["a take script or driver exists and fixtures cover every API call"]
+    steps:
+      - id: write-take
+        when: "the scene is a web or terminal scene"
+        do: "Write captures/src/<scene-id>.mjs with a config object and 1 async function that calls the h helpers, starting from example-take.mjs; record fixtures for every API call."
+        check: "captures/src/<scene-id>.mjs exports config and a default async function"
+        needs: [read-capture-scenes]
+        source: {file: SKILL.md, section: Workflow}
+      - id: record-cast
+        when: "the scene is a terminal walkthrough"
+        do: "Record the real command once with rec-cast.mjs into an asciicast v2 file, print the prompt before frame 0 with term, and set config.cursor to false."
+        check: "the .cast file exists and the take calls goto(h.termUrl), term, termType and termCast"
+        needs: [write-take]
+        optional: true
+        source: {file: references/cdp-harness.md, section: Terminal scenes}
+      - id: stage-engine-shot
+        when: "the product is a desktop app or engine build"
+        do: "Write a driver that starts an isolated build at a fixed frame rate and seed with fixed camera, subject path, proof objects and menu progress; hold the window lock when 2 workers share 1 screen."
+        check: "the driver sets every staged item explicitly and keeps the operator's saves untouched"
+        needs: [choose-capture-path]
+        optional: true
+        source: {file: references/app-engine-capture.md, section: Staging driver}
+      - id: force-wall-clock-timers
+        when: "the engine product has wall-clock timers"
+        do: "Search the product code for delta time, real time and second-based timers; force each to a frame count at the capture fps."
+        check: "the sidecar timers_forced list names each forced timer, or is empty when the search found none"
+        needs: [stage-engine-shot]
+        optional: true
+        source: {file: references/app-engine-capture.md, section: Wall-clock timers}
+      - id: set-capture-scale
+        when: "the storyboard has a zoom plan"
+        do: "Record each listed plate at its required_capture_scale with engine render scale 2x to 3x or a closer camera, and store the effective scale as render_scale in the sidecar."
+        check: "render_scale in the sidecar is at least the required_capture_scale of the plate"
+        needs: [stage-engine-shot]
+        optional: true
+        source: {file: references/app-engine-capture.md, section: Zoom plan}
+      - id: convert-other-recording
+        when: "the footage is a screen recording made outside the harness"
+        do: "Convert it with ffmpeg to a constant 60 fps H.264 yuv420p plate with no audio in captures/<scene-id>.mp4."
+        check: "ffprobe shows constant 60 fps yuv420p and no audio stream"
+        optional: true
+        source: {file: references/cdp-harness.md, section: Other recordings}
+  - id: record
+    type: ACT
+    goal: "Run the harness and write the plate and its telemetry."
+    entry_conditions: ["a take script exists"]
+    exit_conditions: ["captures/<scene-id>.mp4 and captures/<scene-id>.json exist"]
+    steps:
+      - id: run-capture
+        when: "the take script is written"
+        do: "Run node capture.mjs . <scene-id> from the project root; capture.mjs exits 1 on a page error, console.error or blocked request."
+        check: "the command exits 0 and writes captures/<scene-id>.mp4 and captures/<scene-id>.json"
+        needs: [write-take]
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-self-test
+        when: "the harness fails for a reason that is not the take"
+        do: "Run capture.mjs --self-test, add --timings for phase times, and read the exit code (2 means Chrome is missing: set CHROME_PATH or install Chrome)."
+        check: "the self-test passes, or the missing Chrome error is reported"
+        needs: [run-capture]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove each plate with the gate, 3 frames and a determinism compare."
+    entry_conditions: ["a plate exists"]
+    exit_conditions: ["the gate passes, 3 frames are inspected and 2 runs give equal frame hashes"]
+    steps:
+      - id: run-plate-gate
+        when: "a plate is written"
+        do: "Run python3 check_plate.py <scene-id> from the project root, adding --zoom-plan zoom-plan.json when the storyboard has a zoom plan."
+        check: "the command exits 0 and its JSON line has an empty fails list"
+        needs: [run-capture]
+        source: {file: SKILL.md, section: Plate gate}
+      - id: inspect-frames
+        when: "the gate ran"
+        do: "Look at frame 0, the middle frame and the last frame as PNGs; for an app clip also look at 1 frame before, at and after each key action."
+        check: "the staged state, subject size and visible action are confirmed in the frames"
+        needs: [run-plate-gate]
+        source: {file: references/app-engine-capture.md, section: Visual and automated checks}
+      - id: prove-determinism
+        when: "the plate passes the gate"
+        do: "Run the take 2 times and compare ffmpeg -v error -i <plate> -f framemd5 - output."
+        check: "the frame hashes of both runs are equal"
+        needs: [run-plate-gate]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Plate gate}
+      - id: check-sidecar
+        when: "the clip is an app or engine plate under plates/"
+        do: "Write plates/<clip>.json with fps, frame_count, seed, build, key_actions_sec, pixel_facts, max_frozen_sec, render_scale and timers_forced, measured from the written MP4 and the real plate."
+        check: "check_plate.py reports no G6 sidecar failure and no frozen run longer than 1 frame"
+        needs: [run-plate-gate]
+        optional: true
+        source: {file: references/app-engine-capture.md, section: Clip sidecar}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a failing gate or a take that differs between runs."
+    entry_conditions: ["the capture, the gate or the hash compare failed"]
+    exit_conditions: ["the take passes again"]
+    steps:
+      - id: fix-and-rerun
+        when: "the gate fails or the hashes differ"
+        do: "Fix the take (a differing hash means an unlocked real-time source such as a video element or ttyd page) and run the capture and the gate again."
+        check: "the gate passes and 2 runs give equal hashes"
+        needs: [run-plate-gate]
+        source: {file: references/cdp-harness.md, section: Gotchas}
+      - id: report-duration-mismatch
+        when: "a take does not fit its scene duration_sec"
+        do: "Do not edit timeline.json; tell the director the measured length."
+        check: "the report names the scene and the measured length"
+        needs: [run-capture]
+        optional: true
+        source: {file: SKILL.md, section: Inputs and outputs}
+  - id: report
+    type: FINALIZE
+    goal: "Report plates, gate lines and telemetry counts."
+    entry_conditions: ["every plate passes the gate"]
+    exit_conditions: ["the hand-off report is sent to the orchestrator"]
+    steps:
+      - id: report-plates
+        when: "every capture scene passes"
+        do: "Report each plate path, its gate JSON line, the counts of clicks, keys, zoom keyframes and speed ramps, and any scene that does not fit its duration with the measured length; add the materials.md path and the --check JSON line when materials were captured."
+        check: "the report holds a plate path and a gate line for each capture scene"
+        needs: [run-plate-gate, prove-determinism]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Hand-off}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md says the take script lives in captures/src/ and the output stays inside captures/ and materials/, but the app and engine reference writes plates/<clip>.mp4 and plates/<clip>.json. The write boundary is not stated for plates/."
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description names browser and terminal capture and materials only; desktop app or engine capture with a zoom plan, forced timers and a sidecar is not in the description."
+    target: stage-engine-shot
+  - code: missing_verify
+    severity: low
+    detail: "The determinism compare is described as 'also run the take 2 times' with no pass or fail rule in the gate table, so a worker can skip it without a recorded reason."
+    target: prove-determinism
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md names no skill for the editor ('video-editor' and 'compositor'); the catalog has video-render and no video-editor skill."
+  - code: other
+    severity: low
+    detail: "capture.mjs and materials.mjs call 'horch browser run-exclusive --hold' for a browser lock; no step or reference in SKILL.md tells the worker that this lock exists or what to do when it blocks."
+  - code: untriggered_step
+    severity: low
+    detail: "The sidecar write for app clips has no trigger in SKILL.md; only the reference file tells the worker to write it."
+    target: check-sidecar

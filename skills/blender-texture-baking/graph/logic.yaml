@@ -1,0 +1,183 @@
+schema_version: 1
+skill: blender-texture-baking
+source_digest: "sha256:66887864e71c2a92db4287387ccc2c82f847106a8dc88f87cd4be3487d3b3c6e"
+kind: procedure
+intent: >-
+  Bake texture maps in Blender 5.2 Cycles with scripts/bake_maps.py: high-to-low
+  normal, AO, curvature, ID and thickness maps; self-bake of base color,
+  roughness and metallic from procedural materials; ORM packing. It also covers
+  the preparation checklist, ray extrusion versus cage, OpenGL versus DirectX
+  normals, margins, a symptom table for artifacts, and baking vertex colors,
+  lightmaps and multires data.
+triggers:
+  - phrase: "bake sculpt or high-poly detail onto a game mesh"
+    when: "the task transfers detail from a high-poly object to a low-poly object"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "convert a procedural material to textures"
+    when: "the task bakes base color, roughness, metallic or normal of the low object itself"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bake bolts or floaters that lean, skew or ghost"
+    when: "baked details are skewed or project from a neighbouring part"
+    depth: 1
+    source: {file: SKILL.md, section: Fixing common artifacts}
+  - phrase: "pack ORM or choose OpenGL or DirectX normals"
+    when: "the output must be an ORM texture or a normal map for Unreal"
+    depth: 1
+    source: {file: SKILL.md, section: Map guide}
+  - phrase: "wavy lines, black areas or visible seams after a bake"
+    when: "a baked map shows waviness, black or garbage areas, or seams in the engine"
+    depth: 1
+    source: {file: SKILL.md, section: Fixing common artifacts}
+  - phrase: "rays miss; set extrusion or build a cage"
+    when: "uniform extrusion fails on concave corners or thin parts"
+    depth: 1
+    source: {file: SKILL.md, section: "Rays: extrusion vs cage"}
+  - phrase: "bake vertex colors, lightmaps or multires data"
+    when: "the target is vertex colors, a lightmap on UV2, or a multires level instead of a high object"
+    depth: 1
+    source: {file: SKILL.md, section: Baking non-PBR data}
+  - phrase: "GPU backend selection and CPU fallback for a bake"
+    when: "the bake must pick OptiX, CUDA, HIP, Metal or oneAPI, or run on the CPU"
+    depth: 2
+    source: {file: scripts/bake_maps.py, section: _set_device}
+  - phrase: "curvature map derived from the baked normal map"
+    when: "the curvature map is requested"
+    depth: 2
+    source: {file: scripts/bake_maps.py, section: _curvature_from_normal}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "the execution model that runs scripts/bake_maps.py in Blender is in blender-core."
+  - type: depends_on
+    target: blender-retopology-uv
+    reason: "the low object needs non-overlapping UVs; the script raises when the low object has no UVs."
+  - type: composes_with
+    target: blender-pbr-materials
+    when: ["the bake reads Principled inputs of source materials or packs ORM for Unity"]
+    reason: "materials come from blender-pbr-materials, which also gives the Unity packing."
+  - type: composes_with
+    target: blender-asset-qa
+    when: ["the high or low object has flipped normals or floating chunks"]
+    reason: "blender-asset-qa finds flipped normals and floating chunks that cause most bake garbage."
+  - type: similar_to
+    target: blender-baking
+    reason: "both bake high-to-low normal, AO, base color, roughness and ORM maps in Cycles."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Make the low and high objects ready for a bake."
+    entry_conditions: ["a low poly object exists"]
+    exit_conditions: ["the preparation checklist holds for the low and high objects"]
+    steps:
+      - id: run-asset-qa
+        when: "a high object is baked onto a low object"
+        do: "Run blender-asset-qa on the low and high objects first."
+        check: "no flipped normals or floating chunks remain"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: prepare-low-poly
+        when: "the low object is not yet ready"
+        do: "Unwrap UVs without overlaps, pad at least 8 px, apply scale, and make hard edges UV seams."
+        check: "the low object has UVs, no overlapping islands and no hard edge inside an island"
+        source: {file: SKILL.md, section: Preparation checklist (most bake bugs come from this list)}
+      - id: match-triangulation
+        when: "the low object goes to an engine"
+        do: "Triangulate the low object the way the engine will, or export the triangulated mesh."
+        check: "the low object triangulation matches the engine"
+        source: {file: SKILL.md, section: Preparation checklist (most bake bugs come from this list)}
+      - id: prepare-high-poly
+        when: "a high object exists"
+        do: "Cover the low object completely, let floaters hover only within the extrusion distance, name pairs X_low and X_high, and explode neighbouring parts apart."
+        check: "the high object covers the low object and the pairs are named"
+        needs: [prepare-low-poly]
+        source: {file: SKILL.md, section: Preparation checklist (most bake bugs come from this list)}
+  - id: choose-rays
+    type: REASON
+    goal: "Choose the ray settings."
+    entry_conditions: ["the low and high objects are prepared"]
+    exit_conditions: ["extrusion or a cage is chosen"]
+    steps:
+      - id: set-extrusion-or-cage
+        when: "a high object exists"
+        do: "Set --extrusion above the farthest distance the high object sticks out of the low object, or build a cage with --cage when uniform extrusion fails."
+        check: "extrusion is larger than the largest high-poly protrusion, or a cage with the low topology exists"
+        needs: [prepare-high-poly]
+        optional: true
+        source: {file: SKILL.md, section: "Rays: extrusion vs cage"}
+      - id: select-maps
+        when: "the bake starts"
+        do: "Choose the maps and color spaces from the map guide, and --directx for Unreal normals."
+        check: "the --maps list matches the target engine and each map has the right color space"
+        source: {file: SKILL.md, section: Map guide}
+  - id: bake
+    type: ACT
+    goal: "Run the bake script."
+    entry_conditions: ["the maps and ray settings are chosen"]
+    exit_conditions: ["the script returns ok and the PNG files exist"]
+    steps:
+      - id: run-bake-maps
+        when: "the maps are chosen"
+        do: "Run scripts/bake_maps.py with --low, --high, --maps, --res, --samples, --margin-px and --out; add --pack-orm for an ORM texture."
+        check: "the script prints ok true and lists a path for each requested map"
+        needs: [select-maps, prepare-low-poly]
+        source: {file: SKILL.md, section: One call}
+      - id: bake-non-pbr
+        when: "the target is vertex colors, a lightmap or multires data"
+        do: "Use bake.target VERTEX_COLORS, bake combined onto UV2 with --uv-layer, or use bake.use_multires with bpy.ops.object.bake_image()."
+        check: "the baked data exists on the color attribute, the UV2 image or the multires level"
+        optional: true
+        source: {file: SKILL.md, section: Baking non-PBR data}
+  - id: fix-artifacts
+    type: RECOVER
+    goal: "Remove artifacts from the baked maps."
+    entry_conditions: ["a baked map shows waviness, skew, black areas, ghosting, seams or banding"]
+    exit_conditions: ["the symptom is gone after a rebake"]
+    steps:
+      - id: fix-symptom
+        when: "a baked map shows an artifact"
+        do: "Find the symptom in the artifact table, apply the fix, and rebake; for an inverted green channel use --directx or flip G in the importer."
+        check: "the rebaked map shows no sign of the symptom"
+        needs: [run-bake-maps]
+        optional: true
+        source: {file: SKILL.md, section: Fixing common artifacts}
+  - id: verify
+    type: VERIFY
+    goal: "Check the saved images."
+    entry_conditions: ["the bake script finished"]
+    exit_conditions: ["each requested map file exists with the right color space"]
+    steps:
+      - id: check-output-files
+        when: "the bake script finished"
+        do: "Open the saved T_<name> PNG files and compare each map with the map guide."
+        check: "each requested map file exists and has no black or garbage areas"
+        needs: [run-bake-maps]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: One call}
+  - id: finalize
+    type: FINALIZE
+    goal: "Keep the baked images."
+    entry_conditions: ["the maps are verified"]
+    exit_conditions: ["the images are saved to disk"]
+    steps:
+      - id: save-images
+        when: "an image was baked or changed outside the script"
+        do: "Save images with img.save() or save_render, and save the blend file with --save."
+        check: "the image files exist on disk and are not only packed or internal"
+        needs: [check-output-files]
+        source: {file: SKILL.md, section: Gotchas}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "The body gives no step to inspect the saved maps; the artifact table is the only quality guide. The check-output-files step is derived."
+    target: check-output-files
+  - code: untriggered_step
+    severity: low
+    detail: "The description names the artifact fixes, but vertex color, lightmap and multires baking are not in the description."
+    target: bake-non-pbr
+  - code: near_duplicate
+    severity: medium
+    detail: "blender-baking covers the same high-to-low normal, AO, base color, roughness and ORM bakes in Cycles."
+    target: blender-baking

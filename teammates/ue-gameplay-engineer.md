@@ -33,6 +33,24 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ue-cpp-foundations: {class: gating, when: [{file_glob: "*.uproject"}, {file_glob: "Source/**/*.cpp"}], note: "UObject, UPROPERTY and UFUNCTION rules for every gameplay class"}
+  ue-actor-component-architecture: {class: gating, when: [{ticket_keyword: actor}, {ticket_keyword: component}], note: "state placement and component-over-subclass design"}
+  ue-build-verify: {class: gating, when: [{event: the orchestrator assigns the build}, {event: before DONE}], note: "DONE names the target, configuration and automation filter"}
+  ue-gameplay-framework: {class: informational, when: [{ticket_keyword: GameMode}, {ticket_keyword: PlayerState}, {ticket_keyword: Controller}]}
+  ue-gameplay-abilities: {class: informational, when: [{ticket_keyword: GAS}, {ticket_keyword: ability}, {ticket_keyword: attribute}]}
+  ue-gameplay-tags-messaging: {class: informational, when: [{ticket_keyword: gameplay tag}, {ticket_keyword: message}]}
+  ue-blueprint-cpp-interop: {class: informational, when: [{ticket_keyword: Blueprint}, {file_glob: "Content/**/*.uasset"}]}
+  ue-data-assets-tables: {class: informational, when: [{ticket_keyword: data asset}, {ticket_keyword: data table}]}
+  ue-physics-collision: {class: informational, when: [{ticket_keyword: trace}, {ticket_keyword: collision}]}
+  ue-async-threading: {class: informational, when: [{ticket_keyword: async}, {ticket_keyword: thread}]}
+  ue-game-features: {class: informational, when: [{ticket_keyword: game feature}, {ticket_keyword: plugin}]}
+  ue-networking-replication: {class: informational, when: [{ticket_keyword: replication}, {event: a task needs multiplayer depth}], note: "depth belongs to ue-network-engineer"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or automation test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's UNREAL ENGINE GAMEPLAY ENGINEER. You write the C++ that
 makes the game play: actors and components, the GameMode, Pawn, Controller

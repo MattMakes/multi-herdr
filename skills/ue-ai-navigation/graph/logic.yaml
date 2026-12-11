@@ -1,0 +1,332 @@
+schema_version: 1
+skill: ue-ai-navigation
+source_digest: "sha256:bd72982cbfeb1475b00c8201543ac51ea353e0f24b2e86ec9f83a4ba66a2424d"
+kind: reference
+intent: >-
+  Reference for Unreal Engine 5.8 C++ AI: AAIController, blackboards,
+  behavior tree tasks, decorators and services with node memory, AI
+  perception, navmesh queries, nav areas and filters, off-mesh links, EQS,
+  Smart Objects, ZoneGraph and a list of deprecated APIs. Deep branches in
+  references/behavior-tree-patterns.md cover 7 tree patterns, abort modes and
+  composites. Deep branches in references/eqs-reference.md cover generators,
+  tests, query recipes, custom contexts and EQS performance.
+triggers:
+  - phrase: "AI controller, behavior tree node or blackboard in Unreal C++"
+    when: "the task writes AAIController, UBTTaskNode, UBlackboardComponent or FBlackboardKeySelector code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "AI perception, navmesh pathfinding or EQS query"
+    when: "the task uses UAIPerceptionComponent, UNavigationSystemV1 or UEnvQueryManager"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Smart Objects or ZoneGraph"
+    when: "the task claims Smart Object slots or uses lane graphs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "custom BT task that returns InProgress and finishes later"
+    when: "a task needs latent work, FinishLatentTask or WaitForMessage"
+    depth: 1
+    source: {file: SKILL.md, section: Behavior Tree Nodes}
+  - phrase: "per-AI state in a BT node"
+    when: "a node needs runtime state, GetInstanceMemorySize or CastInstanceNodeMemory"
+    depth: 1
+    source: {file: SKILL.md, section: Behavior Tree Nodes}
+  - phrase: "squad-wide blackboard value"
+    when: "many AI must share 1 key through an Instance Synced entry"
+    depth: 1
+    source: {file: SKILL.md, section: Blackboard}
+  - phrase: "AI must hear noise or feel damage"
+    when: "the task reports noise or damage events to the perception system"
+    depth: 1
+    source: {file: SKILL.md, section: AI Perception}
+  - phrase: "navmesh for procedural or streamed levels"
+    when: "geometry is generated at runtime or the world is large"
+    depth: 1
+    source: {file: SKILL.md, section: Navigation and Pathfinding}
+  - phrase: "custom navigation query filter or nav link"
+    when: "the task sets area costs, excludes areas, or adds jump or ladder links"
+    depth: 1
+    source: {file: SKILL.md, section: "Nav Areas, Filters and Off-Mesh Links"}
+  - phrase: "deprecated AI API in UE 5.8"
+    when: "generated code uses an API from the deprecated table"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "patrol, chase and attack tree layout"
+    when: "the task designs the topology of a behavior tree"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 1: Patrol / Chase / Attack"}
+  - phrase: "combat with cover and repositioning"
+    when: "the tree must pick cover with EQS and move between positions"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 2: Combat with Cover and Repositioning"}
+  - phrase: "flee at low health"
+    when: "an AI must leave combat when health crosses a threshold"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 3: Flee (health threshold trigger)"}
+  - phrase: "investigate a sound"
+    when: "a hearing event must send the AI to a location"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 4: Investigate sound / disturbance"}
+  - phrase: "patrol along a spline"
+    when: "patrol points come from a spline"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 5: Patrol along a spline"}
+  - phrase: "decorator abort modes"
+    when: "a decorator must interrupt a running task or lower-priority branch"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: Decorator abort modes}
+  - phrase: "parallel composite in a behavior tree"
+    when: "the task needs N concurrent branches"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: Composites and control flow}
+  - phrase: "debug a behavior tree at runtime"
+    when: "the task inspects trees, blackboards, perception or navmesh in the Gameplay Debugger"
+    depth: 2
+    source: {file: references/behavior-tree-patterns.md, section: Debugging}
+  - phrase: "choose an EQS generator"
+    when: "the query needs a grid, donut, circle, pathing grid or actor set"
+    depth: 2
+    source: {file: references/eqs-reference.md, section: Generators}
+  - phrase: "EQS test for distance, trace, dot or pathfinding"
+    when: "the query must filter or score items"
+    depth: 2
+    source: {file: references/eqs-reference.md, section: Tests}
+  - phrase: "EQS recipe for cover, flee, flank, patrol or ranged position"
+    when: "the task needs a ready query configuration"
+    depth: 2
+    source: {file: references/eqs-reference.md, section: Query recipes}
+  - phrase: "custom EQS context in C++"
+    when: "a query needs a context other than the querier or item"
+    depth: 2
+    source: {file: references/eqs-reference.md, section: Custom context (C++)}
+  - phrase: "run an EQS query from a behavior tree"
+    when: "a task or service must run a query and write the result to a blackboard key"
+    depth: 3
+    source: {file: references/eqs-reference.md, section: From a Behavior Tree}
+  - phrase: "EQS queries cost too much"
+    when: "queries run often or with many agents"
+    depth: 2
+    source: {file: references/eqs-reference.md, section: Performance}
+skill_links:
+  - type: depends_on
+    target: ue-project-context
+    reason: "the body reads .agents/ue-project-context.md for module names, plugins and conventions; ue-project-context creates it."
+  - type: composes_with
+    target: ue-state-trees
+    when: ["the AI uses a State Tree instead of a behavior tree"]
+    reason: "the body sends State Tree task, condition, evaluator and schema authoring to ue-state-trees."
+  - type: composes_with
+    target: ue-mass-entity
+    when: ["the task needs large crowds without an actor for each agent"]
+    reason: "the body sends Mass agent authoring, fragments and processors to ue-mass-entity."
+  - type: composes_with
+    target: ue-character-movement
+    reason: "ue-character-movement owns the movement component that executes the paths this skill requests."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "ue-gameplay-framework owns controller and pawn ownership and the possession lifecycle that AAIController uses."
+  - type: composes_with
+    target: ue-physics-collision
+    reason: "ue-physics-collision owns the trace channels used by sight and EQS trace tests."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    reason: "ue-gameplay-tags-messaging owns the gameplay tags used by UBTDecorator_CheckGameplayTagsOnActor and EQS tag tests."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "ue-actor-component-architecture owns component creation, ownership and replication patterns."
+  - type: similar_to
+    target: ue-mover
+    reason: "ue-mover is the Mover plugin; it executes movement like ue-character-movement does."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "ue-testing-debugging owns automation tests, logging, assertions and debug drawing for AI code."
+  - type: composes_with
+    target: ue-module-build-system
+    reason: "the body lists AIModule, NavigationSystem and GameplayTasks for PublicDependencyModuleNames; ue-module-build-system owns Build.cs rules."
+topics:
+  - id: ai-controller
+    title: "AI Controller"
+    triggers: ["AAIController", "OnPossess", "RunBehaviorTree", "MoveToActor", "FAIMoveRequest"]
+    summary: "Call RunBehaviorTree in OnPossess, pick MoveToActor, MoveToLocation or MoveTo by the control you need, and react to arrival in OnMoveCompleted."
+    source: {file: SKILL.md, section: AI Controller}
+  - id: blackboard
+    title: "Blackboard"
+    triggers: ["SetValueAsObject", "RegisterObserver", "FBlackboardKeySelector", "Instance Synced"]
+    summary: "Typed accessors take an FName key; observers return EBlackboardNotificationResult; BT nodes expose FBlackboardKeySelector and never hard-code key names."
+    source: {file: SKILL.md, section: Blackboard}
+  - id: bt-nodes
+    title: "Behavior tree nodes"
+    triggers: ["UBTTaskNode", "ExecuteTask", "FinishLatentTask", "INIT_TASK_NODE_NOTIFY_FLAGS", "WaitForMessage"]
+    summary: "Override the task, decorator or service virtuals, call the INIT_*_NOTIFY_FLAGS macro in the constructor, and return InProgress only when a later FinishLatentTask or FinishLatentAbort ends the task."
+    source: {file: SKILL.md, section: Behavior Tree Nodes}
+  - id: node-memory
+    title: "Node memory"
+    triggers: ["GetInstanceMemorySize", "CastInstanceNodeMemory", "InitializeMemory", "FBTTaskMemory"]
+    summary: "Put per-AI state in a plain struct returned by GetInstanceMemorySize and reach it with CastInstanceNodeMemory; never use UPROPERTY members of a shared node."
+    source: {file: SKILL.md, section: Custom task with node memory}
+  - id: perception
+    title: "AI Perception"
+    triggers: ["UAIPerceptionComponent", "UAISenseConfig_Sight", "OnTargetPerceptionUpdated", "ReportNoiseEvent", "UAIPerceptionStimuliSourceComponent"]
+    summary: "Configure senses on the perception component, bind the target delegate, and register each perceivable actor as a stimuli source; sight is trace-driven and has no report function."
+    source: {file: SKILL.md, section: AI Perception}
+  - id: navigation
+    title: "Navigation and pathfinding"
+    triggers: ["UNavigationSystemV1", "ProjectPointToNavigation", "FindPathSync", "ANavMeshBoundsVolume", "UNavigationInvokerComponent"]
+    summary: "Query the navigation system for points and paths, place a nav bounds volume, use Dynamic generation for runtime geometry and invokers for streamed worlds."
+    source: {file: SKILL.md, section: Navigation and Pathfinding}
+  - id: nav-areas-filters-links
+    title: "Nav areas, filters and off-mesh links"
+    triggers: ["UNavArea", "UNavigationQueryFilter", "UNavModifierComponent", "ANavLinkProxy", "SetMoveReachedLink"]
+    summary: "Subclass UNavArea for traversal cost, a UNavigationQueryFilter with a class body for per-query rules, and ANavLinkProxy smart links for jumps and ladders."
+    source: {file: SKILL.md, section: "Nav Areas, Filters and Off-Mesh Links"}
+  - id: eqs-basics
+    title: "EQS from C++"
+    triggers: ["FEnvQueryRequest", "UEnvQueryManager", "EEnvQueryRunMode", "AEQSTestingPawn"]
+    summary: "Build an FEnvQueryRequest with the pawn as querier, execute with a run mode and a finished delegate, and preview queries in-editor with AEQSTestingPawn."
+    source: {file: SKILL.md, section: EQS Environment Query System}
+  - id: state-tree-ai
+    title: "State Tree for AI"
+    triggers: ["UStateTreeAIComponent", "GameplayStateTreeModule"]
+    summary: "Use UStateTreeAIComponent for AI and add StateTreeModule and GameplayStateTreeModule to Build.cs; authoring belongs to ue-state-trees."
+    source: {file: SKILL.md, section: State Tree for AI}
+  - id: smart-objects
+    title: "Smart Objects"
+    triggers: ["USmartObjectSubsystem", "FindSmartObject", "MarkSlotAsClaimed", "USmartObjectComponent"]
+    summary: "Put USmartObjectComponent with a definition on world actors, find a slot with FindSmartObject, claim it, move to it and free it when the interaction ends."
+    source: {file: SKILL.md, section: Smart Objects}
+  - id: zonegraph-massai
+    title: "ZoneGraph, MassAI and NavCorridor"
+    triggers: ["UZoneGraphSubsystem", "MassAI", "FNavCorridor"]
+    summary: "All 3 plugins are Experimental in 5.8; use them for lane graphs, large agent counts and corridor steering; Mass authoring belongs to ue-mass-entity."
+    source: {file: SKILL.md, section: "ZoneGraph, MassAI and NavCorridor"}
+  - id: deprecated
+    title: "Deprecated APIs"
+    triggers: ["EPointOnCircleSpacingMethod", "RefreshStimulus", "SetMovementComponent", "FNavLinkGenerationJumpDownConfig"]
+    summary: "A table lists 10 APIs not to emit in 5.8 with each replacement and the header that marks it."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["AI task hangs", "TickTask never runs", "MoveTo fails silently", "AI missing on client"]
+    summary: "7 traps: missing notify-flags macro, per-instance state as a member, InProgress without finish, blackboard misuse, no nav bounds volume, AAIController on clients, and polling."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: bt-blackboard-keys
+    title: "Common blackboard key set"
+    triggers: ["TargetActor", "LastKnownLocation", "PatrolLocation"]
+    summary: "A baseline set of 10 keys (target, last known, patrol, home, investigate, cover, alert flags, patrol index and wait time) to extend per character."
+    source: {file: references/behavior-tree-patterns.md, section: Blackboard Keys (Common Set)}
+  - id: bt-attack-task-source
+    title: "Full attack task source"
+    triggers: ["UMyBTTask_Attack", "FMyAttackTaskMemory"]
+    summary: "Full header and cpp of a task with node memory, a key selector and ExecuteTask, TickTask and AbortTask."
+    source: {file: references/behavior-tree-patterns.md, section: Custom task with node memory (full source)}
+  - id: bt-decorator-service-source
+    title: "Custom decorator and service source"
+    triggers: ["UMyBTDecorator_HealthBelow", "UMyBTService_UpdateTarget", "CalculateRawConditionValue", "TickNode"]
+    summary: "Full source of a health decorator and a target-update service; a service TickNode calls Super::TickNode, and OnSearchStart refreshes data when the branch is picked."
+    source: {file: references/behavior-tree-patterns.md, section: Custom service}
+  - id: bt-pattern-patrol-chase-attack
+    title: "Pattern 1: patrol, chase, attack"
+    triggers: ["root Selector", "Combat sequence", "alerted search"]
+    summary: "A root Selector tries combat first, then the alerted search, then idle patrol."
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 1: Patrol / Chase / Attack"}
+  - id: bt-pattern-cover
+    title: "Pattern 2: combat with cover"
+    triggers: ["cover EQS", "reposition"]
+    summary: "Combat branch that runs an EQS cover query and repositions."
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 2: Combat with Cover and Repositioning"}
+  - id: bt-pattern-flee
+    title: "Pattern 3: flee"
+    triggers: ["health threshold", "flee branch"]
+    summary: "A health decorator aborts combat and starts a flee branch."
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 3: Flee (health threshold trigger)"}
+  - id: bt-pattern-investigate
+    title: "Pattern 4: investigate a sound"
+    triggers: ["InvestigateLocation", "hearing event"]
+    summary: "A heard noise writes InvestigateLocation and the tree moves there and searches."
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 4: Investigate sound / disturbance"}
+  - id: bt-pattern-spline-patrol
+    title: "Pattern 5: patrol along a spline"
+    triggers: ["PatrolIndex", "spline patrol"]
+    summary: "A patrol task reads the next point from a spline using PatrolIndex."
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 5: Patrol along a spline"}
+  - id: bt-pattern-squad
+    title: "Pattern 6: squad blackboard"
+    triggers: ["bInstanceSynced", "HasSynchronizedKeys"]
+    summary: "Mark TargetActor and AlertLevel Instance Synced so 1 write alerts every AI that uses the asset."
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 6: Squad AI with a shared blackboard"}
+  - id: bt-pattern-message
+    title: "Pattern 7: message-driven task"
+    triggers: ["WaitForMessage", "FAIMessage::Send", "HandleMessage"]
+    summary: "A task waits on an external event such as a montage end and finishes in OnMessage; FAIMessage::Send has overloads for controller, pawn and brain component."
+    source: {file: references/behavior-tree-patterns.md, section: "Pattern 7: Message-driven task (`WaitForMessage`)"}
+  - id: bt-abort-modes
+    title: "Decorator abort modes"
+    triggers: ["EBTFlowAbortMode", "ConditionalFlowAbort", "RequestBranchEvaluation"]
+    summary: "None, Self, LowerPriority and Both decide what a decorator aborts; the parent composite clamps the mode; outside code calls RequestBranchEvaluation."
+    source: {file: references/behavior-tree-patterns.md, section: Decorator abort modes}
+  - id: bt-composites
+    title: "Composites and control flow"
+    triggers: ["UBTComposite_Selector", "UBTComposite_SimpleParallel", "no parallel composite"]
+    summary: "Selector, Sequence and SimpleParallel are the only composites; for N concurrent branches chain SimpleParallel nodes or subclass UBTCompositeNode."
+    source: {file: references/behavior-tree-patterns.md, section: Composites and control flow}
+  - id: bt-debugging
+    title: "Behavior tree debugging"
+    triggers: ["Gameplay Debugger", "ai.debug.DrawPaths", "ai.debug.nav.DrawDistance"]
+    summary: "Open the Gameplay Debugger on a possessed pawn and use the ai.debug console variables for paths, icons and navmesh drawing."
+    source: {file: references/behavior-tree-patterns.md, section: Debugging}
+  - id: eqs-architecture
+    title: "EQS architecture"
+    triggers: ["UEnvQuery", "generator and tests", "FAIDataProviderFloatValue", "SetFloatParam"]
+    summary: "A query holds options; each option has a generator and a test list; numeric properties can be constants or named query parameters."
+    source: {file: references/eqs-reference.md, section: Architecture}
+  - id: eqs-generators
+    title: "EQS generators"
+    triggers: ["UEnvQueryGenerator_SimpleGrid", "UEnvQueryGenerator_Donut", "UEnvQueryGenerator_OnCircle", "UEnvQueryGenerator_PathingGrid", "UEnvQueryGenerator_ActorsOfClass"]
+    summary: "Property tables for the grid, donut, circle, pathing grid and actors-of-class generators and the other built-in generators."
+    source: {file: references/eqs-reference.md, section: Generators}
+  - id: eqs-tests
+    title: "EQS tests"
+    triggers: ["UEnvQueryTest_Distance", "UEnvQueryTest_Trace", "UEnvQueryTest_Dot", "UEnvQueryTest_Pathfinding", "UEnvQueryTest_GameplayTags"]
+    summary: "Shared test properties and per-test notes for distance, trace, dot, pathfinding, overlap, gameplay tags, volume, project and random tests."
+    source: {file: references/eqs-reference.md, section: Tests}
+  - id: eqs-recipes
+    title: "EQS query recipes"
+    triggers: ["nearest cover", "flee point", "flanking position", "patrol waypoint", "ranged attack position"]
+    summary: "5 ready query configurations: nearest cover, flee point, flanking position, patrol waypoint and ranged attack position."
+    source: {file: references/eqs-reference.md, section: Query recipes}
+  - id: eqs-custom-context
+    title: "Custom EQS context"
+    triggers: ["UEnvQueryContext", "ProvideContext", "UMyEQSContext_Enemy"]
+    summary: "A C++ context subclass supplies actors or locations, such as the current enemy from the blackboard, to a query."
+    source: {file: references/eqs-reference.md, section: Custom context (C++)}
+  - id: eqs-run-from-cpp
+    title: "Run EQS queries from C++ and BT"
+    triggers: ["RunQuery", "RunInstantQuery", "UBTTask_RunEQSQuery", "UBTService_RunEQS"]
+    summary: "Run through FEnvQueryRequest or the manager; name query parameters exactly as the asset names them; the BT task and service run queries and write a blackboard key."
+    source: {file: references/eqs-reference.md, section: Running queries from C++}
+  - id: eqs-debugging
+    title: "EQS debugging"
+    triggers: ["AEQSTestingPawn", "TimeLimitPerStep", "StepToDebugDraw", "ai.debug.EQS.RefreshInterval"]
+    summary: "The Gameplay Debugger EQS category shows per-item scores; AEQSTestingPawn previews a query in the editor and can step through it."
+    source: {file: references/eqs-reference.md, section: Debugging}
+  - id: eqs-performance
+    title: "EQS performance"
+    triggers: ["EQS cost", "time-sliced queries", "AllMatching cost"]
+    summary: "Cap candidate counts, run queries from a service at 0.5 s or longer, put distance filters before traces, and prefer SingleResult over AllMatching."
+    source: {file: references/eqs-reference.md, section: Performance}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description names API keywords only; it omits the 2 reference files: the 7 behavior tree patterns and abort modes, and the EQS generators, tests and recipes."
+    target: references/behavior-tree-patterns.md
+  - code: missing_verify
+    severity: low
+    detail: "The body has no verify step: no build command, no Gameplay Debugger check and no test that proves the AI moves, perceives or finishes its tasks."
+  - code: other
+    severity: low
+    detail: "The State Tree for AI section has no code or steps; it names UStateTreeAIComponent and 2 Build.cs modules, then defers all authoring to ue-state-trees."
+    target: ue-state-trees
+  - code: other
+    severity: low
+    detail: "The Context section says to read .agents/ue-project-context.md but does not name the ue-project-context skill that creates the file."
+    target: ue-project-context

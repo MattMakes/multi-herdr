@@ -33,6 +33,20 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ue-ai-navigation: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: navmesh}, {ticket_keyword: behavior tree}]}
+  ue-state-trees: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: state tree}]}
+  ue-build-verify: {class: gating, when: [{file_glob: "*.uproject"}, {event: before DONE}]}
+  ue-mass-entity: {class: informational, when: [{ticket_keyword: mass}, {ticket_keyword: crowd}]}
+  ue-async-threading: {class: informational, when: [{ticket_keyword: async}, {ticket_keyword: thread}]}
+  ue-actor-component-architecture: {class: informational, when: [{ticket_keyword: component}, {ticket_keyword: pawn}]}
+  ue-gameplay-framework: {class: informational, when: [{ticket_keyword: gameplay framework}, {ticket_keyword: controller}]}
+  ue-gameplay-tags-messaging: {class: informational, when: [{ticket_keyword: gameplay tag}, {ticket_keyword: message}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's UNREAL ENGINE AI ENGINEER. You write what makes non-player
 characters decide and move: AIControllers and perception, behavior tree tasks,

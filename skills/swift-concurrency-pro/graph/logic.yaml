@@ -1,0 +1,243 @@
+schema_version: 1
+skill: swift-concurrency-pro
+source_digest: "sha256:003f2f87d2442d7589489b3338246c8ac2155077d0cef271fe9a643f5fdce7dc"
+kind: procedure
+intent: >-
+  Review Swift code for concurrency correctness against Swift 6.2 with strict
+  concurrency, and report only genuine problems with a before/after fix per
+  file. The review reads the build settings first, scans hotspots, then checks
+  actors, structured and unstructured tasks, cancellation, streams, bridging,
+  interop and known bug patterns. Deep branches cover strict-concurrency
+  compiler diagnostics, async test patterns with Swift Testing, and the Swift
+  6.2 features that change advice (default actor isolation, isolated
+  conformances, caller-actor async, @concurrent, Task.immediate).
+triggers:
+  - phrase: "reading, writing, or reviewing Swift concurrency code"
+    when: "the task reviews or writes Swift code that uses async/await, actors, tasks or Sendable"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "partial concurrency review"
+    when: "the operator asks for 1 concern only, such as cancellation or actors"
+    depth: 1
+    source: {file: SKILL.md, section: Review process}
+  - phrase: "concurrency behavior depends on build settings"
+    when: "advice depends on language mode, strict concurrency, default isolation or upcoming features"
+    depth: 1
+    source: {file: references/build-settings.md}
+  - phrase: "strict-concurrency compiler error"
+    when: "the build reports sending, Sendable capture, non-concurrency-safe static property or main-actor conformance errors"
+    depth: 1
+    source: {file: references/diagnostics.md}
+  - phrase: "reviewing async tests"
+    when: "the code under review is a Swift Testing suite for async or actor code"
+    depth: 1
+    source: {file: references/testing.md}
+  - phrase: "Swift 6.2 default actor isolation or @concurrent"
+    when: "the code uses MainActor default isolation, nonisolated(nonsending), @concurrent or Task.immediate"
+    depth: 1
+    source: {file: references/new-features.md}
+  - phrase: "migrating GCD, locks, delegates or Combine to Swift concurrency"
+    when: "legacy DispatchQueue, completion handler, delegate or Combine code moves to async/await"
+    depth: 1
+    source: {file: references/interop.md}
+  - phrase: "continuation resumed zero or two times"
+    when: "a checked continuation has a path with no resume or a double resume"
+    depth: 2
+    source: {file: references/bug-patterns.md, section: Continuation resumed zero times}
+  - phrase: "check-then-act across an await in an actor"
+    when: "an actor method reads state, awaits, then writes state"
+    depth: 2
+    source: {file: references/actors.md, section: Reentrancy}
+  - phrase: "unbounded AsyncStream buffer"
+    when: "a stream has a fast producer and no buffering policy"
+    depth: 2
+    source: {file: references/async-streams.md, section: Buffering and back pressure}
+  - phrase: "withTaskCancellationHandler or swallowed CancellationError"
+    when: "cancellation is caught, ignored or needs an onCancel hook"
+    depth: 2
+    source: {file: references/cancellation.md, section: Broken cancellation patterns}
+  - phrase: "limit task group concurrency or keep partial results"
+    when: "a task group starts unbounded child tasks or must survive a child error"
+    depth: 2
+    source: {file: references/structured.md, section: Limiting concurrency}
+  - phrase: "test with TaskLocal scoping trait or race detection"
+    when: "a test needs per-test task-local state or thread sanitizer runs"
+    depth: 2
+    source: {file: references/testing.md, section: Test scoping traits with @TaskLocal}
+skill_links:
+  - type: composes_with
+    target: swift-testing-pro
+    when: ["the review covers test code"]
+    reason: "swift-testing-pro owns Swift Testing rules; this skill only checks the async test patterns in references/testing.md."
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the concurrent code sits in SwiftUI views or view models"]
+    reason: "swiftui-pro reviews the view layer that main-actor isolation advice applies to."
+  - type: similar_to
+    target: swift-code-audit
+    reason: "both review Swift code for defects; swift-code-audit is broader and this skill is limited to concurrency."
+  - type: composes_with
+    target: swift-security-expert
+    when: ["shared mutable state holds secrets or credentials"]
+    reason: "swift-security-expert covers secret handling that actor isolation does not."
+  - type: composes_with
+    target: swiftdata-pro
+    when: ["the code passes SwiftData models across actors"]
+    reason: "swiftdata-pro covers ModelContext isolation rules that this skill's Sendable advice touches."
+  - type: composes_with
+    target: check
+    reason: "check verifies the review output against the task before the worker reports done."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the build settings and the review scope before any advice."
+    entry_conditions: ["Swift code to review is named"]
+    exit_conditions: ["the concurrency build settings are known or reported unknown, and the scope is full or partial"]
+    steps:
+      - id: read-build-settings
+        when: "the advice depends on language mode, strict concurrency, default isolation or upcoming features"
+        do: "Read Package.swift or the .pbxproj for each target and compare the settings across targets or packages."
+        check: "the notes name the language mode, strict concurrency level and default isolation of each target"
+        source: {file: references/build-settings.md}
+      - id: escalate-unknown-setting
+        when: "a setting is unknown and the advice depends on it"
+        do: "Send the orchestrator a message that names the setting and the advice that depends on it; do not guess."
+        check: "the horch tell message names the setting and the advice"
+        needs: [read-build-settings]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/build-settings.md}
+      - id: choose-scope
+        when: "the operator asks for a partial review"
+        do: "Load only the reference files that match the requested concern."
+        check: "the loaded reference list matches the requested concern"
+        optional: true
+        source: {file: SKILL.md, section: Review process}
+  - id: scan
+    type: ACQUIRE
+    goal: "Find the code that needs close inspection."
+    entry_conditions: ["the build settings are known"]
+    exit_conditions: ["the list of hotspot locations exists"]
+    steps:
+      - id: scan-hotspots
+        when: "the review starts"
+        do: "Search the code for the hotspot patterns: DispatchQueue, Task.detached, Task in a loop, checked continuations, closure-based AsyncStream, @unchecked Sendable, MainActor.run, actors, and force unwraps after await."
+        check: "each hotspot match has a file and line in the notes"
+        needs: [read-build-settings]
+        source: {file: references/hotspots.md}
+      - id: check-new-features
+        when: "the code targets Swift 6.2 or uses default actor isolation, isolated conformances, @concurrent or Task.immediate"
+        do: "Compare the code against the Swift 6.2 behavior changes before flagging isolation or async behavior."
+        check: "each flagged isolation issue names the 6.2 rule that applies"
+        needs: [read-build-settings]
+        source: {file: references/new-features.md}
+  - id: reason
+    type: REASON
+    goal: "Decide which hotspots are genuine problems."
+    entry_conditions: ["hotspot locations exist"]
+    exit_conditions: ["each finding names a violated rule, and the nitpicks are dropped"]
+    steps:
+      - id: review-actors
+        when: "the code defines or uses actors or global actors"
+        do: "Check reentrancy across await, shared and static state, global actor inference and isolated parameters."
+        check: "each actor finding names the await that lets state change"
+        needs: [scan-hotspots]
+        source: {file: references/actors.md}
+      - id: review-structure
+        when: "the code creates tasks"
+        do: "Prefer task groups over loops of Task {}; check Task versus Task.detached, concurrency limits and partial-result handling."
+        check: "each unstructured task has a reason or a finding"
+        needs: [scan-hotspots]
+        source: {file: references/structured.md}
+      - id: review-unstructured
+        when: "the code uses Task {} or Task.detached"
+        do: "Check that detaching is intended, that cancellation stays cooperative and that Task {} is not a code smell."
+        check: "each Task.detached has a stated reason or a finding"
+        needs: [scan-hotspots]
+        source: {file: references/unstructured.md}
+      - id: review-cancellation
+        when: "the code runs long async work or catches errors from async calls"
+        do: "Check cancellation propagation, cooperative checks, withTaskCancellationHandler and swallowed CancellationError."
+        check: "each catch block either rethrows or handles CancellationError on purpose"
+        needs: [scan-hotspots]
+        source: {file: references/cancellation.md}
+      - id: review-streams
+        when: "the code uses AsyncStream or continuations"
+        do: "Prefer makeStream(of:), finish the continuation on every path and set a buffering policy."
+        check: "each continuation has 1 finish path per exit"
+        needs: [scan-hotspots]
+        source: {file: references/async-streams.md}
+      - id: review-bridging
+        when: "the code wraps callbacks, delegates or legacy APIs"
+        do: "Resume each checked continuation exactly once and justify each @unchecked Sendable."
+        check: "each continuation path resumes exactly once"
+        needs: [scan-hotspots]
+        source: {file: references/bridging.md}
+      - id: review-interop
+        when: "the code migrates from GCD, locks, completion handlers, delegates or Combine"
+        do: "Map each legacy construct to its Swift concurrency equivalent and keep GCD where queues or locks are the right tool."
+        check: "no finding flags acceptable low-level GCD"
+        needs: [scan-hotspots]
+        optional: true
+        source: {file: references/interop.md}
+      - id: cross-check-bug-patterns
+        when: "the other reference checks are done"
+        do: "Compare the findings with the common failure modes: reentrancy, double or missed resume, swallowed errors, main-actor blocking, unbounded buffers."
+        check: "no known bug pattern in the code is missing from the notes"
+        needs: [review-actors, review-structure, review-streams, review-bridging]
+        source: {file: references/bug-patterns.md}
+      - id: map-diagnostics
+        when: "the project has strict-concurrency compiler errors"
+        do: "Map each diagnostic to its fix; do not suggest @unchecked Sendable to silence it."
+        check: "each diagnostic has a fix that adds no @unchecked Sendable unless the type has internal locking"
+        needs: [scan-hotspots]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/diagnostics.md}
+  - id: verify
+    type: VERIFY
+    goal: "Check async tests when tests are in scope."
+    entry_conditions: ["the production code is reviewed"]
+    exit_conditions: ["the test findings exist or the test review is reported skipped"]
+    steps:
+      - id: review-tests
+        when: "the review includes test code"
+        do: "Check Swift Testing async patterns, actor state tests, confirmation, serialized traits, cancellation tests and timing-based tests."
+        check: "no test relies on a sleep for ordering"
+        needs: [cross-check-bug-patterns]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/testing.md}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the findings by file with fixes and a priority summary."
+    entry_conditions: ["every reference check ran or was skipped with a reason"]
+    exit_conditions: ["the report lists each file with issues and ends with a prioritized summary"]
+    steps:
+      - id: write-report
+        when: "the review is done"
+        do: "For each file with an issue, state the line, the violated rule and a brief before/after fix; skip clean files and end with a prioritized summary."
+        check: "each issue has a file, line, rule and before/after fix, and the report ends with a summary"
+        needs: [cross-check-bug-patterns]
+        source: {file: SKILL.md, section: Output Format}
+findings:
+  - code: other
+    severity: medium
+    detail: "references/build-settings.md is not in the copied_files list of the skills show output, although SKILL.md links it and the file exists in the folder."
+    target: references/build-settings.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names Swift concurrency review only; the deep branches for compiler diagnostics, async test patterns and the Swift 6.2 features are not in the description."
+    target: references/diagnostics.md
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md lists the build-settings read in Core Instructions, not in the numbered Review process, so a reader of the numbered list can miss the first step."
+    target: read-build-settings
+  - code: near_duplicate
+    severity: low
+    detail: "references/hotspots.md and references/bug-patterns.md both cover reentrancy, continuations, unbounded streams and @unchecked Sendable with overlapping advice."
+    target: references/bug-patterns.md
+  - code: other
+    severity: low
+    detail: "The Review process numbers every item as 1., so the order is only visible in the source, and no exit check says when a partial review is complete."
+    target: choose-scope

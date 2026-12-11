@@ -561,3 +561,450 @@ fn session_durations_use_the_last_event_of_each_record() {
     let got = session_durations(&[record(ExecutionStatus::Done, None)], &table, now());
     assert_eq!(got, HashMap::from([("r1".to_string(), 30.0)]));
 }
+
+mod skill_graph_queries {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+
+    use horch_core::clock;
+    use horch_core::execution::legacy::Record;
+    use horch_core::skill_graph::graph::{
+        GraphState, Origin, SkillNode, TeammateLink, TeammateNode,
+    };
+    use horch_core::skill_graph::{LinkClass, LinkType, Severity, SkillGraph};
+    use horch_core::taskledger::model::SkillStepReport;
+    use horch_core::telemetry::query::skill_graph::*;
+    use horch_core::telemetry::query::TimeWindow;
+    use horch_core::telemetry::skill_loads::SkillLoadRecord;
+    use horch_core::usage::SkillLoad;
+
+    const TDD: &str = "
+schema_version: 1
+skill: tdd
+source_digest: abc
+kind: procedure
+intent: Write the failing test first.
+triggers:
+  - {phrase: write a test, when: a behavior changes, depth: 0, source: {file: SKILL.md}}
+skill_links:
+  - {type: depends_on, target: check, reason: verify at the end}
+scenes:
+  - id: red
+    type: ACT
+    goal: a failing test
+    steps:
+      - {id: write-test, when: start, do: write it, check: it fails, source: {file: SKILL.md}}
+      - {id: run-test, when: written, do: run it, check: exit 1, needs: [write-test], source: {file: SKILL.md}}
+findings:
+  - {code: missing_finalize, severity: low, detail: no close-out step}
+";
+
+    const CHECK: &str = "
+schema_version: 1
+skill: check
+source_digest: abc
+kind: reference
+intent: Check the work.
+triggers:
+  - {phrase: before done, when: work ends, depth: 0, source: {file: SKILL.md}}
+topics:
+  - {id: steps, title: Steps, triggers: [done], summary: read it, source: {file: SKILL.md}}
+";
+
+    fn node(id: &str, state: GraphState, logic: Option<&str>) -> (String, SkillNode) {
+        let node = SkillNode {
+            id: id.into(),
+            origin: Origin::Builtin,
+            logic_path: PathBuf::from(format!("{id}/graph/logic.yaml")),
+            state,
+            triggers: Vec::new(),
+            logic: logic.map(|y| serde_yaml::from_str(y).unwrap()),
+        };
+        (id.into(), node)
+    }
+
+    fn mate(name: &str) -> (String, TeammateNode) {
+        let node = TeammateNode {
+            name: name.into(),
+            origin: Origin::Builtin,
+            path: PathBuf::from(format!("{name}.md")),
+            brief_description: String::new(),
+            persona: String::new(),
+            skill_links: BTreeMap::new(),
+            offered: true,
+            offer_when: Vec::new(),
+            generic: false,
+        };
+        (name.into(), node)
+    }
+
+    fn link(teammate: &str, skill: &str, link_type: LinkType) -> TeammateLink {
+        TeammateLink {
+            teammate: teammate.into(),
+            skill: skill.into(),
+            from: format!("teammate:{teammate}"),
+            to: format!("skill:{skill}"),
+            link_type,
+            class: LinkClass::Gating,
+            when: Vec::new(),
+        }
+    }
+
+    fn graph() -> SkillGraph {
+        SkillGraph {
+            skills: [
+                node("tdd", GraphState::Fresh, Some(TDD)),
+                node("check", GraphState::Stale, Some(CHECK)),
+                node("trace", GraphState::Missing, None),
+            ]
+            .into(),
+            teammates: [mate("sonnet"), mate("opus")].into(),
+            links: vec![
+                link("sonnet", "tdd", LinkType::Expects),
+                link("sonnet", "check", LinkType::MayUse),
+                link("opus", "tdd", LinkType::Expects),
+                link("opus", "trace", LinkType::BodyRef),
+            ],
+            unknown_skills: Vec::new(),
+            problems: Vec::new(),
+        }
+    }
+
+    fn record(id: &str, teammate: &str, n: u32, hour: u32) -> Record {
+        Record {
+            record_id: id.into(),
+            tier: teammate.into(),
+            role: format!("{teammate}-{n}"),
+            task_id: Some(format!("T-{id}")),
+            created_at: format!("2026-12-01T{hour:02}:00:00Z"),
+            updated_at: format!("2026-12-01T{hour:02}:50:00Z"),
+            ..Record::default()
+        }
+    }
+
+    fn records() -> Vec<Record> {
+        vec![
+            record("s1", "sonnet", 1, 10),
+            record("s2", "sonnet", 2, 12),
+            record("s3", "sonnet", 3, 14),
+            record("o1", "opus", 1, 10),
+            record("o2", "opus", 2, 12),
+            record("o3", "opus", 3, 14),
+        ]
+    }
+
+    fn cli(n: u32, ts: &str, skill: &str, role: &str) -> MeasuredLoad {
+        let row = SkillLoadRecord {
+            ts: ts.into(),
+            skill: skill.into(),
+            file: "SKILL.md".into(),
+            source: "skills_read".into(),
+            role: Some(role.into()),
+            ..SkillLoadRecord::default()
+        };
+        MeasuredLoad::from_cli(format!("skill-loads-2026-12.jsonl:{n}"), row)
+    }
+
+    fn telemetry() -> SkillTelemetry {
+        let records = records();
+        let transcript = SkillLoad {
+            ts: "2026-12-01T12:10:00Z".into(),
+            skill: "horch:tdd".into(),
+        };
+        let loads = vec![
+            cli(0, "2026-12-01T10:30:00Z", "tdd", "sonnet-1"),
+            cli(0, "2026-12-01T10:30:00Z", "tdd", "sonnet-1"),
+            cli(9, "2026-12-01T10:31:00Z", "horch:tdd", "sonnet-1"),
+            MeasuredLoad::from_transcript(&records[1], 0, &transcript),
+            cli(40, "2026-11-20T10:30:00Z", "tdd", "sonnet-3"),
+        ];
+        let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
+        SkillTelemetry::new(&records, loads, &sources)
+    }
+
+    fn report(task: &str, step: &str, status: &str, at: &str) -> SkillStepReport {
+        SkillStepReport {
+            task_id: task.into(),
+            attempt: 1,
+            worker_id: None,
+            persona: Some("sonnet".into()),
+            skill_id: "tdd".into(),
+            step_id: step.into(),
+            status: status.into(),
+            note: None,
+            recorded_at: at.into(),
+        }
+    }
+
+    fn steps() -> Vec<SkillStepReport> {
+        vec![
+            report("T-s1", "write-test", "done", "2026-12-01T10:45:00Z"),
+            report("T-s1", "write-test", "blocked", "2026-12-01T10:35:00Z"),
+            report("T-s2", "write-test", "skipped", "2026-12-01T12:20:00Z"),
+        ]
+    }
+
+    fn day() -> TimeWindow {
+        TimeWindow {
+            from: clock::parse("2026-12-01T00:00:00Z").unwrap(),
+            to: clock::parse("2026-12-02T00:00:00Z").unwrap(),
+        }
+    }
+
+    fn rate_of(links: &[LinkView], teammate: &str, skill: &str) -> (u64, u64, Option<f64>) {
+        let l = (links.iter())
+            .find(|l| l.teammate == teammate && l.skill == skill)
+            .unwrap_or_else(|| panic!("no link {teammate} -> {skill}"));
+        (
+            l.rate.load_count,
+            l.rate.eligible_sessions,
+            l.rate.load_rate,
+        )
+    }
+
+    #[test]
+    fn a_teammate_link_counts_cli_and_transcript_loads_per_session() {
+        let view = teammate(&graph(), &telemetry(), "sonnet", &day()).unwrap();
+        assert_eq!(view.sessions, 3);
+        assert_eq!(
+            view.load_sources,
+            [LoadSource::SkillsRead, LoadSource::Transcript]
+        );
+        assert_eq!(
+            rate_of(&view.links, "sonnet", "tdd"),
+            (2, 3, Some(2.0 / 3.0))
+        );
+        assert_eq!(rate_of(&view.links, "sonnet", "check"), (0, 3, Some(0.0)));
+        let ids: Vec<&str> = view.skills.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["check", "tdd"]);
+        assert_eq!(view.skills[0].digest, DigestStatus::Stale);
+        assert!(teammate(&graph(), &telemetry(), "nobody", &day()).is_none());
+    }
+
+    #[test]
+    fn duplicate_load_ids_count_once_and_a_session_counts_a_skill_once() {
+        let tel = telemetry();
+        assert_eq!(tel.loads.len(), 4);
+        assert_eq!(tel.loads_of("s1").count(), 2);
+        assert_eq!(tel.loads_of("s2").count(), 1);
+        let view = skill(&graph(), &tel, &[], "tdd", &day()).unwrap();
+        assert_eq!(view.loads, 3, "the load of 2026-11-20 is outside the range");
+    }
+
+    #[test]
+    fn a_skill_view_joins_links_edges_steps_and_report_rates() {
+        let g = graph();
+        let view = skill(&g, &telemetry(), &steps(), "horch:tdd", &day()).unwrap();
+        assert_eq!(view.digest, DigestStatus::Fresh);
+        assert_eq!(
+            view.intent.as_deref(),
+            Some("Write the failing test first.")
+        );
+        assert_eq!(view.triggers[0].depth, 0);
+        assert_eq!(rate_of(&view.teammates, "opus", "tdd"), (0, 3, Some(0.0)));
+        assert_eq!(view.outgoing[0].to, "check");
+        assert_eq!(view.outgoing[0].class, LinkClass::Gating);
+        assert_eq!(view.tasks, 2);
+        let red = &view.scenes[0];
+        let write = &red.steps[0].reports;
+        assert_eq!((write.done, write.skipped, write.blocked), (1, 1, 0));
+        assert_eq!((write.unreported, write.done_rate), (0, Some(0.5)));
+        let run = &red.steps[1].reports;
+        assert_eq!((run.unreported, run.unreported_rate), (2, Some(1.0)));
+        assert_eq!(red.steps[1].step.needs, ["write-test"]);
+        assert_eq!(view.findings.len(), 1);
+
+        let check = skill(&g, &telemetry(), &steps(), "check", &day()).unwrap();
+        assert_eq!(check.incoming[0].from, "tdd");
+        assert_eq!(check.topics[0].id, "steps");
+        assert!(check.scenes.is_empty());
+        assert!(skill(&g, &telemetry(), &steps(), "nope", &day()).is_none());
+    }
+
+    #[test]
+    fn the_summary_counts_the_graph_the_gaps_and_the_measured_data() {
+        let s = summary(&graph(), &telemetry(), &steps(), &day());
+        assert_eq!((s.teammates, s.skills, s.links), (2, 3, 4));
+        assert_eq!((s.strong, s.weak), (2, 2));
+        assert_eq!((s.fresh, s.stale, s.missing), (1, 1, 1));
+        assert_eq!((s.sessions, s.loads, s.step_reports), (6, 3, 3));
+        assert_eq!(s.teammate_names, ["opus", "sonnet"]);
+        assert_eq!(s.skill_ids, ["check", "tdd", "trace"]);
+        assert!(s.gaps.low >= 1 && s.gaps.medium == 2, "{:?}", s.gaps);
+    }
+
+    #[test]
+    fn gaps_add_low_usage_and_filter_by_each_field() {
+        let (g, tel) = (graph(), telemetry());
+        let all = gaps(&g, &tel, &GapFilter::all(day()));
+        let low: Vec<&GapRow> = all.iter().filter(|r| r.kind == LOW_USAGE).collect();
+        assert_eq!(low.len(), 1, "{all:?}");
+        assert_eq!(low[0].teammate.as_deref(), Some("opus"));
+        assert_eq!(
+            low[0].detail,
+            "teammate 'opus' loaded skill 'tdd' in 0 of 3 sessions"
+        );
+
+        let medium = GapFilter {
+            severity: Some(Severity::Medium),
+            ..GapFilter::all(day())
+        };
+        let kinds: Vec<String> = gaps(&g, &tel, &medium)
+            .into_iter()
+            .map(|r| r.kind)
+            .collect();
+        assert_eq!(kinds, ["missing_graph", "stale_graph"]);
+
+        let sonnet = GapFilter {
+            teammate: Some("sonnet".into()),
+            ..GapFilter::all(day())
+        };
+        let rows = gaps(&g, &tel, &sonnet);
+        assert!(
+            rows.iter().all(|r| r.skill.as_deref() != Some("trace")),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter().all(|r| r.teammate.as_deref() != Some("opus")),
+            "{rows:?}"
+        );
+
+        let trace = GapFilter {
+            skill: Some("trace".into()),
+            kind: Some("missing_graph".into()),
+            ..GapFilter::all(day())
+        };
+        assert_eq!(gaps(&g, &tel, &trace).len(), 1);
+    }
+
+    fn usage_telemetry(mates: &[(&str, u32, u32)]) -> SkillTelemetry {
+        let mut records = Vec::new();
+        let mut loads = Vec::new();
+        for &(mate, sessions, loaded) in mates {
+            for n in 0..sessions {
+                records.push(record(&format!("{mate}{n}"), mate, n, 10));
+                if n < loaded {
+                    let row = SkillLoadRecord {
+                        ts: "2026-12-01T10:30:00Z".into(),
+                        skill: "tdd".into(),
+                        file: "SKILL.md".into(),
+                        source: "skills_read".into(),
+                        role: Some(format!("{mate}-{n}")),
+                        ..SkillLoadRecord::default()
+                    };
+                    loads.push(MeasuredLoad::from_cli(format!("{mate}:{n}"), row));
+                }
+            }
+        }
+        SkillTelemetry::new(&records, loads, &[LoadSource::SkillsRead])
+    }
+
+    fn usage_graph(mates: &[&str]) -> SkillGraph {
+        let mut links: Vec<TeammateLink> = (mates.iter())
+            .map(|m| link(m, "tdd", LinkType::Expects))
+            .collect();
+        links.push(link("triple", "check", LinkType::MayUse));
+        SkillGraph {
+            skills: [
+                node("tdd", GraphState::Fresh, Some(TDD)),
+                node("check", GraphState::Fresh, Some(CHECK)),
+            ]
+            .into(),
+            teammates: mates.iter().map(|m| mate(m)).collect(),
+            links,
+            ..SkillGraph::default()
+        }
+    }
+
+    #[test]
+    fn mut_69_a_strong_link_with_3_sessions_and_a_rate_under_a_quarter_is_low_usage() {
+        let mates = [
+            ("pair", 2, 0),
+            ("triple", 3, 0),
+            ("quarter", 4, 1),
+            ("under", 25, 6),
+            ("over", 50, 13),
+        ];
+        let names: Vec<&str> = mates.iter().map(|m| m.0).collect();
+        let (g, tel) = (usage_graph(&names), usage_telemetry(&mates));
+        let low: Vec<(String, String)> = gaps(&g, &tel, &GapFilter::all(day()))
+            .into_iter()
+            .filter(|r| r.kind == LOW_USAGE)
+            .map(|r| (r.teammate.unwrap_or_default(), r.detail))
+            .collect();
+        assert_eq!(
+            low,
+            [
+                (
+                    "under".to_owned(),
+                    "teammate 'under' loaded skill 'tdd' in 6 of 25 sessions".to_owned()
+                ),
+                (
+                    "triple".to_owned(),
+                    "teammate 'triple' loaded skill 'tdd' in 0 of 3 sessions".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_query_renders_with_0_sessions() {
+        let (g, tel) = (graph(), SkillTelemetry::default());
+        let s = summary(&g, &tel, &[], &day());
+        assert_eq!((s.sessions, s.loads, s.step_reports), (0, 0, 0));
+        assert!(s.load_sources.is_empty());
+        let view = teammate(&g, &tel, "sonnet", &day()).unwrap();
+        assert_eq!(rate_of(&view.links, "sonnet", "tdd"), (0, 0, None));
+        let tdd = skill(&g, &tel, &[], "tdd", &day()).unwrap();
+        let write = &tdd.scenes[0].steps[0].reports;
+        assert_eq!(
+            (write.tasks, write.done_rate, write.unreported_rate),
+            (0, None, None)
+        );
+        let rows = gaps(&g, &tel, &GapFilter::all(day()));
+        assert!(rows.iter().all(|r| r.kind != LOW_USAGE));
+        serde_json::to_string(&(s, view, tdd, rows)).unwrap();
+    }
+
+    #[test]
+    fn step_reports_are_read_only_and_an_absent_ledger_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("ledger.sqlite3");
+        assert!(read_step_reports(&db).unwrap().is_empty());
+        assert!(!db.exists(), "the read creates no ledger");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch("CREATE TABLE other (id INTEGER)")
+            .unwrap();
+        drop(conn);
+        assert!(read_step_reports(&db).unwrap().is_empty());
+        std::fs::write(&db, "not sqlite at all, not sqlite at all, not sqlite").unwrap();
+        assert!(read_step_reports(&db).is_err());
+    }
+}
+
+#[test]
+fn skill_step_reports_come_from_a_migrated_task_ledger() {
+    use horch_core::telemetry::query::skill_graph::read_step_reports;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("ledger.sqlite3");
+    drop(horch_core::taskledger::store::Store::open(&db).unwrap());
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    conn.execute(
+        "INSERT INTO skill_steps (task_id, attempt, skill_id, step_id, status, recorded_at)
+         VALUES ('T-1', 1, 'tdd', 'write-test', 'done', '2026-12-01T10:00:00Z')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let rows = read_step_reports(&db).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (
+            rows[0].task_id.as_str(),
+            rows[0].step_id.as_str(),
+            rows[0].status.as_str()
+        ),
+        ("T-1", "write-test", "done")
+    );
+}

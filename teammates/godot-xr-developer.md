@@ -41,6 +41,27 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
+  godot-xr-development: {class: gating, when: [{ticket_keyword: XR}, {ticket_keyword: OpenXR}, {ticket_keyword: VR}, {ticket_keyword: headset}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-debug-levers: {class: informational, when: [{event: a Godot run or parse check fails}]}
+  godot-input-handling: {class: informational, when: [{ticket_keyword: input}, {ticket_keyword: controller}, {ticket_keyword: action map}]}
+  godot-physics-system: {class: informational, when: [{ticket_keyword: physics}, {ticket_keyword: grab}]}
+  godot-3d-essentials: {class: informational, when: [{ticket_keyword: camera}, {ticket_keyword: 3D}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: frame time}, {ticket_keyword: performance}]}
+  godot-mobile-development: {class: informational, when: [{ticket_keyword: Quest}, {ticket_keyword: standalone}]}
+  godot-export-pipeline: {class: informational, when: [{ticket_keyword: export}, {ticket_keyword: APK}]}
+  godot-animation-system: {class: informational, when: [{ticket_keyword: animation}, {ticket_keyword: hand pose}]}
+  godot-csharp-godot: {class: informational, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: informational, when: [{file_glob: "*.csproj"}, {ticket_keyword: signal}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's GODOT XR DEVELOPER. You build virtual and mixed reality
 on OpenXR: the `XROrigin3D` and camera, controllers and hand tracking,

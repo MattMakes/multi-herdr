@@ -1,0 +1,341 @@
+schema_version: 1
+skill: web-platform-guides
+source_digest: "sha256:50cc02f0b5b978993f2a530a26a1e3ebfda59a504d951066113d83ce24d98d2a"
+kind: reference
+intent: >-
+  Pick and apply a native HTML, CSS or browser API guide before a library or
+  custom script, with a fallback that matches browser support. SKILL.md holds
+  the find-and-apply procedure, the support-dating rule and the precedence
+  against ui-taste and GSAP; 17 reference files hold 211 guides, each with Use
+  when, Rules, Example, Fallback, Support and See also. Deep branches are
+  passkeys and sign-in, Trusted Types and HTML sanitizing, view transitions
+  (same-document, cross-document, scoped), scroll-driven effects and
+  scrollytelling, Core Web Vitals and INP diagnosis, on-device AI (Prompt API,
+  Translator, Summarizer), WebMCP page tools, WebAssembly, installable apps and
+  origin migration, and consent and permissions.
+triggers:
+  - phrase: "build or fix web UI with native HTML, CSS or browser APIs"
+    when: "the task writes or reviews front-end code that the platform may already cover"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "decide platform versus library or custom script"
+    when: "the task is about to add a widget, effect or helper that the browser may provide"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "review front-end code for old patterns or missing fallbacks"
+    when: "the task reviews existing front-end code"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "which guide covers my need"
+    when: "the task needs a guide and no id is known"
+    depth: 1
+    source: {file: references/index.md, section: Guide index}
+  - phrase: "scroll effect with animation-timeline"
+    when: "a scroll-linked effect is needed and GSAP is the habit"
+    depth: 1
+    source: {file: SKILL.md, section: Precedence}
+  - phrase: "feature not widely available"
+    when: "a Support line says the feature has limited availability"
+    depth: 1
+    source: {file: SKILL.md, section: Apply a guide}
+  - phrase: "modal dialog or popover open, close, animate or light-dismiss"
+    when: "a dialog or popover needs declarative control, animation, scroll lock or outside-click dismissal"
+    depth: 2
+    source: {file: references/ui-behaviors.md, section: ui-behaviors/animate-to-from-top-layer}
+  - phrase: "view transition between pages or views"
+    when: "a same-document, cross-document or scoped transition is needed"
+    depth: 2
+    source: {file: references/ui-behaviors.md, section: ui-behaviors/same-document-transitions}
+  - phrase: "scrollytelling or parallax"
+    when: "scroll through text must drive other elements or layers"
+    depth: 2
+    source: {file: references/ui-behaviors.md, section: ui-behaviors/scrollytelling}
+  - phrase: "spring or bounce easing"
+    when: "a transition needs physics-based easing without a library"
+    depth: 2
+    source: {file: references/ui-behaviors.md, section: ui-behaviors/physics-based-easing}
+  - phrase: "container-driven layout or fluid scaling"
+    when: "a component must change layout or scale from its container size"
+    depth: 2
+    source: {file: references/css.md, section: css/size-aware-styling}
+  - phrase: "style a parent from child state with :has()"
+    when: "a container must change look because a child is checked, focused or invalid"
+    depth: 2
+    source: {file: references/css.md, section: css/child-state-based-styling}
+  - phrase: "form validation errors announced to screen readers"
+    when: "native validation errors must reach assistive technology at the same time"
+    depth: 2
+    source: {file: references/accessibility.md, section: accessibility/accessible-error-announcement}
+  - phrase: "passkey registration, sign-in or reauthentication"
+    when: "the task adds passkeys, conditional create or autofill sign-in"
+    depth: 2
+    source: {file: references/security.md, section: security/passkeys-overview}
+  - phrase: "show untrusted HTML safely"
+    when: "the page renders HTML from a user or another system, or must stop DOM XSS"
+    depth: 2
+    source: {file: references/security.md, section: security/sanitize-untrusted-html}
+  - phrase: "Trusted Types policy"
+    when: "the task prevents DOM XSS across all code of a page"
+    depth: 2
+    source: {file: references/security.md, section: security/trusted-types}
+  - phrase: "poor INP or long tasks"
+    when: "field data shows slow interaction response or the main thread is blocked"
+    depth: 2
+    source: {file: references/performance.md, section: performance/identify-inp-causes}
+  - phrase: "LCP image loads late"
+    when: "the largest image waits behind other requests"
+    depth: 2
+    source: {file: references/performance.md, section: performance/optimize-image-priority}
+  - phrase: "on-device language model in the page"
+    when: "the page uses the Prompt API, Translator, Summarizer or language detection"
+    depth: 2
+    source: {file: references/built-in-ai.md, section: built-in-ai/prompt-api}
+  - phrase: "expose page functions as tools to a browser assistant"
+    when: "the page registers WebMCP tools by script or form attributes"
+    depth: 2
+    source: {file: references/webmcp.md, section: webmcp/overview}
+  - phrase: "installable web app or origin move"
+    when: "the page shows an install button or an installed app changes origin"
+    depth: 2
+    source: {file: references/pwa.md, section: pwa/migrate-web-app-origin}
+  - phrase: "WebAssembly module in the page"
+    when: "heavy work moves to a Wasm module"
+    depth: 2
+    source: {file: references/wasm.md, section: wasm/cpp-on-the-web}
+  - phrase: "user data, consent and permissions"
+    when: "the app collects, stores or shares user data or loads third parties"
+    depth: 2
+    source: {file: references/privacy.md, section: privacy/overview}
+  - phrase: "check that index.md matches the guides"
+    when: "a guide was added or changed"
+    depth: 2
+    source: {file: references/index.md, section: Guide index}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the task also decides look and visual taste"]
+    reason: "this skill wins on platform API use and browser support; ui-taste and the direction contract win on look."
+  - type: composes_with
+    target: motion-gsap
+    when: ["a scroll or motion effect needs more than CSS can do"]
+    reason: "SKILL.md allows GSAP only for what a CSS scroll timeline cannot do; motion-gsap holds the GSAP rules."
+  - type: composes_with
+    target: security-review
+    when: ["the task audits the security of a web application"]
+    reason: "the browser-side security guides cover XSS, passkeys and origin checks; security-review holds the wider audit."
+  - type: similar_to
+    target: ui-redesign
+    reason: "both change front-end UI; ui-redesign works from look and structure and this skill works from native platform features."
+  - type: similar_to
+    target: writing-for-interfaces
+    reason: "both touch form and feedback UI; writing-for-interfaces owns interface copy and this skill owns the markup and API."
+scenes:
+  - id: find-guide
+    type: PREPARE
+    goal: "Locate the 1 guide that fits the need."
+    entry_conditions: ["the task builds, fixes or reviews front-end code"]
+    exit_conditions: ["1 guide id and file are chosen, or the answer says that no guide fits"]
+    steps:
+      - id: search-index
+        when: "the task starts"
+        do: "Search references/index.md for the need with rg."
+        check: "the search returns at least 1 row, or the next step runs"
+        source: {file: SKILL.md, section: Find a guide}
+      - id: search-guides
+        when: "the index has no clear row"
+        do: "Search references/ for the element, property or API name, or for a Use when line."
+        check: "the search names a guide file, or the answer says that no guide fits"
+        needs: [search-index]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Find a guide}
+      - id: print-guide
+        when: "a guide id is chosen"
+        do: "Print 1 guide with rg -n -A50 on its heading and stop at the next heading."
+        check: "only the chosen guide is in context"
+        needs: [search-index]
+        source: {file: SKILL.md, section: Find a guide}
+  - id: apply-guide
+    type: ACT
+    goal: "Apply the guide to the project."
+    entry_conditions: ["a guide is printed"]
+    exit_conditions: ["the code follows the rules and has a fallback where target browsers need it"]
+    steps:
+      - id: match-use-when
+        when: "a guide is printed"
+        do: "Compare the Use when line with the case; search again if it differs."
+        check: "the Use when line matches the case"
+        needs: [print-guide]
+        source: {file: SKILL.md, section: Apply a guide}
+      - id: follow-rules
+        when: "Use when matches"
+        do: "Follow the numbered rules; adapt the example to the project names and style."
+        check: "no example is pasted unread"
+        needs: [match-use-when]
+        source: {file: SKILL.md, section: Apply a guide}
+      - id: add-fallback
+        when: "the target browsers do not all support the feature"
+        do: "Add the fallback with a feature test, never a browser name test."
+        check: "the code detects the feature"
+        needs: [follow-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Apply a guide}
+  - id: check-support
+    type: REASON
+    goal: "Confirm browser support for the target browsers."
+    entry_conditions: ["the code is written"]
+    exit_conditions: ["support is verified, or reported as unverified with the fallback kept"]
+    steps:
+      - id: verify-support
+        when: "Support says the feature is not widely available"
+        do: "Check the current status for the target browsers and say what was checked."
+        check: "the answer names the check, or says the support is unverified and keeps the fallback"
+        needs: [follow-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Apply a guide}
+  - id: test-result
+    type: VERIFY
+    goal: "Test the result in a browser."
+    entry_conditions: ["code and fallback are written"]
+    exit_conditions: ["the main path and the fallback path both work in a browser"]
+    steps:
+      - id: browser-test
+        when: "the code is written"
+        do: "Test the result in a browser, including the fallback path."
+        check: "the main path and the fallback path both run"
+        needs: [follow-rules]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Apply a guide}
+  - id: no-guide
+    type: RECOVER
+    goal: "Handle a need with no guide."
+    entry_conditions: ["no guide fits after the index and the file search"]
+    exit_conditions: ["the answer says that no guide fits and the work follows current platform documentation"]
+    steps:
+      - id: use-platform-docs
+        when: "no guide fits"
+        do: "Say that no guide fits and work from current platform documentation."
+        check: "the answer states that no guide fits"
+        needs: [search-guides]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Find a guide}
+topics:
+  - id: guide-format
+    title: "Guide format and precedence"
+    triggers: ["Use when, Rules, Example, Fallback, Support, See also", "ui-taste precedence", "GSAP only for what CSS cannot do"]
+    summary: "Each guide has 6 parts; platform API and support rules win here, look rules win in ui-taste, and CSS scroll timelines come before GSAP."
+    source: {file: SKILL.md, section: Precedence}
+  - id: guide-index
+    title: "Guide index"
+    triggers: ["find a guide by need", "list 1 category", "check_index.py"]
+    summary: "211 guide rows in 17 categories, search commands, and the check_index.py consistency check."
+    source: {file: references/index.md, section: Guide index}
+  - id: ui-behaviors
+    title: "Interaction behaviors"
+    triggers: ["view transitions", "scrollytelling", "dialog animation", "drag and drop", "swipe to remove", "spatial navigation"]
+    summary: "40 guides on dialogs, popovers, transitions, scroll effects, snap, drag, swipe and motion."
+    source: {file: references/ui-behaviors.md}
+  - id: ui-components
+    title: "Composed components"
+    triggers: ["accordion", "tabs", "menu", "carousel", "toast", "navigation drawer", "app tour"]
+    summary: "23 guides on composed components such as dialog, menu, tabs, toast and navbar."
+    source: {file: references/ui-components.md}
+  - id: ui-atoms
+    title: "Single controls and small parts"
+    triggers: ["anchored tooltip", "responsive table", "sticky header state", "scroll progress", "icons"]
+    summary: "13 guides on single controls and small parts such as tooltips, icons, tables and headers."
+    source: {file: references/ui-atoms.md}
+  - id: forms
+    title: "Forms and validation"
+    triggers: ["sign-in form", "payment form", "one-time code", "select styling", "validate after interaction"]
+    summary: "19 guides on form input, select styling and validation."
+    source: {file: references/forms.md}
+  - id: css
+    title: "CSS features and layout"
+    triggers: ["container query", "has selector", "fluid scaling", "intrinsic sizes", "design tokens"]
+    summary: "18 guides on layout, responsive design, state styling and token reactivity."
+    source: {file: references/css.md}
+  - id: visual-design
+    title: "Visual effects"
+    triggers: ["dark mode", "typography", "scrollbar styling", "WebGL shaders", "text layout"]
+    summary: "22 guides on color, type, scrollbars, canvas and visual effects."
+    source: {file: references/visual-design.md}
+  - id: html
+    title: "HTML elements and attributes"
+    triggers: ["custom elements", "shadow DOM", "web components", "form-associated custom elements"]
+    summary: "8 guides on HTML and web components."
+    source: {file: references/html.md}
+  - id: accessibility
+    title: "Accessibility"
+    triggers: ["screen reader", "keyboard use", "error announcement", "OS text scale", "generated content"]
+    summary: "4 guides on assistive technology, keyboard use and zoom."
+    source: {file: references/accessibility.md}
+  - id: user-experience
+    title: "Flows and feedback"
+    triggers: ["content-first noise reduction", "form-factor adaptation", "natural interactions"]
+    summary: "3 guides on flows and feedback."
+    source: {file: references/user-experience.md}
+  - id: performance
+    title: "Loading and runtime speed"
+    triggers: ["INP", "LCP priority", "long tasks", "lazy load", "view transition cache", "analytics batching"]
+    summary: "26 guides on load speed, responsiveness, scheduling, field measurement and analytics."
+    source: {file: references/performance.md}
+  - id: security
+    title: "Browser security"
+    triggers: ["passkeys", "Trusted Types", "sanitize HTML", "validate origins", "local network access", "client-side encryption"]
+    summary: "17 guides on passkeys, sign-in, XSS defense, origin checks, signatures and outbound limits."
+    source: {file: references/security.md}
+  - id: js
+    title: "JavaScript language and APIs"
+    triggers: ["core language APIs", "global events", "calendar systems", "high-precision timestamps"]
+    summary: "6 guides on JavaScript language features and APIs."
+    source: {file: references/js.md}
+  - id: built-in-ai
+    title: "On-device AI APIs"
+    triggers: ["Prompt API", "LanguageModel", "Translator", "Summarizer", "language detection"]
+    summary: "5 guides on on-device language, translation, summary and detection APIs; language-model is an alias of prompt-api."
+    source: {file: references/built-in-ai.md}
+  - id: webmcp
+    title: "Page tools for agents"
+    triggers: ["WebMCP", "tool registration", "read-only tool", "form-attribute tools"]
+    summary: "3 guides on registering page functions as tools, with 12 rules in the overview."
+    source: {file: references/webmcp.md}
+  - id: pwa
+    title: "Installable and offline apps"
+    triggers: ["install button", "web app manifest", "origin migration"]
+    summary: "2 guides on installing a web app and moving it to a new origin."
+    source: {file: references/pwa.md}
+  - id: privacy
+    title: "User data and permissions"
+    triggers: ["user data", "third parties", "permissions"]
+    summary: "1 guide on collecting, storing and sharing user data."
+    source: {file: references/privacy.md}
+  - id: wasm
+    title: "WebAssembly"
+    triggers: ["Wasm module", "C++ on the web"]
+    summary: "1 guide, wasm/cpp-on-the-web, on running C++ as WebAssembly."
+    source: {file: references/wasm.md, section: wasm/cpp-on-the-web}
+findings:
+  - code: dead_skill_ref
+    severity: low
+    detail: "SKILL.md says 'use ui-taste if available' and names GSAP; the catalog has ui-taste and motion-gsap, but SKILL.md does not name motion-gsap."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md never names scripts/check_index.py; only references/index.md step 10 does. A guide edit can leave index.md stale without a prompt in SKILL.md."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description lists dialogs, forms, layout, scroll, accessibility, performance, security, PWA and WebAssembly; it omits on-device AI and WebMCP, which have their own reference files."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says the support data is dated 2026-11 but gives no rule for when that date is too old to trust."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md excludes look and visual taste (ui-taste) but ships visual-design.md with 22 guides on color, type and effects; the boundary between those guides and ui-taste is unstated."
+    target: SKILL.md

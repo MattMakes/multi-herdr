@@ -46,6 +46,8 @@ sandbox:
       - "objects.githubusercontent.com"
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  skill-intake: {class: gating, when: [always], note: "the controller follows it for every import run"}
 # This pane keeps horch_access: full to run `horch spawn`. It may spawn only
 # the 5 skill-intake roles, never --resume, never another HORCH_TEAMMATES_DIR,
 # and each role reports to it (C6, docs/security/sandboxed-pane-horch-access.md).

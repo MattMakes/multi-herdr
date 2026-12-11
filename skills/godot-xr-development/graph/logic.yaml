@@ -1,0 +1,256 @@
+schema_version: 1
+skill: godot-xr-development
+source_digest: "sha256:a895cb0fdb6dd7857e21de94eb7f05235fac73fcabe9be98249c36bd17269875"
+kind: reference
+intent: >-
+  Reference for VR, AR and XR apps in Godot 4.3+: OpenXR setup, the XROrigin3D
+  scene, controllers, hand tracking, grabbing, in-world UI, passthrough and
+  Meta Quest export. Deep branches cover comfort-first locomotion (snap turn
+  around the head, teleport inside the play area, vignette, seated mode), the
+  OpenXR session lifecycle (focus, visibility, recenter, loss), frame-time
+  levers, Godot 4.5 to 4.7 features (D3D12, SpaceWarp, Render Models, visionOS,
+  spatial anchors, user presence, foveation defaults).
+triggers:
+  - phrase: "VR or XR scene with XROrigin3D and OpenXR"
+    when: "the project builds or fixes a headset app in Godot"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Meta Quest build and export"
+    when: "the task exports an XR app to Quest or Android"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "black screen in the headset"
+    when: "the viewport shows nothing after XR starts"
+    depth: 1
+    source: {file: SKILL.md, section: 11. Common Pitfalls}
+  - phrase: "thumbstick locomotion or controller buttons"
+    when: "the task reads XRController3D buttons or sticks"
+    depth: 1
+    source: {file: references/controllers-and-input.md, section: 2. Controllers and Input}
+  - phrase: "pick up and throw a RigidBody3D"
+    when: "the player grabs physics objects with a controller"
+    depth: 1
+    source: {file: references/grabbing-objects.md, section: 4. Grabbing Objects}
+  - phrase: "menu panel the player can point at"
+    when: "a Control UI must appear in 3D space"
+    depth: 1
+    source: {file: references/xr-ui.md, section: 5. XR UI Interaction}
+  - phrase: "pinch gesture from hand joints"
+    when: "the app reads XRHandTracker joints"
+    depth: 1
+    source: {file: references/hand-tracking.md, section: 3. Hand Tracking}
+  - phrase: "mixed reality passthrough"
+    when: "real-world video must show behind virtual content"
+    depth: 1
+    source: {file: references/passthrough.md, section: 6. Passthrough (Mixed Reality)}
+  - phrase: "players feel sick when they move"
+    when: "locomotion or turning causes motion sickness"
+    depth: 2
+    source: {file: references/comfort-and-locomotion.md, section: Comfort rules}
+  - phrase: "snap turn rotates around the wrong point"
+    when: "turning swings the player around the play-area center, not the head"
+    depth: 2
+    source: {file: references/comfort-and-locomotion.md, section: Snap turn around the head}
+  - phrase: "teleport lands the head off target or outside the play area"
+    when: "a teleport moves the origin and the player ends up away from the marker"
+    depth: 2
+    source: {file: references/comfort-and-locomotion.md, section: Teleport that lands the head on the target}
+  - phrase: "seated player in a standing game"
+    when: "the game needs a height offset for seated play"
+    depth: 2
+    source: {file: references/comfort-and-locomotion.md, section: Seated mode}
+  - phrase: "game must pause when a system menu opens or the headset comes off"
+    when: "gameplay runs on while the session is not focused"
+    depth: 2
+    source: {file: references/session-and-performance.md, section: Start the interface}
+  - phrase: "dropped frames on a standalone headset"
+    when: "frame time misses the refresh rate on Quest or Pico"
+    depth: 2
+    source: {file: references/session-and-performance.md, section: "Frame time levers, in order of cost"}
+  - phrase: "Application SpaceWarp or foveated rendering on Quest"
+    when: "the task enables frame synthesis or foveation through the Vendors plugin"
+    depth: 2
+    source: {file: references/godot-4-5-features.md, section: 8. Godot 4.5+ XR Features}
+  - phrase: "Apple Vision Pro export"
+    when: "the project targets visionOS"
+    depth: 2
+    source: {file: references/godot-4-5-features.md, section: visionOS Export (Godot 4.5+)}
+  - phrase: "spatial anchors, plane or marker tracking"
+    when: "virtual objects must persist at real-world positions"
+    depth: 1
+    source: {file: SKILL.md, section: "Spatial Entities — Anchors, Plane Tracking, Marker Tracking (Godot 4.6+)"}
+  - phrase: "user presence or per-eye composition layer"
+    when: "the app reacts to the headset on or off or draws to one eye"
+    depth: 1
+    source: {file: SKILL.md, section: 10. Godot 4.7+ XR Features}
+skill_links:
+  - type: composes_with
+    target: godot-3d-essentials
+    reason: "the SKILL.md related line names it for 3D rendering and environment setup of the XR scene."
+  - type: composes_with
+    target: godot-physics-system
+    reason: "grabbing and throwing use RigidBody3D, Area3D and joints that this skill owns."
+  - type: composes_with
+    target: godot-input-handling
+    reason: "non-XR input patterns sit beside the OpenXR action map."
+  - type: depends_on
+    target: godot-export-pipeline
+    when: ["the task exports the XR app to Android, Quest or visionOS"]
+    reason: "Quest export uses the Android build template and export presets that this skill owns."
+  - type: composes_with
+    target: godot-mobile-development
+    reason: "session-and-performance.md reuses its adaptive 3D scale for runtime render-scale changes."
+  - type: composes_with
+    target: godot-optimization
+    reason: "session-and-performance.md sends draw-call work to it."
+topics:
+  - id: xr-setup
+    title: "XR setup and session start"
+    triggers: ["enable OpenXR", "XROrigin3D scene", "use_xr", "black screen"]
+    summary: "Enable OpenXR and XR shaders, use Forward+ or Mobile, disable VSync, build XROrigin3D with XRCamera3D and two XRController3D, then set get_viewport().use_xr after the interface check."
+    source: {file: SKILL.md, section: 1. XR Setup}
+  - id: controllers-input
+    title: "Controllers and input"
+    triggers: ["XRController3D", "button_pressed", "trigger_click", "thumbstick locomotion"]
+    summary: "Connect button_pressed, button_released and input_float_changed; move XROrigin3D from the thumbstick in the camera yaw direction."
+    source: {file: references/controllers-and-input.md, section: 2. Controllers and Input}
+  - id: hand-tracking
+    title: "Hand tracking"
+    triggers: ["XRHandTracker", "pinch distance", "joint flags"]
+    summary: "Read joint transforms from the left_hand or right_hand tracker, detect a 2 cm pinch, and fall back to controllers when tracking is missing."
+    source: {file: references/hand-tracking.md, section: 3. Hand Tracking}
+  - id: grabbing
+    title: "Physics-based grabbing"
+    triggers: ["grab area", "Generic6DOFJoint3D", "throw with controller velocity"]
+    summary: "An Area3D finds a RigidBody3D, grip press joins it to the controller, and grip release frees the joint and applies the pose velocity."
+    source: {file: references/grabbing-objects.md, section: 4. Grabbing Objects}
+  - id: xr-ui
+    title: "In-world UI"
+    triggers: ["SubViewport on a quad", "RayCast3D pointer", "xr_click"]
+    summary: "Render the Control tree in a SubViewport onto a QuadMesh with a collision shape; a controller ray calls xr_hover and xr_click on the hit panel."
+    source: {file: references/xr-ui.md, section: 5. XR UI Interaction}
+  - id: passthrough
+    title: "Passthrough"
+    triggers: ["environment_blend_mode", "alpha blend", "transparent_bg"]
+    summary: "Set the alpha-blend environment mode, make the viewport and clear color transparent; Quest 3, Quest Pro, Vision Pro and Varjo XR-4 support it."
+    source: {file: references/passthrough.md, section: 6. Passthrough (Mixed Reality)}
+  - id: quest-export
+    title: "Meta Quest export"
+    triggers: ["Android build template", "OpenXR Vendors plugin", "arm64", "API level 29"]
+    summary: "Install the build template and Vendors plugin, set XR Mode to OpenXR, enable arm64, use the Mobile renderer with 2x or 4x MSAA, and target 72 or 90 FPS."
+    source: {file: SKILL.md, section: 7. Meta Quest Export}
+  - id: foveation-defaults-4-7
+    title: "Godot 4.7 foveation defaults"
+    triggers: ["foveation_eye_tracked", "foveation_with_subsampled_images"]
+    summary: "Both settings default to true in 4.7; subsampled images turn off by themselves when FXAA or glow is on."
+    source: {file: SKILL.md, section: Performance Settings for Quest}
+  - id: godot-4-5-features
+    title: "Godot 4.5 XR features"
+    triggers: ["D3D12 OpenXR", "Application SpaceWarp", "OpenXR Render Models", "visionOS export"]
+    summary: "D3D12 backend on Windows, Mobile Vulkan foveation, SpaceWarp at half the headset rate, platform controller meshes, and Apple Embedded export."
+    source: {file: references/godot-4-5-features.md, section: 8. Godot 4.5+ XR Features}
+  - id: godot-4-6-features
+    title: "Godot 4.6 OpenXR 1.1 and spatial entities"
+    triggers: ["OpenXR 1.1", "XRAnchor3D", "OpenXRSpatialAnchorCapability"]
+    summary: "OpenXR 1.1 negotiates at startup with no project change; spatial anchors, plane detection and marker tracking use the spatial entities extension."
+    source: {file: SKILL.md, section: 9. Godot 4.6+ XR Features}
+  - id: godot-4-7-features
+    title: "Godot 4.7 user presence and eye visibility"
+    triggers: ["user_presence_changed", "eye_visibility", "create_new_anchor next"]
+    summary: "user_presence_changed pauses the game when the headset comes off; composition layers can show to one eye; create_new_anchor takes an optional next struct."
+    source: {file: SKILL.md, section: 10. Godot 4.7+ XR Features}
+  - id: common-pitfalls
+    title: "Common pitfalls"
+    triggers: ["controller input not firing", "wrong scale in VR", "hand tracking jitter"]
+    summary: "7 symptom, cause, fix rows: black screen, silent input, wrong scale, motion sickness, unreadable UI, jittery hands and failed Quest export."
+    source: {file: SKILL.md, section: 11. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["XR review", "XR done"]
+    summary: "18 checks covering OpenXR enabled, node hierarchy, use_xr, 1 unit per meter, action names, hand fallback, UI, comfort, VSync, Quest export and the 4.5 to 4.7 items."
+    source: {file: SKILL.md, section: 12. Implementation Checklist}
+  - id: comfort-rules
+    title: "Comfort rules"
+    triggers: ["teleport option", "snap turn default", "vignette", "UI at 1 to 3 meters"]
+    summary: "Offer teleport, default to 30 degree snap turn, never move the camera without player input, hold frame rate, vignette during motion, keep UI 1 to 3 m away and not billboarded."
+    source: {file: references/comfort-and-locomotion.md, section: Comfort rules}
+  - id: snap-turn
+    title: "Snap turn around the head"
+    triggers: ["rotate_around_head", "armed deadzone"]
+    summary: "Rotate the XROrigin3D around the camera's floor position, with a stick deadzone and an armed flag so one push gives one turn."
+    source: {file: references/comfort-and-locomotion.md, section: Snap turn around the head}
+  - id: teleport
+    title: "Teleport and play area"
+    triggers: ["teleport_to", "get_play_area", "head on floor offset"]
+    summary: "Shift the origin by the target minus the head's floor position; check the head against the get_play_area polygon; validate the target and fade about 0.1 s."
+    source: {file: references/comfort-and-locomotion.md, section: Teleport that lands the head on the target}
+  - id: vignette
+    title: "Comfort vignette"
+    triggers: ["vignette driver", "instance uniform strength"]
+    summary: "A shader mesh under XRCamera3D darkens the edges; code drives its strength from origin speed with set_instance_shader_parameter."
+    source: {file: references/comfort-and-locomotion.md, section: Comfort vignette hook}
+  - id: seated-mode
+    title: "Seated mode"
+    triggers: ["seated_offset", "seated mode"]
+    summary: "Add a height offset to the origin for seated players; body capsules read camera height relative to the origin."
+    source: {file: references/comfort-and-locomotion.md, section: Seated mode}
+  - id: session-lifecycle
+    title: "OpenXR session lifecycle"
+    triggers: ["session_focussed", "session_visible", "session_loss_pending", "pose_recentered"]
+    summary: "Call initialize() once if the interface is not started; pause on session_visible, unpause on session_focussed, save on session_stopping and session_loss_pending, recenter on pose_recentered."
+    source: {file: references/session-and-performance.md, section: Start the interface}
+  - id: frame-time-levers
+    title: "Frame time levers"
+    triggers: ["display_refresh_rate", "foveation_level", "render_target_size_multiplier", "effects budget"]
+    summary: "In cost order: refresh rate, foveation, render scale (set before initialize), effects budget (SSAO, SSR, SDFGI, glow off), then draw calls."
+    source: {file: references/session-and-performance.md, section: "Frame time levers, in order of cost"}
+  - id: measure-on-headset
+    title: "Measure on the headset"
+    triggers: ["XR performance report", "unverified result"]
+    summary: "A report on XR performance names the headset, refresh rate and measured frame time, or marks the result unverified."
+    source: {file: references/session-and-performance.md, section: Measure on the headset}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 6 names XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND, but references/passthrough.md uses XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND."
+    target: passthrough
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 2 gives the thumbstick as primary_axis Vector2, controllers-and-input.md lists primary as the stick click and primary_x/y as axes, and comfort-and-locomotion.md reads get_vector2(&\"primary\")."
+    target: controllers-input
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 4 says to parent the body to the controller and freeze it, but references/grabbing-objects.md joins it with a Generic6DOFJoint3D and never freezes or reparents it."
+    target: grabbing
+  - code: conflict
+    severity: low
+    detail: "SKILL.md section 11 says to place UI at 1 to 2 m, but comfort-and-locomotion.md says 1 to 3 m."
+    target: comfort-rules
+  - code: conflict
+    severity: low
+    detail: "SKILL.md section 2 names the buttons select_button and grip_button, but its checklist and controllers-and-input.md use trigger_click and grip_click."
+    target: controllers-input
+  - code: conflict
+    severity: low
+    detail: "godot-4-5-features.md says foveation needs the Mobile Vulkan renderer and has no effect on Forward+, but session-and-performance.md says foveation applies to the Mobile and Compatibility renderers."
+    target: frame-time-levers
+  - code: other
+    severity: low
+    detail: "SKILL.md section 9 says OpenXR 1.1 and spatial entities are 'beta as of this writing' and links a 4.6 beta article, while section 10 documents Godot 4.7."
+    target: godot-4-6-features
+  - code: other
+    severity: low
+    detail: "The thumbstick recipe in controllers-and-input.md declares turn_speed and snap_turn_degrees but never uses them, and it has no hand-tracking fallback in code even though the checklist requires one."
+    target: controllers-input
+  - code: other
+    severity: low
+    detail: "SKILL.md names godot-3d-essentials, godot-physics-system, godot-input-handling and godot-export-pipeline in Related skills, but not godot-mobile-development or godot-optimization, which session-and-performance.md uses."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits grabbing, in-world UI, Godot 4.5 to 4.7 features (D3D12, SpaceWarp, Render Models, visionOS, spatial anchors, user presence) and the 4.7 foveation defaults."
+    target: SKILL.md
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md does not link references/comfort-and-locomotion.md or references/session-and-performance.md from the numbered sections; only the Fleet additions list at the end does, so section 11 and 12 do not point to them."
+    target: references/comfort-and-locomotion.md

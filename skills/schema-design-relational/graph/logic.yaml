@@ -1,0 +1,234 @@
+schema_version: 1
+skill: schema-design-relational
+source_digest: "sha256:ac75f24ebb8139b635e2486218214225748a11f1735c9a75b848af5e00858f61"
+kind: workflow
+intent: >-
+  Interview for the requirements of a relational data model, check that
+  relational fits (statements F1 to F6), guide each decision with options,
+  benefits and costs (D1 to D53), draft a model for today's scale (DT1 to
+  DT8), test it against the 3 most likely changes (DM1 to DM10) and write
+  a record file. It also covers a review of an existing model and, later,
+  the warning signs W1 to W18 of a running system that no longer fits.
+  Deep branches in references/ cover open choices where sources disagree
+  (OC1 to OC14), the 10 themes behind the questions, and a worked example
+  from interview answers to DDL. A fleet worker with no person answers
+  from the brief and the code and sends open questions to the orchestrator.
+triggers:
+  - phrase: "new data model or schema for a relational database"
+    when: "the task designs tables for PostgreSQL, MySQL or a similar engine"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "grill me on the data model"
+    when: "the engineer asks to be interviewed about a data model"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review of a model before it ships"
+    when: "an existing schema or model needs a design review"
+    depth: 1
+    source: {file: SKILL.md, section: "2. When to use, and when not"}
+  - phrase: "redesign of a model that no longer fits"
+    when: "a running model shows warning signs and needs a redesign"
+    depth: 1
+    source: {file: SKILL.md, section: 11. Later}
+  - phrase: "fleet worker with no person in the session"
+    when: "no person can answer the interview questions"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Two modes}
+  - phrase: "document store, wide-column or graph database instead"
+    when: "the fit check says another database type fits better"
+    depth: 1
+    source: {file: references/fit.md, section: "When this database type fits, and when it does not"}
+  - phrase: "natural or surrogate key, UUIDv7 or UUIDv4"
+    when: "the engineer asks which key type to use and the sources disagree"
+    depth: 2
+    source: {file: references/open-choices.md, section: Open choices}
+  - phrase: "how far to normalize, or whether to use 6NF, EAV, Anchor Modeling or Data Vault"
+    when: "the engineer asks about normalization depth or a generic or historized structure"
+    depth: 2
+    source: {file: references/open-choices.md, section: Open choices}
+  - phrase: "per-tenant tables or databases, declared foreign keys at scale"
+    when: "the model is multi-tenant or sharded and the engineer weighs layout choices"
+    depth: 2
+    source: {file: references/open-choices.md, section: Open choices}
+  - phrase: "add, rename, remove or split a field, entity or relation"
+    when: "the draft is tested against a likely future change"
+    depth: 2
+    source: {file: references/today-and-tomorrow.md, section: Design for tomorrow}
+  - phrase: "overlapping periods, orphan rows, SELECT * breaks, tenant data leak"
+    when: "a running system shows a sign that the model no longer fits"
+    depth: 2
+    source: {file: references/warning-signs.md, section: Warning signs}
+  - phrase: "an invoicing model from interview answers to DDL"
+    when: "the engineer wants a complete example of a pass through the steps"
+    depth: 2
+    source: {file: references/worked-example.md, section: Worked example}
+skill_links:
+  - type: depends_on
+    class: gating
+    target: schema-design-nosql
+    when: ["the fit check finds that a document, key-value or wide-column store fits better"]
+    reason: "Step 1 sends a non-relational case to schema-design-nosql."
+  - type: depends_on
+    class: gating
+    target: schema-design-graph
+    when: ["the fit check finds that a graph database fits better"]
+    reason: "Step 1 sends a graph case to schema-design-graph."
+  - type: composes_with
+    class: informational
+    target: data-migrations
+    when: ["the model change must run on a live system"]
+    reason: "data-migrations owns the steps of 1 schema change on a live system, which this skill excludes."
+  - type: similar_to
+    class: informational
+    target: schema-design-nosql
+    reason: "both interview an engineer for a data model with options, benefits and costs; the database type differs."
+  - type: similar_to
+    class: informational
+    target: schema-design-graph
+    reason: "both follow the same interview, decide and record steps for a graph database."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the mode and confirm that relational fits."
+    entry_conditions: ["an engineer asks for a relational model, a redesign or a review"]
+    exit_conditions: ["the mode is known and the fit check chose relational, or stopped with a named sibling skill"]
+    steps:
+      - id: pick-mode
+        when: "the work starts"
+        do: "Decide whether a person is in the session or a fleet worker answers from the brief and sends open questions to the orchestrator."
+        check: "the mode is written down for the record header"
+        source: {file: SKILL.md, section: 3. Two modes}
+      - id: fit-check
+        when: "the mode is known"
+        do: "Read references/fit.md and compare the application with F1 to F6; if another type fits better, name the type and the statement and stop; if unclear, ask Q1 and Q5 first."
+        check: "the notes name the chosen type and the statement id, or the stop names schema-design-nosql or schema-design-graph"
+        needs: [pick-mode]
+        source: {file: SKILL.md, section: 4. Step 1 fit check}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Collect what the files already answer and ask only the rest."
+    entry_conditions: ["the fit check chose relational"]
+    exit_conditions: ["each of Q1 to Q12 has an answer with a source, or a recorded skip reason"]
+    steps:
+      - id: read-existing
+        when: "the fit check passed"
+        do: "Read the brief, the spec, the code and the current schema; note for each question in references/questions.md whether the files answer it, and where."
+        check: "each of Q1 to Q12 is marked answered with a source or open"
+        needs: [fit-check]
+        source: {file: SKILL.md, section: 5. Step 2 read what exists}
+      - id: interview
+        when: "at least 1 question is open and can change the model"
+        do: "Ask the open questions in order Q1 to Q12, 1 at a time, with a recommended answer and the follow-up for a vague answer; as a fleet worker, send all open questions in 1 message and record unanswered ones as assumptions."
+        check: "no open question can still change the model, and each skipped question has a reason"
+        needs: [read-existing]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Step 3 interview}
+  - id: decide
+    type: REASON
+    goal: "Choose 1 option per triggered decision statement and record the rest."
+    entry_conditions: ["the answers are known"]
+    exit_conditions: ["each triggered statement has 1 chosen option, a reason and rejected options"]
+    steps:
+      - id: decide-statements
+        when: "an answer triggers a decision statement"
+        do: "Read the triggered statements in references/decisions.md; show each option with benefit and cost, recommend 1 with a reason, record each rejected option, and mark (inference) statements."
+        check: "each triggered statement id has a chosen option, a reason and the rejected options"
+        needs: [interview]
+        source: {file: SKILL.md, section: 7. Step 4 decide}
+      - id: resolve-open-choice
+        when: "the sources disagree on a choice (OC1 to OC14)"
+        do: "Read references/open-choices.md, present both sides with the condition that favors each, and let the engineer pick."
+        check: "the notes name the OC id, both sides and the side chosen or not chosen"
+        needs: [decide-statements]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/open-choices.md, section: Open choices}
+  - id: draft
+    type: ACT
+    goal: "Write the model for today."
+    entry_conditions: ["the decisions are made"]
+    exit_conditions: ["the model lists entities, keys, relations, indexes and constraints with statement ids"]
+    steps:
+      - id: draft-model
+        when: "the decisions are made"
+        do: "Write the model for today with the DT1 to DT8 statements, name the statement id behind each choice, and declare each rule the application relies on in the first version."
+        check: "each key, relation, index and constraint names a statement id"
+        needs: [decide-statements]
+        source: {file: SKILL.md, section: 8. Step 5 draft the model}
+  - id: test-change
+    type: VERIFY
+    goal: "Show that the model survives the 3 most likely changes."
+    entry_conditions: ["a draft model exists"]
+    exit_conditions: ["each likely change has add and remove steps with no downtime or full rewrite"]
+    steps:
+      - id: pick-changes
+        when: "the draft model exists"
+        do: "Ask for the 3 most likely future changes, such as a new field, a new entity, a changed cardinality, a new tenant shape or a removed feature."
+        check: "3 likely changes are written down"
+        needs: [draft-model]
+        source: {file: SKILL.md, section: 9. Step 6 test the model against change}
+      - id: test-against-change
+        when: "the 3 changes are known"
+        do: "For each change write the steps to add it and to remove it with the DM1 to DM10 statements."
+        check: "each change has add steps, remove steps and a downtime or full-rewrite answer"
+        needs: [pick-changes]
+        source: {file: SKILL.md, section: 9. Step 6 test the model against change}
+  - id: fix-model
+    type: RECOVER
+    goal: "Change the model when a change needs downtime or a rewrite of all data."
+    entry_conditions: ["a likely change needs downtime or a rewrite of all data"]
+    exit_conditions: ["the model is changed, the change is recorded and the test passes again"]
+    steps:
+      - id: change-and-retest
+        when: "a step needs downtime or a rewrite of all data"
+        do: "Change the model now, record the change, and run the change test again."
+        check: "the re-test shows no downtime and no full rewrite for each likely change"
+        needs: [test-against-change]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 9. Step 6 test the model against change}
+  - id: record
+    type: FINALIZE
+    goal: "Write the data model record."
+    entry_conditions: ["the model passed the change test"]
+    exit_conditions: ["the record file has every section filled"]
+    steps:
+      - id: write-record
+        when: "the model passed the change test"
+        do: "Write the record from references/data-model-record.md with every section filled; name a source for each answer and the statement id, chosen option, reason and rejected options for each decision; cite source ids from references/sources.md."
+        check: "the record has no empty section, each answer has a source and each decision row has a statement id"
+        needs: [test-against-change]
+        source: {file: SKILL.md, section: 10. Step 7 write the record}
+      - id: list-warning-signs
+        when: "a running system no longer fits its model"
+        do: "Read references/warning-signs.md, put the signs W1 to W18 that apply in the record, and read the statements each sign names again."
+        check: "the record table of warning signs names each applicable W id and its statements"
+        needs: [write-record]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 11. Later}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "No step checks the finished DDL against the record, for example by loading it into an empty database; the change test is on paper only."
+    target: draft-model
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the review mode of an existing model and the warning-signs branch for a running system (references/warning-signs.md)."
+    target: list-warning-signs
+  - code: untriggered_step
+    severity: low
+    detail: "Step 7 lists the record file but gives no path rule or finish step when the brief names no path; the template suggests docs/data-model.md only."
+    target: write-record
+  - code: dead_skill_ref
+    severity: low
+    detail: "Step 1 names schema-design-nosql and schema-design-graph 'when they are available'; the body gives no fallback when a sibling is absent."
+    target: schema-design-nosql
+  - code: other
+    severity: low
+    detail: "references/worked-example.md uses PostgreSQL 19 and the WITHOUT OVERLAPS key syntax; the file marks the btree_gist need as an inference, so the DDL is unverified."
+    target: references/worked-example.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says a first table 'or collection' in the description, but a collection belongs to a document store, which step 1 excludes."
+    target: SKILL.md

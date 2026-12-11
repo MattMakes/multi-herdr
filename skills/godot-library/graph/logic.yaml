@@ -1,0 +1,318 @@
+schema_version: 1
+skill: godot-library
+source_digest: "sha256:648ea940f0ed45601965955ccc717f70421eb240a28cb94f0d7720e957d93b3a"
+kind: reference
+intent: >-
+  Reference library of 35 shelves of advanced and less-common Godot 4.7
+  techniques. Each shelf names when a technique pays, its cost and its traps.
+  Read version-ledger once per task and principles-and-performance before
+  adding a class, manager or optimization. Then read the whole shelf for the
+  area. The deep branches are the shelves in references/: engine internals,
+  GDScript and C# speed, threads, frame budgets, rendering, GI, 2D, shaders,
+  particles, physics, navigation, animation, input, audio, networking, UI,
+  localization, saves, import, editor plugins, export, XR, world streaming,
+  determinism and design iteration. The description does not name the
+  find-a-shelf-by-problem table in SKILL.md.
+triggers:
+  - phrase: "design or review a Godot system that must be fast, large, repeatable or easy to tune"
+    when: "the task designs or reviews a Godot 4 system with a performance, scale or tuning need"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "engine knowledge may be older than Godot 4.7"
+    when: "code is written from memory, or a tutorial or old project disagrees with the 4.7 editor"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what changed in Godot 4.4 to 4.7"
+    when: "a project upgrades or a belief about an API or default may be false"
+    depth: 1
+    source: {file: references/version-ledger.md, section: Use this shelf when}
+  - phrase: "add a manager, pool, event bus, thread or abstraction for performance"
+    when: "a change adds structure in the name of speed or for later"
+    depth: 1
+    source: {file: references/principles-and-performance.md, section: Use this shelf when}
+  - phrase: "the frame is slow and the cause is unknown"
+    when: "a profiler or exported-build timing is needed before any change"
+    depth: 1
+    source: {file: SKILL.md, section: Find a shelf by problem}
+  - phrase: "thousands of similar entities drawn or updated each frame"
+    when: "node count or per-node callbacks are the bottleneck"
+    depth: 1
+    source: {file: references/servers-and-low-level.md, section: Use this shelf when}
+  - phrase: "hitch the first time an effect shows"
+    when: "a stall comes from pipeline or shader compilation on first use"
+    depth: 1
+    source: {file: references/rendering-pipeline.md, section: Use this shelf when}
+  - phrase: "same seed gives different results"
+    when: "a run must be repeatable, replayable or testable by golden file"
+    depth: 1
+    source: {file: references/determinism-and-simulation.md, section: Use this shelf when}
+  - phrase: "online play desyncs or rubber-bands"
+    when: "replication, prediction or rollback needs a design"
+    depth: 1
+    source: {file: references/networking-advanced.md, section: Use this shelf when}
+  - phrase: "many agents ask for paths and the frame spikes"
+    when: "navigation runs at scale or the level changes at run time"
+    depth: 1
+    source: {file: references/navigation-advanced.md, section: Use this shelf when}
+  - phrase: "a designer must tune values without a programmer"
+    when: "live tuning, designer data or repeatable capture is needed"
+    depth: 1
+    source: {file: references/design-iteration-toolkit.md, section: Use this shelf when}
+  - phrase: "the build is too large or loads slowly"
+    when: "export presets, feature tags, PCK patches or Web and mobile limits decide the design"
+    depth: 1
+    source: {file: references/export-and-platforms.md, section: Use this shelf when}
+  - phrase: "text overflows or renders wrong after translation"
+    when: "a project adds a language or ships RTL, CJK or Thai text"
+    depth: 1
+    source: {file: references/i18n-and-accessibility.md, section: Use this shelf when}
+  - phrase: "XR frame time over budget or blurry headset UI"
+    when: "the project targets VR, AR or mixed reality"
+    depth: 2
+    source: {file: references/xr.md, section: Use this shelf when}
+  - phrase: "save must survive a crash, a full disk or a hostile file"
+    when: "a save format, atomic write or runtime content loader needs a design"
+    depth: 2
+    source: {file: references/io-and-saves.md, section: Use this shelf when}
+  - phrase: "native code against a better design for a script hot spot"
+    when: "a GDExtension or custom engine build is under consideration"
+    depth: 2
+    source: {file: references/gdextension-and-engine-builds.md, section: Use this shelf when}
+skill_links:
+  - type: composes_with
+    target: godot-perf-measure
+    reason: "SKILL.md rule 6 requires a measured gain with godot-perf-measure before a shelf technique is reported."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "SKILL.md rule 6 requires each API name to be checked on the project engine with godot-build-verify."
+  - type: composes_with
+    target: godot-optimization
+    reason: "godot-optimization gives the profiler steps that the performance shelves refer to."
+  - type: composes_with
+    target: godot-project-context
+    reason: "the project context file and pinned engine version win over any shelf."
+  - type: composes_with
+    target: godot-version-migration
+    reason: "version-ledger lists 4.4 to 4.7 changes; godot-version-migration gives the upgrade steps."
+  - type: composes_with
+    target: godot-code-review
+    reason: "principles-and-performance judges structure and cost together during a review."
+  - type: similar_to
+    target: godot-gdscript-advanced
+    reason: "gdscript-performance and godot-gdscript-advanced both cover GDScript hot-path choices."
+  - type: similar_to
+    target: godot-multithreading
+    reason: "threads-and-concurrency overlaps the procedure skill godot-multithreading."
+  - type: similar_to
+    target: godot-save-load
+    reason: "io-and-saves overlaps the procedure skill godot-save-load."
+  - type: composes_with
+    target: pixel-vfx
+    reason: "particles-and-vfx names pixel-vfx as the flipbook source for pre-rendered pixel effects."
+topics:
+  - id: how-to-use
+    title: "How to use the library"
+    triggers: ["which shelf", "godot-library rules", "shelf proposes project decides"]
+    summary: "Read version-ledger once, principles-and-performance before adding structure, then the whole shelf; check API names and measure the gain; name the shelf in the report."
+    source: {file: SKILL.md, section: How to use it}
+  - id: find-by-problem
+    title: "Find a shelf by problem"
+    triggers: ["slow frame cause unknown", "hitch on load or spawn", "memory grows", "motion jitters"]
+    summary: "A table maps 16 problems to a starting shelf and follow-up shelves."
+    source: {file: SKILL.md, section: Find a shelf by problem}
+  - id: version-ledger
+    title: "Version ledger 4.4 to 4.7"
+    triggers: ["old Godot belief", "4.7 breaking change", "changed default"]
+    summary: "Lists what 4.4 to 4.7 changed and which old beliefs are now false; read once per task."
+    source: {file: references/version-ledger.md, section: Use this shelf when}
+  - id: principles-and-performance
+    title: "Principles and performance"
+    triggers: ["SRP DRY KISS YAGNI", "premature abstraction", "manager or pool for performance"]
+    summary: "Shows where the fast choice and the simple choice are the same, and what to do where they differ."
+    source: {file: references/principles-and-performance.md, section: Use this shelf when}
+  - id: engine-internals
+    title: "Engine internals"
+    triggers: ["value one frame late", "deferred call", "freed reference", "frame order"]
+    summary: "Objects, servers, frame order, deferred calls and signals inside the engine; choose _process, _physics_process, signal, deferred call or notification."
+    source: {file: references/engine-internals.md, section: Use this shelf when}
+  - id: scene-architecture
+    title: "Scene architecture"
+    triggers: ["autoload alternative", "scene reuse breaks", "project structure at scale"]
+    summary: "Where a system lives: scene, script class, autoload, static class or Resource, and how scenes survive reuse and level changes."
+    source: {file: references/scene-architecture.md, section: Use this shelf when}
+  - id: data-and-memory
+    title: "Data and memory"
+    triggers: ["typed or packed array", "shared Resource by accident", "leaked instances at exit", "reference cycle"]
+    summary: "Containers, Resources, reference cycles, loading and leaks; pick a data type for many items."
+    source: {file: references/data-and-memory.md, section: Use this shelf when}
+  - id: gdscript-performance
+    title: "GDScript performance"
+    triggers: ["typing and warning policy", "script hot spot", "packed array for hot data"]
+    summary: "What the GDScript VM makes fast, typing, exports and annotations."
+    source: {file: references/gdscript-performance.md, section: Use this shelf when}
+  - id: csharp-dotnet
+    title: "C# and .NET"
+    triggers: ["C# interop cost", "C# GC stutter", "C# on Web or mobile export"]
+    summary: "C# interop cost, collections, GC and platform limits; where to draw the C# and GDScript line."
+    source: {file: references/csharp-dotnet.md, section: Use this shelf when}
+  - id: threads-and-concurrency
+    title: "Threads and concurrency"
+    triggers: ["WorkerThreadPool", "thread-safe API", "background load or bake"]
+    summary: "Worker pool, thread groups, thread-safe APIs and ownership for CPU work that spikes the frame."
+    source: {file: references/threads-and-concurrency.md, section: Use this shelf when}
+  - id: gdextension-and-engine-builds
+    title: "GDExtension and engine builds"
+    triggers: ["wrap a C++ library", "custom or small engine build", "native call-boundary cost"]
+    summary: "Native code, call-boundary cost, and custom and small builds; weigh native code against a better design."
+    source: {file: references/gdextension-and-engine-builds.md, section: Use this shelf when}
+  - id: cpu-and-frame-budget
+    title: "CPU and frame budget"
+    triggers: ["hundreds of entities", "update tiers", "time-slicing", "periodic stall"]
+    summary: "Frame budgets, update tiers, time-slicing and node cost; choose the shape of a many-entity system first."
+    source: {file: references/cpu-and-frame-budget.md, section: Use this shelf when}
+  - id: servers-and-low-level
+    title: "Servers and low level"
+    triggers: ["RID without nodes", "MultiMesh instances", "bullets or grass at scale"]
+    summary: "RIDs without nodes, MultiMesh and thousands of entities updated each frame."
+    source: {file: references/servers-and-low-level.md, section: Use this shelf when}
+  - id: debugging-and-profiling-tools
+    title: "Debugging and profiling tools"
+    triggers: ["profiler in exported build", "custom monitor", "debug flags", "frame time by render pass"]
+    summary: "Profilers, custom monitors, debug flags and loggers, including numbers from an exported build or device."
+    source: {file: references/debugging-and-profiling-tools.md, section: Use this shelf when}
+  - id: worlds-and-streaming
+    title: "Worlds and streaming"
+    triggers: ["threaded loading", "chunk streaming", "jitter far from origin", "endless world"]
+    summary: "Threaded loading, chunks, large coordinates and unloading for levels too big to load at once."
+    source: {file: references/worlds-and-streaming.md, section: Use this shelf when}
+  - id: rendering-pipeline
+    title: "Rendering pipeline"
+    triggers: ["renderer or driver choice", "pipeline compile hitch", "CompositorEffect", "upscaler"]
+    summary: "Renderers, drivers, pipeline compiles, compositor and scaling."
+    source: {file: references/rendering-pipeline.md, section: Use this shelf when}
+  - id: gpu-3d-optimization
+    title: "GPU and 3D optimization"
+    triggers: ["occlusion culling", "LOD and visibility ranges", "shadow cost", "VRAM budget"]
+    summary: "Culling, LOD, visibility ranges, shadows and VRAM for a 3D scene that misses its budget."
+    source: {file: references/gpu-3d-optimization.md, section: Use this shelf when}
+  - id: lighting-and-gi
+    title: "Lighting and GI"
+    triggers: ["GI method choice", "noisy or leaking lightmaps", "reflection probes", "bake modes"]
+    summary: "GI methods, lightmaps, probes and stylized light; hybrid baked and real-time setups."
+    source: {file: references/lighting-and-gi.md, section: Use this shelf when}
+  - id: 2d-rendering
+    title: "2D rendering"
+    triggers: ["TileMapLayer at scale", "2D lights and shadows", "canvas batching", "BackBufferCopy"]
+    summary: "Batching, tile maps at scale, 2D lights, SDF and custom draw."
+    source: {file: references/2d-rendering.md, section: Use this shelf when}
+  - id: shaders-advanced
+    title: "Advanced shaders"
+    triggers: ["instance uniform", "screen or depth texture read", "compute shader", "stencil"]
+    summary: "Uniform scopes, screen reads, compute, stencil and shader cost."
+    source: {file: references/shaders-advanced.md, section: Use this shelf when}
+  - id: particles-and-vfx
+    title: "Particles and VFX"
+    triggers: ["GPUParticles or CPUParticles", "sub-emitter or trail", "particle pop at screen edge", "burst hitch"]
+    summary: "GPU and CPU particles, sub-emitters, trails and warm-up."
+    source: {file: references/particles-and-vfx.md, section: Use this shelf when}
+  - id: physics-advanced
+    title: "Advanced physics"
+    triggers: ["Jolt setting", "physics interpolation", "direct space queries", "stutter after teleport"]
+    summary: "Jolt, interpolation, direct space queries and shape cost."
+    source: {file: references/physics-advanced.md, section: Use this shelf when}
+  - id: navigation-advanced
+    title: "Advanced navigation"
+    triggers: ["runtime navmesh bake", "avoidance", "A* options", "unreachable target cost"]
+    summary: "Runtime bakes, chunks, avoidance, path queries and A* options."
+    source: {file: references/navigation-advanced.md, section: Use this shelf when}
+  - id: math-and-procedural
+    title: "Math and procedural"
+    triggers: ["frame-rate independent smoothing", "seeded random streams", "noise", "runtime ArrayMesh"]
+    summary: "Transforms, smoothing, seeded random, noise and runtime meshes."
+    source: {file: references/math-and-procedural.md, section: Use this shelf when}
+  - id: determinism-and-simulation
+    title: "Determinism and simulation"
+    triggers: ["replay", "golden-file test", "fixed step", "headless batch balance run"]
+    summary: "Fixed steps, seeded streams, replays, and the sim and view split."
+    source: {file: references/determinism-and-simulation.md, section: Use this shelf when}
+  - id: animation-advanced
+    title: "Advanced animation"
+    triggers: ["RESET track", "root motion", "skeleton modifier or IK", "retarget animation"]
+    summary: "Mixer internals, skeleton modifiers, root motion and tweens."
+    source: {file: references/animation-advanced.md, section: Use this shelf when}
+  - id: input-advanced
+    title: "Advanced input"
+    triggers: ["input reaches wrong node", "input buffering", "low latency", "rebinding and key prompts"]
+    summary: "Event order, buffering, low latency, rebinding and controllers."
+    source: {file: references/input-advanced.md, section: Use this shelf when}
+  - id: audio-advanced
+    title: "Advanced audio"
+    triggers: ["bus layout and ducking", "adaptive music stream", "beat sync", "polyphony"]
+    summary: "Bus design, adaptive music streams, audio sync and polyphony."
+    source: {file: references/audio-advanced.md, section: Use this shelf when}
+  - id: networking-advanced
+    title: "Advanced networking"
+    triggers: ["ENet WebSocket WebRTC choice", "replication bandwidth", "client prediction", "rollback"]
+    summary: "Replication, channels, prediction, rollback and server builds."
+    source: {file: references/networking-advanced.md, section: Use this shelf when}
+  - id: ui-advanced
+    title: "Advanced UI"
+    triggers: ["layout cost", "theme at scale", "controller focus", "long list"]
+    summary: "Layout cost, themes at scale, fonts, focus and long lists."
+    source: {file: references/ui-advanced.md, section: Use this shelf when}
+  - id: i18n-and-accessibility
+    title: "Localization and accessibility"
+    triggers: ["translation domain", "plural forms", "RTL text", "screen reader"]
+    summary: "Translation domains, plurals, RTL and screen readers."
+    source: {file: references/i18n-and-accessibility.md, section: Use this shelf when}
+  - id: assets-import
+    title: "Assets and import"
+    triggers: ["texture compression mode", "glTF import script", "mesh LOD at import", "VRAM too high"]
+    summary: "Texture compression, mesh and animation import, and import scripts."
+    source: {file: references/assets-import.md, section: Use this shelf when}
+  - id: io-and-saves
+    title: "I/O and saves"
+    triggers: ["save format choice", "atomic write", "save versioning", "runtime mod loading"]
+    summary: "File formats, save safety, versioning and atomic writes."
+    source: {file: references/io-and-saves.md, section: Use this shelf when}
+  - id: editor-tools-plugins
+    title: "Editor tools and plugins"
+    triggers: ["@tool script", "EditorPlugin undo redo", "custom inspector or gizmo", "import or export plugin"]
+    summary: "@tool rules, undo/redo, inspector, and import and export plugins."
+    source: {file: references/editor-tools-plugins.md, section: Use this shelf when}
+  - id: design-iteration-toolkit
+    title: "Design iteration toolkit"
+    triggers: ["live tuning", "debug overlay", "movie capture", "regression screenshot set"]
+    summary: "Live tuning, designer data, debug overlays and movie capture."
+    source: {file: references/design-iteration-toolkit.md, section: Use this shelf when}
+  - id: export-and-platforms
+    title: "Export and platforms"
+    triggers: ["feature tags", "PCK patch or DLC", "Web or mobile limits", "CI export"]
+    summary: "Presets, feature tags, PCK patches, and Web and mobile limits."
+    source: {file: references/export-and-platforms.md, section: Use this shelf when}
+  - id: xr
+    title: "XR"
+    triggers: ["OpenXR", "composition layer", "foveation", "hand tracking", "VR comfort"]
+    summary: "OpenXR, composition layers, foveation, hand tracking and comfort."
+    source: {file: references/xr.md, section: Use this shelf when}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The Find a shelf by problem table has no row that starts with animation-advanced, assets-import, audio-advanced, csharp-dotnet, input-advanced as a first stop for its own area, lighting-and-gi, math-and-procedural, scene-architecture, xr or editor-tools-plugins. A task in these areas finds its shelf only in the catalog."
+    target: "SKILL.md#Find a shelf by problem"
+  - code: unannounced_branch
+    severity: low
+    detail: "The 1,024-byte description names areas but not the Find a shelf by problem table or the 2 first reads (version-ledger and principles-and-performance), so a seat matches the skill only by area words."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md has no blank line between the last catalog table row (xr) and the heading Find a shelf by problem, so a strict Markdown renderer can fold the heading into the table."
+    target: "SKILL.md#Find a shelf by problem"
+  - code: near_duplicate
+    severity: low
+    detail: "Several shelves restate a procedure skill: threads-and-concurrency and godot-multithreading, io-and-saves and godot-save-load, gdscript-performance and godot-gdscript-advanced. SKILL.md says no shelf replaces a procedure skill but gives no rule for which to read first."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says the 5 cross-area shelves are version-ledger, principles-and-performance, design-iteration-toolkit, determinism-and-simulation and worlds-and-streaming, and says each shelf has the same parts in the same order. The 5 shelves adapt the middle parts, so the claim of identical parts is only partly true."
+    target: "SKILL.md#What a shelf contains"

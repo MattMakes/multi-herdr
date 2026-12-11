@@ -9,10 +9,11 @@ import teammates from './views/teammates.js';
 import sessions from './views/sessions.js';
 import explore from './views/explore.js';
 import system from './views/system.js';
+import skillGraph from './views/skill-graph.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
 
-const VIEW_MODULES = { overview, pools, teammates, sessions, explore, system };
+const VIEW_MODULES = { overview, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
 const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
 const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
 const THEME_KEY = 'horch.telemetry.theme';
@@ -53,12 +54,19 @@ const ctxSession = (app, id, back) => openDrawer(app, { type: 'session', id, bac
 const ctxTeammate = (app, name) => openDrawer(app, { type: 'teammate', id: name });
 const ctxDialog = (app, html) => app.dialogs.openModal(html);
 const ctxToast = (app, message, options) => app.dialogs.toast(message, options);
-const ctxSettings = (app, pairs) => commit(app, pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), app.state));
+const withSettings = (state, pairs) => pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), state);
+const ctxSettings = (app, pairs) => commit(app, withSettings(app.state, pairs));
+
+function ctxNavigate(app, pairs) {
+  app.focusHeading = true;
+  commit(app, withSettings(app.state, pairs), { push: true });
+}
 
 function contextActions(app) {
   return {
     setFilter: ctxSetFilter.bind(null, app),
     setSettings: ctxSettings.bind(null, app),
+    navigate: ctxNavigate.bind(null, app),
     openSession: ctxSession.bind(null, app),
     openTeammate: ctxTeammate.bind(null, app),
     openDialog: ctxDialog.bind(null, app),
@@ -255,6 +263,11 @@ function crossFilter(app, pairs) {
 const headOf = app => ({ title: viewModule(app).title ?? viewTitle(app.state.view), intro: viewModule(app).intro ?? '' });
 const viewHtml = (app, view) => view.render(app.view.data, contextOf(app));
 
+function focusHeading(app, root) {
+  app.focusHeading = false;
+  root.querySelector('h1[tabindex]')?.focus({ preventScroll: true });
+}
+
 function paintView(app, animate = false) {
   const root = $(app.doc, '#view');
   root.classList.remove('animate');
@@ -262,6 +275,7 @@ function paintView(app, animate = false) {
   root.classList.toggle('animate', animate);
   app.view.ready = true;
   hideTip(app);
+  if (app.focusHeading) focusHeading(app, root);
 }
 
 function paintViewError(app, error) {
@@ -549,7 +563,7 @@ function startLiveUpdates(app) {
 }
 
 const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win), token: metaContent(doc, 'horch-token') }), dialogs: new Dialogs(doc) });
-const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '' });
+const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '', focusHeading: false });
 const loaders = () => ({ brush: { series: null, anchor: null, preview: null }, view: { controller: null, data: undefined, ready: false }, drawer: { route: null, controller: null, data: undefined } });
 const createApp = (doc, win) => ({ doc, win, ...services(doc, win), ...freshState(win), ...loaders() });
 

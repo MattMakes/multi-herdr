@@ -1,0 +1,183 @@
+schema_version: 1
+skill: swiftui-accessibility-auditor
+source_digest: "sha256:1787f8297a5841f45b632b3a38efb4da1f3142952e6b291b718e7792d2bc1bbd"
+kind: procedure
+intent: >-
+  Audit SwiftUI code on iOS, iPadOS and macOS for accessibility issues and
+  return P0, P1 and P2 findings with patch-ready fixes, a manual test list and
+  regression-risk notes. The audit also covers reading and text experiences,
+  Voice Control and Switch Control, touch targets, Reduce Motion and WWDC26 SDK
+  readiness (resizable windows, Liquid Glass legibility, gesture-first flows,
+  subtitles, App Intents names). checklist.md is the required manual
+  verification artifact.
+triggers:
+  - phrase: "review or fix SwiftUI accessibility"
+    when: "the task asks to audit or repair accessibility of SwiftUI views"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "VoiceOver, Dynamic Type or keyboard focus problem in a SwiftUI view"
+    when: "a SwiftUI view has a VoiceOver, text scaling, focus or semantic structure defect"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "icon-only button or custom onTapGesture view"
+    when: "a tappable view has no label or uses .onTapGesture instead of Button"
+    depth: 1
+    source: {file: SKILL.md, section: VoiceOver semantics}
+  - phrase: "long-form or paginated reading text"
+    when: "the view shows paginated or custom-rendered text that VoiceOver or Speak Screen must read through"
+    depth: 1
+    source: {file: SKILL.md, section: Reading and text experiences}
+  - phrase: "Voice Control or Switch Control activation"
+    when: "a finding affects activation, labels, grouping or custom actions on iOS or iPadOS"
+    depth: 1
+    source: {file: SKILL.md, section: Verification protocol}
+  - phrase: "resizable window, iPhone Mirroring or toolbar overflow"
+    when: "the view must stay readable in resizable windows, iPad windowing or minimized toolbars"
+    depth: 1
+    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+  - phrase: "Liquid Glass or translucent background legibility"
+    when: "the view uses materials or scroll edge effects that must work with Reduce Transparency and Increase Contrast"
+    depth: 1
+    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+  - phrase: "reorder, drag and drop or swipe actions outside List"
+    when: "the view has gesture-first flows that need purpose, value and actions for assistive technologies"
+    depth: 1
+    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+  - phrase: "media playback subtitles"
+    when: "the screen plays media and must offer subtitle selection and system subtitle styles"
+    depth: 1
+    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+skill_links:
+  - type: similar_to
+    target: uikit-accessibility-auditor
+    reason: "both audit accessibility and return prioritized findings; this skill covers SwiftUI and uikit-accessibility-auditor covers UIKit."
+  - type: similar_to
+    target: appkit-accessibility-auditor
+    reason: "both audit accessibility; appkit-accessibility-auditor covers AppKit views on macOS."
+  - type: composes_with
+    target: swiftui-pro
+    when: ["a fix needs SwiftUI API choices or view structure changes beyond accessibility modifiers"]
+    reason: "swiftui-pro owns the general SwiftUI API and structure rules that the patch-ready fixes must follow."
+  - type: composes_with
+    target: swiftui-liquid-glass
+    when: ["the view uses Liquid Glass materials"]
+    reason: "swiftui-liquid-glass owns the glass material rules; this skill checks that they stay legible with Reduce Transparency and Increase Contrast."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Collect the SwiftUI code, its constraints and its deployment target."
+    entry_conditions: ["the user supplies a SwiftUI view, fragment or screen description"]
+    exit_conditions: ["the input, constraints and assumptions are written down"]
+    steps:
+      - id: read-input
+        when: "an audit request arrives"
+        do: "Read the view, screen description, design requirement and constraints such as no new dependencies; state assumptions explicitly when context is missing."
+        check: "the audit notes list the input, the constraints and each assumption"
+        source: {file: SKILL.md, section: Inputs you can receive}
+  - id: audit
+    type: REASON
+    goal: "Check the code against each audit category and rank each issue as P0, P1 or P2."
+    entry_conditions: ["the input and constraints are known"]
+    exit_conditions: ["every issue has a priority, a cause and a reason it matters"]
+    steps:
+      - id: audit-voiceover
+        when: "the view has controls, text or custom tappable views"
+        do: "Check labels, duplicated announcements, reading order, hints, .onTapGesture views and .accessibilityInputLabels."
+        check: "each icon-only button has a label and each custom tappable view uses Button or has an .accessibilityAction"
+        needs: [read-input]
+        source: {file: SKILL.md, section: VoiceOver semantics}
+      - id: audit-reading-text
+        when: "the view shows long-form, paginated or custom-rendered text"
+        do: "Check granular navigation, continuous reading, text selection, linked text groups and page-turn structure; prefer TextEditor or selectable Text."
+        check: "each separate text region of one reading flow is linked or ordered"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Reading and text experiences}
+      - id: audit-dynamic-type
+        when: "the view sets fonts or fixed layout sizes"
+        do: "Find fixed font sizes, layouts that break at extreme accessibility sizes and blanket minimumScaleFactor."
+        check: "no fixed font size or blanket minimumScaleFactor remains unreported"
+        needs: [read-input]
+        source: {file: SKILL.md, section: Dynamic Type}
+      - id: audit-focus-keyboard
+        when: "the screen runs on macOS or iPad with a keyboard"
+        do: "Check keyboard-only use, focus order and custom actions that rely on touch-only gestures."
+        check: "each custom action has a path without a touch-only gesture"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Focus & keyboard navigation}
+      - id: audit-color-targets-motion
+        when: "the view conveys state with color, has small tap areas or animates"
+        do: "Check color-only state, system colors, tap areas of about 44x44 pt, expanded hit areas and Reduce Motion handling."
+        check: "each color-only state, undersized target and unguarded animation is reported"
+        needs: [read-input]
+        source: {file: SKILL.md, section: Color & contrast}
+      - id: audit-sdk-readiness
+        when: "the view uses windows, materials, gestures, media or App Intents"
+        do: "Check the WWDC26 readiness list: resizable windows, Liquid Glass legibility, gesture-first flows, subtitles, concrete localizable names and App Intents entities."
+        check: "each matched readiness item has a finding or a stated pass"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+  - id: fix
+    type: ACT
+    goal: "Write minimal patch-ready fixes for each finding."
+    entry_conditions: ["the audit lists findings with priorities"]
+    exit_conditions: ["each finding has an exact fix that keeps layout and copy"]
+    steps:
+      - id: write-fixes
+        when: "the audit has findings"
+        do: "Write the smallest localized fix per finding; add no redundant labels, invent no API, call out availability of newer APIs and give a reason for each accessibility modifier."
+        check: "each finding has a code snippet and no fix changes layout or copy without an accessibility reason"
+        needs: [audit-voiceover, audit-dynamic-type, audit-color-targets-motion]
+        source: {file: SKILL.md, section: Guardrails}
+  - id: verify
+    type: VERIFY
+    goal: "Give concrete manual verification steps."
+    entry_conditions: ["the fixes are written"]
+    exit_conditions: ["the response holds test steps, expected outcomes and a regression-risk note"]
+    steps:
+      - id: write-verification
+        when: "the fixes are written"
+        do: "Write manual test steps with expected accessibility outcomes and a brief regression-risk note, and include Voice Control or Switch Control checks when a finding affects activation, labels, grouping or custom actions on iOS or iPadOS."
+        check: "the response holds steps, expected outcomes and a regression-risk note"
+        needs: [write-fixes]
+        source: {file: SKILL.md, section: Verification protocol}
+      - id: apply-checklist
+        when: "the verification steps are written"
+        do: "Use checklist.md as the manual checklist and include its final validation items: usable with VoiceOver, usable at extreme text sizes, no new regressions."
+        check: "the manual testing checklist covers each checklist.md section that matches a finding"
+        needs: [write-verification]
+        source: {file: checklist.md, section: Final validation}
+  - id: report
+    type: FINALIZE
+    goal: "Return the audit in the output contract shape."
+    entry_conditions: ["the verification steps exist"]
+    exit_conditions: ["the response holds findings by priority, snippets and a manual checklist"]
+    steps:
+      - id: write-output
+        when: "the verification steps exist"
+        do: "Group findings by P0, P1 and P2; give each finding what is wrong, why it matters in 1 or 2 lines and the exact fix; add patch-ready snippets and a short manual testing checklist."
+        check: "the response has P0, P1 and P2 groups and each finding has all 3 parts"
+        needs: [apply-checklist]
+        source: {file: SKILL.md, section: Output contract}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md defines P0, P1 and P2 but gives no rule that decides which priority a finding gets."
+  - code: other
+    severity: low
+    detail: "The Output contract asks for patch-ready snippets but the Inputs section allows a screen description with no code; the body does not say what to return then."
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the WWDC26 readiness branch or the reading and text branch."
+    target: audit-sdk-readiness
+  - code: near_duplicate
+    severity: low
+    detail: "uikit-accessibility-auditor and appkit-accessibility-auditor audit the same area for other frameworks; the body does not say when to hand off to them."
+  - code: other
+    severity: low
+    detail: "The Version section repeats the front matter version 1.4.0, so the 2 values can drift."

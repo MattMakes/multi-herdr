@@ -156,25 +156,23 @@ mod tests {
 
     #[test]
     fn spc_09_the_tick_interval_counts_from_the_tick_start() {
-        let (_tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
+        tx.send(()).unwrap();
         let stop = AtomicBool::new(false);
-        let mut starts = Vec::new();
-        run_ticks(Duration::from_millis(250), &rx, &stop, || {
-            starts.push(Instant::now());
-            std::thread::sleep(Duration::from_millis(200));
-            if starts.len() == 3 {
-                stop.store(true, Ordering::SeqCst);
+        let mut ticks = 0;
+        run_ticks(Duration::from_millis(5), &rx, &stop, || {
+            ticks += 1;
+            match ticks {
+                1 => std::thread::sleep(Duration::from_millis(20)),
+                _ => stop.store(true, Ordering::SeqCst),
             }
         });
-        assert_eq!(starts.len(), 3);
-        for pair in starts.windows(2) {
-            let gap = pair[1] - pair[0];
-            assert!(gap >= Duration::from_millis(250), "{gap:?}");
-            assert!(
-                gap < Duration::from_millis(450),
-                "a wait from the tick end gives 450 ms or more: {gap:?}"
-            );
-        }
+        assert_eq!(ticks, 2);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(()),
+            "a tick longer than the interval starts the next tick with no wait"
+        );
     }
 
     #[test]

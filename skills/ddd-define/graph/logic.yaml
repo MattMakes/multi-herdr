@@ -1,0 +1,190 @@
+schema_version: 1
+skill: ddd-define
+source_digest: "sha256:a8537f766887fdc5f5d088f9ca5e5ccaa4dbfffb322dc71671735a08ff3e3446"
+kind: workflow
+intent: >-
+  Step 08 of the DDD chain, after ddd-balance and DDD Gate 2. Write 1 Bounded
+  Context Canvas per context (purpose, business model, domain roles, business
+  decisions, ubiquitous language, inbound and outbound messages per
+  collaborator, verification metrics), quality attributes from Quality
+  Storming and the C4 system context. Applies the remedies decided at Gate 2.
+  Runs in 1 of 3 fleet modes: context (1 partial per bounded context, gated by
+  check-context), merge (assemble and reconcile the partials, render, stamp,
+  mark) or single (the whole workflow in 1 task).
+triggers:
+  - phrase: "a Bounded Context Canvas"
+    when: "a user asks to define the contexts, a context's purpose or its ubiquitous language"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "business rules and inbound/outbound messages per collaborator"
+    when: "a user asks for business decisions or messages per collaborator of a context"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a C4 system context diagram, quality attributes or Quality Storming"
+    when: "a user asks for system context or quality attributes"
+    depth: 0
+    source: {file: references/quality-storming.md}
+  - phrase: "continuing after ddd-balance and DDD Gate 2"
+    when: "balance Run 1 passed Gate 2 and step 08 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "context fan-out task --context <ctx>"
+    when: "the ticket names context mode for 1 bounded context"
+    depth: 1
+    source: {file: SKILL.md, section: "`context` — 1 bounded context (`--context <ctx>`)"}
+  - phrase: "merge after every context task of step 08"
+    when: "the ticket names merge mode"
+    depth: 1
+    source: {file: SKILL.md, section: "`merge` — after every context task of step 08"}
+  - phrase: "choose domain roles"
+    when: "a canvas needs 1 to 2 domain roles"
+    depth: 2
+    source: {file: references/domain-roles.md}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md and modes.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-balance
+    reason: "the remedies decided at DDD Gate 2 in balance.json are settled inputs."
+  - type: depends_on
+    target: ddd-connect
+    reason: "inbound and outbound message ids come from connect.json."
+  - type: depends_on
+    target: ddd-organise
+    reason: "team and deployable per context come from organise.json."
+  - type: composes_with
+    target: ddd-code
+    reason: "ddd-code reads define.json next."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, mode, depth and the Gate 2 decisions."
+    entry_conditions: ["step 08 is assigned"]
+    exit_conditions: ["the fleet mode, depth, upstream notes and balance remedies are known"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 08 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read the contract and modes.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the absolute ddd dir, the fleet mode from the ticket, mode auto and depth, run ddd validate --status, and apply the notes for define."
+        check: "the announce line names the fleet mode, depth and absolute workspace"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, depth, predecessors (modes.md §0)"}
+      - id: apply-balance-remedies
+        when: "07-balance/balance.json exists"
+        do: "Apply each remedy decided at DDD Gate 2 without re-deciding it; an accepted unbalanced integration becomes an assumption on both canvases and a metric or quality attribute."
+        check: "each decided remedy is reflected on the affected canvases"
+        needs: [resolve-workspace]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "0. Resolve workspace, depth, predecessors (modes.md §0)"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Pre-fill the deterministic draft."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["the prefill draft exists and checkpoint 1 is printed"]
+    steps:
+      - id: prefill
+        when: "the workspace is resolved"
+        do: "In single mode run ddd define prefill --write; in context mode run ddd define prefill <ddd-dir> --context <ctx> --json and take the canvas of <ctx>; read project knowledge and print checkpoint 1."
+        check: "the draft canvas exists and checkpoint 1 names contexts, cores and prefill warnings"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: 1. Gather}
+  - id: draft
+    type: REASON
+    goal: "Write the judgement fields, core contexts first."
+    entry_conditions: ["the prefill draft exists"]
+    exit_conditions: ["no TODO or [draft ...] field remains"]
+    steps:
+      - id: write-judgement-fields
+        when: "the prefill draft exists"
+        do: "Write purpose, business model, domain roles with rationale, business decisions, ubiquitous language and 2 to 4 verification metrics per canvas."
+        check: "no judgement field is TODO or [draft ...]"
+        needs: [prefill]
+        source: {file: references/canvas-guide.md}
+      - id: quality-attributes
+        when: "the judgement fields are written"
+        do: "Write quality attributes from Quality Storming: 2 to 4 rows with a scenario for each core context, others per depth."
+        check: "each core context has at least 1 quality attribute"
+        needs: [write-judgement-fields]
+        source: {file: references/quality-storming.md}
+      - id: log-guesses
+        when: "the fields are drafted"
+        do: "Add missing collaborations with existing message ids, record assumptions and open questions with prefixed ids in context mode, and ask no question."
+        check: "every new guess has an envelope entry"
+        needs: [quality-attributes]
+        source: {file: SKILL.md, section: "3. Log every guess (modes.md §3) — no questions"}
+  - id: context-partial
+    type: ACT
+    goal: "Context mode: write and check 1 partial."
+    entry_conditions: ["the ticket names context mode"]
+    exit_conditions: ["ddd define check-context prints ok:"]
+    steps:
+      - id: write-context-partial
+        when: "the ticket names context mode"
+        do: "Write only 08-define/contexts/<ctx>.json with the define-context schema, never define.json, render, stamp or mark."
+        check: "only files under 08-define/contexts/ changed"
+        needs: [log-guesses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "`context` — 1 bounded context (`--context <ctx>`)"}
+      - id: check-context
+        when: "the partial is written"
+        do: "Run ddd define check-context <ddd-dir> --context <ctx>."
+        check: "the check prints ok:"
+        needs: [write-context-partial]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "`context` — 1 bounded context (`--context <ctx>`)"}
+  - id: merge
+    type: ACT
+    goal: "Merge mode: assemble and reconcile the partials."
+    entry_conditions: ["the ticket names merge mode and every context task is done"]
+    exit_conditions: ["define.json holds every canvas with matching inbound and outbound rows"]
+    steps:
+      - id: merge-partials
+        when: "the ticket names merge mode"
+        do: "Run ddd define merge <ddd-dir>, then reconcile outbound and inbound rows, term meanings and the system context mermaid."
+        check: "the merge succeeds and every outbound row has a matching inbound row"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "`merge` — after every context task of step 08"}
+  - id: render
+    type: VERIFY
+    goal: "Render, stamp and validate (single and merge)."
+    entry_conditions: ["define.json is complete"]
+    exit_conditions: ["the validated define line shows 0 errors"]
+    steps:
+      - id: render-stamp-validate
+        when: "define.json is complete in single or merge mode"
+        do: "Write plain_words last, run ddd define render, ddd stamp on define.json and ddd validate <ddd-dir> --step define; read the rendered glossary once."
+        check: "the validated define: line shows 0 errors"
+        needs: [log-guesses]
+        source: {file: SKILL.md, section: "4. Write, validate, mark (`single` and `merge`; modes.md §4)"}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and summarise."
+    entry_conditions: ["validation passes"]
+    exit_conditions: ["the step is marked and the summary names ddd-code"]
+    steps:
+      - id: mark-done
+        when: "validation passes in single or merge mode"
+        do: "Run ddd mark --dir <ddd-dir> define done --mode auto, or draft when a blocking question remains."
+        check: "the manifest shows define as done or draft"
+        needs: [render-stamp-validate]
+        source: {file: SKILL.md, section: "4. Write, validate, mark (`single` and `merge`; modes.md §4)"}
+      - id: closing-summary
+        when: "the step is marked or the context partial passes"
+        do: "Write the summary with paths, contexts with roles and business model, 3 to 6 findings, open questions and the next step."
+        check: "the summary names the paths written and the next step"
+        needs: [render-stamp-validate]
+        source: {file: SKILL.md, section: "4. Write, validate, mark (`single` and `merge`; modes.md §4)"}
+findings:
+  - code: other
+    severity: medium
+    detail: "Merge mode step 4 marks the step before ddd validate, while single mode validates before marking; the order of the 2 gates differs between modes."
+    target: merge-partials

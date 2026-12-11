@@ -1,0 +1,238 @@
+schema_version: 1
+skill: blender-geometry-nodes
+source_digest: "sha256:0cc8bab25044fbd96c71699b1e2408921b8531af3ff25cf40195fa7deb663555"
+kind: procedure
+intent: >-
+  Design, inspect, build and verify Blender 5.2 Geometry Nodes setups using
+  scripts/gn_builder.py (JSON-to-node-tree specs and --describe socket
+  inspection) across fields, domains, attributes, instancing, zones, closures,
+  lists, SDF grids, node tools and baking. Deep branches in SKILL.md,
+  references/recipes.md and scripts/gn_builder.py also cover @attr modifier
+  input bindings, 5.2 mod.properties.inputs and dynamic Random Value/Compare
+  socket changes, underscore-prefixed glTF attribute export, repeat-zone
+  state_items/repeat_items, viewport gizmos, and building shader or compositor
+  node trees with the same builder.
+triggers:
+  - phrase: "Blender Geometry Nodes procedural modeling or scattering"
+    when: "the task creates or edits a Geometry Nodes tree, scatter setup or procedural asset"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Geometry Nodes modifier inputs, zones, fields or SDF grids"
+    when: "the task uses GN fields, domains, zones, closures, lists, SDF grids or node tools"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bind Geometry Nodes modifier input to a named attribute (@attr)"
+    when: "a modifier input must read from a mesh attribute instead of a constant value"
+    depth: 1
+    source: {file: SKILL.md, section: Geometry Nodes}
+  - phrase: "pass Geometry Nodes attributes to shaders or glTF export"
+    when: "GN data must reach a shader Attribute node or glTF export_attributes with an underscore prefix"
+    depth: 1
+    source: {file: SKILL.md, section: "Core concepts (get these right or nothing works)"}
+  - phrase: "Geometry Nodes simulation, repeat, for-each zone, closure or viewport gizmo"
+    when: "a tree needs paired zone nodes, item collections, closures/bundles, lists, experimental XPBD physics or gizmos"
+    depth: 1
+    source: {file: SKILL.md, section: Zones and advanced types}
+  - phrase: "preserve auto-smooth shading or primitive UVs in Geometry Nodes"
+    when: "GN output drops smooth shading or primitive UVMap attributes"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "turn a Geometry Nodes group into a 3D View node tool or bake simulation"
+    when: "a node group must run as an Edit Mode operator (is_tool) or bake simulation frames for playback/export"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "Blender 5.2 mod.properties.inputs or dynamic Random Value/Compare sockets"
+    when: "legacy mod[\"Socket_2\"], ng.inputs.new or index-based Random Value/Compare socket code fails in 5.2"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "scatter instances on a surface with normal rotation and random scale"
+    when: "authoring a 5.2 DistributePointsOnFaces and InstanceOnPoints JSON spec"
+    depth: 2
+    source: {file: references/recipes.md, section: Scatter instances on a surface}
+  - phrase: "procedural pipe or cable along a curve with CurveToMesh"
+    when: "sweeping a circle profile with Fill Caps along a curve object"
+    depth: 2
+    source: {file: references/recipes.md, section: Pipe / cable along a curve}
+  - phrase: "repeat zone with extra repeat_items state in gn_builder"
+    when: "an iterative GN repeat zone carries non-geometry state via the 4th node field"
+    depth: 2
+    source: {file: references/recipes.md, section: "Repeat zone (iterative subdivide)"}
+  - phrase: "store a named mask attribute (_height) for shaders or glTF export"
+    when: "writing a POINT-domain float attribute for shader Attribute nodes and glTF export_attributes"
+    depth: 2
+    source: {file: references/recipes.md, section: Store a mask attribute for shaders/export}
+  - phrase: "build a shader or compositor node tree from JSON with gn_builder.py"
+    when: "building a material ShaderNodeTree or CompositorNodeTree from a compact JSON spec"
+    depth: 2
+    source: {file: references/recipes.md, section: Shader tree with the same builder}
+  - phrase: "inspect node sockets and enum properties with gn_builder --describe"
+    when: "exact Blender 5.2 socket names, types or enum values are unknown for any geometry, shader or compositor node"
+    depth: 2
+    source: {file: scripts/gn_builder.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "SKILL.md delegates the Blender MCP/headless execution model, run_in_blender.py and look verification to blender-core."
+  - type: composes_with
+    target: blender-asset-qa
+    class: informational
+    when: ["realized Geometry Nodes geometry will be exported or needs headless contact-sheet review"]
+    reason: "Procedure step 4 checks realized geometry with blender-asset-qa before export."
+  - type: composes_with
+    target: blender-game-optimization
+    class: informational
+    when: ["the setup targets real-time engines with instance or triangle budgets"]
+    reason: "Procedure step 4 checks instance counts and triangle budgets with blender-game-optimization."
+  - type: composes_with
+    target: blender-simulation
+    class: informational
+    when: ["building node-based cloth or hair with GeometryNodeXPBDSolver"]
+    reason: "Zones and advanced types delegates experimental 5.2 GN physics to blender-simulation."
+  - type: composes_with
+    target: blender-pbr-materials
+    class: informational
+    when: ["the tree assigns materials, feeds named attributes into shaders or builds shader trees with gn_builder.py"]
+    reason: "GN trees assign materials via Set Material, pass named attributes to shader Attribute nodes and share gn_builder.py for shader trees."
+  - type: composes_with
+    target: blender-export-pipelines
+    class: informational
+    when: ["exporting realized GN meshes, glTF GPU instances or underscore-prefixed attributes"]
+    reason: "Core concepts, Procedure step 5 and Gotchas cover glTF export_attributes, export_gpu_instances and applying modifiers for export."
+  - type: composes_with
+    target: blender-environment-kits
+    class: informational
+    when: ["scattering props or vegetation across procedural terrain and modular kits"]
+    reason: "Environment kits rely on Geometry Nodes scatter and procedural placement setups."
+  - type: composes_with
+    target: blender-addon-development
+    class: informational
+    when: ["an add-on drives or inspects Blender 5.2 Geometry Nodes mod.properties.inputs"]
+    reason: "Both skills coordinate on the Blender 5.2 modifier properties.inputs API."
+  - type: composes_with
+    target: blender-rendering
+    class: informational
+    when: ["using gn_builder.py with tree: compositor to build CompositorNodeTree graphs"]
+    reason: "gn_builder.py supports CompositorNodeTree graphs used in rendering pipelines."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Sketch the node data flow and verify exact Blender 5.2 socket names before writing a spec."
+    entry_conditions: ["a Geometry Nodes modifier, procedural asset, node tool or JSON node tree is requested"]
+    exit_conditions: ["the data flow is mapped and exact socket names and node properties are verified"]
+    steps:
+      - id: sketch-data-flow
+        when: "starting a new Geometry Nodes setup or procedural tool"
+        do: "Map the flow from source geometry through field selection/masks, generation or instancing, transform/randomization, optional realize/merge, and materials/shading to output, choosing domains, attributes, zones and exposed inputs."
+        check: "each stage, domain conversion, zone pair and meaningful exposed input (with min/max bounds) is listed"
+        source: {file: SKILL.md, section: Procedure}
+      - id: describe-nodes
+        when: "the node types for the spec are chosen"
+        do: "Run scripts/gn_builder.py -- --describe <NodeType...> (or gn_builder.run(describe_types=[...])) for every node type in the tree to inspect enabled inputs, outputs, defaults and enum properties."
+        check: "JSON output lists enabled inputs, outputs and props for every planned node type with no error entries"
+        needs: [sketch-data-flow]
+        source: {file: SKILL.md, section: Procedure}
+  - id: build
+    type: ACT
+    goal: "Author the JSON spec, apply GN quality rules, build the tree and bind modifier inputs."
+    entry_conditions: ["exact socket names and properties are known from --describe"]
+    exit_conditions: ["the node tree is built, laid out and applied to the target object with inputs configured"]
+    steps:
+      - id: author-spec
+        when: "node sockets and properties are verified"
+        do: "Write the gn_builder JSON spec with meaningful exposed inputs (density, seed, scale range, materials with min/max), node props (data_type/mode) set in the 2nd node field, zone pairs and 4th-field item collections (repeat_items/state_items), and links by enabled socket name or index."
+        check: "the spec JSON defines inputs, outputs, nodes, any zone pairs/items and links matching --describe names"
+        needs: [describe-nodes]
+        source: {file: scripts/gn_builder.py}
+      - id: apply-gn-rules
+        when: "the spec builds geometry for rendering, animation or export"
+        do: "Enforce GN rules: expose Seed and drive Random Value with ID/Index, use Object Info (Relative) or applied scale, assign existing materials with Set Material, preserve shading with Set Shade Smooth plus Smooth by Angle or sharp_edge, store primitive UVMap via Store Named Attribute (Face Corner, 2D Vector), prefix exported attributes with _, and keep instances unrealized as late as possible."
+        check: "the spec covers stability, scale independence, materials, shading, UVs and late realization where applicable"
+        needs: [author-spec]
+        source: {file: SKILL.md, section: Rules}
+      - id: build-and-apply
+        when: "the spec is ready"
+        do: "Run scripts/gn_builder.py -- --spec <file.json> --apply <Object> --set Key=Val Mask=@attr [--save out.blend] (or in MCP call gn_builder.run(spec=..., apply_to=..., set=[...])) to build the node group and assign modifier inputs via Blender 5.2 mod.properties.inputs."
+        check: "JSON output reports ok true, node/link counts, modifier name and evaluated vert/face counts"
+        needs: [apply-gn-rules]
+        source: {file: SKILL.md, section: Geometry Nodes}
+      - id: configure-tool-or-bake
+        when: "the setup is a 3D View node tool or uses a simulation zone for playback or export"
+        do: "Set ng.is_tool = True and mode flags (such as is_mode_edit) for node tools, or bake simulation zones using object.geometry_node_bake_single or modifier bakes."
+        check: "the node tool is enabled for its target mode or simulation bakes exist on the modifier"
+        needs: [build-and-apply]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+  - id: recover
+    type: RECOVER
+    goal: "Fix Blender 5.2 socket, modifier input and zone-pairing build errors."
+    entry_conditions: ["gn_builder.py fails with KeyError/TypeError or reports node_warnings"]
+    exit_conditions: ["all links bind to enabled sockets and node_warnings is clear"]
+    steps:
+      - id: fix-52-api-and-sockets
+        when: "build or apply fails on missing/disabled sockets, zone sockets or legacy 4.x modifier API"
+        do: "Rerun --describe on failing nodes, set data_type/mode properties before linking, use dynamic Min/Max/Value names on Random Value and Compare (or numeric socket indices), pair zones before zone defaults, and use mod.properties.inputs.<ident>.value or .type = \"ATTRIBUTE\" instead of mod[\"Socket_2\"]."
+        check: "gn_builder.py exits 0 with ok true and no missing-socket error or node_warnings"
+        needs: [build-and-apply]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: verify
+    type: VERIFY
+    goal: "Check node warnings, visual appearance, mesh QA and instance/triangle budgets."
+    entry_conditions: ["the node tree built and applied cleanly"]
+    exit_conditions: ["node warnings are clear, visual review passed and export/game budgets are checked"]
+    steps:
+      - id: check-warnings-and-counts
+        when: "build-and-apply finishes"
+        do: "Check node_warnings and evaluated verts/faces in the gn_builder JSON output and resolve unexpected warnings or invalid geometry counts."
+        check: "node_warnings is absent or accounted for and evaluated verts/faces match expected scale"
+        needs: [build-and-apply]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+      - id: visual-and-qa-review
+        when: "evaluated counts and warnings are clean"
+        do: "Inspect the result visually with look (or headless review shots), run blender-asset-qa if realized geometry will be exported, and check blender-game-optimization for instance counts and triangle budgets."
+        check: "visual inspection confirms placement/shading and asset QA and instance/tri checks pass"
+        needs: [check-warnings-and-counts]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: ship
+    type: FINALIZE
+    goal: "Deliver the procedural .blend asset or convert evaluated geometry for export."
+    entry_conditions: ["visual and QA verification passed"]
+    exit_conditions: ["the procedural .blend or exported/converted mesh is saved and ready"]
+    steps:
+      - id: ship-or-export
+        when: "verification passed"
+        do: "Keep the modifier procedural in the saved .blend/asset library (--save), or apply the modifier / run visual_geometry_to_objects for exporters (using glTF export_gpu_instances or export_attributes for underscore-prefixed attributes as needed)."
+        check: "the saved .blend preserves the procedural modifier or the converted/exported mesh contains the expected geometry, instances and attributes"
+        needs: [visual-and-qa-review]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "scripts/gn_builder.py docstring line 19 documents MCP calls as g.run(spec={...}, apply=\"Plane\", set=[\"Density=20\"]), but run() defines parameter apply_to=None with **_, so passing apply= is silently ignored and never applies the modifier."
+    target: scripts/gn_builder.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description covers only Geometry Nodes and omits that scripts/gn_builder.py and references/recipes.md also build and inspect ShaderNodeTree (directly inside materials) and CompositorNodeTree graphs, as well as viewport gizmos and experimental 5.2 XPBD physics."
+    target: references/recipes.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the Blender 5.2 breaking API gotchas (mod.properties.inputs replacing mod[\"Socket_2\"], dynamic Random Value/Compare sockets, nt.interface.new_socket) and the underscore-prefix rule for glTF export_attributes."
+    target: fix-52-api-and-sockets
+  - code: other
+    severity: low
+    detail: "scripts/gn_builder.py accepts tree: \"compositor\" and builds a CompositorNodeTree in bpy.data.node_groups, but has no option to assign it to scene.compositing_node_group and references/recipes.md has no compositor recipe."
+    target: scripts/gn_builder.py
+  - code: other
+    severity: low
+    detail: "SKILL.md names node tools (ng.is_tool = True), simulation baking (object.geometry_node_bake_single) and visual_geometry_to_objects without recipes or script flags; gn_builder.py unconditionally sets nt.is_modifier = True for geometry trees."
+    target: configure-tool-or-bake
+  - code: other
+    severity: low
+    detail: "Procedure step 4 names only the MCP look tool for visual inspection and omits the headless contact-sheet fallback (blender-asset-qa/scripts/review_shots.py) documented in blender-core."
+    target: visual-and-qa-review

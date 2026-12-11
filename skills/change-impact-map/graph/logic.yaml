@@ -1,0 +1,170 @@
+schema_version: 1
+skill: change-impact-map
+source_digest: "sha256:4d605dbe9306698428539806f8bea9988bf5fa9e5197f936880a6fa41ffd9224"
+kind: procedure
+intent: >-
+  Write impact-map.md before any edit to code with weak tests: the change
+  points, every use case that reaches them (hidden callers included), every
+  effect by channel, the effect sketch, the test points and pinch points, the
+  sensing and separation need of each test point, the risk rank and the break
+  checks. It also holds the 5-step entry procedure of the safe-refactoring
+  family and never edits production code.
+triggers:
+  - phrase: "what can this break"
+    when: "a refactor, bug fix or feature touches code with weak tests or none"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "unknown callers, global state, no tests near the change"
+    when: "the area has callers not yet seen, global state, or output that other programs read"
+    depth: 0
+    source: {file: SKILL.md, section: "When to use it, and when not"}
+  - phrase: "start a safe refactor"
+    when: "the task starts the family procedure of the 4 safe-refactoring skills"
+    depth: 1
+    source: {file: SKILL.md, section: Step 0. The family procedure}
+  - phrase: "cannot name the change points"
+    when: "the code makes no sense yet and the change points are unknown"
+    depth: 1
+    source: {file: references/understanding-code.md}
+  - phrase: "hidden callers: reflection, macros, registries, string dispatch"
+    when: "callers can reach the change point without a static reference"
+    depth: 1
+    source: {file: references/use-case-inventory.md}
+  - phrase: "language firewall escape hatches"
+    when: "an effect chain stops at &self, readonly or const"
+    depth: 2
+    source: {file: references/effect-analysis.md}
+  - phrase: "no pinch point for many change points"
+    when: "1 set of tests cannot cover the change points"
+    depth: 1
+    source: {file: references/pinch-points.md}
+skill_links:
+  - type: composes_with
+    target: seams-and-dependency-breaking
+    reason: "each test point with a sensing or separation need goes to seams-and-dependency-breaking."
+  - type: composes_with
+    target: characterization-tests
+    reason: "characterization-tests pins behavior at the test points, by risk rank, with the break check rows."
+  - type: composes_with
+    target: safe-swap
+    reason: "safe-swap makes the change after the tests are green and takes the open risks."
+  - type: composes_with
+    target: trace
+    when: ["1 deep path from an entry point to a change point needs documentation"]
+    reason: "trace documents 1 deep path; its result goes into Use cases."
+  - type: composes_with
+    target: mutation-testing
+    when: ["many break checks must run, or test sensing must be measured"]
+    reason: "mutation-testing runs many break checks at once."
+  - type: composes_with
+    target: test-oracle-audit
+    when: ["tests exist near the area and their ability to fail is unknown"]
+    reason: "test-oracle-audit judges whether existing tests can fail."
+scenes:
+  - id: frame
+    type: PREPARE
+    goal: "State the change and its change points."
+    entry_conditions: ["a planned change or an area to change is known"]
+    exit_conditions: ["Change, Invariant and Change points sections are filled"]
+    steps:
+      - id: state-change
+        when: "the task names a change to code with weak tests"
+        do: "Write the change in 1 sentence, name its kind, write moves or stays for structure, behavior and resource use, and answer the 3 risk questions."
+        check: "the Change and Invariant sections of impact-map.md are filled"
+        source: {file: SKILL.md, section: Steps of this skill}
+      - id: list-change-points
+        when: "the change is stated"
+        do: "List each function, type, constant or file the change edits with an id C1, C2, including where behavior is removed and where it is added."
+        check: "each change point names a file and a function"
+        needs: [state-change]
+        source: {file: SKILL.md, section: Steps of this skill}
+  - id: map
+    type: ACQUIRE
+    goal: "Find every use case backward and every effect forward."
+    entry_conditions: ["change points are listed"]
+    exit_conditions: ["use cases, effects by channel and the effect sketch are written"]
+    steps:
+      - id: find-use-cases
+        when: "change points are listed"
+        do: "Search callers of each change point back to entry points with find-references, a compile probe and a text search, including hidden callers."
+        check: "each search is in Searches run with its count of hits"
+        needs: [list-change-points]
+        source: {file: SKILL.md, section: Steps of this skill}
+      - id: find-effects
+        when: "change points are listed"
+        do: "Follow each change point forward through return values, mutated parameters, global data and the added channels; stop at a firewall only after checking its escape hatches."
+        check: "each channel has an entry or none with a reason"
+        needs: [list-change-points]
+        source: {file: SKILL.md, section: Steps of this skill}
+      - id: write-effect-sketch
+        when: "effects are found"
+        do: "Write 1 line per arrow as source -> target [channel], ending each chain at an exit or a test point."
+        check: "each change point is the source of a line and each chain ends"
+        needs: [find-effects]
+        source: {file: references/effect-analysis.md, section: "4"}
+  - id: plan-tests
+    type: REASON
+    goal: "Choose test points and rank the effects."
+    entry_conditions: ["the effect sketch exists"]
+    exit_conditions: ["each use case has a test point with a need, and each effect has a rank"]
+    steps:
+      - id: choose-test-points
+        when: "the effect sketch exists"
+        do: "Mark readable places on the sketch, drop those that see only new structure, prefer the fewest arrows and look for a pinch point."
+        check: "each use case has a test point"
+        needs: [write-effect-sketch, find-use-cases]
+        source: {file: references/pinch-points.md}
+      - id: write-test-point-needs
+        when: "test points are chosen"
+        do: "Try the code in a scratch test at each test point, write separation, sensing, both or none with the blocking line, then delete the scratch test."
+        check: "each test point has 1 of the 4 words and a line"
+        needs: [choose-test-points]
+        source: {file: SKILL.md, section: Steps of this skill}
+      - id: rank-effects
+        when: "effects are listed"
+        do: "Rate the likelihood and the cost of each effect and rank by both."
+        check: "each effect has a rank"
+        needs: [find-effects]
+        source: {file: SKILL.md, section: Steps of this skill}
+      - id: plan-break-checks
+        when: "test points are chosen"
+        do: "Write a deliberate break per change point and the test point that must fail; with existing tests, apply it, see an assertion fail, and revert."
+        check: "each change point has a break check row and the production diff is empty"
+        needs: [choose-test-points]
+        source: {file: SKILL.md, section: Steps of this skill}
+  - id: complete
+    type: VERIFY
+    goal: "Apply the stop rule."
+    entry_conditions: ["all sections have content"]
+    exit_conditions: ["the stop rule holds or the change is split"]
+    steps:
+      - id: apply-stop-rule
+        when: "all sections have content"
+        do: "Confirm callers with searches, channel entries, a test point per use case, a break check per change point and every unknown in Open risks; split the change when 1 set of tests cannot cover it."
+        check: "each stop-rule item is true for impact-map.md"
+        needs: [write-test-point-needs, rank-effects, plan-break-checks]
+        source: {file: SKILL.md, section: The stop rule}
+      - id: check-no-probe-left
+        when: "a probe edited production code"
+        do: "Read the diff and revert every rename, privacy change or deliberate break."
+        check: "git diff shows no production change"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Hand-offs}
+  - id: write-map
+    type: FINALIZE
+    goal: "Write impact-map.md with its 12 sections and hand off."
+    entry_conditions: ["the stop rule holds"]
+    exit_conditions: ["impact-map.md exists and the hand-offs are named"]
+    steps:
+      - id: write-impact-map
+        when: "the stop rule holds"
+        do: "Write impact-map.md with the 12 sections in order, each with content or none with a reason, from references/impact-map-template.md."
+        check: "impact-map.md has 12 sections in order"
+        needs: [apply-stop-rule]
+        source: {file: SKILL.md, section: "The output: `impact-map.md`"}
+findings:
+  - code: other
+    severity: low
+    detail: "Step 1 says to read references/understanding-code.md only when change points cannot be named; the description does not announce this branch."
+    target: list-change-points

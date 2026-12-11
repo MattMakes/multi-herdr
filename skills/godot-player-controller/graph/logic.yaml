@@ -1,0 +1,237 @@
+schema_version: 1
+skill: godot-player-controller
+source_digest: "sha256:96f12abe48366c180cc34a3f9e1e678b0193af45a804a63c7df2e0924dcbb604"
+kind: reference
+intent: >-
+  Reference for Godot 4.3+ player movement on CharacterBody2D and
+  CharacterBody3D: the movement loop, top-down, platformer and first-person
+  controllers in GDScript and C#, dash and wall jump recipes, pitfalls and a
+  checklist. Deep branches cover platformer feel (air control, ceiling bonk,
+  wall slide with wall-coyote, decaying knockback, dash invulnerability, jump
+  arc view), collision response (slide-collision loop, floor properties,
+  one-way platforms with drop-through, moving platforms, 2D step-up) and
+  top-down extras (tank controls, pixel-art snapping, off-screen body
+  disabling).
+triggers:
+  - phrase: "player movement with CharacterBody2D or CharacterBody3D"
+    when: "the task implements or fixes a player controller"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "top-down, platformer or first-person controller"
+    when: "the task needs a basic locomotion script in GDScript or C#"
+    depth: 1
+    source: {file: SKILL.md, section: 2. 2D Top-Down Controller}
+  - phrase: "coyote time and jump buffer"
+    when: "a platformer jump feels unresponsive"
+    depth: 1
+    source: {file: SKILL.md, section: 3. 2D Platformer Controller}
+  - phrase: "dash or wall jump"
+    when: "the player needs a burst of speed or a bounce off a wall"
+    depth: 1
+    source: {file: references/common-movement-recipes.md, section: Dash (GDScript)}
+  - phrase: "player sticks to walls, jitters or slides down slopes"
+    when: "movement behaves wrong and the cause is a CharacterBody setting"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Common Pitfalls}
+  - phrase: "air control or ceiling bonk"
+    when: "the jump needs tuned air acceleration or a head bump that cancels the rise"
+    depth: 2
+    source: {file: references/platformer-feel.md, section: Air control and ceiling bonk}
+  - phrase: "wall slide with a wall-coyote window"
+    when: "the player must slide down a wall and still jump just after leaving it"
+    depth: 2
+    source: {file: references/platformer-feel.md, section: Wall slide and wall-coyote window}
+  - phrase: "knockback that decays"
+    when: "a hit must push the player and the push must fade out"
+    depth: 2
+    source: {file: references/platformer-feel.md, section: Knockback that decays}
+  - phrase: "dash with invulnerability"
+    when: "the dash must emit signals that a hurtbox uses to ignore damage"
+    depth: 2
+    source: {file: references/platformer-feel.md, section: Dash with invulnerability}
+  - phrase: "jump arc debug view"
+    when: "the jump height and distance must be tuned and seen"
+    depth: 2
+    source: {file: references/platformer-feel.md, section: Jump-arc debug view}
+  - phrase: "react to each hit after move_and_slide"
+    when: "the body must read what it collided with, such as a pushable box or a hazard"
+    depth: 2
+    source: {file: references/collision-and-platforms.md, section: React to each hit after move_and_slide()}
+  - phrase: "floor properties such as snap length and max angle"
+    when: "slopes, stairs or floor snapping misbehave"
+    depth: 2
+    source: {file: references/collision-and-platforms.md, section: Floor properties}
+  - phrase: "one-way platform with drop-through"
+    when: "the player must stand on a platform from above and drop down on a key press"
+    depth: 2
+    source: {file: references/collision-and-platforms.md, section: Drop-through}
+  - phrase: "moving platform"
+    when: "the player rides a platform that moves or rotates"
+    depth: 2
+    source: {file: references/collision-and-platforms.md, section: Moving platforms}
+  - phrase: "step up a small ledge"
+    when: "a 2D body stops at a ledge that it should climb"
+    depth: 2
+    source: {file: references/collision-and-platforms.md, section: Step up a small ledge}
+  - phrase: "tank controls"
+    when: "a top-down vehicle or character steers with turn and thrust inputs"
+    depth: 2
+    source: {file: references/top-down-pixel-and-crowds.md, section: Tank controls}
+  - phrase: "pixel art without jitter"
+    when: "a low-resolution game shows shimmer or jitter while the player or camera moves"
+    depth: 2
+    source: {file: references/top-down-pixel-and-crowds.md, section: Pixel art without jitter}
+  - phrase: "many bodies, stop what is off screen"
+    when: "a scene with many characters must disable bodies that are off screen"
+    depth: 2
+    source: {file: references/top-down-pixel-and-crowds.md, section: "Many bodies: stop what is off screen"}
+skill_links:
+  - type: composes_with
+    target: godot-physics-system
+    reason: "SKILL.md names it for RigidBody, Area, raycasting and collision shapes that surround the controller."
+  - type: composes_with
+    target: godot-input-handling
+    reason: "SKILL.md names it for InputMap actions and controller support that the controller reads."
+  - type: composes_with
+    target: godot-state-machine
+    reason: "SKILL.md names it for movement state management on top of the controller."
+  - type: composes_with
+    target: godot-camera-system
+    reason: "SKILL.md names it for camera follow and shake; the pixel-art reference needs camera snapping."
+  - type: composes_with
+    target: godot-animation-system
+    reason: "SKILL.md names it for animation driven by movement state."
+  - type: composes_with
+    target: godot-component-system
+    reason: "SKILL.md names it for hitbox and hurtbox integration; dash invulnerability signals feed a hurtbox."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "SKILL.md names it for TileMaps, parallax and 2D lighting around the 2D controller."
+  - type: composes_with
+    target: godot-3d-essentials
+    reason: "SKILL.md names it for CharacterBody3D and 3D movement setup."
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "SKILL.md names it for enemy movement and pathfinding; this skill covers the player only."
+topics:
+  - id: core-concepts
+    title: "CharacterBody versus RigidBody and the movement loop"
+    triggers: ["CharacterBody vs RigidBody", "move_and_slide", "_physics_process"]
+    summary: "Use CharacterBody for players and enemies where you set velocity and call move_and_slide(); use RigidBody for projectiles and props."
+    source: {file: SKILL.md, section: 1. Core Concepts}
+  - id: top-down-controller
+    title: "2D top-down controller"
+    triggers: ["top-down movement", "8-way movement", "Input.get_vector"]
+    summary: "Read an input vector, scale by speed, assign velocity and call move_and_slide(); GDScript and C# versions."
+    source: {file: SKILL.md, section: 2. 2D Top-Down Controller}
+  - id: platformer-controller
+    title: "2D platformer controller"
+    triggers: ["platformer jump", "coyote time", "jump buffer", "variable jump height"]
+    summary: "Apply gravity from ProjectSettings, add coyote time and a jump buffer, and cut velocity.y on release for variable jump height."
+    source: {file: SKILL.md, section: 3. 2D Platformer Controller}
+  - id: first-person-controller
+    title: "3D first-person controller"
+    triggers: ["FPS controller", "mouse look", "CharacterBody3D"]
+    summary: "Capture the mouse in _ready(), rotate yaw on the body and pitch on the camera, and move along the body basis."
+    source: {file: SKILL.md, section: 4. 3D First-Person Controller}
+  - id: movement-recipes
+    title: "Dash and wall jump recipes"
+    triggers: ["dash cooldown", "one dash per airtime", "GetWallNormal wall jump"]
+    summary: "Dash is a timed velocity override with a cooldown and one use per airtime; wall jump bounces off the wall normal on jump press."
+    source: {file: references/common-movement-recipes.md, section: Dash (GDScript)}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["player sticks to walls", "jittery movement", "slides down slopes", "inverted mouse look"]
+    summary: "5 symptoms with fixes: floor_block_on_wall false, move code to _physics_process, cut velocity.y on release, set floor_snap_length, negate the mouse delta."
+    source: {file: SKILL.md, section: 6. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["controller review", "controller done"]
+    summary: "7 checks: _physics_process only, exact InputMap names, gravity from ProjectSettings, move_and_slide last, coyote and buffer, mouse capture, variable jump."
+    source: {file: SKILL.md, section: 7. Implementation Checklist}
+  - id: air-control-bonk
+    title: "Air control and ceiling bonk"
+    triggers: ["air acceleration", "ceiling bonk", "is_on_ceiling"]
+    summary: "Use a lower acceleration in the air than on the floor and zero a rising velocity.y when is_on_ceiling() is true."
+    source: {file: references/platformer-feel.md, section: Air control and ceiling bonk}
+  - id: wall-slide
+    title: "Wall slide and wall-coyote window"
+    triggers: ["wall slide", "wall coyote", "is_on_wall"]
+    summary: "Cap fall speed while the body presses on a wall and keep a short window after leaving the wall in which a wall jump still works."
+    source: {file: references/platformer-feel.md, section: Wall slide and wall-coyote window}
+  - id: knockback
+    title: "Decaying knockback"
+    triggers: ["knockback", "hit push", "decay"]
+    summary: "Store a knockback vector, add it to velocity and shrink it each physics frame so the push fades."
+    source: {file: references/platformer-feel.md, section: Knockback that decays}
+  - id: dash-invulnerability
+    title: "Dash with invulnerability signals"
+    triggers: ["dash i-frames", "invulnerable signal", "dash started and ended"]
+    summary: "The dash emits signals at its start and end so a hurtbox can ignore damage in between."
+    source: {file: references/platformer-feel.md, section: Dash with invulnerability}
+  - id: jump-arc-debug
+    title: "Jump-arc debug view"
+    triggers: ["jump arc", "jump height tuning", "debug draw"]
+    summary: "Draw the predicted jump path from gravity and jump speed to tune values by sight."
+    source: {file: references/platformer-feel.md, section: Jump-arc debug view}
+  - id: slide-collisions
+    title: "Slide-collision loop"
+    triggers: ["get_slide_collision", "get_slide_collision_count", "push a box"]
+    summary: "After move_and_slide(), loop over the slide collisions and read the collider and normal to react to each hit."
+    source: {file: references/collision-and-platforms.md, section: React to each hit after move_and_slide()}
+  - id: floor-properties
+    title: "Floor properties"
+    triggers: ["floor_snap_length", "floor_max_angle", "floor_stop_on_slope"]
+    summary: "A table of floor_max_angle, floor_snap_length, floor_stop_on_slope, floor_constant_speed, floor_block_on_wall and motion_mode with when to change each."
+    source: {file: references/collision-and-platforms.md, section: Floor properties}
+  - id: one-way-platforms
+    title: "One-way platforms and drop-through"
+    triggers: ["one_way_collision", "one_way_collision_direction", "drop through platform"]
+    summary: "Set one_way_collision on the platform shape and keep platforms on their own layer; to drop, clear that bit of the player collision_mask for a short time."
+    source: {file: references/collision-and-platforms.md, section: One-way platforms}
+  - id: moving-platforms
+    title: "Moving platforms"
+    triggers: ["AnimatableBody2D", "platform_on_leave", "get_platform_velocity"]
+    summary: "move_and_slide() already carries the body; do not add get_platform_velocity() to velocity, set platform_on_leave and animate with AnimatableBody2D sync_to_physics."
+    source: {file: references/collision-and-platforms.md, section: Moving platforms}
+  - id: step-up
+    title: "2D step-up for small ledges"
+    triggers: ["step up", "small ledge", "stairs in 2D"]
+    summary: "When test_move shows a blocked step, lift the body by max_step if the space above and ahead is free."
+    source: {file: references/collision-and-platforms.md, section: Step up a small ledge}
+  - id: tank-controls
+    title: "Tank controls"
+    triggers: ["tank steering", "turn and thrust", "vehicle controls"]
+    summary: "Left and right turn the body, forward and back move it along its facing; use MOTION_MODE_FLOATING for top-down."
+    source: {file: references/top-down-pixel-and-crowds.md, section: Tank controls}
+  - id: pixel-art-display
+    title: "Pixel art without jitter"
+    triggers: ["pixel snap", "integer scaling", "sub-pixel jitter"]
+    summary: "Keep the physics position exact and round only the drawn position in _process; never round global_position in _physics_process."
+    source: {file: references/top-down-pixel-and-crowds.md, section: Pixel art without jitter}
+  - id: offscreen-bodies
+    title: "Disable off-screen bodies"
+    triggers: ["VisibleOnScreenEnabler2D", "VisibleOnScreenNotifier2D", "many characters"]
+    summary: "A VisibleOnScreenEnabler2D turns off an off-screen body; a notifier allows custom logic. An off-screen body still collides as a static obstacle."
+    source: {file: references/top-down-pixel-and-crowds.md, section: "Many bodies: stop what is off screen"}
+findings:
+  - code: near_duplicate
+    severity: medium
+    detail: "references/common-movement-recipes.md and references/platformer-feel.md both give a dash recipe, and SKILL.md section 5 points only to the first. A reader can pick the one without the invulnerability signals."
+    target: references/platformer-feel.md
+  - code: other
+    severity: low
+    detail: "The wall jump in common-movement-recipes.md and the wall slide with wall-coyote in platformer-feel.md overlap, but neither file links to the other."
+    target: references/common-movement-recipes.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The 4.7 one_way_collision_direction drop-through and the 2D step-up sit only in references/collision-and-platforms.md; the Common Pitfalls table in SKILL.md has no row that routes to them."
+    target: references/collision-and-platforms.md
+  - code: missing_verify
+    severity: low
+    detail: "The Implementation Checklist covers only the base controllers. No check covers the fleet additions: wall-coyote, knockback decay, one-way platforms, moving platforms or pixel snapping."
+    target: implementation-checklist
+  - code: conflict
+    severity: low
+    detail: "SKILL.md says all examples target Godot 4.3+, but the three fleet reference files say all code targets Godot 4.7."
+    target: SKILL.md

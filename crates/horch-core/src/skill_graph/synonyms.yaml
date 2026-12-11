@@ -1,0 +1,9 @@
+schema_version: 1
+synonyms:
+  - [sfx, sound effect]
+  - [perf, performance]
+fold_exceptions:
+  - [missing, miss]
+  - [stated, stat]
+  - [mining, min]
+  - [muted, mut]

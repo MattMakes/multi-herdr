@@ -1,0 +1,235 @@
+schema_version: 1
+skill: video-webgl
+source_digest: "sha256:1a56b34a10903e2a83ddd52f4e3945d4150472b434060b086177a91b2e292859"
+kind: procedure
+intent: >-
+  Build a browser WebGL video scene (three.js, three.quarks particles, a
+  post-processing chain, full-screen shaders) so that every frame depends on
+  the frame index only: no clock, fixed pixels, seeded chance, and forward,
+  reverse and cold seeks give identical pixels. Deep branches in
+  references/particles-and-post.md cover the replay wrapper for simulated
+  particles, closed-form bursts, effect layers and recipes, per-look finish
+  values, budgets and the tuning panel layout. It also covers slider
+  look-development frozen into look.json, and the hand-over to a plate when a
+  scene is too slow.
+triggers:
+  - phrase: "real-time 3D, particles or a shader look in a video scene"
+    when: "a video scene needs a three.js scene, a three.quarks system or a full-screen shader"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "post-processing chain with bloom, depth of field, vignette, grain or grade"
+    when: "the scene needs the postprocessing or react-postprocessing effect chain"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "look-development with Tweakpane sliders"
+    when: "the scene has many tunable numbers that need live tuning before they freeze"
+    depth: 1
+    source: {file: SKILL.md, section: Look-development with sliders}
+  - phrase: "React Three Fiber scene with the frame loop"
+    when: "the project uses React Three Fiber and the loop must be advanced by hand"
+    depth: 1
+    source: {file: SKILL.md, section: "The finish: post-processing"}
+  - phrase: "scene is too slow, above about 0.5 s per frame"
+    when: "the time per frame at output size passes about 0.5 s or replay cost grows with every seek"
+    depth: 1
+    source: {file: SKILL.md, section: When the scene is too slow}
+  - phrase: "particle system must give the same frame after a reverse seek"
+    when: "a simulated particle system depends on the previous frame"
+    depth: 1
+    source: {file: SKILL.md, section: "Particles: the replay rule"}
+  - phrase: "replay wrapper for a seek-safe simulation"
+    when: "the worker needs the code shape of the cursor, reset and fixed-step replay"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: The replay wrapper}
+  - phrase: "library calls Math.random inside a particle system"
+    when: "a library draws random numbers from the built-in generator"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: The replay wrapper}
+  - phrase: "burst of sparks, confetti or debris without collisions"
+    when: "the effect can follow a closed-form path and needs no simulation"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: A burst in closed form}
+  - phrase: "an effect that reads as designed, layers of a burst"
+    when: "a particle effect looks like 1 emitter and needs anticipation, flash, ring and leftovers"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: The layers of a good effect}
+  - phrase: "recipe for sparks, snow, smoke, rain, fireflies or a data stream"
+    when: "the scene needs a named particle effect"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: Recipes}
+  - phrase: "finish values for a clean, cinematic, neon, pastel or HUD look"
+    when: "the worker must pick tone mapping, bloom, depth of field and grain for a look"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: "The finish, by look"}
+  - phrase: "washed-out render, banding or shimmering thin lines"
+    when: "a frame looks wrong in colour, gradients or thin bright lines"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: "The finish, by look"}
+  - phrase: "effect chain slow in headless Chrome"
+    when: "overdraw, shadows or passes make a frame slow"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: Budgets}
+  - phrase: "how to group the tuning panel"
+    when: "the worker builds the Tweakpane panel and exports look.json"
+    depth: 2
+    source: {file: references/particles-and-post.md, section: Tuning panel layout}
+skill_links:
+  - type: depends_on
+    target: video-motion
+    reason: "the scene follows the seek contract of video-motion and must pass its forward and reverse gates."
+  - type: composes_with
+    target: video-plates
+    when: ["the scene takes more than about 0.5 s per frame"]
+    reason: "video-plates holds the contract for a pre-rendered plate that replaces a slow live scene."
+  - type: composes_with
+    target: video-render
+    reason: "video-render draws the frames of the finished scene; the GPU mode must match across the film."
+  - type: composes_with
+    target: video-qa
+    reason: "video-qa judges the rendered frames and the forward and reverse probe."
+  - type: composes_with
+    target: video-audio
+    reason: "the effect starts on the frame of its cause and its sound starts on the same frame; the time goes to the audio seat."
+  - type: similar_to
+    target: video-art-motion
+    reason: "video-art-motion is the Canvas 2D family of seek-contract scenes; video-webgl is the WebGL family."
+  - type: similar_to
+    target: video-motion-craft
+    reason: "video-motion-craft gives timing for scenes; video-webgl owns only the WebGL renderer rules."
+  - type: composes_with
+    target: video-direction
+    reason: "the MOTION.md tokens for the shared finish and GPU mode come from the film direction."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Confirm the libraries and the offline rule before any scene code."
+    entry_conditions: ["a video scene needs WebGL 3D, particles or a shader"]
+    exit_conditions: ["each library file is in the scene or vendor folder, with version and licence in MOTION.md"]
+    steps:
+      - id: check-vendored-libraries
+        when: "the scene uses three.js, three.quarks, postprocessing, react-postprocessing or Tweakpane"
+        do: "Read the version of each vendored file and check every call against the docs of that version; load nothing from the network."
+        check: "each library file sits in the scene folder or the vendor folder and its version is known"
+        source: {file: SKILL.md, section: Libraries and the offline rule}
+      - id: ask-before-adding-library
+        when: "the project does not already ship a needed library"
+        do: "Ask the operator with 1 QUESTION: before adding it; do not download it yourself; record licence and version in MOTION.md."
+        check: "the operator answered and MOTION.md holds the licence and version"
+        needs: [check-vendored-libraries]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Libraries and the offline rule}
+  - id: build
+    type: ACT
+    goal: "Build the scene so each frame depends on the frame index only."
+    entry_conditions: ["the libraries are vendored"]
+    exit_conditions: ["__seekToFrame sets state from the frame index, draws once and resolves"]
+    steps:
+      - id: build-deterministic-renderer
+        when: "the scene is written"
+        do: "Remove the clock and render loop; set pixel ratio 1 and the canvas to the timeline size; use preserveDrawingBuffer true; await assets in the first seek; compute animation from t; use a seeded generator."
+        check: "no requestAnimationFrame, library clock or loop setter exists in scene code, and the first seek awaits the ready promise"
+        needs: [check-vendored-libraries]
+        source: {file: SKILL.md, section: The deterministic renderer}
+      - id: choose-gpu-mode
+        when: "the scene is first rendered in a film"
+        do: "Use the same GPU mode for all scenes and rounds of the film and write the mode in MOTION.md."
+        check: "MOTION.md names 1 GPU mode"
+        needs: [build-deterministic-renderer]
+        source: {file: SKILL.md, section: The deterministic renderer}
+      - id: add-particle-replay
+        when: "the scene has a simulated particle system"
+        do: "Keep a cursor; step forward in fixed 1/fps steps; on a seek before the cursor reset system and generator, and replay from 0; prefer a closed-form burst when it will do."
+        check: "a seek to an earlier frame resets the cursor to 0 and the result matches a sequential play"
+        needs: [build-deterministic-renderer]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Particles: the replay rule"}
+      - id: build-post-chain
+        when: "the scene needs a finish"
+        do: "Order the chain: render, anti-aliasing, depth of field, bloom, tone map and grade, vignette, chromatic offset, grain; use a fixed delta of 1/fps and seed time-based effects from the frame index."
+        check: "the chain uses a fixed delta, and the finish values sit in MOTION.md as tokens"
+        needs: [build-deterministic-renderer]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "The finish: post-processing"}
+  - id: tune
+    type: REASON
+    goal: "Tune the numbers live, then freeze them."
+    entry_conditions: ["the scene renders"]
+    exit_conditions: ["scenes/<scene-id>/look.json holds the tuned values and the render sees no panel"]
+    steps:
+      - id: tune-with-sliders
+        when: "the scene has many tunable values"
+        do: "Put every tunable value in 1 object; bind a Tweakpane panel only when the URL has a tuning flag; tune on the hero, darkest and busiest frames; export to look.json."
+        check: "look.json exists and the scene reads its values before the first seek"
+        needs: [build-deterministic-renderer]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Look-development with sliders}
+  - id: measure
+    type: VERIFY
+    goal: "Prove the frames are deterministic and fast enough."
+    entry_conditions: ["the scene renders at output size"]
+    exit_conditions: ["the gates pass or the scene is handed over as a plate"]
+    steps:
+      - id: run-gates
+        when: "the scene is complete"
+        do: "Run the video-motion gates: 3 sample frames forward and reverse are byte-identical; for a simulated system compare a cold seek to the last frame with a sequential play; check no clock call, no network request and no tuning panel."
+        check: "forward and reverse frames are byte-identical and the scan finds no forbidden clock or random call"
+        needs: [build-deterministic-renderer]
+        source: {file: SKILL.md, section: Gates}
+      - id: measure-frame-time
+        when: "the scene renders at output size"
+        do: "Measure the time per frame at the output size."
+        check: "the time per frame in seconds is known"
+        needs: [run-gates]
+        source: {file: SKILL.md, section: When the scene is too slow}
+  - id: slow-scene
+    type: RECOVER
+    goal: "Hand over a plate when the live scene is too slow."
+    entry_conditions: ["the time per frame is above about 0.5 s or replay cost grows with every seek"]
+    exit_conditions: ["plates/<clip>/f%05d.png exists and DONE: says the scene is a plate and why"]
+    steps:
+      - id: render-plate
+        when: "the time per frame is above about 0.5 s or replay cost grows with every seek"
+        do: "Render the scene once in order into plates/<clip>/f%05d.png and follow the video-plates contract."
+        check: "the plate folder holds every frame of the clip"
+        needs: [measure-frame-time]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: When the scene is too slow}
+  - id: report
+    type: FINALIZE
+    goal: "Report the evidence."
+    entry_conditions: ["the gates ran"]
+    exit_conditions: ["DONE: holds the time per frame and the GPU mode"]
+    steps:
+      - id: report-done
+        when: "the gates pass"
+        do: "Put the time per frame and the GPU mode in DONE:; say if the scene is a plate and why."
+        check: "DONE: names the time per frame and the GPU mode"
+        needs: [run-gates, measure-frame-time]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gates}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the deep branches in references/particles-and-post.md: closed-form bursts, effect layers, recipes, finish by look and budgets."
+    target: references/particles-and-post.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the hand-over to a plate when the scene is too slow."
+    target: render-plate
+  - code: other
+    severity: low
+    detail: "Gate 2 says a seeded replacement of the built-in generator is declared in a comment, but the repository rule is that code carries no comments; the reference code sample itself holds a comment."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "Gates item 1 refers to scan_linear_motion.py through video-motion only; this skill names no command to run the byte-identical forward and reverse probe."
+    target: run-gates
+  - code: other
+    severity: low
+    detail: "The reference gives no concrete update call name for three.quarks; it says to check the name in the vendored version."
+    target: references/particles-and-post.md

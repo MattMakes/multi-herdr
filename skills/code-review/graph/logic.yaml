@@ -1,0 +1,174 @@
+schema_version: 1
+skill: code-review
+source_digest: "sha256:88f9e922e4cce32cfd3266951f893a70d0ad4bc2ab55ec16c968337cfacac89c"
+kind: procedure
+intent: >-
+  Review a diff, branch or finished feature for correctness, maintainability
+  and regression risk. Fix the review scope, read the change in context,
+  reproduce suspected defects, and report findings by severity with file:line,
+  trigger, impact and fix. The skill also covers a review-only assignment
+  (read-only apart from the report), a revision round that re-verifies the fix
+  against the original finding, and worker coordination with horch tell
+  orchestrator.
+triggers:
+  - phrase: "review a diff, branch or completed feature"
+    when: "the task asks for a review of a change for correctness, maintainability or regression risk"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review a pull request against its base branch"
+    when: "the task names a pull request or a branch to review against its merge base"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "establish base and head before the review"
+    when: "the review scope (base, head, staged diff or working tree) is not yet fixed"
+    depth: 1
+    source: {file: SKILL.md, section: "Code Review"}
+  - phrase: "save the review artifact or ai_docs/reviews/feature-review.md"
+    when: "the assignment names a review artifact path or none at all"
+    depth: 1
+    source: {file: SKILL.md, section: "Code Review"}
+  - phrase: "revisions requested after the review"
+    when: "the author changed the code after the findings"
+    depth: 1
+    source: {file: SKILL.md, section: "Code Review"}
+  - phrase: "review-only assignment must stay read-only"
+    when: "the brief asks for findings and no code change"
+    depth: 1
+    source: {file: SKILL.md, section: "Code Review"}
+  - phrase: "ambiguity or missing prerequisite during the review"
+    when: "the brief or the scope leaves a material question open"
+    depth: 1
+    source: {file: SKILL.md, section: "Worker coordination"}
+skill_links:
+  - type: composes_with
+    target: security-review
+    when: ["the diff touches authentication, secrets, input handling or other trust boundaries"]
+    reason: "security-review gives the depth on security defects that code-review only assesses in proportion."
+  - type: composes_with
+    target: test-oracle-audit
+    when: ["the diff adds or changes tests that may not detect the behavior"]
+    reason: "test-oracle-audit judges whether a test detects the behavior; code-review only flags misleading tests."
+  - type: composes_with
+    target: debug
+    when: ["a suspected problem cannot be reproduced and the cause is unknown"]
+    reason: "debug finds the cause of a failure that the review check shows."
+  - type: similar_to
+    target: check
+    reason: "both compare a change with its intent; check verifies the author's work against the plan, code-review judges the change in context."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the review scope."
+    entry_conditions: ["a review assignment exists"]
+    exit_conditions: ["base, head or working-tree scope is named and the actual diff is inspected"]
+    steps:
+      - id: establish-scope
+        when: "the review starts"
+        do: "Establish the requested base and head, staged diff or working-tree scope. Inspect repository status and the actual diff. Use a verified default branch or merge base when needed."
+        check: "the notes name the base, the head or the scope and the diff was read"
+        source: {file: SKILL.md, section: "Code Review"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Read the change in context."
+    entry_conditions: ["the scope is fixed"]
+    exit_conditions: ["the behavior change and its entry point into the running system are summarized"]
+    steps:
+      - id: read-context
+        when: "the scope is fixed"
+        do: "Read requirements and affected code beyond changed lines: callers, consumers, tests, configuration and existing patterns. Summarize what behavior the diff changes and where it enters the running system."
+        check: "the notes hold a summary of the changed behavior and its entry point"
+        needs: [establish-scope]
+        source: {file: SKILL.md, section: "Code Review"}
+  - id: assess
+    type: REASON
+    goal: "Find defects and separate them from preference."
+    entry_conditions: ["the change and its context are read"]
+    exit_conditions: ["each candidate defect has a trigger and a consequence, or is dropped"]
+    steps:
+      - id: assess-change
+        when: "the context is read"
+        do: "Assess correctness, code quality, user experience, performance, robustness and documentation in proportion to the change. Look for missing edge or error paths, incompatible contracts, unintended state changes, resource leaks, duplicate logic and misleading tests. Distinguish measurable defects from stylistic preference."
+        check: "each candidate defect names a file and a line"
+        needs: [read-context]
+        source: {file: SKILL.md, section: "Code Review"}
+  - id: reproduce
+    type: VERIFY
+    goal: "Confirm each suspected problem."
+    entry_conditions: ["candidate defects exist"]
+    exit_conditions: ["each finding is confirmed, or listed as a question or an unrun check"]
+    steps:
+      - id: reproduce-suspects
+        when: "a candidate defect exists and a targeted check is feasible"
+        do: "Reproduce the suspected problem with a targeted check. Verify that this change introduces or exposes the issue and name the concrete trigger and consequence. Do not report a hypothetical issue without a plausible path through the code."
+        check: "each reported finding has a trigger, a consequence and a check result or a reason that the check could not run"
+        needs: [assess-change]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Code Review"}
+  - id: report
+    type: FINALIZE
+    goal: "Deliver the findings."
+    entry_conditions: ["findings are confirmed or classed"]
+    exit_conditions: ["the review artifact is saved and the findings reach the orchestrator"]
+    steps:
+      - id: present-findings
+        when: "the checks are done"
+        do: "Present findings by severity, each with a concise title, current file:line, trigger, impact and suggested correction. Separate confirmed findings from questions and from checks that could not run. Add strengths or grades only if useful or requested."
+        check: "every finding has the 5 fields and the confirmed findings are separate from the questions"
+        needs: [reproduce-suspects]
+        source: {file: SKILL.md, section: "Code Review"}
+      - id: save-review
+        when: "the findings are written"
+        do: "Save the assigned review artifact or ai_docs/reviews/feature-review.md with the revision or scope and the commands and results. If no material findings remain, say so and name the validation limits."
+        check: "the review file exists and names the revision or scope and the commands that ran"
+        needs: [present-findings]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Code Review"}
+      - id: send-findings
+        when: "the review file is saved"
+        do: "Send the findings to the orchestrator and do not expand the scope into unsolicited refactoring."
+        check: "the worker result or a horch tell orchestrator message holds the findings"
+        needs: [save-review]
+        source: {file: SKILL.md, section: "Code Review"}
+  - id: revision
+    type: RECOVER
+    goal: "Re-verify after the author revises."
+    entry_conditions: ["revisions were requested and made"]
+    exit_conditions: ["the fix is verified against the original finding"]
+    steps:
+      - id: reverify-fix
+        when: "the author changed the code after the findings"
+        do: "Verify the final fix against the original finding and repeat only the affected checks."
+        check: "each original finding is marked fixed or still open with a check result"
+        needs: [send-findings]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Code Review"}
+  - id: escalate
+    type: RECOVER
+    goal: "Resolve a blocker without stopping independent work."
+    entry_conditions: ["a material ambiguity or missing prerequisite exists"]
+    exit_conditions: ["the question is sent, or the blocker is in the worker result"]
+    steps:
+      - id: ask-orchestrator
+        when: "a material ambiguity or a missing prerequisite blocks one action"
+        do: "Run horch tell orchestrator with a concise question, the evidence and the affected task. Continue independent work and block only the dependent action. If messaging is unavailable, record the blocker in the worker result."
+        check: "the question or the recorded blocker names the evidence and the affected task"
+        optional: true
+        source: {file: SKILL.md, section: "Worker coordination"}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names reviewing a diff, branch or feature; the revision round and the worker-coordination branch are not in the description."
+    target: reverify-fix
+  - code: other
+    severity: low
+    detail: "Step 1 says to use a verified default branch or merge base but gives no command or rule to verify one."
+    target: establish-scope
+  - code: other
+    severity: low
+    detail: "The skill names no severity scale; the findings order depends on an undefined set of levels."
+    target: present-findings
+  - code: near_duplicate
+    severity: low
+    detail: "The skill overlaps security-review on security defects; the body does not say when to hand off to security-review."
+    target: assess-change

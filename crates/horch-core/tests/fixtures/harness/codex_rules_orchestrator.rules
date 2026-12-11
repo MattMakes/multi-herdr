@@ -34,6 +34,11 @@ prefix_rule(
     justification = "herdr-fleet: see what the usage-limit gate would do with a spawn",
 )
 prefix_rule(
+    pattern = ["horch", "teammates", "search"],
+    decision = "allow",
+    justification = "herdr-fleet: rank the teammates that can take a ticket",
+)
+prefix_rule(
     pattern = ["horch", "context"],
     decision = "allow",
     justification = "herdr-fleet: report the context size of every session",

@@ -1,0 +1,160 @@
+schema_version: 1
+skill: document
+source_digest: "sha256:1ea1802f368f0153b1fbd86abc2097075c03ed6020df9413021dbd6cec81aeb5"
+kind: procedure
+intent: >-
+  Write or update project documentation (README, docs page, architecture note,
+  setup guide) so that every claim, path and command matches the real project.
+  It infers audience and scope, inspects manifests, entry points and tests,
+  cites source paths and symbols, validates links and commands, and closes with
+  the artifact location and the material gaps. It also covers a change that
+  makes an already documented command, flag or default wrong, and the worker
+  rule to ask the orchestrator instead of waiting for a human.
+triggers:
+  - phrase: "edit a README, docs page, architecture note or setup guide"
+    when: "the task edits a documentation file that readers follow"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "change makes a documented command, flag or default wrong"
+    when: "a code change alters behavior that existing documentation describes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "no formal requirements document exists"
+    when: "the brief is clear but no requirements document exists for the documentation task"
+    depth: 1
+    source: {file: SKILL.md, section: Document}
+  - phrase: "document a feature"
+    when: "the task documents 1 feature and not the whole repository"
+    depth: 1
+    source: {file: SKILL.md, section: Document}
+  - phrase: "no established documentation location"
+    when: "the project has no docs location for the new artifact"
+    depth: 1
+    source: {file: SKILL.md, section: Document}
+  - phrase: "documentation shows a workaround or inconsistency"
+    when: "the code shows a workaround or an inconsistency that the document must report"
+    depth: 1
+    source: {file: SKILL.md, section: Document}
+  - phrase: "ambiguity or missing prerequisite in a documentation task"
+    when: "a worker has an open question that blocks 1 dependent section"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished documentation task against its plan before the worker reports done."
+  - type: composes_with
+    target: execute
+    reason: "execute runs a ticket with numbered steps; document supplies the rules for each documentation step."
+  - type: similar_to
+    target: comment-pruning
+    reason: "both edit prose that explains code; comment-pruning removes code comments and document writes reader documentation."
+  - type: composes_with
+    target: api-contracts
+    when: ["the document describes public interfaces, schemas or APIs"]
+    reason: "api-contracts defines the maintained interface that document links to instead of copying."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the audience, scope and existing documentation conventions."
+    entry_conditions: ["a documentation task or a behavior change that affects documentation exists"]
+    exit_conditions: ["audience, scope and the documentation location are written down"]
+    steps:
+      - id: infer-audience-scope
+        when: "the task starts"
+        do: "Infer audience and scope from the brief, requirements and changed behavior; read existing documentation and repository conventions; continue when no formal requirements document exists."
+        check: "the notes name the audience, the scope and the existing documentation location"
+        source: {file: SKILL.md, section: Document}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Collect evidence from the actual project."
+    entry_conditions: ["audience and scope are known"]
+    exit_conditions: ["the facts to document are found in manifests, entry points, configuration, scripts, tests or code"]
+    steps:
+      - id: inspect-project
+        when: "the scope is known"
+        do: "Inspect manifests, entry points, configuration, build and CI scripts, tests and representative implementations; for a feature, read the affected components and their connections only."
+        check: "each fact to document has a source path"
+        needs: [infer-audience-scope]
+        source: {file: SKILL.md, section: Document}
+  - id: reason
+    type: REASON
+    goal: "Decide what the reader needs and separate fact from proposal."
+    entry_conditions: ["the evidence is collected"]
+    exit_conditions: ["the content list covers the relevant topics and marks workarounds and inconsistencies with evidence"]
+    steps:
+      - id: select-content
+        when: "the evidence is collected"
+        do: "Select purpose, architecture, data and control flow, interfaces, runtime dependencies, configuration sources, startup, build and test commands and operational constraints as relevant; record workarounds and inconsistencies with evidence and keep them apart from proposed improvements."
+        check: "no item describes intended architecture as already implemented"
+        needs: [inspect-project]
+        source: {file: SKILL.md, section: Document}
+  - id: write
+    type: ACT
+    goal: "Write the documentation in the established location."
+    entry_conditions: ["the content list exists"]
+    exit_conditions: ["the artifact exists with a navigable structure, examples and cited sources"]
+    steps:
+      - id: cite-sources
+        when: "the text makes a significant claim"
+        do: "Cite the actual source path and symbol or line reference; link models and APIs to their maintained definition instead of copying large schemas; keep secret values out of examples."
+        check: "each significant claim names a source path, and no example holds a secret value"
+        needs: [select-content]
+        source: {file: SKILL.md, section: Document}
+      - id: write-artifact
+        when: "the claims have sources"
+        do: "Update the established documentation location, or write the assigned artifact or ai_docs/docs/project.md when none exists; add a navigable structure, concrete examples and enough context to find the responsible code."
+        check: "the file exists at the documentation location and has a heading structure"
+        needs: [cite-sources]
+        source: {file: SKILL.md, section: Document}
+  - id: verify
+    type: VERIFY
+    goal: "Prove that links, commands and examples match the project."
+    entry_conditions: ["the artifact is written"]
+    exit_conditions: ["links and commands are checked and unrun commands are listed"]
+    steps:
+      - id: validate-links-commands
+        when: "the artifact is written"
+        do: "Validate file links and commands against the current project; run safe representative commands where practical; compare examples with real defaults, flag syntax, errors and public behavior."
+        check: "every file link resolves, every run command exits as documented, and each command that did not run is listed"
+        needs: [write-artifact]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Document}
+  - id: recover
+    type: RECOVER
+    goal: "Keep independent sections moving when a question blocks 1 section."
+    entry_conditions: ["a material ambiguity or a missing prerequisite blocks a dependent section"]
+    exit_conditions: ["the question is sent or recorded and the independent sections are complete"]
+    steps:
+      - id: ask-orchestrator
+        when: "a material ambiguity or missing prerequisite blocks a dependent section"
+        do: "Send horch tell orchestrator with a concise question, the evidence and the affected task; continue independent sections; if messaging is unavailable, record the blocker in the worker result; do not wait for a human prompt."
+        check: "the question is sent or recorded, and only the dependent action waits"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the artifact and the gaps."
+    entry_conditions: ["the links and commands are checked"]
+    exit_conditions: ["the report names the artifact location and every material gap"]
+    steps:
+      - id: report-artifact
+        when: "the validation is complete"
+        do: "Conclude with the artifact location and any material gaps; state no invented business rationale and no unsupported performance claim."
+        check: "the worker result names the artifact path and each material gap, or says there are none"
+        needs: [validate-links-commands]
+        source: {file: SKILL.md, section: Document}
+findings:
+  - code: other
+    severity: medium
+    detail: "The description names edits to documentation and changed commands, but the body also covers writing a new artifact at ai_docs/docs/project.md when no location exists; the description does not announce that branch."
+    target: write-artifact
+  - code: unannounced_branch
+    severity: low
+    detail: "The Worker coordination section sets a branch for ambiguity (horch tell orchestrator) that the description does not mention."
+    target: ask-orchestrator
+  - code: other
+    severity: low
+    detail: "Step 6 says to run safe representative commands where practical but gives no rule for which commands are safe, and the skill gives no format for the list of commands that did not run."
+    target: validate-links-commands

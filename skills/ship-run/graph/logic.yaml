@@ -1,0 +1,198 @@
+schema_version: 1
+skill: ship-run
+source_digest: "sha256:2d58787211052aa92ce0d3e75d98848a9aadce2a8147c27acce878406c49a778"
+kind: procedure
+intent: >-
+  End a fleet run: confirm that the run is settled, gate the run-branch tip,
+  push the branch (LFS objects first when an LFS rule exists), find or make the
+  PR, write the PR body with scripts/pr_body.sh, and print the PR URL, run
+  command, file paths and open questions. It also covers a partial request
+  (update only the PR description, or only report where the result is), a run
+  without a remote, and the close of the run after the operator merges the PR.
+  The skill never merges the PR.
+triggers:
+  - phrase: "a fleet run is settled"
+    when: "all tasks of the run are done and the orchestrator must ship the result"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "push up a PR, ship the run, wrap up the run"
+    when: "the operator asks to push, ship or wrap up the run"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "update the PR description"
+    when: "the operator asks only for a new PR body on an open PR"
+    depth: 0
+    source: {file: SKILL.md, section: Inputs}
+  - phrase: "where is the result"
+    when: "the operator asks only where the result is"
+    depth: 0
+    source: {file: SKILL.md, section: Inputs}
+  - phrase: "the run has no remote"
+    when: "run.remote is null in horch ledger status --json"
+    depth: 1
+    source: {file: SKILL.md, section: Inputs}
+  - phrase: "the repository has LFS rules in .gitattributes"
+    when: "git grep finds filter=lfs on the run branch"
+    depth: 1
+    source: {file: SKILL.md, section: Steps}
+  - phrase: "the PR is MERGED or CLOSED"
+    when: "gh pr view shows a state other than OPEN"
+    depth: 1
+    source: {file: SKILL.md, section: Steps}
+  - phrase: "the PR body is too long or holds a commit list"
+    when: "the body is 65536 bytes or more, or a task section holds a commit list, file list or worker name"
+    depth: 2
+    source: {file: SKILL.md, section: Steps}
+  - phrase: "pr_body.sh refuses the parts file"
+    when: "a part is empty or the parts file holds a path under /Users/ or /home/"
+    depth: 2
+    source: {file: scripts/pr_body.sh}
+  - phrase: "the operator merged the PR"
+    when: "the operator tells you that the PR is merged or declined"
+    depth: 1
+    source: {file: SKILL.md, section: After the merge}
+skill_links:
+  - type: composes_with
+    target: orchestrate
+    reason: "orchestrate runs the fleet run; ship-run ends it when the run is settled."
+  - type: composes_with
+    target: handoff
+    when: ["the gate is red and the failure goes to a worker as a ledger task"]
+    reason: "handoff briefs the worker that receives the red-gate failure."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know that the run is settled and read the run data."
+    entry_conditions: ["the operator asked to ship the run, or the run is settled"]
+    exit_conditions: ["horch ledger status exits 0 and the base, branch and remote are known"]
+    steps:
+      - id: confirm-settled
+        when: "any request except update-description and where-is-the-result"
+        do: "Run horch ledger status with no pipe and read run.base_branch, run.run_branch, run.remote and run.pr_url from the --json form. On exit 1 do not cancel or abandon an item to settle the run."
+        check: "horch ledger status exits 0; on exit 1 stop and send each item of the Unsettled line to the operator by name"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Steps}
+  - id: gate
+    type: VERIFY
+    goal: "Show a passing gate for the run-branch tip."
+    entry_conditions: ["the run is settled"]
+    exit_conditions: ["the last gate line for the tip says exit 0"]
+    steps:
+      - id: gate-tip
+        when: "the run is settled"
+        do: "Read the tip with git rev-parse, search horch ledger events for the line Run gate on <tip>, and run horch ledger run gate when no passing line exists."
+        check: "the last gate line for this tip says exit 0; on a red gate give the failure to a worker as a ledger task and start again at step 1; when a commit lands on the run branch after this step, start again at confirm-settled"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Steps}
+  - id: push
+    type: ACT
+    goal: "Publish the run branch."
+    entry_conditions: ["the gate is green and run.remote is set"]
+    exit_conditions: ["the remote holds the tip of the gated branch"]
+    steps:
+      - id: push-lfs
+        when: "git grep finds filter=lfs on the run branch"
+        do: "Run git lfs push --all <remote> <branch> before the branch push."
+        check: "git lfs push --dry-run --all <remote> <branch> exits 0"
+        optional: true
+        source: {file: SKILL.md, section: Steps}
+      - id: push-branch
+        when: "the gate is green and the remote exists; skip it when run.remote is null or the operator asked only for the PR description or the result"
+        do: "Run git push <remote> <branch> and never use --force."
+        check: "git ls-remote <remote> refs/heads/<branch> prints the tip of the gate step"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Steps}
+  - id: pr
+    type: ACT
+    goal: "Have an open PR on the correct base."
+    entry_conditions: ["the branch is pushed"]
+    exit_conditions: ["the PR is OPEN with the correct base"]
+    steps:
+      - id: find-or-make-pr
+        when: "the branch is pushed; skip it when run.remote is null or the operator asked only for the PR description or the result"
+        do: "Run gh pr view; reuse an OPEN PR (gh pr edit --base when the base differs), create one with gh pr create when none exists, and stop and ask the operator when it is MERGED or CLOSED. Never run gh pr merge and never turn on auto-merge."
+        check: "gh pr view <branch> --json state,baseRefName says OPEN and the correct base"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Steps}
+  - id: body
+    type: REASON
+    goal: "Write a PR body that states the final state of the change."
+    entry_conditions: ["an open PR exists, or the operator asked only to update the description"]
+    exit_conditions: ["body.md exists with What changes, Why and Gotchas, with no private path"]
+    steps:
+      - id: write-parts
+        when: "an open PR exists, including when the operator asked only to update the PR description; skip it when run.remote is null or the operator asked only where the result is"
+        do: "Keep the files out of the tree, in a temporary directory <tmp> from mktemp -d. Read git diff <base>...<branch> and write <tmp>/parts.md grouped by subject with the parts What changes (the final state, in the present tense), Why and Gotchas (write none when empty), with no task id, worker name, commit list, file list, private path or word about the session. Keep text that a person wrote in the old PR body; the script does not copy it, so add it to parts.md."
+        check: "parts.md holds the 3 headings and each has text, and each line of the old body that a person wrote is in parts.md"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Steps}
+      - id: build-body
+        when: "parts.md is written"
+        do: "Save the old body with gh pr view --json body, then run scripts/pr_body.sh --parts <tmp>/parts.md --existing <tmp>/old.md > <tmp>/body.md; add --drop-sections when the parts say all that the sections say, or when a section holds a commit list, a file list or a worker name. Keep text that a person wrote in the old body."
+        check: "the script exits 0, grep for /Users or /home paths prints nothing, wc -c of body.md is below 65536 (else run again with --drop-sections), and the text that a person wrote is still in body.md"
+        needs: [write-parts]
+        optional: true
+        report_skip_reason: true
+        source: {file: scripts/pr_body.sh}
+  - id: update
+    type: ACT
+    goal: "Put the new body on the PR."
+    entry_conditions: ["body.md passed its checks"]
+    exit_conditions: ["the PR body holds the 3 headings"]
+    steps:
+      - id: edit-pr-body
+        when: "body.md passed its checks"
+        do: "Run gh pr edit <number> --body-file <tmp>/body.md."
+        check: "gh pr view <number> --json body shows the What changes, Why and Gotchas headings"
+        needs: [build-body]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Steps}
+  - id: finalize
+    type: FINALIZE
+    goal: "Tell the operator what to merge and run."
+    entry_conditions: ["the PR is updated, or the run has no remote"]
+    exit_conditions: ["the operator has the PR line, run command, files and questions"]
+    steps:
+      - id: print-results
+        when: "the PR is updated, the run has no remote, or the operator asked where the result is"
+        do: "Print PR, Run it, Files and Questions in the given form, with none for an empty list and a path in a checkout that exists. Print the PR line from run.pr_url, and report that the run has no remote when run.remote is null. Never report a push, a gate or a PR without the output of its check, and report a failed command as failed."
+        check: "ls -d exits 0 for each listed path and the run command names a file or target that exists"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Steps}
+      - id: open-deliverable
+        when: "the operator asked to see an HTML, PNG or MP4 deliverable"
+        do: "Run open <file> on macOS or xdg-open <file> on Linux. Without that request, do not open a file."
+        check: "the command exits 0"
+        needs: [print-results]
+        optional: true
+        source: {file: SKILL.md, section: Steps}
+      - id: close-run
+        when: "the operator says that the PR is merged or declined"
+        do: "Run horch ledger run close, or horch ledger run close --pr-declined with a reason when the operator declines the PR."
+        check: "horch ledger run close exits 0"
+        needs: [print-results]
+        optional: true
+        source: {file: SKILL.md, section: After the merge}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names no run close step after the merge, no run without a remote, and no PR in state MERGED or CLOSED."
+    target: close-run
+  - code: untriggered_step
+    severity: low
+    detail: "The open-deliverable step runs only when the operator asks to see a file; no description phrase announces it."
+    target: open-deliverable
+  - code: other
+    severity: low
+    detail: "The skill gives no recovery for a failed git push, a failed gh pr create or a git lfs push that the host refuses; the Rules say only to report the command as failed."
+    target: push-branch
+  - code: other
+    severity: low
+    detail: "The run-without-remote path says to do only steps 1, 2, 7 and 8 but step 7 needs a PR URL; the skill does not say what to print for the PR line."
+    target: print-results

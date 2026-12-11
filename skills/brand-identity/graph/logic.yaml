@@ -1,0 +1,222 @@
+schema_version: 1
+skill: brand-identity
+source_digest: "sha256:95effc42028942f490522c9c3cb8be195b4a818ab18fa029f80f0800de509838"
+kind: workflow
+intent: >-
+  Define or audit a brand and write it down: audit existing assets, write the
+  positioning, find 1 brand idea, set voice and tone, set the visual identity
+  (logo system, color roles, type roles, imagery, icons), write the guidelines
+  document and map brand values to design tokens. Strategy comes before any
+  visual choice. It also runs a consistency audit of copy or design against
+  existing guidelines. Deep branches in the references cover symbol logic by
+  category, logo types and concept methods, industry color cues, identity
+  modes, co-branding, asset naming and the asset approval readiness checklist.
+triggers:
+  - phrase: "define or audit a brand"
+    when: "the task asks for positioning, messaging, voice and tone, logo rules, color or type roles, or imagery style"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write brand guidelines for designers, writers and agents"
+    when: "the task asks for a brand guidelines document"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "check copy or design against the brand"
+    when: "brand material exists and a consistency audit is requested"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "design system needs brand inputs"
+    when: "colors, fonts or UI text tone must come from the brand"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "positioning statement and message tests"
+    when: "the brief needs a value proposition, mission or supporting messages with proof points"
+    depth: 1
+    source: {file: references/voice.md, section: Message architecture}
+  - phrase: "voice spectrums and X not Y traits"
+    when: "the brief needs voice traits, tone per context or a vocabulary list"
+    depth: 1
+    source: {file: references/voice.md, section: Voice and tone}
+  - phrase: "microcopy rules for buttons, errors and empty states"
+    when: "UI text must follow the brand voice"
+    depth: 2
+    source: {file: references/voice.md, section: Microcopy rules for UI}
+  - phrase: "symbol logic by category such as security or finance"
+    when: "the brand needs a core metaphor or symbol direction for its category"
+    depth: 2
+    source: {file: references/visual-identity.md, section: Symbol logic by category}
+  - phrase: "logo type and concept method"
+    when: "the brief needs a wordmark, lettermark, combination mark or a concept for the mark"
+    depth: 2
+    source: {file: references/visual-identity.md, section: "Concept methods (use 1, combine at most 2)"}
+  - phrase: "logo clear space, minimum size and misuse list"
+    when: "the guidelines need logo usage rules"
+    depth: 2
+    source: {file: references/visual-identity.md, section: Clear space and minimum size}
+  - phrase: "co-branding with a partner logo"
+    when: "the brand logo appears next to another logo"
+    depth: 2
+    source: {file: references/visual-identity.md, section: Co-branding}
+  - phrase: "industry color cues and identity modes"
+    when: "the palette or mood needs a starting point from the industry"
+    depth: 2
+    source: {file: references/visual-identity.md, section: Industry cues}
+  - phrase: "asset naming pattern and logo folder"
+    when: "brand files need a naming or storage rule"
+    depth: 2
+    source: {file: references/guidelines-template.md, section: Asset naming and storage}
+  - phrase: "approval readiness before an asset ships"
+    when: "an asset needs a purpose, accessibility, technical and legal check before release"
+    depth: 3
+    source: {file: references/guidelines-template.md, section: Approval readiness (before an asset ships)}
+skill_links:
+  - type: composes_with
+    target: design-imagery
+    when: ["the brief asks for rendered logos, mockups or brand boards"]
+    reason: "SKILL.md sends image generation to design-imagery; brand-identity only defines the rules."
+  - type: composes_with
+    target: design-system
+    when: ["brand colors and fonts must become tokens and components in code"]
+    reason: "SKILL.md sends token and component work to design-system after step 7."
+  - type: composes_with
+    target: art-direction
+    when: ["the brief needs page-level visual direction"]
+    reason: "SKILL.md sends page-level visual direction to art-direction."
+  - type: composes_with
+    target: writing-for-interfaces
+    when: ["UI microcopy needs more detail than the voice microcopy rules"]
+    reason: "writing-for-interfaces owns product text; brand-identity sets the voice it follows."
+  - type: similar_to
+    target: ui-taste
+    reason: "both judge visual quality; ui-taste reviews a UI, brand-identity defines the brand rules behind it."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the product, the audience, the competitors, the existing assets and the required output."
+    entry_conditions: ["a brand task is assigned"]
+    exit_conditions: ["the inputs are collected or the assumptions are stated, and the asset inventory exists"]
+    steps:
+      - id: collect-inputs
+        when: "the brief is received"
+        do: "List the product, audience segments, 3 to 5 competitors, existing assets, legal constraints and the output needed; ask with horch tell orchestrator when a missing fact changes the result, state the assumption and continue; mark unknown facts as placeholders."
+        check: "every input is listed or marked as an assumption; no invented customers, numbers or awards"
+        source: {file: SKILL.md, section: Inputs}
+      - id: audit-existing
+        when: "brand material already exists"
+        do: "Collect every current brand asset and every place the brand appears; note conflicts such as 2 logos, 5 blues or 3 tones."
+        check: "an inventory table with asset, location and status (keep, fix, retire)"
+        needs: [collect-inputs]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: strategy
+    type: REASON
+    goal: "Fix the positioning, the brand idea and the voice before any visual choice."
+    entry_conditions: ["the inputs are known"]
+    exit_conditions: ["positioning passes 5 tests, 1 brand idea sentence exists, voice traits and 3 rewrites exist"]
+    steps:
+      - id: write-strategy
+        when: "the inputs are known and the output includes strategy"
+        do: "Fill the positioning statement, value proposition, mission and 3 to 5 supporting messages with proof points; load references/voice.md (message architecture)."
+        check: "the positioning passes 5 tests: clear, different, credible, relevant, consistent"
+        needs: [collect-inputs]
+        source: {file: SKILL.md, section: Workflow}
+      - id: find-brand-idea
+        when: "the strategy is written"
+        do: "Name 1 core metaphor that connects what the product does to how it looks and sounds; load references/visual-identity.md (brand idea section)."
+        check: "1 sentence exists and every later choice can point back to it"
+        needs: [write-strategy]
+        source: {file: SKILL.md, section: Workflow}
+      - id: define-voice
+        when: "the brand idea is set"
+        do: "Choose 3 to 5 traits as X not Y, place the brand on 4 voice spectrums, write tone per context and a vocabulary list, and rewrite 3 real product strings; load references/voice.md."
+        check: "the 3 rewrites follow the traits, differ from a competitor's copy, and every banned term has a reason"
+        needs: [find-brand-idea]
+        source: {file: SKILL.md, section: Workflow}
+  - id: build
+    type: ACT
+    goal: "Define the visual identity and write the guidelines document."
+    entry_conditions: ["the brand idea sentence exists"]
+    exit_conditions: ["the guidelines file is saved and the token mapping exists"]
+    steps:
+      - id: define-visual-identity
+        when: "the brand idea is set"
+        do: "Define the logo system (type, concept, variants, clear space, minimum sizes, color versions, misuse), color roles, type roles, imagery and iconography; load references/visual-identity.md."
+        check: "the mark reads at 16 px and in 1 color; every text color pair has a measured contrast ratio (4.5:1 text, 3:1 large text and UI); the palette has 1 primary, at most 1 accent, neutrals and status colors"
+        needs: [find-brand-idea]
+        source: {file: SKILL.md, section: Workflow}
+      - id: write-guidelines
+        when: "voice and visual identity are defined"
+        do: "Fill references/guidelines-template.md and save to the path the brief names, otherwise docs/brand-guidelines.md."
+        check: "the quick reference fits on 1 screen, every rule has a do and a don't or a value, and placeholders are marked TODO(owner)"
+        needs: [define-voice, define-visual-identity]
+        source: {file: SKILL.md, section: Workflow}
+      - id: hand-off-to-code
+        when: "the guidelines are written and the product has a UI or code"
+        do: "Map brand colors and fonts to design tokens (primitive and semantic names) and UI voice to microcopy rules for errors, empty states and buttons."
+        check: "a mapping table brand name to token name to value exists; a DESIGN.md, if present, agrees with the guidelines"
+        needs: [write-guidelines]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: audit
+    type: VERIFY
+    goal: "Check surfaces against the guidelines when a review is requested."
+    entry_conditions: ["guidelines exist and the task asks for a review"]
+    exit_conditions: ["a findings table exists, most severe first"]
+    steps:
+      - id: audit-consistency
+        when: "the task asks to review a surface against the guidelines"
+        do: "Check each surface with the consistency checklist (visual, verbal, channels) in references/guidelines-template.md."
+        check: "a findings table with surface, rule, issue, fix and severity, most severe first"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: review-checklist
+        when: "the guidelines are saved"
+        do: "Go through the review checklist: positioning tests, 1 brand idea, voice traits, logo parts, color roles and contrast, type roles, imagery and icon direction, saved guidelines and token mapping."
+        check: "every checklist item is ticked or named as not done"
+        needs: [write-guidelines]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review checklist}
+  - id: recover
+    type: RECOVER
+    goal: "Resolve a conflict or gap that blocks a step."
+    entry_conditions: ["a rule fails, a fact is missing or the existing brand conflicts with the new one"]
+    exit_conditions: ["the conflict is fixed, or the question is sent and an assumption is stated"]
+    steps:
+      - id: fix-failed-rule
+        when: "a check fails, such as contrast under 4.5:1, a mark that fails at 16 px, or positioning that fails a test"
+        do: "Revise the failing choice, or ask with horch tell orchestrator and continue independent steps with the stated assumption."
+        check: "the failed check passes on rerun, or the open question is sent"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Inputs}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report what was produced."
+    entry_conditions: ["the requested output exists"]
+    exit_conditions: ["the report names the output path, open TODO(owner) items and assumptions"]
+    steps:
+      - id: report-output
+        when: "the requested output is done"
+        do: "Report the guidelines path or the findings table, the open TODO(owner) placeholders and every assumption to the orchestrator; sign-off by people happens outside the session."
+        check: "the report names the file path or findings table, the placeholders and the assumptions"
+        needs: [review-checklist]
+        report_skip_reason: true
+        source: {file: references/guidelines-template.md, section: Approval readiness (before an asset ships)}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The asset approval readiness checklist (purpose, accessibility, technical, legal) is only in references/guidelines-template.md; no workflow step or reference line in SKILL.md names it."
+    target: references/guidelines-template.md
+  - code: untriggered_step
+    severity: low
+    detail: "Workflow step 8 (audit) has no condition in the numbered list; only the step title says 'when asked to review', so a worker can run it on every brief or skip it."
+    target: audit-consistency
+  - code: missing_finalize
+    severity: low
+    detail: "The workflow has no final report step. Only the template ends with 'Report readiness to the orchestrator with the findings table'."
+    target: report-output
+  - code: other
+    severity: low
+    detail: "SKILL.md names design-imagery, design-system and art-direction 'if available' but gives no fallback for when the skill is absent."
+    target: SKILL.md

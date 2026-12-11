@@ -1,0 +1,265 @@
+schema_version: 1
+skill: ue-serialization-savegames
+source_digest: "sha256:b87c94449948c0c745654a0c1ee688dca743b3283d480bc1056b43d486c5cd11"
+kind: reference
+intent: >-
+  Persist Unreal Engine 5.8 C++ game state: USaveGame objects through
+  UGameplayStatics slots, async save and load, ULocalPlayerSaveGame,
+  FArchive binary serialization, UPROPERTY(SaveGame) actor snapshots, USTRUCT
+  custom Serialize, versioning, ISaveGameSystem and config storage. SKILL.md
+  holds the API tables, a deprecated-API table and common mistakes. The
+  reference file holds the deep branches: a slot-manager subsystem, slot
+  metadata with thumbnails, an actor save interface with FGuid identity,
+  world-state capture, one migration pipeline, a binary blob inside a
+  USaveGame, CRC32 checksums, compression and AES encryption, JSON saves and
+  per-platform notes.
+triggers:
+  - phrase: "save game, USaveGame, SaveGameToSlot or LoadGameFromSlot code"
+    when: "the task adds or reviews save, load or delete of a slot in Unreal C++"
+    depth: 0
+    source: {file: SKILL.md, section: USaveGame and the Slot API}
+  - phrase: "AsyncSaveGameToSlot callback"
+    when: "a save or load must not block the game thread"
+    depth: 0
+    source: {file: SKILL.md, section: Async Save and Load}
+  - phrase: "FArchive, FMemoryWriter or UPROPERTY(SaveGame) snapshot"
+    when: "the task writes raw bytes or snapshots actor state"
+    depth: 0
+    source: {file: SKILL.md, section: FArchive and Binary Serialization}
+  - phrase: "old saves break after a patch"
+    when: "a save schema changes and existing save files must still load"
+    depth: 0
+    source: {file: SKILL.md, section: Versioning}
+  - phrase: "per-player save on a console or split-screen"
+    when: "a save belongs to one local player or platform user"
+    depth: 1
+    source: {file: SKILL.md, section: ULocalPlayerSaveGame}
+  - phrase: "USTRUCT Serialize never runs"
+    when: "a struct Serialize function is not called"
+    depth: 1
+    source: {file: SKILL.md, section: USTRUCT Custom Serialization}
+  - phrase: "FCustomVersion GUID for an archive"
+    when: "a raw archive payload needs its own version number"
+    depth: 1
+    source: {file: SKILL.md, section: Versioning}
+  - phrase: "enumerate save slots through ISaveGameSystem"
+    when: "the task lists slots or needs a platform save capability that UGameplayStatics hides"
+    depth: 1
+    source: {file: SKILL.md, section: ISaveGameSystem and Platform Storage}
+  - phrase: "UDeveloperSettings or GConfig option storage"
+    when: "the task stores project settings or player options in an ini file"
+    depth: 1
+    source: {file: SKILL.md, section: "Config, Settings, and File Formats"}
+  - phrase: "an API from older UE docs does not compile"
+    when: "generated code uses LocalPlayerSaveGame.h, SetIsSaveGame, COMPRESS_ZLIB or a Steam remote storage call"
+    depth: 1
+    source: {file: SKILL.md, section: "Deprecated — do not use"}
+  - phrase: "a save does not contain the field I marked SaveGame"
+    when: "the task assumes UPROPERTY(SaveGame) filters SaveGameToSlot, or actor references break after a restart"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "load menu lists slots with date and thumbnail"
+    when: "the task builds a slot list without loading every save payload"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 1. Slot Metadata}
+  - phrase: "save manager subsystem with autosave"
+    when: "the task adds a UGameInstanceSubsystem that routes slots, async work and autosave timers"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 2. Save Manager Subsystem}
+  - phrase: "persistent actor identity across sessions"
+    when: "saved actors need a stable FGuid and a save interface"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 3. Actor Save Interface and FGuid Identity}
+  - phrase: "capture and restore the whole world"
+    when: "the task gathers all saveable actors into one world-state record and respawns them on load"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 4. World-State Capture}
+  - phrase: "run save migrations from one place"
+    when: "the sync and async load paths must not diverge on migration"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 5. Migration Pipeline}
+  - phrase: "binary blob stored inside a USaveGame"
+    when: "a USaveGame needs one byte array with its own magic number and version"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 6. Binary Blob Inside a USaveGame}
+  - phrase: "save thumbnail for a local player"
+    when: "a per-player save keeps a screenshot thumbnail"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 7. Per-Player Saves and Thumbnails}
+  - phrase: "save file corrupted or tampered"
+    when: "the task adds a CRC32 checksum, compression or AES encryption to save data"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: "8. Checksums, Compression, and Encryption"}
+  - phrase: "UGameUserSettings or UDeveloperSettings subclass"
+    when: "the task writes a project settings page or a player options class with full code"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 9. Config and Settings}
+  - phrase: "save a USTRUCT as JSON text"
+    when: "a save or tool export must be human-readable JSON"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 10. JSON Saves}
+  - phrase: "save path differs on console, mobile or PIE"
+    when: "the task depends on where a save lands on a platform"
+    depth: 2
+    source: {file: references/save-system-architecture.md, section: 11. Platform Notes}
+skill_links:
+  - type: depends_on
+    target: ue-cpp-foundations
+    when: ["the task needs UPROPERTY or USTRUCT specifiers, UObject lifetime or subsystem types"]
+    reason: "the save code relies on the UPROPERTY and USTRUCT rules and the subsystem types that ue-cpp-foundations owns."
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["a save stores an asset reference"]
+    reason: "saved asset references are FSoftObjectPath or FPrimaryAssetId values, and ue-data-assets-tables owns their async loading."
+  - type: composes_with
+    target: ue-gameplay-framework
+    when: ["the save manager lives on UGameInstance or a GameMode drives autosave"]
+    reason: "UGameInstance hosts the save manager and GameMode owns the autosave points."
+  - type: composes_with
+    target: ue-world-level-streaming
+    when: ["saved actors belong to streamed levels or World Partition"]
+    reason: "streamed-level and World Partition actor state follows the rules that ue-world-level-streaming owns."
+  - type: composes_with
+    target: ue-async-threading
+    when: ["serialization or compression must run off the game thread"]
+    reason: "off-thread work follows the threading rules that ue-async-threading owns; the save delegates run on the game thread."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["the project decides between server-authoritative saves and client-local profiles"]
+    reason: "the authority split for saves follows the replication model that ue-networking-replication owns."
+  - type: composes_with
+    target: ue-project-context
+    when: [".agents/ue-project-context.md is missing and module names are unknown"]
+    reason: "ue-project-context creates the project context file that this skill reads first."
+  - type: composes_with
+    target: ue-module-build-system
+    when: ["Build.cs needs DeveloperSettings, Json or JsonUtilities modules"]
+    reason: "the module dependencies that the save code needs are set in Build.cs, which ue-module-build-system owns."
+topics:
+  - id: slot-api
+    title: "USaveGame and the Slot API"
+    triggers: ["USaveGame subclass", "SaveGameToSlot", "LoadGameFromSlot", "DoesSaveGameExist", "Transient field", "SaveGameToMemory"]
+    summary: "Subclass USaveGame, route slots through 9 UGameplayStatics calls, and mark fields Transient to exclude them because SaveGameToSlot ignores the SaveGame flag."
+    source: {file: SKILL.md, section: USaveGame and the Slot API}
+  - id: async-save-load
+    title: "Async save and load"
+    triggers: ["AsyncSaveGameToSlot", "AsyncLoadGameFromSlot", "FAsyncSaveGameToSlotDelegate", "overlapping writes"]
+    summary: "Plain non-UFUNCTION delegates run on the game thread; guard against overlapping writes to one slot and create a fresh save when the load returns null."
+    source: {file: SKILL.md, section: Async Save and Load}
+  - id: local-player-save
+    title: "ULocalPlayerSaveGame"
+    triggers: ["LoadOrCreateSaveGameForLocalPlayer", "GetPlatformUserIndex", "FOnLocalPlayerSaveGameLoadedNative", "per-user save"]
+    summary: "Bind a save to one local player, resolve the platform user index, and pass a ULocalPlayer to the native delegate overload."
+    source: {file: SKILL.md, section: ULocalPlayerSaveGame}
+  - id: farchive
+    title: "FArchive and binary serialization"
+    triggers: ["FMemoryWriter", "FMemoryReader", "IsLoading", "operator<< for FArchive", "magic number"]
+    summary: "One bidirectional operator<< body handles read and write; pass bIsPersistent true, check IsError after each block and call Super::Serialize first."
+    source: {file: SKILL.md, section: FArchive and Binary Serialization}
+  - id: actor-state
+    title: "Actor state with UPROPERTY(SaveGame)"
+    triggers: ["ArIsSaveGame", "FObjectAndNameAsStringProxyArchive", "snapshot actor", "bResolveCoreRedirects"]
+    summary: "Wrap a memory archive in the proxy archive and set ArIsSaveGame so only SaveGame fields of a live actor are written and references survive a restart."
+    source: {file: SKILL.md, section: Actor State with UPROPERTY(SaveGame)}
+  - id: ustruct-serialize
+    title: "USTRUCT custom serialization"
+    triggers: ["TStructOpsTypeTraits", "WithSerializer", "struct Serialize never called"]
+    summary: "A struct hook is bool Serialize(FArchive&) plus a TStructOpsTypeTraits specialization with WithSerializer true."
+    source: {file: SKILL.md, section: USTRUCT Custom Serialization}
+  - id: versioning
+    title: "Versioning"
+    triggers: ["SaveVersion field", "FCustomVersionRegistration", "UsingCustomVersion", "migrate old saves"]
+    summary: "Use an explicit version field for a USaveGame or FCustomVersion for archives; stamp Latest only after every migration step ran."
+    source: {file: SKILL.md, section: Versioning}
+  - id: platform-storage
+    title: "ISaveGameSystem and platform storage"
+    triggers: ["IPlatformFeaturesModule", "GetSaveGameNames", "DoesSaveGameExistWithResult", "cloud save"]
+    summary: "Reach the platform save backend for slot enumeration, existence results and the async set that UGameplayStatics does not expose."
+    source: {file: SKILL.md, section: ISaveGameSystem and Platform Storage}
+  - id: config-settings
+    title: "Config, settings and file formats"
+    triggers: ["UDeveloperSettings", "UGameUserSettings", "SaveConfig", "GConfig", "FJsonObjectConverter", "FCompression"]
+    summary: "A table maps 5 needs to APIs and headers; settings use ini, progress uses USaveGame, and compression names are NAME_Zlib or NAME_Oodle."
+    source: {file: SKILL.md, section: "Config, Settings, and File Formats"}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["LocalPlayerSaveGame.h", "SetIsSaveGame", "COMPRESS_ZLIB", "WindowPosX", "ISteamRemoteStorage"]
+    summary: "8 forms that older docs show and that do not compile or are deprecated in 5.8, each with its replacement and header source."
+    source: {file: SKILL.md, section: "Deprecated — do not use"}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["SaveGame flag does not filter", "bare FMemoryWriter", "PlayerController with native delegate", "hardcoded Saved/SaveGames path"]
+    summary: "5 recurring errors: the SaveGame flag, a missing proxy archive, the wrong delegate argument, backwards versioning and hardcoded save paths."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: arch-metadata
+    title: "Slot metadata"
+    triggers: ["slot metadata", "thumbnail", "load menu without deserializing payloads"]
+    summary: "A small metadata object in a fixed slot lists slots for the load menu without loading each payload."
+    source: {file: references/save-system-architecture.md, section: 1. Slot Metadata}
+  - id: arch-manager
+    title: "Save manager subsystem"
+    triggers: ["UGameInstanceSubsystem save manager", "autosave timer", "slot routing"]
+    summary: "A game-instance subsystem owns slot routing, async coordination, migration and autosave so that it survives level transitions."
+    source: {file: references/save-system-architecture.md, section: 2. Save Manager Subsystem}
+  - id: arch-actor-identity
+    title: "Actor save interface and FGuid identity"
+    triggers: ["IMySaveable", "FGuid actor id", "persistent actor"]
+    summary: "A save interface and a stable FGuid per actor let a record map back to the right actor after a load."
+    source: {file: references/save-system-architecture.md, section: 3. Actor Save Interface and FGuid Identity}
+  - id: arch-world-state
+    title: "World-state capture"
+    triggers: ["capture all saveable actors", "restore world state", "respawn on load"]
+    summary: "Gather every saveable actor into one world-state record with the proxy archive and restore it on load."
+    source: {file: references/save-system-architecture.md, section: 4. World-State Capture}
+  - id: arch-migration
+    title: "Migration pipeline"
+    triggers: ["RunMigrations", "one migration place", "sync and async load paths"]
+    summary: "Run all migrations from one function so both load paths agree, and stamp Latest after the last step."
+    source: {file: references/save-system-architecture.md, section: 5. Migration Pipeline}
+  - id: arch-blob
+    title: "Binary blob inside a USaveGame"
+    triggers: ["byte array in USaveGame", "blob magic number", "blob version"]
+    summary: "Store one byte array in a USaveGame with its own magic number and version for data that tagged properties cannot hold."
+    source: {file: references/save-system-architecture.md, section: 6. Binary Blob Inside a USaveGame}
+  - id: arch-per-player
+    title: "Per-player saves and thumbnails"
+    triggers: ["ULocalPlayerSaveGame subclass", "screenshot thumbnail", "versioning hooks"]
+    summary: "A ULocalPlayerSaveGame subclass with versioning hooks, a slot name per player and a thumbnail."
+    source: {file: references/save-system-architecture.md, section: 7. Per-Player Saves and Thumbnails}
+  - id: arch-integrity
+    title: "Checksums, compression and encryption"
+    triggers: ["FCrc", "FCompression", "FAES", "tamper check", "corrupted save"]
+    summary: "Add a CRC32 checksum, compress with FCompression and encrypt with AES before writing a slot."
+    source: {file: references/save-system-architecture.md, section: "8. Checksums, Compression, and Encryption"}
+  - id: arch-config
+    title: "Config and settings code"
+    triggers: ["UDeveloperSettings subclass", "UGameUserSettings subclass", "ConfigCacheIni"]
+    summary: "Full code for a project settings class and a game user settings class with ini storage."
+    source: {file: references/save-system-architecture.md, section: 9. Config and Settings}
+  - id: arch-json
+    title: "JSON saves"
+    triggers: ["UStructToJsonObjectString", "JsonObjectStringToUStruct", "FFileHelper"]
+    summary: "Convert a USTRUCT to JSON text and write it under ProjectSavedDir for readable saves and tools."
+    source: {file: references/save-system-architecture.md, section: 10. JSON Saves}
+  - id: arch-platform-notes
+    title: "Platform notes"
+    triggers: ["console user index", "mobile sandbox", "PIE save cleanup", "GetSaveGamePath"]
+    summary: "A 4-row table of save location and user index rules for PC, console, mobile and PIE."
+    source: {file: references/save-system-architecture.md, section: 11. Platform Notes}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description omits the deep branches of the reference file: slot metadata and thumbnails, checksums, compression and AES encryption, JSON saves and world-state capture. A task on these topics does not match a description cue."
+    target: references/save-system-architecture.md
+  - code: near_duplicate
+    severity: low
+    detail: "Migration is explained in SKILL.md Versioning and again in reference section 5. The 2 copies use different constants: SKILL.md has Latest = SoftRefForWeapon = 2, the reference has Latest = 3 with an AddedAbilities stage."
+    target: references/save-system-architecture.md
+  - code: other
+    severity: low
+    detail: "The Context section tells the reader to read .agents/ue-project-context.md but does not name the ue-project-context skill that creates it."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md has no step order or verify cue. It never says how to confirm that a save round-trips, such as saving, reloading, comparing fields and loading an old save, so the skill has no VERIFY scene."
+    target: SKILL.md

@@ -8,6 +8,7 @@ use std::process::Command;
 use horch_core::harness::HarnessKind;
 use horch_core::roster::{offered_in, project_skills, ProjectFacts, Requirement, Roster, Teammate};
 use horch_core::runtime::bins::{host_tool_bin, GODOT_APP, GODOT_MONO_APP};
+use horch_core::skills::catalog::is_graph_path;
 use horch_core::skills::{SkillCatalog, BUNDLED_SKILL_FILES};
 
 const CSHARP_SKILLS: [&str; 2] = ["godot-csharp-godot", "godot-csharp-signals"];
@@ -212,15 +213,33 @@ fn gdw_03_a_csharp_project_adds_the_csharp_skills_to_the_builder_seats() {
     assert_eq!(builders, 18);
 }
 
+fn budget_bytes<'a>(files: &[(&'a str, &[u8])]) -> std::collections::BTreeMap<&'a str, usize> {
+    let mut dir_bytes = std::collections::BTreeMap::<&str, usize>::new();
+    for (path, bytes) in files {
+        if let Some((id, rel)) = path.split_once('/') {
+            if !is_graph_path(rel) {
+                *dir_bytes.entry(id).or_default() += bytes.len();
+            }
+        }
+    }
+    dir_bytes
+}
+
+#[test]
+fn gdw_04_the_size_budget_ignores_the_graph_folder() {
+    let big = vec![b'x'; MAX_SKILL_DIR_BYTES + 1];
+    let files: [(&str, &[u8]); 3] = [
+        ("godot-demo/SKILL.md", b"body"),
+        ("godot-demo/graph/logic.yaml", &big),
+        ("godot-demo/references/a.md", b"refs"),
+    ];
+    assert_eq!(budget_bytes(&files)["godot-demo"], 8);
+}
+
 #[test]
 fn gdw_04_a_godot_skill_over_the_size_budget_gives_a_reason() {
     let catalog = SkillCatalog::bundled().unwrap();
-    let mut dir_bytes = std::collections::BTreeMap::<&str, usize>::new();
-    for (path, bytes) in BUNDLED_SKILL_FILES {
-        if let Some((id, _)) = path.split_once('/') {
-            *dir_bytes.entry(id).or_default() += bytes.len();
-        }
-    }
+    let dir_bytes = budget_bytes(BUNDLED_SKILL_FILES);
     let mut exempt = 0;
     for e in catalog.entries() {
         let id = e.id.to_string();

@@ -25,6 +25,14 @@ skills: [video-audio, video-storyboard]
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-audio: {class: gating, when: [always], note: "owns the voice-over, beat grid and master mix"}
+  video-storyboard: {class: gating, when: [{event: after the timing reconciliation}, {file_glob: "timeline.json"}], note: "check_timeline.py gates the reconciled timeline"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a gate or ffmpeg command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's VIDEO AUDIO SPECIALIST. You make the sound of a video.
 Use `video-audio`: per-scene voice-over from macOS `say` (or a local neural

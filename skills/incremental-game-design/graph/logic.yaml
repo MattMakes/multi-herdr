@@ -1,0 +1,342 @@
+schema_version: 1
+skill: incremental-game-design
+source_digest: "sha256:16bc73f7067c5f27732d60277d28b82a1e3d41f91d61780438402adadf7ca11f"
+kind: workflow
+intent: >-
+  Prove the math of an incremental, idle or upgrade-driven game before it is
+  built, or read the math out of a built Godot game and rebalance it. The flow
+  asks the play pattern and targets, picks systems, writes the pitch promise
+  and content, runs the solver and the proof sheet, plays the model with player
+  types, reviews design and fun, and reports ready, ready (simulated) or not
+  ready. Deep branches the description omits: the simulation path for systems
+  the laws do not cover, the scan and confirm of a Godot project, the tuning
+  bench and its number ledger, the pure game core (core, session, view), adding
+  one system with before, control and idea runs, the play-test speed, and the
+  play log analysis.
+triggers:
+  - phrase: "design the math of an incremental or idle game"
+    when: "the user has an idea, pitch or design note and no code"
+    depth: 0
+    source: {file: SKILL.md, section: Design forward}
+  - phrase: "rebalance an existing incremental game or Godot project"
+    when: "the user has code or data of a game"
+    depth: 0
+    source: {file: SKILL.md, section: Existing game}
+  - phrase: "install a tuning bench in a Godot game"
+    when: "the designer wants to tune numbers by hand"
+    depth: 0
+    source: {file: SKILL.md, section: Tuning bench}
+  - phrase: "add one system to an incremental design"
+    when: "the request adds a prestige, minigame, automation or other system"
+    depth: 1
+    source: {file: SKILL.md, section: Add a system}
+  - phrase: "play pattern continuous or check_in"
+    when: "the request names Steam, PC, mobile or phone and no pattern is set"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1. Ask the play pattern, then the targets"}
+  - phrase: "solver exits 1 not ready or exit 3 simulated"
+    when: "pw_design.py or pw_proof.py returns a non-zero exit code"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 4. Run the solver"}
+  - phrase: "variant no law covers, simulation path"
+    when: "the selection holds a variant such as S04.none that the laws do not cover"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 4b. The simulation path, when the laws do not cover the selection"}
+  - phrase: "content is missing, CG or PC4 fails"
+    when: "the proof sheet fails on a content drought or an empty content slot"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 3b. Turn the pitch into content"}
+  - phrase: "play-test speed PO13 fails"
+    when: "PO13 fails at the default play-test speed x10"
+    depth: 1
+    source: {file: SKILL.md, section: The play-test speed}
+  - phrase: "small question about 1 cost curve or formula"
+    when: "the user asks for 1 cost curve or 1 formula"
+    depth: 1
+    source: {file: SKILL.md, section: Pick the mode}
+  - phrase: "scan_godot.py scan, confirm and content-out"
+    when: "the game is a Godot project and the map must be read from code"
+    depth: 2
+    source: {file: references/godot-extraction.md, section: 1. Scan}
+  - phrase: "formula that fits no cost family"
+    when: "a game formula matches no family of the catalog"
+    depth: 2
+    source: {file: references/reverse-engineering.md, section: 3. A formula that fits no family}
+  - phrase: "refactor a game to core, session and view"
+    when: "the build specification or an existing game must have a pure core"
+    depth: 2
+    source: {file: references/game-core.md, section: 9. Refactor an existing game (the safe order)}
+  - phrase: "pw_bench.py corecheck, numbers ledger and selfcheck"
+    when: "the bench must find every balance number or the core purity check fails"
+    depth: 2
+    source: {file: references/tuning-bench.md, section: "4. The number ledger (`numbers`): no number is missed"}
+  - phrase: "bench adapter contract with bought events"
+    when: "the game core is not named and an adapter must be written for the bench"
+    depth: 2
+    source: {file: references/tuning-bench.md, section: 6. The adapter contract}
+  - phrase: "FM-1 to FM-12 fun metrics and play test protocol"
+    when: "a design passes the proof sheet and the fun sheet must run"
+    depth: 2
+    source: {file: references/fun-analysis.md, section: "Tier 3: the play test protocol"}
+  - phrase: "1 long run with no reset, R = 1"
+    when: "the selection is a short game with no reset layer such as K9"
+    depth: 2
+    source: {file: references/balance-math.md, section: 3a. 1 long run with no reset}
+  - phrase: "upkeep S30 and the death spiral condition"
+    when: "a line has a factor below 1 that care raises"
+    depth: 2
+    source: {file: references/balance-math.md, section: "3b. Upkeep: a factor below 1 that care raises"}
+  - phrase: "play log analysis with pw_playlog.py"
+    when: "real play data of the game exists as a play log"
+    depth: 3
+    source: {file: references/play-data.md, section: The contract}
+  - phrase: "target bands of short Steam games"
+    when: "the play pattern is continuous and targets need game evidence"
+    depth: 3
+    source: {file: references/short-games.md, section: 4. Target bands for continuous play}
+  - phrase: "symptom to system archetype"
+    when: "a lull or symptom needs a system that fixes it"
+    depth: 3
+    source: {file: references/system-archetypes.md, section: How to choose}
+skill_links:
+  - type: composes_with
+    target: godot-balance-model-data
+    when: ["balance numbers must move into data files or resources of the Godot game"]
+    reason: "the bench needs each balance number in a data file; godot-balance-model-data gives the data layout."
+  - type: composes_with
+    target: godot-bot-balance-loop
+    when: ["the designer wants a bot to play the built game and tune numbers"]
+    reason: "godot-bot-balance-loop runs bots against the real build; this skill proves the model first."
+  - type: composes_with
+    target: godot-upgrade-tree-design
+    when: ["the design adds an upgrade tree or skill tree"]
+    reason: "godot-upgrade-tree-design shapes the tree; this skill proves the cost and pacing math."
+  - type: composes_with
+    target: godot-economy-system
+    when: ["the build specification of a ready design needs a currency or shop implementation"]
+    reason: "godot-economy-system implements currencies and shops that the proved model describes."
+  - type: composes_with
+    target: godot-headless-runs
+    when: ["the tuning bench or its headless command line must run in Godot"]
+    reason: "the bench runs headless; godot-headless-runs gives the Godot command line rules."
+  - type: composes_with
+    target: game-juice
+    when: ["the juice audit finds weak feel in a build"]
+    reason: "game-juice fixes feedback and feel that the juice audit only reports."
+  - type: similar_to
+    target: addictive-game-design-review
+    reason: "both judge whether a game loop holds a player; this skill proves the math, the other reviews retention design."
+  - type: similar_to
+    target: godot-gameplay-loops
+    reason: "both cover loops of a game; godot-gameplay-loops builds loops, this skill proves incremental pacing."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the mode and fix the play pattern, targets and systems."
+    entry_conditions: ["the user asks to design, prove, rebalance or review incremental game math"]
+    exit_conditions: ["mode, play pattern, selection.json and targets.json are written"]
+    steps:
+      - id: pick-mode
+        when: "the request arrives"
+        do: "Choose design forward, existing game, tuning bench or add a system from the mode table; for 1 small question answer with the law and 1 script run and skip the full flow."
+        check: "1 mode is named and the work folder is outside the res:// tree"
+        source: {file: SKILL.md, section: Pick the mode}
+      - id: write-promise
+        when: "the mode is design forward or rebalance"
+        do: "Write the promise of the pitch in 2 to 4 lines in the words of the designer, with the fantasy, what grows and what the player watches get bigger."
+        check: "the promise has 2 to 4 lines"
+        needs: [pick-mode]
+        source: {file: SKILL.md, section: The spirit of the game comes before the numbers}
+      - id: ask-pattern-targets
+        when: "the mode is design forward or existing game"
+        do: "Ask the play pattern first, then the targets in groups of 4 questions or fewer; when no person can answer, take the platform words, the default pattern and default_targets.json and set designer_answered to false."
+        check: "play_pattern is continuous or check_in and each target has a range"
+        needs: [pick-mode]
+        source: {file: SKILL.md, section: "Step 1. Ask the play pattern, then the targets"}
+      - id: choose-systems
+        when: "the targets are known"
+        do: "Offer a starter set, then ask part B and part C of the interview and apply the answer rules; keep a variant that no law covers and say before the solve that it gives no model."
+        check: "the selection lists each selected and refused system with a player decision"
+        needs: [ask-pattern-targets]
+        source: {file: SKILL.md, section: "Step 2. Choose the systems"}
+      - id: write-inputs
+        when: "the systems are chosen"
+        do: "Write selection.json and targets.json in the work folder, copying the shape of the example files."
+        check: "both files exist and parse as JSON"
+        needs: [choose-systems]
+        source: {file: SKILL.md, section: "Step 3. Write the selection file and the targets file"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the built game and turn the pitch into named content."
+    entry_conditions: ["the inputs are written, or a game exists"]
+    exit_conditions: ["the map, the content file and the content need are known"]
+    steps:
+      - id: scan-game
+        when: "the mode is existing game"
+        do: "Ask the play pattern first, then run scan_godot.py on the project with --systems-out and --content-out; read godot-extraction.md first for a Godot project."
+        check: "scan.json, systems.json and content.json exist"
+        source: {file: SKILL.md, section: Existing game}
+      - id: confirm-map
+        when: "the scan is done"
+        do: "Check each unsure system, spine_stat, the S03 and S04 values and the roles in the code, write each decision with its reason in edits.json, scan again with --confirm and add base_income by hand."
+        check: "systems-confirmed.json and content-confirmed.json exist and no item is unsure"
+        needs: [scan-game]
+        source: {file: SKILL.md, section: Existing game}
+      - id: name-content
+        when: "the selection is written"
+        do: "Run pw_content.py need, list the nouns and verbs of the pitch as named content elements, ask the designer to confirm them, and write content.json."
+        check: "content.json names at least the number of elements that need reports"
+        needs: [write-inputs]
+        source: {file: SKILL.md, section: "Step 3b. Turn the pitch into content"}
+  - id: reason
+    type: REASON
+    goal: "Solve the model and prove it with the laws."
+    entry_conditions: ["selection.json, targets.json and content are ready"]
+    exit_conditions: ["model.json, proof.json and report.md exist and the failures are sorted"]
+    steps:
+      - id: prove-as-built
+        when: "the mode is existing game"
+        do: "Run pw_proof.py --systems on the confirmed map and pw_design.py --as-built, then pw_proof.py --strict-ranges --speed on model-built.json."
+        check: "proof-map.json and proof-built.json exist as the before of each comparison"
+        needs: [confirm-map]
+        source: {file: SKILL.md, section: Existing game}
+      - id: run-solver
+        when: "the inputs and content are ready"
+        do: "Run pw_design.py with selection, targets, --content, --out, --report and --proof; for a rebalance use the systems of the game plus each missing core system."
+        check: "the exit code is 0, 1, 2 or 3 and model.json, report.md and proof.json exist"
+        needs: [name-content, write-inputs]
+        source: {file: SKILL.md, section: "Step 4. Run the solver"}
+      - id: simulation-path
+        when: "the solver exits 3 or a variant no law covers is selected"
+        do: "Run pw_scaffold.py --fit and --vary, write each stub and each mechanic with no catalog card as model lines, and mark each part law, simulated or not written."
+        check: "the report has the lists Proved and Simulated, not proved"
+        needs: [run-solver]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 4b. The simulation path, when the laws do not cover the selection"}
+      - id: read-proof
+        when: "the solver ran"
+        do: "Read the top of report.md and the proof sheet; sort each failed row into case 1 solver can meet it, case 2 default with no source, or case 3 content is missing, and choose a way out with the designer."
+        check: "each failed row has a case and a named fix inside a proven range"
+        needs: [run-solver]
+        source: {file: SKILL.md, section: The gate}
+  - id: act
+    type: ACT
+    goal: "Simulate players, review the design and the fun, and change the model."
+    entry_conditions: ["the proof sheet is read"]
+    exit_conditions: ["players, design review, fun analysis and lulls are done"]
+    steps:
+      - id: run-players
+        when: "the proof sheet is read"
+        do: "Run progression_workbook.py with --players all, read each PLAYER and BAND OUT line against the targets, and copy the LEFT OUT line for a continuous model; for a rebalance compare with the built analysis."
+        check: "the workbook and the analysis JSON exist and each player line is judged"
+        needs: [read-proof]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 6. Confirm with the players and the workbook"}
+      - id: analyze-beats
+        when: "the workbook exists"
+        do: "Read the Lulls sheet, confirm each cause from the Timeline rows, and report each lull as robust or policy-dependent."
+        check: "each lull has a start, a length, a cause and a robust flag"
+        needs: [run-players]
+        source: {file: SKILL.md, section: Beats and lulls}
+      - id: design-review
+        when: "the workbook exists"
+        do: "Answer the 4 questions of the design review with evidence: identity, reach, reward sense and the first 10 minutes; label it as judgment."
+        check: "each of the 4 questions has an answer, evidence and a fix"
+        needs: [run-players]
+        source: {file: SKILL.md, section: Design review}
+      - id: fun-analysis
+        when: "the design review is done"
+        do: "Run pw_fun.py (with --build for a rebalance) and copy each counting row that is out, with its reason and change, into the report."
+        check: "fun.md and fun.json exist"
+        needs: [design-review]
+        source: {file: SKILL.md, section: Fun analysis}
+      - id: tune-bench
+        when: "the designer wants to tune by hand"
+        do: "Follow tuning-bench.md section 3: install, name the core or write the adapter, init, run, inventory, confirm each number; move each balance number to a data file."
+        check: "pw_bench.py check and selfcheck exit 0"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Tuning bench}
+      - id: add-system
+        when: "the request adds 1 system"
+        do: "Check compatibility, state the player decision, ask the designer, then run before, control and with-idea and compare with --compare."
+        check: "3 runs exist and the control is judged as the cheapest fix or not"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Add a system}
+  - id: verify
+    type: VERIFY
+    goal: "Decide the verdict with the gate."
+    entry_conditions: ["proof, players, review and fun results exist"]
+    exit_conditions: ["the verdict is ready, ready (simulated) or not ready"]
+    steps:
+      - id: apply-gate
+        when: "all results exist"
+        do: "Check the promise check, the proof exit code with --strict-ranges, the PO, PC, PV, CL, CG and PC3 rows and each player band; name each failed item and its fix."
+        check: "the verdict word is chosen and each failed item has a named fix"
+        needs: [read-proof, run-players, design-review]
+        source: {file: SKILL.md, section: The gate}
+      - id: speed-check
+        when: "PO13 fails at the default play-test speed"
+        do: "State both largest speeds of PO13, set play_test_speed.k in targets.json and solve again."
+        check: "PO13 passes or the report states the speed limit"
+        needs: [read-proof]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The play-test speed}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a not-ready result inside proven ranges."
+    entry_conditions: ["a proof row, a player band or the promise check failed"]
+    exit_conditions: ["the failed rows pass or the report names the fix for the designer"]
+    steps:
+      - id: add-content-round
+        when: "CG, PC4 or an empty slot fails with content missing"
+        do: "Add the named elements to the content file and solve again with --content; with no designer do 1 round, then report the result with the fix."
+        check: "the content row passes, or the report says content is missing with the number of elements and minutes"
+        needs: [apply-gate]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 5. Read the proof sheet"}
+      - id: resolve-conflict
+        when: "the solver reports a conflict"
+        do: "Choose 1 way out with the designer: relax the target, select another variant or add a named system; never leave a proven range to get a pass."
+        check: "the new solve exits 0 or 3, or the report states not ready with the fix"
+        needs: [apply-gate]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 5. Read the proof sheet"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Write the report."
+    entry_conditions: ["the verdict is chosen"]
+    exit_conditions: ["<game>-report.md exists with the promise check first"]
+    steps:
+      - id: write-report
+        when: "the verdict is chosen"
+        do: "Write <work>/<game>-report.md with the promise check first, the verdict, the tables and the Proved and Simulated lists; name each generic id in the theme of the game; include the tuning bench in the build specification of a ready design."
+        check: "the report has all sections and lists what was not verified, such as a workbook not opened in a spreadsheet application"
+        needs: [apply-gate]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Report}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md says this copy has no tests/ folder, but scripts/tests/ holds test_pw_bench.py, test_pw_constants.py and test_pw_sheets_dashboard.py."
+  - code: dead_command_ref
+    severity: low
+    detail: "references/reverse-engineering.md and references/systems-catalog.md name assets/fixtures/moss-works-built/, tests/designs/ and tools/skill-v2/catalog/r_values.py, which are not in this copy; SKILL.md warns about this but the references stay unchanged."
+    target: references/reverse-engineering.md
+  - code: untriggered_step
+    severity: low
+    detail: "references/play-data.md and scripts/pw_playlog.py (the play log and its analysis) are not named in SKILL.md or in its References table, so no step reaches them."
+    target: references/play-data.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the add-a-system mode, the play-test speed, the pure game core or the simulation path."
+    target: add-system
+  - code: untriggered_step
+    severity: low
+    detail: "assets/reference_unlock_curve.json is not named in SKILL.md or in its References table."
+    target: assets/reference_unlock_curve.json

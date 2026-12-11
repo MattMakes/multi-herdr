@@ -1,0 +1,143 @@
+schema_version: 1
+skill: pre-flight
+source_digest: "sha256:43f4ff68b9533b9ddaff84057f4fa6aa66573701c8f8c9593ca22cf4a516cf35"
+kind: procedure
+intent: >-
+  Check an implementation plan against the real repository before dependent
+  work starts. It reviews 6 categories (wiring, preservation, contracts,
+  configuration, domain values, credentials), checks that startup and
+  integration checks exist, checks that every requirement maps to an
+  executable check, writes a PASS/WARN/FAIL report, and concludes CLEAR or HOLD.
+  It also covers rewrites (runtime parity against static inference), missing
+  external access (an evidence gap, not a failure), and worker coordination
+  with horch tell orchestrator instead of an interactive approval step.
+triggers:
+  - phrase: "verify the plan before executing it"
+    when: "a plan or design exists and dependent implementation has not started"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "check wiring, contracts, preservation, configuration and prerequisites against source"
+    when: "the plan changes code that other code calls, registers or configures"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rewrite or migration of an existing implementation"
+    when: "the plan replaces an original implementation and needs runtime parity evidence"
+    depth: 1
+    source: {file: SKILL.md, section: Pre Flight}
+  - phrase: "service plan without local startup or integration checks"
+    when: "the plan touches a service and does not specify local startup or a representative integration check"
+    depth: 1
+    source: {file: SKILL.md, section: Pre Flight}
+  - phrase: "requirement checks that only assert a file exists"
+    when: "a plan check asserts presence of a file when runtime wiring matters"
+    depth: 1
+    source: {file: SKILL.md, section: Pre Flight}
+  - phrase: "credential source, rotation or proxy requirement in the plan"
+    when: "the plan touches credentials, certificates or proxy settings"
+    depth: 1
+    source: {file: SKILL.md, section: Pre Flight}
+  - phrase: "external access is missing during the review"
+    when: "a check cannot run because the reviewer has no access to an external system"
+    depth: 1
+    source: {file: SKILL.md, section: Pre Flight}
+  - phrase: "material ambiguity or missing prerequisite in a worker brief"
+    when: "a worker meets an unresolved question or missing prerequisite while it runs pre-flight"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: composes_with
+    target: create-plan
+    reason: "create-plan writes the plan that pre-flight checks against the repository."
+  - type: composes_with
+    target: execute
+    reason: "execute runs the plan after pre-flight concludes CLEAR."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished code against the plan after execution; pre-flight verifies the plan before it."
+  - type: similar_to
+    target: api-contracts
+    reason: "both review contract compatibility (routes, schemas, status codes); api-contracts reviews API design, pre-flight reviews a plan."
+  - type: similar_to
+    target: architecture-review
+    reason: "both review a design for gaps before build; pre-flight checks the plan against source evidence."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Collect the plan, acceptance checks and original implementation, and confirm that prerequisites exist."
+    entry_conditions: ["a plan or design is ready and dependent implementation has not started"]
+    exit_conditions: ["every path, tool and dependency exists or a task creates it"]
+    steps:
+      - id: read-plan-and-source
+        when: "pre-flight starts"
+        do: "Read the complete plan, design, acceptance checks and the relevant original implementation; confirm that paths, tools and dependencies exist or a task creates them."
+        check: "every path, tool and dependency in the plan is found in the repository or named as created by a task"
+        source: {file: SKILL.md, section: Pre Flight}
+  - id: reason
+    type: REASON
+    goal: "Review each category against the source and record evidence."
+    entry_conditions: ["the plan and source are read"]
+    exit_conditions: ["each of the 6 categories has evidence or an inapplicable reason"]
+    steps:
+      - id: review-categories
+        when: "the plan and source are read"
+        do: "Review wiring, preservation, contracts, configuration, domain values and credentials; record evidence and mark an inapplicable category with a reason; never copy credential values into artifacts."
+        check: "each of the 6 categories has recorded evidence or an inapplicable reason"
+        needs: [read-plan-and-source]
+        source: {file: SKILL.md, section: Pre Flight}
+      - id: check-startup-and-integration
+        when: "the plan touches a service"
+        do: "Check that local startup and representative integration checks are specified; for a rewrite, separate runtime parity evidence from static inference; treat missing external access as an evidence gap."
+        check: "the notes list the startup check and the integration check, or name the gap"
+        needs: [review-categories]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Pre Flight}
+      - id: map-requirements-to-checks
+        when: "the categories are reviewed"
+        do: "Verify that every requirement maps to an executable check with an expected result; flag checks that only assert a file exists when runtime wiring matters."
+        check: "each requirement names 1 executable check and 1 expected result, or is flagged"
+        needs: [review-categories]
+        source: {file: SKILL.md, section: Pre Flight}
+  - id: report
+    type: FINALIZE
+    goal: "Write the report and conclude CLEAR or HOLD."
+    entry_conditions: ["the categories and the requirement mapping are reviewed"]
+    exit_conditions: ["the report exists and names CLEAR or HOLD for the affected tasks"]
+    steps:
+      - id: write-report
+        when: "the review is complete"
+        do: "Write the assigned report or ai_docs/reports/YYYY-MM-DD-pre-flight-report.md with PASS, WARN or FAIL per category, precise source and plan references, and the correction for each gap."
+        check: "the report file exists and holds 1 verdict per category"
+        needs: [map-requirements-to-checks]
+        source: {file: SKILL.md, section: Pre Flight}
+      - id: conclude
+        when: "the report is written"
+        do: "Conclude CLEAR or HOLD for the affected tasks; correct routine plan gaps inside the assigned ownership and existing authorization."
+        check: "the report ends with CLEAR or HOLD for each affected task"
+        needs: [write-report]
+        source: {file: SKILL.md, section: Pre Flight}
+  - id: escalate
+    type: RECOVER
+    goal: "Report a blocker without an interactive approval step."
+    entry_conditions: ["an unresolved contract decision, material ambiguity or missing prerequisite exists"]
+    exit_conditions: ["the question reached the orchestrator or the worker result and independent work continues"]
+    steps:
+      - id: tell-orchestrator
+        when: "a material ambiguity or missing prerequisite blocks a dependent action"
+        do: "Run horch tell orchestrator with a concise question, the evidence and the affected task; continue independent work and block only the dependent action; if messaging is unavailable, record the blocker in the worker result."
+        check: "the message or the worker result names the question, the evidence and the affected task"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "No step re-checks the plan after a routine plan gap is corrected; the body concludes CLEAR or HOLD without a second pass."
+    target: conclude
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names wiring, contracts, preservation, configuration and prerequisites; domain values, credentials and the worker-coordination branch are not in the description."
+    target: review-categories
+  - code: other
+    severity: low
+    detail: "The body says to load only the relevant skill content but names no content to load; the skill has no references or scripts."

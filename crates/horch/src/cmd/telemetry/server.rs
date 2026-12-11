@@ -1,7 +1,7 @@
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -10,12 +10,13 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::telemetry::lock;
 use horch_core::{clock, fsx};
 use serde::{Deserialize, Serialize};
-use tiny_http::{Method, Request};
 
+use self::http::{Conn, Method, Next, Request};
 use super::collector::Live;
 
 mod api;
 mod assets;
+mod http;
 mod security;
 mod snapshot;
 mod sse;
@@ -24,9 +25,8 @@ mod writes;
 const SERVER_FILE: &str = "server.json";
 const FIRST_PORT: u16 = 4690;
 const LAST_PORT: u16 = 4699;
-const WORKERS: usize = 4;
-const QUEUE: usize = 32;
-const POLL: Duration = Duration::from_millis(250);
+const CONNECTIONS: usize = 64;
+const IDLE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerInfo {
@@ -74,17 +74,15 @@ impl Reply {
     }
 }
 
-pub fn respond(request: Request, reply: Reply) {
-    let mut response = tiny_http::Response::from_data(reply.body).with_status_code(reply.status);
-    for header in security::headers(reply.content_type, reply.page) {
-        response.add_header(header);
-    }
-    let _ = request.respond(response);
+pub fn respond(request: Request<'_>, reply: Reply) {
+    let headers = security::headers(reply.content_type, reply.page);
+    request.respond(reply.status, &headers, &reply.body);
 }
 
 pub struct Server {
     stop: Arc<AtomicBool>,
-    threads: Vec<JoinHandle<()>>,
+    accept: Option<JoinHandle<()>>,
+    addr: SocketAddr,
     file: PathBuf,
     url: String,
 }
@@ -98,8 +96,9 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
+        let _ = TcpStream::connect(self.addr);
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
         }
         let _ = std::fs::remove_file(&self.file);
     }
@@ -110,8 +109,12 @@ pub fn server_file(state_root: &Path) -> PathBuf {
 }
 
 pub fn start(ctx: &RuntimeContext, live: Live) -> Option<Server> {
+    start_with(ctx, live, IDLE)
+}
+
+fn start_with(ctx: &RuntimeContext, live: Live, idle: Duration) -> Option<Server> {
     let file = server_file(&ctx.paths.state_root);
-    match try_start(ctx, live, &file) {
+    match try_start(ctx, live, &file, idle) {
         Ok(server) => Some(server),
         Err(e) => {
             eprintln!("horch: warning: telemetry HTTP server did not start: {e:#}");
@@ -121,9 +124,9 @@ pub fn start(ctx: &RuntimeContext, live: Live) -> Option<Server> {
     }
 }
 
-fn try_start(ctx: &RuntimeContext, live: Live, file: &Path) -> Result<Server> {
+fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> Result<Server> {
     let ports = candidates(ctx.settings.telemetry_port, previous_port(file));
-    let (http, port) = bind(&ports)?;
+    let (listener, port) = bind(&ports)?;
     let me = lock::this_process(&clock::now_stamp(), ctx);
     let info = ServerInfo {
         schema: 1,
@@ -147,8 +150,14 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path) -> Result<Server> {
     });
     let stop = Arc::new(AtomicBool::new(false));
     let url = ctx.info.url.clone();
+    let addr = listener.local_addr()?;
+    let accept = {
+        let stop = Arc::clone(&stop);
+        std::thread::spawn(move || accept(&listener, &ctx, &stop, idle))
+    };
     Ok(Server {
-        threads: spawn(http, ctx, Arc::clone(&stop)),
+        accept: Some(accept),
+        addr,
         stop,
         file: file.to_path_buf(),
         url,
@@ -172,13 +181,13 @@ pub fn candidates(setting: Option<u16>, previous: Option<u16>) -> Vec<u16> {
         .collect()
 }
 
-pub fn bind(ports: &[u16]) -> Result<(tiny_http::Server, u16)> {
+pub fn bind(ports: &[u16]) -> Result<(TcpListener, u16)> {
     let mut last = anyhow!("no port to try");
     for &port in ports {
-        match tiny_http::Server::http(("127.0.0.1", port)) {
-            Ok(http) => {
-                let bound = http.server_addr().to_ip().map_or(port, |a| a.port());
-                return Ok((http, bound));
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => {
+                let bound = listener.local_addr().map_or(port, |a| a.port());
+                return Ok((listener, bound));
             }
             Err(e) => last = anyhow!("binding 127.0.0.1:{port}: {e}"),
         }
@@ -186,46 +195,71 @@ pub fn bind(ports: &[u16]) -> Result<(tiny_http::Server, u16)> {
     Err(last)
 }
 
-fn spawn(http: tiny_http::Server, ctx: Arc<Ctx>, stop: Arc<AtomicBool>) -> Vec<JoinHandle<()>> {
-    let (tx, rx) = mpsc::sync_channel::<Request>(QUEUE);
-    let rx = Arc::new(Mutex::new(rx));
-    let mut threads: Vec<JoinHandle<()>> = (0..WORKERS)
-        .map(|_| {
-            let (rx, ctx) = (Arc::clone(&rx), Arc::clone(&ctx));
-            std::thread::spawn(move || work(&rx, &ctx))
-        })
-        .collect();
-    threads.push(std::thread::spawn(move || accept(&http, &tx, &stop)));
-    threads
-}
-
-fn accept(http: &tiny_http::Server, tx: &SyncSender<Request>, stop: &AtomicBool) {
-    while !stop.load(Ordering::SeqCst) {
-        if let Ok(Some(request)) = http.recv_timeout(POLL) {
-            queue(tx, request);
+fn accept(listener: &TcpListener, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>, idle: Duration) {
+    let open = Arc::new(AtomicUsize::new(0));
+    for stream in listener.incoming() {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Ok(stream) = stream {
+            admit(stream, ctx, stop, &open, idle);
         }
     }
 }
 
-fn queue(tx: &SyncSender<Request>, request: Request) {
-    if let Err(TrySendError::Full(request) | TrySendError::Disconnected(request)) =
-        tx.try_send(request)
-    {
-        respond(request, Reply::error(503, "the server is busy"));
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    fn take(open: &Arc<AtomicUsize>) -> Option<Slot> {
+        let slot = Slot(Arc::clone(open));
+        (open.fetch_add(1, Ordering::SeqCst) < CONNECTIONS).then_some(slot)
     }
 }
 
-fn work(rx: &Mutex<Receiver<Request>>, ctx: &Arc<Ctx>) {
-    loop {
-        let next = rx.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        match next {
-            Ok(request) => handle(ctx, request),
-            Err(_) => return,
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn admit(
+    stream: TcpStream,
+    ctx: &Arc<Ctx>,
+    stop: &Arc<AtomicBool>,
+    open: &Arc<AtomicUsize>,
+    idle: Duration,
+) {
+    let mut conn = Conn::new(stream, idle);
+    let Some(slot) = Slot::take(open) else {
+        let reply = Reply::error(503, "the server is busy");
+        let headers = security::headers(reply.content_type, reply.page);
+        return conn.turn_away(reply.status, &headers, &reply.body);
+    };
+    let (ctx, stop) = (Arc::clone(ctx), Arc::clone(stop));
+    let _ = std::thread::Builder::new()
+        .name("telemetry-http".into())
+        .spawn(move || {
+            serve(&ctx, conn, &stop);
+            drop(slot);
+        });
+}
+
+fn refuse(conn: &mut Conn, reply: Reply) {
+    let headers = security::headers(reply.content_type, reply.page);
+    conn.refuse(reply.status, &headers, &reply.body);
+}
+
+fn serve(ctx: &Arc<Ctx>, mut conn: Conn, stop: &AtomicBool) {
+    while conn.open() && !stop.load(Ordering::SeqCst) {
+        match conn.next() {
+            Next::Request(request) => handle(ctx, request),
+            Next::Malformed => refuse(&mut conn, Reply::error(400, "a malformed request")),
+            Next::Closed => return,
         }
     }
 }
 
-fn handle(ctx: &Arc<Ctx>, request: Request) {
+fn handle(ctx: &Arc<Ctx>, request: Request<'_>) {
     if !security::host_ok(request.headers(), ctx.info.port) {
         return respond(request, Reply::error(403, "invalid Host header"));
     }
@@ -238,7 +272,7 @@ fn handle(ctx: &Arc<Ctx>, request: Request) {
     }
 }
 
-fn get(ctx: &Arc<Ctx>, request: Request, path: &str, query: &str) {
+fn get(ctx: &Arc<Ctx>, request: Request<'_>, path: &str, query: &str) {
     if path == "/api/stream" {
         return sse::stream(ctx, request);
     }
@@ -256,7 +290,7 @@ fn get(ctx: &Arc<Ctx>, request: Request, path: &str, query: &str) {
     respond(request, reply)
 }
 
-fn post(ctx: &Arc<Ctx>, mut request: Request, path: &str) {
+fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
     let body = match security::read_post(&mut request, &ctx.info) {
         Ok(body) => body,
         Err(reply) => return respond(request, reply),

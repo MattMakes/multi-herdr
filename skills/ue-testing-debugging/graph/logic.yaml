@@ -1,0 +1,258 @@
+schema_version: 1
+skill: ue-testing-debugging
+source_digest: "sha256:df4d0aae717527d139c8d1177da57adfa711c724109a52428bcf04c34ecc340b"
+kind: reference
+intent: >-
+  Reference for Unreal Engine 5.8 logging, assertions, automation tests,
+  CQTest, functional tests, profiling, debug visualization and console
+  commands. Deep branches in references/ cover test module wiring, command
+  line test runs, test context grouping, the frame triage order, CSV and LLM
+  capture, hitch snapshots, GPU profiling, RenderDoc, network tracing and
+  on-device capture.
+triggers:
+  - phrase: "write or run an Unreal Engine automation test"
+    when: "the task adds or runs a test with IMPLEMENT_SIMPLE_AUTOMATION_TEST, TEST_CLASS or AFunctionalTest"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add logging to Unreal code"
+    when: "the task adds UE_LOG, a log category or UE_LOGFMT"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "profile an Unreal build"
+    when: "the task asks why the frame time is bad or needs Unreal Insights"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "log line never appears in the console"
+    when: "a Log verbosity message does not reach the console"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "check or ensure missing in a Test build"
+    when: "an assertion has no effect in a Test or Shipping build"
+    depth: 1
+    source: {file: SKILL.md, section: Assertions}
+  - phrase: "DrawDebug or Visual Logger or Gameplay Debugger"
+    when: "the task visualizes AI, physics or gameplay state"
+    depth: 1
+    source: {file: SKILL.md, section: Debug Visualization}
+  - phrase: "console command or CVar for gameplay"
+    when: "the task adds an Exec function, FAutoConsoleCommand or a CVar"
+    depth: 1
+    source: {file: SKILL.md, section: Console Commands and CVars}
+  - phrase: "put tests in a dedicated test module"
+    when: "test code needs its own Build.cs and target wiring"
+    depth: 2
+    source: {file: references/automation-test-patterns.md, section: Where test code lives}
+  - phrase: "parameterized test over assets"
+    when: "one test must run once per asset or per entry"
+    depth: 2
+    source: {file: references/automation-test-patterns.md, section: "Pattern: complex (parameterized) test over assets"}
+  - phrase: "run Unreal tests in CI from the command line"
+    when: "tests must run headless and exit when the queue drains"
+    depth: 2
+    source: {file: references/automation-test-patterns.md, section: Running tests}
+  - phrase: "group failures with PushContext"
+    when: "a test report needs phase labels or analytics numbers"
+    depth: 2
+    source: {file: references/automation-test-patterns.md, section: Grouping failures and reporting numbers}
+  - phrase: "frame budget triage with stat unit"
+    when: "the task must find which thread owns a slow frame"
+    depth: 2
+    source: {file: references/profiling-commands.md, section: Triage order}
+  - phrase: "CSV profile capture baseline"
+    when: "a performance change must be proven with a CSV capture"
+    depth: 2
+    source: {file: references/profiling-commands.md, section: CSV profiling}
+  - phrase: "Low Level Memory Tracker allocation tags"
+    when: "the task tracks memory by tag with LLM_SCOPE"
+    depth: 2
+    source: {file: references/profiling-commands.md, section: Low Level Memory Tracker}
+  - phrase: "ProfileGPU or RenderDoc capture"
+    when: "the GPU owns the frame and a pass breakdown is needed"
+    depth: 2
+    source: {file: references/profiling-commands.md, section: GPU}
+  - phrase: "capture a trace on a device"
+    when: "Insights must record from a console or mobile device"
+    depth: 2
+    source: {file: references/profiling-commands.md, section: Profiling on device}
+skill_links:
+  - type: depends_on
+    target: ue-module-build-system
+    when: ["a test module or the Developer modules need Build.cs or Target.cs wiring"]
+    reason: "ue-module-build-system owns the module and target rules that tests and debug code need."
+  - type: composes_with
+    target: ue-editor-tools
+    reason: "ue-editor-tools owns editor utilities, commandlets and Slate tooling that host test and debug UI."
+  - type: composes_with
+    target: ue-physics-collision
+    when: ["trace or sweep results need DrawDebug output"]
+    reason: "ue-physics-collision owns the queries whose results this skill draws."
+  - type: composes_with
+    target: ue-ai-navigation
+    when: ["an AI system needs Gameplay Debugger categories"]
+    reason: "ue-ai-navigation owns behavior trees and EQS that the Gameplay Debugger shows."
+  - type: composes_with
+    target: ue-async-threading
+    when: ["latent commands or the task trace channel observe async work"]
+    reason: "ue-async-threading owns the task graph that latent commands and the task channel observe."
+  - type: composes_with
+    target: ue-gameplay-framework
+    when: ["an Exec function needs a host class"]
+    reason: "ue-gameplay-framework owns the PlayerController, HUD and CheatManager that host Exec functions."
+  - type: composes_with
+    target: ue-materials-rendering
+    when: ["the GPU profile points at a material or post process cost"]
+    reason: "ue-materials-rendering owns the materials and post process passes that ProfileGPU measures."
+  - type: composes_with
+    target: ue-cpp-foundations
+    reason: "ue-cpp-foundations owns the UObject, delegate and specifier basics that the test code uses."
+  - type: similar_to
+    target: ue-build-verify
+    reason: "ue-build-verify also verifies Unreal changes, with a build step instead of a test step."
+topics:
+  - id: logging
+    title: "Logging"
+    triggers: ["UE_LOG", "DEFINE_LOG_CATEGORY", "verbosity", "UE_LOGFMT"]
+    summary: "Declare a category with DECLARE_LOG_CATEGORY_EXTERN and DEFINE_LOG_CATEGORY; Display reaches the console, Log reaches only the file; UE_LOGFMT takes named fields; NO_LOGGING strips non-fatal logs in Test and Shipping."
+    source: {file: SKILL.md, section: Logging}
+  - id: assertions
+    title: "Assertions"
+    triggers: ["check", "ensure", "ensureMsgf", "verify"]
+    summary: "Use check for programmer error, ensure for a recoverable surprise, a plain if for data input; Test builds strip check and ensure by default and verify still evaluates its expression."
+    source: {file: SKILL.md, section: Assertions}
+  - id: automation-tests
+    title: "Automation tests"
+    triggers: ["IMPLEMENT_SIMPLE_AUTOMATION_TEST", "latent command", "automation test flags", "BEGIN_DEFINE_SPEC"]
+    summary: "Guard the file with WITH_DEV_AUTOMATION_TESTS; every test needs at least 1 context flag and exactly 1 filter flag; latent commands are enqueued before return true; specs give a BDD layout."
+    source: {file: SKILL.md, section: Automation Tests}
+  - id: cqtest
+    title: "CQTest"
+    triggers: ["TEST_CLASS", "ASSERT_THAT", "TEST_METHOD", "BEFORE_EACH"]
+    summary: "TEST_CLASS gives a fixture with BEFORE_EACH and TEST_METHOD; every assertion goes through ASSERT_THAT because the asserter methods are nodiscard."
+    source: {file: SKILL.md, section: CQTest}
+  - id: functional-tests
+    title: "Functional tests"
+    triggers: ["AFunctionalTest", "FinishTest", "RunAllFunctionalTests"]
+    summary: "Subclass AFunctionalTest and override PrepareTest, IsReady_Implementation and StartTest with Super:: first; end with FinishTest; run from the command line with Automation RunTests."
+    source: {file: SKILL.md, section: Functional Tests}
+  - id: profiling
+    title: "Profiling"
+    triggers: ["Unreal Insights", "stat unit", "SCOPE_CYCLE_COUNTER", "TRACE_CPUPROFILER_EVENT_SCOPE", "memreport"]
+    summary: "Start with stat unit to split Game, Draw, RHIT and GPU, then capture with -trace channels or Trace.File and instrument with cycle, trace, CSV and bookmark macros."
+    source: {file: SKILL.md, section: Profiling}
+  - id: hitch-and-uobject-count
+    title: "Hitch capture and UObject count"
+    triggers: ["snapshothitches", "CSV_TRACK_UOBJECT_COUNT"]
+    summary: "snapshothitches -start arms a trace snapshot on each hitch in non-Shipping builds; CSV_TRACK_UOBJECT_COUNT records the live UObject count each frame to find leaks."
+    source: {file: SKILL.md, section: Hitch capture and UObject count}
+  - id: debug-visualization
+    title: "Debug visualization"
+    triggers: ["DrawDebugLine", "UE_VLOG", "gameplay debugger", "ShowDebug"]
+    summary: "DrawDebug calls compile to stubs in Test and Shipping but still evaluate arguments, so wrap them in ENABLE_DRAW_DEBUG; Visual Logger and Gameplay Debugger need their own registration."
+    source: {file: SKILL.md, section: Debug Visualization}
+  - id: console-commands-and-cvars
+    title: "Console commands and CVars"
+    triggers: ["UFUNCTION(Exec)", "FAutoConsoleCommand", "TAutoConsoleVariable", "ECVF_Cheat"]
+    summary: "Exec works on a fixed set of host classes; FAutoConsoleCommand and TAutoConsoleVariable register at static init; read a CVar with GetValueOnGameThread."
+    source: {file: SKILL.md, section: Console Commands and CVars}
+  - id: deprecated-apis
+    title: "Deprecated forms"
+    triggers: ["UE_TRACE_BOOKMARK", "Trace.Start", "stat gpu", "csvstatfile"]
+    summary: "Use TRACE_BOOKMARK, Trace.File, ProfileGPU and -csvCaptureFrames in 5.8; the table names the source of each removal."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["Test build check", "logic inside a log", "missing filter flag", "skipped Super::StartTest"]
+    summary: "7 listed mistakes: Test builds drop check and ensure, side effects inside log or assert, Log verbosity not on console, missing filter flag, dropped CQTest result, DrawDebug argument cost, skipped Super::StartTest."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: test-module-wiring
+    title: "Test module layout and wiring"
+    triggers: ["MyGameTests.Build.cs", "bBuildDeveloperTools", "bForceDisableAutomationTests"]
+    summary: "Put tests in Private/Tests of the module or in a dedicated test module that adds CQTest and FunctionalTesting only when bBuildDeveloperTools is true."
+    source: {file: references/automation-test-patterns.md, section: Where test code lives}
+  - id: test-patterns
+    title: "Test pattern library"
+    triggers: ["pure logic test", "UObject test", "negative test", "complex test over assets", "spec"]
+    summary: "Worked patterns for a pure logic test, a UObject test, a complex test per asset, a negative test with an expected log line, latent wait and assert commands, and a BDD spec."
+    source: {file: references/automation-test-patterns.md, section: "Pattern: pure logic test, no world"}
+  - id: cqtest-world-fixtures
+    title: "CQTest world and map fixtures"
+    triggers: ["FActorTestSpawner", "FMapTestSpawner", "TObjectBuilder", "TestCommandBuilder"]
+    summary: "Spawn actors in a test world with FActorTestSpawner, build configured objects with TObjectBuilder, and load a map with FMapTestSpawner; chain latent steps with TestCommandBuilder."
+    source: {file: references/automation-test-patterns.md, section: CQTest}
+  - id: running-tests
+    title: "Running tests"
+    triggers: ["Session Frontend", "Automation RunTests", "-testexit", "Automation RunFilter"]
+    summary: "Run from the Session Frontend or UnrealEditor-Cmd.exe with -ExecCmds, -unattended, -nopause and -testexit so the process exits when the queue drains."
+    source: {file: references/automation-test-patterns.md, section: Running tests}
+  - id: test-contexts
+    title: "Test contexts and analytics"
+    triggers: ["PushContext", "PopContext", "AddAnalyticsItemToCurrentTest"]
+    summary: "PushContext and PopContext label failure phases; AddAnalyticsItemToCurrentTest attaches numbers such as a duration in ms to the report."
+    source: {file: references/automation-test-patterns.md, section: Grouping failures and reporting numbers}
+  - id: frame-triage
+    title: "Frame triage order"
+    triggers: ["stat unit", "frame budget", "33 ms", "16.6 ms"]
+    summary: "5 steps: stat unit, drill into the owning thread, capture with Insights, instrument the suspect, keep a CSV baseline; the budget is 33 ms at 30 Hz and 16.6 ms at 60 Hz."
+    source: {file: references/profiling-commands.md, section: Triage order}
+  - id: stat-commands
+    title: "stat commands"
+    triggers: ["stat group", "stat dumpframe", "stat hier", "stat slow"]
+    summary: "Overlay commands, stat group toggles and dump commands that write one frame, averages or hitches to the log."
+    source: {file: references/profiling-commands.md, section: stat commands}
+  - id: insights-capture
+    title: "Unreal Insights capture and channels"
+    triggers: ["-trace", "Trace.File", "-tracehost", "trace channels"]
+    summary: "Start a capture from the command line or the console, pick channels, and read the trace in Unreal Insights."
+    source: {file: references/profiling-commands.md, section: Unreal Insights}
+  - id: code-instrumentation
+    title: "Code instrumentation macros"
+    triggers: ["SCOPE_CYCLE_COUNTER", "SCOPED_NAMED_EVENT", "TRACE_BOOKMARK", "FScopedDurationTimer"]
+    summary: "Cycle stats, Insights CPU scopes, named events, bookmarks and regions, counters and ad-hoc timers, each with its header."
+    source: {file: references/profiling-commands.md, section: Code instrumentation}
+  - id: csv-profiling
+    title: "CSV profiling"
+    triggers: ["CSV_SCOPED_TIMING_STAT", "-csvCaptureFrames", "CsvProfile"]
+    summary: "Define CSV categories and stats in code and drive a capture from the command line or the console to keep a baseline."
+    source: {file: references/profiling-commands.md, section: CSV profiling}
+  - id: memory-profiling
+    title: "Memory and LLM"
+    triggers: ["memreport", "LLM_SCOPE", "-LLM", "MallocBinned3"]
+    summary: "Use stat memory, memreport and obj list; enable -LLM for tagged allocations; pick an allocator with a launch flag."
+    source: {file: references/profiling-commands.md, section: Memory}
+  - id: gpu-profiling
+    title: "GPU profiling"
+    triggers: ["ProfileGPU", "DumpGPU", "DECLARE_GPU_STAT", "renderdoc.CaptureFrame"]
+    summary: "ProfileGPU gives a per-pass breakdown, DumpGPU dumps resources, DECLARE_GPU_STAT adds your own pass, and the RenderDoc plugin captures draw calls."
+    source: {file: references/profiling-commands.md, section: GPU}
+  - id: network-tracing
+    title: "Network tracing"
+    triggers: ["stat net", "-NetTrace", "-trace=net"]
+    summary: "Use stat net, -NetTrace=<verbosity> and the net trace channel to see network cost in Insights."
+    source: {file: references/profiling-commands.md, section: Networking}
+  - id: device-profiling
+    title: "Profiling on a device"
+    triggers: ["-tracehost", "UnrealInsights.exe", "device launch arguments"]
+    summary: "Run UnrealInsights.exe on the host and launch the device with -trace channels and -tracehost set to the host address."
+    source: {file: references/profiling-commands.md, section: Profiling on device}
+  - id: command-line-flags
+    title: "Profiling command-line flags"
+    triggers: ["-tracefile", "-statnamedevents", "-csvMetadata", "-ExecCmds"]
+    summary: "A table of 13 launch flags for trace, LLM, CSV, network trace, RenderDoc and ExecCmds."
+    source: {file: references/profiling-commands.md, section: Command-line flag reference}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the profiling branches in references/profiling-commands.md: GPU profiling, RenderDoc, network tracing, on-device capture and the flag table."
+    target: references/profiling-commands.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits test module wiring, PushContext grouping and the command line test runner in references/automation-test-patterns.md."
+    target: references/automation-test-patterns.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list names ue-module-build-system for test modules but not ue-build-verify, which also verifies Unreal changes."
+    target: ue-build-verify
+  - code: other
+    severity: low
+    detail: "SKILL.md lists Automation RunTest and the reference lists RunTests as an alias, so the 2 files name the run command differently."
+    target: running-tests

@@ -1,0 +1,211 @@
+schema_version: 1
+skill: godot-scene-organization
+source_digest: "sha256:73d497a0b733fc868f28e079ca7854d82039f116b7e43d33687cddec531f8304"
+kind: reference
+intent: >-
+  Reference for structuring Godot 4.3+ scene trees: one responsibility per
+  scene, composition versus inheritance, when to split a scene, signals up,
+  calls down and an EventBus sideways, and tree patterns for entities, UI and
+  levels. Deep branches in references/scene-loading.md cover threaded loading
+  with progress and failure handling, early staging and what the tree does
+  during a scene change. Deep branches in references/scene-transitions.md
+  cover fade autoloads, pause overlays, state and nodes that survive a change,
+  close-request saves and the orphan-node check.
+triggers:
+  - phrase: "how to structure a Godot scene tree"
+    when: "the task designs node hierarchy, scene boundaries or reusable scenes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "composition versus inheritance for scenes"
+    when: "the task must choose between child scenes and inherited scenes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "threaded scene loading or loading screen"
+    when: "a large scene must load without freezing the game"
+    depth: 0
+    source: {file: SKILL.md, section: Fleet additions}
+  - phrase: "fade transition, pause menu or state across a scene change"
+    when: "the task adds a level switch, overlay or cross-level state"
+    depth: 0
+    source: {file: SKILL.md, section: Fleet additions}
+  - phrase: "when to split a scene"
+    when: "a scene has many nodes or its parts are reused"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Scene Splitting Rules}
+  - phrase: "child to parent communication or peer communication"
+    when: "nodes need to talk and the direction is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Node Communication Patterns}
+  - phrase: "scene tree for an enemy, HUD or level"
+    when: "the task lays out an entity, UI or level scene"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Scene Tree Patterns}
+  - phrase: "load_threaded_request with progress and failure"
+    when: "a loader must poll status and report THREAD_LOAD_FAILED or an invalid path"
+    depth: 2
+    source: {file: references/scene-loading.md, section: A scene loader autoload}
+  - phrase: "stage the next level while the player plays"
+    when: "the next scene can load before the player reaches the exit"
+    depth: 2
+    source: {file: references/scene-loading.md, section: Stage the next level early}
+  - phrase: "current_scene is null or code after await never runs after change_scene"
+    when: "code after a scene change misbehaves because the old scene is freed"
+    depth: 2
+    source: {file: references/scene-loading.md, section: What the tree does during a change}
+  - phrase: "load_resource_pack for DLC or content packs"
+    when: "a .pck must mount before its paths load"
+    depth: 2
+    source: {file: references/scene-loading.md, section: Content packs}
+  - phrase: "fade out and fade in around a scene change"
+    when: "a transition must hide the switch and block mouse input"
+    depth: 2
+    source: {file: references/scene-transitions.md, section: A fade transition}
+  - phrase: "pause menu or overlay over the running world"
+    when: "a menu must work while the tree is paused"
+    depth: 2
+    source: {file: references/scene-transitions.md, section: Overlays that keep the world}
+  - phrase: "carry a player node into the next level with reparent"
+    when: "a node must survive a scene change"
+    depth: 2
+    source: {file: references/scene-transitions.md, section: State that survives a change}
+  - phrase: "save on window close request"
+    when: "the game must save before the desktop window closes"
+    depth: 2
+    source: {file: references/scene-transitions.md, section: Quit without losing a save}
+  - phrase: "orphan nodes after a scene change"
+    when: "memory grows or signals stay connected after a change"
+    depth: 2
+    source: {file: references/scene-transitions.md, section: Leak check after a change}
+skill_links:
+  - type: composes_with
+    target: godot-component-system
+    reason: "SKILL.md names it for the composition patterns behind HealthComponent and StateMachine child scenes."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "SKILL.md names it for the sideways EventBus pattern between peer scenes."
+  - type: composes_with
+    target: godot-brainstorming
+    when: ["the scene tree is not yet planned"]
+    reason: "SKILL.md names it for scene tree planning before the structure is built."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "SKILL.md names it for TileMapLayer and CanvasLayer organization."
+  - type: composes_with
+    target: godot-save-load
+    when: ["state or a save must survive a scene change or window close"]
+    reason: "scene-transitions.md keeps run state in autoloads and saves on close request, which godot-save-load owns."
+  - type: composes_with
+    target: godot-multithreading
+    reason: "scene-loading.md uses ResourceLoader worker threads, which godot-multithreading covers in general."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "the fade autoload in scene-transitions.md is a tween on a ColorRect."
+  - type: composes_with
+    target: godot-debugging
+    when: ["orphan nodes or leaks show up after a scene change"]
+    reason: "godot-debugging covers the tools to find the cause of a leak."
+  - type: similar_to
+    target: godot-scene-files
+    reason: "godot-scene-files covers the .tscn file format, while this skill covers how to arrange scenes."
+topics:
+  - id: core-principle
+    title: "One scene, one responsibility"
+    triggers: ["scene responsibility", "name a scene in two words"]
+    summary: "A scene encapsulates one concept and is reusable and replaceable alone; a scene that needs more than a two-word name does too much."
+    source: {file: SKILL.md, section: 1. Core Principle}
+  - id: composition-over-inheritance
+    title: "Composition over inheritance"
+    triggers: ["HealthComponent child scene", "Enemy to Orc inheritance"]
+    summary: "Build entities from component .tscn files; use inheritance only when scenes share structure and differ in a few exported properties."
+    source: {file: SKILL.md, section: 2. Composition Over Inheritance}
+  - id: splitting-rules
+    title: "Scene splitting rules"
+    triggers: ["split a scene", "15 nodes"]
+    summary: "Split for reuse, complexity above about 15 nodes, independence or team merge conflicts; keep tightly coupled or single-use nodes together."
+    source: {file: SKILL.md, section: 3. Scene Splitting Rules}
+  - id: node-communication
+    title: "Signals up, calls down, EventBus sideways"
+    triggers: ["signal up call down", "EventBus autoload", "get_parent chain"]
+    summary: "Children emit signals, parents call child methods, and peers without a shared ancestor talk through an Autoload event bus."
+    source: {file: SKILL.md, section: 4. Node Communication Patterns}
+  - id: tree-patterns
+    title: "Entity, UI and level tree patterns"
+    triggers: ["entity component tree", "HUD CanvasLayer", "level composition root"]
+    summary: "Group entity nodes into plain Node containers, put HUD on a CanvasLayer with separate scenes, and keep the level scene free of gameplay logic."
+    source: {file: SKILL.md, section: 5. Scene Tree Patterns}
+  - id: checklist
+    title: "Scene organization checklist"
+    triggers: ["scene review", "scene tree done"]
+    summary: "7 checks: one responsibility, components as .tscn files, no scene over 15 nodes, signals up, EventBus for peers, no parent chains, grouped containers."
+    source: {file: SKILL.md, section: 6. Checklist}
+  - id: threaded-loading
+    title: "Threaded loading API and SceneLoader autoload"
+    triggers: ["load_threaded_request", "THREAD_LOAD_INVALID_RESOURCE", "loading screen"]
+    summary: "Check ResourceLoader.exists, request the load, poll status in an autoload and emit progress, failure and change signals."
+    source: {file: references/scene-loading.md, section: A scene loader autoload}
+  - id: early-staging
+    title: "Stage the next level early"
+    triggers: ["preload next level", "instant level switch"]
+    summary: "Start the threaded request while the player plays and call load_threaded_get only at the exit; defer the change out of physics callbacks."
+    source: {file: references/scene-loading.md, section: Stage the next level early}
+  - id: tree-during-change
+    title: "What the tree does during a scene change"
+    triggers: ["current_scene null", "await after change_scene", "reload_current_scene"]
+    summary: "The old scene leaves the tree at once and is freed, so steps after a change belong in an autoload and a quick respawn should reset state."
+    source: {file: references/scene-loading.md, section: What the tree does during a change}
+  - id: content-packs
+    title: "Content packs"
+    triggers: ["load_resource_pack", ".pck mount", "replace_files"]
+    summary: "Mount a .pck before anything loads the paths it replaces, and load or change to the path only after the mount returns true."
+    source: {file: references/scene-loading.md, section: Content packs}
+  - id: tool-choice
+    title: "Pick the right transition tool"
+    triggers: ["overlay versus scene change", "SubViewport minimap"]
+    summary: "Use SceneLoader for levels, an overlay CanvasLayer for menus, a state reset for restart, and an autoload for cross-level state."
+    source: {file: references/scene-transitions.md, section: Pick the right tool}
+  - id: fade-transition
+    title: "Fade transition autoload"
+    triggers: ["fade_out fade_in", "scene_changed signal", "MOUSE_FILTER_STOP"]
+    summary: "A CanvasLayer autoload on layer 100 fades a ColorRect and blocks the mouse while dark; the caller is another autoload."
+    source: {file: references/scene-transitions.md, section: A fade transition}
+  - id: pause-overlays
+    title: "Overlays that keep the world"
+    triggers: ["PROCESS_MODE_WHEN_PAUSED", "pause menu", "set_input_as_handled"]
+    summary: "Add the menu to the tree with a pausable process mode and pause the tree when the world must stop."
+    source: {file: references/scene-transitions.md, section: Overlays that keep the world}
+  - id: surviving-state
+    title: "State and nodes that survive a change"
+    triggers: ["autoload GameState", "static var", "reparent"]
+    summary: "Keep cross-level state in an autoload, a Resource or static vars, and carry a node with reparent, deferred inside physics callbacks."
+    source: {file: references/scene-transitions.md, section: State that survives a change}
+  - id: quit-save
+    title: "Quit without losing a save"
+    triggers: ["auto_accept_quit", "NOTIFICATION_WM_CLOSE_REQUEST"]
+    summary: "Turn off auto_accept_quit, emit a save signal on the close request, then call quit."
+    source: {file: references/scene-transitions.md, section: Quit without losing a save}
+  - id: orphan-check
+    title: "Leak check after a change"
+    triggers: ["OBJECT_ORPHAN_NODE_COUNT", "print_orphan_nodes"]
+    summary: "In debug builds, read the orphan node count after each scene change and print orphans; queue_free on the parent frees its children."
+    source: {file: references/scene-transitions.md, section: Leak check after a change}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The section 6 checklist covers only the SKILL.md tree rules. It has no check for the loading, transition, pause or orphan guidance in the two reference files."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The Related skills line names 4 neighbors but not godot-save-load or godot-multithreading, which the reference files depend on for saves and worker threads."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The fade example go_to declares an @export var fader on an autoload with no scene, so nothing assigns fader and fader.fade_out() fails unless the caller sets it in code."
+    target: fade-transition
+  - code: other
+    severity: low
+    detail: "The reference files give GDScript only. SKILL.md gives GDScript and C# for its examples, so a C# project gets no loader or fade code."
+    target: references/scene-loading.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says godot-2d-essentials covers TileMapLayer organization, but SKILL.md itself has no TileMapLayer guidance beyond one level tree line."
+    target: godot-2d-essentials

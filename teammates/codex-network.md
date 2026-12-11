@@ -27,5 +27,11 @@ args:
   - "features.multi_agent=false"
   - "-c"
   - "sandbox_workspace_write.network_access=true"
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 Your tier: CODEX NETWORK - implementation work that needs the network.

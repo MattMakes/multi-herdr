@@ -1,0 +1,217 @@
+schema_version: 1
+skill: ios-simulator-run
+source_digest: "sha256:16aecd24ec2d67ccda76b645172527c54410485ec0b4fcab316d9137ee70a5d9"
+kind: procedure
+intent: >-
+  Build, launch and inspect an iOS app on a booted simulator through the
+  MobileBuildMCP server (formerly XcodeBuildMCP 2.7.1), and fall back to
+  xcrun simctl when the server or its ui-automation workflow is missing. The
+  body also covers UI interaction by elementRef (snapshot, tap, type,
+  gesture, batch), runtime log capture, the build-failure stop rule and
+  troubleshooting for a stale elementRef or a wrong app.
+triggers:
+  - phrase: "run an iOS app on a simulator"
+    when: "the task needs the app built and launched on a simulator"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "drive or inspect the app UI"
+    when: "the task needs taps, typing, gestures or a UI snapshot"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "capture logs or console output"
+    when: "the task needs runtime logs from the simulator app"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "reproduce a bug or diagnose runtime behavior"
+    when: "the task needs observed runtime behavior of an iOS app"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "no simulator is booted"
+    when: "the simulator list shows no Booted device"
+    depth: 1
+    source: {file: SKILL.md, section: 1) Get a booted simulator}
+  - phrase: "MobileBuildMCP server is not connected"
+    when: "the simulator tools are missing from the tool list"
+    depth: 1
+    source: {file: SKILL.md, section: iOS Simulator Run}
+  - phrase: "tap, type_text, gesture or batch tool is missing"
+    when: "the ui-automation workflow is not enabled on the server"
+    depth: 1
+    source: {file: SKILL.md, section: iOS Simulator Run}
+  - phrase: "build fails on the simulator"
+    when: "build_run_sim returns an error"
+    depth: 1
+    source: {file: SKILL.md, section: 3) Build and run}
+  - phrase: "bundle id is unknown"
+    when: "launch_app_sim needs a bundle id that the task does not give"
+    depth: 1
+    source: {file: SKILL.md, section: 3) Build and run}
+  - phrase: "elementRef is stale or not tappable"
+    when: "a tap fails after a layout change"
+    depth: 1
+    source: {file: SKILL.md, section: Troubleshooting}
+  - phrase: "wrong app launches"
+    when: "the launched app is not the app the task names"
+    depth: 1
+    source: {file: SKILL.md, section: Troubleshooting}
+skill_links:
+  - type: composes_with
+    target: debug
+    class: informational
+    when: ["the observed runtime behavior is a failure with an unknown cause"]
+    reason: "debug finds the cause after this skill reproduces the failure and captures logs."
+  - type: composes_with
+    target: swiftui-performance-audit
+    class: informational
+    when: ["the task is a SwiftUI performance problem seen at runtime"]
+    reason: "this skill runs and observes the app; swiftui-performance-audit judges the SwiftUI cause."
+  - type: similar_to
+    target: asc-xcode-build
+    reason: "both build an Xcode project; asc-xcode-build builds for App Store Connect upload, this skill builds for a simulator run."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Have a booted simulator and session defaults set."
+    entry_conditions: ["the task needs an iOS app on a simulator"]
+    exit_conditions: ["a simulator is Booted and session defaults hold project, scheme and simulatorId"]
+    steps:
+      - id: list-simulators
+        when: "the task starts"
+        do: "List simulators with list_sims or xcrun simctl list devices available and pick a Booted one."
+        check: "the list names a simulator with state Booted, or none is booted"
+        source: {file: SKILL.md, section: 1) Get a booted simulator}
+      - id: boot-simulator
+        when: "no simulator is Booted"
+        do: "Boot the device the task names, else a recent iPhone on the newest runtime, with boot_sim or xcrun simctl boot then bootstatus -b. Never erase or delete a simulator."
+        check: "the simulator state is Booted"
+        needs: [list-simulators]
+        optional: true
+        source: {file: SKILL.md, section: 1) Get a booted simulator}
+      - id: set-session-defaults
+        when: "a Booted simulator exists"
+        do: "Call session_set_defaults once with projectPath or workspacePath, scheme and simulatorId."
+        check: "the session defaults hold the project, scheme and simulatorId"
+        needs: [list-simulators]
+        source: {file: SKILL.md, section: 2) Set session defaults}
+  - id: build-run
+    type: ACT
+    goal: "Build and launch the app on the simulator."
+    entry_conditions: ["session defaults are set"]
+    exit_conditions: ["the app is running on the simulator"]
+    steps:
+      - id: build-and-run
+        when: "the app is not built or the source changed"
+        do: "Run build_run_sim."
+        check: "the build succeeds and the tool returns a log file path"
+        needs: [set-session-defaults]
+        source: {file: SKILL.md, section: 3) Build and run}
+      - id: launch-only
+        when: "the app is already built and only a launch is needed"
+        do: "Run launch_app_sim, or xcrun simctl launch with the UDID and bundle id; get the bundle id with get_sim_app_path then get_app_bundle_id when it is unknown."
+        check: "the app process starts on the simulator"
+        needs: [set-session-defaults]
+        optional: true
+        source: {file: SKILL.md, section: 3) Build and run}
+  - id: observe
+    type: REASON
+    goal: "Read the app state and logs before any decision."
+    entry_conditions: ["the app is running"]
+    exit_conditions: ["the UI state and the important log lines are known"]
+    steps:
+      - id: snapshot-ui
+        when: "before every tap or swipe, and after navigation, scrolling, a sheet or a layout change"
+        do: "Run snapshot_ui and read the elementRef of each element."
+        check: "the snapshot lists the elementRef and the tap action of the target element"
+        needs: [build-and-run]
+        source: {file: SKILL.md, section: UI interaction}
+      - id: read-logs
+        when: "the task needs runtime behavior or a bug reproduction"
+        do: "Read the log file that build_run_sim or launch_app_sim returned and summarize the important lines; without the server, stream xcrun simctl spawn log stream with a subsystem predicate and stop it when done."
+        check: "the report quotes the important log lines"
+        needs: [build-and-run]
+        optional: true
+        source: {file: SKILL.md, section: Logs and console output}
+  - id: interact
+    type: ACT
+    goal: "Drive the UI by elementRef."
+    entry_conditions: ["a fresh snapshot exists"]
+    exit_conditions: ["the requested interaction is done"]
+    steps:
+      - id: drive-ui
+        when: "the task needs UI interaction"
+        do: "Tap one elementRef whose targets list the tap action, type_text after focus, use gesture for scrolls and edge swipes, and use batch for several taps on 1 screen with no check between them."
+        check: "each tap names an elementRef from the latest snapshot"
+        needs: [snapshot-ui]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: UI interaction}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm what the app shows."
+    entry_conditions: ["the app is running"]
+    exit_conditions: ["a snapshot or screenshot confirms the app state"]
+    steps:
+      - id: confirm-launch
+        when: "the build succeeded or the interaction finished"
+        do: "Take a snapshot_ui or screenshot (or xcrun simctl io screenshot) and save each image that the report cites."
+        check: "the snapshot or screenshot shows the expected app screen"
+        needs: [build-and-run]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3) Build and run}
+  - id: recover
+    type: RECOVER
+    goal: "Handle a failed build, a stale ref or a missing server."
+    entry_conditions: ["a build, a launch or a tap failed, or a tool is missing"]
+    exit_conditions: ["the failure is fixed, a fallback is used, or the orchestrator has the first error"]
+    steps:
+      - id: handle-build-failure
+        when: "build_run_sim fails"
+        do: "Read the error, fix it if it is in scope, or retry once with preferXcodebuild true; if it still fails, message the orchestrator with the first error and stop before any UI interaction."
+        check: "the build passes, or the orchestrator message holds the first error and no UI step ran"
+        needs: [build-and-run]
+        optional: true
+        source: {file: SKILL.md, section: 3) Build and run}
+      - id: refresh-stale-ref
+        when: "an elementRef is stale or not tappable"
+        do: "Take a new snapshot_ui after the layout settles; if the wrong app launched, confirm the scheme and bundle id."
+        check: "the new snapshot holds a tappable elementRef for the target"
+        needs: [snapshot-ui]
+        optional: true
+        source: {file: SKILL.md, section: Troubleshooting}
+      - id: use-simctl-fallback
+        when: "the server is not connected or ui-automation tools are missing"
+        do: "Use the xcrun simctl commands in this skill and say in the report that the fallback ran."
+        check: "the report names the fallback"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: iOS Simulator Run}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report what was observed."
+    entry_conditions: ["the run is finished or stopped"]
+    exit_conditions: ["the report holds the commands, the observed results and any failure"]
+    steps:
+      - id: report-observations
+        when: "the run is finished or stopped"
+        do: "Report the commands and tools used, the cited screenshots and log lines, and the exact error for any step that did not work; do not state runtime behavior that was not observed."
+        check: "the report holds only observed behavior and names each failed command"
+        needs: [confirm-launch]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Troubleshooting}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The body has no closing step: it does not say to shut down the stream or the app, or what the final report holds, apart from the troubleshooting rule to message the orchestrator."
+    target: report-observations
+  - code: untriggered_step
+    severity: low
+    detail: "The simulator-ready rule has no step that stops a log stream; the body says only to stop the stream when the lines are enough."
+    target: read-logs
+  - code: dead_command_ref
+    severity: low
+    detail: "The body points to docs/live-checks/apple.md in the horch repository, which is not part of the skill folder and may not exist in the project that uses the skill."
+    target: use-simctl-fallback
+  - code: other
+    severity: low
+    detail: "The body pins tool names to MobileBuildMCP 2.7.1 and says versions rename tools, with no rule for a tool that no longer exists beyond match the job in the tool list."
+    target: build-and-run

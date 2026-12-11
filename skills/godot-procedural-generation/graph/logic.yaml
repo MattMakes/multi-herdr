@@ -1,0 +1,187 @@
+schema_version: 1
+skill: godot-procedural-generation
+source_digest: "sha256:87e3e1e7170e70958d9702e16698d52539e9aaa810cd81cced569ea38603d1be"
+kind: reference
+intent: >-
+  Reference for procedural generation in Godot 4.3+: seeded
+  RandomNumberGenerator, FastNoiseLite terrain, BSP dungeons, cellular
+  automata caves and wave function collapse. Deep branches in
+  references/placement-and-layout.md cover the drunkard's walk, Poisson disk
+  sampling, jittered grids and graph-first dungeon layout with an AStar2D
+  reachability and lock-and-key check. Deep branches in
+  references/threaded-chunks.md cover one seed per chunk, WorkerThreadPool
+  data with main-thread nodes, seed-plus-delta saves, noise into an Image and
+  height-field mesh terrain with SurfaceTool.
+triggers:
+  - phrase: "procedural generation of levels, terrain or dungeons"
+    when: "the task generates game content from rules and a seed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "seeded randomness for reproducible levels"
+    when: "generation must repeat for the same seed or be shareable"
+    depth: 0
+    source: {file: SKILL.md, section: 1. Seeded Randomness}
+  - phrase: "noise-based terrain with FastNoiseLite"
+    when: "a height map, biome map or 2D tile terrain is built from noise"
+    depth: 1
+    source: {file: references/noise-generation.md, section: 2. Noise-Based Generation (FastNoiseLite)}
+  - phrase: "BSP room-and-corridor dungeon"
+    when: "the dungeon is a set of grid-aligned rooms joined by corridors"
+    depth: 1
+    source: {file: references/bsp-dungeons.md, section: 3. BSP Dungeon Generation}
+  - phrase: "cellular automata caves"
+    when: "the level is an organic cave with no straight corridors"
+    depth: 1
+    source: {file: references/cellular-automata.md, section: 4. Cellular Automata (Cave Generation)}
+  - phrase: "wave function collapse tile solver"
+    when: "tiles must obey adjacency rules and a contradiction can occur"
+    depth: 1
+    source: {file: references/wave-function-collapse.md, section: 5. Wave Function Collapse (WFC) — Concept}
+  - phrase: "drunkard's walk tunnels where every floor cell connects"
+    when: "winding caves or tunnels need guaranteed connectivity"
+    depth: 2
+    source: {file: references/placement-and-layout.md, section: Drunkard's walk}
+  - phrase: "Poisson disk sampling or jittered grid for trees, rocks and spawns"
+    when: "props or enemies must spread evenly without clumps"
+    depth: 2
+    source: {file: references/placement-and-layout.md, section: Poisson disk sampling (even spacing)}
+  - phrase: "graph-first dungeon with AStar2D reachability and lock-and-key check"
+    when: "all rooms must connect, or a key must lie before its locked door"
+    depth: 2
+    source: {file: references/placement-and-layout.md, section: "Graph first, geometry second"}
+  - phrase: "endless or chunked world that generates around the player"
+    when: "the world is too big to generate in one frame"
+    depth: 2
+    source: {file: references/threaded-chunks.md, section: One seed per chunk}
+  - phrase: "generate chunks on WorkerThreadPool and commit nodes on the main thread"
+    when: "generation freezes the frame or touches the scene tree from a worker"
+    depth: 2
+    source: {file: references/threaded-chunks.md, section: "Build data on a worker, nodes on the main thread"}
+  - phrase: "save the seed plus player changes"
+    when: "a generated world needs a save file"
+    depth: 2
+    source: {file: references/threaded-chunks.md, section: "Save the seed and the changes, not the world"}
+  - phrase: "height-field mesh terrain with SurfaceTool"
+    when: "a 3D chunk becomes an ArrayMesh with trimesh collision"
+    depth: 2
+    source: {file: references/threaded-chunks.md, section: Mesh terrain from a height field (3D)}
+skill_links:
+  - type: depends_on
+    target: godot-2d-essentials
+    when: ["the generated grid fills a TileMapLayer"]
+    reason: "SKILL.md names godot-2d-essentials for TileMapLayer usage."
+  - type: depends_on
+    target: godot-3d-essentials
+    when: ["the output is a 3D terrain mesh or a MultiMesh of props"]
+    reason: "SKILL.md and placement-and-layout.md name godot-3d-essentials for 3D meshes and MultiMeshInstance3D."
+  - type: composes_with
+    target: godot-math-essentials
+    reason: "SKILL.md names godot-math-essentials for vectors and transforms."
+  - type: composes_with
+    target: godot-optimization
+    reason: "SKILL.md names godot-optimization for chunk loading and performance."
+  - type: composes_with
+    target: godot-multithreading
+    when: ["generation runs on worker threads"]
+    reason: "godot-multithreading owns the thread rules that threaded-chunks.md applies to chunk generation."
+  - type: composes_with
+    target: godot-ai-navigation
+    when: ["agents walk on the generated region"]
+    reason: "threaded-chunks.md says to bake navigation after generation and points to godot-ai-navigation."
+  - type: composes_with
+    target: godot-save-load
+    when: ["the world seed and deltas go into a save file"]
+    reason: "godot-save-load owns the save format that holds the seed, generator version and deltas."
+topics:
+  - id: seeded-randomness
+    title: "Seeded randomness"
+    triggers: ["rng.seed", "RandomNumberGenerator", "string seed hash"]
+    summary: "Use a per-instance RandomNumberGenerator with a set seed, never global randf or randi, so levels repeat and seeds can be shared."
+    source: {file: SKILL.md, section: 1. Seeded Randomness}
+  - id: noise-terrain
+    title: "FastNoiseLite terrain"
+    triggers: ["FastNoiseLite", "noise frequency", "noise type table"]
+    summary: "Sample noise per tile coordinate and threshold it to pick a tile; lower frequency gives larger features."
+    source: {file: references/noise-generation.md, section: 2. Noise-Based Generation (FastNoiseLite)}
+  - id: bsp-dungeons
+    title: "BSP dungeons"
+    triggers: ["binary space partitioning", "min_room_size", "corridor connection"]
+    summary: "Split a rectangle recursively, carve a room in each leaf and connect sibling rooms with corridors."
+    source: {file: references/bsp-dungeons.md, section: 3. BSP Dungeon Generation}
+  - id: cellular-caves
+    title: "Cellular automata caves"
+    triggers: ["fill_chance", "wall neighbors", "cave flood fill"]
+    summary: "Fill at about 45 percent walls, then iterate the 5-of-8 neighbor rule 4 to 6 times for organic caves."
+    source: {file: references/cellular-automata.md, section: 4. Cellular Automata (Cave Generation)}
+  - id: wfc
+    title: "Wave function collapse"
+    triggers: ["lowest entropy", "adjacency rules", "WFC contradiction"]
+    summary: "Collapse the lowest-entropy cell, propagate constraints and repeat; loosen the rules or add backtracking on a contradiction."
+    source: {file: references/wave-function-collapse.md, section: 5. Wave Function Collapse (WFC) — Concept}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["same level every time", "WFC contradiction", "generation takes too long"]
+    summary: "Table of 7 symptoms with cause and fix, from unseeded RNG to whole-map generation in one frame."
+    source: {file: SKILL.md, section: 6. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["procedural generation review", "procedural generation done"]
+    summary: "8 checks: seedable RNG, seed in save data, tuned noise, threaded or spread work, terrain autotiling, BSP connectivity, cave flood fill and valid spawn."
+    source: {file: SKILL.md, section: 7. Implementation Checklist}
+  - id: drunkard-walk
+    title: "Drunkard's walk"
+    triggers: ["drunkard_walk", "max_steps", "winding tunnels"]
+    summary: "A random walker carves floor toward a target fill share, and every floor cell connects because the walker visited it from the last."
+    source: {file: references/placement-and-layout.md, section: Drunkard's walk}
+  - id: poisson-disk
+    title: "Poisson disk and jittered grid"
+    triggers: ["poisson_disk", "min distance between props", "jittered grid", "MultiMeshInstance"]
+    summary: "Poisson disk gives no two points closer than a radius; filter after sampling, vary density with noise, and use a jittered grid for cheap clutter."
+    source: {file: references/placement-and-layout.md, section: Poisson disk sampling (even spacing)}
+  - id: room-graph
+    title: "Graph-first layout and lock-and-key check"
+    triggers: ["RoomGraph", "AStar2D", "all_reachable", "lock and key", "exit room by distance"]
+    summary: "Build and check the room graph before tiles; use a spanning tree plus 10 to 15 percent extra edges, place the exit by path length and test locks with the door disabled."
+    source: {file: references/placement-and-layout.md, section: "Graph first, geometry second"}
+  - id: chunk-seed
+    title: "One seed per chunk"
+    triggers: ["ChunkSeed", "hash world seed and coordinate", "seams between chunks"]
+    summary: "Hash the world seed and chunk coordinate into a per-chunk generator; share one world-seeded FastNoiseLite for seamless noise and save rng.state to resume a sequence."
+    source: {file: references/threaded-chunks.md, section: One seed per chunk}
+  - id: worker-chunks
+    title: "Worker data, main-thread nodes"
+    triggers: ["ChunkStreamer", "WorkerThreadPool.add_task", "wait_for_task_completion", "navigation bake"]
+    summary: "Workers build plain data, the main thread makes nodes in capped slices, every started task is awaited, and navigation bakes after the geometry exists."
+    source: {file: references/threaded-chunks.md, section: "Build data on a worker, nodes on the main thread"}
+  - id: noise-image
+    title: "Noise into an Image"
+    triggers: ["Noise.get_image", "minimap from noise"]
+    summary: "Fill an Image with one native call and read pixels instead of calling get_noise_2d in a script loop or every frame."
+    source: {file: references/threaded-chunks.md, section: Noise into an `Image`}
+  - id: seed-delta-save
+    title: "Seed plus deltas save"
+    triggers: ["chunk_deltas", "generator version", "removed cell -1"]
+    summary: "Save the world seed, the generator version and per-chunk deltas; bump the version when output changes for an old seed."
+    source: {file: references/threaded-chunks.md, section: "Save the seed and the changes, not the world"}
+  - id: height-mesh
+    title: "Height-field mesh terrain"
+    triggers: ["height_mesh", "SurfaceTool", "ArrayMesh", "clockwise winding", "generate_lod"]
+    summary: "Build vertex arrays on a worker from cells + 1 shared border samples, create the ArrayMesh and trimesh collision on the main thread; clockwise winding keeps the top face visible."
+    source: {file: references/threaded-chunks.md, section: Mesh terrain from a height field (3D)}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md says all examples target Godot 4.3+ and give C# after GDScript, but placement-and-layout.md and threaded-chunks.md give GDScript only and cite 4.5, 4.6 and 4.7.2 behavior."
+    target: references/threaded-chunks.md
+  - code: missing_verify
+    severity: low
+    detail: "The Implementation Checklist has no check for the 2 fleet-addition references: AStar2D reachability and lock-and-key, per-chunk seeds, waiting for every worker task, and the generator version in saves."
+    target: implementation-checklist
+  - code: untriggered_step
+    severity: low
+    detail: "Pitfalls row 'Generation takes too long' says use a thread but does not link to threaded-chunks.md, which holds the worker rules."
+    target: pitfalls
+  - code: other
+    severity: low
+    detail: "The 2 fleet-addition files are listed only under a trailing 'Fleet additions' heading and are not numbered sections like sections 2 to 5, so a reader of the section list does not see them."
+    target: SKILL.md

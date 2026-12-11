@@ -1,0 +1,252 @@
+schema_version: 1
+skill: patch-around-audit
+source_digest: "sha256:cb5778578a97e0ed5ebc5b68f417f8a66de08ecb2110ea4072c2175364c70afe"
+kind: workflow
+intent: >-
+  Find sites where a codebase was patched around instead of fixed (1 anchor,
+  such as a comment, test or core block, plus the patches layered beside it),
+  judge each site with a verdict, and write a ranked report. In audit mode
+  (the default) edit no code. In fix mode, fix only sites with a known
+  contract, 1 site per commit, delete the patches and correct the anchor. It
+  also covers a repository with no history (the history sweep is lost), a
+  single named recurring bug (build that 1 site only), and a fix that outgrows
+  its site (stop and report the size).
+triggers:
+  - phrase: "find code that keeps being patched around instead of fixed at its root"
+    when: "the task asks for an audit of guards, special cases, flags or wrappers beside a comment, test or core block"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fix such a site properly"
+    when: "the task names a patched-around site and asks for a root-cause fix"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a bug keeps coming back in the same function"
+    when: "the task is 1 recurring bug in 1 function"
+    depth: 1
+    source: {file: SKILL.md, section: Modes}
+  - phrase: "root-cause audit, workaround audit or stale-comment audit"
+    when: "the task names one of these 3 audits for any codebase in any language"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a comment or test defends behaviour that was meant to change"
+    when: "a comment or test pins old behaviour that a later decision changed"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Build and judge each site"}
+  - phrase: "repository with no history or a squashed import"
+    when: "git rev-list --count HEAD is under about 5, or 1 huge first commit holds everything"
+    depth: 1
+    source: {file: references/history-commands.md, section: No history available}
+  - phrase: "git grep prints no hits for the comment sweep"
+    when: "the comment sweep command prints nothing or the pattern uses \\b or \\s"
+    depth: 2
+    source: {file: references/history-commands.md, section: Comment sweep}
+  - phrase: "a fix commit follows a fix commit on the same lines"
+    when: "the history sweep must find fixes that did not hold"
+    depth: 2
+    source: {file: references/history-commands.md, section: A fix that follows a fix}
+  - phrase: "value computed then overridden, flag that only skips a step, safe_ or _v2 twin"
+    when: "the shape sweep meets code that compensates for an upstream defect"
+    depth: 2
+    source: {file: references/shapes.md, section: Contents}
+  - phrase: "a test named for the patch pins the workaround"
+    when: "a test asserts a value the specification calls wrong, or is skipped with a comment"
+    depth: 2
+    source: {file: references/shapes.md, section: 9. A test that pins the workaround}
+  - phrase: "fix grows past the site into a public interface or data format"
+    when: "the rewrite touches a public interface, a data format or many callers"
+    depth: 1
+    source: {file: SKILL.md, section: Fix a site}
+skill_links:
+  - type: composes_with
+    target: tdd
+    when: ["fix mode pins the wanted behaviour before the rewrite"]
+    reason: "tdd gives the red and green loop for the tests that step 2 of Fix a site asks for."
+  - type: composes_with
+    target: debug
+    when: ["a bug keeps coming back and its cause is unknown"]
+    reason: "debug finds the cause of the recurring failure that marks a patched-around site."
+  - type: composes_with
+    target: check
+    reason: "check verifies the fix or the report against the task before the worker reports it done."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "both judge whether a test still asserts the right behaviour; patch-around-audit also treats a pinning test as an anchor."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the mode and the scope of the audit."
+    entry_conditions: ["the task is an audit or a fix of patched-around code"]
+    exit_conditions: ["the mode, the scope and the repository tools are written down"]
+    steps:
+      - id: choose-mode
+        when: "the task starts"
+        do: "Choose audit mode unless the task names sites from a report, names a recurring bug, or says to fix what you find; for 1 named bug skip the repository audit and build that 1 site."
+        check: "the mode is stated as audit or fix before any sweep runs"
+        source: {file: SKILL.md, section: Modes}
+      - id: set-scope
+        when: "the mode is chosen"
+        do: "Take the paths or the diff the task gives, or the whole repository without vendored, generated and lock files; note the test command, the linter and where specs, decisions and instruction files live."
+        check: "the notes name the scope and the places to find a contract"
+        needs: [choose-mode]
+        source: {file: SKILL.md, section: 1. Set the scope}
+  - id: collect
+    type: ACQUIRE
+    goal: "Collect candidate sites with 3 sweeps."
+    entry_conditions: ["the scope is set"]
+    exit_conditions: ["a ranked candidate list exists with the sweeps that found each one"]
+    steps:
+      - id: comment-sweep
+        when: "the scope is set"
+        do: "Run the comment sweep from references/history-commands.md for comments, docstrings and test names that state a rule, a reason or a history; run it on a known matching line first when it prints nothing."
+        check: "the candidate list holds the hits, or a known matching line proved the command works"
+        needs: [set-scope]
+        source: {file: references/history-commands.md, section: Comment sweep}
+      - id: history-sweep
+        when: "the repository has history"
+        do: "Run the history commands for functions that grow around a fixed core, files with repeated fixes, a fix that follows a fix, and tests that pin a workaround."
+        check: "the candidate list names the functions and commits found, or the report states that history is missing"
+        needs: [set-scope]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/history-commands.md, section: Files and functions with repeated fixes}
+      - id: shape-sweep
+        when: "the scope is set"
+        do: "Read the code for the 11 compensating shapes of references/shapes.md and mark each look-alike that is honest code."
+        check: "each candidate names its shape number"
+        needs: [set-scope]
+        source: {file: references/shapes.md, section: Contents}
+      - id: rank-candidates
+        when: "the 3 sweeps are done"
+        do: "Rank candidates by sweeps that found them and commits that touch them; in a large repository judge the top 20 and count the rest."
+        check: "the list is ordered and the count of candidates not judged is known"
+        needs: [comment-sweep, shape-sweep]
+        source: {file: SKILL.md, section: 2. Collect candidates}
+  - id: judge
+    type: REASON
+    goal: "Give each site 1 verdict backed by checked evidence."
+    entry_conditions: ["a ranked candidate list exists"]
+    exit_conditions: ["each judged site has an anchor, claim, patches and a verdict or an outcome that is not a verdict"]
+    steps:
+      - id: build-site
+        when: "a candidate is chosen"
+        do: "Read the whole function and its callers and its history with git log -L; quote the anchor, state its claim, list each patch with commit, date and lines, and mark each fact checked or inferred."
+        check: "the site notes hold a quoted anchor, a claim, patches and a checked or inferred mark on each fact"
+        needs: [rank-candidates]
+        source: {file: SKILL.md, section: 3. Build and judge each site}
+      - id: give-verdict
+        when: "the site is built"
+        do: "Ask the 2 questions (would it look like this if written today, which patches die if the anchor is corrected) and give 1 verdict: live invariant, stale comment, patched-around core or superseded intent; or mark not a site or intent unknown."
+        check: "each site has 1 verdict or outcome, and superseded intent carries quoted evidence of the decision"
+        needs: [build-site]
+        source: {file: SKILL.md, section: 3. Build and judge each site}
+  - id: report
+    type: FINALIZE
+    goal: "Write the ranked report and send the open questions."
+    entry_conditions: ["every judged site has a verdict or an outcome"]
+    exit_conditions: ["the report exists with counts and questions on the first screen and the questions are sent"]
+    steps:
+      - id: write-report
+        when: "the verdicts are known"
+        do: "Write the report to the path the task names or ai_docs/reviews/patch-around-audit.md, or give it as the reply when files cannot be written; put the counts and the Decisions needed on top, then sites worst first, checked and left alone, and method."
+        check: "the report follows the template and each site carries evidence a reader can open"
+        needs: [give-verdict]
+        source: {file: SKILL.md, section: 4. Write the report}
+      - id: send-questions
+        when: "the report has Decisions needed or a fix outgrows its site"
+        do: "Run horch tell orchestrator with the Decisions needed list and the report path, and continue with the sites that do not depend on the answers; if messaging fails, record the question in the report."
+        check: "the horch tell command exits 0 or the report holds the question"
+        needs: [write-report]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: fix
+    type: ACT
+    goal: "Fix 1 site at its root, in 1 commit."
+    entry_conditions: ["fix mode is chosen", "the contract of the site is known"]
+    exit_conditions: ["the site is fixed in 1 commit and the fix report is written"]
+    steps:
+      - id: write-contract
+        when: "fix mode is chosen and the site has verdict stale comment or patched-around core, or the operator answered a superseded or unknown site"
+        do: "Write the contract in 1 to 3 sentences with its source."
+        check: "the contract text and its source are in the notes"
+        needs: [give-verdict]
+        optional: true
+        source: {file: SKILL.md, section: Fix a site}
+      - id: pin-behavior
+        when: "the contract is written"
+        do: "Write tests for the behaviour the contract says, including the cases each patch was added for; change a test that pins old behaviour together with the code and say so."
+        check: "the new tests fail on the old core or pass for the right reason"
+        needs: [write-contract]
+        optional: true
+        source: {file: SKILL.md, section: Fix a site}
+      - id: rewrite-core
+        when: "the tests are written"
+        do: "Rewrite the core from the contract, not from the old code with pieces removed, and delete the patches 1 at a time, running the tests after each."
+        check: "the tests pass after each deletion, and a red test moved its rule into the core with a note"
+        needs: [pin-behavior]
+        optional: true
+        source: {file: SKILL.md, section: Fix a site}
+      - id: correct-anchor
+        when: "the core is rewritten"
+        do: "Make the anchor state what is true now and why in the present tense, or delete it; then search the other comments, docs, tests, instruction files and prompts for copies of the claim."
+        check: "the anchor has no history words and the copy search is done"
+        needs: [rewrite-core]
+        optional: true
+        source: {file: SKILL.md, section: Fix a site}
+      - id: stop-on-size
+        when: "the fix grows past the site into a public interface, a data format or many callers"
+        do: "Stop before the rewrite, report the size and let the orchestrator decide."
+        check: "the size is reported with horch tell orchestrator before the rewrite starts"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Fix a site}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the fix or the report against the checklist."
+    entry_conditions: ["the report is written, or the fix is committed"]
+    exit_conditions: ["the checklist is satisfied and the tests and linter results are known"]
+    steps:
+      - id: run-tests
+        when: "fix mode changed code"
+        do: "Run the tests and the linter when the repository has one."
+        check: "the test command exits 0 and the commands that ran are listed in the fix report"
+        needs: [correct-anchor]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Fix a site}
+      - id: run-checklist
+        when: "the report or the fix is ready"
+        do: "Check that each site has a quoted anchor, claim and patches with commits, that each true-now is marked checked or inferred, and that audit mode edited no code."
+        check: "each box of the Checklist is true"
+        needs: [write-report]
+        source: {file: SKILL.md, section: Checklist}
+  - id: finish-fix
+    type: FINALIZE
+    goal: "Report each fix."
+    entry_conditions: ["the fix is verified"]
+    exit_conditions: ["the fix report names the contract, root cause, patches removed, anchor text and commands run"]
+    steps:
+      - id: report-fix
+        when: "a site is fixed"
+        do: "Report the contract and its source, the root cause, what the core became, each patch removed with its commit, the anchor's new text and what you ran."
+        check: "the report holds all 6 items"
+        needs: [run-tests]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Fix a site}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The fix steps start from a known contract, but the body gives no step for the decision that a superseded or unknown site is now confirmed; the operator answer arrives only through horch tell."
+    target: write-contract
+  - code: missing_verify
+    severity: low
+    detail: "Audit mode has no verify step other than the Checklist; the body names no check that the quoted anchors match the source."
+    target: write-report
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the branch for a repository with no history; the body handles it only in the report Method section and in references/history-commands.md."
+    target: history-sweep
+  - code: other
+    severity: low
+    detail: "The report path defaults to ai_docs/reviews/patch-around-audit.md, which the repository AGENTS.md chain may not allow in every project; the body gives no rule when the default folder is missing."

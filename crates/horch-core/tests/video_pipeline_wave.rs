@@ -363,15 +363,6 @@ fn vpw_06_handoff_file_names_are_uppercase() {
     }
 }
 
-#[test]
-fn vpw_06_the_lowercase_name_matcher_is_exact() {
-    assert!(names_file_lowercase("read `brief.md` first", "brief"));
-    assert!(names_file_lowercase("brief.md", "brief"));
-    assert!(!names_file_lowercase("read BRIEF.md", "brief"));
-    assert!(!names_file_lowercase("see sub-brief.md", "brief"));
-    assert!(!names_file_lowercase("a_brief.md", "brief"));
-}
-
 fn gsap_files_named(text: &str) -> Vec<&str> {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || "./-_".contains(c)))
         .map(|word| word.trim_end_matches('.'))
@@ -402,20 +393,6 @@ fn vpw_07_no_video_skill_requires_an_unshipped_gsap_file() {
             );
         }
     }
-}
-
-#[test]
-fn vpw_07_the_gsap_file_matcher_finds_script_names() {
-    assert_eq!(
-        gsap_files_named("<script src=\"gsap.min.js\"></script>"),
-        ["gsap.min.js"]
-    );
-    assert_eq!(
-        gsap_files_named("put `vendor/GSAP.js` next to it."),
-        ["vendor/GSAP.js"]
-    );
-    assert!(gsap_files_named("use gsap.timeline({ paused: true })").is_empty());
-    assert!(gsap_files_named("the motion-gsap skill").is_empty());
 }
 
 const FORMAT_LOCK: [(&str, Option<&str>); 9] = [

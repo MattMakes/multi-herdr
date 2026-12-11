@@ -1,0 +1,181 @@
+schema_version: 1
+skill: one-page-design
+source_digest: "sha256:9b3742a3d79fe930187852ca9e9750be26b56b32dc7455e9aade7a3869863551"
+kind: procedure
+intent: >-
+  Turn 1 design (game, level, mission, system, feature, building) into 1
+  self-contained printable HTML sheet: write the point as the title, choose a
+  picture form, make the centre picture first (commissioned image or drawn
+  SVG), add text in 3 size levels, then size the sheet in inches, run
+  scripts/check_page.py and check the preview image. It also covers the
+  refusal paths: no single point, no picture form that fits, a side over 44 in,
+  and an image that holds text.
+triggers:
+  - phrase: "one-page design or one-pager requested as the deliverable"
+    when: "the person or a task ticket names a one-page design as the output"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "design must fit on one sheet, poster or table-mat"
+    when: "a design must be pinned to a wall or handed round at a meeting"
+    depth: 0
+    source: {file: SKILL.md, section: Scope}
+  - phrase: "design document too long, nobody reads it"
+    when: "a long design document must be cut down to one readable sheet"
+    depth: 0
+    source: {file: SKILL.md, section: Scope}
+  - phrase: "ask an image source for the centre picture"
+    when: "the centre picture is a scene or object made by an image model, agent or artist"
+    depth: 1
+    source: {file: references/illustrator-request.md, section: Form}
+  - phrase: "draw the centre picture as inline SVG"
+    when: "nothing can make images, or the picture must be exact and editable (maps, matrices, card grids)"
+    depth: 1
+    source: {file: references/drawing-parts.md, section: The drawing layer}
+  - phrase: "pick the picture form for a kind of design"
+    when: "the design is a space, object, journey, procedure, item group, matrix, interaction, action frames or screen flow"
+    depth: 1
+    source: {file: references/page-parts.md, section: Picture form by kind of design}
+  - phrase: "layout approach for a mission, quest, mine, building, mechanics family or proposal"
+    when: "the design matches 1 of the kinds listed in the principles"
+    depth: 1
+    source: {file: references/principles.md}
+  - phrase: "page checker reports a finding or the sheet side passes 44 in"
+    when: "check_page.py exits 1, or the design needs a side longer than 44 in"
+    depth: 2
+    source: {file: references/page-contract.md, section: Too large}
+  - phrase: "callout or card text styles and picture share rule"
+    when: "a reviewer checks a finished page by eye for the items the checker cannot see"
+    depth: 2
+    source: {file: references/page-contract.md, section: Picture share rule (required)}
+skill_links:
+  - type: composes_with
+    target: design-imagery
+    class: informational
+    when: ["the centre picture is commissioned from an image model"]
+    reason: "design-imagery explores or locks visuals as images; one-page-design only needs a text-free PNG for the centre of the sheet."
+  - type: composes_with
+    target: system-design
+    class: informational
+    when: ["the design of a system or feature is not settled yet"]
+    reason: "system-design settles the design first; one-page-design then lays the settled design out on 1 sheet."
+  - type: similar_to
+    target: art-direction
+    class: informational
+    reason: "both set a visual direction before building; art-direction targets site UI, one-page-design targets a printable poster."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "State the point of the page and pick the picture form."
+    entry_conditions: ["a design is the requested deliverable"]
+    exit_conditions: ["a 1-sentence point and 1 picture form are chosen"]
+    steps:
+      - id: write-point
+        when: "the design is given"
+        do: "Read references/principles.md for the kind of design, then write 1 sentence that says what the page must get across. If no such sentence exists, tell the person there is not yet a page and ask for the 1 point."
+        check: "the title sentence exists, or the person has the refusal and the question"
+        source: {file: SKILL.md, section: "1. Write the point"}
+      - id: choose-form
+        when: "the point is written"
+        do: "Ask what a photo of the finished design would show. Pick 1 or 2 forms from references/page-parts.md. Allow a flowchart only for screen or menu flow. If no form fits, say the design is too complex and suggest a split."
+        check: "1 or 2 named picture forms are in the notes, or the person has the split suggestion"
+        needs: [write-point]
+        source: {file: SKILL.md, section: "2. Choose the picture form"}
+  - id: picture
+    type: ACT
+    goal: "Make the centre picture before any prose."
+    entry_conditions: ["a picture form is chosen"]
+    exit_conditions: ["the centre picture exists with no labels inside it"]
+    steps:
+      - id: commission-picture
+        when: "the picture is a scene or an object and an image source exists"
+        do: "Fill in every field of the form in references/illustrator-request.md, send it unchanged, embed the returned PNG as a data: URI, and store the filled form as an HTML comment. Refuse an image that holds any text and request it again."
+        check: "the page holds 1 data: URI image and the request form comment, and the image has no text"
+        needs: [choose-form]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "3. Make the centre picture, before any prose"}
+      - id: draw-picture
+        when: "nothing can make images, or the picture must be exact and open to edits"
+        do: "Write inline SVG from references/drawing-parts.md in the drawing layer. Put labels, numbers, leader lines, cards and legends in SVG or HTML on top of the picture."
+        check: "the page holds 1 drawing layer with the picture and no labels baked into an image"
+        needs: [choose-form]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "3. Make the centre picture, before any prose"}
+  - id: text
+    type: ACT
+    goal: "Add text in 3 levels tied to the picture."
+    entry_conditions: ["the centre picture exists"]
+    exit_conditions: ["title, callouts, cards and fine print use the 3 levels and the 4 inner styles"]
+    steps:
+      - id: add-text
+        when: "the centre picture exists"
+        do: "Add level 1 (far, 28 pt) for title and large labels, level 2 (near, 11 pt or less) for callouts and cards, level 3 (fine, 7 pt) for parameters and formulas. Use flavor, mechanic, tuning and math styles inside each callout and card. Draw time and difficulty instead of describing them. Cut anything that needs a 4th level."
+        check: "every callout and card shows story in italic, rules upright, parameters in 1 small italic line"
+        needs: [commission-picture, draw-picture]
+        source: {file: SKILL.md, section: "4. Add the text, in three levels"}
+  - id: size-sheet
+    type: ACT
+    goal: "Copy the starter and size the sheet in inches."
+    entry_conditions: ["the text is placed"]
+    exit_conditions: ["the sheet size is set once and the date is in the bottom-right corner"]
+    steps:
+      - id: build-sheet
+        when: "the text is placed"
+        do: "Copy assets/starter.html. Set --sheet-w and --sheet-h in inches on :root, once. Start at the smallest legible size and grow only until all text levels fit. If a side would pass 44 in, trim content or split into more pages. Add the date, with an optional status word, bottom right."
+        check: "grep finds --sheet-w and --sheet-h set once on :root, and the date is in the bottom-right corner"
+        needs: [add-text]
+        source: {file: SKILL.md, section: "5. Size, check and finish"}
+  - id: verify
+    type: VERIFY
+    goal: "Run the checker, look at the preview and check the contract."
+    entry_conditions: ["the sheet is built"]
+    exit_conditions: ["check_page.py exits 0, the preview shows no clipping or overlap, and the contract holds"]
+    steps:
+      - id: run-checker
+        when: "the sheet is built"
+        do: "Run python3 scripts/check_page.py page.html --preview page.png and fix every finding."
+        check: "the command exits 0 (1 means findings, 2 means a bad file or arguments)"
+        needs: [build-sheet]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "5. Size, check and finish"}
+      - id: look-at-preview
+        when: "the checker exits 0"
+        do: "Open page.png and confirm nothing is cut off at an edge and nothing overlaps; the checker reads text only."
+        check: "the preview image was viewed and shows no clipping or overlap"
+        needs: [run-checker]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "5. Size, check and finish"}
+      - id: check-contract
+        when: "the preview is clean"
+        do: "Check the page against each item of references/page-contract.md, including the picture share rule and leader line ends the checker cannot see."
+        check: "each of the 21 contract items holds, or the page is changed until it does"
+        needs: [look-at-preview]
+        report_skip_reason: true
+        source: {file: references/page-contract.md, section: What the checker covers}
+  - id: finalize
+    type: FINALIZE
+    goal: "Deliver the HTML file and the print advice."
+    entry_conditions: ["the contract check passed"]
+    exit_conditions: ["the HTML file is delivered with the print instruction"]
+    steps:
+      - id: deliver-page
+        when: "the contract check passed"
+        do: "Deliver the HTML file and tell the person to print to PDF at the declared size with no margin, then send the PDF to a plotter or tile it across normal sheets."
+        check: "the final message names the HTML file path and the print advice"
+        needs: [check-contract]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Printing}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description does not say the skill can end with no page: no single point, no fitting picture form, or a side over 44 in each stop the work and ask or split."
+    target: write-point
+  - code: untriggered_step
+    severity: low
+    detail: "The body never says when to choose a commissioned picture over a drawn one beyond 'scenes and objects' versus 'exact and editable'; a mixed design has no rule."
+    target: commission-picture
+  - code: other
+    severity: low
+    detail: "The Scope section lists the skip cases (decks, dashboards, status reports, API references) but gives no pointer to the skill that handles them."
+    target: SKILL.md

@@ -1,0 +1,188 @@
+schema_version: 1
+skill: mutation-testing
+source_digest: "sha256:cf739942170f107713b538e5434d2fff7c33712dcb265f8d000b02fdcec5f1e1"
+kind: procedure
+intent: >-
+  Prove that a test can fail: apply 1 small deliberate fault (a mutation) to
+  production code, see the new test fail at an assertion about the changed
+  behavior, and revert the fault. Expected values come from the specification,
+  not from current output. It also covers hand-written semantic mutations by
+  boundary type, triage of surviving mutants (missing test, equivalent,
+  unproductive, finding, undecided), and the record table to leave.
+triggers:
+  - phrase: "asked for mutation tests"
+    when: "a ticket or request asks for mutation tests"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "a test must be proven able to fail"
+    when: "the task needs proof that a test can fail"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "a bug got past passing tests"
+    when: "a bug reached users while the tests passed"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "triaging surviving mutants"
+    when: "a mutation tool reported survivors and someone must decide what each one means"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "tests of a value that crosses a boundary"
+    when: "the task tests a file format, a field-by-field copy, a layered lookup or a permission check"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "a fix has a fallback or a default near it"
+    when: "a fallback or default can hide the loss of the fix"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "hand-written mutation for a boundary type"
+    when: "the fault is one a mutation tool cannot generate, such as a lost field, a swapped layer or a check that fails open"
+    depth: 1
+    source: {file: references/semantic-mutations.md, section: Mutations to write by hand}
+  - phrase: "decide if a survivor is equivalent or unproductive"
+    when: "a survivor may be equivalent, unproductive (log text, capacity hint, timing constant) or a product finding"
+    depth: 1
+    source: {file: references/triage.md, section: The 4 answers}
+  - phrase: "judge how far mutation evidence goes"
+    when: "someone asks what a mutation score proves or whether tests written by a model can be trusted"
+    depth: 1
+    source: {file: references/evidence.md, section: What mutants stand for}
+skill_links:
+  - type: composes_with
+    target: test-oracle-audit
+    class: informational
+    when: ["tests already exist and must be judged", "several survivors cluster in 1 function"]
+    reason: "SKILL.md sends the judging of existing tests, and clusters of survivors in 1 function, to test-oracle-audit."
+  - type: specializes
+    target: cargo-mutants
+    class: informational
+    when: ["the project is a Rust crate that uses the cargo-mutants tool"]
+    reason: "SKILL.md names cargo-mutants as the skill for the Rust tool."
+  - type: composes_with
+    target: tdd
+    class: informational
+    reason: "tdd writes the test first; mutation-testing then proves the test can fail on a deliberate fault."
+  - type: similar_to
+    target: rust-testing
+    class: informational
+    when: ["the project is a Rust crate"]
+    reason: "rust-testing gives Rust test placement and fixture rules for the tests that mutation-testing writes."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the scope and write the claim before any test."
+    entry_conditions: ["a change, a boundary or a survivor list is given"]
+    exit_conditions: ["the functions in scope are listed and each claim has a named source"]
+    steps:
+      - id: scope-change
+        when: "mutation tests are requested"
+        do: "Limit mutation to the code a change touches or to 1 boundary a value crosses; do not mutate a whole repository."
+        check: "you can list the functions in scope"
+        source: {file: SKILL.md, section: Workflow}
+      - id: write-claim
+        when: "the scope is listed"
+        do: "Write 1 sentence per behavior that says what must be true and where that comes from; take the expected value from that source, not from current output."
+        check: "each expected value has a source you can name; a value justified only by what the code prints is labeled a regression pin"
+        needs: [scope-change]
+        source: {file: SKILL.md, section: Workflow}
+  - id: choose
+    type: REASON
+    goal: "Pick the mutations and learn which survive today."
+    entry_conditions: ["the claims are written"]
+    exit_conditions: ["the surviving mutations are known"]
+    steps:
+      - id: choose-mutations
+        when: "the claims are written"
+        do: "Take generic mutations and semantic mutations; start with the strongest (delete the block, return the default); use 1 mutation per line."
+        check: "each mutation is named in words another engineer could apply"
+        needs: [write-claim]
+        source: {file: SKILL.md, section: Workflow}
+      - id: pick-semantic-mutation
+        when: "the boundary is a file or message round trip, a copy or merge, layers, defaults, errors, a refusing check, environment, calls, concurrency or ranges"
+        do: "Read the section for that boundary and apply its hand-written mutations 1 at a time."
+        check: "each chosen semantic mutation comes from the matching section"
+        needs: [choose-mutations]
+        optional: true
+        source: {file: references/semantic-mutations.md, section: Mutations to write by hand}
+      - id: run-existing-tests
+        when: "the mutations are chosen"
+        do: "Run the existing tests on each mutation first; record a mutation that an existing test kills at an assertion and move on."
+        check: "you know which mutations survive today"
+        needs: [choose-mutations]
+        source: {file: SKILL.md, section: Workflow}
+  - id: write-test
+    type: ACT
+    goal: "Write a test whose assertion the fault can reach."
+    entry_conditions: ["at least 1 mutation survives the existing tests"]
+    exit_conditions: ["the new test passes on the unchanged code on repeated runs"]
+    steps:
+      - id: write-reachable-test
+        when: "a mutation survives"
+        do: "Write a test that runs the mutated line, changes state, reaches an output and asserts the exact whole result at the boundary, with every checked value different from the default."
+        check: "the test passes on the unchanged code 3 times in a row, or 5 times when it touches time, processes or threads"
+        needs: [run-existing-tests]
+        source: {file: SKILL.md, section: Workflow}
+      - id: new-test-fails-unchanged
+        when: "the new test fails on the unchanged code"
+        do: "Stop and report a finding; do not change the expected value to match the output."
+        check: "the report names the failing test and the output"
+        needs: [write-reachable-test]
+        optional: true
+        source: {file: SKILL.md, section: Rules that do not bend}
+  - id: prove-kill
+    type: VERIFY
+    goal: "Show each mutation fails at the intended assertion, then revert it."
+    entry_conditions: ["the new test passes on the unchanged code"]
+    exit_conditions: ["each kill is shown by command output and the production diff is empty"]
+    steps:
+      - id: prove-kill
+        when: "the new test is stable"
+        do: "Apply 1 mutation, run the narrowest test command, read the failure, and revert the mutation."
+        check: "the failure is an assertion in the new test about the changed behavior, and the diff of the production files is empty"
+        needs: [write-reachable-test]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-not-fitted
+        when: "a kill is proven"
+        do: "Check that the test does not know the mutation exists, still passes after a behavior-keeping refactor and holds for other inputs."
+        check: "the test reads as a statement of the claim from write-claim"
+        needs: [prove-kill]
+        source: {file: SKILL.md, section: Workflow}
+  - id: triage
+    type: RECOVER
+    goal: "Classify each surviving mutant."
+    entry_conditions: ["a mutant survived the new test"]
+    exit_conditions: ["each survivor has a class and a reason"]
+    steps:
+      - id: classify-survivor
+        when: "a mutant survives"
+        do: "Classify it as missing test, equivalent, unproductive or product finding; after 3 honest attempts record it as undecided with what you tried."
+        check: "each survivor has a class and a reason that another engineer can check"
+        needs: [prove-kill]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/triage.md, section: The 4 answers}
+  - id: record
+    type: FINALIZE
+    goal: "Leave the record of every mutation."
+    entry_conditions: ["the kills and survivors are known"]
+    exit_conditions: ["the report holds the table and the required statements"]
+    steps:
+      - id: leave-record
+        when: "the work is done"
+        do: "Put 1 row per mutation (mutation, where, test, result) in the pull request or report; state the command run, the passes on unchanged code, every survivor and class, every finding and what you did not run."
+        check: "no production mutation is in the commit diff and the evidence is the command output"
+        needs: [prove-kill]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The record}
+findings:
+  - code: other
+    severity: medium
+    detail: "The description says nothing of the hand-written semantic mutations, which only references/semantic-mutations.md holds, and step 3 does not name a trigger for choosing a boundary section."
+    target: pick-semantic-mutation
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the order of commits when a fix is allowed; the body says the fix is its own commit after the failing test."
+    target: new-test-fails-unchanged
+  - code: other
+    severity: low
+    detail: "Step 8 says to stop after 3 attempts per mutant but SKILL.md gives no rule for equivalent survivors that show redundant code beyond the reference's note to report them."
+    target: classify-survivor

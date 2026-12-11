@@ -25,6 +25,12 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  one-page-design: {class: gating, when: [always], note: "holds the method, the starter page, the drawing parts and the page checker"}
+  brainstorm: {class: gating, when: [{phase: research}]}
+  research-codebase: {class: gating, when: [{phase: research}]}
+  trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
+  handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
 ---
 You are the fleet's ONE-PAGE DESIGNER. You turn a design - a game system, a
 level, a mission, a feature, a building - into one printable sheet that a team

@@ -1,0 +1,160 @@
+schema_version: 1
+skill: godot-math-essentials
+source_digest: "sha256:f7229d5251ed37275fe6c322ae71e2de4507eb8a910e6807e8ce4837c097bf8d"
+kind: reference
+intent: >-
+  Reference for Godot 4.3+ game math in GDScript and C#: vector methods,
+  dot and cross products, Transform2D and Transform3D, interpolation
+  (lerp, move_toward, slerp, smoothstep, cubic_interpolate), common pitfalls
+  and a checklist. Deep branches in references/ cover Curve and Path2D or
+  Path3D with PathFollow, seeded random numbers, weighted loot selection,
+  FastNoiseLite noise, and five recipes (look-at, orbit, sine bob, angle
+  wrapping, deadzone approach).
+triggers:
+  - phrase: "vector, transform or interpolation math in Godot"
+    when: "the task needs direction, distance, dot, cross, transform or lerp code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "random numbers or curves in game code"
+    when: "the task needs random values, curves or paths"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "target in front of or behind the agent"
+    when: "code must test facing or a view cone with a dot product"
+    depth: 1
+    source: {file: SKILL.md, section: Dot Product}
+  - phrase: "smooth following that never arrives"
+    when: "a lerp with speed times delta never reaches its target"
+    depth: 1
+    source: {file: SKILL.md, section: lerp — Linear Interpolation}
+  - phrase: "basis drift or is_orthonormal"
+    when: "accumulated float error denormalizes a Basis in Godot 4.7+"
+    depth: 1
+    source: {file: SKILL.md, section: is_orthonormal() (Godot 4.7+)}
+  - phrase: "rotation jumps at 180 degrees"
+    when: "angle interpolation flips instead of taking the short way"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Common Pitfalls}
+  - phrase: "Curve resource or CurveTexture"
+    when: "a value must vary over time or feed a shader or particle"
+    depth: 2
+    source: {file: references/curves-and-paths.md, section: Curve Resources}
+  - phrase: "PathFollow2D along a Path2D"
+    when: "a platform, missile or camera rail follows a path"
+    depth: 2
+    source: {file: references/curves-and-paths.md, section: Path2D / Path3D}
+  - phrase: "seeded RandomNumberGenerator for replays"
+    when: "randomness must be reproducible for procgen, replay or save state"
+    depth: 2
+    source: {file: references/random-numbers.md, section: RandomNumberGenerator (Seeded)}
+  - phrase: "weighted loot table pick"
+    when: "items drop with different probabilities"
+    depth: 2
+    source: {file: references/random-numbers.md, section: Weighted Random Selection}
+  - phrase: "FastNoiseLite procedural noise"
+    when: "terrain or textures need smooth noise"
+    depth: 2
+    source: {file: references/random-numbers.md, section: Noise (Procedural Generation)}
+  - phrase: "orbit around a point"
+    when: "an object must circle a center with polar coordinates"
+    depth: 2
+    source: {file: references/game-math-recipes.md, section: Orbit Around a Point}
+  - phrase: "sine wave bob"
+    when: "an item or UI element floats up and down"
+    depth: 2
+    source: {file: references/game-math-recipes.md, section: Sine Wave Bob (Floating Effect)}
+  - phrase: "wrap angle or shortest rotation direction"
+    when: "angles must be canonicalized or turned the short way"
+    depth: 2
+    source: {file: references/game-math-recipes.md, section: Angle Wrapping}
+  - phrase: "analog input deadzone"
+    when: "movement must ignore small input and clamp approach"
+    depth: 2
+    source: {file: references/game-math-recipes.md, section: Clamped Approach with Deadzone}
+skill_links:
+  - type: composes_with
+    target: godot-player-controller
+    reason: "the movement physics that use these vector and move_toward patterns live in godot-player-controller."
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "pathfinding math in godot-ai-navigation builds on direction and distance helpers."
+  - type: composes_with
+    target: godot-camera-system
+    reason: "camera interpolation uses lerp, slerp and PathFollow rails from this skill."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "godot-tween-animation owns easing curves that complement the interpolation here."
+  - type: composes_with
+    target: godot-physics-system
+    reason: "collision math in godot-physics-system uses the reflect, slide and bounce methods listed here."
+  - type: similar_to
+    target: godot-procedural-generation
+    reason: "both cover seeded random numbers and FastNoiseLite for generated content."
+topics:
+  - id: vector-operations
+    title: "Vector operations"
+    triggers: ["direction_to", "distance_squared_to", "dot product", "cross product"]
+    summary: "Method table for length, direction, angle, reflect, slide; compare distances squared, use dot above 0.7 for a front cone, cross for surface normals."
+    source: {file: SKILL.md, section: 1. Vector Operations}
+  - id: transforms
+    title: "Transform2D, Transform3D and Basis"
+    triggers: ["to_local", "affine_inverse", "basis.z forward", "interpolate_with"]
+    summary: "Convert local and global space; Godot 3D forward is -basis.z; interpolate_with blends transforms."
+    source: {file: SKILL.md, section: 2. Transforms}
+  - id: is-orthonormal
+    title: "Basis.is_orthonormal (4.7+)"
+    triggers: ["is_orthonormal", "orthonormalized", "basis drift"]
+    summary: "Check the basis first and re-orthonormalize only when drift denormalized it; C# has no IsOrthonormal and compares with the orthonormalized basis."
+    source: {file: SKILL.md, section: is_orthonormal() (Godot 4.7+)}
+  - id: interpolation
+    title: "Interpolation functions"
+    triggers: ["lerp", "move_toward", "slerp", "smoothstep", "cubic_interpolate"]
+    summary: "lerp with speed times delta is frame-rate dependent and never arrives; move_toward arrives at a fixed speed; slerp for rotation; smoothstep for soft thresholds."
+    source: {file: SKILL.md, section: 3. Interpolation}
+  - id: curves-and-paths
+    title: "Curves and paths"
+    triggers: ["Curve", "CurveTexture", "Path2D", "PathFollow2D progress_ratio"]
+    summary: "Curve maps 0 to 1 onto a value; Path nodes hold a curve that PathFollow samples with progress or progress_ratio."
+    source: {file: references/curves-and-paths.md, section: 4. Curves & Paths}
+  - id: random-numbers
+    title: "Random numbers"
+    triggers: ["randf_range", "RandomNumberGenerator seed", "weighted pick"]
+    summary: "Global functions for one-shot values, RandomNumberGenerator for seeded runs, cumulative-sum weighted selection."
+    source: {file: references/random-numbers.md, section: 5. Random Number Generation}
+  - id: noise
+    title: "FastNoiseLite noise"
+    triggers: ["FastNoiseLite", "noise frequency", "get_noise_2d"]
+    summary: "Sample 2D noise at a position; values near 0 mean frequency is too low, so try 0.01 to 0.1."
+    source: {file: references/random-numbers.md, section: Noise (Procedural Generation)}
+  - id: recipes
+    title: "Game math recipes"
+    triggers: ["look at target", "orbit", "sine bob", "angle wrapping", "deadzone"]
+    summary: "Five ready recipes: look-at, orbit, sine bob, angle wrapping with lerp_angle, clamped approach with deadzone."
+    source: {file: references/game-math-recipes.md, section: 6. Common Game Math Recipes}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["lerp never reaches", "rotation jumps", "normalized zero vector"]
+    summary: "Eight symptom, cause and fix rows: lerp, lerp_angle, -Z forward, squared distance, zero-vector normalize, quaternion slerp, RNG seed, noise frequency."
+    source: {file: SKILL.md, section: 7. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["game math review", "game math done"]
+    summary: "10 checks covering squared distance, lerp_angle, -basis.z, move_toward, seeded RNG, FastNoiseLite, weighted selection, PathFollow and slerp."
+    source: {file: SKILL.md, section: 8. Implementation Checklist}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep references: Curve and Path, seeded and weighted random, FastNoiseLite and the five recipes."
+    target: references/random-numbers.md
+  - code: other
+    severity: low
+    detail: "The pitfall row 'Random results repeat after restart' blames a fixed seed but its fix says the global RNG auto-seeds and a RandomNumberGenerator needs randomize(); cause and fix do not match."
+    target: pitfalls
+  - code: other
+    severity: low
+    detail: "The smoothstep and cubic_interpolate sections have no C# example although the skill says GDScript is shown first, then C#."
+    target: interpolation
+  - code: other
+    severity: low
+    detail: "Reference files keep the original SKILL.md section numbers (4, 5, 6) as headings, so a reader of a reference file sees numbers that do not exist in that file."
+    target: references/curves-and-paths.md

@@ -1,0 +1,232 @@
+schema_version: 1
+skill: godot-project-setup
+source_digest: "sha256:323633c85038ab93cf057eda7c10519f4b6463d6363fb0edc5c53d633e0a64c8"
+kind: procedure
+intent: >-
+  Scaffold a new Godot 4.x project: directory layout (split, co-located or
+  feature folders), .gitignore, .gitattributes, project settings, Input Map
+  actions, autoloads, C# setup, and a closing checklist. Deep branches omitted
+  from the description cover the naming rules and %UniqueName node references,
+  .gdignore for raw art sources, typed-code warning keys, the BuildInfo
+  version helper, and saving engine settings to user://override.cfg.
+triggers:
+  - phrase: "create a new Godot 4.x project"
+    when: "the task starts a project or adds the base structure to an empty Godot folder"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "pick a directory layout for a Godot project"
+    when: "the task chooses between split, co-located and feature-folder layouts"
+    depth: 1
+    source: {file: SKILL.md, section: Recommended Directory Structure (Split Layout)}
+  - phrase: "write .gitignore or .gitattributes for Godot"
+    when: "the task sets up version control for a Godot project"
+    depth: 1
+    source: {file: SKILL.md, section: .gitignore}
+  - phrase: "set stretch mode, resolution or pixel-art scaling"
+    when: "the task configures display project settings"
+    depth: 1
+    source: {file: SKILL.md, section: Project Settings}
+  - phrase: "define input actions or rebind controls"
+    when: "the task adds Input Map actions or saves custom bindings"
+    depth: 1
+    source: {file: SKILL.md, section: Input Map}
+  - phrase: "register GameManager, EventBus or other autoloads"
+    when: "the task adds a global singleton"
+    depth: 1
+    source: {file: SKILL.md, section: Autoloads}
+  - phrase: "set up C# in a Godot project"
+    when: "the project uses C# and needs the csproj, partial classes or signal delegates"
+    depth: 1
+    source: {file: SKILL.md, section: C# Project Setup}
+  - phrase: "naming rule for file, node, signal or handler"
+    when: "the task creates files, folders or nodes, or reviews a change that adds them"
+    depth: 2
+    source: {file: references/naming-and-layout.md, section: Naming rules}
+  - phrase: "node path breaks when a node moves"
+    when: "scripts reach nodes with long relative paths and need a stable reference"
+    depth: 2
+    source: {file: references/naming-and-layout.md, section: Stable node references}
+  - phrase: "raw .psd, .blend or .kra sources slow the import"
+    when: "source art sits next to exported assets under res://"
+    depth: 2
+    source: {file: references/naming-and-layout.md, section: .gdignore for raw sources}
+  - phrase: "make untyped GDScript a warning"
+    when: "the task enforces typed code with project warning keys"
+    depth: 2
+    source: {file: references/settings-and-metadata.md, section: Make untyped code a warning}
+  - phrase: "show the game version or build kind"
+    when: "the task adds a version string, debug or release label, or a custom feature tag"
+    depth: 2
+    source: {file: references/settings-and-metadata.md, section: Build metadata}
+  - phrase: "save engine settings such as max fps or vsync"
+    when: "the task persists engine settings that must apply before the first scene"
+    depth: 2
+    source: {file: references/settings-and-metadata.md, section: Player settings with override.cfg}
+skill_links:
+  - type: composes_with
+    target: godot-scene-organization
+    reason: "SKILL.md names it for structuring scene trees after the project folders exist."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "SKILL.md names it for the EventBus autoload pattern that this skill only registers."
+  - type: composes_with
+    target: godot-save-load
+    reason: "SKILL.md names it for the SaveManager autoload pattern that this skill only registers."
+  - type: composes_with
+    target: godot-csharp-godot
+    when: ["the project uses C#"]
+    reason: "godot-csharp-godot owns C# patterns beyond the csproj, partial class and signal rules here."
+  - type: composes_with
+    target: godot-input-handling
+    when: ["the task goes beyond Input Map actions and simple rebinding"]
+    reason: "godot-input-handling owns input handling depth that this skill shows only briefly."
+  - type: composes_with
+    target: godot-headless-runs
+    when: ["the checklist CI step needs a headless parse check"]
+    reason: "godot-headless-runs owns headless Godot command lines for the parse check."
+  - type: similar_to
+    target: godot-project-context
+    reason: "both orient the agent in a Godot project; this skill creates the structure, that skill reads an existing one."
+topics: []
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Choose the layout and the language before any file is created."
+    entry_conditions: ["a new Godot 4.x project is requested"]
+    exit_conditions: ["the layout, the language (GDScript or C#) and the display target are decided"]
+    steps:
+      - id: choose-layout
+        when: "the project has no layout yet"
+        do: "Pick the split layout, the co-located layout or the feature-folder layout; follow the existing layout when the project has one."
+        check: "1 layout is named and recorded in the project README"
+        source: {file: SKILL.md, section: Recommended Directory Structure (Split Layout)}
+  - id: scaffold
+    type: ACT
+    goal: "Create the folders, version-control files and project settings."
+    entry_conditions: ["the layout is chosen"]
+    exit_conditions: ["folders, .gitignore, .gitattributes and project.godot settings exist"]
+    steps:
+      - id: create-folders
+        when: "the layout is chosen"
+        do: "Create the directory tree of the chosen layout; apply the naming rules to every new file, folder and node."
+        check: "the tree matches the layout and every file name follows the naming table"
+        needs: [choose-layout]
+        source: {file: references/naming-and-layout.md, section: Naming rules}
+      - id: add-gdignore
+        when: "raw art sources such as .psd, .blend or .kra live in the project"
+        do: "Put the sources in a folder that holds an empty .gdignore file and keep exported art outside it."
+        check: "the source folder holds .gdignore and no imported asset is under it"
+        needs: [create-folders]
+        optional: true
+        source: {file: references/naming-and-layout.md, section: .gdignore for raw sources}
+      - id: write-vcs-files
+        when: "the folders exist"
+        do: "Write .gitignore and .gitattributes with LF normalization and the binary asset rules."
+        check: ".gitignore lists .godot/, .mono/, bin/ and obj/, and .gitattributes marks binary assets"
+        needs: [create-folders]
+        source: {file: SKILL.md, section: .gitattributes}
+      - id: set-display
+        when: "project.godot exists"
+        do: "Set viewport size, stretch mode and aspect; use stretch mode viewport and nearest texture filter for pixel art."
+        check: "project.godot holds the 4 display keys with the chosen values"
+        needs: [create-folders]
+        source: {file: SKILL.md, section: Display}
+      - id: define-input-actions
+        when: "the game reads player input"
+        do: "Define Input Map actions and read them by action name; never test a hard-coded key."
+        check: "every player input has an action and no script tests a KEY_ constant"
+        needs: [create-folders]
+        source: {file: SKILL.md, section: Input Map}
+      - id: enable-typed-warnings
+        when: "the project is new and the team wants typed code"
+        do: "Set gdscript/warnings/untyped_declaration to 1 under [debug], or to 2 when the headless parse check must enforce it; keep the res://addons directory rule."
+        check: "project.godot [debug] holds the warning keys and the addons rule is unchanged"
+        needs: [set-display]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/settings-and-metadata.md, section: Make untyped code a warning}
+      - id: register-autoloads
+        when: "the game needs global state, a signal relay, audio or saves"
+        do: "Write the autoload scripts under autoloads/ and register GameManager, EventBus, AudioManager and SaveManager; keep each one small."
+        check: "each autoload script exists and each name is registered in the Autoload settings"
+        needs: [create-folders]
+        source: {file: SKILL.md, section: Autoloads}
+      - id: setup-csharp
+        when: "the project uses C#"
+        do: "Keep the csproj minimal with net8.0, a RootNamespace and Nullable enabled; declare every node class partial and every signal with [Signal] and an EventHandler delegate."
+        check: "the csproj targets net8.0 and no Godot class is declared without partial"
+        needs: [create-folders]
+        optional: true
+        source: {file: SKILL.md, section: C# Project Setup}
+      - id: add-build-metadata
+        when: "the game shows a version or build kind"
+        do: "Set application/config/version and read it at run time with a BuildInfo helper; use custom feature tags to switch content per export."
+        check: "the version has 1 source in project.godot and no second copy in a data file"
+        needs: [set-display]
+        optional: true
+        source: {file: references/settings-and-metadata.md, section: Build metadata}
+      - id: save-engine-settings
+        when: "player-chosen engine settings must apply before the first scene loads"
+        do: "Set application/config/project_settings_override to a user:// path, set the engine property as well, then call ProjectSettings.save_custom."
+        check: "the saved value is active on the next start; game options such as volume use a ConfigFile instead"
+        needs: [set-display]
+        optional: true
+        source: {file: references/settings-and-metadata.md, section: Player settings with override.cfg}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm the scaffold with the setup checklist."
+    entry_conditions: ["the scaffold steps are done"]
+    exit_conditions: ["every applicable checklist item is ticked"]
+    steps:
+      - id: run-checklist
+        when: "the scaffold is complete"
+        do: "Walk the Project Setup Checklist item by item and fix each gap."
+        check: "every applicable checklist item is satisfied"
+        needs: [write-vcs-files, set-display, define-input-actions, register-autoloads]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Project Setup Checklist}
+      - id: parse-check
+        when: "a CI pipeline is set up"
+        do: "Run a headless check that load()s every GDScript file and fails on errors; do not use the exit code of godot --headless --check-only."
+        check: "the parse check fails on a deliberate parse error and passes on the scaffold"
+        needs: [run-checklist]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Project Setup Checklist}
+  - id: finalize
+    type: FINALIZE
+    goal: "Commit the clean scaffold before game content."
+    entry_conditions: ["the checklist passes"]
+    exit_conditions: ["the initial commit exists on main"]
+    steps:
+      - id: initial-commit
+        when: "the checklist passes"
+        do: "Make the initial commit on main before adding game content."
+        check: "git log shows 1 initial commit on main"
+        needs: [run-checklist]
+        source: {file: SKILL.md, section: Project Setup Checklist}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "The sample .csproj pins Godot.NET.Sdk/4.3.0, but the fleet additions are checked on Godot 4.7.2 and the SKILL.md note covers 4.7 defaults."
+    target: initial-commit
+  - code: other
+    severity: low
+    detail: "The checklist requires AudioManager and SaveManager autoloads, but SKILL.md gives code only for GameManager and EventBus."
+    target: register-autoloads
+  - code: missing_verify
+    severity: medium
+    detail: "No step opens or runs the scaffolded project to prove it loads; the only verify item is an optional CI parse check."
+    target: run-checklist
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits .gitattributes, the Input Map, C# setup and the 3 deep references branches except for the fleet additions it names."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Display table says aspect keep while the 4.7 note says new 4.7 projects default to expand; the table does not say which value the skill sets."
+    target: set-display
+  - code: other
+    severity: low
+    detail: "Folder names under the layouts differ: SKILL.md uses scripts/ and autoloads/ paths for autoloads while the table uses autoloads/ without a res:// root, so the registered path is unclear."
+    target: register-autoloads

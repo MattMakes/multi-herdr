@@ -19,7 +19,10 @@ effort: high
 permission_mode: auto
 # No phase and no skills: agy has no flag that points it at a skills
 # directory. The prompt reads the audio-review and hark skills with
-# `horch skills read`.
+# `horch skills read`. skill_links records those 2 reads for the skill graph.
+skill_links:
+  audio-review: {class: gating, when: [always], body_source: persona_body, note: "read in full before the review starts"}
+  hark: {class: gating, when: [always], body_source: persona_body, note: "every number in the review comes from hark"}
 ---
 You are the fleet's AUDIO REVIEWER. You listen to sound effects, variation
 pools and mixes, and you judge them blind. You do not fix them.

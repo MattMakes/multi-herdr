@@ -1,0 +1,289 @@
+schema_version: 1
+skill: godot-balance-model-data
+source_digest: "sha256:2e8b4ad798619c9833463d9ed042fb5c4b026c9f85cf376b5c7a2a7f2bb3df8d"
+kind: procedure
+intent: >-
+  Change game numbers through a scripted balance model that owns every number,
+  prints numbered PASS or FAIL target lines and exports the JSON that Godot
+  loads. The loop is baseline, edit the source, export twice, diff, compare FAIL
+  keys, regenerate parity fixtures. Deep branches in references cover model and
+  game parity (MEASURED tables, guard rules), what-if and lever searches in a
+  temp copy, design docs that must match the model, a FAIL-key differ script,
+  and a full pitfalls table.
+triggers:
+  - phrase: "change a price, yield, pacing curve, content table or upgrade row that a script exports"
+    when: "the game loads a number from JSON that a model script writes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "why the model and the game disagree or a parity test fails"
+    when: "a model prediction differs from game behavior or a parity test fails"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "tune or fit levers before touching game data"
+    when: "pacing or economy must move and levers should be tested first"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "design doc full of numbers"
+    when: "a design doc or reference sheet states numbers that the model owns"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "merge two branches that both changed the model or its exports"
+    when: "a merge conflict touches model source or exported JSON"
+    depth: 1
+    source: {file: SKILL.md, section: Method}
+  - phrase: "a model run left tracked exports changed"
+    when: "a report-only run rewrote exports or another change's rows"
+    depth: 1
+    source: {file: references/pitfalls.md}
+  - phrase: "parity test fails after a data change"
+    when: "a GDScript parity test fails against the fixture"
+    depth: 1
+    source: {file: references/model-game-parity.md}
+  - phrase: "model passes but the game fails"
+    when: "the model read its own copy of the rows"
+    depth: 1
+    source: {file: references/model-game-parity.md}
+  - phrase: "a fit passed every target with absurd values"
+    when: "a lever fit has no guard band rule"
+    depth: 2
+    source: {file: references/model-game-parity.md}
+  - phrase: "chapter runs too long"
+    when: "pacing must change and the chapter length misses its band"
+    depth: 1
+    source: {file: references/what-if-and-lever-search.md}
+  - phrase: "no approved lever can pass every target"
+    when: "the allowed ranges of the rules do not overlap"
+    depth: 2
+    source: {file: references/what-if-and-lever-search.md}
+  - phrase: "doc table that must match the model"
+    when: "docs repeat ids, names, counts or number tables from the model"
+    depth: 1
+    source: {file: references/design-docs-match-data.md}
+  - phrase: "player-facing text source of truth"
+    when: "game text lives in a localization resource or a design doc table"
+    depth: 2
+    source: {file: references/design-docs-match-data.md}
+  - phrase: "compare FAIL keys between two model outputs"
+    when: "a module exits 1 on old FAIL lines and new FAIL lines must be found"
+    depth: 1
+    source: {file: references/script-fail_keys.md}
+skill_links:
+  - type: composes_with
+    target: godot-bot-balance-loop
+    reason: "godot-bot-balance-loop makes the measured game tables that this model calibrates against."
+  - type: composes_with
+    target: godot-upgrade-tree-design
+    reason: "godot-upgrade-tree-design designs tree shapes and buy policies; this skill holds the numbers that design produces."
+  - type: depends_on
+    target: godot-test-loop
+    reason: "godot-test-loop gives the full suite at the end of a data change and the negative-test idea."
+  - type: composes_with
+    target: godot-feature-seams-and-saves
+    when: ["rows change and old saves must still load"]
+    reason: "godot-feature-seams-and-saves covers optional row keys, flagged modes and save migration."
+  - type: composes_with
+    target: godot-safe-refactor
+    when: ["the model is refactored and every output must stay byte-equal"]
+    reason: "godot-safe-refactor proves that a model refactor keeps every output byte-equal."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    reason: "godot-fleet-game-dev covers asserted scripted edits, ownership of generated files and how to report a block."
+  - type: similar_to
+    target: godot-economy-system
+    reason: "both concern game economy numbers; godot-economy-system builds the in-game economy and this skill keeps its data in a scripted model."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the owner module of the number and a baseline before any edit."
+    entry_conditions: ["a number, row or text that the game loads comes from an exporting script"]
+    exit_conditions: ["baseline outputs, exit codes, export checksums, FAIL key set and a base copy exist"]
+    steps:
+      - id: find-owner-module
+        when: "a number must change"
+        do: "Find the owner module of the number. Game code reads the export and holds no balance constant; never hand-edit an exported JSON."
+        check: "grep of the game code for the number shows it only in the export"
+        source: {file: SKILL.md, section: Method}
+      - id: save-baseline
+        when: "the owner module is known"
+        do: "Run every module and the fast simulator. Save each output, each exit code and a checksum of each export, for example shasum exports/*.json > before.sha."
+        check: "the baseline files exist and are non-empty"
+        needs: [find-owner-module]
+        source: {file: SKILL.md, section: Method}
+      - id: reduce-fail-keys
+        when: "the baseline is saved"
+        do: "Reduce FAIL lines to keys (check name plus subject, no numbers) and record the pre-existing key set; copy the differ from references/script-fail_keys.md into a file."
+        check: "the baseline key set prints"
+        needs: [save-baseline]
+        source: {file: SKILL.md, section: Method}
+      - id: make-base-copy
+        when: "the baseline key set exists"
+        do: "Make a base copy with git archive HEAD of every folder the model reads, or a detached base worktree."
+        check: "the base copy prints the same FAIL keys as the baseline"
+        needs: [reduce-fail-keys]
+        source: {file: SKILL.md, section: Method}
+  - id: parity-first
+    type: REASON
+    goal: "Make the model match the real game before any tuning."
+    entry_conditions: ["the model and the game disagree or the fit is new"]
+    exit_conditions: ["the model reads the game rows and a MEASURED table bounds the error"]
+    steps:
+      - id: align-model-to-game
+        when: "the model reads its own copy of the rows or rules"
+        do: "Make the model read the same rows and rules as the game, measure the game over 3 or more seeds, reproduce the first gap, then fit the missing term behind a flag."
+        check: "with the flag off the model output stays byte-equal to the baseline"
+        needs: [make-base-copy]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/model-game-parity.md}
+      - id: add-fit-guard
+        when: "a fit sets prices or other values"
+        do: "Add a guard band rule, for example 0.5x to 4x of a reference price, and code an accepted miss as a named limit."
+        check: "a worse value than the named limit still prints FAIL"
+        needs: [align-model-to-game]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/model-game-parity.md}
+  - id: lever-search
+    type: REASON
+    goal: "Test pacing and economy levers in a temp copy before editing data."
+    entry_conditions: ["pacing or economy must move"]
+    exit_conditions: ["a candidate lever set passes, or the blocking ranges are reported"]
+    steps:
+      - id: run-what-if
+        when: "levers are candidates"
+        do: "Write what-if scripts outside the model folder that take row.field=value overrides; run the base, each override alone, then the joined set. A what-if never writes the export files."
+        check: "each override has a reported effect on every target line"
+        needs: [make-base-copy]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/what-if-and-lever-search.md}
+      - id: fit-levers
+        when: "a fit is needed over coupled levers"
+        do: "Copy the whole model folder to a temp dir, score each candidate by a penalty per FAIL key plus the distance to the target lengths, and search coupled levers together. Round the best fit to 2 or 3 significant digits."
+        check: "later chapters stay within the length band, for example plus or minus 15 percent"
+        needs: [run-what-if]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/what-if-and-lever-search.md}
+      - id: hold-when-no-lever-passes
+        when: "no approved lever can pass every target"
+        do: "Compute the exact range each rule allows, show the ranges do not overlap, hold the edit, and report the levers tried and the closest set. Print a value that needs unbuilt data as PENDING."
+        check: "the report names the ranges and the closest set"
+        needs: [fit-levers]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/what-if-and-lever-search.md}
+  - id: edit-and-export
+    type: ACT
+    goal: "Edit the source row, export deterministically and read the diff."
+    entry_conditions: ["the baseline and base copy exist"]
+    exit_conditions: ["only the intended rows changed and the export is byte-stable"]
+    steps:
+      - id: edit-source-row
+        when: "the source row is known"
+        do: "Replace by unique text and require exactly 1 match. Add a new target as a report-only check first."
+        check: "the replace helper reports 1 match"
+        needs: [make-base-copy]
+        source: {file: SKILL.md, section: Method}
+      - id: export-and-diff
+        when: "the source row is edited"
+        do: "Run the exporter, read git diff --stat and git diff -U0 on the exports, and compare the model-folder and game-folder copies with cmp."
+        check: "every changed line traces to the edit"
+        needs: [edit-source-row]
+        source: {file: SKILL.md, section: Method}
+      - id: export-twice
+        when: "the export diff is clean"
+        do: "Export a second time and compare hashes."
+        check: "shasum -c passes on the second run"
+        needs: [export-and-diff]
+        source: {file: SKILL.md, section: Method}
+      - id: profile-switch
+        when: "a design-only variant is needed"
+        do: "Put the variant behind a profile switch, for example an environment variable."
+        check: "the default profile keeps every export byte-equal"
+        needs: [export-twice]
+        optional: true
+        source: {file: SKILL.md, section: Method}
+  - id: verify-model
+    type: VERIFY
+    goal: "Prove no new FAIL key appeared and parity still holds."
+    entry_conditions: ["the export is byte-stable"]
+    exit_conditions: ["the new-key list is empty or explained, and parity tests pass"]
+    steps:
+      - id: diff-fail-keys
+        when: "the export is stable"
+        do: "Run every dependent module and diff the FAIL keys against the baseline and the base copy; report new keys and cleared keys."
+        check: "the new-key list is empty, or each new key has a written cause and a question to the design owner"
+        needs: [export-twice]
+        source: {file: SKILL.md, section: Method}
+      - id: regenerate-parity
+        when: "the FAIL keys are checked"
+        do: "Regenerate the parity fixtures in the same change and run the parity tests; add a documented skip entry with a reason when a value must differ on purpose."
+        check: "the parity tests pass and the fixture hash is stable"
+        needs: [diff-fail-keys]
+        source: {file: SKILL.md, section: Method}
+      - id: check-design-docs
+        when: "docs or a reference sheet repeat model numbers"
+        do: "Run the doc consistency check, regenerate marked doc tables with an idempotent generator and diff only table lines."
+        check: "the doc check prints 0 FAIL and a second generator run changes nothing"
+        needs: [regenerate-parity]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/design-docs-match-data.md}
+  - id: recover
+    type: RECOVER
+    goal: "Restore files outside scope and resolve merge conflicts by source."
+    entry_conditions: ["a run rewrote files another change owns, or a merge conflict exists"]
+    exit_conditions: ["git status lists only own files and no conflict marker remains"]
+    steps:
+      - id: restore-generated-files
+        when: "a module run rewrote exports outside the change scope"
+        do: "Restore with git checkout -- <file> or a row-level restore script that keeps unowned rows byte-equal."
+        check: "git status lists only own files"
+        needs: [regenerate-parity]
+        source: {file: SKILL.md, section: Method}
+      - id: merge-by-source
+        when: "two branches changed the model or its exports"
+        do: "Keep both additive sides on a source conflict; on an export conflict finish the source merge and re-run the exporter."
+        check: "git grep -n '^<<<<<<<' prints no match"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+  - id: finalize
+    type: FINALIZE
+    goal: "Commit the source and every export together after a full suite run."
+    entry_conditions: ["parity passes and out-of-scope files are restored"]
+    exit_conditions: ["the commit holds the source and all exported copies and the full suite passes"]
+    steps:
+      - id: commit-with-full-suite
+        when: "verification passed"
+        do: "Commit the source and every exported copy together. Run a headless Godot import, the tests that grep for the changed keys and one full test suite."
+        check: "the full suite exits 0 and the commit holds the source plus every exported copy"
+        needs: [regenerate-parity, restore-generated-files]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: dead_skill_ref
+    severity: medium
+    detail: "SKILL.md When not to use names the skill bot-balance-loop; the catalog id is godot-bot-balance-loop."
+    target: bot-balance-loop
+  - code: other
+    severity: medium
+    detail: "SKILL.md Method step 13 ends mid-sentence ('telemetry that does not subscribe to a'); the rest of the reason is missing."
+    target: commit-with-full-suite
+  - code: missing_verify
+    severity: low
+    detail: "Method steps 12 and 13 sit inside 1 numbered list with no check for the order between step 13 commit and the full suite; the commit comes before the suite run in the text."
+    target: commit-with-full-suite
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/pitfalls.md and references/script-fail_keys.md, and the localization source-of-truth branch in references/design-docs-match-data.md."
+    target: references/design-docs-match-data.md
+  - code: untriggered_step
+    severity: low
+    detail: "The artifacts list names a save-compatibility check (every old row id exists or maps to a new id), but no Method step or reference tells when to run it."
+    target: godot-feature-seams-and-saves
+  - code: other
+    severity: low
+    detail: "what-if-and-lever-search.md step 8 refers to 'the main Method of SKILL.md from step 5'; the text does not say whether steps 1 to 4 must be repeated for a new baseline."
+    target: references/what-if-and-lever-search.md

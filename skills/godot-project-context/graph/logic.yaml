@@ -1,0 +1,184 @@
+schema_version: 1
+skill: godot-project-context
+source_digest: "sha256:18b2e65a815beb11653a3799b08d82f4cdd394580a7f4ff133451877519a8df8"
+kind: procedure
+intent: >-
+  Create, refresh or repair .agents/godot-project-context.md, the file that
+  every other godot-* skill reads first. Scan project.godot, addons, the test
+  framework, .csproj files and export presets with a headless ConfigFile
+  script, write [unknown] for every field no file proves, send exactly 1
+  QUESTION to the orchestrator, then save and report. Deep branches in
+  references/context-scan.md cover the scan script, its wrapper and its
+  SCAN_ERROR exit.
+triggers:
+  - phrase: "create, refresh or repair .agents/godot-project-context.md"
+    when: "the project document for the Godot skills is missing, stale or wrong"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "scan project.godot for engine version, renderer, autoloads and input map"
+    when: "a task needs the facts that project.godot records"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which Godot version, language or test framework does the project use"
+    when: "another godot-* skill or teammate needs these facts and the context file does not exist"
+    depth: 1
+    source: {file: SKILL.md, section: What to scan}
+  - phrase: "refresh the context file after the project changed"
+    when: ".agents/godot-project-context.md exists and the project changed"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1: Scan and draft"}
+  - phrase: "ask the orchestrator for scope, architecture and conventions"
+    when: "the draft has [unknown] fields that no file can prove"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 2: Ask about the unknowns"}
+  - phrase: "headless SceneTree script that prints key: value facts"
+    when: "the engine is installed and the scan must run without an import"
+    depth: 2
+    source: {file: references/context-scan.md, section: Run}
+  - phrase: "SCAN_ERROR: cannot read res://project.godot"
+    when: "the scan script exits 1 because project.godot cannot be read"
+    depth: 2
+    source: {file: references/context-scan.md, section: Run}
+  - phrase: "renderer or physics engine looks wrong in config/features"
+    when: "config/features disagrees with the renderer or physics setting"
+    depth: 1
+    source: {file: SKILL.md, section: Common mistakes}
+skill_links:
+  - type: composes_with
+    target: godot-build-verify
+    reason: "the scan runs through the gd wrapper that godot-build-verify defines, and that skill reads the engine version, C#, test framework and main scene back."
+  - type: composes_with
+    target: godot-scene-files
+    reason: "godot-scene-files reads the autoloads and the main scene that this skill records."
+  - type: composes_with
+    target: godot-grill
+    reason: "godot-grill writes the decision records that this skill links."
+  - type: composes_with
+    target: godot-csharp-godot
+    when: ["the scan reports csharp: yes"]
+    reason: "godot-csharp-godot applies when the recorded language is C#."
+  - type: composes_with
+    target: godot-testing
+    when: ["the scan finds GUT or gdUnit4"]
+    reason: "godot-testing applies with the test framework recorded here."
+  - type: composes_with
+    target: godot-gdextension
+    when: ["the project root holds a *.gdextension file"]
+    reason: "the scan table says godot-gdextension applies to native code."
+  - type: similar_to
+    target: godot-project-setup
+    reason: "godot-project-setup also reads and shapes project.godot, but it sets a project up while this skill only records the facts."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Load the previous draft and decide how to run the scan."
+    entry_conditions: ["a Godot project root is the working directory"]
+    exit_conditions: ["the previous draft is read or absent, and the scan method is chosen"]
+    steps:
+      - id: read-previous-draft
+        when: ".agents/godot-project-context.md exists"
+        do: "Read the file and treat it as the previous draft; do not start over."
+        check: "the existing sections are held in the notes before the scan"
+        optional: true
+        source: {file: SKILL.md, section: "Step 1: Scan and draft"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Collect every fact that the project files prove."
+    entry_conditions: ["the scan method is chosen"]
+    exit_conditions: ["the scan output and the by-hand checks are in the notes"]
+    steps:
+      - id: run-scan-script
+        when: "a Godot engine is installed"
+        do: "Write the scan script to .godot/horch-home/context_scan.gd and run it with gd -s; it prints one key: value line per fact."
+        check: "the output has name, features, main_scene and rendering_method lines and no SCAN_ERROR line"
+        needs: []
+        optional: true
+        report_skip_reason: true
+        source: {file: references/context-scan.md, section: Run}
+      - id: read-files-by-hand
+        when: "no engine is installed or the scan script exits with SCAN_ERROR"
+        do: "Read project.godot by section, addons/*/plugin.cfg and export_presets.cfg with the table in What to scan."
+        check: "each field in the table has a value or is marked as unproven"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: What to scan}
+      - id: check-by-hand-rows
+        when: "the scan or the manual read is done"
+        do: "Check the rows the script does not cover: the test folder and .gutconfig.json, *.gdextension files, the godot-grill decision folder or docs/decisions/*.md, and CLAUDE.md or AGENTS.md in the root."
+        check: "each by-hand row has a result or the word none"
+        needs: [run-scan-script, read-files-by-hand]
+        source: {file: SKILL.md, section: What to scan}
+  - id: reason
+    type: REASON
+    goal: "Turn the facts into a draft and mark every gap."
+    entry_conditions: ["the facts are collected"]
+    exit_conditions: ["every field is a proven value or [unknown]"]
+    steps:
+      - id: mark-unknowns
+        when: "a field has no file that proves it"
+        do: "Write [unknown] for the field; never invent a genre, a target platform, a team rule or an architecture; trust rendering/renderer/rendering_method over config/features."
+        check: "no field holds a value that no file or orchestrator reply supports"
+        needs: [check-by-hand-rows]
+        source: {file: SKILL.md, section: "Step 1: Scan and draft"}
+  - id: act
+    type: ACT
+    goal: "Write the draft and ask 1 question."
+    entry_conditions: ["every field is a proven value or [unknown]"]
+    exit_conditions: ["the draft file exists and 1 QUESTION is sent"]
+    steps:
+      - id: write-draft
+        when: "the fields are marked"
+        do: "Write the whole draft to .agents/godot-project-context.md with the document template; create .agents/ when needed."
+        check: ".agents/godot-project-context.md exists and follows the template headings"
+        needs: [mark-unknowns]
+        source: {file: SKILL.md, section: Document template}
+      - id: ask-one-question
+        when: "the draft has [unknown] fields"
+        do: "Send 1 QUESTION to the orchestrator with horch tell orchestrator that lists the unknowns in order: scope, architecture, conventions, tests; skip fields the files proved."
+        check: "exactly 1 QUESTION message is sent and it lists the highest-value unknown fields"
+        needs: [write-draft]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 2: Ask about the unknowns"}
+      - id: merge-answer
+        when: "the orchestrator answers the question"
+        do: "Fill the answered fields and keep the rest; if no answer comes, leave [unknown] as the final value."
+        check: "answered fields hold the reply and unanswered fields still read [unknown]"
+        needs: [ask-one-question]
+        optional: true
+        source: {file: SKILL.md, section: "Step 2: Ask about the unknowns"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the file and report to the orchestrator."
+    entry_conditions: ["the draft is merged with any answer"]
+    exit_conditions: ["the file is saved with the version and date, and the report is sent"]
+    steps:
+      - id: stamp-and-save
+        when: "the draft is complete"
+        do: "Stamp the Godot version from the scan and the date at the top; on a refresh keep the sections that the scan and the orchestrator did not revisit."
+        check: "the header line shows the version and today's date and no earlier section was lost on a refresh"
+        needs: [write-draft]
+        source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+      - id: report-to-orchestrator
+        when: "the file is saved"
+        do: "Report the path, the count of [unknown] fields and the version; if config/features is newer than 4.7, say that the skills target 4.7."
+        check: "the report names the path, the [unknown] count and the version"
+        needs: [stamp-and-save]
+        source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step checks the written file against the scan output, for example that no field holds a value the files cannot prove or that the [unknown] count in the report equals the count in the file."
+    target: stamp-and-save
+  - code: other
+    severity: low
+    detail: "The scan table says godot-gdextension applies to *.gdextension files, but the Related skills list omits godot-gdextension and godot-project-setup."
+    target: godot-gdextension
+  - code: other
+    severity: low
+    detail: "The scan script has no recovery for a missing engine except 'read the files by hand'; the SCAN_ERROR exit in references/context-scan.md does not say to fall back to the by-hand table."
+    target: references/context-scan.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branch in references/context-scan.md: the scan script source, its wrapper and the SCAN_ERROR exit."
+    target: references/context-scan.md
