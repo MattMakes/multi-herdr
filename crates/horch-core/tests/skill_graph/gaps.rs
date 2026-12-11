@@ -227,3 +227,32 @@ fn mut_61_telemetry_loads_raise_the_impact_weight() {
         ]
     );
 }
+
+fn node_rows(report: &horch_core::skill_graph::GapReport) -> Vec<(Severity, &str, &str)> {
+    report
+        .entries
+        .iter()
+        .map(|g| (g.severity, g.kind.as_str(), g.node.as_str()))
+        .collect()
+}
+
+#[test]
+fn mut_60_the_report_of_1_skill_keeps_its_rows_and_its_step_rows_and_no_others() {
+    let f = gaps_fixture();
+    let report = build_gap_report(&assemble(&f.inputs()), None);
+    assert_eq!(
+        node_rows(&report.clone().for_skill("alpha")),
+        [
+            (Severity::Medium, "missing_verify", "skill:alpha#write-test"),
+            (Severity::Medium, "stale_graph", "skill:alpha"),
+            (Severity::Low, "single_teammate", "skill:alpha"),
+        ]
+    );
+    assert_eq!(
+        node_rows(&report.for_skill("orphan")),
+        [
+            (Severity::High, "unlinked_skill", "skill:orphan"),
+            (Severity::Medium, "missing_graph", "skill:orphan"),
+        ]
+    );
+}
