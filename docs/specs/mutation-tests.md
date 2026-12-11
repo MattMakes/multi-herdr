@@ -109,6 +109,10 @@ has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `
   `cmd/spawn.rs` is limited to the functions of section 3 (`caller`, `runs_as_worker`,
   `roster_entry`, `sandboxed`, `spawn_only_check`), because the 192 mutants of the whole file take
   well over 45 minutes. It is not part of `just gate` or CI.
+- The `horch-core` lines of the recipe pass `-- --lib --test all -- --skip
+  grs_44_hfr_hunt_is_registered_exempt_and_executable`. That test reads the git state of the
+  repository, and the copy of the tree that `cargo mutants` makes has no `.git`, so it fails on the
+  unmutated code and the baseline run stops.
 - The PR that adds the tests reports the caught and missed counts of 1 run per file, and either
   kills each missed mutant in the functions of section 3 or says why it is equivalent.
 
