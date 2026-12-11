@@ -423,6 +423,7 @@ recorded stop.
 Run horch quota before you spawn a batch of workers. It shows each pool: claude, codex, opencode-zen, google, local.
 Treat NOTE:, SUBSTITUTED: and REFUSED: lines from horch spawn as facts. Adjust the plan to them.
 Use horch route <teammate> to see the decision before you spawn.
+Use horch teammates search "<ticket title>" to rank the teammates that can take a ticket. Example: horch teammates search "Add a save system to the Godot game" --file <ticket>. The search says nothing about quota: horch route still decides it.
 When 2 teammates fit the work equally, choose the one whose pool has more headroom per hour.
 Use opencode-* only for public or open-source work. Use pi for private, simple work when the local pool is ok.
 If your own pool becomes tight, write a handoff with horch:handoff and tell the operator.

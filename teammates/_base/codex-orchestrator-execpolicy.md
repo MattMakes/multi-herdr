@@ -21,6 +21,8 @@ rules:
     justification: read the usage pools before spawning a batch
   - pattern: '"horch", "route"'
     justification: see what the usage-limit gate would do with a spawn
+  - pattern: '"horch", "teammates", "search"'
+    justification: rank the teammates that can take a ticket
   - pattern: '"horch", "context"'
     justification: report the context size of every session
   - pattern: '"horch", "compact"'

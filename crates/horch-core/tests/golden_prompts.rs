@@ -571,9 +571,11 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
-        grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
-            fleet18_orchestrator_blocks(expected)
-        ))),
+        teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
+            telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
+                expected
+            )))
+        )),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -2316,4 +2318,40 @@ const SKILL_STEP_REPORT_RULE: &str = "  checks is stopped, and its task goes to 
 
 fn skill_step_report_worker_block(expected: String) -> String {
     replace_sanctioned(expected, SKILL_STEP_REPORT_ANCHOR, SKILL_STEP_REPORT_RULE)
+}
+
+const ROUTE_LINE: &str = "Use horch route <teammate> to see the decision before you spawn.\n";
+const TEAMMATES_SEARCH_LINE: &str = "Use horch teammates search \"<ticket title>\" to rank the \
+    teammates that can take a ticket. Example: horch teammates search \"Add a save system to the \
+    Godot game\" --file <ticket>. The search says nothing about quota: horch route still decides \
+    it.\n";
+
+fn teammates_search_orchestrator_block(expected: String) -> String {
+    let with_search = format!("{ROUTE_LINE}{TEAMMATES_SEARCH_LINE}");
+    replace_sanctioned(expected, ROUTE_LINE, &with_search)
+}
+
+#[test]
+fn the_codex_orchestrator_may_run_teammates_search_and_a_worker_may_not() {
+    const JUSTIFICATION: &str = "rank the teammates that can take a ticket";
+    let r = roster();
+    let rendered: Vec<String> = r
+        .orchestrator_exec_rules()
+        .iter()
+        .filter(|rule| rule.pattern.contains("\"teammates\""))
+        .map(prompts::codex_rule_block)
+        .collect();
+    assert_eq!(
+        rendered,
+        [format!(
+            "prefix_rule(\n    pattern = [\"horch\", \"teammates\", \"search\"],\n    \
+             decision = \"allow\",\n    justification = \"herdr-fleet: {JUSTIFICATION}\",\n)\n"
+        )]
+    );
+    assert!(
+        !r.exec_rules()
+            .iter()
+            .any(|rule| rule.pattern.contains("\"teammates\"")),
+        "a worker gets no teammates rule"
+    );
 }
