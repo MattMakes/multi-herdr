@@ -1,0 +1,37 @@
+id	query	needs	skills	teammates
+g01	Reviewing a pull request before it merges	forms	code-review	-
+g02	Security reviews of the token parser and its credentials	forms	security-review	-
+g03	Which reviews check boundaries and dependency direction of a design?	forms	architecture-review	architect-reviewer architect-reviewer-light
+g04	Add sfx for the jump and the coin pickup in the Godot game	forms	godot-sound-design	-
+g05	Which skill tunes sfx loudness for a game event?	forms	godot-sound-design	-
+g06	Find licensed sfx and music recordings for a product launch video	forms	sound-sourcing	sound-engineer
+g07	Improve Rust performance of the parser hot path	forms	rust-perf	-
+g08	The tests failed twice and the cause is unknown	forms	debug	-
+g09	Add translations of the menu strings for 3 languages	forms	godot-localization	-
+g10	Who handles performance of a Godot game that stutters?	forms	godot-perf-measure	-
+g11	Renaming columns of a large table without downtime	forms	data-migrations	-
+g12	sfx	forms	godot-sound-design	-
+g13	Reviewing pull requests	forms	code-review	-
+g14	Rust code performance	forms	rust-perf	-
+s01	Write a save game system with resources	bm25	godot-save-load	-
+s02	Improve visual taste of the UI	bm25	ui-taste	-
+s03	Run a retro of the fleet run	bm25	retro	-
+s04	Hand off this task to another worker after context loss	bm25	handoff	-
+s05	Verify the implementation against its plan before DONE	bm25	check	-
+s06	Add a health bar and a score counter to the HUD	bm25	godot-hud-system	-
+s07	Blind review of a sound effect pack by ear	bm25	audio-review	-
+s08	Write a regression test before the fix	bm25	tdd	-
+s09	Trace an endpoint from the request to the job queue	bm25	trace	-
+b01	Review an unsafe block that uses raw pointers	bm25	rust-unsafe-review	-
+b02	Design a relational schema for orders and invoices	bm25	schema-design-relational	database-dojo
+b03	Prove the parser tests can fail with mutation testing	bm25	mutation-testing	mutation-test-engineer
+b04	Run cargo mutants on the search crate and triage missed mutants	bm25	cargo-mutants	-
+b05	Build a landing page with a hero and a waitlist form	bm25	landing-page	landing-page-builder
+b06	Pixel art fire and explosion effects for the game	bm25	pixel-vfx pixel-vfx-library	pixel-vfx-artist
+b07	Rig a Blender mesh with an armature for a game engine	bm25	blender-rigging	-
+b08	Synchronize multiplayer state with interpolation and lag compensation	bm25	godot-multiplayer-sync	-
+b09	Which teammate writes a product requirements document?	bm25	product-requirements	product-lead
+b10	Replicate a property over the network in Unreal C++	bm25	ue-networking-replication	-
+b11	Fuzz the save file parser with property tests	bm25	rust-fuzz	-
+b12	Audit SwiftUI scrolling performance and slow rendering	bm25	swiftui-performance-audit	-
+b13	Prune the comments of this branch	bm25	comment-pruning	-

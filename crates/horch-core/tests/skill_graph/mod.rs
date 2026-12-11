@@ -361,6 +361,7 @@ fn ids(response: &SearchResponse) -> Vec<&str> {
 mod assembly;
 mod bundled;
 mod gaps;
+mod golden;
 mod load_first;
 mod render;
 mod search;
