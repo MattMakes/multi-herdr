@@ -113,6 +113,9 @@ as eligible for its `brief_description`.
 - `./target/debug/horch teammates --check` fails on a bundled skill that no
   teammate links.
 - `cargo test -p horch-core --test all skill_graph::`
+- Type `/validate-skill <id>` for a skill, or `/validate-teammate <name>` for
+  a teammate. Each runs these checks and the searches, and ends with a short
+  report of what to fix.
 
 ## Files this recipe touches
 

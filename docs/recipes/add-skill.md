@@ -130,6 +130,12 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
   then `oracle_launch_matches`), and check `git status` (see
   [testing-and-gates.md](../testing-and-gates.md#horch_bless)).
 
+## Verification
+
+Type `/validate-skill <id>` in an operator session. It runs the horch checks
+and searches for the skill and ends with a short report of what to fix
+(`.claude/skills/validate-skill/SKILL.md`).
+
 ## Gotchas
 
 - A skill must work in every harness that exposes skills. Say "a browser

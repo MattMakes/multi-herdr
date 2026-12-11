@@ -94,7 +94,7 @@ The root owns what no child doc covers:
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `herdr-docs/`: the mirror of the herdr.dev docs that `crates/herdr-docs-sync` writes
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
-- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment` and `/tune-fleet`
+- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
 - `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md`, `ai_docs/` (design notes and reports)
 

@@ -101,6 +101,12 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
 - Editing `skills/orchestrate/SKILL.md` changes `skill_file_bytes` in
   `crates/horch/tests/oracles/skills/skills-json.txt`.
 
+## Verification
+
+Type `/validate-teammate <name>` in an operator session. It runs the horch
+checks and searches for the teammate and ends with a short report of what to
+fix (`.claude/skills/validate-teammate/SKILL.md`).
+
 ## Skill fields
 
 A teammate gets skills from 4 fields. The page
