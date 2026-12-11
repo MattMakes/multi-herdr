@@ -25,6 +25,10 @@ recipes [add-teammate](../../../docs/recipes/add-teammate.md) and
   can migrate the shared task ledger, and the installed horch then refuses it.
 - Use `./target/debug/horch` for every step. The installed horch does not hold
   the checks of a teammate that is not merged yet.
+- Run `unset HORCH_TEAMMATES_DIR` first. In a fleet pane it points at another
+  checkout, and the roster checks then read that checkout.
+- Run step 1 again after every edit of `teammates/` or `skills/`. The binary
+  holds a copy of both folders.
 
 ## Steps
 
@@ -73,6 +77,8 @@ Fix:
 ```
 
 - A rank of `none` for `<name>` is a fail.
+- For step 2, report only the lines that name `<name>` as a failure of the
+  teammate. Report any other line as a roster problem outside the teammate.
 - For each failure, propose 1 fix. A missing `skill_links` entry or a narrower
   `brief_description` are common ones: name the teammates that outrank
   `<name>` and say what the text lacks.

@@ -25,6 +25,10 @@ recipes [add-skill](../../../docs/recipes/add-skill.md) and
   migrate the shared task ledger, and the installed horch then refuses it.
 - Use `./target/debug/horch` for every step. The installed horch does not hold
   the checks of a skill that is not merged yet.
+- Run `unset HORCH_TEAMMATES_DIR` first. In a fleet pane it points at another
+  checkout, and the roster checks then read that checkout.
+- Run step 1 again after every edit of `skills/` or `teammates/`. The binary
+  holds a copy of both folders.
 
 ## Steps
 
@@ -76,7 +80,9 @@ Fix:
 ```
 
 - A rank is the position of `<id>` in the output. A rank of `none` is a fail.
-- For each failure, propose 1 fix. A narrower trigger is a common one: a
+  A rank above 1 for a depth-0 trigger is a finding: list the skills that
+  rank above `<id>` for that phrase.
+- For each failure or finding, propose 1 fix. A narrower trigger is a common one: a
   trigger phrase that other skills share ranks `<id>` low, so name the
   skills that outrank it and say what makes the phrase specific.
 - Edit a file only when the operator agrees to the fix.
