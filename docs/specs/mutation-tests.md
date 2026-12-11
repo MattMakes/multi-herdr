@@ -101,7 +101,8 @@ has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `
     `skill_graph/schema.rs`, `skill_graph/validate.rs`, and 1 file for each unit of search:
     `skill_graph/search/mod.rs`, `search/tokenize.rs`, `search/index.rs`, `search/score.rs`,
     `search/propagate.rs`, `search/teammates.rs`, `search/load_first.rs`, `search/params.rs`,
-    `search/synonyms.rs`, `telemetry/query/skill_graph.rs`, `telemetry/skill_loads.rs`
+    `search/synonyms.rs`, `search/findability.rs`, `telemetry/query/skill_graph.rs`,
+    `telemetry/skill_loads.rs`
   - `horch`: `cmd/spawn.rs`
 - `just mutants` runs it, 1 run per file with `--no-config -f <file>`: the file globs of the
   config and of `-f` add up, and in 27.1.0 the field-deletion mutants ignore `-F`. The run of
@@ -189,6 +190,11 @@ Each subsection holds the rows of 1 change. The rules of section 2 apply to ever
 
 | ID | Requirement | Mutation | Notes |
 | --- | --- | --- | --- |
+| MUT-36 | A skill that is valid and linked but not findable fails the check. | In `findability` (`horch-core/src/skill_graph/validate.rs`), return no results. Then set `SKILL_TRIGGER_RANK` (`search/findability.rs`) to the top 10. | `mut_36_a_skill_whose_trigger_only_it_holds_passes` and `mut_36_a_valid_linked_skill_whose_trigger_5_others_hold_fails_with_its_query_and_rank` kill the 1st run. The 2nd test kills the 2nd run: 5 skills hold the trigger in their id, trigger and description, so the skill ranks 6th. |
+| MUT-37 | A built-in miss is a problem. A user-origin miss is a warning and a `not_findable` gap row. | In `FindabilityOutcome::of` (`validate.rs`), swap the 2 outcomes of a miss. | `mut_37_a_builtin_miss_is_a_problem_and_a_user_miss_is_a_warning_with_a_gap_row` kills it. |
+| MUT-38 | A baseline entry that now passes fails the bundled completeness test. | In `baseline_drift` (`horch-core/tests/skill_graph/bundled.rs`), report no stale entries. | `mut_38_a_baseline_entry_that_now_passes_fails_the_test` kills it. The baseline is `tests/fixtures/skill_graph/findability_baseline.txt`. |
+| MUT-42 | A skill that no eligible teammate reaches fails the orchestrator side, and a teammate fails when a gating link does not return it. | In `Finder::skill` (`search/findability.rs`), skip the orchestrator side. Then, in `Finder::teammate`, skip the gating links. | `mut_42_a_skill_that_no_eligible_teammate_reaches_fails_the_orchestrator_side` and `mut_42_a_skill_with_only_weak_links_names_the_missing_strong_link` kill the 1st run. `mut_42_a_teammate_fails_when_a_gating_link_does_not_return_it` kills the 2nd. `mut_42_an_orchestrator_only_skill_is_exempt_from_the_orchestrator_side` fails when the exemption is removed. |
+| MUT-43 | The teammate scaffold prints the check command for the new name. | In `new` (`horch/src/cmd/teammatescmd.rs`), print nothing after the file is written. | `mut_43_the_teammate_scaffold_prints_the_check_command_for_the_new_name` kills it. |
 
 
 ### 7.6 Graph inputs and assembly
