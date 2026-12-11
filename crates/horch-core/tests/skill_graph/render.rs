@@ -5,7 +5,7 @@ fn logic_of(text: &str) -> horch_core::skill_graph::schema::LogicGraph {
 }
 
 #[test]
-fn render_step_map_lists_scenes_steps_and_the_report_command() {
+fn mut_66_render_step_map_lists_scenes_steps_and_the_report_command() {
     let map = render_step_map(&logic_of(ALPHA_LOGIC));
     let want = "--- STEP MAP (alpha) ---
 procedure: Do the alpha work.
@@ -74,7 +74,7 @@ Report a skip: horch ledger step beta <step-id> --status skipped --note \"<reaso
 }
 
 #[test]
-fn render_step_map_prints_a_topic_map_for_a_reference_skill() {
+fn mut_66_render_step_map_prints_a_topic_map_for_a_reference_skill() {
     let map = render_step_map(&logic_of(BETA_LOGIC));
     let want = "--- TOPIC MAP (beta) ---
 reference: Facts about beta.
@@ -126,7 +126,7 @@ fn trigger_lines(text: &str) -> Vec<&str> {
 }
 
 #[test]
-fn the_trigger_list_caps_lines_and_names_the_omitted_count() {
+fn mut_63_the_trigger_list_caps_lines_and_names_the_omitted_count() {
     let f = many_skills_fixture(20, 10);
     let text = render_trigger_list(&assemble(&f.inputs()), "many");
     let shown = trigger_lines(&text);
@@ -148,7 +148,7 @@ fn the_trigger_list_caps_lines_and_names_the_omitted_count() {
 }
 
 #[test]
-fn the_trigger_list_caps_bytes_before_lines_for_long_conditions() {
+fn mut_63_the_trigger_list_caps_bytes_before_lines_for_long_conditions() {
     let f = many_skills_fixture(20, 400);
     let text = render_trigger_list(&assemble(&f.inputs()), "many");
     let shown = trigger_lines(&text);
@@ -172,7 +172,7 @@ fn the_trigger_list_has_no_elision_line_when_nothing_is_omitted() {
 }
 
 #[test]
-fn the_trigger_list_orders_by_link_strength_then_depth_and_drops_blocked_skills() {
+fn mut_64_the_trigger_list_orders_by_link_strength_then_depth_and_drops_blocked_skills() {
     let f = Fixture::new();
     f.described(
         "aaa",
@@ -289,4 +289,67 @@ fn the_trigger_list_lists_a_skill_trigger_once_when_a_persona_links_it_twice() {
 fn the_trigger_list_is_empty_for_an_unknown_persona() {
     let f = Fixture::standard();
     assert_eq!(render_trigger_list(&assemble(&f.inputs()), "nobody"), "");
+}
+
+fn uneven_depth_fixture() -> Fixture {
+    let f = Fixture::new();
+    let mut list = Vec::new();
+    for n in 0..7u32 {
+        let id = format!("skill-{n:02}");
+        let base = if n == 6 { 2 } else { 0 };
+        let cases: Vec<(String, String, u32)> = (base..base + 2)
+            .map(|d| (format!("p {n} {d}"), format!("depth {d} of {id}"), d))
+            .collect();
+        let triggers: Vec<(&str, &str, u32)> = cases
+            .iter()
+            .map(|(p, w, d)| (p.as_str(), w.as_str(), *d))
+            .collect();
+        f.described(
+            &id,
+            "A skill.",
+            Some(&Logic {
+                triggers: &triggers,
+                ..logic(&id, "Do the work.")
+            }),
+        );
+        list.push(id);
+    }
+    f.teammate("uneven", &format!("skills: [{}]\n", list.join(", ")));
+    f
+}
+
+#[test]
+fn mut_64_inside_a_class_the_trigger_list_shows_1_trigger_of_each_skill_before_a_second() {
+    let f = uneven_depth_fixture();
+    let text = render_trigger_list(&assemble(&f.inputs()), "uneven");
+    let shown = trigger_lines(&text);
+    assert_eq!(shown.len(), TRIGGER_MAX_LINES, "{text}");
+    assert!(
+        shown.contains(&"when depth 2 of skill-06 -> horch skills read skill-06"),
+        "inside a class, the 1st trigger of skill-06 must come before the 2nd trigger of the other gating skills:\n{text}"
+    );
+    assert!(
+        !shown.contains(&"when depth 1 of skill-05 -> horch skills read skill-05"),
+        "inside a class, the 12 lines hold 7 first triggers and 5 second triggers:\n{text}"
+    );
+    assert!(text.contains("...and 2 more triggers"), "{text}");
+}
+
+#[test]
+fn mut_65_the_trigger_list_cuts_a_condition_at_120_characters_and_collapses_white_space() {
+    let kept = "the operator asks for a long change that touches the parser, the renderer, the step report and the skill load records at";
+    assert_eq!(kept.chars().count(), 120);
+    let when = format!("{}omically and at once", kept.replace(' ', "  \t "));
+    let f = Fixture::new();
+    f.described(
+        "long",
+        "Long.",
+        Some(&Logic {
+            triggers: &[("long case", &when, 0)],
+            ..logic("long", "Long.")
+        }),
+    );
+    f.teammate("cut", "skills: [long]\n");
+    let text = render_trigger_list(&assemble(&f.inputs()), "cut");
+    assert_eq!(text, format!("when {kept} -> horch skills read long\n"));
 }

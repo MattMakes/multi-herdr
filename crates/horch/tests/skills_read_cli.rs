@@ -263,7 +263,7 @@ fn stdout_of(o: &Output) -> String {
 }
 
 #[test]
-fn read_appends_the_step_map_after_skill_md() {
+fn mut_68_read_appends_the_step_map_after_skill_md() {
     let w = World::new();
     w.install_demo(Some(DEMO_PROCEDURE), None);
     let out = w.run(&["skills", "read", "demo"]);
@@ -306,7 +306,7 @@ fn read_without_a_logic_graph_prints_skill_md_only() {
 }
 
 #[test]
-fn raw_and_named_file_reads_print_the_exact_bytes() {
+fn mut_68_raw_and_named_file_reads_print_the_exact_bytes() {
     let w = World::new();
     w.install_demo(Some(DEMO_PROCEDURE), None);
     assert_eq!(w.horch(&["skills", "read", "demo", "--raw"]), DEMO_SKILL);
@@ -357,7 +357,7 @@ fn a_stale_logic_graph_warns_once_on_stderr() {
 }
 
 #[test]
-fn each_read_records_one_skill_load() {
+fn mut_68_each_read_records_one_skill_load() {
     let w = World::new();
     w.install_demo(Some(DEMO_PROCEDURE), None);
     let envs = [

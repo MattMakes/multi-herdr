@@ -262,7 +262,7 @@ impl World {
 }
 
 #[test]
-fn step_records_a_done_report_that_show_prints() {
+fn mut_67_step_records_a_done_report_that_show_prints() {
     let w = World::new();
     let id = w.claimed_worker(&[]);
     let out = w.ok_as(&id, &["ledger", "step", "horch:tdd", "see-red"]);
@@ -311,7 +311,7 @@ fn step_records_a_done_report_that_show_prints() {
 }
 
 #[test]
-fn step_refuses_an_unknown_skill_and_a_bad_status() {
+fn mut_67_step_refuses_an_unknown_skill_and_a_bad_status() {
     let w = World::new();
     let id = w.claimed_worker(&[]);
     let (ok, out) = w.run_as(&id, &["ledger", "step", "no-such-skill", "red"]);
@@ -330,7 +330,7 @@ fn step_refuses_an_unknown_skill_and_a_bad_status() {
 }
 
 #[test]
-fn step_checks_the_step_id_against_the_logic_graph_of_the_skill() {
+fn mut_67_step_checks_the_step_id_against_the_logic_graph_of_the_skill() {
     let w = World::new();
     w.install_alpha();
     let id = w.claimed_worker(&[]);
@@ -340,6 +340,48 @@ fn step_checks_the_step_id_against_the_logic_graph_of_the_skill() {
     assert!(out.contains("do-it, check-it"), "{out}");
     w.ok_as(&id, &["ledger", "step", "alpha", "check-it"]);
     assert_eq!(w.show_json()["skill_steps"][0]["step_id"], "check-it");
+}
+
+#[test]
+fn mut_67_a_later_report_of_a_step_replaces_the_earlier_one() {
+    let w = World::new();
+    let id = w.claimed_worker(&[]);
+    w.ok_as(
+        &id,
+        &[
+            "ledger",
+            "step",
+            "tdd",
+            "see-red",
+            "--status",
+            "blocked",
+            "--note",
+            "no fixture",
+        ],
+    );
+    w.ok_as(&id, &["ledger", "step", "tdd", "see-red"]);
+    let steps = w.show_json()["skill_steps"].clone();
+    let got: Vec<(&str, &str, &str, bool)> = steps
+        .as_array()
+        .expect("skill_steps")
+        .iter()
+        .map(|s| {
+            (
+                s["skill_id"].as_str().unwrap(),
+                s["step_id"].as_str().unwrap(),
+                s["status"].as_str().unwrap(),
+                s["note"].is_null(),
+            )
+        })
+        .collect();
+    assert_eq!(got, vec![("tdd", "see-red", "done", true)], "{steps}");
+    let text = w.ok(&["ledger", "show", "T-1"]);
+    let step_lines: Vec<&str> = text.lines().filter(|l| l.starts_with("Step ")).collect();
+    assert_eq!(step_lines.len(), 1, "{text}");
+    assert!(
+        step_lines[0].starts_with("Step tdd see-red: done."),
+        "{text}"
+    );
 }
 
 #[test]
