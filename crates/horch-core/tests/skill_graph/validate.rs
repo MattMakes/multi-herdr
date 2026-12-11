@@ -475,3 +475,14 @@ fn mut_52_a_workflow_without_scenes_is_refused() {
         &["workflow", "scene"],
     );
 }
+
+#[test]
+fn the_verdict_of_a_report_with_problems_says_how_many() {
+    let f = Fixture::standard();
+    let named = Targets {
+        teammates: vec!["worker".into()],
+        ..Targets::default()
+    };
+    let err = f.check_with(&named).verdict().unwrap_err();
+    assert_eq!(err.to_string(), "the skill graph has 2 problem(s)");
+}
