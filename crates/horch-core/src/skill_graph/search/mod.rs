@@ -8,6 +8,11 @@ use super::schema::{skill_node, teammate_node, LogicGraph, SkillEdgeType};
 use super::validate::ValidationProblem;
 use crate::roster::teammate::LinkWhenPredicate;
 use crate::roster::ProjectFacts;
+use tokenize::{expanded, Query};
+
+mod tokenize;
+
+pub use tokenize::tokenize;
 
 const DAMPING: f64 = 0.5;
 const PERSONA_SCALE: f64 = 0.5;
@@ -18,20 +23,6 @@ const WHEN_UNMATCHED: f64 = 0.5;
 const REASON_CUES: usize = 2;
 const TEAMMATE_LINKS: usize = 3;
 const BRIEF_WEIGHT: f64 = 1.0;
-
-const STOP_WORDS: &[&str] = &[
-    "a", "about", "after", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been",
-    "but", "by", "can", "do", "does", "for", "from", "has", "have", "how", "i", "if", "in", "into",
-    "is", "it", "its", "me", "my", "no", "not", "of", "on", "or", "our", "should", "so", "some",
-    "than", "that", "the", "their", "them", "then", "there", "these", "this", "those", "to", "too",
-    "up", "us", "was", "we", "were", "what", "when", "where", "which", "while", "who", "why",
-    "will", "with", "would", "you", "your", "again", "against", "because", "before", "behind",
-    "being", "between", "both", "could", "did", "done", "during", "each", "every", "first", "had",
-    "he", "her", "here", "his", "just", "left", "made", "make", "may", "might", "more", "most",
-    "must", "new", "now", "only", "other", "out", "over", "own", "per", "same", "second", "she",
-    "shall", "still", "such", "they", "through", "under", "until", "used", "very", "via", "within",
-    "without", "yet",
-];
 
 #[derive(Debug, Clone)]
 pub struct SearchRequest {
@@ -125,23 +116,6 @@ impl std::fmt::Display for SearchError {
 }
 
 impl std::error::Error for SearchError {}
-
-pub fn tokenize(text: &str) -> Vec<String> {
-    text.to_ascii_lowercase()
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-        .map(|t| t.trim_matches('-'))
-        .filter(|t| !t.is_empty() && !STOP_WORDS.contains(t))
-        .filter(|t| !t.bytes().all(|b| b.is_ascii_digit()))
-        .map(str::to_owned)
-        .collect()
-}
-
-fn expanded(tokens: &[String]) -> Vec<String> {
-    tokens
-        .iter()
-        .flat_map(|t| t.split('-').filter(|p| !p.is_empty()).map(str::to_owned))
-        .collect()
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CueKind {
@@ -289,30 +263,6 @@ impl Index {
 
     fn phrase_specificity(&self, phrase: &[String]) -> f64 {
         self.rarity(self.phrases.get(phrase))
-    }
-}
-
-struct Query {
-    words: BTreeSet<String>,
-    sequence: Vec<String>,
-}
-
-impl Query {
-    fn new(text: &str) -> Query {
-        let tokens = tokenize(text);
-        Query {
-            sequence: expanded(&tokens),
-            words: tokens.into_iter().collect(),
-        }
-    }
-
-    fn holds_phrase(&self, phrase: &[String]) -> bool {
-        phrase.len() >= 2 && self.sequence.windows(phrase.len()).any(|w| w == phrase)
-    }
-
-    fn holds_all(&self, text: &str) -> bool {
-        let words = tokenize(text);
-        !words.is_empty() && words.iter().all(|w| self.words.contains(w))
     }
 }
 
