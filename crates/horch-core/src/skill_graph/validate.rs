@@ -9,6 +9,7 @@ use super::render::one_line;
 use super::schema::{
     is_kebab_id, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE, SCHEMA_VERSION,
 };
+use super::search::check_word_lists;
 use super::SkillGraphValidationError;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -41,6 +42,7 @@ pub struct StaleWarning {
 pub enum LogicWarningKind {
     UnknownSection,
     NeedsConditionalStep,
+    UnheldTerm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -99,6 +101,9 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
         problems.extend(teammate_problems(&graph, node, text, &known, required));
     }
     problems.extend(target_problems(&graph, targets));
+    let words = check_word_lists(inputs);
+    problems.extend(words.problems);
+    logic_warnings.extend(words.warnings);
     let warnings = stale_warnings(&graph, inputs);
     narrow(
         CheckReport {

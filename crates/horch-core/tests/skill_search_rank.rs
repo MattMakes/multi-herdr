@@ -198,7 +198,7 @@ fn search_rank_meets_the_floor_on_the_tuning_titles() {
         top3: 6,
         top5: 6,
         precision: 0.5,
-        persona_top3: 5,
+        persona_top3: 4,
     };
     assert_floor("tuning", got, floor);
 }

@@ -1,4 +1,7 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use super::synonyms::{Synonyms, Unit};
 
 const STOP_WORDS: &[&str] = &[
     "a", "about", "after", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been",
@@ -31,17 +34,79 @@ pub(super) fn expanded(tokens: &[String]) -> Vec<String> {
         .collect()
 }
 
+const ENDINGS: [(&str, &str); 5] = [("ies", "y"), ("s", ""), ("es", ""), ("ing", ""), ("ed", "")];
+
+pub(super) struct Folder {
+    vocabulary: BTreeSet<String>,
+    ids: BTreeSet<String>,
+    exceptions: BTreeSet<(String, String)>,
+}
+
+impl Folder {
+    pub(super) fn new(
+        vocabulary: BTreeSet<String>,
+        ids: BTreeSet<String>,
+        exceptions: BTreeSet<(String, String)>,
+    ) -> Folder {
+        Folder {
+            vocabulary,
+            ids,
+            exceptions,
+        }
+    }
+
+    fn is_fold(&self, word: &str, stem: &str) -> bool {
+        self.vocabulary.contains(stem)
+            && !self
+                .exceptions
+                .contains(&(word.to_owned(), stem.to_owned()))
+    }
+
+    pub(super) fn fold(&self, word: &str) -> String {
+        if word.contains('-') || self.ids.contains(word) {
+            return word.to_owned();
+        }
+        ENDINGS
+            .iter()
+            .filter_map(|(ending, with)| {
+                let stem = word.strip_suffix(ending).filter(|s| !s.is_empty())?;
+                Some(format!("{stem}{with}"))
+            })
+            .find(|stem| self.is_fold(word, stem))
+            .unwrap_or_else(|| word.to_owned())
+    }
+
+    pub(super) fn fold_all(&self, words: &[String]) -> Vec<String> {
+        words.iter().map(|w| self.fold(w)).collect()
+    }
+
+    pub(super) fn words(&self, text: &str) -> Vec<String> {
+        self.fold_all(&tokenize(text))
+    }
+}
+
+pub(super) struct Language {
+    pub(super) folder: Folder,
+    pub(super) synonyms: Synonyms,
+}
+
 pub(super) struct Query {
     pub(super) words: BTreeSet<String>,
     pub(super) sequence: Vec<String>,
+    pub(super) units: Vec<Unit>,
+    language: Arc<Language>,
 }
 
 impl Query {
-    pub(super) fn new(text: &str) -> Query {
+    pub(super) fn new(text: &str, language: &Arc<Language>) -> Query {
         let tokens = tokenize(text);
+        let sequence = language.folder.fold_all(&expanded(&tokens));
+        let words: BTreeSet<String> = language.folder.fold_all(&tokens).into_iter().collect();
         Query {
-            sequence: expanded(&tokens),
-            words: tokens.into_iter().collect(),
+            units: language.synonyms.units(&words, &sequence),
+            words,
+            sequence,
+            language: Arc::clone(language),
         }
     }
 
@@ -50,7 +115,7 @@ impl Query {
     }
 
     pub(super) fn holds_all(&self, text: &str) -> bool {
-        let words = tokenize(text);
+        let words = self.language.folder.words(text);
         !words.is_empty() && words.iter().all(|w| self.words.contains(w))
     }
 }

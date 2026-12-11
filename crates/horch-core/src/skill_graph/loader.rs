@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 
 use super::graph::Origin;
 use super::schema::LOGIC_FILE;
+use super::search::WordListSource;
 use crate::digest::Digest;
 use crate::roster::repository::BUILTIN_TEAMMATES;
 use crate::roster::{OperatorSkills, Roster, Teammate};
@@ -46,10 +47,13 @@ pub struct Inputs {
     pub catalog: SkillCatalog,
     pub skills: Vec<SkillSource>,
     pub teammates: Vec<TeammateSource>,
+    pub word_lists: WordListSource,
+    pub catalog_corpus: bool,
 }
 
 impl Inputs {
     pub fn load(skills: SkillsFrom, teammates: TeammatesFrom) -> Result<Inputs> {
+        let catalog_corpus = matches!(skills, SkillsFrom::Catalog(_));
         let mut catalog = match skills {
             SkillsFrom::Catalog(catalog) => catalog.clone(),
             SkillsFrom::Dir(dir) => dir_catalog(dir)?,
@@ -69,6 +73,8 @@ impl Inputs {
             catalog,
             skills,
             teammates,
+            word_lists: WordListSource::bundled(),
+            catalog_corpus,
         })
     }
 }

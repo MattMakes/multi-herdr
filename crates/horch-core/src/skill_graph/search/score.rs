@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::index::{Corpus, Cue, Doc};
-use super::params::K1;
+use super::params::{K1, SYNONYM_DISCOUNT};
+use super::synonyms::Unit;
 use super::tokenize::Query;
 
 const REASON_CUES: usize = 2;
@@ -76,29 +77,79 @@ fn phrase_bonus(corpus: &Corpus, cue: &Cue) -> f64 {
     cue.field.weight() * corpus.phrase_rarity(&cue.phrase)
 }
 
-fn best_cue<'c>(cues: &'c [Cue], word: &str) -> Option<&'c Cue> {
+fn best_cue<'c>(cues: &'c [Cue], term: &[String]) -> Option<&'c Cue> {
     cues.iter()
-        .filter(|c| c.holds(word))
+        .filter(|c| c.holds_term(term))
         .fold(None, |best: Option<&Cue>, c| match best {
             Some(b) if b.field.weight() >= c.field.weight() => Some(b),
             _ => Some(c),
         })
 }
 
+struct UnitHit<'d> {
+    cue: &'d Cue,
+    score: f64,
+    text: String,
+    key: bool,
+}
+
+fn exact_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Vec<UnitHit<'d>> {
+    unit.words
+        .iter()
+        .filter_map(|word| {
+            Some(UnitHit {
+                cue: best_cue(&doc.cues, std::slice::from_ref(word))?,
+                score: word_score(corpus, doc, word),
+                text: word.clone(),
+                key: doc.cues.iter().any(|c| c.field.is_key() && c.holds(word)),
+            })
+        })
+        .collect()
+}
+
+fn synonym_hit<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Option<UnitHit<'d>> {
+    unit.alternatives
+        .iter()
+        .filter_map(|term| {
+            let score: f64 = term.iter().map(|w| word_score(corpus, doc, w)).sum();
+            Some(UnitHit {
+                cue: best_cue(&doc.cues, term)?,
+                score: SYNONYM_DISCOUNT * score,
+                text: format!("{} as {}", unit.label, term.join(" ")),
+                key: doc
+                    .cues
+                    .iter()
+                    .any(|c| c.field.is_key() && c.holds_term(term)),
+            })
+        })
+        .max_by(|a, b| a.score.total_cmp(&b.score).then(b.text.cmp(&a.text)))
+}
+
+fn unit_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> (Vec<UnitHit<'d>>, usize) {
+    let exact = exact_hits(corpus, doc, unit);
+    let exact_score: f64 = exact.iter().map(|h| h.score).sum();
+    match synonym_hit(corpus, doc, unit) {
+        Some(synonym) if synonym.score > exact_score => (vec![synonym], unit.words.len()),
+        Some(_) | None => {
+            let matched = exact.len();
+            (exact, matched)
+        }
+    }
+}
+
 pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query) -> TextMatch {
     let mut out = TextMatch::default();
     let mut matches: BTreeMap<&str, CueMatch> = BTreeMap::new();
-    for word in &query.words {
-        let Some(cue) = best_cue(&doc.cues, word) else {
-            continue;
-        };
-        let score = word_score(corpus, doc, word);
-        out.words += score;
-        out.matched += 1;
-        out.key_match |= doc.cues.iter().any(|c| c.field.is_key() && c.holds(word));
-        let m = matches.entry(cue.label.as_str()).or_default();
-        m.score += score;
-        m.words.push(word.clone());
+    for unit in &query.units {
+        let (hits, matched) = unit_hits(corpus, doc, unit);
+        out.matched += matched;
+        for hit in hits {
+            out.words += hit.score;
+            out.key_match |= hit.key;
+            let m = matches.entry(hit.cue.label.as_str()).or_default();
+            m.score += hit.score;
+            m.words.push(hit.text);
+        }
     }
     for cue in doc
         .cues

@@ -8,6 +8,7 @@ use horch_core::skill_graph::render::{
 use horch_core::skill_graph::search::load_first::{resolve_load_first_skills, LOAD_FIRST_MAX};
 use horch_core::skill_graph::search::{
     tokenize, ScoreBreakdown, SearchError, SearchRequest, SearchResponse, Searcher, SkillHit,
+    WordListSource,
 };
 use horch_core::skill_graph::validate::LogicWarningKind;
 use horch_core::skill_graph::{
@@ -145,11 +146,16 @@ impl Fixture {
     }
 
     fn inputs(&self) -> Inputs {
-        Inputs::load(
+        let mut inputs = Inputs::load(
             SkillsFrom::Dir(&self.skills),
             TeammatesFrom::Dir(&self.teammates),
         )
-        .unwrap()
+        .unwrap();
+        inputs.word_lists = WordListSource::new(
+            Path::new("fixture/synonyms.yaml"),
+            "schema_version: 1\nsynonyms: []\nfold_exceptions: []\n",
+        );
+        inputs
     }
 
     fn check_with(&self, targets: &Targets) -> CheckReport {

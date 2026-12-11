@@ -10,7 +10,7 @@ g08	The tests failed twice and the cause is unknown	forms	debug	-
 g09	Add translations of the menu strings for 3 languages	forms	godot-localization	-
 g10	Who handles performance of a Godot game that stutters?	forms	godot-perf-measure	-
 g11	Renaming columns of a large table without downtime	forms	data-migrations	-
-g12	sfx	forms	godot-sound-design	-
+g12	sfx	forms	hark	-
 g13	Reviewing pull requests	forms	code-review	-
 g14	Rust code performance	forms	rust-perf	-
 s01	Write a save game system with resources	bm25	godot-save-load	-

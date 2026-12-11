@@ -8,6 +8,8 @@ pub(super) const TRIGGER_PHRASE_WEIGHT: f64 = 2.0;
 pub(super) const TOPIC_TRIGGER_WEIGHT: f64 = 2.0;
 pub(super) const SKILL_TEXT_WEIGHT: f64 = 1.0;
 
+pub(super) const SYNONYM_DISCOUNT: f64 = 0.5;
+
 pub(super) const TEAMMATE_NAME_WEIGHT: f64 = 3.0;
 pub(super) const BRIEF_DESCRIPTION_WEIGHT: f64 = 2.0;
 pub(super) const TEAMMATE_LINK_TEXT_WEIGHT: f64 = 1.0;

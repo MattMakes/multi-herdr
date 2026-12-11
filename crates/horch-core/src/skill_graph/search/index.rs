@@ -7,7 +7,7 @@ use super::params::{
     B, BRIEF_DESCRIPTION_WEIGHT, PERSONA_TEXT_WEIGHT, SKILL_ID_WEIGHT, SKILL_TEXT_WEIGHT,
     TEAMMATE_LINK_TEXT_WEIGHT, TEAMMATE_NAME_WEIGHT, TOPIC_TRIGGER_WEIGHT, TRIGGER_PHRASE_WEIGHT,
 };
-use super::tokenize::{expanded, tokenize};
+use super::tokenize::{expanded, tokenize, Folder};
 use crate::roster::teammate::LinkWhenPredicate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +77,18 @@ impl Cue {
 
     pub(super) fn holds(&self, word: &str) -> bool {
         self.terms.iter().any(|t| t == word)
+    }
+
+    pub(super) fn holds_term(&self, term: &[String]) -> bool {
+        match term {
+            [word] => self.holds(word),
+            _ => !term.is_empty() && self.phrase.windows(term.len()).any(|w| w == term),
+        }
+    }
+
+    fn fold(&mut self, folder: &Folder) {
+        self.terms = folder.fold_all(&self.terms);
+        self.phrase = folder.fold_all(&self.phrase);
     }
 
     pub(super) fn has_phrase(&self) -> bool {
@@ -162,6 +174,30 @@ fn teammate_cues(graph: &SkillGraph, teammate: &TeammateNode) -> Vec<Cue> {
     cues
 }
 
+pub(super) fn skill_docs(inputs: &Inputs, graph: &SkillGraph) -> BTreeMap<String, Vec<Cue>> {
+    graph
+        .skills
+        .keys()
+        .map(|id| (id.clone(), skill_cues(inputs, graph, id)))
+        .collect()
+}
+
+pub(super) fn teammate_docs(graph: &SkillGraph) -> BTreeMap<String, Vec<Cue>> {
+    graph
+        .teammates
+        .values()
+        .map(|t| (t.name.clone(), teammate_cues(graph, t)))
+        .collect()
+}
+
+pub(super) fn vocabulary<'d>(docs: impl IntoIterator<Item = &'d Vec<Cue>>) -> BTreeSet<String> {
+    docs.into_iter()
+        .flatten()
+        .flat_map(|c| c.terms.iter().chain(&c.phrase))
+        .cloned()
+        .collect()
+}
+
 pub(super) struct Doc {
     pub(super) cues: Vec<Cue>,
     tf: BTreeMap<String, f64>,
@@ -195,7 +231,14 @@ pub(super) struct Corpus {
 }
 
 impl Corpus {
-    fn new(docs: BTreeMap<String, Doc>) -> Corpus {
+    pub(super) fn new(cues: BTreeMap<String, Vec<Cue>>, folder: &Folder) -> Corpus {
+        let docs: BTreeMap<String, Doc> = cues
+            .into_iter()
+            .map(|(name, mut cues)| {
+                cues.iter_mut().for_each(|c| c.fold(folder));
+                (name, Doc::new(cues))
+            })
+            .collect();
         let mut df = BTreeMap::new();
         let mut phrase_df = BTreeMap::new();
         for doc in docs.values() {
@@ -222,24 +265,10 @@ impl Corpus {
         }
     }
 
-    pub(super) fn skills(inputs: &Inputs, graph: &SkillGraph) -> Corpus {
-        Corpus::new(
-            graph
-                .skills
-                .keys()
-                .map(|id| (id.clone(), Doc::new(skill_cues(inputs, graph, id))))
-                .collect(),
-        )
-    }
-
-    pub(super) fn teammates(graph: &SkillGraph) -> Corpus {
-        Corpus::new(
-            graph
-                .teammates
-                .values()
-                .map(|t| (t.name.clone(), Doc::new(teammate_cues(graph, t))))
-                .collect(),
-        )
+    pub(super) fn holds_term(&self, term: &[String]) -> bool {
+        self.docs
+            .values()
+            .any(|d| d.cues.iter().any(|c| c.holds_term(term)))
     }
 
     fn rarity(&self, holders: usize) -> f64 {

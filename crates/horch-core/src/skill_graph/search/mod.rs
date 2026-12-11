@@ -7,21 +7,25 @@ use super::loader::Inputs;
 use super::schema::skill_node;
 use super::validate::ValidationProblem;
 use crate::roster::ProjectFacts;
-use index::Corpus;
+use index::{skill_docs, teammate_docs, vocabulary, Corpus};
 use propagate::{add_prerequisites, arcs_of, propagate, Arc};
 use score::TextMatch;
+use synonyms::Synonyms;
 use teammates::{persona_link_names, seeds, teammate_hits};
-use tokenize::Query;
+use tokenize::{Folder, Language, Query};
 
 mod index;
 pub mod load_first;
 mod params;
 mod propagate;
 mod score;
+mod synonyms;
 mod teammates;
 mod tokenize;
 
 pub use score::ScoreBreakdown;
+pub(crate) use synonyms::check_word_lists;
+pub use synonyms::WordListSource;
 
 pub use tokenize::tokenize;
 
@@ -207,15 +211,29 @@ pub struct Searcher {
     skills: Corpus,
     teammates: Corpus,
     arcs: Vec<Arc>,
+    language: std::sync::Arc<Language>,
 }
 
 impl Searcher {
     pub fn new(inputs: &Inputs) -> Searcher {
-        let graph = assemble(inputs);
+        let mut graph = assemble(inputs);
+        let loaded = synonyms::load(&inputs.word_lists);
+        graph.problems.extend(loaded.problems);
+        let skill_cues = skill_docs(inputs, &graph);
+        let teammate_cues = teammate_docs(&graph);
+        let folder = Folder::new(
+            vocabulary(skill_cues.values().chain(teammate_cues.values())),
+            graph.skills.keys().cloned().collect(),
+            loaded.lists.exception_pairs(),
+        );
         Searcher {
-            skills: Corpus::skills(inputs, &graph),
-            teammates: Corpus::teammates(&graph),
+            skills: Corpus::new(skill_cues, &folder),
+            teammates: Corpus::new(teammate_cues, &folder),
             arcs: arcs_of(&graph),
+            language: std::sync::Arc::new(Language {
+                synonyms: Synonyms::new(&loaded.lists, &folder),
+                folder,
+            }),
             graph,
         }
     }
@@ -224,13 +242,18 @@ impl Searcher {
         &self.graph
     }
 
+    fn holds_term(&self, term: &str) -> bool {
+        let words = self.language.folder.words(term);
+        self.skills.holds_term(&words) || self.teammates.holds_term(&words)
+    }
+
     pub fn search(&self, request: &SearchRequest) -> Result<SearchResponse, SearchError> {
         if let Some(name) = &request.persona {
             if !self.graph.teammates.contains_key(name) {
                 return Err(SearchError::UnknownPersona(name.clone()));
             }
         }
-        let query = Query::new(&request.query);
+        let query = Query::new(&request.query, &self.language);
         let mut scored = seeds(&self.graph, &self.skills, &query, request);
         propagate(&self.arcs, &mut scored);
         let mut skills = skill_hits(&self.graph, &scored, request.skill_limit);

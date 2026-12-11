@@ -101,7 +101,7 @@ has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `
     `skill_graph/schema.rs`, `skill_graph/validate.rs`, and 1 file for each unit of search:
     `skill_graph/search/mod.rs`, `search/tokenize.rs`, `search/index.rs`, `search/score.rs`,
     `search/propagate.rs`, `search/teammates.rs`, `search/load_first.rs`, `search/params.rs`,
-    `telemetry/query/skill_graph.rs`, `telemetry/skill_loads.rs`
+    `search/synonyms.rs`, `telemetry/query/skill_graph.rs`, `telemetry/skill_loads.rs`
   - `horch`: `cmd/spawn.rs`
 - `just mutants` runs it, 1 run per file with `--no-config -f <file>`: the file globs of the
   config and of `-f` add up, and in 27.1.0 the field-deletion mutants ignore `-F`. The run of
@@ -156,6 +156,13 @@ Each subsection holds the rows of 1 change. The rules of section 2 apply to ever
 
 | ID | Requirement | Mutation | Notes |
 | --- | --- | --- | --- |
+| MUT-23 | A plural, an "-ing" form and an "-ed" form each find the base word. | In `Query::new` (`horch-core/src/skill_graph/search/tokenize.rs`), leave the query words unfolded, so only the index folds. 1 run per ending. | `mut_23_a_plural_with_s_finds_the_base_word`, `mut_23_a_plural_with_es_finds_the_base_word`, `mut_23_a_plural_with_ies_finds_the_base_word`, `mut_23_an_ing_form_finds_the_base_word` and `mut_23_an_ed_form_finds_the_base_word` kill it. |
+| MUT-24 | An ending is kept when its stem is not a word of the corpus. | In `Folder::is_fold` (`search/tokenize.rs`), remove the vocabulary check. | `mut_24_an_ending_stays_when_its_stem_is_not_a_word_of_the_corpus` kills it: "str" then finds the skill that says "string". |
+| MUT-25 | A pair on the exception list stays apart. | In `Folder::is_fold` (`search/tokenize.rs`), ignore the exception list. | `mut_25_a_pair_on_the_exception_list_stays_apart` kills it: "miss" then also finds the skill that says "missing". |
+| MUT-26 | A synonym finds its group, below an exact match. | In `unit_hits` (`search/score.rs`), drop the synonym hit. Then set `SYNONYM_DISCOUNT` (`search/params.rs`) to 1. | `mut_26_a_synonym_finds_its_group_below_an_exact_match` and `mut_26_a_phrase_synonym_finds_the_skill_that_writes_the_phrase` kill both runs. Without the discount the synonym match ties the exact match, and the name order puts it first. `mut_26_sfx_finds_godot_sound_design_through_its_synonym_in_the_top_5` kills the 1st run on the bundled corpus. |
+| MUT-27 | A document with the word and its synonym scores the larger, not the sum. | In `unit_hits` (`search/score.rs`), add the synonym score to the exact score. | `mut_27_a_skill_with_the_word_and_its_synonym_scores_the_larger_not_the_sum` kills it. The 2 skills tie without the sum. |
+| MUT-40 | The validator refuses a synonym term in 2 groups and a group of 1 term, and reports a term that no document holds. | In `Checker::groups` (`search/synonyms.rs`), accept a term in 2 groups. Then accept a group of 1 term. In `check_word_lists`, drop the unheld-term warning. | `mut_40_a_synonym_term_in_2_groups_is_refused`, `mut_40_a_group_of_1_term_is_refused` and `mut_40_a_term_that_no_document_holds_is_a_warning_not_a_problem` kill the 3 runs. |
+| MUT-41 | The reason names the synonym that caused a match, and a hit counts its matched query words. | In `synonym_hit` (`search/score.rs`), leave the synonym out of the reason. Then, in `unit_hits`, report a matched count of 0 for a synonym match. | `mut_41_the_reason_names_the_synonym_that_matched` kills the 1st run. `mut_41_a_synonym_match_counts_in_matched` kills the 2nd. |
 
 
 ### 7.3 Eligibility
