@@ -429,8 +429,10 @@ fn every_part_response() -> SearchResponse {
     Fixture::corpus().search(&request)
 }
 
+type Part = fn(&ScoreBreakdown) -> f64;
+
 fn assert_each_part_is_set_somewhere(response: &SearchResponse) {
-    let parts: [(&str, fn(&ScoreBreakdown) -> f64); 5] = [
+    let parts: [(&str, Part); 5] = [
         ("lexical", |c| c.lexical),
         ("specificity", |c| c.specificity),
         ("graph", |c| c.graph),
