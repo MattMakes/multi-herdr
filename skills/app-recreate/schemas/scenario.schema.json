@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scenario.schema.json",
+  "title": "One redacted run of a declarative web scenario: C/runs/<capture-id>/scenario.json",
+  "description": "A failed navigate, click, input, wait, request or save step cancels every later step. A failed assert or a11y step, or a step that only lost evidence, does not. Inputs keep each {{name}} reference as written; a saved value is never in the record. A blocked page load outside the origin allowlist cancels every later step. A passed step has evidence and no error; a cancelled step has neither; recreate checks this at the write.",
+  "type": "object",
+  "required": ["scenario_id", "task_id", "name", "capture", "created", "status", "steps", "teardown",
+               "coverage_unknowns", "redaction"],
+  "additionalProperties": false,
+  "properties": {
+    "scenario_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+    "task_id": {"type": "string", "minLength": 1},
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$(?!\\n)"},
+    "capture": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/capture\\.json$(?!\\n)"},
+    "created": {"type": "string", "format": "date-time"},
+    "status": {"enum": ["passed", "failed"]},
+    "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}},
+    "teardown": {
+      "type": "object",
+      "required": ["disposed"],
+      "additionalProperties": false,
+      "properties": {"disposed": {"type": "boolean"}}
+    },
+    "coverage_unknowns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "value", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"enum": ["route", "entry", "source_map", "redirect"]},
+          "value": {"type": "string", "minLength": 1},
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "redaction": {
+      "type": "object",
+      "required": ["redacted", "count", "kinds"],
+      "additionalProperties": false,
+      "properties": {
+        "redacted": {"const": true},
+        "count": {"type": "integer", "minimum": 0},
+        "kinds": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+      }
+    }
+  },
+  "$defs": {
+    "seqs": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+    "step": {
+      "type": "object",
+      "required": ["index", "action", "target", "status", "error", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "action": {"enum": ["navigate", "click", "input", "wait", "assert", "request", "save", "a11y"]},
+        "target": {"type": ["string", "null"]},
+        "inputs": {
+          "type": "object",
+          "description": "The redacted fields of the scenario step: what the step entered and what it checked. A replay must check each condition.",
+          "additionalProperties": false,
+          "properties": {
+            "url": {"type": "string"},
+            "selector": {"type": "string"},
+            "value": {"type": "string"},
+            "text": {"type": "string"},
+            "request": {"type": "string"},
+            "status": {"type": "integer", "minimum": 100, "maximum": 599},
+            "ms": {"type": "integer", "minimum": 0},
+            "timeout_ms": {"type": "integer", "minimum": 1},
+            "method": {"enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]},
+            "headers": {"type": "object", "description": "At most 32 headers.", "additionalProperties": {"type": "string"}},
+            "body": {"type": "string"},
+            "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$(?!\\n)"},
+            "json": {"type": "string", "description": "An RFC 6901 pointer into the response of the last request step."},
+            "storage": {
+              "type": "object",
+              "required": ["area", "key"],
+              "additionalProperties": false,
+              "properties": {"area": {"enum": ["local", "session"]}, "key": {"type": "string"}, "equals": {"type": "string"}}
+            }
+          }
+        },
+        "status": {"enum": ["passed", "failed", "cancelled"]},
+        "error": {
+          "type": ["object", "null"],
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {"code": {"type": "string", "minLength": 1}, "message": {"type": "string"}}
+        },
+        "evidence": {
+          "type": ["object", "null"],
+          "required": ["url", "http", "console", "navigations", "dom", "storage", "screenshot"],
+          "additionalProperties": false,
+          "properties": {
+            "url": {"type": ["string", "null"]},
+            "http": {"$ref": "#/$defs/seqs"},
+            "console": {"$ref": "#/$defs/seqs"},
+            "navigations": {"$ref": "#/$defs/seqs"},
+            "dom": {"type": ["integer", "null"], "minimum": 1},
+            "storage": {"type": ["integer", "null"], "minimum": 1},
+            "screenshot": {"type": ["integer", "null"], "minimum": 1},
+            "a11y": {
+              "type": "object",
+              "description": "The accessibility tree of an a11y step: a file on C, recorded in A.",
+              "required": ["path", "sha256", "nodes", "truncated"],
+              "additionalProperties": false,
+              "properties": {
+                "path": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/a11y/[0-9]{1,3}\\.json$(?!\\n)"},
+                "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+                "nodes": {"type": "integer", "minimum": 0, "maximum": 5000},
+                "truncated": {"type": "boolean"}
+              }
+            },
+            "failures": {
+              "type": "array",
+              "description": "Evidence that the observer could not collect. A step with a failure does not pass.",
+              "items": {
+                "type": "object",
+                "required": ["what", "code"],
+                "additionalProperties": false,
+                "properties": {"what": {"type": "string", "minLength": 1}, "code": {"type": "string", "minLength": 1}}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

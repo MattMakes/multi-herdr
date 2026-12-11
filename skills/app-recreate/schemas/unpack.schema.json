@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate nested package inventory (C/unpack.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "max_depth", "containers", "members", "summary", "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "max_depth": {"type": "integer", "minimum": 1, "maximum": 8},
+    "containers": {
+      "description": "Each package found in the quarantine or in another package, in the order of the walk.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "parent", "path", "kind", "depth", "bytes", "sha256", "status", "rule", "reason",
+                     "folder", "manifest"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "parent": {"type": ["string", "null"], "pattern": "^n[0-9]{4,}$(?!\\n)"},
+          "path": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["zip", "tar", "gzip", "asar", "image"]},
+          "depth": {"type": "integer", "minimum": 1},
+          "bytes": {"$ref": "#/$defs/count"},
+          "sha256": {"$ref": "#/$defs/digest_or_null"},
+          "status": {"enum": ["read", "refused", "not-read", "depth-limit"]},
+          "rule": {"enum": ["ACQ-01", "ACQ-04", null]},
+          "reason": {"type": ["string", "null"]},
+          "folder": {
+            "description": "With --extract: the read-only folder of the members, relative to C.",
+            "type": ["string", "null"],
+            "pattern": "^quarantine/unpack/n[0-9]{4,}$(?!\\n)"
+          },
+          "manifest": {
+            "type": "object",
+            "required": ["kind", "checked", "contradictions"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {"enum": ["wheel-record", "asar-integrity", null]},
+              "checked": {"$ref": "#/$defs/count"},
+              "contradictions": {
+                "description": "Each member whose SHA-256 differs from the digest that the package declares. Null is an unknown.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["path", "declared", "sha256"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {"type": "string", "minLength": 1},
+                    "declared": {"$ref": "#/$defs/digest_or_null"},
+                    "sha256": {"$ref": "#/$defs/digest_or_null"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["container", "path", "bytes", "sha256", "kind"],
+        "additionalProperties": false,
+        "properties": {
+          "container": {"$ref": "#/$defs/id"},
+          "path": {"type": "string", "minLength": 1},
+          "bytes": {"$ref": "#/$defs/count"},
+          "sha256": {"$ref": "#/$defs/digest_or_null"},
+          "kind": {"enum": ["file", "unpacked", "zip", "tar", "gzip", "asar", "image"]}
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["containers", "read", "refused", "not_read", "depth_limit", "members", "contradictions"],
+      "additionalProperties": false,
+      "properties": {
+        "containers": {"$ref": "#/$defs/count"},
+        "read": {"$ref": "#/$defs/count"},
+        "refused": {"$ref": "#/$defs/count"},
+        "not_read": {"$ref": "#/$defs/count"},
+        "depth_limit": {"$ref": "#/$defs/count"},
+        "members": {"$ref": "#/$defs/count"},
+        "contradictions": {"$ref": "#/$defs/count"}
+      }
+    },
+    "unknowns": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^n[0-9]{4,}$(?!\\n)"},
+    "count": {"type": "integer", "minimum": 0},
+    "digest_or_null": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+  }
+}

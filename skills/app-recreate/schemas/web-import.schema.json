@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "web-import.schema.json",
+  "title": "One imported capture of another format and its decoded protobuf bodies: C/runs/<capture-id>/web-import.json",
+  "description": "Recorded after capture.json of the same capture id. Every string passed secret redaction before the write. It stays on the contaminated side.",
+  "type": "object",
+  "required": ["capture_id", "task_id", "created", "format", "input_sha256", "input_bytes", "capture", "exchanges",
+               "skipped", "schema", "decoded", "omitted", "redaction"],
+  "additionalProperties": false,
+  "properties": {
+    "capture_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "format": {"enum": ["mitmproxy", "saz", "qlog"]},
+    "input_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "input_bytes": {"type": "integer", "minimum": 0},
+    "capture": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/capture\\.json$(?!\\n)"},
+    "exchanges": {"type": "integer", "minimum": 0, "description": "The exchanges, streams and skipped items read from the input."},
+    "skipped": {"$ref": "#/$defs/counts", "description": "The count of input items that gave no exchange, for each reason."},
+    "schema": {
+      "type": "object",
+      "required": ["files", "messages", "services", "unresolved"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"type": "integer", "minimum": 0},
+        "messages": {"type": "integer", "minimum": 0},
+        "services": {"type": "integer", "minimum": 0},
+        "unresolved": {"type": "array", "items": {"type": "string"},
+                       "description": "Type names that no --proto file declares. Their fields stay unknown."}
+      }
+    },
+    "decoded": {"type": "array", "items": {"$ref": "#/$defs/decoded"}},
+    "omitted": {"$ref": "#/$defs/counts", "description": "Decoded bodies that a limit left out, for each reason."},
+    "redaction": {
+      "type": "object",
+      "required": ["redacted", "count", "kinds"],
+      "additionalProperties": false,
+      "properties": {
+        "redacted": {"const": true},
+        "count": {"type": "integer", "minimum": 0},
+        "kinds": {"$ref": "#/$defs/counts"}
+      }
+    }
+  },
+  "$defs": {
+    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "decoded": {
+      "type": "object",
+      "required": ["seq", "entry", "direction", "framing", "type", "type_source", "unknown", "messages"],
+      "additionalProperties": false,
+      "properties": {
+        "seq": {"type": ["integer", "null"], "minimum": 1,
+                "description": "The seq of the http row of capture.json. Null when the exchange has no row of its own."},
+        "entry": {"type": "integer", "minimum": 0, "description": "The 0-based index of the exchange in the input."},
+        "direction": {"enum": ["request", "response"]},
+        "framing": {"enum": ["protobuf", "grpc", "grpc-web", "grpc-web-text"]},
+        "type": {"type": ["string", "null"]},
+        "type_source": {"enum": ["rpc", "content-type", null]},
+        "unknown": {"enum": [null, "no_schema", "rpc_unknown", "type_unknown", "type_not_in_schema"]},
+        "messages": {"type": "array", "items": {"$ref": "#/$defs/message"}}
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": ["index", "compressed", "trailer", "bytes", "message", "text", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "compressed": {"type": "boolean"},
+        "trailer": {"type": "boolean"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "message": {"type":["object", "null"],
+                    "description": "{fields, unknown}: fields by schema name, unknown rows with field, name, wire, value and reason."},
+        "text": {"type": ["string", "null"], "description": "The text of a grpc-web trailer frame."},
+        "error": {"enum": [null, "wire_invalid", "group_unsupported", "too_deep", "too_many_fields", "frame_truncated",
+                           "frame_limit", "base64_invalid", "compression_unsupported", "compression_invalid",
+                           "body_too_large"]}
+      }
+    }
+  }
+}

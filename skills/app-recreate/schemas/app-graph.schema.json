@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate semantic graph of a JavaScript or TypeScript app (C/app-graph.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "sources", "nodes", "edges", "unresolved", "coverage", "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "sources": {
+      "description": "The source selection: what the graph read.",
+      "type": "object",
+      "required": ["tree", "configs", "workspaces", "captures"],
+      "additionalProperties": false,
+      "properties": {
+        "tree": {"type": "boolean"},
+        "configs": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "path"],
+            "additionalProperties": false,
+            "properties": {"name": {"type": "string", "minLength": 1}, "path": {"type": "string"}}
+          }
+        },
+        "captures": {"type": "array", "items": {"$ref": "#/$defs/capture_id"}}
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["module", "package", "entry", "chunk", "process", "ipc-channel", "native-binding"]},
+          "name": {"type": "string"},
+          "origin": {"$ref": "#/$defs/origin"},
+          "path": {"type": ["string", "null"]},
+          "line": {"$ref": "#/$defs/line"},
+          "language": {"type": ["string", "null"]},
+          "builtin": {"type": "boolean"},
+          "workspace": {"type": "boolean"}
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "kind", "resolution", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "from": {"type": "string", "minLength": 1},
+          "to": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["import", "dynamic-import", "entry", "runs-in", "spawns", "preload", "ipc-handle",
+                            "ipc-send", "ipc-listen", "loads-native", "contains"]},
+          "resolution": {"enum": [null, "relative", "tsconfig-paths", "base-url", "workspace"]},
+          "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}}
+        }
+      }
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["origin", "path", "line", "specifier", "class", "form"],
+        "additionalProperties": false,
+        "properties": {
+          "origin": {"$ref": "#/$defs/origin"},
+          "path": {"$ref": "#/$defs/path"},
+          "line": {"$ref": "#/$defs/line"},
+          "specifier": {"type": ["string", "null"]},
+          "class": {"enum": ["package", "missing-local", "dynamic"]},
+          "form": {"enum": ["import", "dynamic-import"]}
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["modules", "read", "unread", "imports", "resolved", "resolved_by", "unresolved_package",
+                   "unresolved_local", "unresolved_dynamic", "native_loads", "modules_without_process", "captures",
+                   "chunks", "originals", "originals_mapped"],
+      "additionalProperties": false,
+      "properties": {
+        "modules": {"$ref": "#/$defs/count"},
+        "read": {"$ref": "#/$defs/count"},
+        "unread": {"$ref": "#/$defs/count"},
+        "imports": {"$ref": "#/$defs/count"},
+        "resolved": {"$ref": "#/$defs/count"},
+        "resolved_by": {
+          "type": "object",
+          "required": ["relative", "tsconfig-paths", "base-url", "workspace"],
+          "additionalProperties": false,
+          "properties": {
+            "relative": {"$ref": "#/$defs/count"},
+            "tsconfig-paths": {"$ref": "#/$defs/count"},
+            "base-url": {"$ref": "#/$defs/count"},
+            "workspace": {"$ref": "#/$defs/count"}
+          }
+        },
+        "unresolved_package": {"$ref": "#/$defs/count"},
+        "unresolved_local": {"$ref": "#/$defs/count"},
+        "unresolved_dynamic": {"$ref": "#/$defs/count"},
+        "native_loads": {"$ref": "#/$defs/count"},
+        "modules_without_process": {"$ref": "#/$defs/count"},
+        "captures": {"$ref": "#/$defs/count"},
+        "chunks": {"$ref": "#/$defs/count"},
+        "originals": {"$ref": "#/$defs/count"},
+        "originals_mapped": {"$ref": "#/$defs/count"}
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "origin", "path", "line", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"enum": ["unread", "config", "entry", "ipc", "spawn", "native", "process", "original"]},
+          "origin": {"type": ["string", "null"], "pattern": "^(?:tree|w-[0-9a-f]{16})$(?!\\n)"},
+          "path": {"type": ["string", "null"]},
+          "line": {"$ref": "#/$defs/line"},
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "line": {"type": ["integer", "null"], "minimum": 1},
+    "path": {"type": "string", "minLength": 1},
+    "capture_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+    "origin": {
+      "description": "tree for the acquired source tree, or the capture id of a web capture.",
+      "type": "string", "pattern": "^(?:tree|w-[0-9a-f]{16})$(?!\\n)"
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["origin", "path", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "origin": {"$ref": "#/$defs/origin"},
+        "path": {"$ref": "#/$defs/path"},
+        "line": {"$ref": "#/$defs/line"}
+      }
+    }
+  }
+}

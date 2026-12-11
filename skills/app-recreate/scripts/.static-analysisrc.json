@@ -1,0 +1,9 @@
+{
+  "$comment": {
+    "why": "The recreate code (intakelib/recreate, skills/app-recreate/scripts, tests/skills/app-recreate) is Python. The analyser finds the nearest config file, so each of these 3 folders holds the same copy, and the old skill-intake code keeps every default. Only scopeDepthRatio is relaxed. Every other metric keeps its default.",
+    "scopeDepthRatio": "Python counts the function body as depth 1, so a flat 3-line function scores 1.67 against the default 1.3. The value matches skills/hark/engine/.static-analysisrc.json. Real nesting stays judged by scopeDepthWeightedLoc and cyclomaticComplexity."
+  },
+  "thresholds": {
+    "scopeDepthRatio": { "warn": 2.75, "error": 3.25 }
+  }
+}

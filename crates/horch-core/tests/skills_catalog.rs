@@ -25,6 +25,7 @@ fn plan_for(t: &Teammate, base: &SkillCatalog) -> anyhow::Result<SkillActivation
 const REPO_ORIGINAL: &[&str] = &[
     "addictive-game-design-review",
     "api-contracts",
+    "app-recreate",
     "architecture-review",
     "audio-review",
     "blender-3d-print",
@@ -478,6 +479,7 @@ fn skills_size_budget_ignores_the_graph_folder() {
 }
 
 const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
+    "app-recreate",
     "blender-3d-print",
     "blender-addon-development",
     "blender-animation",
@@ -1559,4 +1561,520 @@ fn skl_10_plain_id_in_prose_does_not_count() {
         &["check"]
     )
     .is_empty());
+}
+
+fn bundled_text(path: &str) -> String {
+    let (_, bytes) = BUNDLED_SKILL_FILES
+        .iter()
+        .find(|(p, _)| *p == path)
+        .unwrap_or_else(|| panic!("{path} is not bundled"));
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+    let start = text
+        .find(&format!("\n{heading}\n"))
+        .unwrap_or_else(|| panic!("no section {heading}"));
+    let body = &text[start + heading.len() + 2..];
+    body.find("\n## ").map_or(body, |end| &body[..end])
+}
+
+#[test]
+fn the_writer_playbook_gives_the_scaffold_job_the_paths_of_its_brief() {
+    let text = bundled_text("app-recreate/roles/writer.md");
+    let job = section(&text, "## Job 3: the scaffold");
+    for needle in [
+        "K/units/scaffold/briefs/writer-<n>.md",
+        "`K/context.json`",
+        "`K/contract.json`",
+        "`K/out/`",
+        "`K/units/scaffold/report.json`",
+        "`spec-scaffold`",
+        "`out/<file>`",
+    ] {
+        assert!(job.contains(needle), "the scaffold job names {needle}");
+    }
+    assert!(!job.contains("K/handoff"), "the scaffold has no spec");
+    let unit_job = section(&text, "## Job 2: 1 unit");
+    assert!(
+        unit_job.contains("For unit `scaffold`, follow \"Job 3: the scaffold\" instead."),
+        "the unit job sends the scaffold writer to its own section"
+    );
+}
+
+#[test]
+fn the_reviewer_playbook_gives_the_scaffold_review_its_own_write_set() {
+    let text = bundled_text("app-recreate/roles/reviewer.md");
+    let job = section(&text, "## The scaffold unit");
+    for needle in [
+        "K/units/scaffold/briefs/reviewer-<n>.md",
+        "`K/out/`",
+        "`K/units/scaffold/report.json`",
+        "`K/units/scaffold/review.json`",
+        "`spec-scaffold`",
+        "Do not change `K/out/`",
+    ] {
+        assert!(job.contains(needle), "the scaffold review names {needle}");
+    }
+    assert!(!job.contains("K/handoff"), "the scaffold has no spec");
+    let steps = section(&text, "## Steps");
+    assert!(
+        steps.contains("For unit `scaffold`, follow \"The scaffold unit\" instead."),
+        "the unit steps send the scaffold reviewer to its own section"
+    );
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn python_text(rel: &str) -> String {
+    bundled_text(&format!("skill-intake/scripts/intakelib/recreate/{rel}"))
+}
+
+fn python_string(source: &str, name: &str) -> String {
+    let line = source
+        .lines()
+        .find(|l| l.starts_with(&format!("{name} = \"")))
+        .unwrap_or_else(|| panic!("no string constant {name}"));
+    line.split('"').nth(1).unwrap().to_string()
+}
+
+fn recreate_docs() -> Vec<(&'static str, String)> {
+    BUNDLED_SKILL_FILES
+        .iter()
+        .filter(|(p, _)| p.starts_with("app-recreate/") && p.ends_with(".md"))
+        .map(|(p, b)| (*p, String::from_utf8(b.to_vec()).unwrap()))
+        .collect()
+}
+
+fn code_spans(text: &str) -> Vec<String> {
+    flat(text)
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+const TASK_COMMANDS: &[&str] = &[
+    "capabilities",
+    "curate",
+    "graph",
+    "triage",
+    "gate1",
+    "brief",
+    "spawn",
+    "status",
+    "next",
+    "scan",
+    "handoff",
+    "contract",
+    "copied-check",
+    "verify",
+    "report",
+    "export",
+    "observe-run",
+    "redact",
+    "web capture",
+    "web scenario",
+    "web har",
+    "web bundle",
+    "standin build",
+    "standin publish",
+    "apk",
+    "app-graph",
+    "apple-bundle",
+    "binary",
+    "compare-bundle",
+    "compare-versions",
+    "contracts",
+    "dotnet",
+    "electron",
+    "endpoints",
+    "evidence",
+    "flow",
+    "obligations",
+    "observe-compare",
+    "routes",
+    "runtime-reconcile",
+    "scenario-compare",
+    "standin-probe",
+    "trace",
+    "unbundle",
+    "unknowns",
+    "unpack",
+    "web-import",
+    "web-listeners",
+    "web-record",
+];
+
+fn needs_task(span: &str) -> bool {
+    let Some(rest) = span.strip_prefix("recreate ") else {
+        return false;
+    };
+    let named = TASK_COMMANDS
+        .iter()
+        .any(|c| rest == *c || rest.starts_with(&format!("{c} ")));
+    named && rest.contains(" --")
+}
+
+#[test]
+fn each_recreate_command_with_flags_in_the_skill_text_names_its_task() {
+    let mut missing = Vec::new();
+    for (path, text) in recreate_docs() {
+        for span in code_spans(&text) {
+            if needs_task(&span) && !span.contains("--task") {
+                missing.push(format!("{path}: {span}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "commands without --task: {missing:#?}");
+}
+
+#[test]
+fn the_stand_in_steps_of_the_skill_give_the_parser_its_required_arguments() {
+    let text = bundled_text("app-recreate/SKILL.md");
+    let steps = flat(section(&text, "## Observation"));
+    for needle in [
+        "`recreate standin build --task C --scenario FILE [--scenario FILE]... [--secrets-file SECRETS]`",
+        "`recreate spawn sanitizer --task C --unit standin`",
+        "`recreate standin publish --task C [--secrets-file SECRETS]`",
+        "1 or more `--scenario` or `--capture` inputs. Repeat the flag for each file.",
+        "`next` lists each step with its full arguments",
+        "After a build with `--secrets-file`, give the same file to `publish`.",
+    ] {
+        assert!(steps.contains(needle), "the stand-in steps name {needle}");
+    }
+    let status = python_text("cmd_status.py");
+    assert!(status.contains("SECRETS_FILE = \"<secrets-file>\""));
+    assert!(steps.contains("`--secrets-file <secrets-file>`"));
+    let parser = python_text("cmd_standin.py");
+    assert!(parser.contains("p.add_argument(\"--scenario\", action=\"append\""));
+}
+
+#[test]
+fn no_recreate_doc_gives_1_flag_several_values() {
+    let mut found = Vec::new();
+    for (path, text) in recreate_docs() {
+        for span in code_spans(&text) {
+            let words: Vec<&str> = span.split(' ').collect();
+            for pair in words.windows(2) {
+                let flag = pair[0].len() > 2 && pair[0].starts_with("--");
+                let group = pair[1].ends_with("]...") || pair[1].ends_with(")...");
+                if flag && pair[1].ends_with("...") && !group {
+                    found.push(format!("{path}: {span}"));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a flag takes 1 value; repeat the flag: {found:#?}"
+    );
+}
+
+#[test]
+fn the_playbooks_give_the_duplicate_result_rule_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    assert!(gate2.contains("if found.setdefault(item, result) != result:"));
+    for role in ["reviewer", "writer"] {
+        let text = flat(&bundled_text(&format!("app-recreate/roles/{role}.md")));
+        assert!(text.contains("different results for 1 id"), "{role}");
+        assert!(
+            text.contains("The same result for 1 id from 2 commands is allowed"),
+            "{role}"
+        );
+        assert!(!text.contains("2 results for 1 id"), "{role}");
+    }
+}
+
+#[test]
+fn a_scenario_binds_to_a_unit_by_its_json_name() {
+    let standin = python_text("standin.py");
+    assert!(standin.contains("unit = units.get(scenario[\"name\"])"));
+    let skill = flat(section(
+        &bundled_text("app-recreate/SKILL.md"),
+        "## Observation",
+    ));
+    assert!(skill.contains("`standin build` sets `units` from the JSON `name` of the scenario"));
+    assert!(skill.contains("The file name does not count."));
+    let web = flat(section(
+        &bundled_text("app-recreate/references/web-observation.md"),
+        "## Scenario file",
+    ));
+    assert!(web.contains("Set `name` to the exact capability id"));
+    assert!(web.contains("{\"name\": \"cart\","));
+}
+
+#[test]
+fn the_writer_finish_step_gives_each_job_the_changed_files_prefix_of_its_brief() {
+    let domain = python_text("app_domain.py");
+    assert!(
+        domain.contains("return \"out/\" if unit == SCAFFOLD else f\"units/{unit}/out/\""),
+        "the brief prefix of changed_files changed: update the writer and reviewer playbooks"
+    );
+    let text = bundled_text("app-recreate/roles/writer.md");
+    let finish = flat(section(&text, "## Finish"));
+    for needle in [
+        "of a unit as `units/<unit>/out/<file>`",
+        "of the scaffold as `out/<file>`",
+    ] {
+        assert!(
+            finish.contains(needle),
+            "the writer finish step names {needle}"
+        );
+    }
+    let scaffold = section(&text, "## Job 3: the scaffold");
+    assert!(!scaffold.contains("units/scaffold/out"));
+}
+
+#[test]
+fn the_clean_playbooks_give_the_results_protocol_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    let variable = python_string(&gate2, "RESULTS_ENV");
+    for role in ["writer", "reviewer"] {
+        let text = flat(&bundled_text(&format!("app-recreate/roles/{role}.md")));
+        for needle in [
+            format!("`{variable}`"),
+            "`{\"id\": \"<id>\", \"result\":".to_string(),
+            "`behavior_id` and each `scenario_id`".to_string(),
+            "with the id `scaffold`".to_string(),
+        ] {
+            assert!(text.contains(&needle), "{role}.md names {needle}");
+        }
+    }
+}
+
+fn paragraphs_naming<'a>(text: &'a str, needle: &str) -> Vec<&'a str> {
+    text.split("\n\n").filter(|p| p.contains(needle)).collect()
+}
+
+#[test]
+fn the_stand_in_test_instruction_applies_only_to_a_replayed_seam() {
+    let roles = python_text("app_roles.py");
+    assert!(
+        roles.contains("seam.get(\"replay\") != NO_REPLAY"),
+        "the replay predicate of the briefs changed: update the playbooks"
+    );
+    for path in [
+        "app-recreate/roles/writer.md",
+        "app-recreate/roles/reviewer.md",
+        "app-recreate/references/process.md",
+    ] {
+        let text = bundled_text(path);
+        let found = paragraphs_naming(&text, "RECREATE_STANDIN_URL");
+        assert!(!found.is_empty(), "{path} names RECREATE_STANDIN_URL");
+        for paragraph in found {
+            assert!(
+                paragraph.contains("\"replay\": \"none\""),
+                "{path}: a stand-in paragraph does not name the replay opt-out: {paragraph}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_fix_loop_tells_the_controller_to_run_the_writer_command_of_next() {
+    let skill = flat(&bundled_text("app-recreate/SKILL.md"));
+    assert!(skill.contains("gets the writer command that `next` lists"));
+    assert!(skill.contains("`spawn writer --unit U --fix` when `K/units/U/fixes.json` lists a fix, else `spawn writer --unit U`"));
+    let process = bundled_text("app-recreate/references/process.md");
+    assert!(process.contains(
+        "| `needs-fix` | `spawn-writer-fix`: `spawn writer --unit U --fix`; a plain writer when `K/units/<U>/fixes.json` is empty |"
+    ));
+}
+
+#[test]
+fn the_pipeline_runs_triage_before_the_auditor() {
+    let skill = bundled_text("app-recreate/SKILL.md");
+    let pipeline = section(&skill, "## Pipeline");
+    let triage = pipeline
+        .find("3. `recreate triage --task C`")
+        .expect("triage is step 3");
+    let auditor = pipeline
+        .find("4. Spawn an `auditor`")
+        .expect("the auditor is step 4");
+    assert!(triage < auditor);
+    let auditor_role = bundled_text("app-recreate/roles/auditor.md");
+    assert!(flat(&auditor_role).contains("`recreate triage` writes it before you start"));
+}
+
+fn gate2_check_names(source: &str) -> Vec<String> {
+    let names: Vec<String> = source
+        .lines()
+        .take_while(|l| !l.starts_with("def "))
+        .filter(|l| {
+            ["HANDOFF, ", "SECURITY, ", "REPLAY = "]
+                .iter()
+                .any(|p| l.starts_with(p))
+        })
+        .flat_map(|l| {
+            l.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(names.len(), 7, "the GATE 2 checks: {names:?}");
+    names
+}
+
+#[test]
+fn the_process_reference_lists_every_gate_2_check() {
+    let process = bundled_text("app-recreate/references/process.md");
+    for name in gate2_check_names(&python_text("gate2.py")) {
+        assert!(
+            process.contains(&format!("\n| `{name}` | ")),
+            "process.md has no row for the GATE 2 check {name}"
+        );
+    }
+    let text = flat(&process);
+    assert!(text.contains(
+        "When `K/out/` holds files, a unit other than `scaffold` waits until `scaffold` has a \
+         `passed` or `unverified` record whose files equal the current `K/out/`."
+    ));
+    assert!(text.contains("A test command of `scaffold` starts in `K/out/`."));
+}
+
+#[test]
+fn the_process_reference_names_the_page_and_fidelity_notes_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    assert!(gate2.contains("pages = scenario_compare.page_verdicts(t)"));
+    let process = flat(section(
+        &bundled_text("app-recreate/references/process.md"),
+        "#### Stand-in replay",
+    ));
+    let note = python_string(&gate2, "NOT_MEASURED");
+    assert!(process.contains(&format!(
+        "No record: the note `{note}`, and the result is as before."
+    )));
+    assert!(process.contains("A record never checks an HTTP step."));
+}
+
+#[test]
+fn the_web_reference_gives_the_sourcemap_command_no_task_and_no_secrets() {
+    let web = python_text("cmd_web.py");
+    let start = web
+        .find("def _add_sourcemap(")
+        .expect("the sourcemap parser");
+    let body = &web[start..];
+    let body = &body[..body.find("\n\n\n").unwrap_or(body.len())];
+    for refused in ["--task", "--secrets-file", "_task(", "_live("] {
+        assert!(!body.contains(refused), "web sourcemap takes {refused}");
+    }
+    let text = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(text.contains("Each `web` command except `web sourcemap` needs a task."));
+    assert!(text.contains("`web sourcemap` takes no task and no secrets file."));
+}
+
+#[test]
+fn the_skill_text_names_handoff_lost_and_the_plan_byte_order_mark_rule() {
+    assert!(
+        python_text("cmd_status.py").contains("return {\"handoff_lost\": lost} if lost else {}")
+    );
+    assert!(python_text("app_scan.py").contains("if raw.startswith(codecs.BOM_UTF8):"));
+    let process = flat(section(
+        &bundled_text("app-recreate/references/process.md"),
+        "### status and next",
+    ));
+    assert!(process.contains(
+        "when a handed-off spec does not match the package, it also prints `handoff_lost`: \
+         each unit with its reason. Hand off the draft of each such unit again."
+    ));
+    let observer = flat(&bundled_text("app-recreate/roles/observer.md"));
+    assert!(observer.contains(
+        "Write the file as UTF-8 with no byte order mark. Settlement refuses a plan with a \
+         byte order mark or a repeated key."
+    ));
+}
+
+#[test]
+fn the_export_reference_gives_the_committed_retained_digest_and_each_exit_2_change() {
+    let export = python_text("export.py");
+    assert!(export.contains("return (row[\"sha256\"], row[\"mode\"]) if e.delivered is None"));
+    assert!(
+        export.contains("return DELETED if rel in e.tracked and rel not in e.removed else None")
+    );
+    assert!(export.contains("def _same_index(e: Export, repo: Repo) -> None:"));
+    let text = flat(&bundled_text(
+        "app-recreate/references/export-and-compare.md",
+    ));
+    assert!(text.contains(
+        "in `retained` each earlier file that stays in the committed tree but is not in \
+         `tree/`, with the digest and mode of the committed file. A staged manifest gives \
+         the digest and mode that the export record names."
+    ));
+    assert!(text.contains(
+        "a person changed a file that the export writes or removes, a person deleted a file \
+         that the export writes, a file that git does not track in HEAD is at a path that the \
+         export writes or removes, or a person staged a change while the export ran |"
+    ));
+    assert!(!text.contains("stays in the repository but is not in `tree/`"));
+}
+
+#[test]
+fn the_standin_test_exit_codes_name_sigint_sighup_and_an_unconfirmed_cleanup() {
+    let standin = python_text("cmd_standin.py");
+    assert!(standin.contains(
+        "STOP_SIGNALS = tuple(getattr(signal, name) for name in (\"SIGTERM\", \"SIGINT\", \"SIGHUP\") if hasattr(signal, name))"
+    ));
+    assert!(standin.contains("for sig in STOP_SIGNALS:"));
+    assert!(
+        standin.contains("could not confirm that the process group of the test command is gone")
+    );
+    let web = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(web.contains(
+        "143 when `standin test` itself gets SIGTERM, SIGINT or SIGHUP, and 2 for a bad bundle, a \
+         command that does not exist, a host where `sandbox-exec` cannot start, or a cleanup \
+         that cannot confirm that the process group of the test command is gone."
+    ));
+    assert!(!web.contains("itself gets SIGTERM, and 2"));
+}
+
+#[test]
+fn the_export_reference_names_hard_links_the_spare_name_and_the_advice_line() {
+    let export = python_text("export.py");
+    assert!(export.contains(
+        "os.link(src, dst, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)"
+    ));
+    assert!(export.contains("return f\".recreate-{os.urandom(6).hex()}\""));
+    assert!(export.contains(
+        "print(f\"recreate export: keep exclusive access to {e.dest} while the export runs."
+    ));
+    let text = flat(&bundled_text(
+        "app-recreate/references/export-and-compare.md",
+    ));
+    assert!(text
+        .contains("The export prints this advice as 1 stderr line at the start of each delivery."));
+    assert!(text.contains("The destination file system must support hard links."));
+    assert!(text
+        .contains("stays in its folder under a `.recreate-<hex>` name, and the error names it."));
+}
+
+#[test]
+fn the_capture_record_comes_before_its_fingerprints_in_code_and_text() {
+    let web = python_text("web_observe.py");
+    assert!(web.contains(
+        "        _withdraw_lost_captures(t)\n        prints = store.fingerprints(t, recorder)\n        \
+         authority.record(t, t.c / rel, body)\n        authority.record(t, t.c / FINGERPRINTS, prints)\n"
+    ));
+    assert!(web.contains("return authority.trusted(t, path, retry=True).doc"));
+    let text = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(text.contains(
+        "records `capture.json` first and then `C/fingerprints.json`, under 1 task transition."
+    ));
+    assert!(text.contains(
+        "it withdraws the A record of each earlier capture whose `capture.json` does not exist."
+    ));
+    let authority = flat(&bundled_text("app-recreate/references/authority.md"));
+    assert!(authority.contains("and `web` for `C/fingerprints.json`)."));
+    assert!(python_text("acquire_app.py")
+        .contains("a raw commit ID is not supported for a remote with no commit on HEAD; "));
+    let process = flat(&bundled_text("app-recreate/references/process.md"));
+    assert!(process.contains(
+        "A raw commit ID (40 or 64 hex digits) as `--ref` of a SHA-256 remote with no commit on \
+         HEAD fails with exit 2: use a branch or tag name."
+    ));
 }

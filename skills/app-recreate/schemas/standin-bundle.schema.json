@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "standin-bundle.schema.json",
+  "title": "One stand-in backend bundle: K/standin/bundle.json",
+  "description": "recreate standin build writes the draft to D/standin/bundle.json from redacted web captures. recreate standin publish copies it to K only after a done sanitizer of unit standin ended on the same bytes and the leakage scan passed, and records its digest in the authority root. Bodies of script, style and HTML types never enter the bundle. Origins are opaque labels. A target is an origin-form path and query that starts with 1 slash; build collapses a leading run of slashes, as the loopback server does. A request selects an origin other than origin-1 with the X-Standin-Origin header. A target with a query string replays only as a static entry. A stateful endpoint must have a resource route with a non-null operation.",
+  "type": "object",
+  "required": ["format", "created", "origins", "resources", "static", "coverage", "scenarios"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "standin-bundle/1"},
+    "created": {"type": "string", "format": "date-time"},
+    "origins": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/origin"}},
+    "resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}},
+    "static": {"type": "array", "items": {"$ref": "#/$defs/static"}},
+    "coverage": {
+      "type": "object",
+      "required": ["endpoints", "exclusions", "counts"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoints": {"type": "array", "items": {"$ref": "#/$defs/endpoint"}},
+        "exclusions": {"type": "array", "items": {"$ref": "#/$defs/exclusion"}},
+        "counts": {
+          "type": "object",
+          "required": ["stateful", "static-replay", "unmodeled"],
+          "additionalProperties": false,
+          "properties": {
+            "stateful": {"type": "integer", "minimum": 0},
+            "static-replay": {"type": "integer", "minimum": 0},
+            "unmodeled": {"type": "integer", "minimum": 0}
+          }
+        },
+        "withheld": {
+          "type": "array",
+          "description": "1 entry for each endpoint of method POST, PUT, PATCH or DELETE whose mode is not stateful: why the stand-in does not model the write, and what to record again. A bundle from before this list has no member withheld. references/gap-g15.md has the rule of each cause.",
+          "items": {"$ref": "#/$defs/withheld"}
+        }
+      }
+    },
+    "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}}
+  },
+  "$defs": {
+    "origin": {"type": "string", "pattern": "^origin-[1-9][0-9]*$(?!\\n)"},
+    "scenario_id": {"type": "string", "pattern": "^scenario-[1-9][0-9]*$(?!\\n)"},
+    "endpoint_id": {"type": "string", "pattern": "^e[1-9][0-9]*$(?!\\n)"},
+    "method": {"type": "string", "pattern": "^[A-Z]{1,16}$(?!\\n)"},
+    "template": {"type": "string", "pattern": "^/[^\\n\\r]*$(?!\\n)"},
+    "status": {"type": "integer", "minimum": 100, "maximum": 599},
+    "mime": {"type": ["string", "null"], "maxLength": 256},
+    "response": {
+      "type": "object",
+      "required": ["status", "mime", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "mime": {"$ref": "#/$defs/mime"},
+        "body": {"type": "string"}
+      }
+    },
+    "operation": {
+      "type": ["object", "null"],
+      "required": ["status", "mime", "respond", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "mime": {"$ref": "#/$defs/mime"},
+        "respond": {"enum": ["record", "records", "body"]},
+        "body": {"type": "string"}
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["resource_id", "origin", "collection", "item", "id_key", "list_key", "envelope", "initial",
+                   "operations", "generated"],
+      "additionalProperties": false,
+      "properties": {
+        "resource_id": {"type": "string", "pattern": "^r[1-9][0-9]*$(?!\\n)"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "collection": {"$ref": "#/$defs/template"},
+        "item": {"$ref": "#/$defs/template"},
+        "id_key": {"type": "string", "minLength": 1},
+        "list_key": {"type": ["string", "null"]},
+        "envelope": {"type": ["object", "null"]},
+        "initial": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scenario", "records"],
+            "additionalProperties": false,
+            "properties": {
+              "scenario": {"$ref": "#/$defs/scenario_id"},
+              "records": {"type": "array", "items": {"type": "object"}}
+            }
+          }
+        },
+        "operations": {
+          "type": "object",
+          "required": ["list", "read", "create", "update", "delete", "missing"],
+          "additionalProperties": false,
+          "properties": {
+            "list": {"$ref": "#/$defs/operation"},
+            "read": {"$ref": "#/$defs/operation"},
+            "create": {"$ref": "#/$defs/operation"},
+            "update": {"$ref": "#/$defs/operation"},
+            "delete": {"$ref": "#/$defs/operation"},
+            "missing": {"$ref": "#/$defs/operation"},
+            "methods": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"PUT": {"$ref": "#/$defs/operation"}, "PATCH": {"$ref": "#/$defs/operation"}}
+            }
+          }
+        },
+        "generated": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["operation", "field", "kind", "observed", "shape"],
+            "additionalProperties": false,
+            "properties": {
+              "operation": {"enum": ["create", "update"]},
+              "field": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["integer", "string", "value"]},
+              "observed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["scenario", "values"],
+                  "additionalProperties": false,
+                  "properties": {"scenario": {"$ref": "#/$defs/scenario_id"}, "values": {"type": "array"}}
+                }
+              },
+              "shape": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "static": {
+      "type": "object",
+      "required": ["endpoint", "origin", "method", "target", "responses"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {"$ref": "#/$defs/endpoint_id"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "method": {"$ref": "#/$defs/method"},
+        "target": {"type": "string", "pattern": "^/(?!/)[^\\n\\r]*$(?!\\n)"},
+        "responses": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/static_response"}}
+      }
+    },
+    "static_response": {
+      "type": "object",
+      "required": ["scenario", "status", "mime", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario": {"$ref": "#/$defs/scenario_id"},
+        "status": {"$ref": "#/$defs/status"},
+        "mime": {"$ref": "#/$defs/mime"},
+        "body": {"type": "string"}
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "required": ["endpoint_id", "origin", "method", "template", "mode", "transactions", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoint_id": {"$ref": "#/$defs/endpoint_id"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "method": {"$ref": "#/$defs/method"},
+        "template": {"$ref": "#/$defs/template"},
+        "mode": {"enum": ["stateful", "static-replay", "unmodeled"]},
+        "transactions": {"type": "integer", "minimum": 1},
+        "static_replays": {"type": "integer", "minimum": 0, "description": "The recorded exchanges of the endpoint that replay from static entries. A stateful endpoint can have queried variants that replay statically."},
+        "reason": {"enum": [null, "malformed", "bad-url", "unsupported-method", "no-response", "no-body", "binary-body",
+                            "truncated-body", "source-body", "unclassified-body", "redirect", "reserved-path",
+                            "websocket", "failure",
+                            "no confirmed write models this endpoint; recorded responses replay in order"]}
+      }
+    },
+    "withheld": {
+      "type": "object",
+      "required": ["endpoint", "origin", "method", "template", "reason", "cause", "hint"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {"$ref": "#/$defs/endpoint_id"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "method": {"enum": ["POST", "PUT", "PATCH", "DELETE"]},
+        "template": {"$ref": "#/$defs/template"},
+        "reason": {"enum": ["no-observation", "unconfirmed", "side-effect", "contradicted", "other"]},
+        "cause": {"enum": ["unusable", "contradicted", "side-effect", "replay-mismatch", "no-id-key", "mixed-shape",
+                           "mixed-status", "unknown-state", "create-existing", "error-branch", "not-shown",
+                           "no-change", "no-observation", "failed", "queried", "no-collection"]},
+        "hint": {"enum": [
+          "record this write again so that its exchange is complete; the endpoint reason names what was missing",
+          "a later read shows the opposite of this write; record the flow again and check that the write succeeds before the read",
+          "this write changes another path, and the stand-in does not model that change; record a read of the written record after the write",
+          "the built model did not replay the recorded responses of this resource; record the flow again with 1 read after each write",
+          "no response of this resource has an id field; record a list or a create response that returns each record with its id",
+          "the list responses of this resource have 2 shapes; record the list with the same filters in each scenario",
+          "1 operation of this resource answers with 2 success statuses; record each scenario with the same kind of request",
+          "a write or a read names a record that the recording never showed; record a read of the collection before the first write",
+          "a create returns no id, or the id of a record that exists; record a create of a new record",
+          "the recording holds a failed write or read of a present record; record the failure in a scenario of its own",
+          "later reads show the record but not the change; record a read of the item path after the write",
+          "the update sends only values that the record already holds; record an update that changes a value, then a read",
+          "no later read shows the record; record a read of the item path or of the collection after the write",
+          "every recorded write of this endpoint failed; record a write that succeeds, then a read",
+          "every recorded write of this endpoint has a query string; record a write without a query string",
+          "the path is not a collection, and not an item path that ends in an id; the stand-in replays its recorded responses in order"
+        ]}
+      }
+    },
+    "exclusion_reason": {"enum": ["malformed", "bad-url", "unsupported-method", "no-response", "no-body", "binary-body",
+                                  "truncated-body", "source-body", "unclassified-body", "redirect", "reserved-path",
+                                  "websocket", "failure"]},
+    "exclusion": {
+      "type": "object",
+      "required": ["scenario", "seq", "method", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario": {"$ref": "#/$defs/scenario_id"},
+        "seq": {"type": "integer", "minimum": 1},
+        "method": {"type": "string", "pattern": "^[A-Z]{0,16}$(?!\\n)"},
+        "reason": {"$ref": "#/$defs/exclusion_reason"}
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "required": ["scenario_id", "units", "capture", "steps", "checks"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario_id": {"$ref": "#/$defs/scenario_id"},
+        "units": {
+          "type": "array",
+          "description": "The clean ids of the units that this scenario proves. standin build sets 1 when the name of the scenario.json is a capability id of C/capabilities.json. A scenario from --capture names no unit.",
+          "items": {"type": "string", "pattern": "^u-[0-9a-f]{12}$(?!\\n)"}
+        },
+        "capture": {
+          "type": "object",
+          "description": "The loss of the source capture: records that the recorder dropped, CDP events that it lost, and final evidence that it could not collect. A count above 0 makes the replay incomplete.",
+          "required": ["dropped", "lost", "failures"],
+          "additionalProperties": false,
+          "properties": {
+            "dropped": {"type": "integer", "minimum": 0},
+            "lost": {"type": "integer", "minimum": 0},
+            "failures": {"type": "integer", "minimum": 0}
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["origin", "method", "target", "mime", "body", "expect"],
+            "additionalProperties": false,
+            "properties": {
+              "origin": {"$ref": "#/$defs/origin"},
+              "method": {"$ref": "#/$defs/method"},
+              "target": {"type": "string", "pattern": "^/(?!/)[^\\n\\r]*$(?!\\n)"},
+              "mime": {"$ref": "#/$defs/mime"},
+              "body": {"type": ["string", "null"]},
+              "expect": {"$ref": "#/$defs/response"}
+            }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "description": "1 entry for each step of the scenario.json, in step order; empty for a scenario from --capture. state checked: the replay sends steps[check.step] and compares it. state excluded: the wall removes the exchange on purpose (source-body, unclassified-body), or the step is a browser action with no HTTP exchange (browser-action). state missing: the scenario asserts an HTTP exchange that the bundle does not hold, or the recorded step did not pass. Only missing stops a pass. A scenario with 0 checked steps, or with a capture loss above 0, is incomplete.",
+          "items": {
+            "type": "object",
+            "required": ["index", "action", "state", "reason", "check"],
+            "additionalProperties": false,
+            "properties": {
+              "index": {"type": "integer", "minimum": 0},
+              "action": {"enum": ["navigate", "click", "input", "wait", "assert", "request", "save", "a11y"]},
+              "state": {"enum": ["checked", "excluded", "missing"]},
+              "reason": {"enum": [null, "browser-action", "step-not-passed", "evidence-lost", "not-recorded", "malformed",
+                                  "bad-url", "unsupported-method", "no-response", "no-body", "binary-body",
+                                  "truncated-body", "source-body", "unclassified-body", "redirect", "reserved-path",
+                                  "websocket", "failure"]},
+              "check": {
+                "type": ["object", "null"],
+                "required": ["step", "status"],
+                "additionalProperties": false,
+                "properties": {
+                  "step": {"type": "integer", "minimum": 0},
+                  "status": {"$ref": "#/$defs/status"}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

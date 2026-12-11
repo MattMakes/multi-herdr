@@ -2085,7 +2085,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             let expected = match t.name.as_str() {
                 "smoke" | "judge" | "antigravity" | "spec-writer" | "ticket-writer"
                 | "skill-importer" | "intake-auditor" | "intake-analyst" | "intake-sanitizer"
-                | "intake-writer" | "intake-reviewer" | "audio-reviewer" => None,
+                | "intake-writer" | "intake-reviewer" | "intake-observer" | "app-recreator"
+                | "audio-reviewer" => None,
                 "researcher" | "product-lead" | "designer" | "design-director"
                 | "one-page-design" | "ddd-understand" | "ddd-discover" => Some(Phase::Research),
                 "staff-engineer"
@@ -2753,11 +2754,13 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             .collect();
         assert_eq!(
             covered.len(),
-            105,
-            "the rule should cover 105 claude teammates"
+            106,
+            "the rule should cover 106 claude teammates"
         );
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");
+        assert!(covered.contains(&"app-recreator"), "{covered:?}");
+        assert!(!covered.contains(&"intake-observer"), "{covered:?}");
 
         r.teammates.get_mut("opus").unwrap().disallowed_tools = Vec::new();
         assert!(

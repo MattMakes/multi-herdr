@@ -1,8 +1,9 @@
 ---
 name: intake-auditor
-brief_description: The skill-intake auditor. Not offered; started only by skill-importer.
-# skill-importer spawns it by name through `intake spawn`; the orchestrator
-# never picks it (spec section 6.4, H-2).
+brief_description: The intake auditor of skill-intake and app-recreate. Not offered; started only by a controller.
+# skill-importer spawns it through `intake spawn`, and app-recreator through
+# `recreate spawn`, both by name with --exact. The orchestrator never picks it
+# (spec section 6.4, H-2).
 offered: false
 base: report-worker
 agent: claude
@@ -21,7 +22,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 mcp_servers: {}
-skills: [skill-intake]
+skills: [app-recreate, skill-intake]
 # Side: contaminated: reads the quarantined source and the scan, writes audit findings.
 tools: [Read, Grep, Glob, Write, Bash]
 # The 4 common denies, then this role's path rules (spec section 6.4).
@@ -33,6 +34,12 @@ disallowed_tools:
   - NotebookEdit
   - "Edit(~/.local/state/skill-intake/drafts/**)"
   - "Edit(~/.local/state/skill-intake/clean/**)"
+  - "Edit(~/.local/state/app-recreate/drafts/**)"
+  - "Edit(~/.local/state/app-recreate/clean/**)"
+  - "Read(~/.local/state/app-recreate/authority/**)"
+  - "Edit(~/.local/state/app-recreate/authority/**)"
+  - "Read(~/.local/state/app-recreate/operator/**)"
+  - "Edit(~/.local/state/app-recreate/operator/**)"
   - "Bash(python*)"
   - "Bash(node*)"
   - "Bash(sh *)"
@@ -49,16 +56,24 @@ disallowed_tools:
 # role, only 1 report socket for its pane (progress, tell, done).
 # See docs/security/sandboxed-pane-horch-access.md.
 horch_access: report
-# `B` = ~/.local/state/skill-intake, fixed in fleet mode (spec section 9.3).
+# 2 state bases, fixed in fleet mode: ~/.local/state/skill-intake and
+# ~/.local/state/app-recreate. This side is open under both bases, and the
+# other 2 sides are closed under both.
 sandbox:
   filesystem:
     allowRead:
       - "~/.local/state/skill-intake/contaminated"
+      - "~/.local/state/app-recreate/contaminated"
     allowWrite:
       - "~/.local/state/skill-intake/contaminated"
+      - "~/.local/state/app-recreate/contaminated"
     denyRead:
       - "~/.local/state/skill-intake/drafts"
       - "~/.local/state/skill-intake/clean"
+      - "~/.local/state/app-recreate/drafts"
+      - "~/.local/state/app-recreate/clean"
+      - "~/.local/state/app-recreate/authority"
+      - "~/.local/state/app-recreate/operator"
       - "~/.ssh"
       - "~/.aws"
       - "~/.config"
@@ -68,5 +83,8 @@ disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
   skill-intake: {class: gating, when: [always], note: "the persona body sends the auditor to roles/auditor.md of this skill"}
 ---
-Follow `roles/auditor.md` of the `skill-intake` skill. Your task text names
-your brief file. Read it and do only what it says.
+Your task text names your brief file. Read it first, and do only what it
+says. The brief selects your role file. A brief with a `Role file:` line is
+an app recreation: follow that file, `roles/auditor.md` of the
+`app-recreate` skill. A brief with no `Role file:` line is a skill harvest:
+follow `roles/auditor.md` of the `skill-intake` skill.

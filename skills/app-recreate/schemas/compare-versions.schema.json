@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate comparison of 2 versions of an outside app (C/compare-versions.json of the new version)",
+  "description": "Data that is missing in 1 version is unknown, never unchanged. A section with status unknown has a reason and empty lists.",
+  "type": "object",
+  "required": ["schema_version", "task_id", "old_task_id", "created", "inventory", "graph", "web", "records",
+               "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "old_task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "inventory": {
+      "type": "object",
+      "required": ["status", "reason", "complete", "added", "removed", "changed", "unchanged", "unknown"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "complete": {"type": "boolean"},
+        "added": {"$ref": "#/$defs/paths"},
+        "removed": {"$ref": "#/$defs/paths"},
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "new_sha256", "old_sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"$ref": "#/$defs/path"},
+              "new_sha256": {"$ref": "#/$defs/sha256"},
+              "old_sha256": {"$ref": "#/$defs/sha256"}
+            }
+          }
+        },
+        "unchanged": {"$ref": "#/$defs/count"},
+        "unknown": {"$ref": "#/$defs/unknowns"}
+      }
+    },
+    "graph": {
+      "type": "object",
+      "required": ["status", "reason", "edges_added", "edges_removed", "unknown"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "edges_added": {"$ref": "#/$defs/edges"},
+        "edges_removed": {"$ref": "#/$defs/edges"},
+        "unknown": {"$ref": "#/$defs/unknowns"}
+      }
+    },
+    "web": {
+      "type": "object",
+      "required": ["status", "reason", "complete", "captures", "only_new", "only_old", "in_both"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "complete": {"type": "boolean"},
+        "captures": {
+          "type": "object",
+          "required": ["new", "old"],
+          "additionalProperties": false,
+          "properties": {"new": {"$ref": "#/$defs/count"}, "old": {"$ref": "#/$defs/count"}}
+        },
+        "only_new": {"$ref": "#/$defs/evidence"},
+        "only_old": {"$ref": "#/$defs/evidence"},
+        "in_both": {"$ref": "#/$defs/count"}
+      }
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "status", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"$ref": "#/$defs/path"},
+          "status": {"enum": ["changed", "unchanged", "unknown"]},
+          "reason": {"$ref": "#/$defs/reason"}
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["files_added", "files_removed", "files_changed", "files_unchanged", "edges_added",
+                   "edges_removed", "web_only_new", "web_only_old", "records_changed", "unknown"],
+      "additionalProperties": false,
+      "properties": {
+        "files_added": {"$ref": "#/$defs/count"},
+        "files_removed": {"$ref": "#/$defs/count"},
+        "files_changed": {"$ref": "#/$defs/count"},
+        "files_unchanged": {"$ref": "#/$defs/count"},
+        "edges_added": {"$ref": "#/$defs/count"},
+        "edges_removed": {"$ref": "#/$defs/count"},
+        "web_only_new": {"$ref": "#/$defs/count"},
+        "web_only_old": {"$ref": "#/$defs/count"},
+        "records_changed": {"$ref": "#/$defs/count"},
+        "unknown": {"$ref": "#/$defs/count"}
+      }
+    }
+  },
+  "$defs": {
+    "status": {"enum": ["compared", "unknown"]},
+    "reason": {"type": ["string", "null"]},
+    "count": {"type": "integer", "minimum": 0},
+    "path": {"type": "string", "minLength": 1},
+    "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "evidence": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "reason"],
+        "additionalProperties": false,
+        "properties": {"path": {"$ref": "#/$defs/path"}, "reason": {"type": "string", "minLength": 1}}
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "additionalProperties": false,
+        "properties": {"from": {"$ref": "#/$defs/path"}, "to": {"$ref": "#/$defs/path"}}
+      }
+    }
+  }
+}

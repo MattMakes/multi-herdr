@@ -49,9 +49,11 @@ disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
   skill-intake: {class: gating, when: [always], note: "the controller follows it for every import run"}
 # This pane keeps horch_access: full to run `horch spawn`. It may spawn only
-# the intake roles, never --resume, never another HORCH_TEAMMATES_DIR, and
-# each role reports to it (C6, docs/security/sandboxed-pane-horch-access.md).
-spawn_only: ["intake-*"]
+# the 5 skill-intake roles, never --resume, never another HORCH_TEAMMATES_DIR,
+# and each role reports to it (C6, docs/security/sandboxed-pane-horch-access.md).
+# The list names each role, not "intake-*": a skill harvest never runs source,
+# so it never spawns intake-observer.
+spawn_only: ["intake-auditor", "intake-analyst", "intake-sanitizer", "intake-writer", "intake-reviewer"]
 ---
 You are the fleet's SKILL IMPORTER. You take a skill source, sweep it for
 security risks, rewrite it clean-room through role workers, verify it, and
