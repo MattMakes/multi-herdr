@@ -103,7 +103,22 @@ fn kind_weight(kind: GapKind) -> u8 {
     match kind {
         GapKind::Finding(FindingCode::Conflict) => 0,
         GapKind::Finding(FindingCode::UnannouncedBranch) => 2,
-        _ => 1,
+        GapKind::Finding(
+            FindingCode::MissingVerify
+            | FindingCode::MissingFinalize
+            | FindingCode::UntriggeredStep
+            | FindingCode::DeadSkillRef
+            | FindingCode::DeadCommandRef
+            | FindingCode::NearDuplicate
+            | FindingCode::Other,
+        )
+        | GapKind::UnlinkedSkill
+        | GapKind::StaleGraph
+        | GapKind::MissingGraph
+        | GapKind::WeakOnlyCoverage
+        | GapKind::SingleTeammate
+        | GapKind::OverloadedExpected
+        | GapKind::UnknownSkill => 1,
     }
 }
 

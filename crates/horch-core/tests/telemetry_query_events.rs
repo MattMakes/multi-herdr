@@ -873,6 +873,76 @@ topics:
         assert_eq!(gaps(&g, &tel, &trace).len(), 1);
     }
 
+    fn usage_telemetry(mates: &[(&str, u32, u32)]) -> SkillTelemetry {
+        let mut records = Vec::new();
+        let mut loads = Vec::new();
+        for &(mate, sessions, loaded) in mates {
+            for n in 0..sessions {
+                records.push(record(&format!("{mate}{n}"), mate, n, 10));
+                if n < loaded {
+                    let row = SkillLoadRecord {
+                        ts: "2026-12-01T10:30:00Z".into(),
+                        skill: "tdd".into(),
+                        file: "SKILL.md".into(),
+                        source: "skills_read".into(),
+                        role: Some(format!("{mate}-{n}")),
+                        ..SkillLoadRecord::default()
+                    };
+                    loads.push(MeasuredLoad::from_cli(format!("{mate}:{n}"), row));
+                }
+            }
+        }
+        SkillTelemetry::new(&records, loads, &[LoadSource::SkillsRead])
+    }
+
+    fn usage_graph(mates: &[&str]) -> SkillGraph {
+        let mut links: Vec<TeammateLink> = (mates.iter())
+            .map(|m| link(m, "tdd", LinkType::Expects))
+            .collect();
+        links.push(link("triple", "check", LinkType::MayUse));
+        SkillGraph {
+            skills: [
+                node("tdd", GraphState::Fresh, Some(TDD)),
+                node("check", GraphState::Fresh, Some(CHECK)),
+            ]
+            .into(),
+            teammates: mates.iter().map(|m| mate(m)).collect(),
+            links,
+            ..SkillGraph::default()
+        }
+    }
+
+    #[test]
+    fn mut_69_a_strong_link_with_3_sessions_and_a_rate_under_a_quarter_is_low_usage() {
+        let mates = [
+            ("pair", 2, 0),
+            ("triple", 3, 0),
+            ("quarter", 4, 1),
+            ("under", 25, 6),
+            ("over", 50, 13),
+        ];
+        let names: Vec<&str> = mates.iter().map(|m| m.0).collect();
+        let (g, tel) = (usage_graph(&names), usage_telemetry(&mates));
+        let low: Vec<(String, String)> = gaps(&g, &tel, &GapFilter::all(day()))
+            .into_iter()
+            .filter(|r| r.kind == LOW_USAGE)
+            .map(|r| (r.teammate.unwrap_or_default(), r.detail))
+            .collect();
+        assert_eq!(
+            low,
+            [
+                (
+                    "under".to_owned(),
+                    "teammate 'under' loaded skill 'tdd' in 6 of 25 sessions".to_owned()
+                ),
+                (
+                    "triple".to_owned(),
+                    "teammate 'triple' loaded skill 'tdd' in 0 of 3 sessions".to_owned()
+                ),
+            ]
+        );
+    }
+
     #[test]
     fn every_query_renders_with_0_sessions() {
         let (g, tel) = (graph(), SkillTelemetry::default());
