@@ -943,6 +943,35 @@ fn skills_search_refuses_an_unknown_persona() {
 }
 
 #[test]
+fn skills_search_warns_on_a_teammate_file_that_does_not_parse_and_ranks_the_others() {
+    let f = SearchFixture::new();
+    let broken = f.teammates.join("sound-engineer.md");
+    std::fs::write(
+        &broken,
+        "---\nname: sound-engineer\nskills: [audio-review\n---\nbody\n",
+    )
+    .unwrap();
+    let out = f.run("the mix is too quiet", &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.starts_with("warning: "))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    assert!(
+        warnings[0].contains(&broken.display().to_string()),
+        "{stderr}"
+    );
+    let v = f.json("the mix is too quiet", &[]);
+    assert_eq!(
+        top_ids(&v, "teammates", "name"),
+        ["audio-dev", "reviewer"],
+        "{v}"
+    );
+}
+
+#[test]
 fn skills_search_reads_the_installed_catalog_and_roster_by_default() {
     let w = World::new();
     let out = w.horch(&[

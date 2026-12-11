@@ -118,7 +118,9 @@ fn skill_dir(catalog: &SkillCatalog, entry: &CatalogEntry) -> Result<PathBuf> {
 fn origin_of(entry: &CatalogEntry) -> Origin {
     match entry.source {
         CatalogSource::Bundled => Origin::Builtin,
-        _ => Origin::User,
+        CatalogSource::Operator { .. }
+        | CatalogSource::Plugin { .. }
+        | CatalogSource::Marketplace { .. } => Origin::User,
     }
 }
 

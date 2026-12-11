@@ -628,6 +628,7 @@ topics:
             name: name.into(),
             origin: Origin::Builtin,
             path: PathBuf::from(format!("{name}.md")),
+            brief_description: String::new(),
             skill_links: BTreeMap::new(),
         };
         (name.into(), node)
@@ -661,6 +662,7 @@ topics:
                 link("opus", "trace", LinkType::BodyRef),
             ],
             unknown_skills: Vec::new(),
+            problems: Vec::new(),
         }
     }
 

@@ -5,6 +5,7 @@ use serde::Serialize;
 use super::graph::{assemble, LinkType, SkillGraph, TeammateLink};
 use super::loader::Inputs;
 use super::schema::{skill_node, teammate_node, LogicGraph, SkillEdgeType};
+use super::validate::ValidationProblem;
 use crate::roster::teammate::LinkWhenPredicate;
 use crate::roster::ProjectFacts;
 
@@ -106,6 +107,8 @@ pub struct TeammateHit {
 pub struct SearchResponse {
     pub skills: Vec<SkillHit>,
     pub teammates: Vec<TeammateHit>,
+    #[serde(skip)]
+    pub problems: Vec<ValidationProblem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -713,14 +716,13 @@ struct Briefs {
 }
 
 impl Briefs {
-    fn build(inputs: &Inputs) -> Briefs {
-        let words: BTreeMap<String, BTreeSet<String>> = inputs
+    fn build(graph: &SkillGraph) -> Briefs {
+        let words: BTreeMap<String, BTreeSet<String>> = graph
             .teammates
-            .iter()
-            .filter_map(|t| {
-                let teammate = crate::roster::parser::parse_teammate(&t.name, &t.text).ok()?;
-                let cue = Cue::new(CueKind::Text, String::new(), &teammate.brief_description);
-                Some((t.name.clone(), cue.words))
+            .values()
+            .map(|t| {
+                let cue = Cue::new(CueKind::Text, String::new(), &t.brief_description);
+                (t.name.clone(), cue.words)
             })
             .collect();
         let mut counts = BTreeMap::new();
@@ -838,7 +840,7 @@ pub fn search(inputs: &Inputs, request: &SearchRequest) -> Result<SearchResponse
     let query = Query::new(&request.query);
     let mut scored = seeds(&graph, &index, &query, request);
     propagate(&graph, &mut scored);
-    let briefs = Briefs::build(inputs);
+    let briefs = Briefs::build(&graph);
     let ranking = Ranking {
         graph: &graph,
         scored: &scored,
@@ -849,5 +851,6 @@ pub fn search(inputs: &Inputs, request: &SearchRequest) -> Result<SearchResponse
     Ok(SearchResponse {
         skills: skill_hits(&graph, &scored, request.skill_limit),
         teammates: teammate_hits(&ranking, request.teammate_limit),
+        problems: graph.problems.clone(),
     })
 }

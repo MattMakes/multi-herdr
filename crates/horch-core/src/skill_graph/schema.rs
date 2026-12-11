@@ -100,7 +100,9 @@ impl SkillEdgeType {
     pub fn default_class(self) -> LinkClass {
         match self {
             SkillEdgeType::DependsOn | SkillEdgeType::ConflictsWith => LinkClass::Gating,
-            _ => LinkClass::Informational,
+            SkillEdgeType::Specializes | SkillEdgeType::ComposesWith | SkillEdgeType::SimilarTo => {
+                LinkClass::Informational
+            }
         }
     }
 }

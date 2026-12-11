@@ -98,6 +98,7 @@ pub struct TeammateNode {
     pub name: String,
     pub origin: Origin,
     pub path: PathBuf,
+    pub brief_description: String,
     pub skill_links: BTreeMap<String, SkillLinkSpec>,
 }
 
@@ -123,6 +124,7 @@ pub struct SkillGraph {
     pub teammates: BTreeMap<String, TeammateNode>,
     pub links: Vec<TeammateLink>,
     pub unknown_skills: Vec<UnknownSkill>,
+    pub problems: Vec<ValidationProblem>,
 }
 
 impl SkillGraph {
@@ -132,7 +134,9 @@ impl SkillGraph {
 }
 
 pub fn assemble(inputs: &Inputs) -> SkillGraph {
-    assemble_checked(inputs).0
+    let (mut graph, problems) = assemble_checked(inputs);
+    graph.problems = problems;
+    graph
 }
 
 pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationProblem>) {
@@ -163,6 +167,7 @@ pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationPr
                 name: teammate.name.clone(),
                 origin: source.origin,
                 path: source.path.clone(),
+                brief_description: teammate.brief_description,
                 skill_links: teammate.skill_links,
             },
         );
@@ -269,7 +274,9 @@ fn teammate_links(
     match plan_activation(teammate, teammate.phase, catalog) {
         Ok(plan) => {
             for r in &plan.activated {
-                add(r.id.as_str(), policy_type(r.policy), Vec::new());
+                if let Some(link_type) = policy_type(r.policy) {
+                    add(r.id.as_str(), link_type, Vec::new());
+                }
             }
         }
         Err(e) => problems.push(ValidationProblem::new(&source.path, 1, format!("{e:#}"))),
@@ -299,11 +306,12 @@ fn teammate_links(
     links
 }
 
-fn policy_type(policy: InvocationPolicy) -> LinkType {
+fn policy_type(policy: InvocationPolicy) -> Option<LinkType> {
     match policy {
-        InvocationPolicy::Explicit => LinkType::Expects,
-        InvocationPolicy::Deterministic => LinkType::InPhase,
-        InvocationPolicy::Offered | InvocationPolicy::Available => LinkType::MayUse,
+        InvocationPolicy::Explicit => Some(LinkType::Expects),
+        InvocationPolicy::Deterministic => Some(LinkType::InPhase),
+        InvocationPolicy::Offered => Some(LinkType::MayUse),
+        InvocationPolicy::Available => None,
     }
 }
 

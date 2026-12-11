@@ -198,6 +198,9 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
 
 fn skill_search(inputs: &Inputs, request: &SearchRequest, json: bool) -> Result<()> {
     let response = search(inputs, request)?;
+    for p in &response.problems {
+        eprintln!("warning: {}:{}: {}", p.file.display(), p.line, p.message);
+    }
     if json {
         output::println(&serde_json::to_string_pretty(&response)?);
         return Ok(());
