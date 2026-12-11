@@ -14,6 +14,7 @@ use teammates::{seeds, teammate_hits};
 use tokenize::Query;
 
 mod index;
+pub mod load_first;
 mod propagate;
 mod score;
 mod teammates;

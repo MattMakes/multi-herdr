@@ -29,7 +29,8 @@ use super::sessionscmd::LegacyCommand;
 use super::taskledger_broker::{CommitArgs, ResolvedArgs};
 use crate::output;
 use horch::project::project_facts;
-use horch_core::skill_graph::render::{render_trigger_list, resolve_load_first_skills};
+use horch_core::skill_graph::render::render_trigger_list;
+use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
 use horch_core::skill_graph::{assemble, Inputs, SkillsFrom, TeammatesFrom};
 
 pub const EXIT_NOT_COMPLETE: u8 = 1;

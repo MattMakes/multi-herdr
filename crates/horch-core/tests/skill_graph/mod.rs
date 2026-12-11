@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use horch_core::roster::ProjectFacts;
 use horch_core::skill_graph::graph::GraphState;
 use horch_core::skill_graph::render::{
-    render_step_map, render_trigger_list, resolve_load_first_skills, LOAD_FIRST_MAX,
-    TRIGGER_MAX_BYTES, TRIGGER_MAX_LINES,
+    render_step_map, render_trigger_list, TRIGGER_MAX_BYTES, TRIGGER_MAX_LINES,
 };
+use horch_core::skill_graph::search::load_first::{resolve_load_first_skills, LOAD_FIRST_MAX};
 use horch_core::skill_graph::search::{
     search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
 };

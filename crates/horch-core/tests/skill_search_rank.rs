@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use horch_core::roster::{ProjectFacts, Roster};
-use horch_core::skill_graph::render::resolve_load_first_skills;
+use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
 use horch_core::skill_graph::search::{search, SearchRequest};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::SkillCatalog;
