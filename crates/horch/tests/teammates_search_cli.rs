@@ -291,8 +291,8 @@ fn mut_43_the_teammate_scaffold_prints_the_check_command_for_the_new_name() {
     );
 }
 
-const CLOSING_LINE: &str = "Start these together: write 1 ticket for the part of each teammate, \
-    then spawn what horch ledger plan-workers names.";
+const CLOSING_LINE: &str = "Start each candidate for which you can name its part of the work: \
+    write 1 ticket for each part, then spawn what horch ledger plan-workers names.";
 
 fn with_pair_dev(f: &Fixture) {
     std::fs::write(
@@ -313,7 +313,7 @@ fn mut_76_text_prints_the_set_after_the_teammates_and_the_closing_line_for_2() {
     let f = Fixture::new();
     with_pair_dev(&f);
     let stdout = stdout_of(&f, "kiwi ripeness");
-    let header = line_at(&stdout, "start together (2):");
+    let header = line_at(&stdout, "Candidates to start together (2):");
     let lines: Vec<&str> = stdout.lines().collect();
     assert!(line_at(&stdout, "weak-dev") < header, "{stdout}");
     assert!(header < line_at(&stdout, "fallbacks ("), "{stdout}");
@@ -334,7 +334,7 @@ fn mut_76_text_prints_the_set_after_the_teammates_and_the_closing_line_for_2() {
 fn mut_76_text_prints_no_closing_line_for_1_teammate() {
     let f = Fixture::new();
     let stdout = stdout_of(&f, "kiwi ripeness");
-    let header = line_at(&stdout, "start together (1):");
+    let header = line_at(&stdout, "Candidates to start together (1):");
     assert!(
         stdout
             .lines()
@@ -343,7 +343,7 @@ fn mut_76_text_prints_no_closing_line_for_1_teammate() {
             .contains("strong-dev"),
         "{stdout}"
     );
-    assert!(!stdout.contains("Start these together"), "{stdout}");
+    assert!(!stdout.contains(CLOSING_LINE), "{stdout}");
 }
 
 #[test]

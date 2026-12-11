@@ -4,13 +4,14 @@
 
 ## Unreleased
 
-- `horch teammates search` names the teammates to start together: the
+- `horch teammates search` names the candidates to start together: the
   eligible teammates that score 0.6 or more of the first and whose name or
   `brief_description` holds a word of the query, at most 4, and only 1 of 2
   with the same skill links. It also names the confident skill hits to
   put in the tickets. `--json` adds `start_together`. The orchestrator
-  briefing now makes more than 1 teammate on the work the default when the
-  search finds them.
+  briefing tells the orchestrator to select from the candidates: it starts
+  each candidate for which it can name a part of the work, in parallel when
+  2 or more have a part.
 - New command: `horch teammates search "<ticket title>"` ranks the teammates
   that can take a ticket. Each row is `eligible` or `related`, generic
   teammates are listed as fallbacks, 1 line counts the teammates that are not

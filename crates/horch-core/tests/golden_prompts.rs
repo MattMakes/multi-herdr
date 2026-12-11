@@ -2365,9 +2365,13 @@ const ROUTE_LINE: &str = "Use horch route <teammate> to see the decision before 
 const START_TOGETHER_RULES: &str = "Run horch teammates search on the text of the work, not only \
     on 1 ticket title. Example: horch teammates search \"Add a save system to the Godot game\" \
     --file <plan>.
-When it prints 2 or more teammates to start together, give each teammate 1 ticket for its part, \
-    with its own Own list. Start them at the same time.
-More than 1 teammate on the work is the default when the search finds them.
+The candidates are a short list to select from. Read the brief_description of each one. About \
+    half of them fit.
+For each candidate, name the part of the work that it does. Start each candidate that has a part. \
+    Do not start a candidate with no part.
+When 2 or more candidates have a part, write 1 ticket for each part, with its own Own list, and \
+    start them at the same time. Do not do the parts in sequence with 1 teammate when 2 teammates \
+    fit.
 Do not give 2 teammates the same ticket.
 Put the skills that the search names in the Skills line of the tickets that need them.
 horch ledger plan-workers and horch route still decide how many workers start and on which model.
@@ -2385,7 +2389,11 @@ fn mut_79_the_orchestrator_briefing_holds_the_start_together_rules() {
         let p = prompts::agent_prompt(&r, r.require(name).unwrap(), "orchestrator").unwrap();
         let block = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
         assert_eq!(p.matches(&block).count(), 1, "{name}");
-        assert_eq!(START_TOGETHER_RULES.lines().count(), 6);
+        assert_eq!(START_TOGETHER_RULES.lines().count(), 7);
+        assert!(
+            p.contains("For each candidate, name the part of the work that it does."),
+            "{name}"
+        );
         assert!(
             !p.contains("to rank the teammates that can take a ticket"),
             "{name}"

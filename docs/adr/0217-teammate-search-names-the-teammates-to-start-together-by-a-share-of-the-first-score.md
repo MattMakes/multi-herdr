@@ -1,9 +1,10 @@
 # Teammate search names the teammates to start together by a share of the first score
 
 An orchestrator often finds more than 1 teammate and more than 1 skill that
-fit the work. `horch teammates search` names a `start together` set, and the
-orchestrator briefing makes more than 1 teammate on the work the default when
-the search finds them.
+fit the work. `horch teammates search` names a set of candidates to start
+together. The orchestrator selects from it: it starts each candidate for
+which it can name a part of the work, and it starts them in parallel when 2
+or more have a part.
 
 - **In the set:** a teammate whose class is `eligible` and whose score is
   `START_TOGETHER_SHARE` (0.6) or more of the score of the first eligible
@@ -25,8 +26,9 @@ the search finds them.
   and holds no copy of it. The limit of 3 `LOAD FIRST` skills for 1 ticket
   does not change.
 
-The text output prints the set after the teammates, and a closing line only
-for 2 or more. The JSON output adds `start_together`, a list of names. `horch
+The text output prints the set after the teammates under the heading
+`Candidates to start together`, and a closing line only for 2 or more: start
+each candidate for which you can name its part of the work. The JSON output adds `start_together`, a list of names. `horch
 skills search` does not change.
 
 ## Why a share and not a fixed score
@@ -78,5 +80,11 @@ Godot performance query). A rule over the set cannot fix the ranking.
 - **The search proposes and does not decide.** `horch ledger plan-workers`
   and `horch route` still decide how many workers start and on which model
   ([ADR 0211](0211-teammate-eligibility-reads-roster-facts-only-and-never-quota.md)).
-- **The orchestrator writes 1 ticket for each teammate of the set,** each with
-  its own `Own` list, and never gives 2 teammates the same ticket.
+- **The set is a list of candidates, not a list to start without a check.**
+  About 1 candidate in 2 fits on `tune` (0.50) and 1 in 3 on `holdout`
+  (0.34). The orchestrator reads the `brief_description` of each candidate
+  and names the part of the work that it does. It starts each candidate that
+  has a part and no candidate without one.
+- **The orchestrator writes 1 ticket for each part,** each with its own `Own`
+  list, starts them at the same time, and never gives 2 teammates the same
+  ticket.

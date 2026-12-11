@@ -424,8 +424,9 @@ Run horch quota before you spawn a batch of workers. It shows each pool: claude,
 Treat NOTE:, SUBSTITUTED: and REFUSED: lines from horch spawn as facts. Adjust the plan to them.
 Use horch route <teammate> to see the decision before you spawn.
 Run horch teammates search on the text of the work, not only on 1 ticket title. Example: horch teammates search "Add a save system to the Godot game" --file <plan>.
-When it prints 2 or more teammates to start together, give each teammate 1 ticket for its part, with its own Own list. Start them at the same time.
-More than 1 teammate on the work is the default when the search finds them.
+The candidates are a short list to select from. Read the brief_description of each one. About half of them fit.
+For each candidate, name the part of the work that it does. Start each candidate that has a part. Do not start a candidate with no part.
+When 2 or more candidates have a part, write 1 ticket for each part, with its own Own list, and start them at the same time. Do not do the parts in sequence with 1 teammate when 2 teammates fit.
 Do not give 2 teammates the same ticket.
 Put the skills that the search names in the Skills line of the tickets that need them.
 horch ledger plan-workers and horch route still decide how many workers start and on which model.

@@ -521,8 +521,8 @@ struct SearchView<'a> {
     start_together: &'a [String],
 }
 
-const START_TOGETHER_LINE: &str = "Start these together: write 1 ticket for the part of each \
-    teammate, then spawn what horch ledger plan-workers names.";
+const START_TOGETHER_LINE: &str = "Start each candidate for which you can name its part of the \
+    work: write 1 ticket for each part, then spawn what horch ledger plan-workers names.";
 
 pub fn run(ctx: &RuntimeContext, command: TeammatesCommand) -> Result<()> {
     match command {
@@ -577,7 +577,7 @@ fn print_start_together(response: &SearchResponse) {
         .iter()
         .map(|h| (h.name.as_str(), h.score, h.reason.as_str()))
         .collect();
-    skillscmd::print_hits("start together", &hits);
+    skillscmd::print_hits("Candidates to start together", &hits);
     if hits.len() >= 2 {
         output::println(START_TOGETHER_LINE);
     }

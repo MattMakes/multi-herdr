@@ -343,10 +343,11 @@ weak links, an unmatched `conditional` link or its persona text. It is near
 the topic and is not eligible.
 
 **Start together**:
-The set of eligible teammates that `horch teammates search` names to start
-in parallel on 1 piece of work: each scores 0.6 or more of the first eligible
-score, no 2 have the same gating skill links, and the set has at most 4. The
-orchestrator writes 1 ticket for the part of each.
+The set of candidates that `horch teammates search` names to start in
+parallel on 1 piece of work: eligible teammates that each score 0.6 or more
+of the first eligible score, no 2 with the same gating skill links, at most
+4. The orchestrator selects from it: it starts each candidate for which it
+can name a part of the work, with 1 ticket for each part.
 _Avoid_: team, squad
 
 **Synonym group**:
