@@ -23,7 +23,7 @@ fn logic_warnings_of(f: &Fixture) -> Vec<(LogicWarningKind, usize, String)> {
 }
 
 #[test]
-fn a_section_that_matches_no_heading_is_a_warning_at_its_source() {
+fn mut_55_a_section_that_matches_no_heading_is_a_warning_at_its_source() {
     let (f, path) = broken_alpha(
         "do: read the ticket\n        check: the ticket is open\n        source: {file: SKILL.md, section: Alpha}",
         "do: read the ticket\n        check: the ticket is open\n        source: {file: SKILL.md, section: Nope}",
@@ -52,7 +52,7 @@ fn a_section_list_warns_only_for_the_name_that_matches_no_heading() {
 }
 
 #[test]
-fn a_required_step_that_needs_a_conditional_step_is_a_warning() {
+fn mut_59_a_required_step_that_needs_a_conditional_step_is_a_warning() {
     let (f, path) = broken_alpha("when: the task starts", "when: only if the ticket is new");
     let got = logic_warnings_of(&f);
     assert_eq!(got.len(), 1, "{got:#?}");
@@ -103,13 +103,13 @@ fn an_unknown_key_is_refused_at_its_line() {
 }
 
 #[test]
-fn an_unsupported_schema_version_is_refused() {
+fn mut_51_an_unsupported_schema_version_is_refused() {
     let (f, path) = broken_alpha("schema_version: 1", "schema_version: 2");
     assert_one_problem(&f.check(), &path, 1, &["schema_version", "2"]);
 }
 
 #[test]
-fn a_skill_that_differs_from_the_folder_is_refused() {
+fn mut_58_a_skill_that_differs_from_the_folder_is_refused_at_its_line() {
     let (f, path) = broken_alpha("skill: alpha", "skill: gamma");
     assert_one_problem(&f.check(), &path, 2, &["gamma", "alpha"]);
 }
@@ -130,7 +130,7 @@ fn a_missing_step_id_is_refused_at_the_step() {
 }
 
 #[test]
-fn a_duplicate_step_id_is_refused_at_the_second_one() {
+fn mut_53_a_duplicate_step_id_is_refused_at_the_second_one() {
     let (f, path) = broken_alpha("id: write-test", "id: read-ticket");
     let report = f.check();
     assert!(!report.problems.is_empty());
@@ -143,9 +143,10 @@ fn a_duplicate_step_id_is_refused_at_the_second_one() {
 }
 
 #[test]
-fn a_step_id_that_is_not_kebab_case_is_refused() {
+fn mut_53_a_step_id_that_is_not_kebab_case_is_refused() {
     let (f, path) = broken_alpha("id: write-test", "id: Write_Test");
     let report = f.check();
+    assert_eq!(report.problems.len(), 1, "{:#?}", report.problems);
     let p = &report.problems[0];
     assert_eq!(p.line, line_of(&path, "id: Write_Test", 0), "{p:#?}");
     assert!(
@@ -155,7 +156,7 @@ fn a_step_id_that_is_not_kebab_case_is_refused() {
 }
 
 #[test]
-fn an_unknown_link_target_is_refused() {
+fn mut_51_an_unknown_link_target_is_refused() {
     let (f, path) = broken_alpha("target: beta", "target: nope");
     assert_one_problem(
         &f.check(),
@@ -166,7 +167,7 @@ fn an_unknown_link_target_is_refused() {
 }
 
 #[test]
-fn needs_on_an_unknown_step_is_refused() {
+fn mut_54_needs_on_an_unknown_step_is_refused() {
     let (f, path) = broken_alpha("needs: [read-ticket]", "needs: [no-such-step]");
     assert_one_problem(
         &f.check(),
@@ -177,7 +178,7 @@ fn needs_on_an_unknown_step_is_refused() {
 }
 
 #[test]
-fn a_needs_cycle_is_refused_and_named() {
+fn mut_54_a_needs_cycle_is_refused_and_named() {
     let (f, path) = broken_alpha(
         "check: the ticket is open\n",
         "check: the ticket is open\n        needs: [write-test]\n",
@@ -196,7 +197,7 @@ fn a_needs_cycle_is_refused_and_named() {
 }
 
 #[test]
-fn a_dead_source_file_is_refused() {
+fn mut_55_a_dead_source_file_is_refused() {
     let (f, path) = broken_alpha("file: references/guide.md", "file: references/gone.md");
     assert_one_problem(
         &f.check(),
@@ -207,15 +208,32 @@ fn a_dead_source_file_is_refused() {
 }
 
 #[test]
-fn a_source_file_outside_the_skill_or_in_graph_is_refused() {
-    for bad in ["../beta/SKILL.md", "graph/logic.yaml", "/etc/passwd"] {
+fn mut_55_a_source_file_outside_the_skill_is_refused_as_outside() {
+    for bad in ["../beta/SKILL.md", "/etc/passwd"] {
         let (f, path) = broken_alpha("file: references/guide.md", &format!("file: {bad}"));
-        assert_one_problem(&f.check(), &path, line_of(&path, bad, 0), &[bad]);
+        assert_one_problem(
+            &f.check(),
+            &path,
+            line_of(&path, bad, 0),
+            &[bad, "outside the skill directory"],
+        );
     }
 }
 
 #[test]
-fn a_procedure_without_scenes_is_refused() {
+fn mut_55_a_source_file_in_graph_is_refused() {
+    let bad = "graph/logic.yaml";
+    let (f, path) = broken_alpha("file: references/guide.md", &format!("file: {bad}"));
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, bad, 0),
+        &[bad, "points into graph/"],
+    );
+}
+
+#[test]
+fn mut_52_a_procedure_without_scenes_is_refused() {
     let f = Fixture::standard();
     let start = ALPHA_LOGIC.find("scenes:").unwrap();
     let end = ALPHA_LOGIC.find("findings:").unwrap();
@@ -235,7 +253,7 @@ fn a_procedure_without_scenes_is_refused() {
 }
 
 #[test]
-fn a_reference_without_scenes_or_topics_is_refused() {
+fn mut_52_a_reference_without_scenes_or_topics_is_refused() {
     let f = Fixture::standard();
     let start = BETA_LOGIC.find("topics:").unwrap();
     f.write_logic("beta", &BETA_LOGIC[..start]);
@@ -249,7 +267,7 @@ fn a_reference_without_scenes_or_topics_is_refused() {
 }
 
 #[test]
-fn a_teammate_link_to_an_unknown_skill_is_refused() {
+fn mut_56_a_teammate_link_to_an_unknown_skill_is_refused() {
     let f = Fixture::standard();
     f.teammate("worker", "skills: [alpha]\navailable_skills: [beta]\nskill_links:\n  alpha:\n    when: [always]\n  beta:\n    when: [always]\n  nope:\n    when: [always]\n    body_source: persona_body\n");
     let path = f.teammate_path("worker");
@@ -257,7 +275,7 @@ fn a_teammate_link_to_an_unknown_skill_is_refused() {
 }
 
 #[test]
-fn a_teammate_link_with_an_empty_when_is_refused() {
+fn mut_56_a_teammate_link_with_an_empty_when_is_refused() {
     let f = Fixture::standard();
     f.teammate("worker", "skills: [alpha]\navailable_skills: [beta]\nskill_links:\n  alpha:\n    when: []\n  beta:\n    when: [always]\n");
     let path = f.teammate_path("worker");
@@ -270,7 +288,7 @@ fn a_teammate_link_with_an_empty_when_is_refused() {
 }
 
 #[test]
-fn a_phantom_teammate_link_without_body_source_is_refused() {
+fn mut_56_a_phantom_teammate_link_without_body_source_is_refused() {
     let f = Fixture::standard();
     f.teammate("worker", "skills: [alpha]\nskill_links:\n  alpha:\n    when: [always]\n  beta:\n    when: [always]\n");
     let path = f.teammate_path("worker");
@@ -283,7 +301,7 @@ fn a_phantom_teammate_link_without_body_source_is_refused() {
 }
 
 #[test]
-fn an_activated_skill_without_a_link_entry_is_refused() {
+fn mut_56_an_activated_skill_without_a_link_entry_is_refused() {
     let f = Fixture::standard();
     f.teammate(
         "worker",
@@ -321,7 +339,7 @@ fn a_named_or_required_teammate_must_link_every_activated_skill() {
 }
 
 #[test]
-fn a_named_skill_without_a_graph_or_unknown_is_refused() {
+fn mut_57_a_named_skill_without_a_graph_or_unknown_is_refused() {
     let f = Fixture::standard();
     f.skill("gamma", None);
     f.teammate("other", "skills: [gamma]\n");
@@ -343,4 +361,117 @@ fn a_named_skill_without_a_graph_or_unknown_is_refused() {
         .problems
         .iter()
         .any(|p| p.file == f.logic_path("gamma")));
+}
+
+#[test]
+fn mut_51_a_graph_with_no_entry_trigger_is_refused() {
+    let f = Fixture::standard();
+    let start = ALPHA_LOGIC.find("triggers:").unwrap();
+    let end = ALPHA_LOGIC.find("skill_links:").unwrap();
+    let logic = format!(
+        "{}triggers: []\n{}",
+        &ALPHA_LOGIC[..start],
+        &ALPHA_LOGIC[end..]
+    );
+    f.write_logic("alpha", &logic);
+    let path = f.logic_path("alpha");
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "triggers: []", 0),
+        &["triggers", "entry trigger"],
+    );
+}
+
+#[test]
+fn mut_52_a_scene_without_steps_is_refused_at_the_scene() {
+    let (f, path) = broken_alpha(
+        "findings:",
+        "  - id: verify\n    type: VERIFY\n    goal: Check it.\n    steps: []\nfindings:",
+    );
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "- id: verify", 0),
+        &["scene 'verify'", "no steps"],
+    );
+}
+
+#[test]
+fn mut_57_an_unknown_named_teammate_is_refused() {
+    let f = Fixture::standard();
+    let named = Targets {
+        teammates: vec!["nope".into()],
+        ..Targets::default()
+    };
+    assert_one_problem(
+        &f.check_with(&named),
+        Path::new("teammates/nope.md"),
+        1,
+        &["'nope'", "roster"],
+    );
+}
+
+fn fixture_with_a_broken_alpha_and_beta() -> Fixture {
+    let f = Fixture::standard();
+    f.write_logic(
+        "alpha",
+        &ALPHA_LOGIC.replacen("schema_version: 1", "schema_version: 2", 1),
+    );
+    f.write_logic(
+        "beta",
+        &BETA_LOGIC
+            .replacen("schema_version: 1", "schema_version: 3", 1)
+            .replacen("section: Alpha", "section: Nope", 1),
+    );
+    let skill_md = f.skills.join("beta/SKILL.md");
+    let text = std::fs::read_to_string(&skill_md).unwrap();
+    std::fs::write(&skill_md, format!("{text}More\n")).unwrap();
+    f
+}
+
+#[test]
+fn mut_57_a_named_target_reports_only_its_own_problems() {
+    let f = fixture_with_a_broken_alpha_and_beta();
+    let beta = f.logic_path("beta");
+    let all = f.check();
+    assert_eq!(all.problems.len(), 2, "{:#?}", all.problems);
+    assert_eq!(all.warnings.len(), 1, "{:#?}", all.warnings);
+    assert_eq!(all.warnings[0].file, beta);
+    assert_eq!(all.logic_warnings.len(), 1, "{:#?}", all.logic_warnings);
+    assert_eq!(all.logic_warnings[0].file, beta);
+    let named = Targets {
+        skills: vec!["alpha".into()],
+        ..Targets::default()
+    };
+    let report = f.check_with(&named);
+    let alpha = f.logic_path("alpha");
+    assert_one_problem(&report, &alpha, 1, &["schema_version 2"]);
+    assert!(report.warnings.is_empty(), "{:#?}", report.warnings);
+    assert!(
+        report.logic_warnings.is_empty(),
+        "{:#?}",
+        report.logic_warnings
+    );
+}
+
+#[test]
+fn mut_52_a_workflow_without_scenes_is_refused() {
+    let f = Fixture::standard();
+    let start = ALPHA_LOGIC.find("scenes:").unwrap();
+    let end = ALPHA_LOGIC.find("findings:").unwrap();
+    let logic = format!(
+        "{}scenes: []\n{}",
+        &ALPHA_LOGIC[..start],
+        &ALPHA_LOGIC[end..]
+    )
+    .replacen("kind: procedure", "kind: workflow", 1);
+    f.write_logic("alpha", &logic);
+    let path = f.logic_path("alpha");
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "kind: workflow", 0),
+        &["workflow", "scene"],
+    );
 }

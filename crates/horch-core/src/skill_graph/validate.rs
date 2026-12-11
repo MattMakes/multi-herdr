@@ -448,10 +448,11 @@ fn kind_problems(c: &mut LogicCheck, logic: &LogicGraph) {
         SkillKind::Procedure | SkillKind::Workflow if logic.scenes.is_empty() => {
             "a procedure or workflow skill needs at least 1 scene in scenes"
         }
+        SkillKind::Procedure | SkillKind::Workflow => return,
         SkillKind::Reference if logic.scenes.is_empty() && logic.topics.is_empty() => {
             "a reference skill needs at least 1 entry in scenes or topics"
         }
-        _ => return,
+        SkillKind::Reference => return,
     };
     let line = c.lines.key("kind");
     c.push(line, message.into());
