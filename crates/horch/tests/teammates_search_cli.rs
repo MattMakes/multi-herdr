@@ -270,6 +270,27 @@ fn teammates_search_reads_the_project_flag() {
 }
 
 #[test]
+fn mut_43_the_teammate_scaffold_prints_the_check_command_for_the_new_name() {
+    let f = Fixture::new();
+    let dir = f.path("scaffold");
+    let out = f.horch(&["teammates", "--new", "lamp-fixer", "--dir", &dir]);
+    assert!(out.status.success(), "{}", text(&out));
+    let written = f.root.join("scaffold/lamp-fixer.md");
+    assert!(written.is_file(), "{}", text(&out));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let hint: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("horch skills graph check"))
+        .collect();
+    assert_eq!(
+        hint,
+        ["Then check that search finds it: horch skills graph check --teammate lamp-fixer"],
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
 fn teammates_check_flag_still_validates_the_roster() {
     let f = Fixture::new();
     let out = f.horch(&["teammates", "--check"]);

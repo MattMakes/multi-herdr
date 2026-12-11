@@ -687,6 +687,89 @@ fn skills_graph_gaps_prints_text_and_json() {
     assert_eq!(entry["origin"], "user");
 }
 
+impl GraphFixture {
+    fn with_unlinked_beta() -> GraphFixture {
+        let f = GraphFixture::new();
+        let dir = f.skills.join("beta");
+        std::fs::create_dir_all(dir.join("graph")).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: beta\ndescription: The beta skill for graph tests.\n---\n# Alpha\n",
+        )
+        .unwrap();
+        let digest = horch_core::skills::catalog::content_digest_dir(&dir)
+            .unwrap()
+            .hex();
+        let logic = GRAPH_LOGIC
+            .replace("skill: alpha", "skill: beta")
+            .replace("phrase: alpha work", "phrase: brass bell")
+            .replace("DIGEST", &digest);
+        std::fs::write(dir.join("graph/logic.yaml"), logic).unwrap();
+        f
+    }
+}
+
+fn stdout_of(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn skills_graph_check_prints_each_findability_query_rank_and_verdict() {
+    let f = GraphFixture::with_unlinked_beta();
+    let out = f.run(&["check", "--skill", "alpha", "--skill", "beta"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let stdout = stdout_of(&out);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "findability skill alpha: findable [pass]",
+            "  worker query \"alpha work\": alpha rank 1, pass",
+            "  orchestrator query \"alpha work\": worker rank 1, pass",
+            "findability skill beta: missing: no strong link from an offered teammate [warning]",
+            "  worker query \"brass bell\": beta rank 1, pass",
+        ],
+        "{}",
+        text(&out)
+    );
+    let json = f.run(&["check", "--skill", "beta", "--json"]);
+    let v: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let item = &v["findability"][0];
+    assert_eq!(item["name"], "beta");
+    assert_eq!(item["outcome"], "warning");
+    assert_eq!(item["verdict"]["reason"], "no_strong_link");
+    assert_eq!(item["probes"][0]["rank"], 1);
+}
+
+#[test]
+fn skills_graph_gaps_takes_a_skill_filter_and_shows_a_not_findable_row() {
+    let f = GraphFixture::with_unlinked_beta();
+    let out = f.run(&["gaps", "--skill", "beta"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let stdout = stdout_of(&out);
+    let rows: Vec<&str> = stdout.lines().filter(|l| !l.ends_with("gap(s)")).collect();
+    assert!(rows.iter().all(|l| l.contains(" skill:beta ")), "{stdout}");
+    assert!(
+        rows.iter()
+            .any(|l| l.contains("not_findable") && l.contains("origin=user")),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with(&format!("{} gap(s)\n", rows.len())),
+        "{stdout}"
+    );
+    let all = stdout_of(&f.run(&["gaps"]));
+    assert!(all.contains(" skill:alpha "), "{all}");
+
+    let unknown = f.run(&["gaps", "--skill", "nope"]);
+    assert_eq!(unknown.status.code(), Some(1), "{}", text(&unknown));
+    assert!(
+        text(&unknown).contains("no skill 'nope'"),
+        "{}",
+        text(&unknown)
+    );
+}
+
 const SEARCH_SKILLS: [(&str, &str, &str); 4] = [
     (
         "audio-review",
