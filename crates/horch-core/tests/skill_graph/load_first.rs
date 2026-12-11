@@ -1,11 +1,12 @@
 use super::*;
+use horch_core::skill_graph::search::load_first::LoadFirstError;
 
 fn names(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
 
 fn load_first(f: &Fixture, explicit: &[&str], title: &str, snapshot: &str) -> Vec<String> {
-    resolve_load_first_skills(&names(explicit), title, snapshot, None, None, &f.searcher())
+    resolve_load_first_skills(&names(explicit), title, snapshot, None, None, &f.searcher()).unwrap()
 }
 
 #[test]
@@ -128,7 +129,8 @@ fn load_first_ignores_a_skill_the_persona_alone_ranks() {
         Some("sec-dev"),
         None,
         &f.searcher(),
-    );
+    )
+    .unwrap();
     assert!(got.is_empty(), "{got:?}");
 }
 
@@ -144,4 +146,198 @@ fn load_first_is_deterministic() {
         )
     };
     assert_eq!(run(), run());
+}
+
+const HARBOR: [(&str, &str, &str); 3] = [
+    (
+        "harbor-pilot",
+        "Guide ships into port.",
+        "harbor pilot docking",
+    ),
+    ("river-guide", "Lead rafting trips.", "river guide rafting"),
+    ("summit-lead", "Lead climbs.", "summit rope belay"),
+];
+
+fn harbor() -> Fixture {
+    let f = Fixture::new();
+    for (id, description, phrase) in HARBOR {
+        let triggers = [(phrase, "a ticket asks", 0)];
+        f.described(
+            id,
+            description,
+            Some(&Logic {
+                triggers: &triggers,
+                ..logic(id, "Do it.")
+            }),
+        );
+    }
+    f
+}
+
+fn add_unrelated(f: &Fixture, count: usize) {
+    for n in 0..count {
+        f.described(&format!("unrelated-{n:02}"), "An unrelated skill.", None);
+    }
+}
+
+fn harbor_with_unrelated() -> Fixture {
+    let f = harbor();
+    add_unrelated(&f, 80);
+    f
+}
+
+const VOYAGE_LONG: &str =
+    "lumab lumac lumad lumaf lumag lumah lumaj lumak lumal lumam lumap lumar lumas lumat lumav lumaw";
+const VOYAGE_SHORT: &str =
+    "rovab rovac rovad rovaf rovag rovah rovaj rovak roval rovam rovap rovar";
+const SKY_WORDS: &str = "quasar nebula pulsar comet meteor aurora";
+
+fn shore() -> Fixture {
+    let f = harbor_with_unrelated();
+    let skill = |id: &str, description: &str, triggers: &[(&str, &str, u32)]| {
+        f.described(
+            id,
+            description,
+            Some(&Logic {
+                triggers,
+                ..logic(id, "Do it.")
+            }),
+        );
+    };
+    skill(
+        "tide-chart",
+        "Read the tide-table, tide-table, tide-table.",
+        &[
+            ("tide-table", "the tide-table changes", 0),
+            ("tide-table at dawn", "the tide-table changes", 0),
+            ("tide-table at dusk", "the tide-table changes", 0),
+            ("tide-table at noon", "the tide-table changes", 0),
+        ],
+    );
+    skill(
+        "star-watch",
+        &format!("Watch the {SKY_WORDS}."),
+        &[("sky watch", "a ticket asks", 0)],
+    );
+    skill(
+        "long-voyage",
+        "A voyage.",
+        &[(VOYAGE_LONG, "a ticket asks", 0)],
+    );
+    skill(
+        "short-voyage",
+        "A voyage.",
+        &[(VOYAGE_SHORT, "a ticket asks", 0)],
+    );
+    f
+}
+
+fn tide() -> Fixture {
+    let f = Fixture::new();
+    for n in 0..300 {
+        f.described(
+            &format!("plain-{n:03}"),
+            "An unrelated skill about plain things, written as a long line of ordinary words for the corpus.",
+            None,
+        );
+    }
+    f.described(
+        "tide-chart",
+        "tide-table",
+        Some(&Logic {
+            triggers: &[("tide-table", "the tide-table changes", 0)],
+            ..logic("tide-chart", "Read it.")
+        }),
+    );
+    f
+}
+
+#[test]
+fn mut_34_a_confident_match_needs_2_matched_words() {
+    let f = tide();
+    assert!(load_first(&f, &[], "tide-table", "").is_empty());
+    assert_eq!(
+        load_first(&f, &[], "read the tide-table", ""),
+        names(&["tide-chart"])
+    );
+}
+
+#[test]
+fn mut_34_a_confident_match_needs_a_word_in_the_id_or_a_trigger() {
+    let f = shore();
+    assert!(load_first(&f, &[], SKY_WORDS, "").is_empty());
+    assert_eq!(
+        load_first(&f, &[], &format!("{SKY_WORDS} sky"), ""),
+        names(&["star-watch"])
+    );
+}
+
+#[test]
+fn mut_34_a_confident_match_needs_a_margin_over_the_next_hit() {
+    let f = shore();
+    let close = format!("{VOYAGE_LONG} {VOYAGE_SHORT}");
+    assert!(load_first(&f, &[], &close, "").is_empty());
+    let clear = format!("{VOYAGE_LONG} rovab rovac");
+    assert_eq!(load_first(&f, &[], &clear, ""), names(&["long-voyage"]));
+}
+
+fn noise_phrase(n: usize) -> String {
+    let letters = ['b', 'c', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'm', 'p', 'r'];
+    ['b', 'c', 'd', 'f', 'g', 'h', 'j', 'k']
+        .iter()
+        .map(|last| format!("vox{}{last}", letters[n]))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn harbor_with_noise(count: usize) -> Fixture {
+    let f = harbor_with_unrelated();
+    for n in 0..count {
+        let id = format!("noise-{n:02}");
+        let phrase = noise_phrase(n);
+        let triggers = [(phrase.as_str(), "a ticket asks", 0)];
+        f.described(
+            &id,
+            "A noise skill.",
+            Some(&Logic {
+                triggers: &triggers,
+                ..logic(&id, "Do it.")
+            }),
+        );
+    }
+    f
+}
+
+fn noise_snapshot(count: usize) -> String {
+    (0..count).map(noise_phrase).collect::<Vec<_>>().join(". ")
+}
+
+#[test]
+fn mut_34_a_confident_match_needs_a_place_in_the_top_10_for_the_full_text() {
+    let f = harbor_with_noise(12);
+    let title = "Plan the harbor pilot docking route";
+    assert!(load_first(&f, &[], title, &noise_snapshot(11)).is_empty());
+    assert_eq!(
+        load_first(&f, &[], title, &noise_snapshot(9)),
+        names(&["harbor-pilot"])
+    );
+}
+
+#[test]
+fn load_first_fails_with_its_reason_when_the_search_fails() {
+    let f = harbor_with_unrelated();
+    let got = resolve_load_first_skills(
+        &names(&["tdd"]),
+        "Plan the harbor pilot docking route",
+        "",
+        Some("nobody"),
+        None,
+        &f.searcher(),
+    );
+    let reason = LoadFirstError::SearchFailed(SearchError::UnknownPersona("nobody".to_owned()));
+    assert_eq!(got, Err(reason.clone()));
+    assert_eq!(
+        reason.to_string(),
+        "the confident skill match failed: no teammate 'nobody' in the roster"
+    );
 }

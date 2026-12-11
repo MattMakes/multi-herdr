@@ -472,5 +472,46 @@ fn claim_without_a_known_persona_prints_no_trigger_list() {
     let w = World::new();
     let claim = w.claim_text_as("dev", "", "Rename a variable");
     assert!(trigger_block(&claim).is_empty(), "{claim}");
-    assert!(!claim.contains("LOAD FIRST"), "{claim}");
+    assert!(!claim.contains("LOAD FIRST: "), "{claim}");
+}
+
+const UNKNOWN_PERSONA_NOTE: &str = "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket.\n";
+
+#[test]
+fn claim_prints_the_reason_of_a_failed_confident_match_and_keeps_the_ticket_skills() {
+    let w = World::new();
+    let claim = w.claim_text_as(
+        "dev",
+        "**Skills:** `tdd`\n",
+        "Add mutation tests to the ledger parser",
+    );
+    let load_first = "LOAD FIRST: run horch skills read <id> for each of: tdd. Do this before your first edit.\n";
+    let at = claim
+        .find(load_first)
+        .unwrap_or_else(|| panic!("no LOAD FIRST line:\n{claim}"));
+    assert_eq!(
+        &claim[at + load_first.len()..at + load_first.len() + UNKNOWN_PERSONA_NOTE.len()],
+        UNKNOWN_PERSONA_NOTE,
+        "{claim}"
+    );
+}
+
+#[test]
+fn claim_names_the_one_confident_match_of_the_title_in_load_first() {
+    let w = World::new();
+    let claim = w.claim_text_as(
+        "rust-developer",
+        "",
+        "Review the unsafe block in the FFI layer",
+    );
+    let line = claim
+        .lines()
+        .find(|l| l.starts_with("LOAD FIRST: "))
+        .unwrap_or_else(|| panic!("no LOAD FIRST:\n{claim}"));
+    assert_eq!(
+        line,
+        "LOAD FIRST: run horch skills read <id> for each of: rust-unsafe-review. Do this before your first edit.",
+        "{claim}"
+    );
+    assert!(!claim.contains("NOTE: the confident"), "{claim}");
 }

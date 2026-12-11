@@ -125,7 +125,8 @@ fn score_ticket(searcher: &Searcher, facts: &ProjectFacts, t: &Ticket, r: &mut R
         t.persona.as_deref(),
         Some(facts),
         searcher,
-    );
+    )
+    .unwrap();
     r.named += named.len();
     r.named_correct += named.iter().filter(|id| t.skills.contains(id)).count();
 }

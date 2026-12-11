@@ -173,6 +173,7 @@ Each subsection holds the rows of 1 change. The rules of section 2 apply to ever
 
 | ID | Requirement | Mutation | Notes |
 | --- | --- | --- | --- |
+| MUT-34 | A confident match needs 2 matched words, 1 of them in the id, a trigger or a topic trigger, a text score of at least 1.25 times the next hit, and a place in the top 10 for the full text. | In `is_confident` (`horch-core/src/skill_graph/search/load_first.rs`), remove `matched >= MIN_MATCHED_WORDS`. Then remove `key_match`. Then remove the ratio over the next hit. In `confident_matches`, remove `by_both.contains(id)`. | `mut_34_a_confident_match_needs_2_matched_words`, `mut_34_a_confident_match_needs_a_word_in_the_id_or_a_trigger`, `mut_34_a_confident_match_needs_a_margin_over_the_next_hit` and `mut_34_a_confident_match_needs_a_place_in_the_top_10_for_the_full_text` kill the 4 runs. The fixed rule (`clears_fixed_rule`) also stays, so each fixture holds a hit that clears it and fails only the condition under test. |
 
 
 ### 7.5 Findability

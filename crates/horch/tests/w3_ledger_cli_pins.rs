@@ -399,20 +399,24 @@ fn assert_claim_prints_the_ticket(w: &World, id: &str) {
     assert_eq!(claim.code, 0, "{}", claim.err);
     let lines: Vec<&str> = claim.out.lines().collect();
     assert_eq!(lines[0], "Claimed T-1 (attempt 1): Ticket One");
-    assert!(
-        lines[1].starts_with("Ticket: ")
-            && lines[1].ends_with("t1.md. Read it in full and follow it exactly.")
-    );
     assert_eq!(
-        lines[2],
-        "Make your worktree first: horch ledger worktree new ticket-one"
+        lines[1],
+        "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
+    );
+    assert!(
+        lines[2].starts_with("Ticket: ")
+            && lines[2].ends_with("t1.md. Read it in full and follow it exactly.")
     );
     assert_eq!(
         lines[3],
-        "Record milestones with: horch ledger progress \"<text>\""
+        "Make your worktree first: horch ledger worktree new ticket-one"
     );
     assert_eq!(
         lines[4],
+        "Record milestones with: horch ledger progress \"<text>\""
+    );
+    assert_eq!(
+        lines[5],
         "When the work is complete, run: horch ledger finish"
     );
 }
@@ -696,6 +700,10 @@ fn claim_prints_the_line_to_send_the_ticket_and_the_project_facts() {
     let lines: Vec<&str> = text.out.lines().collect();
     assert_eq!(
         lines[1],
+        "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
+    );
+    assert_eq!(
+        lines[2],
         format!("Ticket: {ticket}. Read it in full and follow it exactly.")
     );
     assert_eq!(lines.last(), Some(&"(No project facts recorded.)"));
