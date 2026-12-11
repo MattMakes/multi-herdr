@@ -7,9 +7,7 @@ pub const LOAD_FIRST_MAX: usize = 3;
 const FULL_TEXT_PLACES: usize = 10;
 const MIN_MATCHED_WORDS: usize = 2;
 const MIN_RATIO_OVER_NEXT_HIT: f64 = 1.25;
-const FIXED_MIN_SCORE: f64 = 10.0;
-const FIXED_MARGIN: f64 = 7.0;
-const FIXED_MIN_EVIDENCE: f64 = 8.0;
+const NO_LINK: &str = "none";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadFirstError {
@@ -81,20 +79,10 @@ fn confident_matches(
         .iter()
         .enumerate()
         .take(LOAD_FIRST_MAX)
-        .take_while(|(at, h)| {
-            is_confident(h, by_title.get(at + 1)) && clears_fixed_rule(h, by_title.get(at + 1))
-        })
+        .take_while(|(at, h)| is_confident(h, by_title.get(at + 1)) && is_backed(h))
         .map(|(_, h)| h.id.clone())
         .filter(|id| by_both.contains(id) && !subjects.contains(id))
         .collect())
-}
-
-fn clears_fixed_rule(hit: &SkillHit, next: Option<&SkillHit>) -> bool {
-    let text = text_score(hit);
-    let next = next.map_or(0.0, text_score);
-    text >= FIXED_MIN_SCORE
-        && hit.components.lexical >= FIXED_MIN_EVIDENCE
-        && text - next >= FIXED_MARGIN
 }
 
 fn text_score(hit: &SkillHit) -> f64 {
@@ -106,6 +94,10 @@ fn is_confident(hit: &SkillHit, next: Option<&SkillHit>) -> bool {
     hit.matched >= MIN_MATCHED_WORDS
         && hit.key_match
         && text_score(hit) >= MIN_RATIO_OVER_NEXT_HIT * next
+}
+
+fn is_backed(hit: &SkillHit) -> bool {
+    hit.link.as_deref() != Some(NO_LINK) || hit.key_matched >= MIN_MATCHED_WORDS
 }
 
 fn subject_names(title: &str) -> BTreeSet<String> {

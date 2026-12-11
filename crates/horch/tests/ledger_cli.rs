@@ -497,7 +497,7 @@ fn claim_prints_the_reason_of_a_failed_confident_match_and_keeps_the_ticket_skil
 }
 
 #[test]
-fn claim_names_the_one_confident_match_of_the_title_in_load_first() {
+fn claim_names_the_confident_matches_of_the_title_in_load_first() {
     let w = World::new();
     let claim = w.claim_text_as(
         "rust-developer",
@@ -510,7 +510,7 @@ fn claim_names_the_one_confident_match_of_the_title_in_load_first() {
         .unwrap_or_else(|| panic!("no LOAD FIRST:\n{claim}"));
     assert_eq!(
         line,
-        "LOAD FIRST: run horch skills read <id> for each of: rust-unsafe-review. Do this before your first edit.",
+        "LOAD FIRST: run horch skills read <id> for each of: rust-unsafe-review, security-review. Do this before your first edit.",
         "{claim}"
     );
     assert!(!claim.contains("NOTE: the confident"), "{claim}");

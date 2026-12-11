@@ -186,6 +186,38 @@ fn harbor_with_unrelated() -> Fixture {
     f
 }
 
+fn load_first_as(f: &Fixture, persona: &str, title: &str) -> Vec<String> {
+    resolve_load_first_skills(&[], title, "", Some(persona), None, &f.searcher()).unwrap()
+}
+
+#[test]
+fn mut_71_an_unlinked_match_needs_2_words_in_the_id_or_a_trigger() {
+    let f = harbor_with_unrelated();
+    f.teammate("raft-dev", "skills: [river-guide]\n");
+    f.teammate("port-dev", "skills: [harbor-pilot]\n");
+    let one_key_word = "Guide ships into the harbor";
+    assert!(load_first_as(&f, "raft-dev", one_key_word).is_empty());
+    assert_eq!(
+        load_first_as(&f, "port-dev", one_key_word),
+        names(&["harbor-pilot"])
+    );
+    assert_eq!(
+        load_first_as(&f, "raft-dev", "Guide ships with the harbor pilot"),
+        names(&["harbor-pilot"])
+    );
+}
+
+#[test]
+fn mut_35_load_first_is_the_same_with_20_unrelated_skills_added() {
+    let title = "Plan the harbor pilot docking route";
+    let small = harbor();
+    let alone = load_first(&small, &[], title, "");
+    assert_eq!(alone, names(&["harbor-pilot"]));
+    let grown = harbor();
+    add_unrelated(&grown, 20);
+    assert_eq!(load_first(&grown, &[], title, ""), alone);
+}
+
 const VOYAGE_LONG: &str =
     "lumab lumac lumad lumaf lumag lumah lumaj lumak lumal lumam lumap lumar lumas lumat lumav lumaw";
 const VOYAGE_SHORT: &str =
@@ -277,7 +309,7 @@ fn mut_34_a_confident_match_needs_a_margin_over_the_next_hit() {
     let f = shore();
     let close = format!("{VOYAGE_LONG} {VOYAGE_SHORT}");
     assert!(load_first(&f, &[], &close, "").is_empty());
-    let clear = format!("{VOYAGE_LONG} rovab rovac");
+    let clear = format!("{VOYAGE_LONG} rovab");
     assert_eq!(load_first(&f, &[], &clear, ""), names(&["long-voyage"]));
 }
 

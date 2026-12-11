@@ -172,6 +172,7 @@ fn prerequisite_hit(id: &str, parent: &str, share: f64) -> SkillHit {
         reason: format!("prerequisite: depends_on: needed by {parent}"),
         matched: 0,
         key_match: false,
+        key_matched: 0,
         link: None,
     }
 }

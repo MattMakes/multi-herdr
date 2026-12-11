@@ -97,6 +97,8 @@ pub struct SkillHit {
     pub reason: String,
     pub matched: usize,
     pub key_match: bool,
+    #[serde(skip)]
+    pub key_matched: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
 }
@@ -189,6 +191,7 @@ fn skill_hits(
             reason: skill_reason(s),
             matched: s.text.matched,
             key_match: s.text.key_match,
+            key_matched: s.text.key_matched,
             link: None,
         })
         .collect();

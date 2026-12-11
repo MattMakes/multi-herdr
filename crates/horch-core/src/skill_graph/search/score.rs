@@ -52,6 +52,7 @@ pub(super) struct TextMatch {
     pub(super) phrases: f64,
     pub(super) matched: usize,
     pub(super) key_match: bool,
+    pub(super) key_matched: usize,
     reason: Vec<(String, CueMatch)>,
 }
 
@@ -91,6 +92,7 @@ struct UnitHit<'d> {
     score: f64,
     text: String,
     key: bool,
+    words: usize,
 }
 
 fn exact_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Vec<UnitHit<'d>> {
@@ -102,6 +104,7 @@ fn exact_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Vec<UnitHit<'d>
                 score: word_score(corpus, doc, word),
                 text: word.clone(),
                 key: doc.cues.iter().any(|c| c.field.is_key() && c.holds(word)),
+                words: 1,
             })
         })
         .collect()
@@ -120,20 +123,18 @@ fn synonym_hit<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Option<UnitHit
                     .cues
                     .iter()
                     .any(|c| c.field.is_key() && c.holds_term(term)),
+                words: unit.words.len(),
             })
         })
         .max_by(|a, b| a.score.total_cmp(&b.score).then(b.text.cmp(&a.text)))
 }
 
-fn unit_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> (Vec<UnitHit<'d>>, usize) {
+fn unit_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Vec<UnitHit<'d>> {
     let exact = exact_hits(corpus, doc, unit);
     let exact_score: f64 = exact.iter().map(|h| h.score).sum();
     match synonym_hit(corpus, doc, unit) {
-        Some(synonym) if synonym.score > exact_score => (vec![synonym], unit.words.len()),
-        Some(_) | None => {
-            let matched = exact.len();
-            (exact, matched)
-        }
+        Some(synonym) if synonym.score > exact_score => vec![synonym],
+        Some(_) | None => exact,
     }
 }
 
@@ -141,11 +142,11 @@ pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query) -> TextMatch
     let mut out = TextMatch::default();
     let mut matches: BTreeMap<&str, CueMatch> = BTreeMap::new();
     for unit in &query.units {
-        let (hits, matched) = unit_hits(corpus, doc, unit);
-        out.matched += matched;
-        for hit in hits {
+        for hit in unit_hits(corpus, doc, unit) {
+            out.matched += hit.words;
             out.words += hit.score;
             out.key_match |= hit.key;
+            out.key_matched += if hit.key { hit.words } else { 0 };
             let m = matches.entry(hit.cue.label.as_str()).or_default();
             m.score += hit.score;
             m.words.push(hit.text);
