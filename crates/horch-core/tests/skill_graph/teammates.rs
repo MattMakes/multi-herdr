@@ -320,7 +320,6 @@ fn crew() -> Fixture {
         "Kiwi skins.",
         "skills: [kiwi-check, kiwi-peel]\n",
     );
-    f.teammate("one-dev", "skills: [kiwi-slice, plum-dry]\n");
     f.persona_teammate(
         "loose-dev",
         "A test teammate.",
@@ -333,7 +332,6 @@ fn crew() -> Fixture {
     );
     f
 }
-
 
 const CREW_QUERY: &str = "check kiwi ripeness, peel kiwi skins, slice kiwi rings";
 
@@ -348,7 +346,9 @@ fn score_of(response: &SearchResponse, name: &str) -> f64 {
 
 #[test]
 fn mut_72_an_eligible_teammate_under_the_share_of_the_first_is_not_started_together() {
-    let response = eligible_search(&crew(), CREW_QUERY);
+    let f = crew();
+    f.teammate("one-dev", "skills: [kiwi-slice, plum-dry]\n");
+    let response = eligible_search(&f, CREW_QUERY);
     let top = score_of(&response, "full-dev");
     assert!(score_of(&response, "pair-dev") >= 0.6 * top, "{response:?}");
     assert!(score_of(&response, "one-dev") < 0.6 * top, "{response:?}");
