@@ -26,6 +26,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0214](0214-a-built-in-skill-or-teammate-must-be-findable-and-the-baseline-of-misses-only-shrinks.md) A built-in skill or teammate must be findable, and the baseline of misses only shrinks
 - [0215](0215-validation-skills-for-this-repository-are-project-skills-not-bundled-skills.md) Validation skills for this repository are project skills, not bundled skills
 - [0216](0216-units-of-the-skill-graph-are-shaped-by-mutation-testing.md) Units of the skill graph are shaped by mutation testing
+- [0217](0217-teammate-search-names-the-teammates-to-start-together-by-a-share-of-the-first-score.md) Teammate search names the teammates to start together by a share of the first score
 
 ## Across subsystems
 

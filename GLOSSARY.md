@@ -342,6 +342,13 @@ An offered teammate that `horch teammates search` scores above 0 only through
 weak links, an unmatched `conditional` link or its persona text. It is near
 the topic and is not eligible.
 
+**Start together**:
+The set of eligible teammates that `horch teammates search` names to start
+in parallel on 1 piece of work: each scores 0.6 or more of the first eligible
+score, no 2 have the same gating skill links, and the set has at most 4. The
+orchestrator writes 1 ticket for the part of each.
+_Avoid_: team, squad
+
 **Synonym group**:
 Terms that search treats as the same word, in
 `crates/horch-core/src/skill_graph/synonyms.yaml`. A query term also matches
