@@ -109,23 +109,7 @@ Text(percentage, format: .percent)
 
 ## Verbatim locale pitfall
 
-When using `.verbatim()`, always specify locale explicitly. Omitting it defaults to `nil` and produces broken output:
-
-```swift
-// WRONG - nil locale
-date.formatted(.verbatim(
-    "\(year: .defaultDigits)-\(month: .abbreviated)-\(day: .twoDigits)",
-    timeZone: .current, calendar: .current
-))
-// "2022-M02-22" <- broken
-
-// CORRECT
-date.formatted(.verbatim(
-    "\(year: .defaultDigits)-\(month: .abbreviated)-\(day: .twoDigits)",
-    locale: Locale(identifier: "en_US"), timeZone: .current, calendar: .current
-))
-// "2022-Feb-22"
-```
+When using `.verbatim()`, always specify locale explicitly. Omitting it defaults to `nil` and gives broken output such as `"2022-M02-22"`. The examples, the calendar rule for fixed formats and the `.autoupdatingCurrent` trap are in `date-styles.md`, section "Verbatim pitfalls".
 
 ## Unnecessary manual locale handling
 

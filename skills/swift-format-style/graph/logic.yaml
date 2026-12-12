@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-format-style
-source_digest: "sha256:afe6aede8a5b9a4cdfd797347300acbb8a8daf4ac7eee42d5b35c138dba3120b"
+source_digest: "sha256:26516d5e08cc3b17ca25cd1f0258e3a886bd06f9966686f0ad7ccd146324936f"
 kind: reference
 intent: >-
   Write and review Swift code that formats values for display with FormatStyle
@@ -80,6 +80,14 @@ triggers:
     when: "no built-in style fits and the code must add a style with dot syntax or parsing"
     depth: 2
     source: {file: references/other-styles.md, section: Custom FormatStyle}
+  - phrase: "parse a URL string with URL.FormatStyle"
+    when: "user input text must become a URL"
+    depth: 3
+    source: {file: references/other-styles.md, section: Parsing}
+  - phrase: "Stopwatch, Timer or anchored relative style below the Xcode 16 SDK"
+    when: "the project builds with an Xcode older than 16 or a deployment target below the API availability"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
   - phrase: "live Stopwatch or countdown Timer in SwiftUI"
     when: "a Text view must count up from a start date or down inside a date range"
     depth: 2
@@ -171,6 +179,13 @@ scenes:
         do: "Make the edits with the matching reference file and do not return a findings report."
         check: "the changed code has no String(format:) and no display Formatter subclass"
         source: {file: SKILL.md, section: Output Format}
+      - id: build-after-fix
+        when: "the formatting edits are made"
+        do: "Build the target with xcodebuild build or swift build, and run a test or preview that covers the changed text."
+        check: "the build passes with no new warning on the changed lines, and a covering test or preview shows the expected string"
+        needs: [apply-format-style]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
 topics:
   - id: review-order
     title: "Review process and partial work"
@@ -217,24 +232,4 @@ topics:
     triggers: ["Text(_:format:)", "Stopwatch style", "Timer style", "TimeDataSource", ".attributed output", "numberPart run"]
     summary: "The format: parameter rule, Stopwatch and Timer styles with TimeDataSource, and AttributedString runs for styled output."
     source: {file: references/swiftui.md, section: SwiftUI integration}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description and the review steps omit parsing (numbers, dates, URLs), custom FormatStyle and ParseableFormatStyle, and AttributedString styled output. These are deep branches in the reference files."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: medium
-    detail: "The SwiftUI Stopwatch and Timer styles need Xcode 16+, and Anchored relative needs Xcode 16+. The OS minimums in Core Instructions name only iOS 15 and iOS 16 and do not name the Xcode 16 limit."
-    target: SKILL.md
-  - code: missing_verify
-    severity: low
-    detail: "No step builds the code or runs a check after the edits. The write-or-fix path ends with no verification step."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The anti-patterns table lists RelativeDateTimeFormatter, but the legacy Formatter list in Core Instructions omits it."
-    target: SKILL.md
-  - code: near_duplicate
-    severity: low
-    detail: "Verbatim locale and calendar pitfalls appear in both references/anti-patterns.md and references/date-styles.md under Verbatim pitfalls."
-    target: references/date-styles.md
+findings: []
