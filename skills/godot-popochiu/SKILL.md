@@ -1,11 +1,11 @@
 ---
 name: godot-popochiu
-description: Use when using the Popochiu addon — point-and-click adventure framework with rooms, characters, props/hotspots, inventory, dialog trees, and a command-based GUI
+description: Use when using the Popochiu addon — point-and-click adventure framework with rooms, characters, props/hotspots, inventory items and combining, dialog trees, a command-based GUI with verb dispatch (on_look_at), Aseprite import, audio cues, room transitions (T) and save/load persistence
 ---
 
 # Popochiu
 
-> **Related skills:** **godot-dialogue-system** for hand-rolled dialogue data, **godot-inventory-system** for generic inventory patterns, **godot-save-load** for core-engine persistence.
+> **Related skills:** **godot-dialogue-system** for hand-rolled dialogue data, **godot-inventory-system** for generic inventory patterns, **godot-state-machine** for hand-rolled interaction states, **godot-save-load** for core-engine persistence.
 
 > **Addon:** Popochiu · version `v2.1.1` · Godot 4.6 · source: https://github.com/carenalgas/popochiu · pure GDScript (no C# API — GDScript-only skill).
 
@@ -125,6 +125,8 @@ func _on_item_used(item: PopochiuInventoryItem) -> void:
 
 Full callback set: `_on_room_set`, `_on_click`, `_on_double_click`, `_on_right_click`, `_on_middle_click`, `_on_item_used(item)`, `_on_position_changed`, `_on_movement_started`, `_on_movement_ended`.
 
+**Inventory items** are the fourth kind of interactive object. Create them from the dock's "Create inventory item" button and reach them as `I.<Name>`. A `PopochiuInventoryItem` extends `Node`, not `PopochiuClickable`, but it uses the same underscore callbacks. Its `_on_item_used(item)` runs when the player uses one item on another, which is how items combine. Pick an item up with `I.Key.add()` or `I.Key.add_as_active()`, and combine with `replace()`. The `I` API, the combining pattern and `link_to_item` on props are in [references/inventory.md](references/inventory.md).
+
 **Command-based GUI, at a glance**: each shipped GUI template (9 Verb / Sierra / SimpleClick) registers verbs via `E.register_command(id, "Display Name", fallback)`. On click, Popochiu snake_cases the active command and looks for `on_<command>()` on the clicked object (e.g. `on_look_at()`) before falling back to `_on_click()`. Full mechanics — including `E.current_command`, registering custom commands, and the deprecated `E.active_command` snippet you may see in older tutorials — are in [references/gui.md](references/gui.md).
 
 ---
@@ -154,6 +156,16 @@ Deep dives: [references/dialogs.md](references/dialogs.md), [references/inventor
 
 ---
 
+## 7. Assets, audio and save/load
+
+Three engine parts sit outside rooms, characters, dialogs and inventory. Each is in [references/pipeline.md](references/pipeline.md):
+
+- **Aseprite import**: the separate PopochiuImporters plugin calls the `aseprite` CLI and builds `SpriteFrames` and animations from the file's tags. Use it for animated characters, props and room art.
+- **Audio cues**: each cue made in the dock is `A.<cue_name>`. Music plays with `A.mx_theme.play()` without `await`. `await A.sfx_boing.play(true)` when a cutscene beat must wait for the sound.
+- **Save/load**: `E.save_game(slot)` and `E.load_game(slot)` write JSON to `user://save_N.json`. Built-in object state saves by itself. Put custom fields on the generated `*_state.gd` resource, and flatten complex types in `_on_save()` and `_on_load()`.
+
+---
+
 ## Implementation checklist
 
 - [ ] Popochiu enabled in **Project Settings → Plugins**; project reloaded after enabling
@@ -168,3 +180,10 @@ Deep dives: [references/dialogs.md](references/dialogs.md), [references/inventor
 - [ ] `turn_on_options()`/`turn_off_options()`/`turn_off_forever_options()` are called with an `Array`, even for one id
 - [ ] Command handlers use `on_<command>()` (verb-specific) or the `_on_click()` fallback — never override the public `on_click()` wrapper itself
 - [ ] GUI template chosen once and treated as a starting point — switching templates later replaces the whole `res://game/gui/` tree
+
+Run the game to prove the static checks (**Run Project**, or **Run Current Scene** on a room):
+
+- [ ] Click the floor of each new room: the player character walks there along the Walkable Area
+- [ ] Start each new dialog: every option branch ends, and the GUI comes back
+- [ ] Use each new item on its target: the handler runs and the cursor item clears
+- [ ] Save to a slot, change the room state, load the slot: the room, the inventory and the custom `*_state.gd` fields come back as saved

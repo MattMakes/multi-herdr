@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-popochiu
-source_digest: "sha256:9d0798d12ecfe27489da39f35e455fa10cb33496c98cb69a6bdae7492f29bc31"
+source_digest: "sha256:ebb012fd9d11820d072fc8a70166d3eabf98a064c50d18117f7bd1c4f6dbafa9"
 kind: reference
 intent: >-
   Reference for the Popochiu addon (v2.1.1, Godot 4.6, GDScript only): when to
@@ -117,8 +117,13 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["Popochiu review", "Popochiu done"]
-    summary: "11 checks: plugin enabled, wizard run, Walkable Area, R.goto_room, E.queue, await, T transitions, generated autoloads, state fields, Array options, command handlers, GUI template."
+    summary: "12 static checks (plugin enabled, wizard run, Walkable Area, R.goto_room, E.queue, await, T transitions, generated autoloads, state fields, Array options, command handlers, GUI template) and 4 run checks: the player paths in each room, each dialog ends, each item use clears the cursor, a save slot reloads the state."
     source: {file: SKILL.md, section: Implementation checklist}
+  - id: assets-audio-save
+    title: "Assets, audio and save/load overview"
+    triggers: ["Popochiu Aseprite import", "A.<cue_name>", "E.save_game slot"]
+    summary: "SKILL.md section 7 introduces the Aseprite importer, audio cues and save/load, and routes each to references/pipeline.md."
+    source: {file: SKILL.md, section: "7. Assets, audio and save/load"}
   - id: dialog-structure
     title: "Dialog resource and option fields"
     triggers: ["PopochiuDialogOption", "create_option", "_on_build_options", "_on_option_"]
@@ -179,28 +184,4 @@ topics:
     triggers: ["E.save_game", "E.load_game", "_on_save", "Globals on_save"]
     summary: "Four JSON slots at user://save_N.json; custom state needs JSON-safe fields or _on_save and _on_load, and Globals needs public on_save and on_load."
     source: {file: references/pipeline.md, section: Save/load}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description omits the deep branches in references: Aseprite import, audio cues, room transitions and save/load persistence in pipeline.md, and GUI command dispatch in gui.md."
-    target: references/pipeline.md
-  - code: other
-    severity: low
-    detail: "pipeline.md says it is a deep dive for SKILL.md section 4, but its Aseprite, audio and save/load content has no matching section in SKILL.md; only transitions appear in section 4."
-    target: references/pipeline.md
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md says to override underscore callbacks and never the public wrapper, but the item combining example in inventory.md defines the public func on_item_used(item) instead of _on_item_used."
-    target: combining-items
-  - code: other
-    severity: low
-    detail: "Section 1 names godot-state-machine as part of the hand-rolled alternative, but the Related skills line does not list it."
-    target: godot-state-machine
-  - code: other
-    severity: low
-    detail: "inventory.md is a deep dive for SKILL.md section 5, but section 5 covers props, hotspots and regions and never introduces inventory items; I appears only in code samples."
-    target: references/inventory.md
-  - code: missing_verify
-    severity: low
-    detail: "The checklist names static review items only; no step says to run the game scene or open a room to confirm a character paths, a dialog ends, or a save slot reloads."
-    target: implementation-checklist
+findings: []
