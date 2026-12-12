@@ -317,14 +317,50 @@ fn kettle_check(front: &str, brief: &str) -> FindabilityCheck {
 }
 
 #[test]
-fn mut_42_a_skill_linked_only_by_a_hidden_teammate_names_the_missing_link() {
+fn mut_42_a_skill_linked_only_by_teammates_that_are_not_offered_skips_the_orchestrator_side() {
     let c = kettle_check("offered: false\nskills: [kettle]\n", "Copper kettle work.");
+    assert_eq!(c.item.verdict, Verdict::Pass, "{c:#?}");
+    assert!(probes(&c.item, Side::Orchestrator).is_empty(), "{c:#?}");
+}
+
+#[test]
+fn a_skill_with_one_offered_linker_that_search_does_not_return_is_not_findable() {
+    let f = Fixture::new();
+    kettle(&f);
+    f.briefed_teammate(
+        "pot-dev",
+        "Copper kettle work.",
+        "offered: false\nskills: [kettle]\n",
+    );
+    f.briefed_teammate(
+        "melon-dev",
+        "Melon farm tools.",
+        "available_skills: [kettle]\n",
+    );
+    let report = check(&as_builtin(f.inputs()), &skill_targets("kettle"));
+    let c = found(&report, ItemKind::Skill, "kettle");
+    assert_eq!(
+        c.item.verdict,
+        Verdict::Miss(MissingPiece::NotFindable),
+        "{c:#?}"
+    );
+    assert_eq!(
+        probes(&c.item, Side::Orchestrator),
+        [("copper kettle", None, false)]
+    );
+}
+
+#[test]
+fn a_skill_with_no_link_at_all_names_the_missing_link() {
+    let f = Fixture::new();
+    kettle(&f);
+    let report = check(&as_builtin(f.inputs()), &skill_targets("kettle"));
+    let c = found(&report, ItemKind::Skill, "kettle");
     assert_eq!(
         c.item.verdict,
         Verdict::Miss(MissingPiece::NoLink),
         "{c:#?}"
     );
-    assert!(probes(&c.item, Side::Orchestrator).is_empty(), "{c:#?}");
 }
 
 #[test]
@@ -378,7 +414,7 @@ fn a_weak_link_whose_teammate_search_does_not_return_as_eligible_is_not_findable
 }
 
 #[test]
-fn mut_42_an_orchestrator_only_skill_is_exempt_from_the_orchestrator_side() {
+fn mut_42_an_orchestrator_skill_is_exempt_from_the_orchestrator_side() {
     let f = Fixture::new();
     f.described(
         "skill-creator",
@@ -388,6 +424,10 @@ fn mut_42_an_orchestrator_only_skill_is_exempt_from_the_orchestrator_side() {
             step_when: Some("the ticket starts"),
             ..logic("skill-creator", "Make a skill.")
         }),
+    );
+    f.teammate(
+        "orchestrator",
+        "offered: false\navailable_skills: [skill-creator]\n",
     );
     let report = check(&as_builtin(f.inputs()), &skill_targets("skill-creator"));
     let c = found(&report, ItemKind::Skill, "skill-creator");

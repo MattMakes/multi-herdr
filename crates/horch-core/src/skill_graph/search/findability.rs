@@ -6,7 +6,6 @@ use serde::Serialize;
 use super::super::graph::{LinkType, Origin, SkillNode, Strength, TeammateNode};
 use super::super::schema::LinkClass;
 use super::{SearchRequest, SearchResponse, Searcher, TeammateClass};
-use crate::roster::ORCHESTRATOR_ONLY_SKILLS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RankLimit {
@@ -223,20 +222,25 @@ impl<'s> Finder<'s> {
         }
     }
 
-    fn linkers(&self, id: &str) -> BTreeSet<String> {
+    fn linking_teammates<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a TeammateNode> {
         let graph = self.searcher.graph();
         graph
             .links
             .iter()
-            .filter(|l| l.skill == id && l.link_type.strength() != Strength::None)
-            .filter(|l| {
-                graph
-                    .teammates
-                    .get(&l.teammate)
-                    .is_some_and(|t| t.offered && !t.generic)
-            })
-            .map(|l| l.teammate.clone())
+            .filter(move |l| l.skill == id && l.link_type.strength() != Strength::None)
+            .filter_map(|l| graph.teammates.get(&l.teammate))
+    }
+
+    fn linkers(&self, id: &str) -> BTreeSet<String> {
+        self.linking_teammates(id)
+            .filter(|t| t.offered && !t.generic)
+            .map(|t| t.name.clone())
             .collect()
+    }
+
+    fn started_by_horch_only(&self, id: &str) -> bool {
+        let mut teammates = self.linking_teammates(id).peekable();
+        teammates.peek().is_some() && teammates.all(|t| !t.offered)
     }
 
     pub fn skill(&mut self, id: &str) -> Option<Findability> {
@@ -277,7 +281,7 @@ impl<'s> Finder<'s> {
         triggers: &[String],
         probes: &mut Vec<Probe>,
     ) -> OrchestratorSide {
-        if ORCHESTRATOR_ONLY_SKILLS.contains(&id) {
+        if self.started_by_horch_only(id) {
             return OrchestratorSide::Reached;
         }
         let linked = self.linkers(id);

@@ -1,8 +1,0 @@
-skill:comment-pruning
-skill:game-overhaul-brief
-skill:grill
-skill:make-videos
-skill:ship-run
-teammate:audio-reviewer
-teammate:codex-reviewer
-teammate:codex-reviewer-light
