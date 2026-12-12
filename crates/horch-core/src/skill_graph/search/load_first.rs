@@ -85,15 +85,11 @@ fn confident_matches(
         .collect())
 }
 
-fn text_score(hit: &SkillHit) -> f64 {
-    hit.components.lexical + hit.components.specificity
-}
-
 fn is_confident(hit: &SkillHit, next: Option<&SkillHit>) -> bool {
-    let next = next.map_or(0.0, text_score);
+    let next = next.map_or(0.0, |n| n.components.text());
     hit.matched >= MIN_MATCHED_WORDS
         && hit.key_match
-        && text_score(hit) >= MIN_RATIO_OVER_NEXT_HIT * next
+        && hit.components.text() >= MIN_RATIO_OVER_NEXT_HIT * next
 }
 
 fn is_backed(hit: &SkillHit) -> bool {

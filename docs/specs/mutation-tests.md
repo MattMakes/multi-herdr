@@ -258,3 +258,56 @@ Each subsection holds the rows of 1 change. The rules of section 2 apply to ever
 | MUT-66 | A reference skill without scenes prints a topic map. Any other skill prints a step map with each step's `when`, `do`, `check`, `needs` and optional flag, and the 2 report commands. | In `render_step_map`, swap the choice. Then in `push_step` and `step_map`, leave out each line in turn: `when`, `do`, `check`, `needs`, the optional flag, the report line, the skip line. | `mut_66_render_step_map_lists_scenes_steps_and_the_report_command` kills the 8 runs. `mut_66_render_step_map_prints_a_topic_map_for_a_reference_skill` also kills the swap. |
 | MUT-67 | `horch ledger step` refuses an unknown skill and an unknown step and names the valid ids, accepts the `horch:` prefix, and a later report of a step replaces the earlier one. | In `checked_skill` (`horch/src/cmd/taskledger.rs`), remove the unknown skill refusal. Then remove the unknown step refusal. Then keep the `horch:` prefix. Then in `record_skill_step` (`horch-core/src/taskledger/tasks.rs`), keep both reports. | `mut_67_step_refuses_an_unknown_skill_and_a_bad_status`, `mut_67_step_checks_the_step_id_against_the_logic_graph_of_the_skill` and `mut_67_step_records_a_done_report_that_show_prints` kill the first 3 runs in that order. `mut_67_a_later_report_of_a_step_replaces_the_earlier_one` kills the last run. |
 | MUT-68 | `horch skills read` prints the step map after the skill text and records 1 skill load. `--raw` leaves the map out. | In `read` (`horch/src/cmd/skillscmd.rs`), record no load. Then print the map with `--raw`. Then never print the map. | `mut_68_each_read_records_one_skill_load` kills the first run. `mut_68_raw_and_named_file_reads_print_the_exact_bytes` kills the second run. `mut_68_read_appends_the_step_map_after_skill_md` kills the third run. |
+
+
+### 7.10 Whole-file runs
+
+The runs used the test filter `skill_graph` (`telemetry/query/skill_graph.rs` and `telemetry/skill_loads.rs`
+add `telemetry_query_events`, and `skill_loads.rs` also its unit tests). Each mutant that the filtered run
+missed was confirmed against the full suite, except the misses that the list after the table names.
+Mutants of the 3 files with the 2nd run are the sum of the caught, missed and unviable columns. That run
+does not record timeouts.
+
+| File | Mutants | Caught | Missed in the first run | Unviable | Timeout |
+| --- | --- | --- | --- | --- | --- |
+| `skill_graph/render.rs` | 61 | 56 | 4 | 1 | 0 |
+| `skill_graph/schema.rs` | 21 | 16 | 2 | 3 | 0 |
+| `skill_graph/validate.rs` | 112 | 103 | 2 | 7 | 0 |
+| `telemetry/query/skill_graph.rs` | 193 | 87 | 25 | 81 | 0 |
+| `telemetry/skill_loads.rs` | 18 | 12 | 3 | 3 | 0 |
+| `skill_graph/search/params.rs` | 3 | 3 | 0 | 0 | 0 |
+| `skill_graph/search/tokenize.rs` | 37 | 37 | 0 | 0 | 0 |
+| `skill_graph/search/index.rs` | 80 | 69 | 5 | 6 | 0 |
+| `skill_graph/search/score.rs` | 107 | 84 | 19 | 4 | 0 |
+| `skill_graph/search/propagate.rs` | 118 | 97 | 18 | 2 | 1 |
+| `skill_graph/search/mod.rs` | 26 | 21 | 4 | 1 | 0 |
+| `skill_graph/search/synonyms.rs` | 62 | 50 | 7 | 5 | 0 |
+| `skill_graph/search/findability.rs` | 63 | 50 | 7 | 6 | 0 |
+| `skill_graph/search/load_first.rs` | 43 | 39 | 3 | 1 | 0 |
+| `skill_graph/search/teammates.rs` | 86 | 72 | 5 | 9 | 0 |
+
+A 2nd run followed a change of the term lookup in `search/index.rs`. It had the same filter:
+
+| File | Mutants | Caught | Missed in the filtered run | Unviable | Timeout |
+| --- | --- | --- | --- | --- | --- |
+| `skill_graph/search/index.rs` | 95 | 83 | 4 | 8 | not recorded |
+| `skill_graph/search/score.rs` | 105 | 99 | 2 | 4 | not recorded |
+| `skill_graph/search/teammates.rs` | 86 | 70 | 7 | 9 | not recorded |
+
+Misses of the 2nd run that are not equivalent and that no full suite run confirmed (missed in the filtered
+run only): `score.rs:38` (2 mutants) and `teammates.rs` lines 39, 61, 88 (2 mutants), 248, 312 and 326.
+`teammates.rs:61`, `:88` and `:250` were killed by the full suite in the first run.
+
+Not run: `skill_graph/gaps.rs`, `graph.rs`, `loader.rs` and `mod.rs`.
+
+Equivalent mutants:
+
+- `graph.rs`, `policy_type` (MUT-44d): the `Available` arm returns `None`. A type there is equivalent, because `plan.activated` never holds `Available`.
+- `search/score.rs:38:22`, `+=` to `-=`: persona is `0.0` for both callers, and `0.0 - 0.0` is `0.0`.
+- `search/score.rs:38:22`, `+=` to `*=`: persona is `0.0` for both callers, and `0.0 * 0.0` is `0.0`.
+- `search/propagate.rs:149:41`, `<` to `<=` in `add_prerequisites`: the guard at line 154 still blocks every push.
+- `search/index.rs:79`, `Cue::holds` replaced by `true`: the words of a phrase are always in the terms, so each cue that the lookup returns holds the word.
+
+Timeout: `search/propagate.rs:158:12`, `at += 1` to `at *= 1`: the loop never ends.
+
+Runs: 2026-12-11 to 2026-12-12, `cargo-mutants 27.1.0`.
