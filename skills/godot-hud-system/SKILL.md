@@ -46,7 +46,8 @@ World (Node2D / Node3D)
 **Key rules:**
 - Keep all HUD scenes under a single `CanvasLayer`. Do not mix HUD nodes into the game world tree.
 - Use `layer = 1` for the main HUD. Use higher values (e.g. `10`) for overlays or pause menus that must appear above the HUD.
-- Damage numbers are an exception — they can live in a `Node2D` child of the `CanvasLayer` and use `get_viewport().get_screen_transform()` to convert world positions to screen positions.
+- Set `mouse_filter = MOUSE_FILTER_IGNORE` on every HUD `Control` that takes no input: the root `MarginContainer`, the bars, the labels and the `NotificationStack`. In the Inspector this is **Mouse > Filter = Ignore**; in code, `control.mouse_filter = Control.MOUSE_FILTER_IGNORE`. Leave it at `STOP` only on buttons and other controls the player clicks. A full-rect container with the default `STOP` swallows every game click under it.
+- Damage numbers are an exception — they can live in a `Node2D` child of the `CanvasLayer` and use `get_viewport().get_canvas_transform()` to convert world positions to screen positions.
 
 ---
 
@@ -330,4 +331,14 @@ Screen-space "Press [E] to interact" prompt — a `Label` inside the HUD that fo
 - [ ] Minimap `Camera2D` zoom and cull mask are configured so only the intended layers are visible
 - [ ] Interaction prompt converts the interactable's world position each frame — not cached at spawn time
 - [ ] `InputMap.action_get_events()` is used to display the correct key for the player's current binding
-- [ ] HUD nodes that do not need input set `mouse_filter = MOUSE_FILTER_IGNORE` to avoid blocking game clicks
+- [ ] HUD nodes that do not need input set `mouse_filter = MOUSE_FILTER_IGNORE` to avoid blocking game clicks (section 1)
+
+### Verify in the running game
+
+Run the game scene (F6), then:
+
+1. Move and zoom the camera. The health bar, score, minimap and notification stack keep their screen positions and size.
+2. Take damage several times quickly. The health bar animates to each new value and damage numbers appear at the hit point, not offset by the camera.
+3. Click the game world through an area that the HUD covers. The game receives the click.
+
+If any step fails, the HUD is not under the `CanvasLayer`, the world-to-screen conversion is wrong, or a `Control` still has `mouse_filter = STOP`.

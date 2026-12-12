@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-hud-system
-source_digest: "sha256:c6027ea773f189dad9f661071a67e242eabe409722c88df5812aacf972ff0bb9"
+source_digest: "sha256:6376fedaeeaf0b732fd7a4ebd8190cbda3ae02e3152088c60ce681ad4b3ac842"
 kind: reference
 intent: >-
   Reference for in-game HUDs in Godot 4.3+ with GDScript and C#: CanvasLayer
@@ -111,22 +111,11 @@ topics:
   - id: hud-checklist
     title: "HUD checklist"
     triggers: ["HUD review", "HUD done", "mouse_filter IGNORE"]
-    summary: "14 checks covering CanvasLayer, step 0, signal binding, tween kill, pool size, max_visible, Timer dismissal, minimap update mode and mouse_filter."
-    source: {file: SKILL.md, section: 8. Checklist}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/: pooled damage numbers, toast stack, SubViewport minimap with circular mask and interaction prompts."
-    target: references/damage-numbers.md
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 1 says damage numbers use get_viewport().get_screen_transform(), but section 4, the checklist and damage-numbers.md use get_canvas_transform()."
-    target: damage-numbers
-  - code: other
-    severity: low
-    detail: "The checklist says to use mouse_filter IGNORE on HUD nodes, but no section or reference shows where to set it."
-    target: hud-checklist
-  - code: missing_verify
-    severity: low
-    detail: "The skill has no step to run the scene and confirm the HUD stays fixed while the camera moves; the checklist only lists static properties."
-    target: hud-checklist
+    summary: "14 checks covering CanvasLayer, step 0, signal binding, tween kill, pool size, max_visible, Timer dismissal, minimap update mode and mouse_filter, then a run of the game scene that moves the camera, takes damage and clicks through the HUD."
+    source: {file: SKILL.md, section: [8. Checklist, Verify in the running game]}
+  - id: mouse-filter
+    title: "mouse_filter on HUD controls"
+    triggers: ["HUD blocks clicks", "MOUSE_FILTER_IGNORE"]
+    summary: "Set mouse_filter to IGNORE on every HUD Control that takes no input, in the Inspector under Mouse > Filter or in code; keep STOP only on clickable controls."
+    source: {file: SKILL.md, section: 1. HUD Architecture}
+findings: []
