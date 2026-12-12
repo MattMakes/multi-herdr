@@ -56,6 +56,18 @@ triggers:
     when: "a mask, ID map or procedural stencil must be written directly into an image"
     depth: 2
     source: {file: references/trims-tiling-painting.md, section: "Headless pixel writes (masks, IDs, procedural stencils)"}
+  - phrase: "read or write image files headless with the imbuf module"
+    when: "a script needs image file I/O without creating an Image data-block (5.2 imbuf)"
+    depth: 2
+    source: {file: references/trims-tiling-painting.md, section: "Headless pixel writes (masks, IDs, procedural stencils)"}
+  - phrase: "projection paint a photo onto a mesh"
+    when: "a reference photo must be projected onto the mesh from the view in a UI session"
+    depth: 2
+    source: {file: references/trims-tiling-painting.md, section: Texture painting (live session with UI)}
+  - phrase: "merge game decals, use engine decal projectors or bake decals into the base texture"
+    when: "mesh decals cost too many draw calls or must be dynamic in the engine"
+    depth: 1
+    source: {file: SKILL.md, section: Decals (decal.py)}
 skill_links:
   - type: depends_on
     target: blender-core
@@ -145,10 +157,18 @@ scenes:
       - id: author-trim-tiling-paint
         when: "the task needs trim sheets, tiling blends or hand painting"
         do: "Follow references/trims-tiling-painting.md: snap UV islands to strips, blend a second layer by vertex color, or set up the paint canvas and let the human paint."
-        check: "UVs sit in one strip each, or the blend uses a color attribute, or the canvas image is the active node"
+        check: "every island's V range sits inside its strip and texel density is within 10%, or the active color attribute is the varying mask named by the Vertex Color node, or the painted image is saved, reloads at its size and is not one flat color"
         needs: [confirm-clean-base]
         optional: true
         source: {file: references/trims-tiling-painting.md}
+      - id: route-game-decals
+        when: "decals go to a game engine"
+        do: "Pick 1 route per decal: merge decals that share an atlas into 1 object, hand dynamic decals to an engine projector, or bake them into the base texture with blender-texture-baking."
+        check: "1 decal object per atlas material, or the hand-off lists each projector decal's image, position and size, or the baked map shows each decal with base color at its transparent edges"
+        needs: [place-decal]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Decals (decal.py)}
   - id: verify-look
     type: VERIFY
     goal: "Confirm the layers read correctly and masks are set up safely."

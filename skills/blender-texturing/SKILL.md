@@ -9,7 +9,7 @@ metadata:
 
 # Texturing
 
-The execution model is in `blender-core`. Material wiring and measured values are in `blender-pbr-materials`, and bakes are in `blender-texture-baking`. This skill authors the *surface story*: where paint chips, where dirt collects, what's printed on it.
+The execution model is in `blender-core`. Material wiring and measured values are in `blender-pbr-materials`, and bakes are in `blender-texture-baking` (or `blender-baking` for an asset that goes to Unreal with `blender-ue-pipeline` names). This skill authors the *surface story*: where paint chips, where dirt collects, what's printed on it.
 
 ## One call each
 ```
@@ -36,15 +36,18 @@ Pure curvature looks procedural and even. Always multiply in noise so wear is he
 - **Curvature**, live and portable (Cycles + EEVEE, no bake): the `TX_Curvature` point attribute is the mean elevation of the neighbours within `--edge-width` (m, default 0.02). It's density-independent: band ≈ edge width. Set the width to roughly the bevel width (1–3 cm on props, 5–10 cm on buildings). Cost: ~1.5 s per 30k verts.
 - It needs **mid-poly density** (bevels/supports). When the median edge is > 4× the edge width, the result carries a `note`: wear would smear across whole faces. On low-poly game meshes, bake from the high (`bake_maps.py --high ... --maps normal ao curvature`) and pass `--curvature-map`/`--ao-map` (loaded as Non-Color, read through `--uv`).
 - Noise is in **object space** (`--scale` = feature size in m), so masks stick to the asset when it moves. Mirrored/linked duplicates share the pattern, so vary `--scale` or the object if that shows.
-- Colors are sRGB 0–1. Defaults: steel under paint (0.56, 0.57, 0.58, metallic 1, roughness 0.35). For wood under paint, use `--under-color 0.45 0.32 0.2 --under-metallic 0 --under-roughness 0.7`.
+- Colors are sRGB 0–1 in both scripts (`smart_material.py` color flags and `decal.py --color`); the scripts convert them to linear socket values. Defaults: steel under paint (0.56, 0.57, 0.58, metallic 1, roughness 0.35). For wood under paint, use `--under-color 0.45 0.32 0.2 --under-metallic 0 --under-roughness 0.7`.
 
 ## To game engines
-Engines don't run Blender node trees. Bake the result into a texture set: `bake_maps.py -- --low SM_Crate --maps basecolor roughness metallic normal --pack-orm` (self-bake, no `--high`). Then `build_pbr_material.py --textures` and export. Check the result with `blender-asset-qa` and a lit `look`.
+Engines don't run Blender node trees. Bake the result into a texture set: `bake_maps.py -- --low SM_Crate --maps basecolor roughness metallic normal --pack-orm` (self-bake, no `--high`). Then `build_pbr_material.py --textures` and export. Check the result with `blender-asset-qa` and a lit view: MCP `look` in a live session (`blender-core`), or headless `blender-asset-qa/scripts/review_shots.py --mode material`.
 
 ## Decals (decal.py)
 - Places a subdivided plane at the closest surface point to `--at`, oriented to the normal and spun by `--rotation`. A Shrinkwrap (project, above surface) keeps it `--offset` (2 mm) off the surface. It's parented, has no shadow, uses Dithered alpha, and its height follows the image aspect.
 - It measures the gap at every triangle like `blender-asset-qa` does, and doubles `--subdiv` (to 128) until flat triangles stop dipping over convex creases. The result reports `gap_min_m`/`gap_max_m`. Never place decals at 0 offset: that's guaranteed z-fighting.
-- Games: mesh decals cost a draw call each and need alpha sorting. Merge decals that share an atlas into one mesh, use engine projectors (UE Decal Actor, Unity URP Decal Projector, Godot `Decal`) for dynamic ones, or bake them into the base texture.
+- Games: mesh decals cost a draw call each and need alpha sorting. Pick 1 route per decal:
+  - **Merge**: apply each decal's Shrinkwrap, then join the decals that use the same atlas material into 1 object (`bpy.ops.object.join` under `temp_override`). Check: 1 decal object per atlas material, and `gap_min_m` of each decal was above 0 before the join.
+  - **Engine projector** for dynamic decals: export only the decal image and report its position, normal and size. The engine teammate places a UE Decal Actor, Unity URP Decal Projector or Godot `Decal`. Check: the hand-off lists each decal's image, position and size.
+  - **Bake into the base texture**: bake base color with `blender-texture-baking`, with a duplicate of the target plus the decals as `--high` and the target as `--low`. Check: the decal shows in the baked map at its place, and its transparent edges show the base color, not black.
 
 ## Trim sheets, tiling, painting
 Trim sheets, tiling with vertex-color blends, hand/texture painting (5.2 brush assets) and headless pixel writes: [references/trims-tiling-painting.md](references/trims-tiling-painting.md).

@@ -21,6 +21,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 import _bpyx as bx  # noqa: E402
 
 
+def _lin(c):
+    """sRGB 0-1 -> linear (Blender color sockets are linear), the same rule as smart_material.py."""
+    return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c[:3])
+
+
 def _material(name, image, color):
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     nt = mat.node_tree
@@ -34,7 +39,7 @@ def _material(name, image, color):
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
         nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
     else:
-        bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+        bsdf.inputs["Base Color"].default_value = (*_lin(color), 1.0)
     mat.surface_render_method = "DITHERED"  # sorts correctly in EEVEE; glTF exports alpha from the Alpha link
     mat.use_backface_culling = True
     return mat
@@ -123,7 +128,7 @@ if __name__ == "__main__":
     p.add_argument("--target", required=True)
     p.add_argument("--at", type=float, nargs=3, required=True, help="world point near the surface")
     p.add_argument("--image", default=None)
-    p.add_argument("--color", type=float, nargs=3, default=(0.8, 0.8, 0.8), help="linear RGB if no image")
+    p.add_argument("--color", type=float, nargs=3, default=(0.8, 0.8, 0.8), help="sRGB 0-1 if no image, like smart_material.py")
     p.add_argument("--size", type=float, default=0.5, help="width in m (height from image aspect)")
     p.add_argument("--rotation", type=float, default=0.0, help="degrees about the surface normal")
     p.add_argument("--offset", type=float, default=0.002)
