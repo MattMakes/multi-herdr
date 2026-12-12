@@ -24,20 +24,39 @@ const ROWS = [
   row('p7', 'finished', { reachable: false, pane_id: null })
 ];
 
+const FOCUSED = { ok: true, pane_id: 'w2:p3', backend: 'herdr' };
+const focusAnswer = fail => fail ? Promise.reject(new Error(fail)) : Promise.resolve(FOCUSED);
+
+function recordAgents(calls, answer, signal) {
+  calls.push(['agents', signal]);
+  return Promise.resolve(answer);
+}
+
+function recordFocus(calls, fail, body) {
+  calls.push(['focus', body]);
+  return focusAnswer(fail);
+}
+
+const fakeApi = (calls, answer, fail) => ({ agents: recordAgents.bind(null, calls, answer), focus: recordFocus.bind(null, calls, fail) });
+
+function recordToast(toasts, message) {
+  toasts.push(message);
+}
+
 function fakeContext({ rows = ROWS, filters = [], fail = null } = {}) {
   const calls = [];
   const toasts = [];
   const answer = { rows };
-  const api = {
-    agents: signal => (calls.push(['agents', signal]), Promise.resolve(answer)),
-    focus: body => (calls.push(['focus', body]), fail ? Promise.reject(new Error(fail)) : Promise.resolve({ ok: true, pane_id: 'w2:p3', backend: 'herdr' }))
-  };
-  return { calls, toasts, answer, api, snapshot: SNAPSHOT, state: { view: 'agents', filters, sorts: {} }, toast: message => toasts.push(message) };
+  const state = { view: 'agents', filters, sorts: {} };
+  return { calls, toasts, answer, api: fakeApi(calls, answer, fail), snapshot: SNAPSHOT, state, toast: recordToast.bind(null, toasts) };
 }
 
+const noMatch = () => null;
+const agentsPart = (box, selector) => selector === '[data-part="agents"]' ? box : null;
+
 function fakeRoot() {
-  const box = { innerHTML: '', querySelector: () => null };
-  return { box, querySelector: selector => selector === '[data-part="agents"]' ? box : null };
+  const box = { innerHTML: '', querySelector: noMatch };
+  return { box, querySelector: agentsPart.bind(null, box) };
 }
 
 async function loaded(options) {
@@ -52,14 +71,17 @@ const groupOf = (markup, state) => markup.split('<section class="card agent-grou
 
 test('the Agents view is the 2nd view of the nav', () => assert.deepEqual(VIEWS[1], ['agents', 'Agents']));
 
+const assertFunction = name => assert.equal(typeof agents[name], 'function', name);
+const callName = call => call[0];
+
 test('the default export is an Agents view with load, render, live and a jump action', () => {
-  for (const name of ['load', 'render', 'live']) assert.equal(typeof agents[name], 'function', name);
+  ['load', 'render', 'live'].forEach(assertFunction);
   assert.equal(typeof agents.actions.jump, 'function');
 });
 
 test('the view loads from the agents route', async () => {
   const { ctx, data } = await loaded();
-  assert.deepEqual(ctx.calls.map(call => call[0]), ['agents']);
+  assert.deepEqual(ctx.calls.map(callName), ['agents']);
   assert.equal(data.rows.length, ROWS.length);
 });
 
@@ -158,18 +180,32 @@ test('a snapshot reloads the rows and rewrites the part only when it changed', a
   assert.match(root.box.innerHTML, /data-group="working"/);
 });
 
-test('an older answer never overwrites a newer one', async () => {
-  const { view, ctx } = await loaded();
-  const root = fakeRoot();
-  const answers = [{ rows: [row('p1', 'idle')] }, { rows: [row('p1', 'working')] }];
+function holdResolve(pending, resolve) {
+  pending.push(resolve);
+}
+
+const heldAnswer = pending => new Promise(holdResolve.bind(null, pending));
+
+function holdAgents(ctx) {
   const pending = [];
-  ctx.api.agents = () => new Promise(resolve => pending.push(resolve));
-  view.live(ctx, root);
-  view.live(ctx, root);
+  ctx.api.agents = heldAnswer.bind(null, pending);
+  return pending;
+}
+
+async function answerNewestFirst(pending, answers) {
   pending[1](answers[1]);
   await flush();
   pending[0](answers[0]);
   await flush();
+}
+
+test('an older answer never overwrites a newer one', async () => {
+  const { view, ctx } = await loaded();
+  const root = fakeRoot();
+  const pending = holdAgents(ctx);
+  view.live(ctx, root);
+  view.live(ctx, root);
+  await answerNewestFirst(pending, [{ rows: [row('p1', 'idle')] }, { rows: [row('p1', 'working')] }]);
   assert.match(root.box.innerHTML, /data-group="working"/);
   assert.doesNotMatch(root.box.innerHTML, /data-group="idle"/);
 });
@@ -182,12 +218,16 @@ test('a failed reload keeps what is shown', async () => {
   assert.equal(root.box.innerHTML, '');
 });
 
-function recordingFetch(calls) {
-  return (url, init) => {
-    calls.push([url, init.method, init.body, init.headers?.['X-Horch-Token']]);
-    return Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: () => Promise.resolve('{"ok":true,"rows":[]}') });
-  };
+const okText = () => Promise.resolve('{"ok":true,"rows":[]}');
+const OK_RESPONSE = { ok: true, status: 200, statusText: 'OK', text: okText };
+const tokenOf = init => init.headers?.['X-Horch-Token'];
+
+function recordFetch(calls, url, init) {
+  calls.push([url, init.method, init.body, tokenOf(init)]);
+  return Promise.resolve(OK_RESPONSE);
 }
+
+const recordingFetch = calls => recordFetch.bind(null, calls);
 
 test('the API reads /api/agents and posts /api/focus with the token', async () => {
   const calls = [];
