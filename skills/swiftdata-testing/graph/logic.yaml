@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftdata-testing
-source_digest: "sha256:0487a302b13f2469bf3e16c9dfb61b2b38eeec291c3471b2c4b0a2d69f03c0be"
+source_digest: "sha256:a8c1eebbed24aabb5e68967b5a745193ac4d78af97a71c18d5a0beb1d1b5d2ad"
 kind: procedure
 intent: >-
   Write and review SwiftData test code so each test runs in isolation on an
@@ -170,28 +170,11 @@ scenes:
         needs: [load-references]
         report_skip_reason: true
         source: {file: SKILL.md, section: Output Format}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step tells the worker to run the new or fixed tests, and no check shows they pass or fail for the intended reason."
-    target: deliver-output
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the migrationPlan with isStoredInMemoryOnly gotcha and the Decimal construction rules, which sit in the body and references."
-    target: skip-migration-plan
-  - code: conflict
-    severity: medium
-    detail: "decimal-money-values.md bans Double-shaped money literals, but the examples in import-hash-dedup.md and model-actor-testing.md seed amount: 12.50 for a money amount."
-    target: references/import-hash-dedup.md
-  - code: other
-    severity: low
-    detail: "The model-actor-testing.md importSkipsDuplicateRows test is named for duplicates, but its actor example has no dedup logic and imports 1 row only."
-    target: references/model-actor-testing.md
-  - code: other
-    severity: low
-    detail: "decimal-money-values.md says to guard a Double fixture with #if compiler, which is not a valid condition for this purpose."
-    target: references/decimal-money-values.md
-  - code: other
-    severity: low
-    detail: "The Decimal(string: String(someDouble)) fix in the common mistakes table of decimal-money-values.md contradicts the locale-fixed Decimal(string:locale:) advice above it."
-    target: references/decimal-money-values.md
+      - id: run-tests
+        when: "the task asked to write or fix tests and the changes are made"
+        do: "Run the new or fixed tests with swift test --filter or xcodebuild test -only-testing, and for a bug-catching test show that it fails against the code without the fix."
+        check: "each changed test passes, each bug-catching test failed for the intended reason without the fix, and the reply names the commands and results"
+        needs: [load-references]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
+findings: []

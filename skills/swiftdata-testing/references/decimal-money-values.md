@@ -38,12 +38,12 @@ let fromString = Decimal(string: "19.99", locale: Locale(identifier: "en_US_POSI
 - When a test seeds a model with a money value, use an integer literal (`50`) typed as `Decimal`, or build a fractional value with `Decimal(sign:exponent:significand:)` or `Decimal(string:locale:)`. Don't write `Decimal(50.0)` or `let x: Decimal = 19.99` — both route through `Double` first and can carry over the wrong value.
 - If a calculation must divide a `Decimal` (e.g. splitting a transaction N ways), test that partial results re-sum to the original total exactly. `Decimal` division is not exact, so the code must round to the minor unit and distribute the remainder; the type does not guarantee this.
 - Test currency *formatting* (`Decimal.formatted(.currency(code:))`) separately from currency *arithmetic*. A locale/formatting bug and a precision bug produce similar-looking symptoms in a UI screenshot but are unrelated and shouldn't share a test.
-- If the codebase has a lint or grep-based gate for `Double` in money-typed properties (`CLAUDE.md`-style layer rules are a common place for this), add a test fixture that would fail if a future refactor reintroduces `Double` — a model with an intentionally wrong `Double` property, guarded by `#if compiler` or a comment explaining it exists to prove the gate still fires.
+- If the codebase has a lint or grep-based gate for `Double` in money-typed properties (`CLAUDE.md`-style layer rules are a common place for this), add a test fixture that would fail if a future refactor reintroduces `Double` — a model with an intentionally wrong `Double` property. Keep it in a file that only the test target compiles, and name the file and type so that a reader sees it exists to prove the gate still fires.
 
 ## Common mistakes
 
 | Mistake | Symptom | Fix |
 |---|---|---|
-| `Decimal(someDouble)` to convert a legacy value | Precision loss carried over from the `Double` | `Decimal(string: String(someDouble))` or fix the source type |
+| `Decimal(someDouble)` to convert a legacy value | Precision loss carried over from the `Double` | `Decimal(string: String(someDouble), locale: Locale(identifier: "en_US_POSIX"))` or fix the source type |
 | Epsilon-based comparison (`abs(a - b) < 0.01`) | Masks real off-by-a-cent bugs | Exact `==` — `Decimal` doesn't need tolerance |
 | Splitting a `Decimal` total N ways without a re-sum assertion | Rounding-loss bugs ship silently | Assert `splits.reduce(0, +) == total` |

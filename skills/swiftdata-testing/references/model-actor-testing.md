@@ -21,11 +21,12 @@ actor TransactionImportActor {
 ```
 
 ```swift
-@Test func importSkipsDuplicateRows() async throws {
+@Test func importStoresEachRowThroughTheActor() async throws {
     let container = try makeContainer() // isStoredInMemoryOnly: true
     let actor = TransactionImportActor(modelContainer: container)
 
-    let rows = [TransactionRow(date: .now, amount: 12.50, payee: "Coffee")]
+    let price = Decimal(sign: .plus, exponent: -2, significand: 1250)   // 12.50
+    let rows = [TransactionRow(date: .now, amount: price, payee: "Coffee")]
     let summary = try await actor.importTransactions(rows)
 
     #expect(summary.imported == 1)
@@ -38,7 +39,7 @@ actor TransactionImportActor {
 }
 ```
 
-`TransactionRow` and `ImportSummary` are plain `Sendable` structs — value types cross the actor boundary safely. `Transaction` (a `@Model`) never does.
+`TransactionRow` and `ImportSummary` are plain `Sendable` structs — value types cross the actor boundary safely. `Transaction` (a `@Model`) never does. This actor has no dedup logic; for duplicate-skip tests, see `import-hash-dedup.md`.
 
 ## Rules
 
