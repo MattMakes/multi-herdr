@@ -14,7 +14,7 @@ The gameplay framework is the set of classes the engine spawns for you — `AGam
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -330,7 +330,7 @@ Debug display: `uint8 bShowHUD:1` gates all drawing and is toggled by the `ShowH
 
 ## Damage without GAS
 
-Engine damage is one virtual plus four `UGameplayStatics` entry points. Use it when you do not have GAS; attributes, execution calculations and cues belong to `ue-gameplay-abilities`.
+Engine damage is one virtual plus four `UGameplayStatics` entry points. Use it when you do not have GAS; attributes, execution calculations and cues belong to `ue-gameplay-abilities`. Before you write damage code, check whether the project uses GAS: the `.uproject` enables the `GameplayAbilities` plugin, the code has a `UAbilitySystemComponent`, or `.agents/ue-project-context.md` says so. If it does, send damage through gameplay effects with `ue-gameplay-abilities` and do not add a second damage path here.
 
 ```cpp
 // Dealing damage - server authority only. Needs Kismet/GameplayStatics.h.
@@ -483,10 +483,10 @@ Seamless travel runs in two legs (current map → transition map → destination
 
 ## Related Skills
 
-- `ue-gameplay-abilities` — GAS attributes, gameplay effects and ability-driven damage, the alternative to
+- `ue-gameplay-abilities` — GAS attributes, gameplay effects and ability-driven damage, the alternative to the engine damage path in "Damage without GAS" when the project uses GAS
 - `ue-networking-replication` — `DOREPLIFETIME` conditions, `COND_*`, RPC rules, push model, Iris (Beta in 5.8)
 - `ue-character-movement` — `UCharacterMovementComponent`, movement modes, `PhysCustom`, prediction, Mover
-- `ue-gameplay-cameras` — `APlayerCameraManager`, view targets and blends, camera modifiers, Gameplay
+- `ue-gameplay-cameras` — `APlayerCameraManager`, view targets and blends, camera modifiers, Gameplay Camera System (Experimental in 5.8)
 - `ue-input-system` — Enhanced Input mapping contexts, input actions, modifiers and triggers
 - `ue-actor-component-architecture` — actor lifecycle, components, attachment, tick groups
 - `ue-cpp-foundations` — `UCLASS`/`UPROPERTY`/`UFUNCTION` specifiers, `TObjectPtr`, the subsystem table

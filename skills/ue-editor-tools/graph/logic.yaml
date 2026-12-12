@@ -127,7 +127,16 @@ skill_links:
     target: ue-editor-scripting
     class: informational
     reason: "ue-editor-scripting also automates the Unreal Editor, but through scripting instead of C++ editor modules."
+  - type: composes_with
+    target: ue-build-verify
+    class: informational
+    reason: "the Verify section builds the editor and game targets with ue-build-verify."
 topics:
+  - id: verify
+    title: "Verify an editor extension"
+    triggers: ["check a detail customization in the editor", "game target builds without editor modules", "undo restores state"]
+    summary: "Run the matching checklist, build the editor and game targets with ue-build-verify, open the editor and check each extension where a user sees it, undo each action, and check shutdown for errors and paired Unregister calls."
+    source: {file: SKILL.md, section: Verify}
   - id: editor-module-setup
     title: "Editor module setup and lifecycle"
     triggers: ["Type Editor module", "LoadingPhase PostEngineInit", "StartupModule ShutdownModule", "IMPLEMENT_MODULE"]

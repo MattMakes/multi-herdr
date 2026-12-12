@@ -169,7 +169,7 @@ topics:
   - id: damage-no-gas
     title: "Damage without GAS"
     triggers: ["TakeDamage", "ApplyDamage", "ApplyRadialDamage", "FPointDamageEvent", "OnTakeAnyDamage"]
-    summary: "Four UGameplayStatics entry points feed the virtual TakeDamage; apply damage on the server only; delegates on AActor are the non-override path."
+    summary: "First check that the project does not use GAS; then four UGameplayStatics entry points feed the virtual TakeDamage; apply damage on the server only; delegates on AActor are the non-override path."
     source: {file: SKILL.md, section: Damage without GAS}
   - id: game-instance
     title: "GameInstance and accessor table"

@@ -141,7 +141,19 @@ skill_links:
     target: ue-niagara-effects
     when: ["a gameplay cue spawns a Niagara system"]
     reason: "cue notifies spawn the Niagara systems that ue-niagara-effects configures."
+  - type: composes_with
+    target: ue-ui-umg-slate
+    when: ["a HUD shows an attribute or reacts to a tag"]
+    reason: "the HUD widgets that bind to attribute-change delegates and tag events are owned by ue-ui-umg-slate."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "the Verify section builds and runs the automation tests with ue-build-verify before the PIE checks."
 topics:
+  - id: verify
+    title: "Verify a GAS change"
+    triggers: ["check GAS on a listen server and client", "showdebug abilitysystem", "ability cost and cooldown check"]
+    summary: "Build and test with ue-build-verify, then check in PIE with a listen server and 1 client: init on both sides and after respawn, commit and end paths, attribute and tag replication, stacking, cues, and showdebug abilitysystem."
+    source: {file: SKILL.md, section: Verify}
   - id: gas-architecture
     title: "GAS architecture"
     triggers: ["GameplayAbilities plugin", "Build.cs GameplayTasks", "five GAS pillars"]

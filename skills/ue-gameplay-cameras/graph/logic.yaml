@@ -110,7 +110,15 @@ skill_links:
     target: godot-camera-system
     class: informational
     reason: "both cover camera follow, shake and blends, but godot-camera-system targets Godot nodes and this skill targets Unreal 5.8 classes."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "the Verify section builds and runs the automation tests with ue-build-verify before the PIE checks."
 topics:
+  - id: verify
+    title: "Verify a camera setup"
+    triggers: ["check the camera in PIE", "ShowDebug Camera", "camera works for each client"]
+    summary: "Build and test with ue-build-verify, check the view target with ShowDebug Camera, test collision, pitch limits, blends, shakes and modifiers, check the Gameplay Camera System director and rig with the debug categories, and check each client's camera."
+    source: {file: SKILL.md, section: Verify}
   - id: stack-choice
     title: "Classic stack or Gameplay Camera System"
     triggers: ["which camera stack", "Gameplay Cameras is Experimental", "mix classic and plugin cameras"]

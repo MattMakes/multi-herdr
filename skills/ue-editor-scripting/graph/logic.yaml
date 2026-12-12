@@ -53,6 +53,18 @@ triggers:
     when: "a run finished and its result must be judged from exit code, -abslog and the marker"
     depth: 2
     source: {file: references/commands.md, section: Exit status and logs}
+  - phrase: "script needs the full editor, not a commandlet"
+    when: "an editor-only system the script needs starts only with the full editor"
+    depth: 2
+    source: {file: references/commands.md, section: "Form 2: full editor start"}
+  - phrase: "delete an asset only after a reference check"
+    when: "an asset must be deleted or consolidated and other assets may still refer to it"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "editor Python call missing on this engine version"
+    when: "a call of the Experimental Python API is absent at run time or the engine is newer than 5.8"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
 skill_links:
   - type: depends_on
     target: ue-project-context
@@ -127,7 +139,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: run-headless
         when: "the change script is written"
-        do: "Run UnrealEditor-Cmd with -run=pythonscript, -unattended -nullrhi -nosplash -stdout and -abslog in the background; load the level first when the script works on actors."
+        do: "Run UnrealEditor-Cmd with -run=pythonscript, -unattended -nullrhi -nosplash -stdout and -abslog in the background; load the level first when the script works on actors; use the full editor start with -ExecutePythonScript only when the script needs a system that starts with the full editor."
         check: "exit code 0, the -abslog file has the marker, and it has 0 LogPython: Error lines"
         needs: [write-change-script, lock-assets]
         source: {file: SKILL.md, section: Workflow}

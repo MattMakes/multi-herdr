@@ -502,4 +502,4 @@ Data that must survive level transitions?
 
 ## Movement Modes
 
-`EMovementMode` (`MOVE_None`, `MOVE_Walking`, `MOVE_NavWalking`, `MOVE_Falling`, `MOVE_Swimming`, `MOVE_Flying`, `MOVE_Custom`) and everything about `UCharacterMovementComponent` — custom modes, `PhysCustom` (call `Super::PhysCustom(DeltaTime, Iterations)` first), root motion, network prediction and `FMovementBaseInterfaceData` — belong to `ue-character-movement`.
+`EMovementMode` and everything else about `UCharacterMovementComponent` (custom modes, `PhysCustom`, root motion, network prediction, movement bases) belong to `ue-character-movement`. This file lists none of those facts, so that they are kept in 1 place.
