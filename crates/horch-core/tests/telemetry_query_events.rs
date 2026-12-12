@@ -1310,3 +1310,32 @@ fn skill_step_reports_come_from_a_migrated_task_ledger() {
         ("T-1", "write-test", "done")
     );
 }
+
+#[test]
+fn a_skills_read_row_names_the_skill_and_the_file_it_read() {
+    use horch_core::telemetry::skill_loads::SkillLoadRecord;
+    let row = SkillLoadRecord::skills_read("tdd", "references/guide.md");
+    assert_eq!(
+        (row.skill.as_str(), row.file.as_str(), row.source.as_str()),
+        ("tdd", "references/guide.md", "skills_read")
+    );
+}
+
+#[test]
+fn the_skill_load_log_keeps_the_month_whose_last_day_is_the_retention_cutoff() {
+    use horch_core::telemetry::skill_loads::{append, SkillLoadRecord};
+    let state = tempfile::tempdir().unwrap();
+    let at = |ts: &str| SkillLoadRecord {
+        ts: ts.into(),
+        ..SkillLoadRecord::skills_read("tdd", "SKILL.md")
+    };
+    append(state.path(), &at("2025-09-15T00:00:00Z")).unwrap();
+    append(state.path(), &at("2025-10-15T00:00:00Z")).unwrap();
+    append(state.path(), &at("2026-12-05T00:00:00Z")).unwrap();
+    let dir = state.path().join("telemetry");
+    assert!(!dir.join("skill-loads-2025-09.jsonl").exists());
+    assert!(
+        dir.join("skill-loads-2025-10.jsonl").exists(),
+        "2025-10-31 is 400 days before 2026-12-05"
+    );
+}
