@@ -9,7 +9,7 @@ The complexity-sweep finish step runs the project's analyzer on every function t
 
 ## 1. Workflow
 
-1. Run `horch ledger complexity`. Exit 0 means no findings. Exit 1 means findings. Exit 2 means no analysable file.
+1. Run `horch ledger complexity`. Exit 0 means no findings. Exit 1 means findings. Exit 2 means no analysable file: your diff changes no file that an analyzer reads, and the finish step does not apply. On exit 2, go to step 7.
 2. Read every finding. The finish note shows at most 10. Fix all of them, not only the 10 that finish displays.
 3. For each finding, confirm that its line is a function definition in your diff. If the line is a comment, a call or an expression, the parser is wrong. Report it to the orchestrator with the file, the line and the metric. Do not rewrite the code.
 4. Pick the matching shape in section 2. Use the threshold from the nearest config, not a remembered number.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ddd-define
-source_digest: "sha256:a8537f766887fdc5f5d088f9ca5e5ccaa4dbfffb322dc71671735a08ff3e3446"
+source_digest: "sha256:ba94792d4c4e2fd32f91ce019b0d9d981bf68d9c5714a6189e8be6ac58520bf7"
 kind: workflow
 intent: >-
   Step 08 of the DDD chain, after ddd-balance and DDD Gate 2. Write 1 Bounded
@@ -183,8 +183,3 @@ scenes:
         check: "the summary names the paths written and the next step"
         needs: [render-stamp-validate]
         source: {file: SKILL.md, section: "4. Write, validate, mark (`single` and `merge`; modes.md §4)"}
-findings:
-  - code: other
-    severity: medium
-    detail: "Merge mode step 4 marks the step before ddd validate, while single mode validates before marking; the order of the 2 gates differs between modes."
-    target: merge-partials

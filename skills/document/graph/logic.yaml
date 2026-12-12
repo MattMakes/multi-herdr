@@ -1,6 +1,6 @@
 schema_version: 1
 skill: document
-source_digest: "sha256:1ea1802f368f0153b1fbd86abc2097075c03ed6020df9413021dbd6cec81aeb5"
+source_digest: "sha256:9d6f47997cbc337f1a1bab8369dca511f8ea3126f214f51de714805a27fdd14a"
 kind: procedure
 intent: >-
   Write or update project documentation (README, docs page, architecture note,
@@ -115,8 +115,8 @@ scenes:
     steps:
       - id: validate-links-commands
         when: "the artifact is written"
-        do: "Validate file links and commands against the current project; run safe representative commands where practical; compare examples with real defaults, flag syntax, errors and public behavior."
-        check: "every file link resolves, every run command exits as documented, and each command that did not run is listed"
+        do: "Validate file links and commands against the current project; run each safe documented command (changes nothing outside the working tree and build output, needs no secret, no deploy, publish, message or delete); compare examples with real defaults, flag syntax, errors and public behavior."
+        check: "every file link resolves, every run command exits as documented, and the conclusion lists each command that did not run as <command>: <reason>"
         needs: [write-artifact]
         report_skip_reason: true
         source: {file: SKILL.md, section: Document}
@@ -145,16 +145,3 @@ scenes:
         check: "the worker result names the artifact path and each material gap, or says there are none"
         needs: [validate-links-commands]
         source: {file: SKILL.md, section: Document}
-findings:
-  - code: other
-    severity: medium
-    detail: "The description names edits to documentation and changed commands, but the body also covers writing a new artifact at ai_docs/docs/project.md when no location exists; the description does not announce that branch."
-    target: write-artifact
-  - code: unannounced_branch
-    severity: low
-    detail: "The Worker coordination section sets a branch for ambiguity (horch tell orchestrator) that the description does not mention."
-    target: ask-orchestrator
-  - code: other
-    severity: low
-    detail: "Step 6 says to run safe representative commands where practical but gives no rule for which commands are safe, and the skill gives no format for the list of commands that did not run."
-    target: validate-links-commands

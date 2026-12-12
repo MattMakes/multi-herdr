@@ -1,6 +1,6 @@
 schema_version: 1
 skill: improve-codebase-architecture
-source_digest: "sha256:bd435af75c4a9017b431d9710c8bef398103c60c61b325d6c9a555d8a93ca5c1"
+source_digest: "sha256:8d49123fa424c6f3bc4390f1e3d74717996a991d36bd2c4bbfe9ffaa290ee4b5"
 kind: workflow
 intent: >-
   Find shallow modules in a codebase and propose deepening refactors. The worker
@@ -33,6 +33,10 @@ triggers:
     source: {file: SKILL.md, section: "3. Question loop"}
   - phrase: "explore alternative interfaces for the deepened module"
     when: "the shape of the deepened module has several plausible interfaces"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Question loop"}
+  - phrase: "deepened module named after a concept not in the glossary"
+    when: "the question loop names or sharpens a domain term that GLOSSARY.md lacks"
     depth: 1
     source: {file: SKILL.md, section: "3. Question loop"}
   - phrase: "render a before/after diagram in the report"
@@ -110,16 +114,16 @@ scenes:
         source: {file: SKILL.md, section: "1. Explore"}
       - id: classify-dependencies
         when: "a candidate survives the deletion test"
-        do: "Classify its dependencies with the categories in codebase-design/DEEPENING.md. Find a caller that reaches each defect, or mark the defect latent."
+        do: "Classify its dependencies with the categories in DEEPENING.md of codebase-design (horch skills read codebase-design DEEPENING.md). Find a caller that reaches each defect, or mark the defect latent."
         check: "each candidate has a category tag and each defect has a caller or a latent mark"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "1. Explore"}
   - id: report
     type: ACT
-    goal: "Write the HTML report and ask which candidate to explore."
+    goal: "Write the HTML report."
     entry_conditions: ["candidates are classified"]
-    exit_conditions: ["the report file exists and the orchestrator received the pick question"]
+    exit_conditions: ["the report file exists"]
     steps:
       - id: write-report
         when: "candidates are classified"
@@ -135,11 +139,29 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "2. Present candidates as an HTML report"}
-      - id: ask-which-candidate
+  - id: verify-report
+    type: VERIFY
+    goal: "Prove the report is complete and reads without the CDN."
+    entry_conditions: ["the report file is written"]
+    exit_conditions: ["every card has its 6 parts and every diagram has a fallback paragraph"]
+    steps:
+      - id: verify-report-file
         when: "the report file is written"
+        do: "Read the file back: 1 card per candidate with the 6 parts, a p class fallback under each diagram, card text in plain HTML outside script and pre class mermaid blocks, and a Top recommendation section. Fix each miss and read it again."
+        check: "the count of fallback paragraphs equals the count of diagrams and no card part is missing"
+        needs: [write-report]
+        source: {file: SKILL.md, section: "2. Present candidates as an HTML report"}
+  - id: ask
+    type: ACT
+    goal: "Ask which candidate to explore and settle its open decisions."
+    entry_conditions: ["the report is verified"]
+    exit_conditions: ["the orchestrator picked a candidate"]
+    steps:
+      - id: ask-which-candidate
+        when: "the report file is verified"
         do: "Send 1 QUESTION to the orchestrator with the report path and the candidates by name and strength: Which of these would you like to explore? Then wait."
         check: "the orchestrator named a candidate"
-        needs: [write-report]
+        needs: [verify-report-file]
         source: {file: SKILL.md, section: "2. Present candidates as an HTML report"}
       - id: run-question-loop
         when: "the orchestrator picked a candidate"
@@ -151,7 +173,7 @@ scenes:
         source: {file: SKILL.md, section: "3. Question loop"}
       - id: explore-alternative-interfaces
         when: "the shape of the deepened module is open"
-        do: "Read the skill codebase-design and use codebase-design/DESIGN-IT-TWICE.md."
+        do: "Read the skill codebase-design and use its DESIGN-IT-TWICE.md (horch skills read codebase-design DESIGN-IT-TWICE.md)."
         check: "at least 2 interface shapes are compared in the report or the question"
         needs: [ask-which-candidate]
         optional: true
@@ -187,20 +209,3 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "3. Question loop"}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "The body has no VERIFY step: nothing checks that the report opens as plain HTML without the CDN or that every card has the 6 required parts."
-    target: write-report
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not mention the question loop, the ADR offer or the glossary update that follow the report."
-    target: run-question-loop
-  - code: dead_skill_ref
-    severity: low
-    detail: "SKILL.md names the files codebase-design/DEEPENING.md and codebase-design/DESIGN-IT-TWICE.md; this bundle does not hold them, so the check depends on the codebase-design skill having these files."
-    target: classify-dependencies
-  - code: other
-    severity: low
-    detail: "HTML-REPORT.md says to put a fallback paragraph under each diagram, but SKILL.md does not list it among the card parts."
-    target: write-report

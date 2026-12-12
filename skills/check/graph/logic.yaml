@@ -1,6 +1,6 @@
 schema_version: 1
 skill: check
-source_digest: "sha256:c744d113290efafe20c666c692050a4d3622e49b8688bdf683bf06d6b25fcdf3"
+source_digest: "sha256:9410cf3ac2877aa50eec82dc55e61ceb73ce4d507a5384503c105cf3fd0b0c60"
 kind: procedure
 intent: >-
   Establish with direct evidence whether delivered work meets its plan: map
@@ -19,6 +19,10 @@ triggers:
     source: {file: SKILL.md}
   - phrase: "review-only verification without edits"
     when: "the task is a review and edits are not authorized"
+    depth: 1
+    source: {file: SKILL.md, section: Check}
+  - phrase: "fix defects found by verification when fixes are authorized"
+    when: "verification finds a missing or failed requirement and the brief authorizes fixes"
     depth: 1
     source: {file: SKILL.md, section: Check}
   - phrase: "implementation check report"
@@ -111,17 +115,8 @@ scenes:
     steps:
       - id: write-report
         when: "the checks and scope comparison are done"
-        do: "Write the assigned report or ai_docs/reports/YYYY-MM-DD-implementation-check.md with the requirement/evidence/status table, deviations, missing items, results and risks."
-        check: "the report file exists and ends with verified complete or a list of outstanding requirements"
+        do: "Write the requirement/evidence/status table, deviations, missing items, results and risks: in the file the brief names; else in ai_docs/reports/YYYY-MM-DD-implementation-check.md when verification is the assigned task; else, for a self-check before DONE or horch ledger finish, in the DONE summary."
+        check: "the report ends with verified complete or a list of outstanding requirements, in the file or the DONE summary that the rule selects"
         needs: [compare-scope]
         report_skip_reason: true
         source: {file: SKILL.md, section: Check}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "Step 6 always writes a report file under ai_docs/reports/, but fleet briefs that only need a horch done summary give no rule for when the file may be skipped."
-    target: write-report
-  - code: unannounced_branch
-    severity: low
-    detail: "The review-only branch (findings without edits) and the authorized-fix branch are not in the description."
-    target: fix-or-route-defects

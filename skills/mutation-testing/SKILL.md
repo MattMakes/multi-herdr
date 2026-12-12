@@ -39,7 +39,7 @@ To judge tests that exist already, use `test-oracle-audit`. For the Rust tool, u
 
 3. **Choose the mutations.** Take both kinds:
    - Generic: what a tool generates (replace a body with a default, swap an operator, delete a branch).
-   - Semantic: what the tool cannot generate and the design makes likely. See [references/semantic-mutations.md](references/semantic-mutations.md).
+   - Semantic: what the tool cannot generate and the design makes likely. See [references/semantic-mutations.md](references/semantic-mutations.md). Use the section whose heading names the boundary of step 1: a value written and read back, a field-by-field copy, layers, defaults, errors, a check that must refuse, child processes, calls, concurrency, or ranges. A boundary that fits 2 headings takes the mutations of both.
    Start with the strongest: delete the block, or return the default. If that survives, a finer mutation on the same lines adds nothing yet. One mutation per line is enough; more on the same line nearly always get the same result. Check: each mutation is named in words another engineer could apply.
 
 4. **Run the existing tests on each mutation first.** A mutation that an existing test kills at an assertion needs no new test. Record it and move on. Check: you know which mutations survive today.
@@ -60,7 +60,7 @@ To judge tests that exist already, use `test-oracle-audit`. For the Rust tool, u
 
 7. **Check that the test is not fitted to the mutation.** The test must not know the mutation exists. It would still pass after a refactor that keeps the behaviour, and it holds for inputs other than the one you tried. Check: the test reads as a statement of the claim from step 2.
 
-8. **Triage what survives.** Each survivor is one of: a missing test (write it), equivalent, unproductive, or a finding about the product. See [references/triage.md](references/triage.md). Stop after 3 honest attempts on one mutant, classify it, and say why.
+8. **Triage what survives.** Each survivor is one of: a missing test (write it), equivalent, unproductive, or a finding about the product. See [references/triage.md](references/triage.md). Stop after 3 honest attempts on one mutant, classify it, and say why. When you cannot choose between a missing test and equivalent, classify it as undecided and record what you tried. When a survivor is equivalent, check once whether the mutated code is redundant. Report redundant code as a finding, and do not remove it in a testing task.
 
 9. **Leave the record.** See "The record" below.
 

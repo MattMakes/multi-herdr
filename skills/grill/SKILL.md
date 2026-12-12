@@ -54,6 +54,10 @@ of the area, when they exist. A decision already recorded there is settled.
   hard to reverse or easy to reverse.
 - Use the question tool of your harness when it has one. Otherwise write the
   question as plain text and end your turn.
+- A worker with no channel to the operator sends the question with
+  `horch tell orchestrator "[<role>] QUESTION: ..."`, with the same
+  recommendation and reason. Until the answer arrives, treat that decision
+  as section 7 says.
 
 When an answer shows that an earlier decision was wrong, change that decision
 in the file and say so.
@@ -113,14 +117,22 @@ Write module names, not file paths. Use the words of the glossary.
 ## 6. When to stop
 
 Stop when each open question is one the spec writer can settle from the code
-and this file. Then:
+and this file. Test each open question: it passes when the code, a recorded
+decision or a decision in the file gives its answer. It fails when its answer
+needs intent, scope, a priority, taste or a trade-off (section 1). Stop when
+0 open questions fail. Then:
 
 1. Read the file back once. Fix a decision that contradicts another one.
 2. End the file with the line `Write the spec to docs/specs/<slug>.md.`
 3. Tell the operator the path and the count of decisions. Ask the operator
    to confirm that the brief is what they mean. Do not act on the brief
    before that answer, except when the operator is absent (below).
-4. Go on to the Spec step of "From a rough idea to tickets".
+4. Go on to the Spec step of "From a rough idea to tickets" in the
+   orchestrator briefing: run `horch ledger task "Write the spec <slug>"
+   --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none`,
+   then run the `horch spawn` line that it prints. A worker that ran this
+   interview does not queue tasks: it reports the brief path and the count
+   of decisions to the orchestrator instead.
 
 Do not stop early because the list is long. Do not continue past the stop
 rule: each extra question costs the operator time.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-codebase
-source_digest: "sha256:c6e9c480121bb1c45ed13b9ed6f39b45a62310f18733fda8501a6422a223770f"
+source_digest: "sha256:308fc581430cdd4f0d93009b6201a3a8d6c2e8d4c85e5c43d4e0a980770a35e0"
 kind: procedure
 intent: >-
   Explain how an existing codebase works and where its components connect,
@@ -86,7 +86,7 @@ scenes:
         source: {file: SKILL.md, section: Research Codebase}
       - id: capture-evidence
         when: "a claim is substantial"
-        do: "Attach a current file:line reference to each substantial claim; mark observed runtime, code-derived and unanswered items; for external documentation use an authoritative source and keep its URL."
+        do: "Attach a current file:line reference to each substantial claim; start each claim with [observed], [code] or [unknown]; for external documentation use an authoritative source and keep its URL."
         check: "each substantial claim has a file:line or URL, and unknowns are listed"
         needs: [follow-definitions]
         source: {file: SKILL.md, section: Research Codebase}
@@ -104,9 +104,21 @@ scenes:
     steps:
       - id: write-document
         when: "the synthesis is ready"
-        do: "Write to the assigned artifact path or ai_docs/research/YYYY-MM-DD-topic.md with scope, revision examined, concise answer, component map, detailed findings, evidence and unknowns; use commit permalinks only when the content exists at that commit."
-        check: "the file exists and holds all 7 sections"
+        do: "Write to the assigned artifact path or ai_docs/research/YYYY-MM-DD-topic.md with scope, revision examined, concise answer, component map, detailed findings, evidence and unknowns; use commit permalinks only when the content exists at that commit; put requested improvements in a last section Proposed improvements."
+        check: "the file exists and holds all 7 sections, and proposals appear only under Proposed improvements"
         needs: [synthesize]
+        source: {file: SKILL.md, section: Research Codebase}
+  - id: verify
+    type: VERIFY
+    goal: "Prove each file:line reference is current."
+    entry_conditions: ["the document is written"]
+    exit_conditions: ["every reference shows what its claim says"]
+    steps:
+      - id: verify-references
+        when: "the document is written"
+        do: "Open each file:line reference and confirm the line shows what the claim says; fix or remove each one that does not; record the count checked."
+        check: "the count of references checked equals the count in the document and none is stale"
+        needs: [write-document]
         source: {file: SKILL.md, section: Research Codebase}
   - id: recover
     type: RECOVER
@@ -131,21 +143,5 @@ scenes:
         when: "the document is written"
         do: "Return the direct answer and the artifact location; append follow-up findings to the same document when they extend the question."
         check: "the report holds the answer and the document path"
-        needs: [write-document]
+        needs: [verify-references]
         source: {file: SKILL.md, section: Research Codebase}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step re-reads each file:line reference after the document is written, so a stale or wrong reference is not caught."
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not mention appending follow-up findings to an existing document or the worker escalation branch."
-    target: escalate-blocker
-  - code: untriggered_step
-    severity: low
-    detail: "The proposed-improvements branch has no step: the body says to keep proposals separate but gives no section name for them."
-    target: write-document
-  - code: other
-    severity: low
-    detail: "The body does not say how to mark observed runtime behavior against code-derived behavior in the document."
-    target: capture-evidence

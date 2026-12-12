@@ -37,7 +37,7 @@ The task ticket names the mode. Other bounded-context workers can run at the sam
 2. Reconcile across contexts: module paths do not overlap and each sits inside its context's deployable; a shared package (`also_compiled_into`) is named once; every event one context publishes has a consumer-side handler, read model or policy in the consuming context's `design.md` §6, and every consumed event has a publisher; port and adapter names for the same external system agree; coined terms do not clash.
 3. Write `09-code/implementation-plan.md` from `references/templates/implementation-plan.md` and the slice proposals in `contexts/*.md` (Implementation plan in Method). Slice 0 is the walking skeleton and holds the architecture fitness test scaffold that step 07 Run 2 (`ddd balance final`) verifies and extends with per-boundary frozen-baseline rules: 1 test line per relationship in `decompose.json`, and the frozen baseline / new violations / shrink-only rule.
 4. Add each coined term under `## Coined by ddd-code` in `ddd/glossary.md`.
-5. `ddd code check <ddd-dir>` (fix errors), `ddd stamp <ddd-dir>/09-code/code.json`, `ddd mark --dir <ddd-dir> code done --mode auto` (`draft` when a blocking question remains), then `ddd validate <ddd-dir> --step code --no-notes` must show 0 errors.
+5. `ddd code check <ddd-dir>` (fix errors), `ddd stamp <ddd-dir>/09-code/code.json`, then `ddd validate <ddd-dir> --step code --no-notes` must show 0 errors, then `ddd mark --dir <ddd-dir> code done --mode auto` (`draft` when a blocking question remains). This is the order of single mode (Validate, then Mark).
 
 ### `single` — 1 bounded context, or a sequential run
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: trace
-source_digest: "sha256:62066c3dc94579344f0624cfe86eeb3d258836829c220b0cb3cfe918cca7d267"
+source_digest: "sha256:0bf6775312616bc602b04fb95c8e36f87237f729b90de5a652dc7fefa181efa1"
 kind: workflow
 intent: >-
   Trace 1 entry point (HTTP route, symbol, handler registration, CLI command or
@@ -62,7 +62,7 @@ scenes:
         source: {file: SKILL.md, section: Trace}
       - id: detect-stack
         when: "the entry point is known"
-        do: "Detect the language and framework from the project manifests; locate the actual route, symbol or registration with definition and reference navigation, or targeted text search if no plugin is installed."
+        do: "Detect the language and framework from the project manifests; locate the actual route, symbol or registration with an LSP tool of the harness (go to definition, find references), or with rg or grep text search when the harness has none or it finds nothing; install no plugin."
         check: "the notes name the language, the framework and the file and line of the entry point"
         needs: [resolve-entry-point]
         source: {file: SKILL.md, section: Trace}
@@ -110,11 +110,11 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Trace}
-  - id: finalize
-    type: FINALIZE
-    goal: "Write the trace document and report drift."
+  - id: write
+    type: ACT
+    goal: "Write the trace document."
     entry_conditions: ["the traced paths are recorded"]
-    exit_conditions: ["the trace file exists and drift is reported"]
+    exit_conditions: ["the trace file exists"]
     steps:
       - id: write-trace-doc
         when: "the downstream and error paths are recorded"
@@ -122,11 +122,29 @@ scenes:
         check: "the trace file exists and each claim has a source citation"
         needs: [trace-error-paths]
         source: {file: SKILL.md, section: Trace}
+  - id: verify-doc
+    type: VERIFY
+    goal: "Check the trace document against the code."
+    entry_conditions: ["the trace file exists"]
+    exit_conditions: ["each citation shows what the document says and no call is missing from the flow"]
+    steps:
+      - id: verify-trace-doc
+        when: "the trace file exists"
+        do: "Open each source citation and confirm it shows the step, rule or side effect the document gives it; walk the flow again from the entry point and confirm no call between 2 cited steps is missing; fix each mismatch and record the count checked."
+        check: "the count of citations checked equals the count in the document and no mismatch remains"
+        needs: [write-trace-doc]
+        source: {file: SKILL.md, section: Trace}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report drift."
+    entry_conditions: ["the trace document is verified"]
+    exit_conditions: ["drift is reported"]
+    steps:
       - id: report-drift
         when: "the parity comparison found a BREAK, MISSING or unexplained difference"
         do: "Report the drift to the orchestrator; do not change either implementation during the trace."
         check: "the report names each drift item, or the worker result says there is none"
-        needs: [compare-implementations, write-trace-doc]
+        needs: [compare-implementations, verify-trace-doc]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Trace}
@@ -143,16 +161,3 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Worker coordination}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step checks the finished trace document against the code; the body only asks for source citations and gives no re-read or spot-check step."
-    target: write-trace-doc
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names tracing and old-versus-new comparison; the worker coordination branch (horch tell orchestrator, no routine approval checkpoints) is not in the description."
-    target: ask-orchestrator
-  - code: other
-    severity: low
-    detail: "The body says to use available definition and reference navigation but names no plugin or tool, so the fallback to text search has no named trigger."
-    target: detect-stack

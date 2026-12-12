@@ -1,6 +1,6 @@
 schema_version: 1
 skill: design-system
-source_digest: "sha256:2ac8bc60c2ffafe012b94c7aabbabe19b0443512c23251a350be0873bfb6af4e"
+source_digest: "sha256:7a3f7677a42138a6ec4c63298ff381c7d022d1ed3308324d723bfc175a13e6c7"
 kind: workflow
 intent: >-
   Build 1 source of truth for visual decisions in code and prove it holds:
@@ -47,7 +47,7 @@ triggers:
   - phrase: "export tokens as W3C DTCG JSON or migrate flat values"
     when: "tokens must move to the DTCG format or from flat values to layers"
     depth: 2
-    source: {file: references/tokens.md, section: Token JSON (W3C DTCG)}
+    source: {file: references/tokens.md, section: [Token JSON (W3C DTCG), Migration from flat values]}
   - phrase: "style with high accessibility risk such as Neumorphism"
     when: "a chosen style is rated high or conditional and needs listed mitigations"
     depth: 2
@@ -114,7 +114,7 @@ scenes:
     steps:
       - id: generate-palette
         when: "seed colors are chosen"
-        do: "Run palette.py ramp with a seed per family, add pins for exact brand colors, and define primitives from tokens.md and font-pairings.md."
+        do: "Run python3 -I skills/design-system/scripts/palette.py ramp with a seed per family, add pins for exact brand colors, apply the Read warnings fix for each warning and run again, then define primitives from tokens.md and font-pairings.md."
         check: "the script exits 0, every ramp is monotonic, closest_delta_e is about 15 or more and primitives hold no meaning in their names"
         needs: [set-direction]
         source: {file: SKILL.md, section: Workflow}
@@ -126,8 +126,8 @@ scenes:
     steps:
       - id: define-semantic
         when: "primitives exist"
-        do: "Use the derived light and dark roles from palette.json and edit a role only for a written reason."
-        check: "palette.py check and the contrast table in tokens.md pass, including after a hand edit"
+        do: "Use the derived light and dark roles from palette.json and edit a role only for a written reason. On a palette.py check exit 1, fix the hand-edited role or change the seed and go back to generate-palette."
+        check: "python3 -I skills/design-system/scripts/palette.py check palette.json exits 0 and the contrast table in tokens.md passes, including after a hand edit"
         needs: [generate-palette]
         source: {file: SKILL.md, section: Workflow}
       - id: spec-components
@@ -145,7 +145,7 @@ scenes:
       - id: dark-mode
         when: "the required modes include dark"
         do: "Override semantic tokens only and follow the Dark mode rules of tokens.md."
-        check: "contrast and screenshots pass the Pre-delivery pass of ux-guidelines.md when a browser tool is available"
+        check: "palette.py check palette.json --modes dark exits 0; screenshots pass the Pre-delivery pass of ux-guidelines.md, or the report marks them unverified when no browser tool is available"
         needs: [wire-code]
         optional: true
         report_skip_reason: true
@@ -180,24 +180,3 @@ scenes:
         check: "every DESIGN.md value matches the code, a new screen can be built from it alone and the record names a failing-capable test for each contract"
         needs: [review-checklist]
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits palette pins, palette.py derive, DTCG token JSON, flat-value migration and the theme record, which sit 2 links deep in references."
-    target: references/tokens.md
-  - code: missing_verify
-    severity: low
-    detail: "Step 7 (dark mode) has a check that depends on a browser tool and gives no fallback when none is available."
-    target: dark-mode
-  - code: untriggered_step
-    severity: low
-    detail: "Step 3 says the script exits 0 but never gives the command; the command appears only in references/palette-generation.md."
-    target: generate-palette
-  - code: dead_command_ref
-    severity: low
-    detail: "The review checklist names palette.py check without the path scripts/palette.py; a worker must read palette-generation.md to find python3 -I skills/design-system/scripts/palette.py."
-    target: review-checklist
-  - code: other
-    severity: medium
-    detail: "No step says what to do when palette.py check exits 1 or a ramp is not monotonic; the recovery lives in the Read warnings section of palette-generation.md only."
-    target: define-semantic

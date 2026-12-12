@@ -1,6 +1,6 @@
 schema_version: 1
 skill: mutation-testing
-source_digest: "sha256:cf739942170f107713b538e5434d2fff7c33712dcb265f8d000b02fdcec5f1e1"
+source_digest: "sha256:4302b8eee3fbba724374fd696c81c34c7aa0ccc8c44f191c18316e77d64f5b40"
 kind: procedure
 intent: >-
   Prove that a test can fail: apply 1 small deliberate fault (a mutation) to
@@ -38,6 +38,10 @@ triggers:
     when: "the fault is one a mutation tool cannot generate, such as a lost field, a swapped layer or a check that fails open"
     depth: 1
     source: {file: references/semantic-mutations.md, section: Mutations to write by hand}
+  - phrase: "commit order when the task allows a fix"
+    when: "a new test fails on the unchanged code and the task allows fixing the product"
+    depth: 1
+    source: {file: SKILL.md, section: Rules that do not bend}
   - phrase: "decide if a survivor is equivalent or unproductive"
     when: "a survivor may be equivalent, unproductive (log text, capacity hint, timing constant) or a product finding"
     depth: 1
@@ -98,11 +102,11 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: pick-semantic-mutation
         when: "the boundary is a file or message round trip, a copy or merge, layers, defaults, errors, a refusing check, environment, calls, concurrency or ranges"
-        do: "Read the section for that boundary and apply its hand-written mutations 1 at a time."
+        do: "Read the section whose heading names the boundary of the scope step (both sections when 2 fit) and apply its hand-written mutations 1 at a time."
         check: "each chosen semantic mutation comes from the matching section"
         needs: [choose-mutations]
         optional: true
-        source: {file: references/semantic-mutations.md, section: Mutations to write by hand}
+        source: {file: SKILL.md, section: Workflow}
       - id: run-existing-tests
         when: "the mutations are chosen"
         do: "Run the existing tests on each mutation first; record a mutation that an existing test kills at an assertion and move on."
@@ -154,7 +158,7 @@ scenes:
     steps:
       - id: classify-survivor
         when: "a mutant survives"
-        do: "Classify it as missing test, equivalent, unproductive or product finding; after 3 honest attempts record it as undecided with what you tried."
+        do: "Classify it as missing test, equivalent, unproductive or product finding; after 3 honest attempts record it as undecided with what you tried; for an equivalent survivor check once for redundant code and report it as a finding without removing it."
         check: "each survivor has a class and a reason that another engineer can check"
         needs: [prove-kill]
         optional: true
@@ -173,16 +177,3 @@ scenes:
         needs: [prove-kill]
         report_skip_reason: true
         source: {file: SKILL.md, section: The record}
-findings:
-  - code: other
-    severity: medium
-    detail: "The description says nothing of the hand-written semantic mutations, which only references/semantic-mutations.md holds, and step 3 does not name a trigger for choosing a boundary section."
-    target: pick-semantic-mutation
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the order of commits when a fix is allowed; the body says the fix is its own commit after the failing test."
-    target: new-test-fails-unchanged
-  - code: other
-    severity: low
-    detail: "Step 8 says to stop after 3 attempts per mutant but SKILL.md gives no rule for equivalent survivors that show redundant code beyond the reference's note to report them."
-    target: classify-survivor

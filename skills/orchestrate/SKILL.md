@@ -10,14 +10,14 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 ## 0. Run the work through the task ledger
 
 1. Before planning, check `horch ledger status` for active runs, spawn notes for live orchestrators, and open project PRs. Read `horch ledger unfinished` and discuss each item with the operator. Past work that never landed is either reopened (`horch ledger reopen`) or dismissed with a reason (`horch ledger dismiss`).
-2. Vet each idea with the operator. A vetted idea becomes a spec and a ticket map (§1-§2, and "From a rough idea to tickets" in the briefing).
-3. Do the review gate.
+2. Vet each idea with the operator. A vetted idea becomes a spec and a ticket map (§1-§2, and "From a rough idea to tickets" in the orchestrator briefing).
+3. Run the briefing's "Review gate" on the spec and the map.
 4. Create the run once: `horch ledger run new <slug> [--check "<cmd>"]`. It makes the run branch every task lands on. A task with no check lands only if its ticket says `**Check:** none`. Without `--check`, `run new` prints the stack check for the project; the table is in `references/stack-checks.md`.
 5. Check the map with `horch ledger add-map --dry-run <MAP.md>`, then queue it with `horch ledger add-map <MAP.md>`. The ledger works out what can run together.
 6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`, then run the spawn line it prints.
 7. Spawn what `horch ledger plan-workers` says, with no task text: `horch spawn <persona>`. Each worker claims its own task. Never type a task into a worker.
 8. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. Act on each list of the heartbeat each 10 minutes as the briefing says. `horch ledger status` exits 0 only when the run is settled.
-9. A worker is done only after `horch ledger finish` passed every step of its run (set by --verify; full: check, comment-, code- and complexity-sweep, recheck, land, PR, safe cleanup). Accept no DONE that skipped 1. finish spawns the code-sweep reviewers itself; do not spawn them.
+9. A worker is done only after `horch ledger finish` passed every step of its run (§5). finish spawns the code-sweep reviewers itself; do not spawn them.
 10. Stop a worker only with `horch ledger stop <worker> "<reason>"`. It signals the PIDs the ledger recorded, never a name or a pattern.
 11. Close a settled run: `horch ledger run gate`, the operator merges the run PR, then `horch ledger run close [--pr-declined|--abandon "<reason>"]`.
 
@@ -54,7 +54,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
    - Free, and trains on input: `opencode-ultra`, `opencode-pickle`, `opencode-lightning`. Public and open-source work only. Never proprietary source, credentials, customer data, or unreleased plans.
    - Local: `pi`. Use for anything that must not leave the machine.
 4. Effort is set per teammate in its frontmatter. `horch spawn <teammate> --effort <level>` overrides it for one spawn: raise it for a fix that already failed review, lower it for a mechanical task. For a different kind of reasoning, spawn a stronger teammate instead.
-5. For ledger add and ticket maps, Codex fleet_write permits project/.git writes and network; plan mode only reads.
+5. Give Codex a writing ticket only in fleet_write mode (project/.git, network); plan mode only reads.
 6. The top tier is reserved. `horch spawn` refuses Fable and Astra for any worker but the 2 council seats (§10). Add `--model fable` ONLY when the operator asks; say so in the spawn report.
 7. Select a phase with `--phase research|plan|implementation|validation` when the assignment differs from the teammate's default.
 8. Review a risky change with the other vendor. `codex-reviewer` reviews Claude-built work; `architect-reviewer` or `qa-engineer` review Codex-built work. A second model family shares fewer blind spots with the author. A ticket's `**Review:**` sets the code-sweep rounds: none 0, light 1, full up to 3.
@@ -71,7 +71,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 5. Verify a DONE
 
 1. Read the summary the worker sent.
-2. Read `horch ledger steps T-<n>` and its evidence. Do not re-run the tests.
+2. Read `horch ledger steps T-<n>` and its evidence. Accept no DONE that skipped a step it lists (set by --verify). Do not re-run the tests.
 3. Read the worker's diff. Confirm it touched only its ticket's files.
 4. Run `horch sessions` to confirm the ledger holds the summary.
 5. Copy the gotchas and decisions from that summary into the next unit's `PRIOR WORK`.
@@ -110,7 +110,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 4. Use `visual-prototyper` before the director locks a direction, when the client must react to images, or when the work needs generated hero or mood art. Its output is a prototype, not production code.
 5. Use `designer` for an application's flows, states, copy and accessibility, and `design-director` for the look and feel.
 6. Never send unreleased brand work, client assets or unannounced product designs to an `opencode-*` teammate.
-7. For a rendered video, follow `references/video-pipeline.md` with the `video-*` teammates.
+7. For a rendered video, follow `references/video-pipeline.md` with the `video-*` teammates. Units are `ledger task` one-offs.
 
 ## 10. Creative work
 

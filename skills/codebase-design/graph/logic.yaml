@@ -1,6 +1,6 @@
 schema_version: 1
 skill: codebase-design
-source_digest: "sha256:46bcf1bd0d8befd04de6385ab5eb8e6d34a008897037096169f44c253a6f45d7"
+source_digest: "sha256:22809fc37da46aaf4f35a13df15ffee3513e3cfd7856d1fac1de0d53352ccf20"
 kind: reference
 intent: >-
   Design deep modules: a lot of behaviour behind a small interface, placed at a
@@ -119,20 +119,3 @@ topics:
     triggers: ["design the interface twice", "radically different interfaces", "ask workers for designs", "hybrid design"]
     summary: "3 steps: frame the problem space, send 1 QUESTION to the orchestrator for 2 or more workers with different constraints, then compare designs and give 1 recommendation."
     source: {file: DESIGN-IT-TWICE.md, section: Process}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description names adding modules, splitting files, moving seams and mocking internals. It does not name the deepening procedure in DEEPENING.md or the parallel-worker design procedure in DESIGN-IT-TWICE.md."
-    target: SKILL.md
-  - code: dead_command_ref
-    severity: low
-    detail: "DESIGN-IT-TWICE.md tells the worker to include GLOSSARY.md vocabulary in each brief. The skill does not ship a GLOSSARY.md, so the file exists only in projects that own one."
-    target: DESIGN-IT-TWICE.md
-  - code: other
-    severity: low
-    detail: "DESIGN-IT-TWICE.md step 1 says to put the problem-space explanation in the QUESTION: of Step 2, and step 2 says the worker brief is independent of it. The order of the 2 texts in the message is not stated."
-    target: DESIGN-IT-TWICE.md
-  - code: other
-    severity: low
-    detail: "SKILL.md is a glossary and a set of principles with no verify step. DESIGN-IT-TWICE.md has no step that checks each worker returned all 5 output items."
-    target: DESIGN-IT-TWICE.md

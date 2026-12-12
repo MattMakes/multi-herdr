@@ -1,6 +1,6 @@
 schema_version: 1
 skill: complexity-sweep
-source_digest: "sha256:4f46e910553ed88922394334b1e20af5e11b9b21164aca54677cdcb8b6df6270"
+source_digest: "sha256:6a21a45e90632ca0f46478dacd1bd03618a4877dfe57c8bd79e233ca1438011b"
 kind: workflow
 intent: >-
   Clear every complexity finding on a change by refactoring to a named shape
@@ -18,6 +18,14 @@ triggers:
     when: "horch ledger finish stops at the complexity-sweep step"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "report a parser defect instead of a rewrite"
+    when: "a finding line is a comment, a call or an expression, not a function definition"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Workflow}
+  - phrase: "forbidden moves to clear a complexity finding"
+    when: "the worker considers a suppression, a threshold raise, a skipped test or a waiver"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Forbidden moves}
   - phrase: "scopeDepthRatio nested callback or predicate"
     when: "a finding names scopeDepthRatio or scopeDepthWeightedLoc"
     depth: 1
@@ -72,7 +80,7 @@ scenes:
       - id: run-analyzer
         when: "the change is ready for finish, or finish failed at complexity-sweep"
         do: "Run horch ledger complexity."
-        check: "exit 0 (no findings), 1 (findings) or 2 (no analysable file)"
+        check: "exit 0 (no findings), 1 (findings) or 2 (no analysable file; go to the project tests)"
         source: {file: SKILL.md, section: 1. Workflow}
       - id: read-all-findings
         when: "horch ledger complexity exits 1"
@@ -150,16 +158,3 @@ scenes:
         needs: [run-tests]
         report_skip_reason: true
         source: {file: SKILL.md, section: 1. Workflow}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md step 3 says a finding on a comment or expression is a parser defect and the code must not change; references/examples.md 'Parser artifacts' tells the worker to move the comment or name the list, which is a code change."
-    target: references/examples.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The parser-artifact branch and the forbidden-moves list are deep branches; the description names only the metrics."
-    target: report-parser-defect
-  - code: other
-    severity: low
-    detail: "Exit 2 (no analysable file) has no next step in the workflow."
-    target: run-analyzer

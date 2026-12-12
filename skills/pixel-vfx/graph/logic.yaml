@@ -1,6 +1,6 @@
 schema_version: 1
 skill: pixel-vfx
-source_digest: "sha256:90a5133516f9a09d210dd0ac53d3600ae4754dddbc324130020f9a271c65b486"
+source_digest: "sha256:d0ad4d7cee6daa0aef495654c6e90292505da2a65879ebb756897e9f65e5c59f"
 kind: workflow
 intent: >-
   Make a pixel-art effect as code: write a small JavaScript module (pure loop
@@ -64,6 +64,10 @@ triggers:
     when: "neither a sprite sheet nor live JS can run the effect, such as a beam or a chain of lightning"
     depth: 2
     source: {file: references/engines.md, section: Native port}
+  - phrase: "recolour an effect with another palette ramp"
+    when: "an effect needs another colour scheme, or a body must be recoloured (frozen, stone, poison)"
+    depth: 2
+    source: {file: references/techniques.md, section: Recolouring}
   - phrase: "screen wipe with the Bayer threshold"
     when: "the effect is a full-screen transition"
     depth: 2
@@ -93,7 +97,7 @@ scenes:
       - id: copy-tool
         when: "pxfx.mjs and pxact.mjs are not in the project or a scratch folder"
         do: "Copy the blocks from references/script-pxfx.md and references/script-pxact.md into pxfx.mjs and pxact.mjs side by side, then run node pxfx.mjs --help."
-        check: "node pxfx.mjs --help prints the usage line"
+        check: "node pxfx.mjs --help prints the usage line, pxact.mjs imports with exit 0, and each file ends with the last line of its block"
         source: {file: SKILL.md, section: Workflow}
   - id: find-and-brief
     type: ACQUIRE
@@ -136,8 +140,8 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: send-pick
         when: "the drafts are compared"
-        do: "Run horch tell orchestrator with the pick and the runner-up, then continue with the pick without waiting."
-        check: "the horch tell command exits 0"
+        do: "Run horch tell orchestrator with the pick and the runner-up, then continue with the pick without waiting; when horch tell fails or no orchestrator is registered, put both in the DONE report."
+        check: "the horch tell command exits 0, or the DONE report names the pick and the runner-up"
         needs: [compare-drafts]
         optional: true
         source: {file: SKILL.md, section: Workflow}
@@ -196,8 +200,8 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: check-contract
         when: "the benchmark passes"
-        do: "Run node pxfx.mjs check fx/<name>.mjs until every line passes, and delete unused drafts."
-        check: "the check command exits 0 with no FAIL line and no unused draft file remains"
+        do: "Run node pxfx.mjs check fx/<name>.mjs until no line is FAIL; fix a WARN when you can and name each remaining WARN with its reason in the DONE report; delete unused drafts."
+        check: "the check command exits 0 with no FAIL line, each remaining WARN is in the DONE report, and no unused draft file remains"
         needs: [benchmark]
         source: {file: SKILL.md, section: Workflow}
   - id: fix-failures
@@ -221,7 +225,7 @@ scenes:
       - id: export-sheet
         when: "the check passes"
         do: "Run node pxfx.mjs sheet fx/<name>.mjs (or a folder, which adds index.json) and wire the PNG and JSON into the engine with references/engines.md; export --layer back and --layer front sheets when the effect passes behind the character."
-        check: "<name>.png and <name>.json exist and the JSON holds meta.vfx"
+        check: "frames has meta.vfx.frames entries, meta.size.w equals meta.vfx.columns times meta.vfx.frameSize.w, and the sheet plays once in the engine or the engine check is reported as not run"
         needs: [check-contract]
         source: {file: SKILL.md, section: Workflow}
       - id: report-done
@@ -231,24 +235,3 @@ scenes:
         needs: [export-sheet]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description does not name moves (chain of effects), on-body effects (meta.actor), recolouring or the native port; they appear only in the body and references."
-    target: build-move
-  - code: other
-    severity: low
-    detail: "Step 4 tells the worker to run horch tell orchestrator with the pick and the runner-up, but SKILL.md does not say what to do when no orchestrator is registered."
-    target: send-pick
-  - code: other
-    severity: low
-    detail: "The Check step says to run check until every line passes, but the meaning of PASS, WARN, INFO and FAIL lives only in references/script-pxfx.md; SKILL.md does not say whether a WARN is acceptable."
-    target: check-contract
-  - code: missing_verify
-    severity: low
-    detail: "The Export step has no check that the exported sheet loads in the target engine; the body ends at the DONE report."
-    target: export-sheet
-  - code: other
-    severity: low
-    detail: "Step 0 depends on a companion skill and on 2 copy blocks (about 97 KB of script text), but SKILL.md gives no check that the copied text is complete."
-    target: copy-tool

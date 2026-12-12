@@ -1,6 +1,6 @@
 schema_version: 1
 skill: execute
-source_digest: "sha256:f0ba9246753b44ae8f38cb24b4ccab1d3fc6f78ad2ed3414f7cacd46bd0dbb0e"
+source_digest: "sha256:9327285993a7fa63d21b99f7059963737210c8849779377fd1aa472e46691801"
 kind: procedure
 intent: >-
   Deliver an assigned plan or ticket through verified increments: read the
@@ -52,9 +52,10 @@ skill_links:
   - type: depends_on
     target: create-plan
     reason: "execute needs a plan with numbered steps, which create-plan writes."
-  - type: similar_to
+  - type: composes_with
     target: code-review
-    reason: "step 5 reviews specification compliance and correctness, as code-review does."
+    when: ["the brief asks for a review of correctness and maintainability"]
+    reason: "step 5 names code-review for the correctness and maintainability review."
 scenes:
   - id: prepare
     type: PREPARE
@@ -81,7 +82,7 @@ scenes:
     steps:
       - id: baseline-and-change
         when: "an owned task starts"
-        do: "Establish the relevant test baseline, add a failing behavior test when warranted, confirm it fails for the intended reason, then implement the smallest complete change with the repository tools and patterns."
+        do: "Establish the relevant test baseline, add a failing behavior test when warranted with the tdd skill, confirm it fails for the intended reason, then implement the smallest complete change with the repository tools and patterns."
         check: "the baseline result is known and the new test failed for the intended reason before the change"
         needs: [check-prerequisites]
         source: {file: SKILL.md, section: Execute}
@@ -100,7 +101,7 @@ scenes:
         source: {file: SKILL.md, section: Execute}
       - id: review-change
         when: "the checks pass"
-        do: "Review specification compliance, then correctness and maintainability; fix material defects and rerun affected checks; inspect artifacts and evidence and not an agent report."
+        do: "Review specification compliance with the check skill, then correctness and maintainability with code-review when the brief asks for a review; fix material defects and rerun affected checks; inspect artifacts and evidence and not an agent report."
         check: "no open material defect and the affected checks pass again"
         needs: [verify-requirements]
         source: {file: SKILL.md, section: Execute}
@@ -144,21 +145,8 @@ scenes:
         source: {file: SKILL.md, section: Execute}
       - id: report-and-land
         when: "the final acceptance checks pass"
-        do: "Report requirement coverage, test results, unresolved limitations and artifact locations; commit only as the task authorizes; land your own worktree with horch worktree land; never push or publish."
-        check: "the report holds all 4 items and no push or publish was run"
+        do: "Report requirement coverage, test results, unresolved limitations and artifact locations; commit only as the task authorizes; in a ledger run run horch ledger finish, which lands the worktree, else land your own worktree with horch worktree land; never push or publish."
+        check: "the report holds all 4 items, the land command matches the run type, and no push or publish was run"
         needs: [final-acceptance, record-progress]
         report_skip_reason: true
         source: {file: SKILL.md, section: Execute}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names only the first edit and resume; the branch for a plan that reality invalidates and the handoff before context loss are not in it."
-    target: report-mismatch
-  - code: other
-    severity: medium
-    detail: "Step 7 says to land with horch worktree land, but a ledger run lands with horch ledger finish; the body does not say which applies."
-    target: report-and-land
-  - code: other
-    severity: low
-    detail: "Step 3 and step 5 name a test baseline and a review but name no skill; tdd, check and code-review are not named in the body."
-    target: baseline-and-change

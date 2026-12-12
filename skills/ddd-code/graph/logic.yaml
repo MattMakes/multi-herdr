@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ddd-code
-source_digest: "sha256:69ed5fd26a251d8504d7c999b635948ee5b0620459394f7fb8ad9edbe3420543"
+source_digest: "sha256:09fe51e3ffeee5ba7b73ff3e203bd80d1d76f1a7535c730395d2c520c664d971"
 kind: workflow
 intent: >-
   Step 09 of the DDD chain: tactical design from define.json. Per context,
@@ -201,8 +201,3 @@ scenes:
         check: "the summary names ddd-contracts and ddd balance final"
         needs: [check-and-validate]
         source: {file: SKILL.md, section: 8. Close}
-findings:
-  - code: other
-    severity: medium
-    detail: "Merge mode marks the step before ddd validate, while single mode validates before marking; the 2 modes order their gates differently."
-    target: merge-partials

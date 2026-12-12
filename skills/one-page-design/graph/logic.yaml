@@ -1,6 +1,6 @@
 schema_version: 1
 skill: one-page-design
-source_digest: "sha256:9b3742a3d79fe930187852ca9e9750be26b56b32dc7455e9aade7a3869863551"
+source_digest: "sha256:2ec57125c15ad658d404e23a19abe7a94280eb4ab74466218e62a6e15901a65f"
 kind: procedure
 intent: >-
   Turn 1 design (game, level, mission, system, feature, building) into 1
@@ -23,6 +23,18 @@ triggers:
     when: "a long design document must be cut down to one readable sheet"
     depth: 0
     source: {file: SKILL.md, section: Scope}
+  - phrase: "no single point for the page"
+    when: "the request is a loose list of ideas with no common claim, so no page is made and the person is asked for the point"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Write the point}
+  - phrase: "design too complex for a single page"
+    when: "no picture form fits on one surface, so the work stops with a proposed split"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Choose the picture form}
+  - phrase: "sheet side would pass 44 in"
+    when: "the text levels need a side longer than 44 in, so content is trimmed or the design is split into pages"
+    depth: 1
+    source: {file: SKILL.md, section: "5. Size, check and finish"}
   - phrase: "ask an image source for the centre picture"
     when: "the centre picture is a scene or object made by an image model, agent or artist"
     depth: 1
@@ -87,7 +99,7 @@ scenes:
     exit_conditions: ["the centre picture exists with no labels inside it"]
     steps:
       - id: commission-picture
-        when: "the picture is a scene or an object and an image source exists"
+        when: "the picture, or the scene part of a mixed design, is a scene or an object and an image source exists"
         do: "Fill in every field of the form in references/illustrator-request.md, send it unchanged, embed the returned PNG as a data: URI, and store the filled form as an HTML comment. Refuse an image that holds any text and request it again."
         check: "the page holds 1 data: URI image and the request form comment, and the image has no text"
         needs: [choose-form]
@@ -95,7 +107,7 @@ scenes:
         report_skip_reason: true
         source: {file: SKILL.md, section: "3. Make the centre picture, before any prose"}
       - id: draw-picture
-        when: "nothing can make images, or the picture must be exact and open to edits"
+        when: "nothing can make images, the picture must be exact and open to edits, a mixed design has exact parts to draw over a scene, or neither rule decides"
         do: "Write inline SVG from references/drawing-parts.md in the drawing layer. Put labels, numbers, leader lines, cards and legends in SVG or HTML on top of the picture."
         check: "the page holds 1 drawing layer with the picture and no labels baked into an image"
         needs: [choose-form]
@@ -166,16 +178,3 @@ scenes:
         needs: [check-contract]
         report_skip_reason: true
         source: {file: SKILL.md, section: Printing}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description does not say the skill can end with no page: no single point, no fitting picture form, or a side over 44 in each stop the work and ask or split."
-    target: write-point
-  - code: untriggered_step
-    severity: low
-    detail: "The body never says when to choose a commissioned picture over a drawn one beyond 'scenes and objects' versus 'exact and editable'; a mixed design has no rule."
-    target: commission-picture
-  - code: other
-    severity: low
-    detail: "The Scope section lists the skip cases (decks, dashboards, status reports, API references) but gives no pointer to the skill that handles them."
-    target: SKILL.md

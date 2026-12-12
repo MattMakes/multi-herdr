@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-creator
-source_digest: "sha256:00ea35fb9b36c1cb6aa54d139f9acdf034755b0893d61c3c0438b0704d28dc65"
+source_digest: "sha256:d2de37689c737029cff8ac8dc083144b339163e21e327c37b6742bd3a0f2bebb"
 kind: workflow
 intent: >-
   Create a new skill or improve an existing one through a loop: capture intent,
@@ -161,8 +161,8 @@ scenes:
         needs: [aggregate-benchmark]
         source: {file: eval-viewer/generate_review.py}
       - id: read-feedback
-        when: "the user says the review is done"
-        do: "Read feedback.json, treat empty feedback as approval and kill the viewer process."
+        when: "the user says the review is done, or never returns and asks you to go on"
+        do: "Read feedback.json, treat empty feedback as approval and kill the viewer process; with no reviews, use the benchmark and your own reading of the outputs and tell the user no feedback was given."
         check: "feedback.json was read and the viewer PID is stopped"
         needs: [launch-viewer]
         source: {file: SKILL.md, section: "Step 5: Read the feedback"}
@@ -207,11 +207,11 @@ scenes:
         source: {file: SKILL.md, section: "Step 1: Generate trigger eval queries"}
       - id: run-optimization-loop
         when: "the eval set is approved"
-        do: "Run python -m scripts.run_loop with --eval-set, --skill-path, --model and --max-iterations 5 in the background and report each iteration."
-        check: "the loop prints a JSON result with best_description"
+        do: "Run claude --version first and skip the loop when it fails; else run python -m scripts.run_loop with --eval-set, --skill-path, --model and --max-iterations 5 in the background, report each iteration, save the JSON, and rebuild the report with python -m scripts.generate_report when no browser opens."
+        check: "the loop prints a JSON result with best_description, or the user was told the claude CLI is missing"
         needs: [write-trigger-evals]
         optional: true
-        source: {file: scripts/run_loop.py}
+        source: {file: SKILL.md, section: "Step 3: Run the optimization loop"}
       - id: apply-description
         when: "the loop returns best_description"
         do: "Write best_description into the SKILL.md frontmatter and show the user the before and after text and the scores."
@@ -227,12 +227,12 @@ scenes:
     steps:
       - id: validate-skill
         when: "the skill is final"
-        do: "Run scripts/quick_validate.py on the skill folder."
-        check: "quick_validate exits 0"
+        do: "Run python -m scripts.quick_validate <path/to/skill-folder>, fix each problem it prints and run it again; when PyYAML is missing, tell the user the validation did not run."
+        check: "quick_validate exits 0, or the user was told it did not run"
         needs: [revise-skill]
         optional: true
         report_skip_reason: true
-        source: {file: scripts/quick_validate.py}
+        source: {file: SKILL.md, section: Write the SKILL.md}
   - id: finalize
     type: FINALIZE
     goal: "Hand the finished skill to the user."
@@ -240,9 +240,9 @@ scenes:
     exit_conditions: ["the user has the skill path or the .skill file path"]
     steps:
       - id: package-skill
-        when: "the present_files tool exists"
-        do: "Run python -m scripts.package_skill <path/to/skill-folder> and point the user to the .skill file."
-        check: "the .skill file exists and the user got its path"
+        when: "the present_files tool exists, or the user asks for a .skill file"
+        do: "Run python -m scripts.package_skill <path/to/skill-folder>, confirm it exits 0 and the .skill file exists, then point the user to the .skill file."
+        check: "package_skill exits 0, the .skill file exists and the user got its path"
         needs: [revise-skill]
         optional: true
         report_skip_reason: true
@@ -267,28 +267,3 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Cowork-Specific Instructions}
-findings:
-  - code: dead_skill_ref
-    severity: low
-    detail: "The body forbids /skill-test and 'any other testing skill' but names no catalog skill that applies."
-    target: spawn-runs
-  - code: dead_command_ref
-    severity: medium
-    detail: "The Package step depends on a present_files tool and the description steps depend on the claude CLI; neither is in the bundle and no fallback check exists."
-    target: package-skill
-  - code: missing_verify
-    severity: low
-    detail: "SKILL.md never calls scripts/quick_validate.py, which the bundle ships; the validate-skill step is an inferred step."
-    target: validate-skill
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names evals, benchmarks and description optimization but not blind comparison, packaging or the Claude.ai and Cowork branches."
-    target: blind-comparison
-  - code: untriggered_step
-    severity: low
-    detail: "scripts/generate_report.py is not named in SKILL.md; run_loop.py opens its report, so no step triggers it directly."
-    target: run-optimization-loop
-  - code: other
-    severity: low
-    detail: "The body says the user should be told 'two tabs' exist in the viewer, but gives no step for the case where the user never answers."
-    target: read-feedback
