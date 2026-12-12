@@ -125,8 +125,4 @@ topics:
     triggers: ["task never runs", "unbalanced assertion", "missing completion", "background launch"]
     summary: "Review mistakes in scheduling, assertions, transfers, push, modes, audio, lifecycle and platform-specific APIs."
     source: {file: references/anti-patterns.md, section: "Anti-patterns: common background-execution mistakes"}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits app-extension expiring activities, locked-screen recording details, GPU continued processing, and persistent macOS helpers."
-    target: SKILL.md
+findings: []
