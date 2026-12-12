@@ -258,7 +258,7 @@ fn mut_60_the_report_of_1_skill_keeps_its_rows_and_its_step_rows_and_no_others()
 }
 
 #[test]
-fn mut_61_a_severity_prints_the_word_that_the_json_report_carries() {
+fn a_severity_prints_the_word_that_the_json_report_carries() {
     use horch_core::skill_graph::schema::Severity;
     for (severity, word) in [
         (Severity::High, "high"),

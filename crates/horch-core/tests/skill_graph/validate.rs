@@ -488,7 +488,7 @@ fn the_verdict_of_a_report_with_problems_says_how_many() {
 }
 
 #[test]
-fn mut_57_a_findability_outcome_prints_the_word_that_the_json_report_carries() {
+fn a_findability_outcome_prints_the_word_that_the_json_report_carries() {
     use horch_core::skill_graph::validate::FindabilityOutcome;
     for (outcome, word) in [
         (FindabilityOutcome::Pass, "pass"),
