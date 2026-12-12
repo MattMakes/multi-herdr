@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-quest-system
-source_digest: "sha256:5ae0284e4a7eeb58aa0e2a830912209e2c85cc80b14a18f5696550fd25d24b78"
+source_digest: "sha256:9ef6860ea02ecb0bcc55575b1eacaf4d41a96530275cfeccbd154c3f9ae65f3d"
 kind: reference
 intent: >-
   Reference for a Godot 4.7 quest system in typed GDScript: read-only QuestDef
@@ -125,17 +125,17 @@ topics:
   - id: definitions
     title: "QuestDef and ObjectiveDef resources"
     triggers: ["ObjectiveDef", "QuestDef", "reward_currency", "time_limit_sec"]
-    summary: "ObjectiveDef has id, event, subject, required, hidden, optional and text_key; QuestDef has objectives, prerequisites, reward dictionaries and a time limit where 0 means none."
+    summary: "ObjectiveDef has id, event, subject, required, hidden, optional and text_key; QuestDef has objectives, prerequisites, reward dictionaries and a time limit where 0 means none. A table gives the declarations of the 5 fields the references add: required_flags, repeatable, cooldown_sec, description_key and target_marker."
     source: {file: SKILL.md, section: Definitions}
   - id: quest-log
     title: "The QuestLog autoload"
     triggers: ["register", "accept", "notify", "fail", "to_save", "from_save"]
-    summary: "QuestLog keeps status and counts per quest; status() derives AVAILABLE from prerequisites, notify clamps counts and completes once, and from_save skips unknown ids."
+    summary: "QuestLog keeps status and counts per quest; status() derives AVAILABLE from prerequisites, notify clamps counts and completes once, and from_save skips unknown ids. QuestTimers and Flags save in the same entry, and the log loads first."
     source: {file: SKILL.md, section: The quest log}
   - id: wiring
     title: "Wiring events and rewards"
     triggers: ["on_enemy_killed", "quest_completed handler", "wallet grant"]
-    summary: "A listener node turns event bus signals into notify calls and grants currency and items on quest_completed through the wallet and inventory."
+    summary: "A listener node in the main scene, not an autoload, turns event bus signals into notify calls and grants currency and items on quest_completed through the wallet and inventory; its quests and wallet fields are set before it enters the tree."
     source: {file: SKILL.md, section: Wiring}
   - id: other-skills
     title: "Skills that own adjacent parts"
@@ -145,12 +145,12 @@ topics:
   - id: prove-it
     title: "Headless proof"
     triggers: ["gameplay_scenarios.py", "headless SceneTree test", "completion fires once"]
-    summary: "A headless SceneTree script checks locked-until-prerequisite, matching-event advance, single completion signal and a JSON save and load round trip."
+    summary: "A headless SceneTree script checks locked-until-prerequisite, matching-event advance, single completion signal and a JSON save and load round trip. The repository gate script runs 15 checks: these, the Wiring reward grant and the 4 Checks of each reference; the script is not part of the skill."
     source: {file: SKILL.md, section: Prove it}
   - id: branching-outcomes
     title: "Branching outcomes and flags"
     triggers: ["choice objective", "world flag", "required_flags", "mutually exclusive quests"]
-    summary: "Give each branch an optional objective plus a required objective that the choice completes; record a world flag, and fail the rival quest on accept."
+    summary: "Give each branch an optional objective plus a required objective that the choice completes; record a world flag in the Flags autoload, check required_flags in _prerequisites_met, and fail the rival quest on accept."
     source: {file: references/branching-and-timing.md, section: Branching outcomes}
   - id: failure
     title: "Failing and retrying quests"
@@ -160,7 +160,7 @@ topics:
   - id: timed-quests
     title: "Timed quests"
     triggers: ["QuestTimers", "time_limit_sec", "Unix deadline"]
-    summary: "QuestTimers counts down in _physics_process and fails the quest at 0; use a Unix deadline for real time and save the remaining time."
+    summary: "QuestTimers counts down in _physics_process and fails the quest at 0; use a Unix deadline for real time; its to_save and from_save keep the remaining time, loaded after the log."
     source: {file: references/branching-and-timing.md, section: Timed quests}
   - id: hidden-objectives
     title: "Hidden objectives"
@@ -217,28 +217,4 @@ topics:
     triggers: ["tracker shows 0/N", "line updates without rebuild"]
     summary: "4 checks: accept shows 0/N, an event updates to 1/N without a full rebuild, a hidden objective appears after its first event, and a completed quest leaves the tracker."
     source: {file: references/ui-and-world.md, section: Checks}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/branching-and-timing.md (failure, timed quests, chains, repeatable quests) and references/ui-and-world.md (journal, tracker checks)."
-    target: references/branching-and-timing.md
-  - code: other
-    severity: medium
-    detail: "The references name QuestDef and ObjectiveDef fields that SKILL.md does not define: required_flags, repeatable, cooldown, target_marker and description_key. The reader must add them by hand."
-    target: references/branching-and-timing.md
-  - code: other
-    severity: low
-    detail: "The Failure section tells the reader to add a retry method but gives no code, and the Branching section names a flag store but does not say which system holds the flags."
-    target: failure
-  - code: other
-    severity: medium
-    detail: "QuestTimers keeps _left outside QuestLog.to_save(), so a reload gives a full timer. The text says to save it but SKILL.md to_save and from_save have no hook for it."
-    target: timed-quests
-  - code: other
-    severity: low
-    detail: "The Wiring script says it is an autoload but uses @export vars for quests and wallet, which an autoload cannot set in the editor."
-    target: wiring
-  - code: other
-    severity: low
-    detail: "Prove it names scripts/godot/gameplay_scenarios.py, a path outside the skill folder, and the skill text does not say which checks of the references that script runs."
-    target: prove-it
+findings: []

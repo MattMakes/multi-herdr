@@ -16,9 +16,41 @@ dialogue can read it:
    in the save data and sends `notify(&"choice_made", &"amulet")`, which
    completes the required objective.
 
-Follow-up quests list the flag as a condition. Add a `required_flags:
-Array[StringName]` field to `QuestDef` and check it in `_prerequisites_met`
-next to the prerequisites. Mutually exclusive quests ("join the guild" or
+Keep the flags in one `Flags` autoload, saved next to the quest log:
+
+```gdscript
+extends Node
+
+## World facts that quests and dialogue read, such as &"amulet_to_priest".
+
+var _flags: Dictionary[StringName, bool] = {}
+
+
+func set_flag(flag: StringName) -> void:
+	_flags[flag] = true
+
+
+func has_flag(flag: StringName) -> bool:
+	return _flags.get(flag, false)
+
+
+func to_save() -> Array[String]:
+	var out: Array[String] = []
+	for flag: StringName in _flags:
+		out.append(String(flag))
+	return out
+
+
+func from_save(data: Array) -> void:
+	_flags.clear()
+	for flag: Variant in data:
+		_flags[StringName(flag)] = true
+```
+
+Follow-up quests list the flag as a condition. Add the `required_flags`
+field from the table in `SKILL.md` to `QuestDef`. In `_prerequisites_met`,
+next to the prerequisite loop, return `false` when
+`not Flags.has_flag(flag)` for any flag in `required_flags`. Mutually exclusive quests ("join the guild" or
 "join the rebels") each fail the other on accept: `fail(&"join_rebels")`
 when `join_guild` is accepted.
 
@@ -34,6 +66,21 @@ a timer runs out, the player picks the other side. Rules:
   does nothing.
 - Decide whether a failed quest can restart. To allow it, add a `retry`
   method that sets the status back to `AVAILABLE` and clears its counts.
+  Paste the method below into `QuestLog`; the `extends` line only lets the
+  block parse on its own.
+
+```gdscript
+extends QuestLog
+
+
+## A failed quest becomes AVAILABLE again with no progress.
+func retry(quest_id: StringName) -> bool:
+	if status(quest_id) != Status.FAILED:
+		return false
+	_status[quest_id] = Status.AVAILABLE
+	_counts.erase(quest_id)
+	return true
+```
 
 ## Timed quests
 
@@ -60,6 +107,22 @@ func seconds_left(quest_id: StringName) -> float:
 	return _left.get(quest_id, 0.0)
 
 
+func to_save() -> Dictionary:
+	var out: Dictionary = {}
+	for quest_id: StringName in _left:
+		out[String(quest_id)] = _left[quest_id]
+	return out
+
+
+## Call after QuestLog.from_save(), so the status of each quest is known.
+func from_save(data: Dictionary) -> void:
+	_left.clear()
+	for key: Variant in data:
+		var quest_id := StringName(key)
+		if quests.status(quest_id) == QuestLog.Status.ACTIVE:
+			_left[quest_id] = float(data[key])
+
+
 func _physics_process(delta: float) -> void:
 	for quest_id: StringName in _left.keys():
 		if quests.status(quest_id) != QuestLog.Status.ACTIVE:
@@ -75,7 +138,8 @@ func _physics_process(delta: float) -> void:
   node's `process_mode` to pausable, the default). A real-time limit
   ("within 24 hours") stores a Unix deadline from
   `Time.get_unix_time_from_system()` instead.
-- Save `_left` with the quest log's data, or a reload gives a full timer.
+- Save `to_save()` next to the quest log's data and call `from_save()` after
+  the log's `from_save()`, or a reload gives a full timer.
 - A countdown on the HUD reads `seconds_left` on a `Timer` tick, a few times
   a second, not every frame.
 
@@ -99,8 +163,9 @@ A chain is quests linked by `prerequisites`. Keep the graph valid:
 
 ## Repeatable quests
 
-Daily or bounty quests return to `AVAILABLE` after completion. Add a
-`repeatable: bool` and a cooldown to `QuestDef`; on completion, store the
+Daily or bounty quests return to `AVAILABLE` after completion. Add the
+`repeatable` and `cooldown_sec` fields from the table in `SKILL.md` to
+`QuestDef`; on completion, store the
 Unix time and set the status back when the cooldown passes. Grant the reward
 on each completion; the reward handler is still called once per completion.
 
