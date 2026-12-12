@@ -39,6 +39,14 @@ triggers:
     when: "metallic must be baked, and Cycles has no metallic bake type"
     depth: 1
     source: {file: SKILL.md, section: Workflow}
+  - phrase: "explicit cage object for hard-surface bakes"
+    when: "large flat faces and hard edges leave gaps, and a cage_ob with averaged normals is needed instead of cage extrusion"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "explode the asset before a bake"
+    when: "separate parts sit close together and rays from one part hit its neighbour"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
   - phrase: "base color bake contains lighting"
     when: "a DIFFUSE bake must hold color only"
     depth: 1
@@ -226,8 +234,8 @@ scenes:
     steps:
       - id: hand-over
         when: "the checklist is done"
-        do: "In the hand-off file list each texture with size, bit depth and color space, the ORM channel order, the normal map convention (OpenGL, Flip Green Channel in Unreal), and the low-poly mesh version."
-        check: "the hand-off file holds every item"
+        do: "Remove the BakeTarget image node from each material of the low mesh, then in the hand-off file list each texture with size, bit depth and color space, the ORM channel order, the normal map convention (OpenGL, Flip Green Channel in Unreal), and the low-poly mesh version."
+        check: "no material of the low mesh has a BakeTarget node, and the hand-off file holds every item"
         needs: [run-review-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}

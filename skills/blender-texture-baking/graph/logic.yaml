@@ -151,11 +151,11 @@ scenes:
     steps:
       - id: check-output-files
         when: "the bake script finished"
-        do: "Open the saved T_<name> PNG files and compare each map with the map guide."
-        check: "each requested map file exists and has no black or garbage areas"
+        do: "Reload each saved T_<name> PNG as data, read its size, channel mean and near-black fraction, then look at the maps on the low mesh in a lit view and compare them with the map guide."
+        check: "each requested map exists at --res, the normal map mean is about (0.5, 0.5, 1.0), AO-type maps have a small near-black fraction, and base color has no lighting"
         needs: [run-bake-maps]
         report_skip_reason: true
-        source: {file: SKILL.md, section: One call}
+        source: {file: SKILL.md, section: Check the saved maps}
   - id: finalize
     type: FINALIZE
     goal: "Keep the baked images."
