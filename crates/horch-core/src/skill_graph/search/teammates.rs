@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::graph::{LinkType, SkillGraph, TeammateLink, TeammateNode};
 use super::super::schema::teammate_node;
-use super::index::{Corpus, Cue, Doc, Field};
+use super::index::{Corpus, Doc, Field};
 use super::params::{
     link_weight, ELIGIBLE_IDENTITY_WORDS, FALLBACKS, PERSONA_SCALE, PROJECT_BOOST,
     START_TOGETHER_IDENTITY_WORDS, START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS,
@@ -217,15 +217,13 @@ fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
 }
 
 fn identity_words(doc: &Doc, query: &Query) -> usize {
-    let identity: Vec<&Cue> = doc
-        .cues
-        .iter()
-        .filter(|c| c.field == Field::TeammateName || c.field == Field::BriefDescription)
-        .collect();
     query
         .words
         .iter()
-        .filter(|w| identity.iter().any(|c| c.holds(w)))
+        .filter(|w| {
+            doc.cues_holding(std::slice::from_ref(*w))
+                .any(|c| c.field == Field::TeammateName || c.field == Field::BriefDescription)
+        })
         .count()
 }
 

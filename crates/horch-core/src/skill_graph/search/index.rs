@@ -198,8 +198,22 @@ pub(super) fn vocabulary<'d>(docs: impl IntoIterator<Item = &'d Vec<Cue>>) -> BT
         .collect()
 }
 
+fn cue_lookup(cues: &[Cue]) -> BTreeMap<String, Vec<usize>> {
+    let mut lookup: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (at, cue) in cues.iter().enumerate() {
+        for word in cue.terms.iter().chain(&cue.phrase) {
+            let holders = lookup.entry(word.clone()).or_default();
+            if holders.last() != Some(&at) {
+                holders.push(at);
+            }
+        }
+    }
+    lookup
+}
+
 pub(super) struct Doc {
     pub(super) cues: Vec<Cue>,
+    lookup: BTreeMap<String, Vec<usize>>,
     tf: BTreeMap<String, f64>,
     length: f64,
 }
@@ -215,7 +229,35 @@ impl Doc {
                 length += weight;
             }
         }
-        Doc { cues, tf, length }
+        Doc {
+            lookup: cue_lookup(&cues),
+            cues,
+            tf,
+            length,
+        }
+    }
+
+    fn holders(&self, word: &str) -> &[usize] {
+        self.lookup.get(word).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn cues_holding<'d, 't>(
+        &'d self,
+        term: &'t [String],
+    ) -> impl Iterator<Item = &'d Cue> + use<'d, 't> {
+        let first = term.first().map_or(&[][..], |w| self.holders(w));
+        first
+            .iter()
+            .map(|&at| &self.cues[at])
+            .filter(move |c| c.holds_term(term))
+    }
+
+    pub(super) fn cues_touching<'d>(&'d self, words: &[String]) -> impl Iterator<Item = &'d Cue> {
+        let at: BTreeSet<usize> = words
+            .iter()
+            .flat_map(|w| self.holders(w).iter().copied())
+            .collect();
+        at.into_iter().map(|at| &self.cues[at])
     }
 
     pub(super) fn term_frequency(&self, word: &str) -> f64 {
@@ -268,7 +310,7 @@ impl Corpus {
     pub(super) fn holds_term(&self, term: &[String]) -> bool {
         self.docs
             .values()
-            .any(|d| d.cues.iter().any(|c| c.holds_term(term)))
+            .any(|d| d.cues_holding(term).next().is_some())
     }
 
     fn rarity(&self, holders: usize) -> f64 {

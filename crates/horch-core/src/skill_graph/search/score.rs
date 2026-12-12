@@ -78,9 +78,8 @@ fn phrase_bonus(corpus: &Corpus, cue: &Cue) -> f64 {
     cue.field.weight() * corpus.phrase_rarity(&cue.phrase)
 }
 
-fn best_cue<'c>(cues: &'c [Cue], term: &[String]) -> Option<&'c Cue> {
-    cues.iter()
-        .filter(|c| c.holds_term(term))
+fn best_cue<'d>(doc: &'d Doc, term: &[String]) -> Option<&'d Cue> {
+    doc.cues_holding(term)
         .fold(None, |best: Option<&Cue>, c| match best {
             Some(b) if b.field.weight() >= c.field.weight() => Some(b),
             _ => Some(c),
@@ -99,11 +98,12 @@ fn exact_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Vec<UnitHit<'d>
     unit.words
         .iter()
         .filter_map(|word| {
+            let term = std::slice::from_ref(word);
             Some(UnitHit {
-                cue: best_cue(&doc.cues, std::slice::from_ref(word))?,
+                cue: best_cue(doc, term)?,
                 score: word_score(corpus, doc, word),
                 text: word.clone(),
-                key: doc.cues.iter().any(|c| c.field.is_key() && c.holds(word)),
+                key: doc.cues_holding(term).any(|c| c.field.is_key()),
                 words: 1,
             })
         })
@@ -116,13 +116,10 @@ fn synonym_hit<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Option<UnitHit
         .filter_map(|term| {
             let score: f64 = term.iter().map(|w| word_score(corpus, doc, w)).sum();
             Some(UnitHit {
-                cue: best_cue(&doc.cues, term)?,
+                cue: best_cue(doc, term)?,
                 score: SYNONYM_DISCOUNT * score,
                 text: format!("{} as {}", unit.label, term.join(" ")),
-                key: doc
-                    .cues
-                    .iter()
-                    .any(|c| c.field.is_key() && c.holds_term(term)),
+                key: doc.cues_holding(term).any(|c| c.field.is_key()),
                 words: unit.words.len(),
             })
         })
@@ -153,8 +150,7 @@ pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query) -> TextMatch
         }
     }
     for cue in doc
-        .cues
-        .iter()
+        .cues_touching(&query.sequence)
         .filter(|c| c.has_phrase() && query.holds_phrase(&c.phrase))
     {
         let bonus = phrase_bonus(corpus, cue);
