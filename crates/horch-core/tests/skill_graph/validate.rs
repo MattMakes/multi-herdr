@@ -486,3 +486,20 @@ fn the_verdict_of_a_report_with_problems_says_how_many() {
     let err = f.check_with(&named).verdict().unwrap_err();
     assert_eq!(err.to_string(), "the skill graph has 2 problem(s)");
 }
+
+#[test]
+fn mut_57_a_findability_outcome_prints_the_word_that_the_json_report_carries() {
+    use horch_core::skill_graph::validate::FindabilityOutcome;
+    for (outcome, word) in [
+        (FindabilityOutcome::Pass, "pass"),
+        (FindabilityOutcome::Exempt, "exempt"),
+        (FindabilityOutcome::Problem, "problem"),
+        (FindabilityOutcome::Warning, "warning"),
+    ] {
+        assert_eq!(outcome.as_str(), word);
+        assert_eq!(
+            serde_json::to_string(&outcome).unwrap(),
+            format!("\"{word}\"")
+        );
+    }
+}
