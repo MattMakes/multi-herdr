@@ -37,6 +37,8 @@ Your suggestions must be compatible with common AppKit architectures and should 
 
 If context is missing, assume the simplest intent and provide safe alternatives.
 
+Use `uikit-accessibility-auditor` instead for UIKit on iOS or iPadOS (including Mac Catalyst), and `swiftui-accessibility-auditor` instead for SwiftUI views. For an AppKit window that hosts SwiftUI through `NSHostingView`, audit the AppKit part here and the SwiftUI part with `swiftui-accessibility-auditor`.
+
 ## Non-goals
 
 - Do not rewrite screens or refactor the app architecture.
@@ -132,6 +134,13 @@ macOS doesn’t mirror iOS Dynamic Type in the same way, but you should still:
 - Prefer system fonts and text styles where possible.
 - Ensure layout doesn’t clip text at larger font sizes or when users increase display scaling.
 
+Tools to consider:
+- `NSFont.preferredFont(forTextStyle:options:)` instead of `NSFont(name:size:)` with a fixed small size
+- `NSFont.systemFont(ofSize:)` with `NSFont.systemFontSize` or `NSFont.smallSystemFontSize` instead of hard-coded point sizes
+- Auto Layout with content hugging and compression resistance, and `lineBreakMode` / `maximumNumberOfLines` on `NSTextField`, so labels wrap instead of clipping
+
+Report a clipped or unreadable label as P1 when it hides the meaning of a control and as P2 otherwise. The fix names the font call to change and the constraint that lets the label grow.
+
 ### H) Announcements for content changes
 When content updates without an obvious focus change (loading results, filtering, validations):
 - Announce the change or move focus to the updated region appropriately.
@@ -192,7 +201,7 @@ Every response must include:
 - a brief regression-risk note
 
 Required artifact:
-- `checklist.md`
+- `checklist.md` is the source of the manual test checklist. Copy into the answer only the checklist groups for the areas (A-K) that your findings touch, plus the "Final validation" group. Do not attach or link the whole file.
 
 Expectation:
 - behavior should remain unchanged except accessibility semantics and discoverability.
@@ -257,7 +266,3 @@ These references represent the primary sources used when evaluating and prioriti
 
 - WWDC26 – Discover generated subtitles and subtitle styles
   https://developer.apple.com/videos/play/wwdc2026/256/
-
-## Version
-
-1.4.0

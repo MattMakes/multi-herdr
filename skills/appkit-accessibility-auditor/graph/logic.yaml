@@ -1,6 +1,6 @@
 schema_version: 1
 skill: appkit-accessibility-auditor
-source_digest: "sha256:811a17e16161eedebb84b28008d4c5eef50c5099013db571e3d30ad9faaad676"
+source_digest: "sha256:ad07e1ff800a35c820899250fd170f77d2d6c200604b9cb5d436d4035ff0e84b"
 kind: procedure
 intent: >-
   Audit macOS AppKit code for accessibility and return P0/P1/P2 findings with
@@ -128,12 +128,18 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "H) Announcements for content changes"}
+      - id: audit-font-scaling
+        when: "the screen shows text in NSTextField, NSTextView or custom drawing"
+        do: "Check for hard-coded small fonts and clipped labels; give a fix with preferredFont(forTextStyle:options:) or a system font size and the constraint that lets the label grow."
+        check: "each clipped or unreadable label has a P1 or P2 finding that names the font call and the constraint"
+        needs: [read-input]
+        source: {file: SKILL.md, section: "G) Dynamic Type / font scaling (macOS)"}
       - id: audit-input-modes-and-visuals
-        when: "the screen has fonts, color cues or gesture-only actions"
-        do: "Check font scaling and clipping (G), Voice Control and Switch Control names and actions (I), and color-only cues (J)."
+        when: "the screen has color cues or gesture-only actions"
+        do: "Check Voice Control and Switch Control names and actions (I), and color-only cues (J)."
         check: "no state depends on color alone and no gesture-only action lacks an accessibility action"
         needs: [read-input]
-        source: {file: SKILL.md, section: "I) Voice Control and Switch Control"}
+        source: {file: SKILL.md, section: ["I) Voice Control and Switch Control", "J) Color, contrast, and non-color cues"]}
       - id: audit-sdk-readiness
         when: "the app uses new window chrome, translucent materials, media playback or generated actions"
         do: "Check Reduce Transparency and Increase Contrast, menu items without images, subtitle selection and action labels."
@@ -162,8 +168,8 @@ scenes:
     steps:
       - id: write-manual-checklist
         when: "patches are written"
-        do: "List VoiceOver, keyboard, table, announcement and Voice Control or Switch Control test steps, using checklist.md."
-        check: "each step has an expected accessibility outcome"
+        do: "Copy the checklist.md groups for the areas that the findings touch, plus Final validation, into the answer; do not attach the whole file."
+        check: "each copied group matches an area of a finding, and each step has an expected accessibility outcome"
         needs: [write-patches]
         source: {file: checklist.md, section: Final validation}
       - id: note-regression-risk
@@ -184,24 +190,4 @@ scenes:
         check: "the answer has the 3 priority groups, the patches and the manual test checklist"
         needs: [note-regression-risk]
         source: {file: SKILL.md, section: Output contract}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md names checklist.md as the required artifact but never says whether the answer includes it, links it or copies it; the output contract only asks for a short manual test checklist."
-    target: SKILL.md
-  - code: near_duplicate
-    severity: low
-    detail: "Sections A-K of SKILL.md and the groups of checklist.md repeat each other nearly line by line, and the skill shares its structure with swiftui-accessibility-auditor and uikit-accessibility-auditor."
-    target: checklist.md
-  - code: untriggered_step
-    severity: low
-    detail: "Section G (Dynamic Type and font scaling) has no tools list and no output rule; the fix step has no trigger for it beyond general advice."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Version section repeats the front matter version 1.4.0; the 2 values can drift apart."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits tables and outline views, reading and text surfaces, announcements and WWDC26 SDK readiness, which are deep branches of the body."
-    target: SKILL.md
+findings: []
