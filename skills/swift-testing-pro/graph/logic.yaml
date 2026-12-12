@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-testing-pro
-source_digest: "sha256:7aade91e5199a071e9b8a6256e06cdd8a3d3fc17ca31c2b1a7b7316eacebda31"
+source_digest: "sha256:642b9110e307f9dbf897c2eb8815c3e76a04ae1efabac6f9aa75a3240ce3a960"
 kind: reference
 intent: >-
   Write and review Swift Testing code (Swift 6.2+) with modern APIs. SKILL.md
@@ -28,6 +28,14 @@ triggers:
     when: "the task must run a package or Xcode test filter"
     depth: 1
     source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "Swift Testing feature on a toolchain older than Swift 6.2"
+    when: "swift --version shows 6.1 or older and a test needs a new feature"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "run the tests after writing them"
+    when: "the task wrote or changed Swift Testing tests"
+    depth: 1
+    source: {file: SKILL.md, section: Output Format}
   - phrase: "UI tests in a Swift project"
     when: "the task asks for UI tests with Swift Testing"
     depth: 1
@@ -122,12 +130,12 @@ topics:
   - id: core-instructions
     title: "Core instructions"
     triggers: ["Swift 6.2", "swift test --filter", "xcodebuild -only-testing", "no UI tests"]
-    summary: "Target Swift 6.2+, XCTest stays for UI tests, run tests headless with swift test or xcodebuild test, and exit tests run only on macOS, Linux, FreeBSD, OpenBSD and Windows."
+    summary: "Target Swift 6.2+ and check the Requires Swift line of a new feature on an older toolchain, XCTest stays for UI tests, run tests headless with swift test or xcodebuild test, and exit tests run only on macOS, Linux, FreeBSD, OpenBSD and Windows."
     source: {file: SKILL.md, section: Core Instructions}
   - id: output-format
     title: "Review output format"
     triggers: ["review findings by file", "before/after fix", "prioritized summary"]
-    summary: "Group findings by file with line, rule and a before/after fix, skip clean files and end with a prioritized summary; write the changes directly when asked to write tests."
+    summary: "Group findings by file with line, rule and a before/after fix, skip clean files and end with a prioritized summary; write the changes directly when asked to write tests, then run the changed tests headless and report which ran and their result."
     source: {file: SKILL.md, section: Output Format}
   - id: core-rules
     title: "Core rules"
@@ -179,24 +187,4 @@ topics:
     triggers: ["XCTAssertEqual mapping", "XCTUnwrap", "XCTFail", "Swift Numerics isApproximatelyEqual"]
     summary: "Do not rewrite XCTest unless asked; keep structure, map assertions, add parameterized tests, #require and traits, and ask before adding Swift Numerics."
     source: {file: references/migrating-from-xctest.md, section: Converting from XCTest to Swift Testing}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step tells the agent to run the tests it wrote or changed; the run commands sit in Core Instructions and the review process ends with a report."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names reading, writing and reviewing; the XCTest migration branch and the Swift version gates (6.1 and 6.2 features) are not in it."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "URLSessionMock.data(from:) returns its tuple from an else branch with no return statement after a throw branch; the sample may not compile on Swift 6.2."
-    target: references/async-tests.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says target Swift 6.2 or later, but new-features.md marks 3 features as 6.1 and gives no rule for a project on an older toolchain."
-    target: references/new-features.md
-  - code: near_duplicate
-    severity: low
-    detail: "The URLSession protocol and mock pattern appears in both writing-better-tests.md (Expose hidden dependencies) and async-tests.md (Mocking networking)."
-    target: references/async-tests.md
+findings: []
