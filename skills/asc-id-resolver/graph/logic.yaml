@@ -1,6 +1,6 @@
 schema_version: 1
 skill: asc-id-resolver
-source_digest: "sha256:92bf436e2219477413097bd8d78e04479a412db87a68bb6188aeb3e43346197b"
+source_digest: "sha256:a23c28c0061a6ad3c3a0aed47989bb94364746ca09b11c46dd5df1294787b7ef"
 kind: reference
 intent: >-
   Reference for turning human-friendly names into the App Store Connect IDs
@@ -96,8 +96,8 @@ topics:
     source: {file: SKILL.md, section: Digital-goods version IDs}
   - id: testflight-ids
     title: "TestFlight IDs"
-    triggers: ["testflight groups list", "testflight testers list"]
-    summary: "List groups and testers per app with --app APP_ID --paginate."
+    triggers: ["testflight groups list", "testflight testers list", "tester ID from email", "group ID from name"]
+    summary: "List groups and testers per app with --app APP_ID --paginate, and filter the JSON with jq on attributes.name or attributes.email to get 1 ID."
     source: {file: SKILL.md, section: TestFlight IDs}
   - id: pre-release-ids
     title: "Pre-release version IDs"
@@ -117,22 +117,11 @@ topics:
   - id: guardrails
     title: "Guardrails"
     triggers: ["--paginate", "--sort"]
-    summary: "Prefer --paginate on list commands to avoid missing IDs and --sort to make results deterministic."
+    summary: "Prefer --paginate on list commands to avoid missing IDs and --sort to make results deterministic; report 0 or several matches instead of picking one."
     source: {file: SKILL.md, section: Guardrails}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the digital-goods subtree: IAP and subscription version IDs and their localization and image IDs."
-    target: digital-goods-versions
-  - code: other
-    severity: low
-    detail: "The Digital-goods section says 'Resolve the owning resources first' after a sentence that ends with a colon, so the lead-in reads as a broken sentence."
-    target: digital-goods-owners
-  - code: other
-    severity: low
-    detail: "The TestFlight section shows no way to resolve a group or tester ID from a name or email filter; the commands only list everything."
-    target: testflight-ids
-  - code: other
-    severity: low
-    detail: "The skill never says which skill or command to run after the ID is found, so the hand-off to the consuming asc skill is implicit."
-    target: SKILL.md
+  - id: hand-off
+    title: "After the ID is found"
+    triggers: ["which skill uses this ID", "continue after resolving the ID"]
+    summary: "Return the ID with its command, then continue with asc-crash-triage, asc-metadata-sync, asc-submission-health or asc-cli-usage."
+    source: {file: SKILL.md, section: After the ID is found}
+findings: []
