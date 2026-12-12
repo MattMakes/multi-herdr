@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-project-setup
-source_digest: "sha256:323633c85038ab93cf057eda7c10519f4b6463d6363fb0edc5c53d633e0a64c8"
+source_digest: "sha256:4ba2bd1bc1c3641fe573102b296bb9d5b478ec947a0bb97281d8b30577db368b"
 kind: procedure
 intent: >-
   Scaffold a new Godot 4.x project: directory layout (split, co-located or
@@ -73,6 +73,10 @@ skill_links:
     target: godot-save-load
     reason: "SKILL.md names it for the SaveManager autoload pattern that this skill only registers."
   - type: composes_with
+    target: godot-audio-system
+    when: ["the game plays music or sound and needs an AudioManager autoload"]
+    reason: "SKILL.md names it for the AudioManager autoload code that this skill only registers."
+  - type: composes_with
     target: godot-csharp-godot
     when: ["the project uses C#"]
     reason: "godot-csharp-godot owns C# patterns beyond the csproj, partial class and signal rules here."
@@ -127,7 +131,7 @@ scenes:
         source: {file: SKILL.md, section: .gitattributes}
       - id: set-display
         when: "project.godot exists"
-        do: "Set viewport size, stretch mode and aspect; use stretch mode viewport and nearest texture filter for pixel art."
+        do: "Set viewport size, stretch mode and aspect; set aspect keep explicitly, because new 4.7 projects default to expand; use stretch mode viewport and nearest texture filter for pixel art."
         check: "project.godot holds the 4 display keys with the chosen values"
         needs: [create-folders]
         source: {file: SKILL.md, section: Display}
@@ -147,13 +151,13 @@ scenes:
         source: {file: references/settings-and-metadata.md, section: Make untyped code a warning}
       - id: register-autoloads
         when: "the game needs global state, a signal relay, audio or saves"
-        do: "Write the autoload scripts under autoloads/ and register GameManager, EventBus, AudioManager and SaveManager; keep each one small."
+        do: "Write GameManager and EventBus under res://scripts/autoloads/ (split layout) or res://autoloads/ (co-located layout) and register that path; add AudioManager from godot-audio-system and SaveManager from godot-save-load only when the game needs them; keep each one small."
         check: "each autoload script exists and each name is registered in the Autoload settings"
         needs: [create-folders]
         source: {file: SKILL.md, section: Autoloads}
       - id: setup-csharp
         when: "the project uses C#"
-        do: "Keep the csproj minimal with net8.0, a RootNamespace and Nullable enabled; declare every node class partial and every signal with [Signal] and an EventHandler delegate."
+        do: "Keep the csproj that the editor generates (Godot.NET.Sdk at the editor version, net8.0, net9.0 for Android) and add only a RootNamespace and Nullable; declare every node class partial and every signal with [Signal] and an EventHandler delegate."
         check: "the csproj targets net8.0 and no Godot class is declared without partial"
         needs: [create-folders]
         optional: true
@@ -185,6 +189,12 @@ scenes:
         needs: [write-vcs-files, set-display, define-input-actions, register-autoloads]
         report_skip_reason: true
         source: {file: SKILL.md, section: Project Setup Checklist}
+      - id: load-project
+        when: "the checklist items are satisfied"
+        do: "Run godot --headless --path . --import, then godot --headless --path . --quit with the main scene set; for C# run dotnet build first."
+        check: "the import exits 0 and neither run prints an ERROR: line"
+        needs: [run-checklist]
+        source: {file: SKILL.md, section: Project Setup Checklist}
       - id: parse-check
         when: "a CI pipeline is set up"
         do: "Run a headless check that load()s every GDScript file and fails on errors; do not use the exit code of godot --headless --check-only."
@@ -203,30 +213,6 @@ scenes:
         when: "the checklist passes"
         do: "Make the initial commit on main before adding game content."
         check: "git log shows 1 initial commit on main"
-        needs: [run-checklist]
+        needs: [load-project]
         source: {file: SKILL.md, section: Project Setup Checklist}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "The sample .csproj pins Godot.NET.Sdk/4.3.0, but the fleet additions are checked on Godot 4.7.2 and the SKILL.md note covers 4.7 defaults."
-    target: initial-commit
-  - code: other
-    severity: low
-    detail: "The checklist requires AudioManager and SaveManager autoloads, but SKILL.md gives code only for GameManager and EventBus."
-    target: register-autoloads
-  - code: missing_verify
-    severity: medium
-    detail: "No step opens or runs the scaffolded project to prove it loads; the only verify item is an optional CI parse check."
-    target: run-checklist
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits .gitattributes, the Input Map, C# setup and the 3 deep references branches except for the fleet additions it names."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Display table says aspect keep while the 4.7 note says new 4.7 projects default to expand; the table does not say which value the skill sets."
-    target: set-display
-  - code: other
-    severity: low
-    detail: "Folder names under the layouts differ: SKILL.md uses scripts/ and autoloads/ paths for autoloads while the table uses autoloads/ without a res:// root, so the registered path is unclear."
-    target: register-autoloads
+findings: []
