@@ -201,7 +201,7 @@ const key = (name, extra = {}) => ({ key: name, shiftKey: false, ctrlKey: false,
 test('g then a letter switches the view', () => {
   const first = state.shortcut(key('g'), IDLE);
   assert.deepEqual(first, { action: null, pending: true });
-  const cases = { o: 'overview', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
+  const cases = { o: 'overview', a: 'agents', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
   for (const [letter, view] of Object.entries(cases)) {
     assert.deepEqual(state.shortcut(key(letter), { ...IDLE, pending: true }), { action: 'view', view, pending: false });
   }
@@ -492,7 +492,7 @@ test('the help dialog groups the shortcuts and draws 1 key cap for each key', ()
   assert.match(markup, /<h3>Views<\/h3>[\s\S]*<h3>Actions<\/h3>/);
   assert.match(markup, /<dt><kbd>g<\/kbd> <kbd>y<\/kbd><\/dt><dd>System \(also g Shift\+S\)<\/dd>/);
   assert.doesNotMatch(markup, /<kbd>[^<]* or [^<]*<\/kbd>/);
-  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 6);
+  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 7);
 });
 
 test('the live table escapes server text', () => {

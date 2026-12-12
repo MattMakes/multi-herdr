@@ -92,6 +92,8 @@ mod telemetry_collect;
 mod telemetry_executions;
 #[path = "telemetry_invocations.rs"]
 mod telemetry_invocations;
+#[path = "telemetry_query_agents.rs"]
+mod telemetry_query_agents;
 #[path = "telemetry_query_events.rs"]
 mod telemetry_query_events;
 #[path = "telemetry_query_invocations.rs"]

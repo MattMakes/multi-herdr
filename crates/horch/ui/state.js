@@ -6,6 +6,7 @@ const MIN_SELECTION = 15 * MINUTE;
 
 export const VIEWS = [
   ['overview', 'Overview'],
+  ['agents', 'Agents'],
   ['pools', 'Pools'],
   ['teammates', 'Teammates'],
   ['sessions', 'Sessions'],
@@ -127,7 +128,7 @@ export function brushShift([from, to], direction, domain) {
   return [from + shift, to + shift];
 }
 
-const VIEW_KEYS = { o: 'overview', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system', S: 'system' };
+const VIEW_KEYS = { o: 'overview', a: 'agents', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system', S: 'system' };
 const PLAIN_KEYS = { '/': 'focus-filters', r: 'refresh', '?': 'help' };
 const NONE = Object.freeze({ action: null, pending: false });
 

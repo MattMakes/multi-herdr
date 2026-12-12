@@ -998,8 +998,12 @@ a free `opencode-*` teammate. The quota probes use each harness's own client
 (`get_usage`, `account/rateLimits/read`); horch never holds a credential.
 
 `horch fleet` prints `telemetry: http://127.0.0.1:<port>/` when it starts.
-The page has 6 views (Overview, Pools, Teammates, Sessions, Explore,
-System), a time brush, filters that live in the URL, and live updates. The
+The page has 7 views (Overview, Agents, Pools, Teammates, Sessions,
+Explore, System), a time brush, filters that live in the URL, and live
+updates. The Agents view lists every live pane under Needs input, Working,
+Idle or Finished. Click the pane id of a row and Herdr focuses that pane;
+then switch to your terminal window, because Herdr cannot raise it. A pane
+in another Herdr session than the collector's gets no button. The
 port is the last one used, else the first free one in 4690 to 4699, else
 any free port.
 

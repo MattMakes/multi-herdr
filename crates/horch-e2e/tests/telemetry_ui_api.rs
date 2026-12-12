@@ -512,6 +512,119 @@ fn the_sessions_routes_answer_a_list_and_a_detail() {
     assert!(turns[1]["cumulative_cost_usd"].as_f64() > turns[0]["cumulative_cost_usd"].as_f64());
 }
 
+fn run_fake_herdr(h: &Harness, args: &[&str]) {
+    let mut cmd = std::process::Command::new(h.bin.join("herdr"));
+    h.seal(&mut cmd);
+    let out = cmd.args(args).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn focus_calls(h: &Harness) -> Vec<String> {
+    h.calls_of("herdr")
+        .iter()
+        .filter_map(|call| {
+            let argv: Vec<&str> = call["argv"]
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            (argv.get(1) == Some(&"focus")).then(|| argv.join(" "))
+        })
+        .collect()
+}
+
+#[test]
+fn the_agents_route_lists_each_live_pane_and_the_focus_route_jumps_to_one() {
+    let (h, _usage, s) = seeded("tapi-agents");
+    let list = ok(&s, "/api/agents");
+    let rows = list["rows"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|r| r["reachable"] == true)
+        .unwrap_or_else(|| panic!("no reachable row in {list:#}"));
+    assert_has(
+        row,
+        &[
+            "record_id",
+            "role",
+            "teammate",
+            "kind",
+            "agent",
+            "model",
+            "project",
+            "task_head",
+            "cost_usd",
+            "started_at",
+            "last_event_at",
+            "state",
+            "agent_status",
+            "backend",
+            "workspace_id",
+            "pane_id",
+            "reachable",
+        ],
+    );
+    assert_eq!(row["backend"], "herdr");
+    assert_eq!(row["workspace_id"], "w1");
+    let pane = row["pane_id"].as_str().unwrap().to_string();
+    let id = row["record_id"].as_str().unwrap().to_string();
+    let states = ["needs_input", "working", "idle", "finished"];
+    for r in rows {
+        assert!(states.contains(&r["state"].as_str().unwrap()), "{r:#}");
+    }
+    assert_eq!(focus_calls(&h), Vec::<String>::new(), "a read focused");
+
+    let body = serde_json::json!({ "record_id": id }).to_string();
+    let got = post(&s, "/api/focus", &body);
+    assert_eq!(got.status, 200, "{}", got.body);
+    assert_eq!(got.json()["ok"], true);
+    assert_eq!(got.json()["pane_id"], pane.as_str());
+    assert_eq!(focus_calls(&h), vec![format!("agent focus {pane}")]);
+
+    let gone = post(&s, "/api/focus", r#"{"record_id":"rec-none"}"#);
+    assert_eq!(gone.status, 404, "{}", gone.body);
+    for bad in ["", "{}", r#"{"record_id":1}"#, r#"{"pane_id":"w1:p1"}"#] {
+        assert_eq!(post(&s, "/api/focus", bad).status, 400, "{bad}");
+    }
+    assert_eq!(focus_calls(&h).len(), 1, "a refused request focused");
+}
+
+#[test]
+fn the_agents_route_reads_the_state_of_a_pane_from_the_pane_host() {
+    let (h, _usage, s) = seeded("tapi-agents-state");
+    let state_of = |pane: &str| {
+        let list = ok(&s, "/api/agents");
+        let rows = list["rows"].as_array().unwrap().clone();
+        rows.into_iter()
+            .find(|r| r["pane_id"] == pane)
+            .map(|r| (r["state"].clone(), r["agent_status"].clone()))
+    };
+    let list = ok(&s, "/api/agents");
+    let pane = list["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["reachable"] == true)
+        .and_then(|r| r["pane_id"].as_str())
+        .unwrap()
+        .to_string();
+    for (status, state) in [
+        ("blocked", "needs_input"),
+        ("working", "working"),
+        ("idle", "idle"),
+        ("done", "idle"),
+    ] {
+        run_fake_herdr(&h, &["pane", "test-state", &pane, "--status", status]);
+        let (got, seen) = state_of(&pane).unwrap();
+        assert_eq!(got, state, "{status}");
+        assert_eq!(seen, status);
+    }
+}
+
 #[test]
 fn the_quota_history_route_lists_the_manual_step() {
     let (_h, _usage, s) = seeded("tapi-quota");

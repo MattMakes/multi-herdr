@@ -42,7 +42,9 @@ All architectural and product decisions below are final:
 - Non-loopback binding (`0.0.0.0`, LAN access), user authentication/sign-in, or TLS.
 - Alerting, webhooks, or push notifications.
 - Editing `policy.json` from the UI (System view shows effective policy read-only).
-- Storing or displaying per-turn prompt text, tool inputs, or tool outputs.
+- Storing or displaying per-turn prompt text, tool inputs, or tool outputs. This includes the text on a pane's screen.
+- Replying to an agent or answering an approval from the page. The Agents view only moves focus to the pane.
+- Raising the terminal window after a jump. herdr has no call for it.
 
 ---
 
@@ -99,6 +101,8 @@ All architectural and product decisions below are final:
 | `crates/horch/src/cmd/telemetry/server.rs` | New | `tiny_http` server, port selection, `server.json` read/write/cleanup, `Host`/`Origin`/`X-Horch-Token` validation, all `/api/*` handlers, SSE hub, embedded static asset router |
 | `crates/horch/src/cmd/telemetry/mod.rs` | Modified | Wire HTTP server into collector loop, headless collector status pane, `ensure` handshake printing `telemetry: http://127.0.0.1:<port>/`, `telemetry url`, `telemetry open`, `(manual)` in `pool_table` |
 | `crates/horch/src/main.rs` | Modified | Add `Quota` subcommands (`set`, `clear`) and `TelemetrySub` variants (`Url`, `Open`); remove `Render` in final TUI removal unit |
+| `crates/horch-core/src/telemetry/query/agents.rs` | New | `agent_rows` and `agent_workspaces`: the pure rows of the Agents view from the live rows, their records and the panes the pane host listed |
+| `crates/horch/src/cmd/telemetry/server/agents.rs` | New | `GET /api/agents` and `POST /api/focus`: the only server code that calls a pane host |
 | `crates/horch/ui/**` | New | Embedded web application: `index.html`, `styles.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `drawers/*.js` |
 | `crates/horch/Cargo.toml` | Modified | Add `tiny_http`; remove `ratatui` and `crossterm` in final TUI removal unit |
 | `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Add `tiny_http` to `horch` allowlist; remove `ratatui` and `crossterm` in final TUI removal unit |
@@ -810,6 +814,22 @@ Returns `200 OK`, `application/json`:
 - Side effects: atomically writes `quota-overrides.json`, appends `source: "manual"` line(s) to `quota-history-YYYY-MM.jsonl`, immediately refreshes `SharedState.snapshot` with merged pools, and broadcasts an SSE `snapshot` event.
 - Response (`200 OK`): `{"ok": true, "pool": "claude", "reading": { "...merged PoolReading..." }, "overrides": { "...QuotaOverrides..." }}`.
 
+#### `GET /api/agents`
+Returns `200 OK`: `{"rows": [...]}`, 1 row per row of `snapshot.live` that has a record, sorted by state (`needs_input`, `working`, `idle`, `finished`), then project, role and record id.
+
+- Row fields: `record_id`, `role`, `teammate`, `via`, `kind`, `agent`, `model`, `project`, `run`, `phase`, `pool`, `task_head`, `cost_usd`, `unpriced_events`, `started_at`, `last_event_at`, `state`, `agent_status`, `backend`, `workspace_id`, `pane_id`, `reachable`.
+- The server asks the pane host of each record for 1 pane list per workspace (3 s limit per call). `reachable` is true when that list holds the record's pane. `agent_status` is the status the pane host reports for it (`idle`, `working`, `blocked`, `done`, `unknown`), else `null`.
+- `state`: `finished` when the execution is no longer live. Else `needs_input` for `blocked`, `working` for `working`, `idle` for `idle` and `done`. With no such status, the live row decides: `idle` when it is idle, else `working`.
+- A pane host that does not answer gives rows with `reachable: false`. The route still answers 200.
+
+#### `POST /api/focus`
+- Protected by `Host`, `Origin`, and `X-Horch-Token`.
+- Body: `{"record_id": "<id>"}`, with no other key. A body of another shape answers `400`.
+- The record must be in the live list: else `404` `{"error": "no live session ..."}`. A record with no pane answers `409`.
+- Runs `PaneHost::agent_focus` for the record's backend and pane: `herdr agent focus <pane>`, or `herdr-app do pane.focus` on hc.
+- Returns `200 OK`: `{"ok": true, "pane_id": "...", "backend": "herdr"}`. A pane host error answers `502` with the error text.
+- This is the only route that moves focus ([ADR 0210](../adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md)).
+
 #### `POST /api/refresh`
 - Protected by `Host`, `Origin`, and `X-Horch-Token`.
 - Signals the tick thread to execute an immediate tick with forced quota probing (`Probing::Force`, respecting probe timeouts).
@@ -867,7 +887,7 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 
 1. **Masthead (`<header>`)**: a 3-column grid (`1fr auto 1fr`) with `--s3` vertical padding, so the nav is centered on the page. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
    - Left: Observatory SVG mark + `Observatory by horch` + live fleet/pane count summary (`N fleets · M live panes · HH:MMZ`).
-   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`.
+   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`. At `<= 1340px` the nav takes its own row under the masthead.
    - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button, and the `?` help button.
 2. **Global 35-day time brush (`.brush-wrap`)**:
    - Label `Time range` + `Drag to select · UTC`.
@@ -882,7 +902,7 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
    - Clicking any chart segment (stream layer, stacked bar, heat map cell, calendar day cell, Sankey node/ribbon, pool name, model row, legend pill) adds that `key:value` filter to the global filter bar.
 5. **Keyboard shortcuts**:
    - `/` focuses the global filter bar (`#range`), when no input/select/textarea or modal dialog is focused.
-   - `g` followed by `o` (Overview), `p` (Pools), `t` (Teammates), `s` (Sessions), `e` (Explore), `Shift+S` or `y` (System) switches views.
+   - `g` followed by `o` (Overview), `a` (Agents), `p` (Pools), `t` (Teammates), `s` (Sessions), `e` (Explore), `Shift+S` or `y` (System) switches views.
    - `r` triggers `POST /api/refresh` (when no input/dialog is focused).
    - `?` opens/closes a compact keyboard shortcuts help modal. It lists the shortcuts in 2 groups, `Views` and `Actions`, with 1 `<kbd>` for each key of a sequence.
    - `Esc` closes any open dialog/drawer; if none is open, clears the newest/all active cross-filters.
@@ -1017,6 +1037,17 @@ Answers: *Is telemetry healthy, how fast are ticks, what files exist, and what s
     Columns: `File`, `Files` (count), `Size` (KiB/MiB), `Starts (UTC)` (earliest data timestamp), plus explicit callout of `Invocations complete since` (distinguishing backfilled rows from live-logged refusals) with `--s3` space under it.
 - **Unread sessions** card:
   - Table of `snapshot.unread`: `Role` (`—` when it equals the record id), `Agent`, `Reason`, `Last event (UTC)`, `Record ID` (first 8 characters in `--mono`, full id in the tooltip).
+
+#### View 7: Agents
+Answers: *Which pane needs me now, and how do I get to it?* It is the 2nd button of the nav. The mockup has no such view.
+
+- Backed by `GET /api/agents`, narrowed by the global filters. The time brush does not apply: the view shows the present.
+- A summary line counts each state: `<N> need input · <N> working · <N> idle · <N> finished`.
+- 1 card per state that has a row, in that order, titled `Needs input · <N>`, `Working · <N>`, `Idle · <N>`, `Finished · <N>`. No row at all gives 1 note.
+- Each card holds a sortable table with fixed column widths, so the columns of all cards line up:
+  Columns: `Session` (swatch + `role`, with `>via` badge; opens the Session detail drawer), `Task` (`task_head`, and under it what the pane host reports: `Waiting at an approval or a question`, `Working`, `At the prompt`, `At the prompt, not seen yet`), `Project`, `Model`, `Cost` (`*` if unpriced), `Age` (since `started_at`), `Last event`, `Pane`.
+- `Pane` holds a pill button `<pane id> ↗` when `reachable` is true. A click sends `POST /api/focus` and shows the toast `Herdr focused pane <id>. Switch to your terminal window.`, or `Jump failed: <error>`. A row that is not reachable shows the pane id as text with the reason in its tooltip.
+- On each SSE `snapshot` the view reads `/api/agents` again. It rewrites its part only when the markup changed, keeps the keyboard focus on the same Jump button, and drops an answer that is older than the newest request.
 
 ### 7.4 Fly-out drawers (`<dialog id="drawer">`)
 

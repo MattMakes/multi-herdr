@@ -407,6 +407,11 @@ impl Herdr {
         Ok(())
     }
 
+    pub fn agent_focus(&self, pane: &str) -> Result<()> {
+        self.output(&["agent", "focus", pane])?;
+        Ok(())
+    }
+
     pub fn report_agent(
         &self,
         pane: &str,

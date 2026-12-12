@@ -189,9 +189,20 @@ fn run(call: &mut Call) -> i32 {
         ["agent", "prompt", ..] | ["pane", "send-text" | "send-keys", ..] => {
             typing_command(call, &mut state, &args)
         }
+        ["agent", "focus", pane] => focus_agent(&mut state, pane),
         ["pane", rest @ ..] => pane_command(call, &mut state, rest),
         _ => other_command(&args),
     }
+}
+
+fn focus_agent(state: &mut Value, pane: &str) -> i32 {
+    if find_pane(state, pane).is_none() {
+        eprintln!("fake-herdr: no agent {pane}");
+        return 1;
+    }
+    state["focused_pane"] = json!(pane);
+    save(state);
+    ok(json!({"type": "ok"}))
 }
 
 fn reject_command(args: &[&str]) -> Option<i32> {
@@ -209,7 +220,9 @@ fn reject_command(args: &[&str]) -> Option<i32> {
 
 fn record_mutation(call: &mut Call, args: &[&str]) {
     if let Some(verb) = args.get(1) {
-        if MUTATING.contains(verb) || (args.first() == Some(&"tab") && *verb == "focus") {
+        let click = args.first() == Some(&"agent") && *verb == "focus";
+        let mutates = MUTATING.contains(verb) || (args.first() == Some(&"tab") && *verb == "focus");
+        if mutates && !click {
             call.violate(format!("mutating call: herdr {}", args.join(" ")));
         }
     }
