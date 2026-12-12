@@ -81,6 +81,18 @@ triggers:
     when: "gameplay code needs one cached lookup and load API for definitions"
     depth: 2
     source: {file: references/data-driven-design.md, section: "Pattern E: Subsystem as Data Gateway"}
+  - phrase: "config object as a plain UDataAsset"
+    when: "one shared tuning asset is enough and no id-based loading is needed"
+    depth: 2
+    source: {file: references/data-driven-design.md, section: "Pattern C: Config Objects (plain `UDataAsset`)"}
+  - phrase: "full UDeveloperSettings class with Build.cs dependency"
+    when: "a Project Settings page needs the complete class and module setup"
+    depth: 2
+    source: {file: references/data-driven-design.md, section: "Pattern F: Project Settings (`UDeveloperSettings`)"}
+  - phrase: "which data-driven approach to use"
+    when: "the task must choose between data assets, tables, config objects, a gateway subsystem and settings"
+    depth: 2
+    source: {file: references/data-driven-design.md, section: When to Use Each Approach}
 skill_links:
   - type: composes_with
     target: ue-serialization-savegames

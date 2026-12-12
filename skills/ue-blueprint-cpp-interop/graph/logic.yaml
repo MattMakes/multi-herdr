@@ -100,6 +100,10 @@ triggers:
     when: "an async node must hand back an object that Blueprint can cancel"
     depth: 2
     source: {file: references/blueprint-node-patterns.md, section: Cancellable Async Actions}
+  - phrase: "remove or query latent actions with FLatentActionManager"
+    when: "code must abort, count or remove the pending latent actions of an object"
+    depth: 3
+    source: {file: references/blueprint-node-patterns.md, section: The rest of `FLatentActionManager`}
 skill_links:
   - type: depends_on
     target: ue-cpp-foundations
@@ -198,12 +202,12 @@ topics:
   - id: deprecated-forms
     title: "Deprecated forms for UE 5.8"
     triggers: ["HideAssetPicker", "ProcessMulticastDelegate", "ClassDefaultObject", "GENERATED_UCLASS_BODY"]
-    summary: "A 13-row table lists each form not to emit, its UE 5.8 replacement and the header that proves it."
+    summary: "A 4-row table lists each deprecated form not to emit, its UE 5.8 replacement and the header that proves it; forms that are wrong in every version are in Common Mistakes."
     source: {file: SKILL.md, section: Deprecated — do not use}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["BlueprintPure with side effects", "missing WorldContext", "missing UUID guard", "async action collected"]
-    summary: "9 recurring errors with the fix for each, from a missing _Implementation to a static async factory without BlueprintInternalUseOnly."
+    summary: "11 recurring errors with the fix and the header or UHT message for each, from a missing _Implementation to a static async factory without BlueprintInternalUseOnly."
     source: {file: SKILL.md, section: Common Mistakes}
   - id: meta-specifier-tables
     title: "Specifier and meta key tables"

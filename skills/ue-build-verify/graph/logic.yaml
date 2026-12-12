@@ -96,7 +96,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: find-engine
         when: "the build slot is held"
-        do: "Read the engine path from .agents/ue-project-context.md, else from EngineAssociation in the .uproject; run git lfs pull in a new worktree."
+        do: "Read the engine path from .agents/ue-project-context.md, else from EngineAssociation in the .uproject; run git lfs pull in a new worktree. Check with ls each path that references/commands.md marks unverified on 5.8, and use the file found in its folder when it is absent."
         check: "<Engine>/Engine/Build/BatchFiles exists and no asset is an LFS pointer"
         needs: [get-build-permission]
         source: {file: SKILL.md, section: Workflow}
@@ -184,7 +184,7 @@ scenes:
     steps:
       - id: read-test-results
         when: "the test run exited"
-        do: "Read the JSON report in the -ReportExportPath directory; count passed, failed and not run; copy each failure name and first error; do not trust the exit code alone."
+        do: "Read the JSON report in the -ReportExportPath directory; count passed, failed and not run; copy each failure name and first error; do not trust the exit code alone. Before a C++ fix goes back to the build, confirm that the build assignment still names this worker."
         check: "exact counts exist and every failure has its test name and message"
         needs: [run-tests]
         report_skip_reason: true

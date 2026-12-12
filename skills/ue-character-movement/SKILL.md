@@ -14,7 +14,7 @@ This skill covers `UCharacterMovementComponent` (CMC) and `ACharacter`: the move
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -494,3 +494,4 @@ CalcVelocity(DeltaTime, GroundFriction, false, BrakingDecelerationWalking);
 - `ue-actor-component-architecture` — actor and component lifecycle, attachment, spawning and tick configuration
 - `ue-gameplay-cameras` — spring arms, view targets, camera modifiers, shakes and the Gameplay Camera System
 - `ue-input-system` — Enhanced Input actions, mapping contexts, triggers, modifiers and user settings
+- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads

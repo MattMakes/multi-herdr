@@ -70,7 +70,7 @@ protected:
 
 ## 2. PhysCustom and mode transitions
 
-Call `Super::PhysCustom` **first**: the base implementation forwards to `ACharacter::K2_UpdateCustomMovement(float DeltaTime)`.
+The template calls `Super::PhysCustom` first. The ordering rule and its reason are owned by SKILL.md, section "Custom Movement Modes"; change the rule there, not here.
 
 ```cpp
 // MyCharacterMovement.cpp

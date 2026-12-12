@@ -172,7 +172,7 @@ topics:
   - id: delegates
     title: "Delegates"
     triggers: ["DECLARE_DYNAMIC_MULTICAST_DELEGATE", "AddDynamic", "AddUObject", "BindWeakLambda", "FDelegateHandle", "ExecuteIfBound"]
-    summary: "Delegate macro families, a health component and listener example with bind in BeginPlay and unbind in EndPlay, and weak-lambda binding."
+    summary: "Delegate macro families, the rules for a component event and its listener (bind in BeginPlay, unbind in EndPlay, keep the native handle), and weak-lambda binding; the full example is in the reference."
     source: {file: SKILL.md, section: Delegates}
   - id: delegate-reference
     title: "Delegate patterns reference"
