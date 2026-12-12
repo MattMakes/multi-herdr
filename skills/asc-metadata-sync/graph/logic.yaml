@@ -1,6 +1,6 @@
 schema_version: 1
 skill: asc-metadata-sync
-source_digest: "sha256:1874276cb2470f827a03e4c25fd639b284c65febed1fcd5c21e5efc94af177d4"
+source_digest: "sha256:0b999f7013de05d5a37788b23802b9592da1cf09e575009ce00023b915dbede1"
 kind: workflow
 intent: >-
   Pull, edit, validate and preview App Store metadata without live writes;
@@ -131,6 +131,14 @@ scenes:
         check: "the preview output identifies the intended changes and no live write ran"
         needs: [validate-metadata]
         source: {file: SKILL.md, section: "4. Preview, then send the apply to the orchestrator"}
+      - id: collect-no-dry-run-evidence
+        when: "only if the write command's --help lists no --dry-run (keywords apply or sync, quick edits, copyright)"
+        do: "Collect the evidence that the table gives for that write: keywords diff, a scratch pull with the new value and its character count, or versions view for copyright."
+        check: "the evidence shows the current value and the new value of each field the write changes"
+        needs: [validate-metadata]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Evidence for a write that has no `--dry-run`"}
   - id: recover-migration
     type: RECOVER
     goal: "Resolve fastlane path and result issues."
@@ -157,12 +165,12 @@ scenes:
         needs: [preview-change]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Fleet rule: dry-run only"}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits review artifacts, selective approval, quick field edits and Deliverfile path handling."
-    target: SKILL.md
-  - code: missing_verify
-    severity: medium
-    detail: "The skill requires dry-run evidence for all remote writes but does not show dry-run commands for keyword apply or sync, quick edits, or copyright."
-    target: SKILL.md
+      - id: confirm-applied
+        when: "only if the human reports that the write ran"
+        do: "Pull again into a scratch --dir and confirm that each changed field has the new value; report any field that did not change."
+        check: "each changed field in the scratch pull equals the proposed value"
+        needs: [send-apply]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Evidence for a write that has no `--dry-run`"}
+findings: []
