@@ -54,7 +54,7 @@ triggers:
   - phrase: "apply_stack preset subd or render"
     when: "the stack must hold Subdivision with Smooth by Angle, or a 4-segment render bevel"
     depth: 2
-    source: {file: scripts/apply_stack.py, section: Presets}
+    source: {file: SKILL.md, section: Procedure}
   - phrase: "apply the stack on an export copy with --apply"
     when: "the modifiers must be baked into the mesh and a failed modifier_apply must be detected"
     depth: 2
@@ -80,8 +80,12 @@ skill_links:
     reason: "the high-to-low workflow outputs _high and _low meshes that blender-texture-baking bakes."
   - type: composes_with
     target: blender-retopology-uv
-    when: ["the asset uses trim sheets"]
-    reason: "trim-sheet assets send UVs to trim strips, which blender-retopology-uv owns."
+    when: ["the base mesh needs UVs, or the asset uses trim sheets"]
+    reason: "step 4 UVs the base mesh with blender-retopology-uv, and trim-sheet assets send UVs to trim strips, which it owns."
+  - type: composes_with
+    target: blender-export-pipelines
+    when: ["the applied copy leaves Blender"]
+    reason: "step 7 exports the applied copy with blender-export-pipelines."
   - type: composes_with
     target: blender-pbr-materials
     when: ["the asset uses tiling mid-poly materials"]
@@ -143,7 +147,7 @@ scenes:
     steps:
       - id: uv-base-mesh
         when: "the workflow is mid-poly and forms are complete"
-        do: "UV the base mesh before bevels, because after bevels no edge is sharp enough to auto-seam."
+        do: "UV the base mesh with blender-retopology-uv before bevels, because after bevels no edge is sharp enough to auto-seam."
         check: "the base mesh has a UV map with seams placed"
         needs: [apply-topology-rules]
         optional: true
@@ -158,7 +162,7 @@ scenes:
         source: {file: SKILL.md, section: Edge/face attributes from Python (4.0+ names)}
       - id: build-stack
         when: "forms and UVs are done"
-        do: "Run scripts/apply_stack.py -- --objects Body --preset midpoly --cutters Cut1 Cut2 (preset subd or render for renders); keep the order Mirror, Booleans, Bevel, Weighted Normal."
+        do: "Run scripts/apply_stack.py -- --objects Body --preset midpoly --mirror X --cutters Cut1 Cut2 (preset subd for the subdivision workflow, render for renders); the script keeps the order Mirror, Booleans, Bevel, Weighted Normal."
         check: "the script prints ok true and lists the HS_ modifiers in order"
         needs: [uv-base-mesh]
         source: {file: scripts/apply_stack.py, section: run}
@@ -170,7 +174,7 @@ scenes:
     steps:
       - id: check-shading
         when: "the stack is built"
-        do: "Use smooth shading with Weighted Normal (keep sharp) and view with a matcap or look in solid shading."
+        do: "Use smooth shading with Weighted Normal (keep sharp) and view with a matcap in solid shading: MCP look from blender-core in a live session, or blender-asset-qa review_shots.py headless."
         check: "no gradients appear across flat faces"
         needs: [build-stack]
         source: {file: SKILL.md, section: Procedure}
@@ -213,11 +217,17 @@ scenes:
     steps:
       - id: apply-on-copy
         when: "the mesh must be exported or baked"
-        do: "Run apply_stack.py with --apply (and --triangulate for export or bake) on a copy only, and keep the editable source."
+        do: "Run apply_stack.py with --apply --save <copy>.blend (and --triangulate for export or bake) on a copy only, and keep the editable source."
         check: "the report lists applied modifiers with no FAILED: entry"
         needs: [run-asset-qa]
         report_skip_reason: true
         source: {file: scripts/apply_stack.py, section: run}
+      - id: export-copy
+        when: "the applied copy is saved"
+        do: "Export the copy with blender-export-pipelines, or bake it with blender-texture-baking first for high-to-low, then report the source and copy paths, the preset, tris_base, tris_final and the exported file."
+        check: "the export result is ok and its re-import check passes"
+        needs: [apply-on-copy]
+        source: {file: SKILL.md, section: Procedure}
 findings:
   - code: conflict
     severity: medium

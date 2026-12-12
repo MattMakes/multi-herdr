@@ -4,9 +4,10 @@ Presets:
   midpoly : booleans -> Bevel(angle, harden normals) -> Weighted Normal(keep sharp)  [games]
   subd    : booleans -> Bevel(1 seg, support edge) -> Subdivision(2) + Smooth by Angle  [renders]
   render  : booleans -> Bevel(4 seg, arc miter) -> Weighted Normal                      [renders]
+--mirror X [Y Z] puts a Mirror (clip + merge) first, before the booleans.
 Bevel width defaults to 1% of the object's largest dimension (override with --width, metres).
 Usage:
-  blender -b f.blend -P apply_stack.py -- --objects Body [--preset midpoly] [--width 0.01]
+  blender -b f.blend -P apply_stack.py -- --objects Body [--preset midpoly] [--mirror X] [--width 0.01]
       [--segments 3] [--angle 30] [--cutters CutA CutB] [--solver EXACT|MANIFOLD|FLOAT]
       [--triangulate] [--apply] [--save out.blend]
   MCP: import apply_stack; print(apply_stack.run(objects=["Body"], cutters=["Hole"]))
@@ -29,8 +30,16 @@ def _smooth_faces(me):
         me.attributes.remove(a)
 
 
+def _mirror(ob, axes):
+    if not axes:
+        return
+    m = ob.modifiers.new(f"{PREFIX}Mirror", "MIRROR")
+    m.use_axis = [a in axes for a in "XYZ"]
+    m.use_clip = m.use_mirror_merge = True
+
+
 def run(objects=None, preset="midpoly", width=None, segments=None, angle=30.0, cutters=None,
-        solver="EXACT", operation="DIFFERENCE", triangulate=False, apply=False, **_):
+        solver="EXACT", operation="DIFFERENCE", triangulate=False, apply=False, mirror=None, **_):
     bx.object_mode()
     obs = bx.objects(objects)
     cut_obs = [bpy.data.objects[n] for n in cutters or []]
@@ -46,6 +55,7 @@ def run(objects=None, preset="midpoly", width=None, segments=None, angle=30.0, c
             ob.modifiers.remove(m)
         _smooth_faces(ob.data)  # harden normals / weighted normals need smooth shading
         w = width or max(ob.dimensions) * 0.01 / max(max(ob.scale), 1e-6)
+        _mirror(ob, mirror)
         for c in cut_obs:
             b = ob.modifiers.new(f"{PREFIX}Bool_{c.name}", "BOOLEAN")
             b.object, b.operation = c, operation
@@ -97,6 +107,7 @@ if __name__ == "__main__":
     p.add_argument("--segments", type=int, default=None)
     p.add_argument("--angle", type=float, default=30.0)
     p.add_argument("--cutters", nargs="*", default=None)
+    p.add_argument("--mirror", nargs="*", default=None, choices=["X", "Y", "Z"])
     p.add_argument("--solver", default="EXACT", choices=["EXACT", "MANIFOLD", "FLOAT"])
     p.add_argument("--operation", default="DIFFERENCE", choices=["DIFFERENCE", "UNION", "INTERSECT"])
     p.add_argument("--triangulate", action="store_true")
