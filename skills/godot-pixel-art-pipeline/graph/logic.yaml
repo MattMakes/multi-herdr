@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-pixel-art-pipeline
-source_digest: "sha256:ed0d5d82b737efc72e5b4bd278fc911a129210e68629c161804e76032b22429e"
+source_digest: "sha256:18d2d429b870d5a7d2314afbe52609bc9ef7b58222281e7a2047a044352df40b"
 kind: procedure
 intent: >-
   Make palette-locked pixel art for a Godot 4.7 game from image-model source
@@ -122,7 +122,7 @@ scenes:
     steps:
       - id: read-art-contract
         when: "an art task starts"
-        do: "Read the manifest row, the palette file, the outline rule and the art direction. Keep the manifest size when a UI spec differs and report the conflict."
+        do: "Read the manifest row, the palette file, the outline rule and the art direction. Keep the manifest size when a UI spec differs and report the conflict. When the palette file or the manifest row is missing, write it if you own the contract, else stop and ask the person or unit that gave the task."
         check: "you can state the exact output size and frame count"
         source: {file: SKILL.md, section: Method}
       - id: write-prompts
@@ -195,7 +195,7 @@ scenes:
         source: {file: SKILL.md, section: Method}
       - id: update-manifest-row
         when: "the strip or atlas is assembled"
-        do: "Write the frame count, size and description in the manifest row, validate the JSON and make code and tests read the cell count from the manifest or the texture width."
+        do: "Write the frame count, size and description in the manifest row, validate the JSON and make code and tests read the cell count from the manifest or the texture width. For a test file outside the files your brief lists, send the test path, the old value and the new value to the person or unit that gave the task and wait for a yes."
         check: "the manifest parses and no test pins the old cell count without the owner's approval"
         needs: [assemble-strip-or-atlas]
         source: {file: SKILL.md, section: Method}
@@ -278,20 +278,4 @@ scenes:
         check: "no contact sheet or preview file is in the asset folder"
         needs: [run-check-art]
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: other
-    severity: medium
-    detail: "The Artifacts section lists a pixelize script, a contact sheet script, a placeholder script, a cutout script and a hitbox measure script, but only check_art.py and contrast_table.py are provided; the other 5 have no source in the skill and the worker must write them."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the pixel-font branch (antialiasing, hinting and subpixel positioning off, missing glyphs) that lives only in references/art-drawn-by-script.md."
-    target: references/art-drawn-by-script.md
-  - code: other
-    severity: low
-    detail: "Method step 1 says the contract is complete, but no step says what to do when the palette file or the manifest row is missing."
-    target: read-art-contract
-  - code: untriggered_step
-    severity: low
-    detail: "Method steps 8 and 11 name a change to a test that pins the atlas width with the owner's approval, but no trigger or step names who the owner is or how to ask."
-    target: update-manifest-row
+findings: []

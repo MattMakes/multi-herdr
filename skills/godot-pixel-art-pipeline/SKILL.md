@@ -50,6 +50,9 @@ a script (see `references/art-drawn-by-script.md`) and start at step 4.
    frame order, anchor, owner), the palette file, the outline rule and the art direction.
    Treat it as complete. Check: you can state the exact output size and frame count. If a UI
    spec and the manifest give different sizes, keep the manifest size and report the conflict.
+   If the palette file or the manifest row is missing, do not invent colours or a size. When
+   you own the contract, write the palette file and the row first. Otherwise stop the art
+   steps and ask the person or unit that gave you the task for the missing file or row.
 2. **Write 1 prompt per asset or per frame.** Use a shared prefix: style, camera angle, flat
    key-colour background (for example magenta), silhouette rule. Generate 1 source per frame,
    not 1 sheet for all frames. Keep the same camera, ground line and silhouette in 1
@@ -78,8 +81,11 @@ a script (see `references/art-drawn-by-script.md`) and start at step 4.
    Copy its block into a file.
 8. **Update the manifest row.** Write the frame count, the size and the description. Validate
    the JSON. If a test asserts the atlas width or the cell count, change it with the owner's
-   approval. Better, make the code and the test read the cell count from the manifest or the
-   texture width, so the next append does not break them.
+   approval. The owner is the unit that owns the test file: your task brief lists the files
+   you own, and any other file belongs to someone else. To ask, send the person or unit that
+   gave you the task the test path, the old value and the new value, and wait for a yes
+   before the edit. Better, make the code and the test read the cell count from the manifest
+   or the texture width, so the next append does not break them.
 9. **Record the prompts and build a contact sheet.** The prompt record file holds each prompt,
    the source file name and any divergence. Build the contact sheet at 1x and 4x in a temp or
    review folder, never in the asset folder.
@@ -142,25 +148,36 @@ The 8 main rows. The full table of 38 rows is in `references/pitfalls.md`.
 
 ## Artifacts to build
 
+The skill ships the source of 2 scripts: the check script and the contrast table. Each other
+script below has no source here. You write it in the project with the Python standard
+library or Pillow, from the steps that the bullet names.
+
 - **Palette file**: 1 hex colour per line. It is the single source for every check and script.
 - **Art manifest**: JSON with 1 row per file: path, cell size, frame count, frame order,
   anchor, owner, description. Code and tests read cell counts from it.
-- **Pixelize script**: source image in, exact-size palette-locked cell out. Options for the
-  size, the key colour, the key threshold, the outline colour, the anchor and a preview.
+- **Pixelize script** (you write it, from Method step 4): source image in, exact-size
+  palette-locked cell out. Options for the size, the key colour, the key threshold, the
+  outline colour, the anchor and a preview.
 - **Prompt record**: 1 Markdown file per asset group, with the shared prefix, each prompt,
   the source file name and the divergences.
 - **Check script**: size, palette, hard alpha, grid, outline and preserved cells, with PASS or
   FAIL lines and a non-zero exit. `references/script-check_art.md` holds a standard-library
   version.
-- **Contact sheet script**: new art at 1x and 4x next to existing art of the same kind, with
-  3x3 tiles for ground textures. It writes to a temp or review folder.
+- **Contact sheet script** (you write it, from Method steps 5, 7 and 9): new art at 1x and
+  4x next to existing art of the same kind, with 3x3 tiles for ground textures. It writes to
+  a temp or review folder.
 - **Contrast table**: fills and outline against each background, with a PASS or FAIL per row.
   `references/script-contrast_table.md` holds a standard-library version.
-- **Placeholder script**: 1 flat cell per manifest row, so code can land before the art.
-- **Cutout script**: removes near-background shades, rebuilds the outline, makes previews.
+- **Placeholder script** (you write it, from the end of `references/art-drawn-by-script.md`):
+  1 flat cell per manifest row, so code can land before the art.
+- **Cutout script** (you write it, from steps 4 to 6 of
+  `references/cutouts-and-silhouettes.md`): removes near-background shades, rebuilds the
+  outline, makes previews.
 - **Parts table**: per model, the units, and per part the shape, size, position, rotation and
   atlas cell, plus the moving parts. A contract test reads it.
-- **Hitbox measure script**: reads the parts table or the opaque bounds and prints the sizes.
+- **Hitbox measure script** (you write it, from step 2 of the "Hitboxes from the art"
+  section of `references/low-poly-models-and-hitboxes.md`): reads the parts table or the
+  opaque bounds and prints the sizes.
 
 ## References
 
