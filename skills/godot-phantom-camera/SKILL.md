@@ -5,7 +5,7 @@ description: Use when using the Phantom Camera addon — PhantomCamera2D/3D with
 
 # Phantom Camera
 
-> **Related skills:** **godot-camera-system** for hand-rolled camera patterns, **godot-tween-animation** for the easing concepts the transitions build on.
+> **Related skills:** **godot-camera-system** for hand-rolled camera patterns, **godot-tween-animation** for the easing concepts the transitions build on, **godot-addon-development** for how `plugin.cfg` and the Plugins tab work (section 2 reads the addon version from `plugin.cfg`).
 
 > **Addon:** Phantom Camera · version `v0.11.0.2` · Godot 4.4+ · source: https://github.com/ramokz/phantom-camera · nodes are GDScript, plus an official C# wrapper API (`namespace PhantomCamera`) shipped as source `.cs` files in the addon. **Pre-1.0:** minor versions may break API.
 
@@ -38,7 +38,16 @@ Enabling the plugin auto-registers a `PhantomCameraManager` autoload singleton a
 editor every time `_enable_plugin()` runs** (not just the first time) — expected behavior, not a bug.
 No manual autoload setup is needed. Six custom node types become available in the "Create New Node"
 dialog: `PhantomCamera2D`, `PhantomCamera3D`, `PhantomCameraHost`, `PhantomCameraNoiseEmitter2D`,
-`PhantomCameraNoiseEmitter3D`, and `PhantomCameraTweenDirector`.
+`PhantomCameraNoiseEmitter3D`, and `PhantomCameraTweenDirector`. The noise emitters are in §8 and the tween director in §9.
+
+**Check the installed version.** This skill is written against v0.11.0.2. After an install or an update, read the `version` line of `res://addons/phantom_camera/plugin.cfg`:
+
+```bash
+grep '^version=' addons/phantom_camera/plugin.cfg
+# expected: version="0.11.0.2"
+```
+
+If it differs, read the addon's release notes for the versions between before you follow this skill, because pre-1.0 minor versions can break API. Commit the whole `addons/phantom_camera/` folder, so every checkout and CI run uses the same version.
 
 **C# projects:** the addon ships its official wrapper as plain `.cs` source files under
 `addons/phantom_camera/scripts/**` (`namespace PhantomCamera`) — no NuGet package to add. A
@@ -353,6 +362,83 @@ at runtime, it tweens the camera into place on load; set `false` to cut instantl
 
 ---
 
+## 8. Camera noise (shake)
+
+There are 2 ways to shake a camera. Both use a noise resource: `PhantomCameraNoise2D` or
+`PhantomCameraNoise3D` (`amplitude`, `frequency`, `positional_noise`, `rotational_noise`, per-axis
+multipliers, `noise_seed`).
+
+- **Constant noise on a shot:** set the PCam's `noise` property. The noise runs continuously after the
+  tween to that PCam completes. Use it for handheld sway.
+- **Triggered noise from an emitter:** add a `PhantomCameraNoiseEmitter2D`/`3D` node, give it a
+  `noise` resource, and call `emit()` on a hit, an explosion or an earthquake. It shakes the active
+  PCam when that PCam's `noise_emitter_layer` shares a bit with the emitter's `noise_emitter_layer`.
+
+**Gotcha:** the emitter's `noise_emitter_layer` defaults to layer 1, but the PCam's defaults to `0`
+(no layer). An emitter does nothing until you enable a matching layer on the PCam.
+
+Emitter properties: `continuous` (repeat until `stop()`), `duration` (seconds, when not continuous),
+`growth_time` (seconds to full intensity), `decay_time` (seconds to stop). Methods: `emit()`,
+`stop(should_decay = true)`, `toggle()`, `is_emitting()`. Without a `noise` resource the emitter prints
+an error and does not play.
+
+```gdscript
+# Player.gd — shake the camera when the player takes damage
+extends CharacterBody2D
+
+@export var hit_shake: PhantomCameraNoiseEmitter2D   # its noise resource and duration set in the inspector
+@export var follow_pcam: PhantomCamera2D
+
+func _ready() -> void:
+    follow_pcam.noise_emitter_layer = 1               # match the emitter's default layer
+
+func take_damage() -> void:
+    hit_shake.emit()
+```
+
+```csharp
+using PhantomCamera;
+
+public partial class Player : CharacterBody2D
+{
+    [Export] private Node2D _hitShakeNode;   // PhantomCameraNoiseEmitter2D node
+    [Export] private Node2D _followPCamNode; // PhantomCamera2D node
+
+    public override void _Ready()
+    {
+        _followPCamNode.AsPhantomCamera2D().NoiseEmitterLayer = 1;
+    }
+
+    public void TakeDamage() => _hitShakeNode.AsPhantomCameraNoiseEmitter2D().Emit();
+}
+```
+
+The 3D emitter has the same API with `PhantomCameraNoise3D` and `AsPhantomCameraNoiseEmitter3D()`.
+
+---
+
+## 9. Tween director (per-pair transitions)
+
+A PCam's `tween_resource` applies to every transition **into** that PCam. When one pair needs a
+different transition (for example a fast cut from gameplay to the pause camera, but a slow pan from the
+pause camera back), add one `PhantomCameraTweenDirector` node to the scene and fill its
+`tween_director` array with `TweenDirectorResource` entries. Each entry has:
+
+- `tween_resource`: the `PhantomCameraTween` to use instead.
+- `from_type` and `to_type`: `PHANTOM_CAMERA` (match the PCams listed in `from_phantom_cameras` /
+  `to_phantom_cameras`), `TWEEN_RESOURCE` (match PCams by the tween resource they use, listed in
+  `from_tween_resources` / `to_tween_resources`), or `ANY`.
+
+When the active PCam changes, the director overrides the tween only if the previous PCam matches a
+**From** entry and the new PCam matches the **To** entry of the same resource. A
+`TWEEN_RESOURCE` match needs tween resources saved as `.tres` files and applied to the PCams.
+
+Set the director up in the inspector: its entries hold NodePaths to PCams of the current scene. The C#
+wrapper (`PhantomCamera.TweenDirector.PhantomCameraTweenDirector`) only exposes the `TweenDirector`
+property.
+
+---
+
 ## Implementation checklist
 
 - [ ] Exactly one `PhantomCameraHost` per real `Camera2D`/`Camera3D`, added **as its child**
@@ -366,4 +452,5 @@ at runtime, it tweens the camera into place on load; set `false` to cut instantl
 - [ ] C# obtains wrappers via `AsPhantomCamera2D()`/`AsPhantomCamera3D()`/`AsPhantomCameraHost()`/`AsPhantomCameraTween()` — they are plain classes wrapping the node, **not** `Node` subclasses, so never `class MyCam : PhantomCamera2D`
 - [ ] C# enum names: only `FollowMode`/`FollowLockAxis` are dimension-suffixed (`FollowMode2D`, `FollowLockAxis3D`); `LookAtMode`, `TransitionType`, `EaseType`, `InterpolationMode` are not
 - [ ] `FollowMode`/`LookAtMode` are getter-only on the wrapper — set them via `.Set("follow_mode", (int)FollowMode2D.Simple)` on the underlying node
-- [ ] Pin the addon version in `plugin.cfg`/version control — pre-1.0, minor bumps can break API
+- [ ] `addons/phantom_camera/plugin.cfg` says `version="0.11.0.2"` (or the release notes up to the installed version are read) and the addon folder is committed (§2) — pre-1.0, minor bumps can break API
+- [ ] Every PCam that a noise emitter should shake has a `noise_emitter_layer` bit in common with the emitter (§8; the PCam default is `0`)

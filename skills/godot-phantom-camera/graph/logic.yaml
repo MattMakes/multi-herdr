@@ -1,14 +1,16 @@
 schema_version: 1
 skill: godot-phantom-camera
-source_digest: "sha256:1186270a0c1c09d2d7a2fe024f9b0dedabca392507094e1274dc38f598b2c85f"
+source_digest: "sha256:a89a73f13adab088e853cd9993157f5b33bb99c0b92ac1292050aa3f64c72460"
 kind: reference
 intent: >-
   Reference for the Phantom Camera addon (v0.11.0.2, Godot 4.4+, pre-1.0):
   when to pick it over a hand-rolled camera, install and C# wrapper setup,
   the PhantomCameraHost and PhantomCamera2D/3D model, priority-based
   switching, follow modes, 3D look-at modes and tween resources between
-  cameras. Deep branches cover host_layers filtering, interpolation modes,
-  the C# wrapper rules and the follow plus look-at warning.
+  cameras, camera noise from a PCam or a noise emitter, the tween director
+  for per-pair transitions, and a check of the installed addon version.
+  Deep branches cover host_layers filtering, interpolation modes, the C#
+  wrapper rules and the follow plus look-at warning.
 triggers:
   - phrase: "Phantom Camera addon, PhantomCamera2D or PhantomCamera3D"
     when: "the project uses or plans the Phantom Camera addon"
@@ -58,6 +60,18 @@ triggers:
     when: "C# code must set follow_mode or look_at_mode on a PCam"
     depth: 2
     source: {file: SKILL.md, section: Implementation checklist}
+  - phrase: "camera shake on hit with a Phantom Camera noise emitter"
+    when: "the camera must shake on an event or sway constantly"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Camera noise (shake)}
+  - phrase: "different tween between 2 specific Phantom Cameras"
+    when: "one camera pair needs another transition than the target PCam's tween_resource"
+    depth: 1
+    source: {file: SKILL.md, section: 9. Tween director (per-pair transitions)}
+  - phrase: "check the installed Phantom Camera version"
+    when: "the addon was installed or updated, or the API does not match this skill"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Install & setup}
 skill_links:
   - type: similar_to
     target: godot-camera-system
@@ -121,22 +135,21 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["Phantom Camera review", "Phantom Camera done"]
-    summary: "12 checks: 1 Host per camera as a child, host_layers overlap, priority setters, follow targets, GROUP array, third-person guards, follow plus look-at test, shared tween, C# wrapper rules and a pinned addon version."
+    summary: "13 checks: 1 Host per camera as a child, host_layers overlap, priority setters, follow targets, GROUP array, third-person guards, follow plus look-at test, shared tween, C# wrapper rules, the plugin.cfg version and noise emitter layers."
     source: {file: SKILL.md, section: Implementation checklist}
-findings:
-  - code: other
-    severity: medium
-    detail: "Section 2 lists PhantomCameraNoiseEmitter2D, PhantomCameraNoiseEmitter3D and PhantomCameraTweenDirector as node types, but no section shows how to use them."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the C# wrapper rules, host_layers filtering, interpolation modes and the third-person setter guards."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Related skills line names godot-camera-system and godot-tween-animation, but not godot-addon-development, which owns the addon install rules that section 2 repeats."
-    target: godot-addon-development
-  - code: other
-    severity: low
-    detail: "The checklist says to pin the addon version, but the skill gives no steps to check the installed version against the v0.11.0.2 named in its header."
-    target: SKILL.md
+  - id: camera-noise
+    title: "Camera noise and noise emitters"
+    triggers: ["PhantomCameraNoiseEmitter2D", "PhantomCameraNoise3D", "noise_emitter_layer", "emit()"]
+    summary: "A PCam noise resource sways constantly after its tween; a noise emitter shakes the active PCam on emit() when their noise_emitter_layer bits overlap, and the PCam layer defaults to 0."
+    source: {file: SKILL.md, section: 8. Camera noise (shake)}
+  - id: tween-director
+    title: "Tween director"
+    triggers: ["PhantomCameraTweenDirector", "TweenDirectorResource", "from_type to_type"]
+    summary: "TweenDirectorResource entries override the tween when the previous PCam matches From and the new PCam matches To, by PCam path, by saved tween resource or ANY."
+    source: {file: SKILL.md, section: 9. Tween director (per-pair transitions)}
+  - id: version-check
+    title: "Installed version check"
+    triggers: ["plugin.cfg version", "0.11.0.2"]
+    summary: "Read the version line of addons/phantom_camera/plugin.cfg, read the release notes when it is not 0.11.0.2, and commit the addon folder."
+    source: {file: SKILL.md, section: 2. Install & setup}
+findings: []
