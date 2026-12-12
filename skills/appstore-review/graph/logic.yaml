@@ -1,6 +1,6 @@
 schema_version: 1
 skill: appstore-review
-source_digest: "sha256:d11706ee23572ef308482960cabd0d96f0e05b35606ca5b095591035e31d7415"
+source_digest: "sha256:b1c83670dbcc13af3989f04c045245f1a24aa6f9dc4c84d228d0910fd9cbef58"
 kind: workflow
 intent: >-
   Perform an explicitly requested, read-only iOS App Store review audit across
@@ -110,12 +110,4 @@ scenes:
         check: "no UNVERIFIED item is counted as passing and the readiness statement matches FAIL and UNVERIFIED counts"
         needs: [audit-review-assembly]
         source: {file: SKILL.md, section: Output Format}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not mention face-data questionnaires, permission priming, or first-IAP review submission topology."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The example results table omits UNVERIFIED from its status cell even though the audit requires that status."
-    target: SKILL.md
+findings: []

@@ -282,8 +282,8 @@ Date: [YYYY-MM-DD]
 ### Results
 | # | Check | Status | Notes |
 |---|-------|--------|-------|
-| 1.1 | App Completeness | PASS/WARN/FAIL | ... |
-| 1.2 | Privacy Manifest | PASS/WARN/FAIL | ... |
+| 1.1 | App Completeness | PASS/WARN/FAIL/UNVERIFIED | ... |
+| 1.2 | Privacy Manifest | PASS/WARN/FAIL/UNVERIFIED | ... |
 | ... | ... | ... | ... |
 
 ### Critical Issues (FAIL — must fix before submission)
