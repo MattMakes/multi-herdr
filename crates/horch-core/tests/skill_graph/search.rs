@@ -1007,3 +1007,21 @@ fn the_text_of_a_left_out_reason_is_its_name_in_the_json_output() {
     assert_eq!(reason.as_str(), wire_name(&reason));
     assert!(!reason.as_str().is_empty());
 }
+
+#[test]
+fn a_phrase_synonym_matches_only_a_skill_that_writes_its_words_together_and_in_order() {
+    let f = Fixture::new();
+    f.described("aa-mixer", "Mix the sound effect.", None);
+    f.described("bb-apart", "Sound the bell for the effect.", None);
+    f.described("cc-reversed", "Effect sound check.", None);
+    fillers(&f, 4, "Plain filler text.");
+    let mut inputs = f.inputs();
+    inputs.word_lists = WordListSource::new(
+        &PathBuf::from("lists/synonyms.yaml"),
+        "schema_version: 1\nsynonyms:\n  - [sfx, sound effect]\nfold_exceptions: []\n",
+    );
+    let got = Searcher::new(&inputs)
+        .search(&SearchRequest::new("sfx"))
+        .unwrap();
+    assert_eq!(ids(&got), ["aa-mixer"]);
+}
