@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-localization
-source_digest: "sha256:799e501e7c7a7ad3871eac39f5d851ddd76cf96522d0795eab66b332f371c258"
+source_digest: "sha256:9eab8fb2b7d10e682bf5976516b941f214f879912adda4939cc1933797c07d7c"
 kind: reference
 intent: >-
   Reference for localization (i18n/l10n) in Godot 4.3+: tr() and key
@@ -48,7 +48,7 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: 9. Editor Locale Preview (Godot 4.5+)}
   - phrase: "CSV ?context or ?plural columns"
-    when: "the same key needs different meanings or simple plurals in CSV (Godot 4.6+)"
+    when: "the same key needs different meanings or plural forms in CSV (Godot 4.6+)"
     depth: 1
     source: {file: SKILL.md, section: 10. CSV Plural and Context Support (Godot 4.6+)}
   - phrase: "react to locale change with NOTIFICATION_TRANSLATION_CHANGED"
@@ -70,11 +70,19 @@ triggers:
   - phrase: "disambiguate the same key with tr(key, context)"
     when: "two UI uses of one string need different translations"
     depth: 2
-    source: {file: references/csv-plural-context.md, section: Using Context in Code}
+    source: {file: references/csv-plural-context.md, section: Context}
   - phrase: "plural forms for Russian, Polish or Arabic"
     when: "a language has 3 or more plural forms"
     depth: 2
-    source: {file: references/csv-plural-context.md, section: Using Plural in Code}
+    source: {file: references/csv-plural-context.md, section: Plural forms}
+  - phrase: "tr_n shows the wrong form or the key"
+    when: "a plural string does not translate or always shows one form"
+    depth: 1
+    source: {file: SKILL.md, section: How `tr_n()` finds the plural}
+  - phrase: "restore the saved language at launch"
+    when: "the chosen language must be applied before the first screen"
+    depth: 1
+    source: {file: SKILL.md, section: Restore the language at launch}
 skill_links:
   - type: composes_with
     target: godot-ui
@@ -96,7 +104,7 @@ topics:
   - id: translation-files
     title: "CSV and PO translation files"
     triggers: ["translations.csv", "POT template", "Poedit Weblate Crowdin", "add_translation"]
-    summary: "CSV has a key column then one column per locale; PO suits translation teams. Register files in Project Settings, or call TranslationServer.add_translation at runtime."
+    summary: "CSV has a key column then one column per locale; PO suits translation teams. Register files in Project Settings; call TranslationServer.add_translation at runtime only from an autoload or for late content, then send NOTIFICATION_TRANSLATION_CHANGED to refresh shown text."
     source: {file: SKILL.md, section: 2. Translation Files}
   - id: godot-47-changes
     title: "Godot 4.7 POT hook and OptimizedTranslation change"
@@ -106,17 +114,17 @@ topics:
   - id: tr-in-code
     title: "Using tr() in code"
     triggers: ["tr_n", "TrN", "auto_translate_mode", "translation_context"]
-    summary: "Apply format arguments after tr(); Controls auto-translate text that matches a key; tr_n handles plurals; Control.translation_context sets a per-control context in 4.7+."
+    summary: "Apply format arguments after tr(); Controls auto-translate text that matches a key; tr_n looks up only its first argument (the key) and returns the second only as an untranslated fallback; PO plurals work in all 4.x, CSV plurals from 4.6; Control.translation_context sets a per-control context in 4.7+."
     source: {file: SKILL.md, section: 3. Using tr() in Code}
   - id: locale-switching
     title: "Switching locale at runtime"
     triggers: ["set_locale", "get_loaded_locales", "OptionButton language menu"]
-    summary: "TranslationServer.set_locale updates every Control with a key; a language OptionButton sets the locale and saves it through the settings autoload."
+    summary: "TranslationServer.set_locale updates every Control with a key; a language OptionButton sets the locale and saves it to user://settings.cfg with ConfigFile, and an autoload restores it at launch before the main scene."
     source: {file: SKILL.md, section: 4. Switching Locale at Runtime}
   - id: rtl-support
     title: "Right-to-left support"
     triggers: ["layout_direction", "structured_text_type", "NOTIFICATION_TRANSLATION_CHANGED", "Noto Sans Arabic"]
-    summary: "Set layout_direction, structured_text_type and a font that covers the script; TranslationServer has no signals, so re-apply layout in _notification."
+    summary: "Set layout_direction (APPLICATION_LOCALE from 4.4, LOCALE only on 4.3), structured_text_type and a font that covers the script; TranslationServer has no signals, so re-apply layout in _notification."
     source: {file: references/rtl-support.md, section: Per-Control Settings}
   - id: locale-formatting
     title: "Locale-aware formatting"
@@ -131,7 +139,7 @@ topics:
   - id: common-pitfalls
     title: "Common pitfalls"
     triggers: ["key shows instead of text", "tr(\"KEY\" % value)", "missing Unicode range"]
-    summary: "7 symptom, cause and fix rows: unregistered files, string literals without tr(), runtime registration, RTL not set, missing font range, CSV plurals, format applied before tr()."
+    summary: "7 symptom, cause and fix rows: unregistered files, string literals without tr(), late runtime registration, RTL not set, missing font range, CSV plurals before 4.6 or with a key per form, format applied before tr()."
     source: {file: SKILL.md, section: 8. Common Pitfalls}
   - id: editor-preview
     title: "Editor locale preview"
@@ -141,35 +149,11 @@ topics:
   - id: csv-plural-context
     title: "CSV plural and context columns"
     triggers: ["?context", "?plural", "?pluralrule", "tr(key, context)"]
-    summary: "Godot 4.6 adds ?context, ?plural and ?pluralrule CSV columns for disambiguation and one/other plurals; 3 or more plural forms still need PO msgstr[n]."
-    source: {file: references/csv-plural-context.md, section: New CSV Columns}
+    summary: "Godot 4.6 adds ?context and ?plural CSV columns and a ?pluralrule row; each extra plural form of a locale is a following row with an empty key, so 3 or more forms work in CSV; these rows need tr() or tr_n() because Controls do not auto-translate them."
+    source: {file: references/csv-plural-context.md, section: [New CSV columns and row, Plural forms, Limits]}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["localization review", "localization done"]
-    summary: "13 checks: tr() everywhere, files registered, runtime switch, saved preference, fonts, RTL direction, format after tr(), key convention, flexible layout, PO plurals, editor preview, CSV context and plural."
+    summary: "13 checks: tr() everywhere, files registered, runtime switch, saved and restored preference, fonts, RTL direction, format after tr(), key convention, flexible layout, tr_n with the key first, editor preview, CSV context and plural rows."
     source: {file: SKILL.md, section: 11. Implementation Checklist}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 5, the pitfalls table and the checklist tell the reader to set layout_direction to LOCALE, but references/rtl-support.md says LOCALE is deprecated and an alias for APPLICATION_LOCALE."
-    target: references/rtl-support.md
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 3 says tr_n requires PO files with plural forms, but section 10 and references/csv-plural-context.md say CSV ?plural columns work with tr_n in Godot 4.6+."
-    target: references/csv-plural-context.md
-  - code: conflict
-    severity: low
-    detail: "SKILL.md section 3 shows tr_n with distinct keys (ONE_ENEMY, MANY_ENEMIES), but csv-plural-context.md passes the same key twice (ENEMY_COUNT, ENEMY_COUNT). The skill does not say which form fits which file format."
-    target: references/csv-plural-context.md
-  - code: other
-    severity: low
-    detail: "The pitfalls row 'Label shows key after scene change' says register translations in Project Settings, not at runtime, but section 2 also teaches runtime add_translation without stating when that is safe."
-    target: common-pitfalls
-  - code: other
-    severity: low
-    detail: "The language menu example calls SettingsManager.set_setting, which the skill calls a user-created autoload, and it has no restore-at-launch step although the checklist requires one."
-    target: locale-switching
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: the Godot 4.7 POT hook, the 4.5 editor Preview Language and the 4.6 CSV ?context and ?plural columns."
-    target: SKILL.md
+findings: []
