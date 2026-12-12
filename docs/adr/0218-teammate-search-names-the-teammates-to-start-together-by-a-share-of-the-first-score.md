@@ -36,7 +36,7 @@ skills search` does not change.
 A score depends on the size of the corpus and the length of the query. A fixed
 cut-off changes its meaning each time a skill or a teammate is added. A share
 of the first eligible score reads only the query at hand, as the confident
-match rule does ([ADR 0212](0212-the-confident-match-rule-is-relative-to-the-next-hit.md)).
+match rule does ([ADR 0213](0213-the-confident-match-rule-is-relative-to-the-next-hit.md)).
 
 ## Why 1 teammate for 1 job
 
@@ -79,7 +79,7 @@ Godot performance query). A rule over the set cannot fix the ranking.
 
 - **The search proposes and does not decide.** `horch ledger plan-workers`
   and `horch route` still decide how many workers start and on which model
-  ([ADR 0211](0211-teammate-eligibility-reads-roster-facts-only-and-never-quota.md)).
+  ([ADR 0212](0212-teammate-eligibility-reads-roster-facts-only-and-never-quota.md)).
 - **The set is a list of candidates, not a list to start without a check.**
   About 1 candidate in 2 fits on `tune` (0.50) and 1 in 3 on `holdout`
   (0.34). The orchestrator reads the `brief_description` of each candidate

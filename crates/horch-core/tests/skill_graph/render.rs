@@ -354,7 +354,10 @@ fn mut_65_the_trigger_list_cuts_a_condition_at_120_characters_and_collapses_whit
     assert_eq!(text, format!("when {kept} -> horch skills read long\n"));
 }
 
-fn gating_fixture(name: &str, skills: &[(String, Vec<(String, String, u32)>)]) -> Fixture {
+type Cases = Vec<(String, String, u32)>;
+type SkillCases = (String, Cases);
+
+fn gating_fixture(name: &str, skills: &[SkillCases]) -> Fixture {
     let f = Fixture::new();
     for (id, cases) in skills {
         let triggers: Vec<(&str, &str, u32)> = cases
@@ -414,7 +417,7 @@ fn mut_64_a_third_trigger_of_one_skill_does_not_come_before_the_second_trigger_o
 #[test]
 fn mut_63_the_trigger_list_may_fill_the_byte_cap_exactly() {
     let when = "c".repeat(120);
-    let skills: Vec<(String, Vec<(String, String, u32)>)> = (0..11)
+    let skills: Vec<SkillCases> = (0..11)
         .map(|n| {
             let id = format!("skill-{n:06}");
             (id.clone(), vec![(format!("p {id}"), when.clone(), 0)])

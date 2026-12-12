@@ -45,12 +45,14 @@ macro_rules! words {
     };
 }
 
+pub mod agents;
 pub mod events;
 pub mod invocations;
 pub mod quota_history;
 pub mod sessions;
 pub mod skill_graph;
 
+pub use agents::*;
 pub use events::*;
 pub use invocations::*;
 pub use quota_history::*;

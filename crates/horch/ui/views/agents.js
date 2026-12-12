@@ -1,0 +1,130 @@
+import { colorClass, duration, esc, knownTime, money, pageHeading, projectNames } from '../format.js';
+import { matchesFilters } from '../live.js';
+import { table } from '../tables.js';
+
+const HEAD = { title: 'Agents', intro: 'Every live pane, grouped by what it needs from you. Jump to one in Herdr.' };
+const MINUTE = 60000;
+const DASH = '—';
+const GROUPS = [
+  ['needs_input', 'Needs input', 'tight', 'need input'],
+  ['working', 'Working', 'cooling', 'working'],
+  ['idle', 'Idle', 'muted', 'idle'],
+  ['finished', 'Finished', 'ok', 'finished']
+];
+const STATUS_TEXT = {
+  blocked: 'Waiting at an approval or a question',
+  working: 'Working',
+  idle: 'At the prompt',
+  done: 'At the prompt, not seen yet'
+};
+const NO_PANE = 'This session recorded no pane';
+const EMPTY = 'No live panes. A pane shows here while its agent runs.';
+
+const rosterOf = ctx => ctx.snapshot?.filter_options?.teammates ?? [];
+const knownProjects = ctx => ctx.snapshot?.filter_options?.projects ?? [];
+const rowsOf = (data, ctx) => (data?.rows ?? []).filter(row => matchesFilters(row, ctx.state.filters));
+const inState = (rows, state) => rows.filter(row => row.state === state);
+
+const minutesSince = (text, now) => (now - knownTime(text)) / MINUTE;
+const ageText = (text, now) => duration(minutesSince(text, now));
+const lastEventText = (text, now) => text ? `${ageText(text, now)} ago` : DASH;
+
+const viaBadge = via => via ? ` <span class="badge" data-tip="Ran as ${esc(via)}">&gt;${esc(via)}</span>` : '';
+const swatch = (name, roster) => `<span class="swatch ${colorClass(name, roster)}"></span>`;
+const roleTip = row => [row.role, row.teammate, row.kind].filter(Boolean).join(' · ');
+const roleCell = roster => (_, row) =>
+  `<button class="text-button" data-session="${esc(row.record_id)}" aria-label="Open session ${esc(row.role)}">${swatch(row.teammate, roster)}<span class="clip clip-wide" data-tip="${esc(roleTip(row))}">${esc(row.role)}</span></button>${viaBadge(row.via)}`;
+
+const statusText = row => STATUS_TEXT[row.agent_status] ?? '';
+const statusLine = row => statusText(row) ? `<small class="agent-status">${esc(statusText(row))}</small>` : '';
+const taskCell = (_, row) => `<span class="agent-task" data-tip="${esc(row.task_head)}">${esc(row.task_head || DASH)}</span>${statusLine(row)}`;
+
+const unreachable = row => `Pane ${row.pane_id} is not open in the Herdr session of the collector`;
+const noJumpTip = row => row.pane_id ? unreachable(row) : NO_PANE;
+const noJump = row => `<span class="meta" data-tip="${esc(noJumpTip(row))}" tabindex="0">${esc(row.pane_id ?? DASH)}</span>`;
+const jumpButton = row =>
+  `<button class="jump" data-action="jump" data-record="${esc(row.record_id)}" aria-label="Jump to pane ${esc(row.pane_id)} in Herdr">${esc(row.pane_id)} ↗</button>`;
+const jumpCell = (_, row) => row.reachable && row.pane_id ? jumpButton(row) : noJump(row);
+
+const projectOf = names => row => names.get(row.project) ?? row.project ?? null;
+const costText = (value, row) => money(value, row.unpriced_events);
+
+const columns = (names, roster, now) => [
+  { label: 'Session', value: row => row.role, html: roleCell(roster) },
+  { label: 'Task', value: row => row.task_head, html: taskCell },
+  { label: 'Project', value: projectOf(names), clip: true, tip: 'Project base name' },
+  { label: 'Model', value: row => row.model, clip: true },
+  { label: 'Cost', value: row => row.cost_usd, format: costText },
+  { label: 'Age', value: row => minutesSince(row.started_at, now), format: duration, tip: 'Time since the session started' },
+  { label: 'Last event', value: row => row.last_event_at, format: text => lastEventText(text, now) },
+  { label: 'Pane', value: row => row.pane_id, html: jumpCell, tip: 'Focus this pane in Herdr' }
+];
+
+const tableId = state => `agents ${state}`;
+
+function group([state, title, tone], rows, ctx, now) {
+  const names = projectNames([...knownProjects(ctx), ...rows.map(row => row.project).filter(Boolean)]);
+  const body = table(tableId(state), columns(names, rosterOf(ctx), now), rows, { sort: ctx.state.sorts?.[tableId(state)] });
+  return `<section class="card agent-group" data-group="${state}"><div class="section-head"><h2><span class="swatch swatch-${tone}"></span>${esc(title)} · ${rows.length}</h2></div>${body}</section>`;
+}
+
+const groupOf = (rows, ctx, now) => entry => inState(rows, entry[0]).length ? group(entry, inState(rows, entry[0]), ctx, now) : '';
+const countText = rows => ([state, , tone, words]) => `<span class="swatch-${tone}">${inState(rows, state).length} ${words}</span>`;
+const summary = rows => `<p class="agent-summary" role="status">${GROUPS.map(countText(rows)).join(' · ')}</p>`;
+const emptyCard = () => `<section class="card"><p class="note">${esc(EMPTY)}</p></section>`;
+const groups = (rows, ctx, now) => rows.length ? GROUPS.map(groupOf(rows, ctx, now)).join('') : emptyCard();
+
+const body = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(rowsOf(data, ctx), ctx, now)}</div>`;
+
+async function load(store, { api }, signal) {
+  store.data = await api.agents(signal);
+  return store.data;
+}
+
+function render(store, data, ctx) {
+  store.markup = body(store.data ?? data, ctx, Date.now());
+  return `${pageHeading(HEAD.title, HEAD.intro)}<div data-part="agents">${store.markup}</div>`;
+}
+
+const focusedRecord = box => box.ownerDocument?.activeElement?.closest?.('[data-part="agents"] [data-record]')?.dataset.record;
+const refocus = (box, record) => record && box.querySelector(`[data-record="${CSS.escape(record)}"]`)?.focus({ preventScroll: true });
+
+function rewrite(store, box, markup) {
+  const record = focusedRecord(box);
+  store.markup = markup;
+  box.innerHTML = markup;
+  refocus(box, record);
+}
+
+function show(store, seq, ctx, root, data) {
+  if (seq !== store.seq) return;
+  store.data = data;
+  const box = root.querySelector('[data-part="agents"]');
+  const markup = body(data, ctx, Date.now());
+  if (box && markup !== store.markup) rewrite(store, box, markup);
+}
+
+const keepShown = () => undefined;
+
+function live(store, ctx, root) {
+  store.seq += 1;
+  return ctx.api.agents().then(show.bind(null, store, store.seq, ctx, root), keepShown);
+}
+
+const jumped = (ctx, answer) => ctx.toast(`Herdr focused pane ${answer.pane_id}. Switch to your terminal window.`);
+const jumpFailed = (ctx, error) => ctx.toast(`Jump failed: ${error.message}`);
+const jump = (element, ctx) =>
+  ctx.api.focus({ record_id: element.dataset.record }).then(jumped.bind(null, ctx), jumpFailed.bind(null, ctx));
+
+export function createAgentsView() {
+  const store = { data: null, markup: '', seq: 0 };
+  return {
+    ...HEAD,
+    load: load.bind(null, store),
+    render: render.bind(null, store),
+    live: live.bind(null, store),
+    actions: { jump }
+  };
+}
+
+export default createAgentsView();

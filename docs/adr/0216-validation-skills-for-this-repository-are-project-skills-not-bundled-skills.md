@@ -13,7 +13,7 @@ return them.
 They are tools for work on this repository. A bundled skill ships to every
 machine and every project, where these checks mean nothing. A fleet worker
 needs no project skill: the findability check in the bundled completeness
-test is the gate ([ADR 0214](0214-a-built-in-skill-or-teammate-must-be-findable-and-the-baseline-of-misses-only-shrinks.md)).
+test is the gate ([ADR 0215](0215-a-built-in-skill-or-teammate-must-be-findable-and-the-baseline-of-misses-only-shrinks.md)).
 
 ## Consequences
 

@@ -312,6 +312,13 @@ impl PaneHost {
         }
     }
 
+    pub fn agent_focus(&self, pane: &str) -> Result<()> {
+        match &self.inner {
+            Inner::Herdr(h) => h.agent_focus(pane),
+            Inner::Hc(h) => h.agent_focus(pane),
+        }
+    }
+
     pub(crate) fn pane_move(
         &self,
         pane: &str,

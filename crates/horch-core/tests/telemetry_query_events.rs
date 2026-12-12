@@ -1223,7 +1223,10 @@ topics:
         let path = transcript_path(&loc, sid);
         std::fs::write(&path, skill_call("2026-12-01T10:00:00Z", "tdd")).unwrap();
         let mut cache = TranscriptLoads::default();
-        assert_eq!(skills_of(cache.refresh(&loc, &[record.clone()])), ["tdd"]);
+        assert_eq!(
+            skills_of(cache.refresh(&loc, std::slice::from_ref(&record))),
+            ["tdd"]
+        );
         let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::fs::write(&path, skill_call("2026-12-01T10:00:00Z", "abc")).unwrap();
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();

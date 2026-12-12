@@ -33,6 +33,7 @@ const ASSETS: &[(&str, &[u8], &str)] = &[
     asset!("views/explore.js", JS),
     asset!("views/system.js", JS),
     asset!("views/skill-graph.js", JS),
+    asset!("views/agents.js", JS),
     asset!("drawers/session.js", JS),
     asset!("drawers/teammate.js", JS),
 ];

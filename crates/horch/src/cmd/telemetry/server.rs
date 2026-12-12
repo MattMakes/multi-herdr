@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use self::http::{Conn, Method, Next, Request};
 use super::collector::Live;
 
+mod agents;
 mod api;
 mod assets;
 mod http;
@@ -280,6 +281,8 @@ fn get(ctx: &Arc<Ctx>, request: Request<'_>, path: &str, query: &str) {
         assets::page(&ctx.info)
     } else if path == "/api/snapshot" {
         snapshot::reply(ctx)
+    } else if path == "/api/agents" {
+        agents::list(ctx)
     } else if let Some(asset) = path.strip_prefix("/assets/") {
         assets::reply(asset)
     } else if let Some(route) = path.strip_prefix("/api/") {
@@ -298,6 +301,7 @@ fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
     let reply = match path {
         "/api/quota/override" => writes::quota_override(ctx, &body),
         "/api/refresh" => writes::refresh(ctx, &body),
+        "/api/focus" => agents::focus(ctx, &body),
         _ => Reply::not_found(),
     };
     respond(request, reply)

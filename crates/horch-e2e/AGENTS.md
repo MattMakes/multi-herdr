@@ -20,6 +20,7 @@ Fake harness binaries and the hermetic end-to-end tests. The tests run the built
 - Teardown ends every process the harness started ([ADR 0130](../../docs/adr/0130-e2e-teardown-ends-every-process-the-harness-started.md))
 - `fake-herdr` runs each call detached under a state lock ([ADR 0131](../../docs/adr/0131-fake-herdr-runs-each-call-detached-under-a-state-lock.md))
 - One `PaneHost` contract suite runs against `fake-herdr` and against `fake-hc` with `fake-herdr-app` (`tests/pane_host_contract.rs`). Change both fakes when the contract changes
+- `fake-herdr` records a `focus` call as a violation, except `agent focus`, which is what a Jump click of the telemetry page runs
 - A new agent CLI needs a fake here and an entry in `FAKES`
 
 ## Work Guidance

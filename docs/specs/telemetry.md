@@ -506,7 +506,8 @@ Only a collector that is down for weeks reaches either bound.
 
 ### 12.3 herdr integration
 
-- `ensure` uses only `herdr workspace create --no-focus`, `herdr pane run` and read-only list calls. The new collector, once it holds the lock, uses only read-only list calls and `herdr workspace close` of an old collector workspace (SPC-03, W17). It never calls `focus`, `tile`, `split` or `move`, and it never closes a pane or another workspace. The fake herdr in section 16.3 records every argv, and a test asserts this list.
+- `ensure` uses only `herdr workspace create --no-focus`, `herdr pane run` and read-only list calls. The new collector, once it holds the lock, uses only read-only list calls and `herdr workspace close` of an old collector workspace (SPC-03, W17). It never calls `tile`, `split` or `move`, and it never closes a pane or another workspace. The fake herdr in section 16.3 records every argv, and a test asserts this list.
+- The Agents view of the web page adds 2 calls, both made by the HTTP server and only for a request ([ADR 0210](../adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md)). `GET /api/agents` runs 1 read-only pane list per workspace that holds a live record. `POST /api/focus` runs `herdr agent focus <pane>` once (`herdr-app do pane.focus` on hc). No tick and no other route calls `focus`.
 - The space's workspace never contains a fleet worker, so `horch tile` and `horch balance` never touch it. `horch tile` skips any workspace labelled `horch telemetry` as a second guard.
 - The web page opens in a browser from any herdr session, because the collector serves it on `127.0.0.1`. That is the answer to the 8-session limit [H].
 - Not planned (§18, M7): a sidebar where the collector pushes `$spend` and `$pool` tokens with `workspace.report_metadata` onto fleet workspaces in its own herdr session (limits: 16 keys, 80-char values) [H]. The web page and `horch usage` cover it.
@@ -700,7 +701,7 @@ Every external dependency has a seam, and every seam has a fake:
 |---|---|---|
 | `fake-claude` | `usage_ok`, `usage_exhausted`, `usage_scoped`, `usage_hang`, `usage_garbage` | a stdin line with `"type":"user"`; `ANTHROPIC_API_KEY` present in its environment |
 | `fake-codex` | `limits_weekly`, `limits_5h_weekly`, `limits_not_allowed`, `hang`, `error` | any method other than `initialize`, `initialized`, `account/rateLimits/read` |
-| `fake-herdr` | canned JSON for `workspace list`, `workspace create`, `pane run`, `session list` | any `focus`, `tile`, `split`, `move`, `close`, `swap` call |
+| `fake-herdr` | canned JSON for `workspace list`, `workspace create`, `pane run`, `session list` | any `focus`, `tile`, `split`, `move`, `close`, `swap` call, except `agent focus` (section 12.3) |
 | `fake-pi`, `fake-ollama` | `ok`, `crash`, `model_missing` | - |
 
 The e2e tests locate `horch` next to the fake binaries in the same target dir. `just verify` builds all binaries first.
