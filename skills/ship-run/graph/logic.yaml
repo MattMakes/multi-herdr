@@ -23,7 +23,7 @@ triggers:
     when: "the operator asks only for a new PR body on an open PR"
     depth: 0
     source: {file: SKILL.md, section: Inputs}
-  - phrase: "where is the result"
+  - phrase: "where is the result of the fleet run"
     when: "the operator asks only where the result is"
     depth: 0
     source: {file: SKILL.md, section: Inputs}

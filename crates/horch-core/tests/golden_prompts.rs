@@ -1115,7 +1115,7 @@ fn codex_capability_descriptions_are_sanctioned() {
         ("codex-sol", "Complex code."),
         ("codex-terra", "Precise code."),
         ("codex-luna", "Mechanical code."),
-        ("codex-reviewer", "Independent code review."),
+        ("codex-reviewer", "Codex reviewer: cross-vendor review."),
         ("codex-swift-reviewer", "Swift review."),
         ("codex-network", "Network work."),
         ("orchestrator-codex", "Fleet orchestrator."),

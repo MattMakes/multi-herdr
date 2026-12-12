@@ -1,6 +1,6 @@
 ---
 name: codex-reviewer
-brief_description: "Independent code review. fleet_write: project/.git writes + network; other paths sandboxed. plan: read-only."
+brief_description: "Codex reviewer: cross-vendor review. fleet_write: project/.git writes + network; other paths sandboxed. plan: read-only."
 base: fleet-worker
 agent: codex
 phase: validation

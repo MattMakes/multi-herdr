@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- `horch skills graph check` exempts a skill from the orchestrator side of
+  findability when each teammate that links it has `offered: false`. Every
+  bundled skill and built-in teammate is now findable: new triggers for
+  `make-videos` and `ship-run`, and new `brief_description` lines for
+  `audio-reviewer`, `codex-reviewer` and `codex-reviewer-light`.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an

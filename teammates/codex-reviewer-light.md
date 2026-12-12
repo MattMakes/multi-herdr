@@ -1,6 +1,6 @@
 ---
 name: codex-reviewer-light
-brief_description: "Review rounds 2 and 3 only. fleet_write: project/.git writes + network; other paths sandboxed. plan: read-only."
+brief_description: "Codex reviewer light: rounds 2, 3. fleet_write: project/.git writes + network; other paths sandboxed. plan: read-only."
 base: fleet-worker
 agent: codex
 phase: validation

@@ -11,7 +11,7 @@ intent: >-
   for later commits. The studio logo intro and the short-cut exception are
   handled in the render step.
 triggers:
-  - phrase: "make videos"
+  - phrase: "promotional videos of a game from its git history"
     when: "the operator asks for promotional or devblog videos of a game from its git history"
     depth: 0
     source: {file: SKILL.md}

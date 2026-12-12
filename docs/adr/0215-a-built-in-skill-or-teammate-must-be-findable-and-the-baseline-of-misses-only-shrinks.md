@@ -10,8 +10,9 @@ disagree.
 - **A skill, orchestrator side:** for at least 1 of those phrases, the
   eligibility search returns as `eligible` a teammate that is offered, is not
   generic, and has a strong or weak link to the skill. A `blocks` link does
-  not count. Orchestrator-only skills are exempt. A skill with no such link
-  misses as "no link from an offered teammate".
+  not count. A skill is exempt from this side when it has 1 or more links
+  and each teammate that links it has `offered: false`. A skill with no such
+  link misses as "no link from an offered teammate".
 - **A teammate:** a search with its `brief_description` returns it as
   `eligible` in the top 3 teammates, and for each gating link, a search with
   the first depth-0 trigger of the linked skill returns it as `eligible` at
@@ -43,6 +44,16 @@ a weak link passes only when search returns its teammate as `eligible` for
 the skill's own trigger. A generic teammate does not count, because the
 orchestrator reaches it as a fallback, not by the skill's work. A `blocks`
 link states that the teammate must not use the skill.
+
+## Why a skill that only teammates not offered link is exempt
+
+The orchestrator side asks "which teammate do I start for this skill". For a
+skill that only `orchestrator`, `orchestrator-codex` or `comment-remover`
+links, the true answer is "none": horch starts those teammates itself, and
+the orchestrator or a finish step uses the skill. A miss there measured the
+wrong thing. The rule comes from the graph, so it also covers the names of
+`ORCHESTRATOR_ONLY_SKILLS`, and the check does not read that list. A skill
+with 1 offered linker is not exempt: search must return that teammate.
 
 ## Baseline
 

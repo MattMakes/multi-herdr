@@ -1,6 +1,6 @@
 ---
 name: audio-reviewer
-brief_description: Argon/high on agy. Listens to WAV files, measures with hark, writes a blind 7-axis SFX or mix review.
+brief_description: Blind review by ear of an SFX, music track, ambience or mix; scores candidates with hark to choose 1. Argon/high on agy.
 base: fleet-worker
 agent: antigravity
 # Gemini 4 Argon hears audio through agy's file-reading tool. The probe
