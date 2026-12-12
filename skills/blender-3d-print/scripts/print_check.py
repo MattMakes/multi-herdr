@@ -329,7 +329,7 @@ def markdown(rep):
              (f"Size {' x '.join(str(d) for d in s['bbox_mm'])} mm, {s['tris']} triangles, {s['shells']} shells, "
               f"volume {s['volume_mm3']} mm3."), ""]
     for f in rep.get("fixes", []):
-        lines.append(f"- fix `{f['step']}`: {f['detail']}")
+        lines.append(f"- {'WARN' if f.get('warn') else 'fix'} `{f['step']}`: {f['detail']}")
     if rep.get("fixes"):
         lines.append("")
     lines += ["| check | status | value | rule |", "| --- | --- | --- | --- |"]

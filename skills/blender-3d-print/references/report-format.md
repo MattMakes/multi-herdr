@@ -35,7 +35,7 @@ RESULT FAIL failed: wall_thickness
 
 - `status` is `PASS` or `FAIL` for a hard check, and `PASS`, `WARN` or `INFO` for a report-only check.
 - `failed` lists the hard checks that failed. `result` is `FAIL` when `failed` is not empty.
-- `print_fix.py` writes the report of the re-check of its output, with `"tool": "print_fix"`, `"source"` (the input file) and `"fixes"`: a list of `{"step", "detail"}` in the order they ran. Its `input` is the output file, read with `--units mm`.
+- `print_fix.py` writes the report of the re-check of its output, with `"tool": "print_fix"`, `"source"` (the input file) and `"fixes"`: a list of `{"step", "detail", "warn"}` in the order they ran. `warn` is `true` for a fix that printed a `WARN` line, and the Markdown report writes `WARN` instead of `fix` in front of it. Its `input` is the output file, read with `--units mm`.
 
 ## Markdown (`--md`)
 

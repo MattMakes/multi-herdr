@@ -28,7 +28,7 @@ LOG = []
 
 
 def log(step, detail, warn=False):
-    LOG.append({"step": step, "detail": detail})
+    LOG.append({"step": step, "detail": detail, "warn": warn})
     print(f"{'WARN' if warn else 'FIX'} {step}: {detail}")
 
 
@@ -335,11 +335,14 @@ def main():
                 return m
             bm = apply_modifier(bm, "decimate", setup)
             recalc(bm)
-        log("decimate", f"{tris} -> {sum(len(f.verts) - 2 for f in bm.faces)} tris (budget {args.target_tris})")
-    if args.hollow_mm:
-        bm = hollow(bm, args.hollow_mm, args.drain_mm)
+        after = sum(len(f.verts) - 2 for f in bm.faces)
+        lost = after < tris
+        log("decimate", f"{tris} -> {after} tris (budget {args.target_tris})" + ("; detail is lost" if lost else ""),
+            warn=lost)
     if args.orient:
         orient(bm, args.overhang_deg)
+    if args.hollow_mm:
+        bm = hollow(bm, args.hollow_mm, args.drain_mm)
     drop_to_bed(bm)
     export(bm, out)
     bm.free()
