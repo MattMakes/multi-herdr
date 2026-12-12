@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-code-audit
-source_digest: "sha256:ec405c9350698c49c6d4330199bbc160e0a432b441da19d32392227949df09ff"
+source_digest: "sha256:4650608c677d82debd2c3912febe93f53faca142a4984212d4da5227136417d1"
 kind: procedure
 intent: >-
   Audit an iOS or macOS Swift codebase without changing code: scope it, capture
@@ -25,6 +25,14 @@ triggers:
     source: {file: SKILL.md, section: "Step 2 — Capture compiler ground truth"}
   - phrase: "incremental build returned in under 2 seconds"
     when: "the build skipped most files and the warning set may be incomplete"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 2 — Capture compiler ground truth"}
+  - phrase: "task names no report path"
+    when: "the audit task gives no path for the report"
+    depth: 1
+    source: {file: SKILL.md, section: Operating rules}
+  - phrase: "MobileBuildMCP server is not connected"
+    when: "build_sim is not in the tool list or fails with a connection error"
     depth: 1
     source: {file: SKILL.md, section: "Step 2 — Capture compiler ground truth"}
   - phrase: "Critical finding does not reproduce by reading the lines"
@@ -93,15 +101,15 @@ scenes:
     steps:
       - id: capture-warnings
         when: "the scope is known"
-        do: "Build with the MobileBuildMCP build tool if connected, else xcodebuild, then deduplicate the warnings and bucket them by root cause; run clean build if the build returned in under 2 seconds."
+        do: "Build with the MobileBuildMCP build tool if build_sim is in the tool list and answers, else xcodebuild, then deduplicate the warnings and bucket them by root cause; run clean build if the build returned in under 2 seconds."
         check: "a deduplicated warning list from a complete build exists"
         needs: [scope-codebase]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 2 — Capture compiler ground truth"}
       - id: report-build-failure
         when: "the project does not build"
-        do: "Message the orchestrator with the first error, audit without the warning list, and say so in report section 11."
-        check: "the orchestrator has the first error and section 11 states the missing warning list"
+        do: "Message the orchestrator with the first error, audit without the warning list, write in section 11 that warnings were not captured with the failing path:line and error, and mark Pass A concurrency findings as from source."
+        check: "the orchestrator has the first error, section 11 names the build failure, and Pass A findings carry the from-source mark"
         needs: [capture-warnings]
         optional: true
         source: {file: SKILL.md, section: "Step 2 — Capture compiler ground truth"}
@@ -111,11 +119,17 @@ scenes:
     entry_conditions: ["warnings are captured or the build failure is reported"]
     exit_conditions: ["each pass has its findings written down with file:line citations"]
     steps:
+      - id: fill-placeholders
+        when: "a pass is about to start"
+        do: "Fill every {PLACEHOLDER} of the pass checklist from the Placeholder discovery table, leaving blank only the optional ones."
+        check: "the pass checklist holds no unfilled placeholder except an optional one"
+        needs: [capture-warnings]
+        source: {file: references/pass-checklists.md, section: "Placeholder discovery (how to fill the templates)"}
       - id: pass-a
         when: "the warning list is ready"
         do: "Run Pass A for concurrency and API modernity, trace each warning to its root cause and record findings."
         check: "Pass A findings each hold Location, What, Why, Action and Severity"
-        needs: [capture-warnings]
+        needs: [fill-placeholders]
         source: {file: references/pass-checklists.md, section: "Pass A — Concurrency & API modernity"}
       - id: pass-b
         when: "Pass A findings are recorded"
@@ -131,15 +145,21 @@ scenes:
         source: {file: references/pass-checklists.md, section: "Pass C — Bugs, logic errors, security, performance"}
   - id: verify-critical
     type: VERIFY
-    goal: "Confirm every Critical finding by reading the cited lines."
+    goal: "Confirm every Critical and High finding by reading the cited lines."
     entry_conditions: ["all 3 passes recorded findings"]
-    exit_conditions: ["each Critical is confirmed, demoted or dropped"]
+    exit_conditions: ["each Critical is confirmed, demoted or dropped, and each High range is confirmed or corrected"]
     steps:
       - id: open-critical-lines
         when: "the passes are done"
         do: "Open the cited lines of each Critical finding, check the code, the impact and the fix, and demote or drop any claim that does not reproduce."
         check: "each Critical in the notes has a verified line range, or a demotion or drop reason"
         needs: [pass-c]
+        source: {file: SKILL.md, section: "Step 4 — Verify the Critical findings"}
+      - id: open-high-lines
+        when: "the Critical findings are checked"
+        do: "Open the cited range of each High finding, correct a wrong range, and demote a High whose lines do not show the problem."
+        check: "each High in the notes has a range whose lines show the problem, or a demotion"
+        needs: [open-critical-lines]
         source: {file: SKILL.md, section: "Step 4 — Verify the Critical findings"}
   - id: report
     type: FINALIZE
@@ -151,7 +171,7 @@ scenes:
         when: "Critical findings are verified"
         do: "Fill the report-template skeleton with sections 1 to 12, number every heading and finding, group by root cause, and write _No findings._ in empty sections."
         check: "the report has headings ## 1. to ## 12. and every finding is ### N.M with no <N.M> placeholder"
-        needs: [open-critical-lines]
+        needs: [open-high-lines]
         source: {file: references/report-template.md}
       - id: run-quality-bar
         when: "the report is written"
@@ -166,23 +186,4 @@ scenes:
         check: "the message holds the path, the severity counts and 3 items"
         needs: [run-quality-bar]
         source: {file: SKILL.md, section: Quality bar (final check before delivering)}
-findings:
-  - code: dead_command_ref
-    severity: low
-    detail: "Step 2 names MobileBuildMCP build_sim and swift_package_build, which need a connected server; the body gives no check for whether the server is connected before the fallback."
-    target: capture-warnings
-  - code: untriggered_step
-    severity: low
-    detail: "Step 2 says to message the orchestrator when the build fails, but section 11 wording and the severity of a missing warning list are not stated for Pass A."
-    target: report-build-failure
-  - code: missing_verify
-    severity: low
-    detail: "The skill verifies only Critical findings; High findings need exact line ranges but have no step that opens them."
-    target: open-critical-lines
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the rule to ask the orchestrator for a report path and the removal rule that keeps finding numbers stable."
-    target: get-report-path
-  - code: other
-    severity: low
-    detail: "Pass B asks to read the project docs and fill {KNOWN_STALE_FILES}; SKILL.md says the passes run in sequence, but the pass checklists contain placeholders with no step that fills them before each pass."
+findings: []
