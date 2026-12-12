@@ -18,6 +18,10 @@ fn kettle(f: &Fixture) {
 }
 
 fn red_lamps(f: &Fixture) {
+    red_lamps_with(f, 5);
+}
+
+fn red_lamps_with(f: &Fixture, others: usize) {
     f.described(
         "shade",
         "The shade skill.",
@@ -27,7 +31,7 @@ fn red_lamps(f: &Fixture) {
             ..logic("shade", "Dim the room.")
         }),
     );
-    for n in 1..=5 {
+    for n in 1..=others {
         let id = format!("red-lamp-{n}");
         f.described(
             &id,
@@ -120,6 +124,63 @@ fn mut_36_a_valid_linked_skill_whose_trigger_5_others_hold_fails_with_its_query_
         [("red lamp", Some(6), false)]
     );
     assert!(report.verdict().is_err());
+}
+
+#[test]
+fn a_trigger_held_by_11_other_skills_reports_the_rank_past_the_default_search_limit() {
+    let f = Fixture::new();
+    red_lamps_with(&f, 11);
+    let report = check(&as_builtin(f.inputs()), &skill_targets("shade"));
+    let c = found(&report, ItemKind::Skill, "shade");
+    assert_eq!(
+        probes(&c.item, Side::Worker),
+        [("red lamp", Some(12), false)]
+    );
+}
+
+#[test]
+fn a_user_miss_gap_row_names_the_missing_piece() {
+    let f = Fixture::new();
+    red_lamps(&f);
+    let user = check(&f.inputs(), &skill_targets("shade"));
+    let gaps = build_gap_report(&assemble(&f.inputs()), None).with_not_findable(&user.findability);
+    let details: Vec<&str> = gaps
+        .entries
+        .iter()
+        .filter(|g| g.kind == GapKind::NotFindable)
+        .map(|g| g.detail.as_str())
+        .collect();
+    assert_eq!(
+        details,
+        ["search does not find skill 'shade' by its own cues: not findable"]
+    );
+}
+
+#[test]
+fn every_probe_side_exemption_and_missing_piece_has_its_report_text() {
+    let sides = [
+        (Side::Worker, "worker"),
+        (Side::Orchestrator, "orchestrator"),
+        (Side::BriefDescription, "brief_description"),
+        (Side::GatingLink, "gating_link"),
+    ];
+    for (side, text) in sides {
+        assert_eq!(side.as_str(), text);
+    }
+    assert_eq!(Exemption::NotOffered.as_str(), "not offered");
+    assert_eq!(Exemption::Generic.as_str(), "generic");
+    let pieces = [
+        (MissingPiece::NoLogicGraph, "no logic graph"),
+        (MissingPiece::NoSkillLinks, "no skill_links"),
+        (
+            MissingPiece::NoStrongLink,
+            "no strong link from an offered teammate",
+        ),
+        (MissingPiece::NotFindable, "not findable"),
+    ];
+    for (piece, text) in pieces {
+        assert_eq!(piece.as_str(), text);
+    }
 }
 
 #[test]

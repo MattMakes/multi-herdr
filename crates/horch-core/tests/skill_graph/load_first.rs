@@ -373,3 +373,13 @@ fn load_first_fails_with_its_reason_when_the_search_fails() {
         "the confident skill match failed: no teammate 'nobody' in the roster"
     );
 }
+
+#[test]
+fn a_load_first_failure_exposes_the_search_error_as_its_source() {
+    use std::error::Error;
+    let reason = LoadFirstError::SearchFailed(SearchError::UnknownPersona("nobody".to_owned()));
+    assert_eq!(
+        reason.source().map(ToString::to_string),
+        Some("no teammate 'nobody' in the roster".to_owned())
+    );
+}

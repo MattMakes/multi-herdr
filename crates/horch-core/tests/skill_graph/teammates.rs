@@ -392,6 +392,31 @@ fn mut_74_of_2_teammates_with_the_same_gating_links_only_the_higher_score_starts
 }
 
 #[test]
+fn of_2_teammates_that_name_the_work_with_the_same_gating_links_only_1_starts() {
+    let f = crew();
+    f.briefed_teammate(
+        "ring-dev",
+        "Kiwi rings.",
+        "skills: [kiwi-check, kiwi-peel, kiwi-slice]\n",
+    );
+    let response = eligible_search(&f, CREW_QUERY);
+    let same_job = ["full-dev", "ring-dev"];
+    for name in same_job {
+        assert_eq!(
+            class_of(&response, name),
+            Some(TeammateClass::Eligible),
+            "{name}"
+        );
+    }
+    let started: Vec<&String> = response
+        .start_together
+        .iter()
+        .filter(|n| same_job.contains(&n.as_str()))
+        .collect();
+    assert_eq!(started.len(), 1, "{:?}", response.start_together);
+}
+
+#[test]
 fn mut_75_at_most_4_teammates_start_together() {
     let f = Fixture::new();
     f.described("kiwi-check", "Check kiwi ripeness.", None);
@@ -428,4 +453,25 @@ fn mut_78_the_skills_to_name_are_the_confident_hits_of_the_query() {
     assert!(response.skills.len() >= 2, "{:?}", ids(&response));
     let named = skills_to_name(&searcher, &request, &response).unwrap();
     assert_eq!(named, ["audio-review"]);
+}
+
+#[test]
+fn a_persona_seed_on_a_linked_skill_adds_nothing_to_the_teammates_that_link_it() {
+    let mut request = SearchRequest::new("review");
+    request.persona = Some("sec-dev".into());
+    let response = Fixture::corpus().search(&request);
+    let linking: Vec<(&str, f64)> = response
+        .teammates
+        .iter()
+        .filter(|t| t.reason.contains("security-review") || t.reason.contains("code-review"))
+        .map(|t| (t.name.as_str(), t.components.persona))
+        .collect();
+    assert!(
+        linking.iter().any(|(name, _)| *name == "sec-dev"),
+        "{linking:?}"
+    );
+    assert!(
+        linking.iter().all(|(_, persona)| *persona == 0.0),
+        "{linking:?}"
+    );
 }
