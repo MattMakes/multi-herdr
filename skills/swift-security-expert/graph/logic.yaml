@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-security-expert
-source_digest: "sha256:dae553b27e8ad0d649f689f76c139d40a865e3b2d85c8cbc7ae33b08efbd0ff0"
+source_digest: "sha256:dddf8be6fefbd59894c6fe13502649bad947c487b8dcb1991999bf86fecfcb62"
 kind: workflow
 intent: >-
   Review, modernize or build client-side security code on Apple platforms
@@ -198,10 +198,18 @@ scenes:
     steps:
       - id: run-review-checklist
         when: "the intent is REVIEW"
-        do: "Score the Top-Level Review Checklist items as pass, fail or not applicable; for each fail, open the cited reference file."
+        do: "Score the 14 Top-Level Review Checklist items as pass, fail or not applicable; for each fail, open the cited reference file."
         check: "every checklist item has a score and every fail cites a reference file"
         needs: [load-references]
         source: {file: SKILL.md, section: Top-Level Review Checklist}
+      - id: run-review-domain-checklist
+        when: "a checklist item fails"
+        do: "Run the Summary Checklist at the end of the reference file that the failed item cites."
+        check: "each reference file opened for a fail has its Summary Checklist scored"
+        needs: [run-review-checklist]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Branch 1 — REVIEW (Audit Existing Code)}
       - id: scan-anti-patterns
         when: "the checklist is scored"
         do: "Scan the code against the 10 entries of common-anti-patterns.md and the quick-scan table, with extra weight on UserDefaults secrets, hardcoded keys, evaluatePolicy as sole gate and ignored OSStatus."
@@ -216,6 +224,12 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Branch 1 — REVIEW (Audit Existing Code)}
+      - id: verify-review-report
+        when: "the review findings are written"
+        do: "Scan every recommended pattern in the report against the 10 Common AI Mistakes and correct any recommendation that repeats one."
+        check: "no recommendation in the report matches 1 of the 10 mistakes"
+        needs: [scan-anti-patterns]
+        source: {file: SKILL.md, section: Branch 1 — REVIEW (Audit Existing Code)}
   - id: act-improve
     type: ACT
     goal: "Move legacy security code to the current pattern."
@@ -225,7 +239,7 @@ scenes:
       - id: identify-migration
         when: "the intent is IMPROVE"
         do: "Name the migration type: insecure storage to keychain, Security framework to CryptoKit, RSA to EC, GenericPassword to InternetPassword, LAContext-only to keychain-bound, file-based to data protection keychain, single app to shared keychain, or leaf to SPKI or CA pinning."
-        check: "the notes name 1 migration type and its reference file"
+        check: "the notes name 1 migration type and its reference file; RSA to EC also names migration-legacy-stores.md for the data move"
         needs: [load-references]
         source: {file: SKILL.md, section: Branch 2 — IMPROVE (Migrate / Modernize)}
       - id: apply-migration
@@ -284,28 +298,4 @@ scenes:
         check: "the response ends with a Reference Files list of every file used"
         needs: [scan-ai-mistakes]
         source: {file: SKILL.md, section: Output Format Rules}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md says the checklist sweeps all 14 domains, but the Top-Level Review Checklist has 11 items; domains 12 to 14 (anti-patterns, testing, compliance) have no checklist item."
-    target: Top-Level Review Checklist
-  - code: untriggered_step
-    severity: low
-    detail: "The REVIEW branch has no named step for the Summary Checklist at the end of each reference file; only IMPROVE and IMPLEMENT run the domain-specific checklist."
-    target: run-domain-checklist
-  - code: missing_verify
-    severity: low
-    detail: "REVIEW ends with a report format and has no verify step; the review output is never re-checked against the 10 AI mistakes, which the Agent Rules say to scan before any output."
-    target: scan-ai-mistakes
-  - code: other
-    severity: low
-    detail: "Branch 2 names an RSA migration section in cryptokit-public-key.md, but the section is titled 'Stop Using RSA for New Apple Development' and is not a migration procedure."
-    target: references/cryptokit-public-key.md
-  - code: other
-    severity: low
-    detail: "Mistake #10 cites common-anti-patterns.md #9 for first-launch cleanup, and Mistake #6 and #7 of the Agent Rules use other numbers than the file's 10 anti-patterns, so the 2 numbering schemes are easy to mix up."
-    target: Common AI Mistakes — The 10 Most Likely Incorrect Outputs
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches: certificate pinning with mTLS identities, OAuth PKCE and refresh rotation, versioned migration, post-quantum hybrids and CI keychain setup."
-    target: references/certificate-trust.md
+findings: []
