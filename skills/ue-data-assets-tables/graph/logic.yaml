@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-data-assets-tables
-source_digest: "sha256:85293b63f792bfb2f0a4a607a1ecb476816333364a9adaea8d6e3c43a32f0145"
+source_digest: "sha256:ce8c3338dd17d7824a803bb38a8b4ac1af6a7d41cb06b42d91ea7b68e66866a6"
 kind: reference
 intent: >-
   Reference for UE 5.8 C++ designer-authored data and its loading: picking
@@ -257,16 +257,3 @@ topics:
     triggers: ["designer workflow", "data-driven review"]
     summary: "A checklist to confirm that designers can author and iterate data without C++ changes."
     source: {file: references/data-driven-design.md, section: Designer Workflow Checklist}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description omits the deep branches: DataRegistry, UDeveloperSettings, cook rule enums, the deprecated-API table, combined handles, JIT loading and data-driven patterns A to F."
-    target: references/data-driven-design.md
-  - code: other
-    severity: low
-    detail: "SKILL.md reads .agents/ue-project-context.md but its Related Skills list does not name ue-project-context, the skill that creates that file."
-    target: ue-project-context
-  - code: other
-    severity: low
-    detail: "The Related Skills list holds ue-audio-system and ue-materials-rendering, which have no link to data assets or tables in the body."
-    target: SKILL.md

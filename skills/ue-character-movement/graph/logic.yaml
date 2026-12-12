@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-character-movement
-source_digest: "sha256:dec892b139415ec6db31f0c68e2c8d2d8d9ce8bd99468b49d1a881646f2a390e"
+source_digest: "sha256:18d2a44331662da5a0d76f5406584fe8d52cb7079b05602edc42ddd35ba809cf"
 kind: reference
 intent: >-
   Reference for UCharacterMovementComponent (CMC) and ACharacter on UE 5.8:
@@ -202,15 +202,3 @@ topics:
     triggers: ["Velocity written directly", "MoveUpdatedComponent in Phys", "WalkableFloorZ set directly"]
     summary: "Nine traps: component-typed base, deprecated correction overloads, Super::PhysCustom order, direct Velocity writes, MoveUpdatedComponent, unsaved custom state, dangling move data container, WalkableFloorZ and hard-coded Z."
     source: {file: SKILL.md, section: Common Mistakes}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names no deep topic from references/movement-pipeline.md, such as the async physics path (p.AsyncCharacterMovement) or the debugging section."
-    target: pipeline-internals
-  - code: other
-    severity: low
-    detail: "SKILL.md points to .agents/ue-project-context.md and says not to stop if it is missing, but the skill names no step that creates it; ue-project-context is the likely owner."
-  - code: other
-    severity: low
-    detail: "SKILL.md says it is the authority on the Super::PhysCustom ordering, while references/cmc-extension-patterns.md repeats the pattern; the 2 files can drift."
-    target: custom-modes

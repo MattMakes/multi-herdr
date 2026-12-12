@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-module-build-system
-source_digest: "sha256:dc5098251a1ae5e14d5d6c8f0d0c2ac5453f18b4d3b7118376c3201ea430f314"
+source_digest: "sha256:fa9a8f8cef1f7ec916f4f8f74cc189c456e0ebb146b72d42b9fa9a50e6dbbc44"
 kind: reference
 intent: >-
   Write and fix Unreal Engine 5.8 Build.cs, Target.cs, .uproject and .uplugin
@@ -99,9 +99,9 @@ skill_links:
   - type: depends_on
     target: ue-project-context
     reason: "ue-project-context records the module names, targets and enabled plugins that SKILL.md reads first."
-  - type: similar_to
+  - type: composes_with
     target: ue-data-assets-tables
-    reason: "SKILL.md lists it as a related skill, but it covers data assets and async loading, not module builds."
+    reason: "Its asset types (UAssetManager, UDataTable, FStreamableManager) come from the Engine module, which the module table lists."
 topics:
   - id: task-routing
     title: "Request routing"
@@ -136,8 +136,13 @@ topics:
   - id: module-for-type
     title: "Which module provides a type"
     triggers: ["module for UMG", "module for GameplayAbilities", "module for EnhancedInput", "plugin to enable"]
-    summary: "A 26-row table from type names to module names and the plugin to enable, with maturity notes for Beta and Experimental plugins."
+    summary: "Points to the Common Engine Module Reference, the only table from type names to module names and the plugin to enable."
     source: {file: SKILL.md, section: Which Module Provides This Type}
+  - id: verify
+    title: "Verify a build edit"
+    triggers: ["build after a Build.cs edit", "regenerate project files", "new module loads"]
+    summary: "After a Build.cs, Target.cs or descriptor edit, regenerate project files when modules change, build the target with ue-build-verify, fix errors from the triage table, and check that a new module loads."
+    source: {file: SKILL.md, section: Verify}
   - id: build-error-triage
     title: "Build error triage"
     triggers: ["LNK2019", "C1083", "generated.h include order", "Could not find definition for module", "Circular dependency"]
@@ -203,20 +208,3 @@ topics:
     triggers: ["Unable to instantiate UnrealEd for non-editor targets", "stripped module in Blueprint", "UncookedOnly K2Node module"]
     summary: "Editor-only modules on runtime paths and Blueprint calls into stripped modules, with the WITH_EDITOR and module-type fixes."
     source: {file: references/common-build-errors.md, section: Packaging and Cooking Failures}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No section tells the reader to build the target after a Build.cs, Target.cs or descriptor edit; the skill ends at the edit and the error table."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names error codes and fields, but not the deep branches: UBT modes, platform-conditional Build.cs code, third-party library linking, runtime module-load failures and packaging failures."
-    target: references/build-cs-reference.md
-  - code: other
-    severity: low
-    detail: "The module-for-type table in SKILL.md and the Common Engine Module Reference in the reference file overlap; a row change must be made in 2 places."
-    target: references/build-cs-reference.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list names ue-data-assets-tables, but no step or section of this skill uses data assets or async loading."
-    target: SKILL.md

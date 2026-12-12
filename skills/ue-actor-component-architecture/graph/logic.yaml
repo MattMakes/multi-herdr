@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-actor-component-architecture
-source_digest: "sha256:ee110bbe2dc2c262a99a14540b48feb03f414b934e6ffbf0782f6727d4651b34"
+source_digest: "sha256:a11760fddac0b24f7f9ea13ad6b2985a5d09a9cb2ea950443234e14bef152268"
 kind: reference
 intent: >-
   Reference for building Unreal Engine 5.8 actors out of components in C++:

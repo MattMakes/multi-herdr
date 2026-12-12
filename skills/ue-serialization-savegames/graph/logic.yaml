@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-serialization-savegames
-source_digest: "sha256:b87c94449948c0c745654a0c1ee688dca743b3283d480bc1056b43d486c5cd11"
+source_digest: "sha256:a6f06e101b3845c69cc746b4c27293a4dc226e5b7be2c4baa23d5d0a99893733"
 kind: reference
 intent: >-
   Persist Unreal Engine 5.8 C++ game state: USaveGame objects through
@@ -135,6 +135,9 @@ skill_links:
     target: ue-module-build-system
     when: ["Build.cs needs DeveloperSettings, Json or JsonUtilities modules"]
     reason: "the module dependencies that the save code needs are set in Build.cs, which ue-module-build-system owns."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "The Verify section builds and runs the tests with ue-build-verify before the save round trip."
 topics:
   - id: slot-api
     title: "USaveGame and the Slot API"
@@ -169,8 +172,13 @@ topics:
   - id: versioning
     title: "Versioning"
     triggers: ["SaveVersion field", "FCustomVersionRegistration", "UsingCustomVersion", "migrate old saves"]
-    summary: "Use an explicit version field for a USaveGame or FCustomVersion for archives; stamp Latest only after every migration step ran."
+    summary: "Use an explicit version field for a USaveGame (rules here, the code only in reference section 5) or FCustomVersion for archives; stamp Latest only after every migration step ran."
     source: {file: SKILL.md, section: Versioning}
+  - id: verify
+    title: "Verify a save round trip"
+    triggers: ["save then reload and compare", "load a save from the previous build", "check migration runs once"]
+    summary: "Build and test with ue-build-verify, save to a test slot, reload in a new session, compare fields, load an old save and check that migration runs once, and check async callbacks."
+    source: {file: SKILL.md, section: Verify}
   - id: platform-storage
     title: "ISaveGameSystem and platform storage"
     triggers: ["IPlatformFeaturesModule", "GetSaveGameNames", "DoesSaveGameExistWithResult", "cloud save"]
@@ -246,20 +254,3 @@ topics:
     triggers: ["console user index", "mobile sandbox", "PIE save cleanup", "GetSaveGamePath"]
     summary: "A 4-row table of save location and user index rules for PC, console, mobile and PIE."
     source: {file: references/save-system-architecture.md, section: 11. Platform Notes}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description omits the deep branches of the reference file: slot metadata and thumbnails, checksums, compression and AES encryption, JSON saves and world-state capture. A task on these topics does not match a description cue."
-    target: references/save-system-architecture.md
-  - code: near_duplicate
-    severity: low
-    detail: "Migration is explained in SKILL.md Versioning and again in reference section 5. The 2 copies use different constants: SKILL.md has Latest = SoftRefForWeapon = 2, the reference has Latest = 3 with an AddedAbilities stage."
-    target: references/save-system-architecture.md
-  - code: other
-    severity: low
-    detail: "The Context section tells the reader to read .agents/ue-project-context.md but does not name the ue-project-context skill that creates it."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md has no step order or verify cue. It never says how to confirm that a save round-trips, such as saving, reloading, comparing fields and loading an old save, so the skill has no VERIFY scene."
-    target: SKILL.md

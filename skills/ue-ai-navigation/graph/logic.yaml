@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-ai-navigation
-source_digest: "sha256:bd72982cbfeb1475b00c8201543ac51ea353e0f24b2e86ec9f83a4ba66a2424d"
+source_digest: "sha256:a539df394cc0a73f5bfdd1678fc55ebd75610361b6964de6b68d0fb6f1e82b65"
 kind: reference
 intent: >-
   Reference for Unreal Engine 5.8 C++ AI: AAIController, blackboards,

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-gameplay-abilities
-source_digest: "sha256:efc982d2183ca0b6d3c7026414f545e0f2f564e941a9611f4b0a41c73c34f284"
+source_digest: "sha256:d2eac60a95c484d4a35cc45c05a97bd13a04af9540e7e9dcc65b4408683c549b"
 kind: reference
 intent: >-
   Reference for the Unreal Engine 5.8 Gameplay Ability System in C++: where the
@@ -314,16 +314,3 @@ topics:
     triggers: ["OnActiveGameplayEffectAddedDelegateToSelf", "effect removed delegate"]
     summary: "Five ASC delegates fire when an effect is applied to self, applied to a target, added as an active effect, ticked as periodic or blocked by immunity."
     source: {file: references/gameplay-effect-reference.md, section: Effect lifecycle delegates}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names no deep branch; references/ hold custom ability tasks, stacking policies, execution calculations, GE components and CurveTable attribute init."
-    target: references/gameplay-effect-reference.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list names ue-niagara-effects and ue-ui-umg-slate, but SKILL.md body never routes a task to ue-ui-umg-slate."
-    target: ue-ui-umg-slate
-  - code: other
-    severity: low
-    detail: "SKILL.md has no verify or checklist section; a reviewer must infer the checks from Common Mistakes."
-    target: common-mistakes

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-build-verify
-source_digest: "sha256:7209adb439e5ef67e7cef6138abfe999bc6ec123aac24dace6cc081c1fe3ae8d"
+source_digest: "sha256:e6fd732d98877a209b6327616570b9bf5219e3838fb64e386eff3a5d23abe22a"
 kind: procedure
 intent: >-
   Build the 1 Unreal Engine target that a C++, Build.cs, Target.cs, .uproject
@@ -201,20 +201,3 @@ scenes:
         check: "a reader can run the same build and tests from the message alone"
         needs: [read-test-results]
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names build, test and report only; the Git LFS lock and Live Coding BLOCKED: branches in steps 2 and 3 are not in the description."
-    target: check-blockers
-  - code: other
-    severity: low
-    detail: "Step 2 sends QUESTION: and asks for ue-tech-lead to write .agents/ue-project-context.md, but the body does not name the ue-project-context skill that owns that file."
-    target: ue-project-context
-  - code: other
-    severity: low
-    detail: "Step 9 says to fix and repeat from step 5 on a test failure, but a test fix that changes C++ needs the step 1 build assignment to still hold; the body does not say so."
-    target: read-test-results
-  - code: other
-    severity: low
-    detail: "references/commands.md marks Linux/Build.sh, the Linux UnrealEditor-Cmd name and the Windows default install folder as unverified on 5.8; the workflow gives no fallback check for them."
-    target: references/commands.md

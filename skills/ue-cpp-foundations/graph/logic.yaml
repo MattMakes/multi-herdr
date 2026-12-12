@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-cpp-foundations
-source_digest: "sha256:c3b3f18fdf7715af67bbcf9c1f7e78cef6bbc614ba7e9a89a9c93b08a36c55de"
+source_digest: "sha256:efcc0c5135b8af89d39ffef625c7060c92fa74e242fc72875f2917b0199ce689"
 kind: reference
 intent: >-
   Write and review Unreal Engine 5.8 C++ for the reflection system and core
@@ -219,20 +219,3 @@ topics:
     triggers: ["raw UObject pointer without UPROPERTY", "mutate TArray in ranged-for", "TSharedPtr around UObject", "AddDynamic non-UFUNCTION", "UPROPERTY above cpp definition", "_Implementation missing", "Super:: missing in subsystem"]
     summary: "10 recurring errors with the wrong and right form of each."
     source: {file: SKILL.md, section: Common Mistakes}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names no deprecated-API, logging, replication or WITH_EDITOR trigger, but SKILL.md has a Deprecated table, Logging, Replicated Properties and Conditional Compilation Guards sections."
-    target: SKILL.md
-  - code: near_duplicate
-    severity: low
-    detail: "The delegate health-component example appears in SKILL.md and again in full in references/delegate-patterns.md (Complete Example)."
-    target: references/delegate-patterns.md
-  - code: other
-    severity: low
-    detail: "The Replicated Properties and Logging sections are short copies of topics that ue-networking-replication and ue-testing-debugging own; the description gives no hand-off cue for the deeper cases."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Context section reads .agents/ue-project-context.md but never names the ue-project-context skill that makes it; Related Skills omits it."
-    target: SKILL.md

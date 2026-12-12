@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-gameplay-tags-messaging
-source_digest: "sha256:b2d227264c846edbb77abc74d50fc616dd7fcb56842bd195ca4f24f5a3d83e05"
+source_digest: "sha256:8c944350b47474c437b08ca3d07d83a50888ad960f46f38ccc722e39d0bc89a9"
 kind: reference
 intent: >-
   Reference for Unreal Engine 5.8 Gameplay Tags and decoupled gameplay
@@ -196,20 +196,3 @@ topics:
     triggers: ["CommonlyReplicatedTags", "NetIndexFirstBitSegment", "NumBitsForContainerSize", "GetNetIndexTrueBitNum"]
     summary: "Tags in CommonlyReplicatedTags take low net indices; size the first bit segment and the container bits from real data."
     source: {file: references/gameplay-tag-reference.md, section: Replication settings reference}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: restricted tags, redirect chain flattening, per-actor message endpoints and the replication settings table."
-    target: references/gameplay-tag-reference.md
-  - code: other
-    severity: low
-    detail: "SKILL.md Common Mistakes names 8 mistakes but the Deprecated table and the Lyra warning repeat the same Lyra fact in 3 places."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The stock UAsyncMessageBindingComponent never sets bWantsInitializeComponent, so its endpoint stays null; SKILL.md does not mention this and only the messaging reference does."
-    target: references/gameplay-messaging.md
-  - code: untriggered_step
-    severity: low
-    detail: "The description has no trigger for restricted tags, CategoryRemapping or CommonlyReplicatedTags, which only the reference files cover."
-    target: references/gameplay-tag-reference.md

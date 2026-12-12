@@ -14,7 +14,7 @@ This skill covers persisting game state: `USaveGame` objects through `UGameplayS
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -334,22 +334,12 @@ Related traits on the same base (`StructOpsTypeTraits.h`): `WithPostSerialize`, 
 
 ## Versioning
 
-**Explicit version field** — the simplest option for a `USaveGame` written through `UGameplayStatics`, because the field is just another `UPROPERTY`:
+**Explicit version field** — the simplest option for a `USaveGame` written through `UGameplayStatics`, because the field is just another `UPROPERTY`. The `MySaveStage` constants and `RunMigrations` are in [references/save-system-architecture.md](references/save-system-architecture.md#5-migration-pipeline) section 5, the only copy. The rules:
 
-```cpp
-namespace MySaveStage
-{
-    constexpr int32 Initial = 0, AddedInventory = 1, SoftRefForWeapon = 2, Latest = SoftRefForWeapon;
-}
-
-void UMySaveSubsystem::RunMigrations(UMySaveGame* Save)
-{
-    if (!Save || Save->SaveVersion == MySaveStage::Latest) { return; }
-    if (Save->SaveVersion < MySaveStage::AddedInventory) { Save->InventoryItems.Reset(); }
-    if (Save->SaveVersion < MySaveStage::SoftRefForWeapon) { Save->LastEquippedWeapon.Reset(); }
-    Save->SaveVersion = MySaveStage::Latest; // stamp only after every step ran
-}
-```
+- Give each schema change a new `MySaveStage` constant and set `Latest` to it.
+- Guard each migration step with `Save->SaveVersion < MySaveStage::<Stage>`.
+- Call `RunMigrations` from one place, so the sync and async load paths run the same steps.
+- Set `SaveVersion = MySaveStage::Latest` only after every step has run.
 
 **`FCustomVersion`** — per-archive versions (`Serialization/CustomVersion.h`: `FCustomVersion` at `:39`, `FCustomVersionRegistration` at `:211`). `SaveGameToSlot`/`SaveGameToMemory` write every registered custom version into the file header and restore them on load (`GameplayStatics.cpp:233,207`), so `CustomVer` works inside a `USaveGame`. A bare `FMemoryWriter`/`FMemoryReader` pair carries no versions: serialize `Ar.GetCustomVersions()` yourself (`Archive.h:555,562`) or `CustomVer` returns `-1` on load.
 
@@ -415,6 +405,16 @@ Settings are a separate channel from save slots: `.ini` for options and tuning, 
 
 Section `[/Script/ModuleName.ClassName]` maps to the class CDO; register a `UGameUserSettings` subclass with `GameUserSettingsClassName=/Script/MyGame.MyGameUserSettings` under `[/Script/Engine.Engine]` in `DefaultEngine.ini`. Compression uses `FCompression::CompressMemoryBound` / `CompressMemory` / `UncompressMemory` (`Misc/Compression.h:73,108,143`) with an `FName` format — `NAME_Zlib`, `NAME_Oodle`, `NAME_Gzip`, `NAME_LZ4` (`UObject/UnrealNames.inl:210-214`) — and must store the uncompressed size alongside the blob; `FArchiveSaveCompressedProxy(TArray<uint8>&, FName, ECompressionFlags)` (`Serialization/ArchiveSaveCompressedProxy.h:28`, `Flush()` at `:36`) and `FArchiveLoadCompressedProxy` (`ArchiveLoadCompressedProxy.h:22`) wrap the same thing as archives. Worked `UDeveloperSettings` class, `GConfig` calls, JSON round-trip, compression, checksum (`FCrc::MemCrc32`, `Misc/Crc.h:29`) and `FAES` encryption code: [Save system architecture](references/save-system-architecture.md).
 
+## Verify
+
+After a change to save code or to the save schema:
+
+1. Build and run the tests with the `ue-build-verify` skill.
+2. Save to a test slot, then load it in a new PIE session or after a restart, not from memory.
+3. Compare each saved field, including `UPROPERTY(SaveGame)` actor state and soft references, with the values before the save.
+4. Load a save file written by the previous build. Check that `RunMigrations` (or `HandlePostLoad`) runs each step once and stamps `Latest`, then save again and check that the next load does not migrate.
+5. For async saves, check that the completion callback reports success and that the game thread did not stall.
+
 ## Deprecated — do not use
 
 | Do not emit | Use in 5.8 | Source |
@@ -448,3 +448,4 @@ Section `[/Script/ModuleName.ClassName]` maps to the class CDO; register a `UGam
 - `ue-world-level-streaming` — persisting streamed-level and World Partition actor state
 - `ue-async-threading` — running serialization or compression off the game thread
 - `ue-networking-replication` — server-authoritative saves versus client-local profiles
+- `ue-build-verify` — the build and test run in the Verify section

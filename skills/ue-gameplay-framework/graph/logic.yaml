@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-gameplay-framework
-source_digest: "sha256:d2f1f635b06fd7583b857b3b5ec2dac33bf0035a98aa6a0506ba8fb026a84eb3"
+source_digest: "sha256:2da33affbb7b82a7616e58f1c3d876acb32acc542561be68f090fc7003aab373"
 kind: reference
 intent: >-
   Reference for the Unreal Engine 5.8 gameplay framework classes (GameMode,
@@ -236,24 +236,3 @@ topics:
     triggers: ["NM_DedicatedServer", "NM_ListenServer", "which base class"]
     summary: "What runs in each NetMode, and a decision tree that picks the base class for a new framework type."
     source: {file: references/framework-class-map.md, section: Class Selection Decision Tree}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/framework-class-map.md: presence matrix, seamless travel survival, logout, team start selection, legacy session search and the NetMode cheat sheet."
-    target: references/framework-class-map.md
-  - code: other
-    severity: medium
-    detail: "Related Skills lines for ue-gameplay-abilities and ue-gameplay-cameras end mid-phrase (\"the alternative to\", \"Gameplay\"), so the purpose of those links is cut off."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Movement Modes section of framework-class-map.md lists EMovementMode values although ue-character-movement owns that topic. The text only points to that skill."
-    target: references/framework-class-map.md
-  - code: near_duplicate
-    severity: low
-    detail: "The Damage without GAS section and ue-gameplay-abilities overlap on damage. SKILL.md routes only GAS users away and has no check that the project uses GAS."
-    target: ue-gameplay-abilities
-  - code: other
-    severity: low
-    detail: "SKILL.md reads .agents/ue-project-context.md but does not name the ue-project-context skill that creates it."
-    target: ue-project-context

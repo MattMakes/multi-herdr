@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-game-features
-source_digest: "sha256:22b48173cbf1749c97a243f32076c521afb93e5ea899bdcd25b6ded48b48069a"
+source_digest: "sha256:e18e0ce6c5b9abee5d63a8ca556e90e01cb05c219a5dc1c0c524243b8ec7d40d"
 kind: reference
 intent: >-
   Reference for Unreal Engine 5.8 Game Feature plugins and Modular Gameplay:
@@ -168,12 +168,3 @@ topics:
     triggers: ["SpawnManagers action", "actor receiver setup", "init-state component", "SaveProgress async deactivation", "policies subclass"]
     summary: "Complete code for a .uplugin file, a custom action with world tracking, receiver setup, request handles, an init-state component, async deactivation and a policies subclass."
     source: {file: references/game-feature-patterns.md, section: Custom UGameFeatureAction}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the project policies, state observer and async deactivation branches, and the deprecated-API table."
-    target: references/game-feature-patterns.md
-  - code: other
-    severity: low
-    detail: "The console command line cites GameFeaturesSubsystem.cpp:583-661 and the deprecated table cites header line numbers; these drift between engine versions."
-    target: SKILL.md

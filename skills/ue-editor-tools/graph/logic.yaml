@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-editor-tools
-source_digest: "sha256:b94fbb86977e672008ae57e85db23eb980715c0cbc8c8feac43d5936b7e26c0b"
+source_digest: "sha256:cefea0177e640b74e1ec704391082b9244409d9219c3232a7f25099c6211c9d9"
 kind: reference
 intent: >-
   Reference for extending the Unreal Editor 5.8 from C++: the editor module
@@ -282,16 +282,3 @@ topics:
     triggers: ["new editor module review", "editor module done"]
     summary: "Closing checklist for a new editor module."
     source: {file: references/editor-module-setup.md, section: "Checklist: new editor module"}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in the 2 reference files: fluent row modifiers, IPropertyHandle access, TCommands, WITH_EDITOR guards, and the full mode and toolkit examples."
-    target: references/editor-module-setup.md
-  - code: missing_verify
-    severity: low
-    detail: "No SKILL.md section tells the reader to build and open the editor to check a customization, menu or mode. Only the 2 reference files end with a checklist."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The skill is also close to ue-editor-scripting in scope and neither description names the other, so a reader can pick the wrong one."
-    target: ue-editor-scripting

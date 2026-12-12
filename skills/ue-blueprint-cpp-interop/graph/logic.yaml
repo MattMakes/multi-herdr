@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-blueprint-cpp-interop
-source_digest: "sha256:c7d4a4f6de52d97ccc6eef22749da42678875fdd7e265011e19d2c68010ca9c4"
+source_digest: "sha256:b848366a949dc5d8d56d59cfc26250fd60c50c17936e1794bcb4b5064c26e560"
 kind: reference
 intent: >-
   Reference for the Blueprint and C++ boundary in Unreal Engine 5.8: which
@@ -239,20 +239,3 @@ topics:
     triggers: ["Activate implementation", "Cancel implementation", "ShouldBroadcastDelegates", "timer-driven action"]
     summary: "A full async action with Activate and a timer-driven cancellable action with Cancel, IsActive and guarded broadcasts."
     source: {file: references/blueprint-node-patterns.md, section: Async Actions}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names no trigger for the Subsystems and Settings section: UDeveloperSettings, UFUNCTION(Exec) and the subsystem Get node. A user who asks for a Project Settings page does not match the description."
-    target: subsystems-and-settings
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name UCancellableAsyncAction, FLatentActionManager members or the retriggerable delay, which only the references file covers."
-    target: async-action-class
-  - code: other
-    severity: low
-    detail: "The Context section reads .agents/ue-project-context.md but the skill does not name the ue-project-context skill that writes it, and Related Skills omits it."
-    target: request-routing
-  - code: other
-    severity: low
-    detail: "The body repeats the same advice in the Deprecated table and in Common Mistakes (private BlueprintReadWrite, nested containers, UUID guard, Cast on interface); a change must be made in 2 places."
-    target: common-mistakes

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-editor-scripting
-source_digest: "sha256:75c099c977ca39d3bc60da34428ca9ad2347995a5664d60ba75108f5db333027"
+source_digest: "sha256:f1bd08df9fc05ac976ecbd1fe1f277a7a7df7217bc72164a3aae3bed7f898ccb"
 kind: procedure
 intent: >-
   Change Unreal assets and Blueprints through editor Python run by a headless
@@ -194,24 +194,3 @@ scenes:
         needs: [verify-fresh-process]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: dead_skill_ref
-    severity: low
-    detail: "Inputs tells the worker to ask for ue-tech-lead, which is a teammate and not a bundled skill; the catalog has no skill of that name."
-    target: ue-tech-lead
-  - code: dead_skill_ref
-    severity: low
-    detail: "Step 7 cites ue-build-verify step 8 for automation tests; the numbering in that skill is not checked by this skill."
-    target: ue-build-verify
-  - code: untriggered_step
-    severity: low
-    detail: "The Form 2 full editor start in references/commands.md has no cue in SKILL.md, which names only the commandlet form in step 5."
-    target: references/commands.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: Git LFS locks, the editor-open handoff, renames and deletes with reference checks, and World Partition external actors."
-    target: references/python-recipes.md
-  - code: other
-    severity: low
-    detail: "The 5.8 API is called Experimental in python-recipes.md, but SKILL.md Rules state API limits as fact for newer engines with no recheck step beyond a one-line note."
-    target: SKILL.md

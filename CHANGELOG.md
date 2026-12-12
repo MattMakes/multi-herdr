@@ -35,6 +35,7 @@
   Swift, SwiftUI, SwiftData and WidgetKit) close their logic-graph gaps:
   added verify and report steps, fixed wrong cross-references and stale
   examples, and removed findings that the graph already covered.
+- 20 bundled Unreal skills (`ue-actor-component-architecture` to `ue-serialization-savegames`) close their logic-graph gaps: Verify sections, one copy of each repeated fact, reasons for each related skill, and the `ue-project-context` skill named where its file is read.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an

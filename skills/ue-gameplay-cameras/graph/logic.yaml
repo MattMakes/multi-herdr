@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-gameplay-cameras
-source_digest: "sha256:7c8ece0f7b905259ac67566876729ac07f9d4b54f478a21084d54906d3a77ef1"
+source_digest: "sha256:c80686de03a185f27da7da7494a2809f6761cc618d2b9d23810712ae5ec451ae"
 kind: reference
 intent: >-
   Write and fix Unreal Engine 5.8 camera code on 2 stacks: the classic stack
@@ -194,16 +194,3 @@ topics:
     triggers: ["camera directors", "shipped camera nodes", "camera variables", "evaluation services", "camera system evaluator"]
     summary: "Object model, component API, director catalogue with a native director, shipped nodes, custom node walkthrough, variables, contexts, services, transitions and evaluator."
     source: {file: references/gameplay-camera-system.md, section: Object model}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits camera animation sequences, camera post-process, evaluation contexts, evaluation services and rig transitions; only the reference files cover them."
-    target: references/classic-camera-stack.md
-  - code: other
-    severity: low
-    detail: "The skill has no step flow, verify step or finalize step. It is a knowledge reference, so it uses topics and not scenes."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says the Gameplay Cameras plugin is Experimental in 5.8 and its API is still moving; the 5.8 API facts there can go stale."
-    target: SKILL.md

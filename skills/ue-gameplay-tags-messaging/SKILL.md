@@ -361,6 +361,8 @@ void UMyScoreComponent::BroadcastScore(int32 NewScore)
 }
 ```
 
+**Per-actor endpoint:** the stock `UAsyncMessageBindingComponent` never sets `bWantsInitializeComponent`, so its endpoint stays null. Subclass it and set `bWantsInitializeComponent = true` in the constructor ([gameplay-messaging.md](references/gameplay-messaging.md)).
+
 **Not in the engine:** `UGameplayMessageSubsystem` and its `GameplayMessageRouter` are Lyra sample code, copied into the Lyra project, not shipped in `Engine/`. Do not `#include "GameFramework/GameplayMessageSubsystem.h"` — it does not resolve. Port the Lyra files into your own module, or use `AsyncMessageSystem`.
 
 ## Editor UX and Filtering
@@ -397,7 +399,7 @@ void ApplyElement(UPARAM(meta = (GameplayTagFilter = "MyGame.Damage")) FGameplay
 | `MakeQuery_MatchAnyTagsExact` | `MakeQuery_ExactMatchAnyTags` | `GameplayTagContainer.h:857` |
 | `DEFINE_GAMEPLAY_TAG` / `DECLARE_GAMEPLAY_TAG_EXTERN` (no `UE_`) | `UE_DEFINE_GAMEPLAY_TAG` / `UE_DECLARE_GAMEPLAY_TAG_EXTERN` | `NativeGameplayTags.h:31,41` |
 | `IGameplayTagsModule::Get().GetGameplayTagsManager()` | `UGameplayTagsManager::Get()` | Module exposes only the two change delegates, `GameplayTagsModule.h:47-50` |
-| `UGameplayMessageSubsystem` (Lyra sample, not engine) | A subsystem delegate, or `AsyncMessageSystem` | Not present anywhere under `Engine/Source` or `Engine/Plugins` |
+| `UGameplayMessageSubsystem` (Lyra sample, not engine) | A subsystem delegate, or `AsyncMessageSystem` | See **Not in the engine** under Decoupled Messaging |
 
 ## Common Mistakes
 
@@ -416,8 +418,6 @@ void ApplyElement(UPARAM(meta = (GameplayTagFilter = "MyGame.Damage")) FGameplay
 **Calling `AddNativeGameplayTag` late with `FastReplication=True`:** the net index table is already built, so client and server disagree. Register during module startup, or use `bDynamicReplication` instead.
 
 **Building an `FGameplayTagQuery` per frame:** `BuildQuery` emits a token stream. Build it in the constructor or `BeginPlay`, store it, and call `Matches` in the hot path.
-
-**Expecting a Lyra message router:** `#include "GameFramework/GameplayMessageSubsystem.h"` does not resolve in a clean project — that subsystem ships with the Lyra sample, not the engine. Use a subsystem delegate or the `AsyncMessageSystem` plugin.
 
 ## Related Skills
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-input-system
-source_digest: "sha256:e3293679b4d174c7c3c3a6a6b1d3721b03adfbde17f772e6ad789ef0c7b98516"
+source_digest: "sha256:794155e839b2c6e77e33a56c7f1f3a31803c568517e19f5d80f4c5e8e45ac742"
 kind: reference
 intent: >-
   Reference for Enhanced Input in Unreal Engine 5.8 C++: input actions and
@@ -163,7 +163,7 @@ topics:
   - id: debugging
     title: "Debug overlays"
     triggers: ["ShowDebug EnhancedInput", "ShowDebug WorldSubsystemInput", "LogWorldSubsystemInput"]
-    summary: "ShowDebug EnhancedInput prints contexts, action values and trigger states; WorldSubsystemInput and InputSettings dump the other two."
+    summary: "ShowDebug EnhancedInput prints contexts, action values and trigger states; WorldSubsystemInput and InputSettings dump the other two. Verify a new binding in PIE: the context is listed, the value changes and the trigger reaches Triggered."
     source: {file: SKILL.md, section: Debugging}
   - id: deprecated-api
     title: "Deprecated API table"
@@ -200,16 +200,3 @@ topics:
     triggers: ["FPlayerKeyMapping", "UEnhancedPlayerMappableKeyProfile", "UEnhancedInputLibrary", "FInputActionValue"]
     summary: "Mapping-context, subsystem, user-settings, key-profile, world-subsystem, platform-settings and FInputActionValue API tables."
     source: {file: references/input-action-reference.md, section: UEnhancedInputUserSettings}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits input-mode filtering by gameplay tag, the world subsystem for unpossessed actors, per-platform context redirects and the deprecation table."
-    target: SKILL.md
-  - code: missing_verify
-    severity: low
-    detail: "The skill has no step that checks a binding works, such as a ShowDebug EnhancedInput check after wiring a context. The Debugging section is only a list of commands."
-    target: debugging
-  - code: other
-    severity: low
-    detail: "The Related Skills section lists ue-cpp-foundations, ue-game-features, ue-gameplay-cameras and ue-mover in one 'Also relevant' line with no reason for each link."
-    target: SKILL.md
