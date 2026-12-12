@@ -1,6 +1,6 @@
 schema_version: 1
 skill: app-intents
-source_digest: "sha256:45aea118d47a56278438d71a65e8190eaf7c68e41e7155108f150ca823333a3f"
+source_digest: "sha256:02a7ed8672dd61e8e0cf87c6e00eb27981c3450d9f754ff9377267740aa09d28"
 kind: reference
 intent: >-
   Write and review Swift App Intents code that exposes app actions and data to
@@ -68,6 +68,10 @@ triggers:
     when: "a UIKit app must route an intent to a scene"
     depth: 2
     source: {file: references/dependencies.md, section: "UIKit lifecycle: `UISceneAppIntent` and `AppIntentSceneDelegate`"}
+  - phrase: "Focus filter with SetFocusFilterIntent"
+    when: "the app changes what it shows or which notifications it sends while a Focus is on"
+    depth: 2
+    source: {file: references/fundamentals.md, section: "Focus filters: `SetFocusFilterIntent` (iOS 16+)"}
 skill_links:
   - type: composes_with
     target: swiftdata-pro
@@ -139,7 +143,7 @@ topics:
   - id: task-routing
     title: "Task-based routing"
     triggers: ["first App Intent", "which reference to read", "load only what you need"]
-    summary: "Maps 15 user goals to an ordered list of reference files."
+    summary: "Maps 18 user goals to an ordered list of reference files, including Focus filters, UIKit scene routing and multi-step confirmation."
     source: {file: SKILL.md, section: Task-based routing}
   - id: decision-trees
     title: "Decision trees"
@@ -153,8 +157,8 @@ topics:
     source: {file: SKILL.md, section: Core Instructions}
   - id: fundamentals
     title: "Fundamentals"
-    triggers: ["perform() return type", "intent dialog", "foreground continuation", "refresh widgets after intent"]
-    summary: "Minimal intent, metadata, subprotocols, foreground continuation, return-type composition, dialog, errors and the intent's scope."
+    triggers: ["perform() return type", "intent dialog", "foreground continuation", "refresh widgets after intent", "SetFocusFilterIntent"]
+    summary: "Minimal intent, metadata, subprotocols, Focus filters, foreground continuation, return-type composition, dialog, errors and the intent's scope."
     source: {file: references/fundamentals.md, section: Fundamentals}
   - id: parameters
     title: "Parameters"
@@ -216,20 +220,4 @@ topics:
     triggers: ["App Intents build error", "intent not in Shortcuts", "runtime bug in intent"]
     summary: "43 common mistakes with before/after fixes, from @Model entities to missing reloadAllTimelines."
     source: {file: references/anti-patterns.md, section: "Anti-patterns: common App Intents mistakes"}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description names Focus Filters, but no reference file has a Focus Filter section; only 3 passing mentions exist."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md routing says anti-patterns.md has 35+ catches; the file has 43 sections. The count is stale but not wrong."
-    target: references/anti-patterns.md
-  - code: other
-    severity: low
-    detail: "'A schema can require its siblings' appears as a section in both assistant-schemas.md and siri-intelligence.md."
-    target: references/siri-intelligence.md
-  - code: unannounced_branch
-    severity: low
-    detail: "UIKit scene routing (UISceneAppIntent, AppIntentSceneDelegate) and multi-step snippet confirmation are deep branches that the description and the routing list omit."
-    target: references/dependencies.md
+findings: []
