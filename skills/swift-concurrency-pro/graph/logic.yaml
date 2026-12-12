@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-concurrency-pro
-source_digest: "sha256:003f2f87d2442d7589489b3338246c8ac2155077d0cef271fe9a643f5fdce7dc"
+source_digest: "sha256:7068c739ab5dc49def3660048cc9e56f033a54258785aae2322f97c7ac6ee2e6"
 kind: procedure
 intent: >-
   Review Swift code for concurrency correctness against Swift 6.2 with strict
@@ -95,7 +95,7 @@ scenes:
     exit_conditions: ["the concurrency build settings are known or reported unknown, and the scope is full or partial"]
     steps:
       - id: read-build-settings
-        when: "the advice depends on language mode, strict concurrency, default isolation or upcoming features"
+        when: "the review starts, as step 1 of the Review process"
         do: "Read Package.swift or the .pbxproj for each target and compare the settings across targets or packages."
         check: "the notes name the language mode, strict concurrency level and default isolation of each target"
         source: {file: references/build-settings.md}
@@ -109,8 +109,9 @@ scenes:
         source: {file: references/build-settings.md}
       - id: choose-scope
         when: "the operator asks for a partial review"
-        do: "Load only the reference files that match the requested concern."
-        check: "the loaded reference list matches the requested concern"
+        do: "After the build-settings read, load only the reference files that match the requested concern."
+        check: "each in-scope file is checked against each loaded reference and the Summary names the skipped references"
+        needs: [read-build-settings]
         optional: true
         source: {file: SKILL.md, section: Review process}
   - id: scan
@@ -225,19 +226,3 @@ findings:
     severity: medium
     detail: "references/build-settings.md is not in the copied_files list of the skills show output, although SKILL.md links it and the file exists in the folder."
     target: references/build-settings.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names Swift concurrency review only; the deep branches for compiler diagnostics, async test patterns and the Swift 6.2 features are not in the description."
-    target: references/diagnostics.md
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md lists the build-settings read in Core Instructions, not in the numbered Review process, so a reader of the numbered list can miss the first step."
-    target: read-build-settings
-  - code: near_duplicate
-    severity: low
-    detail: "references/hotspots.md and references/bug-patterns.md both cover reentrancy, continuations, unbounded streams and @unchecked Sendable with overlapping advice."
-    target: references/bug-patterns.md
-  - code: other
-    severity: low
-    detail: "The Review process numbers every item as 1., so the order is only visible in the source, and no exit check says when a partial review is complete."
-    target: choose-scope
