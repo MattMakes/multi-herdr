@@ -133,6 +133,10 @@ skill_links:
   - type: similar_to
     target: ue-mass-entity
     reason: "ue-mass-entity gives crowd animation through Mass representation instead of per-actor AnimInstances."
+  - type: composes_with
+    target: ue-audio-system
+    when: ["a notify plays a footstep or impact sound"]
+    reason: "UAnimNotify_PlaySound and the surface-trace notify play sounds whose attenuation and concurrency ue-audio-system owns."
 topics:
   - id: scope-and-context
     title: "Scope, target engine and project context"
@@ -244,20 +248,3 @@ topics:
     triggers: ["locomotion bug", "animation pop"]
     summary: "6 pitfalls with fixes: direction noise near zero speed, blend space snapping, aim offset fighting the state machine, crouch pops, ignored upper body slot and a native transition binding that never fires."
     source: {file: references/locomotion-setup.md, section: 7. Pitfalls}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description omits the deep branches: 4 notify patterns, linked-instance notify propagation, aim offsets, the upper and lower body split and modular layer swaps in the 2 reference files."
-    target: references/anim-notify-reference.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list names ue-audio-system with a description that has no animation reason and no end punctuation. Nothing in the body text links to it or to ue-mover."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says non-GAS montage replication is the caller's job, but it points to no skill. ue-networking-replication is not in Related Skills."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md and locomotion-setup.md both cover root motion and linked layers. SKILL.md holds the API, and the reference holds the setup, but neither names the other as the owner of the overlap."
-    target: references/locomotion-setup.md

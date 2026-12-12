@@ -141,6 +141,9 @@ skill_links:
     target: ue-testing-debugging
     reason: "ue-testing-debugging owns automation tests, logging, assertions and debug drawing for AI code."
   - type: composes_with
+    target: ue-build-verify
+    reason: "the Verify section sends the build and the automation tests of AI code to ue-build-verify."
+  - type: composes_with
     target: ue-module-build-system
     reason: "the body lists AIModule, NavigationSystem and GameplayTasks for PublicDependencyModuleNames; ue-module-build-system owns Build.cs rules."
 topics:
@@ -314,19 +317,8 @@ topics:
     triggers: ["EQS cost", "time-sliced queries", "AllMatching cost"]
     summary: "Cap candidate counts, run queries from a service at 0.5 s or longer, put distance filters before traces, and prefer SingleResult over AllMatching."
     source: {file: references/eqs-reference.md, section: Performance}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description names API keywords only; it omits the 2 reference files: the 7 behavior tree patterns and abort modes, and the EQS generators, tests and recipes."
-    target: references/behavior-tree-patterns.md
-  - code: missing_verify
-    severity: low
-    detail: "The body has no verify step: no build command, no Gameplay Debugger check and no test that proves the AI moves, perceives or finishes its tasks."
-  - code: other
-    severity: low
-    detail: "The State Tree for AI section has no code or steps; it names UStateTreeAIComponent and 2 Build.cs modules, then defers all authoring to ue-state-trees."
-    target: ue-state-trees
-  - code: other
-    severity: low
-    detail: "The Context section says to read .agents/ue-project-context.md but does not name the ue-project-context skill that creates the file."
-    target: ue-project-context
+  - id: verify
+    title: "Verify AI behavior"
+    triggers: ["prove the AI moves", "Gameplay Debugger check", "AI functional test"]
+    summary: "Build and test with ue-build-verify, check the tree, blackboard, perception and navmesh in the Gameplay Debugger, confirm every latent task finishes, and add a functional test that asserts the AI reaches its goal."
+    source: {file: SKILL.md, section: Verify}

@@ -380,4 +380,4 @@ Asset streaming is asynchronous by design and belongs to `ue-data-assets-tables`
 
 ## ThreadSanitizer
 
-Clang builds define `USING_THREAD_SANITISER` to 1 when ThreadSanitizer is active (`Core/Public/Clang/ClangPlatformCodeAnalysis.h:110-113`); `TSAN_SAFE` (`:149`) marks a function `no_sanitize("thread")` for known-benign races. `FThreadSafeCounter` already switches to a sanitizer-friendly implementation under that macro (`HAL/ThreadSafeCounter.h:25`). Run ThreadSanitizer builds on Linux or Mac to catch the races described above before they ship.
+Clang builds define `USING_THREAD_SANITISER` to 1 when ThreadSanitizer is active (`Core/Public/Clang/ClangPlatformCodeAnalysis.h:110-113`); `TSAN_SAFE` (`:149`) marks a function `no_sanitize("thread")` for known-benign races. Old code that still uses `FThreadSafeCounter` switches to a sanitizer-friendly implementation under that macro (`HAL/ThreadSafeCounter.h:25`), but the class is deprecated (see Atomics): new code uses `std::atomic<int32>`, which ThreadSanitizer checks with no macro. Run ThreadSanitizer builds on Linux or Mac to catch the races described above before they ship.

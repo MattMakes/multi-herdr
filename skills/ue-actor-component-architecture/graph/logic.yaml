@@ -141,6 +141,13 @@ skill_links:
   - type: composes_with
     target: ue-input-system
     reason: "Enhanced Input binding on a pawn is owned by ue-input-system."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "the Verify section sends the build and the automation tests of new actor code to ue-build-verify."
+  - type: composes_with
+    target: ue-testing-debugging
+    when: ["a hook crashes or fires in the wrong order at runtime"]
+    reason: "the Verify section sends runtime crashes and order bugs to ue-testing-debugging."
 topics:
   - id: actor-lifecycle
     title: "Actor lifecycle order"
@@ -267,23 +274,8 @@ topics:
     triggers: ["AMyProjectilePool", "Acquire", "Release"]
     summary: "A full pool class with Acquire and Release stores parked actors in a UPROPERTY array so GC keeps them."
     source: {file: references/component-types.md, section: Actor pooling}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/actor-lifecycle.md (client network timing, child actors, safe-at-each-stage table) and references/component-types.md (component decision guide, finding components, mobility)."
-    target: references/actor-lifecycle.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the Deprecated table of 5.8 replacements, which is the main place for removed attach, detach and replication APIs."
-    target: deprecated-apis
-  - code: untriggered_step
-    severity: low
-    detail: "The Mobility section in references/component-types.md has no entry in the SKILL.md routing table, so a mobility question does not reach it."
-    target: mobility
-  - code: other
-    severity: low
-    detail: "The skill has no verify or finalize step: it never tells the reader to compile or test generated actor code, and sends no build check to ue-build-verify or ue-testing-debugging."
-  - code: other
-    severity: low
-    detail: "Many claims cite header line numbers such as Actor.h:2327; these drift with each engine update and nothing in the skill checks them against the installed engine."
-    target: SKILL.md
+  - id: verify
+    title: "Verify actor and component code"
+    triggers: ["build and test actor code", "check lifecycle hook order", "EndPlay clears timers"]
+    summary: "Build and test with ue-build-verify, check hook order and EndPlay cleanup in a test or PIE, and send runtime crashes to ue-testing-debugging."
+    source: {file: SKILL.md, section: Verify}

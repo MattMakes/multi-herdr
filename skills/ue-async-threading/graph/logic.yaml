@@ -259,20 +259,3 @@ topics:
     triggers: ["TMpscQueue", "lock-free queue"]
     summary: "Many producers enqueue and 1 consumer drains the queue on the game thread."
     source: {file: references/threading-patterns.md, section: Lock-Free Producer/Consumer with TMpscQueue}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/: TGraphTask template, double-buffering, lock ordering, FScopedSlowTask and ThreadSanitizer."
-    target: references/thread-safety-guide.md
-  - code: other
-    severity: low
-    detail: "The Deprecated table cites Tasks/TaskPrivate.h:266 for FGraphEventRef as a prerequisite in one place and Tasks/Task.h:360 in another; the header citations disagree."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "Related Skills lists ue-niagara-effects and ue-serialization-savegames, which have no threading content in this skill."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "thread-safety-guide.md says FThreadSafeCounter has a sanitizer-friendly path, while SKILL.md lists FThreadSafeCounter as deprecated; the guide gives no replacement."
-    target: references/thread-safety-guide.md

@@ -214,13 +214,13 @@ topics:
     source: {file: SKILL.md, section: Subtitles}
   - id: platform-notes
     title: "Platform notes"
-    triggers: ["NM_DedicatedServer", "AudioMixerWasapi", "SPATIALIZATION_HRTF", "SetTransientPrimaryVolume"]
-    summary: "Guard play calls on dedicated servers, trim voices and HRTF on mobile, mute submixes when backgrounded, and use HRTF in VR."
+    triggers: ["NM_DedicatedServer", "AudioMixerWasapi", "AudioMixerXAudio2", "SPATIALIZATION_HRTF", "SetTransientPrimaryVolume"]
+    summary: "Switch the Windows backend per project in WindowsEngine.ini, guard play calls on dedicated servers, trim voices and HRTF on mobile, mute submixes when backgrounded, and use HRTF in VR."
     source: {file: SKILL.md, section: Platform Notes}
   - id: deprecated-apis
     title: "Deprecated 5.8 APIs"
-    triggers: ["LPFCutoffFrequency", "UpdateModulators", "QueueSubtitle", "SetTransientMasterVolume"]
-    summary: "A table of 16 old forms with the 5.8 replacement and the header that marks each one."
+    triggers: ["LPFCutoffFrequency", "UpdateModulators", "QueueSubtitle", "SetTransientMasterVolume", "USubmixEffectEQPreset"]
+    summary: "A table of 15 old forms with the 5.8 replacement and the header that marks each one, and a note that USubmixEffectEQPreset is a wrong name for USubmixEffectSubmixEQPreset."
     source: {file: SKILL.md, section: Deprecated — do not use}
   - id: common-mistakes
     title: "Common mistakes"
@@ -282,24 +282,3 @@ topics:
     triggers: ["3D sound review", "submix send review", "MetaSound source review"]
     summary: "Checklists for 3D sounds (10 items), submix sends (2 items) and MetaSound sources (4 items)."
     source: {file: references/audio-setup-patterns.md, section: Asset Setup Checklist}
-findings:
-  - code: conflict
-    severity: low
-    detail: "The Deprecated table lists USubmixEffectEQPreset as a 5.8 deprecation, but its Source column says that class never existed; it is a wrong-name warning, not a deprecation."
-    target: deprecated-apis
-  - code: other
-    severity: low
-    detail: "Platform Notes recommends ForceInline for short SFX but Sound Assets already gives the same rule; the Windows backend line names a config file the skill does not show how to change."
-    target: platform-notes
-  - code: dead_skill_ref
-    severity: low
-    detail: "SKILL.md reads .agents/ue-project-context.md, but the ue-project-context skill is not in the Related Skills list."
-    target: ue-project-context
-  - code: unannounced_branch
-    severity: low
-    detail: "The 1,024-byte description omits the deep branches in references/audio-setup-patterns.md: 10 worked patterns and the asset setup checklist."
-    target: references/audio-setup-patterns.md
-  - code: untriggered_step
-    severity: low
-    detail: "The description names no cue for Analysis beyond 'subtitles' and 'Quartz'; envelope following, spectral analysis and offline beat maps have no trigger word."
-    target: analysis
