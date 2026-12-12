@@ -7,7 +7,7 @@
 
 ## Output Shape
 - Prefer 5 to 10 bullets total for most releases.
-- Group by theme if needed: New, Improved, Fixed.
+- Group by theme (New, Improved, Fixed) to order the list; show the groups as headings only when the user asks or the list has more than 10 bullets.
 - Each bullet should be one sentence and start with a verb.
 - Avoid internal codenames, ticket IDs, or file paths.
 

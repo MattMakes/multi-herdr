@@ -1,6 +1,6 @@
 schema_version: 1
 skill: app-store-changelog
-source_digest: "sha256:475b1a9b158008f8b8fb1bb27518e97c317cb32c37e39d274aba326da38c52d8"
+source_digest: "sha256:df34080a3faff19affd71cfedbd34e4521700ce5eb9c6481a7c292b8e3b793a8"
 kind: procedure
 intent: >-
   Generate user-facing App Store "What's New" release notes by collecting
@@ -133,16 +133,24 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "4) Validate"}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The workflow ends at step 4 (Validate) without a FINALIZE step defining where to deliver the notes (response text, a file, or metadata/version/<version>/<locale>.json) or what to output when a commit range has 0 user-visible changes."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches in SKILL.md and references/release-notes-guidelines.md: the no-tags full-history fallback, keeping analytics changes that affect user privacy or behavior, storefront text limits, and escalating ambiguous commits via horch tell orchestrator."
-    target: references/release-notes-guidelines.md
-  - code: other
-    severity: low
-    detail: "SKILL.md Output Format specifies a flat bullet list and Example Output starts bullet 2 with a gerund ('Scrolling...') without theme headings, while step 2 and references/release-notes-guidelines.md ask for New/Improved/Fixed grouping and verb-led sentences ('Added', 'Improved', 'Fixed')."
-    target: SKILL.md
+  - id: deliver
+    type: FINALIZE
+    goal: "Deliver the notes where the user wants them, or report an empty range."
+    entry_conditions: ["the release notes passed the QA checklist, or the range has 0 user-visible changes"]
+    exit_conditions: ["the reply holds the notes and the range, or states that the range has 0 user-visible changes"]
+    steps:
+      - id: return-notes
+        when: "the notes are validated"
+        do: "Return the notes in the reply in the Output Format, followed by the range used; write a file only at a path the user names, and hand metadata JSON writes to asc-metadata-sync."
+        check: "the reply holds the bullet list and the git range"
+        needs: [verify-qa-checklist]
+        source: {file: SKILL.md, section: "5) Deliver"}
+      - id: report-empty-range
+        when: "only if the range has 0 user-visible changes"
+        do: "Say that the range has no user-visible change, list the dropped internal commits in 1 line, and ask the orchestrator whether to ship a generic line."
+        check: "no invented bullet is in the reply, and a horch tell orchestrator message asks about the generic line"
+        needs: [filter-user-impact]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "5) Deliver"}
+findings: []
