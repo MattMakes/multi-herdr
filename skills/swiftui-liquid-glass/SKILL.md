@@ -33,6 +33,7 @@ Choose the path that matches the request:
 - Use `.interactive()` for elements that respond to touch/pointer.
 - Keep shapes consistent across related elements for a cohesive look.
 - Gate with `#available(iOS 26, *)` and provide a non-glass fallback.
+- `GlassEffectContainer(spacing:)` sets how near glass views must be to merge: a smaller value needs them closer, a larger value merges them at a greater distance. No value is fixed: the snippets below use 24 and the reference uses 40 and 20. Pick it per feature, and see "Using GlassEffectContainer" in `references/liquid-glass.md`.
 
 ## Review Checklist
 - **Availability**: `#available(iOS 26, *)` present with fallback UI.
@@ -49,6 +50,12 @@ Choose the path that matches the request:
 - Use `.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)` for actions.
 - Add morphing transitions with `glassEffectID` when hierarchy changes.
 - Provide fallback materials and visuals for earlier iOS versions.
+
+## Verify
+After an implement or improve change, build the target with Xcode 26 or later (the iOS 26 SDK). Then render a preview or run the simulator for each changed view on an iOS 26 runtime, and on an earlier runtime for the fallback path when one is installed. Report any view you could not render.
+
+## Review Output
+For a review, list findings by file. For each one give the line, the Review Checklist item it breaks and a short before/after fix. Skip files with no issues. End with a summary ordered by impact.
 
 ## Quick Snippets
 Use these patterns directly and tailor shapes/tints/spacing.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftui-liquid-glass
-source_digest: "sha256:18a15cba6bba562d9691526feab27c4e7fa7475551d9cdd0922c3522d101febd"
+source_digest: "sha256:b885727efd742c6af83153b03bea809bf88e696131f48a4edb570ff4b0f41d0b"
 kind: workflow
 intent: >-
   Review, improve or newly build SwiftUI features with the iOS 26+ Liquid
@@ -104,7 +104,7 @@ scenes:
     steps:
       - id: group-in-container
         when: "more than 1 glass element coexists"
-        do: "Wrap the glass elements in GlassEffectContainer and tune its spacing."
+        do: "Wrap the glass elements in GlassEffectContainer and pick its spacing: a smaller value merges only closer views, a larger value merges views at a greater distance."
         check: "no sibling glass views sit outside a GlassEffectContainer"
         needs: [inspect-existing, design-surfaces]
         optional: true
@@ -143,20 +143,25 @@ scenes:
         needs: [apply-glass]
         report_skip_reason: true
         source: {file: SKILL.md, section: Review Checklist}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step builds the app or renders a preview; the review checklist is read from code only, and the skill never says to compile the code against the iOS 26 SDK."
-    target: run-review-checklist
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md names no report format or output of review findings; it ends with Resources."
-    target: run-review-checklist
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits glassEffectUnion, background extension and sidebar scrolling; they live only in references/liquid-glass.md and SKILL.md does not point to them by section."
-    target: add-morphing
-  - code: other
-    severity: low
-    detail: "SKILL.md says Quick Snippets use 24 spacing and the reference uses 40; the guidance on how spacing controls merging sits only in the reference."
-    target: group-in-container
+      - id: build-and-render
+        when: "the path is implement or improve and the glass changes are made"
+        do: "Build with Xcode 26 or later, then render a preview or run the simulator for each changed view on iOS 26 and on an earlier runtime for the fallback when one is installed."
+        check: "the build passes, each changed view rendered, and any view not rendered is named in the reply"
+        needs: [run-review-checklist]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Verify}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the review findings in the required format."
+    entry_conditions: ["the review checklist is marked"]
+    exit_conditions: ["findings are listed by file with a summary ordered by impact"]
+    steps:
+      - id: write-review-output
+        when: "the path is review"
+        do: "List findings by file with the line, the broken checklist item and a short before and after fix, skip clean files and end with a summary ordered by impact."
+        check: "each finding has a line, a checklist item and a fix, and the summary ends the reply"
+        needs: [run-review-checklist]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review Output}
+findings: []
