@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftdata-pro
-source_digest: "sha256:171c9c54c1c04458a62c62219eb5ff1e5718132811dc1d5cee3551eedb7048d8"
+source_digest: "sha256:8cde79c5a825c0345482c8a57ce077c049ad819728e99cc71e1317ae5f64dcff"
 kind: procedure
 intent: >-
   Write, review or improve SwiftData code with modern APIs. Load only the
@@ -127,8 +127,8 @@ scenes:
         source: {file: SKILL.md}
       - id: check-indexing
         when: "the project targets iOS 18 or later"
-        do: "Check references/indexing.md for queries that need a single or compound #Index."
-        check: "each frequent query has an index or a stated reason for none"
+        do: "Check references/indexing.md for queries that need a single or compound #Index, and for indexes on properties that no fetch filters or sorts by."
+        check: "each frequent query has an index or a stated reason for none, and each index matches a fetch key path"
         needs: [select-references]
         optional: true
         report_skip_reason: true
@@ -142,7 +142,7 @@ scenes:
         report_skip_reason: true
         source: {file: SKILL.md}
       - id: check-migrations
-        when: "the schema changes between releases or the code reads persistent history"
+        when: "the project has no VersionedSchema, the schema changes between releases, or the code reads persistent history"
         do: "Check references/migrations-and-history.md: VersionedSchema, SchemaMigrationPlan stages, history tokens and tombstones."
         check: "each schema change has a migration stage and each history reader stores its token"
         needs: [select-references]
@@ -179,6 +179,13 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Core Instructions}
+      - id: test-changes
+        when: "the code changes are made"
+        do: "Build the target, run an in-memory fetch test for each changed predicate, and open a store from the previous schema version for each changed migration."
+        check: "the build passes, each changed predicate and migration has a passing test, and any untested change is named in the reply"
+        needs: [apply-fixes]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
   - id: report
     type: FINALIZE
     goal: "Report the findings in the required format."
@@ -193,20 +200,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Output Format}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "The skill names no step that builds or tests the changed code after a write or improve request. It also gives no check that a changed predicate or migration works at runtime."
-    target: apply-fixes
-  - code: other
-    severity: low
-    detail: "references/indexing.md names no check for a query that an index would not help, and gives only a write-cost warning for rarely read data."
-    target: check-indexing
-  - code: other
-    severity: low
-    detail: "references/core-rules.md says to use a specific migration schema nearly always, but the review process loads migrations-and-history.md only when the schema changes."
-    target: check-migrations
-  - code: unannounced_branch
-    severity: low
-    detail: "The 1,024-byte description names only reading, writing and reviewing; the deep branches for history tokens, tombstones, Core Data coexistence and undo limits are not in it."
-    target: references/migrations-and-history.md
+findings: []
