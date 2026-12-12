@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftui-accessibility-auditor
-source_digest: "sha256:1787f8297a5841f45b632b3a38efb4da1f3142952e6b291b718e7792d2bc1bbd"
+source_digest: "sha256:5ed42007dc4bf34d821dc3529946eb19f4ac66e0f8fa5250d11ab73e20b08c7a"
 kind: procedure
 intent: >-
   Audit SwiftUI code on iOS, iPadOS and macOS for accessibility issues and
@@ -160,24 +160,8 @@ scenes:
     steps:
       - id: write-output
         when: "the verification steps exist"
-        do: "Group findings by P0, P1 and P2; give each finding what is wrong, why it matters in 1 or 2 lines and the exact fix; add patch-ready snippets and a short manual testing checklist."
-        check: "the response has P0, P1 and P2 groups and each finding has all 3 parts"
+        do: "Give each finding the highest priority whose rule applies (P0 blocks a core task, P1 degrades it, P2 is polish); group findings by P0, P1 and P2; give each finding what is wrong, why it matters in 1 or 2 lines and the exact fix; add patch-ready snippets, or modifiers per named element when the input has no code, and a short manual testing checklist."
+        check: "each finding's priority matches the P0/P1/P2 rule and each finding has all 3 parts"
         needs: [apply-checklist]
         source: {file: SKILL.md, section: Output contract}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md defines P0, P1 and P2 but gives no rule that decides which priority a finding gets."
-  - code: other
-    severity: low
-    detail: "The Output contract asks for patch-ready snippets but the Inputs section allows a screen description with no code; the body does not say what to return then."
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the WWDC26 readiness branch or the reading and text branch."
-    target: audit-sdk-readiness
-  - code: near_duplicate
-    severity: low
-    detail: "uikit-accessibility-auditor and appkit-accessibility-auditor audit the same area for other frameworks; the body does not say when to hand off to them."
-  - code: other
-    severity: low
-    detail: "The Version section repeats the front matter version 1.4.0, so the 2 values can drift."
+findings: []

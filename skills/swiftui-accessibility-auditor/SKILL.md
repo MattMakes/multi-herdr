@@ -37,6 +37,8 @@ You must respect platform differences between iOS and macOS and keep suggestions
 
 If context is missing, assume the simplest intent and provide alternatives.
 
+Use `uikit-accessibility-auditor` instead for UIKit views and view controllers, and `appkit-accessibility-auditor` instead for AppKit views on macOS. For SwiftUI hosted in UIKit or AppKit (`UIHostingController`, `NSHostingView`), audit the SwiftUI part here and the host part with the matching skill.
+
 ## Non-goals
 
 - Do not rewrite the whole UI.
@@ -115,10 +117,17 @@ Your response must include:
 2. Patch-ready code snippets
 3. A short manual testing checklist
 
+Give each finding 1 priority with this rule. Use the highest priority that applies:
+- **P0 (Blocker):** a VoiceOver, Voice Control, Switch Control or keyboard user cannot complete a core task of the screen (an unlabeled or unreachable primary control, a focus trap, a gesture with no accessible path).
+- **P1 (High):** the user can complete the task, but with wrong or missing information or with much more effort (a wrong or duplicated label, a state shown only by color, text that clips at accessibility sizes, a missing announcement).
+- **P2 (Medium/Low):** polish and consistency (a hint that adds nothing, extra VoiceOver stops, a small hit area that still works).
+
 Each finding must include:
 - What is wrong
 - Why it matters (1-2 lines)
 - The exact fix
+
+If the input is a screen description with no code, return the same 3 parts, but write each fix as the SwiftUI modifiers to add to the named element (for example "the trash icon button: `.accessibilityLabel(\"Delete\")`") and say that the line numbers are unknown.
 
 ## Verification protocol
 
@@ -165,7 +174,3 @@ These references represent the primary sources used when evaluating and prioriti
 
 - WWDC26 – Discover generated subtitles and subtitle styles
   https://developer.apple.com/videos/play/wwdc2026/256/
-
-## Version
-
-1.4.0
