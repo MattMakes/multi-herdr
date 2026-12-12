@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.8 - 2026-12-12
+
 - The telemetry page has a new Agents view (`g a`). It lists every live pane
   under Needs input, Working, Idle or Finished, from the status that Herdr
   reports for the pane. Click the pane id of a row and Herdr focuses that
