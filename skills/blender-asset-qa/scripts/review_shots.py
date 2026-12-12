@@ -49,6 +49,7 @@ def run(objects=None, out="", views=None, mode="solid", res=512, **_):
                  fp=r.filepath, cam=sc.camera, light=sh.light, color=sh.color_type,
                  cavity=sh.show_cavity, outline=sh.show_object_outline, transp=r.film_transparent)
     hidden = {o: o.hide_render for o in sc.objects}
+    colors = {o: tuple(o.color) for o in obs}
     temp = []
     try:
         for o in sc.objects:
@@ -125,6 +126,8 @@ def run(objects=None, out="", views=None, mode="solid", res=512, **_):
                 bpy.data.cameras.remove(data)
         for o, h in hidden.items():
             o.hide_render = h
+        for o, c in colors.items():
+            o.color = c
         r.engine, r.resolution_x, r.resolution_y = saved["engine"], saved["rx"], saved["ry"]
         r.resolution_percentage, r.filepath, sc.camera = saved["pct"], saved["fp"], saved["cam"]
         r.film_transparent = saved["transp"]

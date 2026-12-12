@@ -44,16 +44,16 @@ triggers:
     source: {file: SKILL.md, section: Tuning}
   - phrase: "skip UV checks with --no-uv or enforce Roblox 0-1 UV bounds"
     when: "running qa_check.py on untextured geometry with --no-uv or validating uv_oob_pct under the roblox profile"
-    depth: 2
-    source: {file: scripts/qa_check.py, section: run}
+    depth: 1
+    source: {file: SKILL.md, section: Tuning}
   - phrase: "headless Workbench contact sheet with custom --views, --res or --mode"
     when: "no live Blender viewport is available and review_shots.py renders selected camera views to a PNG sheet"
     depth: 2
     source: {file: scripts/review_shots.py, section: run}
   - phrase: "call qa_check.run or review_shots.run via MCP Python or @@JSON@@ CLI"
     when: "invoking the QA scripts from blender-mcp Python import or headless blender -b -P with @@JSON@@ output"
-    depth: 2
-    source: {file: scripts/_bpyx.py, section: cli}
+    depth: 1
+    source: {file: SKILL.md, section: Asset QA (review gate)}
 skill_links:
   - type: depends_on
     target: blender-core
