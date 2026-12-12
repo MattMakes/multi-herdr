@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ios-simulator-run
-source_digest: "sha256:16aecd24ec2d67ccda76b645172527c54410485ec0b4fcab316d9137ee70a5d9"
+source_digest: "sha256:c96f2577c2aed1cff5106fe9f12adc04bbbdd4d9fdd9094d026eccb007b25722"
 kind: procedure
 intent: >-
   Build, launch and inspect an iOS app on a booted simulator through the
@@ -126,10 +126,18 @@ scenes:
         source: {file: SKILL.md, section: UI interaction}
       - id: read-logs
         when: "the task needs runtime behavior or a bug reproduction"
-        do: "Read the log file that build_run_sim or launch_app_sim returned and summarize the important lines; without the server, stream xcrun simctl spawn log stream with a subsystem predicate and stop it when done."
+        do: "Read the log file that build_run_sim or launch_app_sim returned and summarize the important lines; without the server, stream xcrun simctl spawn log stream with a subsystem predicate in the background into a file."
         check: "the report quotes the important log lines"
         needs: [build-and-run]
         optional: true
+        source: {file: SKILL.md, section: Logs and console output}
+      - id: stop-log-stream
+        when: "only if a simctl log stream was started and its lines are captured"
+        do: "Stop the stream by its process ID with kill <PID>, or Ctrl-C in the foreground; never by name or pattern."
+        check: "no log stream that this run started is still running"
+        needs: [read-logs]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Logs and console output}
   - id: interact
     type: ACT
@@ -180,8 +188,8 @@ scenes:
         source: {file: SKILL.md, section: Troubleshooting}
       - id: use-simctl-fallback
         when: "the server is not connected or ui-automation tools are missing"
-        do: "Use the xcrun simctl commands in this skill and say in the report that the fallback ran."
-        check: "the report names the fallback"
+        do: "Use the xcrun simctl commands in this skill when the server is not connected or no listed tool does the job; say in the report that the fallback ran, name each missing tool and each UI step that simctl cannot run."
+        check: "the report names the fallback, each missing tool and each UI step not run"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: iOS Simulator Run}
@@ -193,25 +201,9 @@ scenes:
     steps:
       - id: report-observations
         when: "the run is finished or stopped"
-        do: "Report the commands and tools used, the cited screenshots and log lines, and the exact error for any step that did not work; do not state runtime behavior that was not observed."
-        check: "the report holds only observed behavior and names each failed command"
+        do: "Stop each log stream; leave the simulator and app running unless the task says to stop them; report the simulator, scheme and bundle id, build and launch result, UI steps, observations with screenshot paths and log lines, each fallback and the exact error for any step that did not work; do not state runtime behavior that was not observed."
+        check: "the report holds every listed part and only observed behavior, and no stream started by the run is still running"
         needs: [confirm-launch]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Troubleshooting}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The body has no closing step: it does not say to shut down the stream or the app, or what the final report holds, apart from the troubleshooting rule to message the orchestrator."
-    target: report-observations
-  - code: untriggered_step
-    severity: low
-    detail: "The simulator-ready rule has no step that stops a log stream; the body says only to stop the stream when the lines are enough."
-    target: read-logs
-  - code: dead_command_ref
-    severity: low
-    detail: "The body points to docs/live-checks/apple.md in the horch repository, which is not part of the skill folder and may not exist in the project that uses the skill."
-    target: use-simctl-fallback
-  - code: other
-    severity: low
-    detail: "The body pins tool names to MobileBuildMCP 2.7.1 and says versions rename tools, with no rule for a tool that no longer exists beyond match the job in the tool list."
-    target: build-and-run
+        source: {file: SKILL.md, section: [Report, Troubleshooting]}
+findings: []
