@@ -1,10 +1,11 @@
 schema_version: 1
 skill: godot-multiplayer-basics
-source_digest: "sha256:d58aa21a949710e064d0267cf25117deb65867f731d7999c2b39ef40a7b1417e"
+source_digest: "sha256:c49a2bc104be50fd57301d9005545426306e3a7529ce634ce95faafa41922c0b"
 kind: reference
 intent: >-
   Reference for high-level multiplayer in Godot 4.3+: the MultiplayerAPI
-  client-server model, ENetMultiplayerPeer setup, RPC and transfer modes,
+  client-server model, ENetMultiplayerPeer setup, WebSocketMultiplayerPeer
+  for web exports, RPC and transfer modes,
   the authority model, MultiplayerSpawner, the join flow and disconnect
   handling. Deep branches in references cover retrofitting a single-player
   game (architecture choice, input and simulation split, offline peer,
@@ -24,6 +25,10 @@ triggers:
     when: "create_server or create_client fails or the connection hangs"
     depth: 1
     source: {file: SKILL.md, section: 2. Setting Up ENetMultiplayerPeer}
+  - phrase: "multiplayer in a web export with WebSocket"
+    when: "an HTML5 build must join a game, or the server must use ws:// or wss://"
+    depth: 1
+    source: {file: SKILL.md, section: WebSocket peers}
   - phrase: "RPC is silently ignored"
     when: "an rpc or rpc_id call never runs on the remote peer"
     depth: 1
@@ -123,8 +128,8 @@ topics:
   - id: spawning
     title: "Spawning networked objects"
     triggers: ["MultiplayerSpawner", "add_spawnable_scene", "spawn_path"]
-    summary: "Spawn on the server only; the MultiplayerSpawner mirrors the node on every peer, and spawn_path is relative to the spawner's parent."
-    source: {file: references/spawning-networked-objects.md, section: 5. Spawning Networked Objects}
+    summary: "Spawn on the server only, in 1 of 2 ways that both replicate: add_child a registered spawnable scene under spawn_path, or call spawn(data) with a spawn_function set on every peer; spawn_path is relative to the spawner's parent."
+    source: {file: SKILL.md, section: 5. Spawning Networked Objects}
   - id: join-flow
     title: "Player join flow"
     triggers: ["peer_connected", "slot allocation", "lobby to gameplay transition"]
@@ -143,7 +148,7 @@ topics:
   - id: checklist
     title: "Multiplayer checklist"
     triggers: ["multiplayer review", "netcode done"]
-    summary: "12 checks: create_* return OK, 4 signals connected, authority guards, physics-frame sync, deliberate RPC modes, spawner configured, disconnect cleanup and no rpc before the peer exists."
+    summary: "16 checks: create_* return OK, 4 signals connected, authority guards, physics-frame sync, deliberate RPC modes, spawner configured, disconnect cleanup, no rpc before the peer exists, WebSocket for web clients, retrofit order, a latency-relay test and the same engine version on every peer."
     source: {file: SKILL.md, section: 9. Checklist}
   - id: retrofit-architecture
     title: "Retrofit architecture choice"
@@ -205,24 +210,9 @@ topics:
     triggers: ["get_rpc_config", "rpc_config(method, config)"]
     summary: "The getter for the node RPC configuration is get_node_rpc_config since Godot 4.5; the older name get_rpc_config fails on 4.7."
     source: {file: references/engine-version-notes.md, section: get_node_rpc_config (renamed in 4.5)}
-findings:
-  - code: other
-    severity: medium
-    detail: "The description names WebSocket peers, but no section or reference covers WebSocketMultiplayerPeer setup."
-    target: SKILL.md
-  - code: conflict
-    severity: medium
-    detail: "Section 5 says to call add_child only on the server, while the pitfalls table says every replicated runtime add_child must go through MultiplayerSpawner.spawn()."
-    target: spawning
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the join flow, disconnect handling or the get_node_rpc_config rename in 4.5, which sit in references."
-    target: references/engine-version-notes.md
-  - code: other
-    severity: low
-    detail: "The checklist has no item for the retrofit, latency or same-engine-version checks, so the fleet additions are never verified."
-    target: checklist
-  - code: other
-    severity: low
-    detail: "The Related skills line names godot-multiplayer-sync and godot-dedicated-server but not godot-build-verify, which local-testing-and-discovery.md needs for the gd wrapper."
-    target: godot-build-verify
+  - id: websocket
+    title: "WebSocketMultiplayerPeer"
+    triggers: ["WebSocketMultiplayerPeer", "web export multiplayer", "wss:// TLSOptions"]
+    summary: "A web export has no UDP, so it joins with WebSocketMultiplayerPeer as a client of a native host; create_server(port) and create_client(ws:// or wss:// URL) return an Error; TCP makes every RPC reliable and ordered."
+    source: {file: references/websocket-setup.md, section: [When to use WebSocket instead of ENet, GDScript, Pitfalls]}
+findings: []

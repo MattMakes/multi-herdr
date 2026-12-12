@@ -7,7 +7,7 @@ description: "Use when implementing multiplayer — MultiplayerAPI, ENet/WebSock
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, C# follows.
 
-**Related skills:** See **godot-multiplayer-sync** for state synchronization and interpolation. See **godot-dedicated-server** for headless export and server deployment.
+**Related skills:** See **godot-multiplayer-sync** for state synchronization and interpolation. See **godot-dedicated-server** for headless export and server deployment. See **godot-build-verify** for the `gd` wrapper that `references/local-testing-and-discovery.md` uses to start Godot instances.
 
 ---
 
@@ -41,6 +41,12 @@ Both sides use the same three steps: create an `ENetMultiplayerPeer`, call `crea
 The server is always peer ID `1`; clients receive randomly generated unique IDs, so never assume they are sequential.
 
 Full server and client implementations with every signal handler, in GDScript and C#: [references/enet-setup.md](references/enet-setup.md)
+
+### WebSocket peers
+
+A web (HTML5) export has no UDP, so it cannot use ENet. Use `WebSocketMultiplayerPeer` there: `create_server(port)` on a native host, `create_client("ws://host:port")` on each client. Everything else in this skill stays the same. WebSocket runs over TCP, so every RPC is delivered reliably and in order, whatever its transfer mode.
+
+Setup in GDScript and C#, TLS (`wss://`) and the web-only pitfalls: [references/websocket-setup.md](references/websocket-setup.md)
 
 ---
 
@@ -256,7 +262,12 @@ public partial class Player : CharacterBody2D
 
 ## 5. Spawning Networked Objects
 
-Use `MultiplayerSpawner` to replicate scene instances across peers. The server adds a child to the spawned node's parent, the spawner mirrors it on every peer with synchronized state. For dynamic spawn paths, configure `_spawnable_scenes` and call `add_child(scene.instantiate())` only on the server.
+Use `MultiplayerSpawner` to replicate scene instances across peers. Only the server (the spawner's authority) creates replicated nodes; the spawner mirrors each one on every peer. It offers 2 ways, and both replicate:
+
+1. **Auto spawn.** Register the scene with `add_spawnable_scene()` (or the inspector's Auto Spawn List). The server then calls `add_child(scene.instantiate())` on the node at `spawn_path`.
+2. **Custom spawn.** Set `spawn_function` on every peer, and the server calls `spawner.spawn(data)`. The function builds the node from `data` and returns it; do not add it to the tree yourself. Use this when the node needs start data such as a position or a skin.
+
+An `add_child` on a client, or under a node that no spawner watches, is not replicated.
 
 > See [references/spawning-networked-objects.md](references/spawning-networked-objects.md) for `MultiplayerSpawner` scene setup and the spawn-on-server flow (GDScript + C#).
 
@@ -286,7 +297,7 @@ Listen for `peer_disconnected(id)` on the `multiplayer` API. On the server: free
 | Desync from unordered RPCs | Positions jitter or snap | Use `"unreliable_ordered"` for streams; use `"reliable"` for critical state changes |
 | Reading input in `_process` vs `_physics_process` | Movement desyncs on different frame rates | Always move `CharacterBody2D` in `_physics_process`; send sync RPCs from there too |
 | Not checking `is_multiplayer_authority()` before input | Every peer controls every player | Add an `if not is_multiplayer_authority(): return` guard at the top of input handling |
-| Spawning without `MultiplayerSpawner` | Object appears on server, missing on clients | Every runtime `add_child` on the server that should be replicated must go through `MultiplayerSpawner.spawn()` |
+| Spawning without `MultiplayerSpawner` | Object appears on server, missing on clients | Make the server either `add_child` a registered spawnable scene under the spawner's `spawn_path`, or call `MultiplayerSpawner.spawn()` with a `spawn_function` (section 5) |
 | Forgetting `call_local` on authority RPCs | Server state diverges from its own node | Add `"call_local"` when the sender also needs to execute the RPC locally |
 | Using `rpc()` before the peer is assigned | Crash or silent failure | Assign `multiplayer.multiplayer_peer` before calling any RPC |
 | Not stripping `res://` scenes from exported builds | Clients can read server-only scripts | Use `export_exclude` or PCK encryption for sensitive server code |
@@ -307,6 +318,10 @@ Listen for `peer_disconnected(id)` on the `multiplayer` API. On the server: free
 - [ ] `server_disconnected` handler on clients returns to main menu and nulls `multiplayer.multiplayer_peer`
 - [ ] `is_instance_valid()` checked before dereferencing any stored node reference in disconnect callbacks
 - [ ] No `rpc()` calls made before `multiplayer.multiplayer_peer` is assigned
+- [ ] Web export clients use `WebSocketMultiplayerPeer` and connect to a native host (section 2)
+- [ ] Retrofit only: the architecture is chosen first, the server owns movement, and every client request is checked on the server (`single-player-retrofit.md`)
+- [ ] Tested with 2 or more local instances through the latency relay, not only at 0 ms (`local-testing-and-discovery.md`)
+- [ ] Server and every client are built with the same Godot version, and the handshake compares it (`engine-version-notes.md`)
 
 ## Fleet additions
 
