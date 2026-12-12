@@ -53,8 +53,8 @@ triggers:
     source: {file: SKILL.md, section: Gotchas}
   - phrase: "turntable.py run() from MCP or Python with elevation and static frame"
     when: "an agent invokes turntable.py as a Python module, sets --elevation or --save, or passes frames <= 1 for a still"
-    depth: 2
-    source: {file: scripts/turntable.py, section: run}
+    depth: 1
+    source: {file: SKILL.md, section: "One call: presentation scene"}
   - phrase: "turntable slotted-action linear loop keyframes"
     when: "a looping turntable needs frame N+1 equal to frame 1 with LINEAR interpolation on Blender 5.0+ slotted actions"
     depth: 2
@@ -209,7 +209,7 @@ scenes:
         needs: [check-contact-shadows]
         optional: true
         report_skip_reason: true
-        source: {file: scripts/_bpyx.py, section: cli}
+        source: {file: SKILL.md, section: "Look-dev procedure (material approval)"}
 findings:
   - code: missing_finalize
     severity: low

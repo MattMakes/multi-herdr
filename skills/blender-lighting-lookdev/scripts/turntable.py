@@ -5,6 +5,8 @@ Usage:
   blender -b f.blend -P turntable.py -- --objects Hero [--rig studio|hdri|both] [--hdri path.exr]
       [--hdri-strength 1] [--frames 120] [--lens 85] [--backdrop] [--elevation 15] [--save out.blend]
   MCP: import turntable; print(turntable.run(objects=["Hero"], rig="studio", frames=120))
+--rig hdri and --rig both need --hdri. --frames 1 builds a static shot with no animation.
+Re-running deletes the objects of the LD_Lookdev collection and unused LD_ materials.
 Then render with blender-rendering/render_batch.py (e.g. --frames 1-120 --format MP4).
 """
 import math
@@ -30,7 +32,10 @@ def _bounds(obs):
 
 
 def _clear():
-    for o in [o for o in bpy.data.objects if o.name.startswith(PREFIX)]:
+    col = bpy.data.collections.get(PREFIX + "Lookdev")
+    if col is None:
+        return
+    for o in list(col.objects):
         data = o.data
         bpy.data.objects.remove(o)
         if data is not None and data.users == 0:
@@ -38,6 +43,8 @@ def _clear():
                 if data.name in coll and coll[data.name] == data:
                     coll.remove(data)
                     break
+    for m in [m for m in bpy.data.materials if m.name.startswith(PREFIX) and m.users == 0]:
+        bpy.data.materials.remove(m)
 
 
 def _area(name, power, size, loc, target, col, color=(1, 1, 1)):
@@ -82,6 +89,8 @@ def _backdrop(lo, hi, col):
 
 def run(objects=None, rig="studio", hdri=None, hdri_strength=1.0, frames=120, lens=85.0,
         backdrop=False, elevation=15.0, **_):
+    if rig in ("hdri", "both") and not hdri:
+        raise ValueError(f"--rig {rig} needs --hdri <path to .exr or .hdr>")
     bx.object_mode()
     obs = bx.objects(objects, types=("MESH", "CURVE", "FONT", "CURVES", "ARMATURE"))
     _clear()
@@ -124,7 +133,7 @@ def run(objects=None, rig="studio", hdri=None, hdri_strength=1.0, frames=120, le
     wt = world.node_tree
     bg = bx.node(wt, "BACKGROUND")
     out_n = bx.node(wt, "OUTPUT_WORLD")
-    if rig in ("hdri", "both") and hdri:
+    if rig in ("hdri", "both"):
         env = next((n for n in wt.nodes if n.type == "TEX_ENVIRONMENT"), None) or wt.nodes.new("ShaderNodeTexEnvironment")
         env.image = bpy.data.images.load(bpy.path.abspath(hdri), check_existing=True)
         wt.links.new(env.outputs["Color"], bg.inputs["Color"])
@@ -134,7 +143,7 @@ def run(objects=None, rig="studio", hdri=None, hdri_strength=1.0, frames=120, le
         for l in list(bg.inputs["Color"].links):
             wt.links.remove(l)
         bg.inputs["Color"].default_value = (0.05, 0.05, 0.05, 1)
-        bg.inputs["Strength"].default_value = 1.0 if rig == "hdri" else 0.5
+        bg.inputs["Strength"].default_value = 0.5
     if out_n and not out_n.inputs["Surface"].is_linked:
         wt.links.new(bg.outputs["Background"], out_n.inputs["Surface"])
     if backdrop:
