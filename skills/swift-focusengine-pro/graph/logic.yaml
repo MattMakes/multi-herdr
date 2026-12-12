@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-focusengine-pro
-source_digest: "sha256:b21bfe2ffbc0d2565ea8b21508b7b83009e2324c3b4f122a6c13a9a8eb2137c2"
+source_digest: "sha256:8830741507279baadbbf2cd1a1af48f0a59f7f218db8e5c5064d36e797411f48"
 kind: reference
 intent: >-
   Review, write and fix focus management code on tvOS, iOS/iPadOS, watchOS,
@@ -39,7 +39,7 @@ triggers:
   - phrase: "scrollTo creates a focus feedback loop"
     when: "ScrollViewReader.scrollTo runs inside onChange next to focus state"
     depth: 2
-    source: {file: references/anti-patterns.md, section: "26. `ScrollViewReader.scrollTo()` inside `onChange` creates feedback loops with focus"}
+    source: {file: references/anti-patterns.md, section: "26. `ScrollViewReader.scrollTo()` inside `onChange` creates feedback loops with focus engine"}
   - phrase: "LazyVStack deallocates rows and focus escapes"
     when: "focus leaves a tvOS catalog when offscreen rows are released"
     depth: 2
@@ -192,7 +192,7 @@ topics:
   - id: toolchain-status
     title: "Toolchain status for Xcode 27 beta"
     triggers: ["accessibilityDefaultFocus new API", "scene-based lifecycle requirement", "Swift 6.2 MainActor default"]
-    summary: "OS 26 adds 1 focus API and no deprecations; the 27 SDKs require the scene lifecycle; Swift 6.2 changes MainActor defaults."
+    summary: "Re-verify against a newer Xcode before citing; OS 26 adds 1 focus API and no deprecations; the 27 SDKs require the scene lifecycle; Swift 6.2 changes MainActor defaults."
     source: {file: SKILL.md, section: "Toolchain status (as of Xcode 27 beta, Aug 2026)"}
   - id: output-format
     title: "Output format"
@@ -269,20 +269,4 @@ topics:
     triggers: ["UIFocusDebugger", "UIFocusLoggingEnabled", "focus cascade", "first responder inspection", "focus UI test"]
     summary: "LLDB focus commands, hidden debug method, launch arguments, cascade debugging, checklists, UI tests and macOS responder debugging."
     source: {file: references/debugging.md, section: UIFocusDebugger (LLDB Commands)}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "Anti-pattern 1 and the tvOS core rule forbid .disabled(), but anti-pattern 25 and the production sidebar in layout-patterns.md use .disabled() gating as a deliberate exception; only the SKILL.md output example names the exception."
-    target: references/layout-patterns.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits game controller focus, Stage Manager and external display focus, and Mac Catalyst rules; these branches sit 3 links deep in ios-focus.md and macos-focus.md."
-    target: references/ios-focus.md
-  - code: other
-    severity: low
-    detail: "SKILL.md describes layout-patterns.md as common tvOS layouts, but the file also holds macOS layout patterns and scroll edge fade sections."
-    target: references/layout-patterns.md
-  - code: other
-    severity: low
-    detail: "The Toolchain status section is dated Aug 2026 Xcode 27 beta and will go stale; the skill gives no re-verify step."
-    target: SKILL.md
+findings: []
