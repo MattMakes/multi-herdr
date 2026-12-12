@@ -26,6 +26,7 @@ def _gpu():
 
 def run():
     sc = bpy.context.scene
+    engines = bx.enum_ids(sc.render, "engine")
     try:
         sc.render.engine = "__probe__"
     except TypeError as e:

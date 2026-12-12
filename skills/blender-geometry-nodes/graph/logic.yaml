@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-geometry-nodes
-source_digest: "sha256:0cc8bab25044fbd96c71699b1e2408921b8531af3ff25cf40195fa7deb663555"
+source_digest: "sha256:9e45e915b8c7134767d9309b5693d82b7268e03650a96db9b05bfd68bb0c9b46"
 kind: procedure
 intent: >-
   Design, inspect, build and verify Blender 5.2 Geometry Nodes setups using
@@ -69,6 +69,14 @@ triggers:
     when: "exact Blender 5.2 socket names, types or enum values are unknown for any geometry, shader or compositor node"
     depth: 2
     source: {file: scripts/gn_builder.py}
+  - phrase: "set a compositor node group as the scene compositor"
+    when: "a CompositorNodeTree built from JSON must become scene.compositing_node_group"
+    depth: 2
+    source: {file: references/recipes.md, section: "Compositor node group, set as the scene compositor"}
+  - phrase: "bake a Geometry Nodes simulation zone headless and convert it to objects"
+    when: "a simulation zone must be baked for playback or export and realized with visual_geometry_to_objects"
+    depth: 2
+    source: {file: references/recipes.md, section: "Bake a simulation zone, then convert to plain objects"}
 skill_links:
   - type: depends_on
     target: blender-core
@@ -158,12 +166,12 @@ scenes:
         source: {file: SKILL.md, section: Geometry Nodes}
       - id: configure-tool-or-bake
         when: "the setup is a 3D View node tool or uses a simulation zone for playback or export"
-        do: "Set ng.is_tool = True and mode flags (such as is_mode_edit) for node tools, or bake simulation zones using object.geometry_node_bake_single or modifier bakes."
-        check: "the node tool is enabled for its target mode or simulation bakes exist on the modifier"
+        do: "Pass the spec key flags (is_tool true, is_modifier false, is_mode_edit or another mode flag) for a node tool, or bake each simulation zone with object.geometry_node_bake_single under temp_override and convert with visual_geometry_to_objects when an exporter needs plain geometry."
+        check: "the group has is_tool True for a node tool, or the bake call returns FINISHED and the evaluated mesh at frame_end differs from frame 1"
         needs: [build-and-apply]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Rules}
+        source: {file: references/recipes.md, section: ["Node tool (an operator in the 3D View menus)", "Bake a simulation zone, then convert to plain objects"]}
   - id: recover
     type: RECOVER
     goal: "Fix Blender 5.2 socket, modifier input and zone-pairing build errors."
@@ -193,7 +201,7 @@ scenes:
         source: {file: SKILL.md, section: Procedure}
       - id: visual-and-qa-review
         when: "evaluated counts and warnings are clean"
-        do: "Inspect the result visually with look (or headless review shots), run blender-asset-qa if realized geometry will be exported, and check blender-game-optimization for instance counts and triangle budgets."
+        do: "Inspect the result visually with MCP look in a live session or blender-asset-qa/scripts/review_shots.py headless, run blender-asset-qa if realized geometry will be exported, and check blender-game-optimization for instance counts and triangle budgets."
         check: "visual inspection confirms placement/shading and asset QA and instance/tri checks pass"
         needs: [check-warnings-and-counts]
         report_skip_reason: true
@@ -211,28 +219,3 @@ scenes:
         needs: [visual-and-qa-review]
         report_skip_reason: true
         source: {file: SKILL.md, section: Procedure}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "scripts/gn_builder.py docstring line 19 documents MCP calls as g.run(spec={...}, apply=\"Plane\", set=[\"Density=20\"]), but run() defines parameter apply_to=None with **_, so passing apply= is silently ignored and never applies the modifier."
-    target: scripts/gn_builder.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description covers only Geometry Nodes and omits that scripts/gn_builder.py and references/recipes.md also build and inspect ShaderNodeTree (directly inside materials) and CompositorNodeTree graphs, as well as viewport gizmos and experimental 5.2 XPBD physics."
-    target: references/recipes.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the Blender 5.2 breaking API gotchas (mod.properties.inputs replacing mod[\"Socket_2\"], dynamic Random Value/Compare sockets, nt.interface.new_socket) and the underscore-prefix rule for glTF export_attributes."
-    target: fix-52-api-and-sockets
-  - code: other
-    severity: low
-    detail: "scripts/gn_builder.py accepts tree: \"compositor\" and builds a CompositorNodeTree in bpy.data.node_groups, but has no option to assign it to scene.compositing_node_group and references/recipes.md has no compositor recipe."
-    target: scripts/gn_builder.py
-  - code: other
-    severity: low
-    detail: "SKILL.md names node tools (ng.is_tool = True), simulation baking (object.geometry_node_bake_single) and visual_geometry_to_objects without recipes or script flags; gn_builder.py unconditionally sets nt.is_modifier = True for geometry trees."
-    target: configure-tool-or-bake
-  - code: other
-    severity: low
-    detail: "Procedure step 4 names only the MCP look tool for visual inspection and omits the headless contact-sheet fallback (blender-asset-qa/scripts/review_shots.py) documented in blender-core."
-    target: visual-and-qa-review

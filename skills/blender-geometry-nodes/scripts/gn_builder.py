@@ -4,6 +4,8 @@ modifiers with input values (5.2 RNA API), and describe node types' sockets.
 Spec (JSON file or dict):
 { "name": "Scatter", "tree": "geometry" | "shader" | "compositor",
   "material": "M_X",                          # shader: build inside this material
+  "flags": {"is_tool": true, "is_modifier": false, "is_mode_edit": true},  # geometry: node tool
+  "scene": true,                              # compositor: set as scene.compositing_node_group
   "inputs":  [["Geometry","GEOMETRY"], ["Density","FLOAT",10,{"min":0}]],
   "outputs": [["Geometry","GEOMETRY"]],
   "nodes": { "dist": ["GeometryNodeDistributePointsOnFaces", {"distribute_method":"RANDOM"},
@@ -16,7 +18,9 @@ Socket refs: node.SocketName or node.<index>; "in"/"out" = group input/output.
 Usage:
   blender -b f.blend -P gn_builder.py -- --spec tree.json [--apply Plane] [--set Density=20] [--save out.blend]
   blender -b -P gn_builder.py -- --describe GeometryNodeDistributePointsOnFaces [ShaderNodeMix ...]
-  MCP: import gn_builder as g; print(g.run(spec={...}, apply="Plane", set=["Density=20"]))
+  MCP: import gn_builder as g; print(g.run(spec={...}, apply_to="Plane", set=["Density=20"]))
+       print(g.run(describe_types=["GeometryNodeDistributePointsOnFaces"]))
+An unknown keyword argument raises TypeError.
 """
 import json
 import os
@@ -99,6 +103,10 @@ def build(spec):
                     setattr(s, {"min": "min_value", "max": "max_value"}.get(k, k), v)
         if kind == "geometry":
             nt.is_modifier = True
+        for k, v in spec.get("flags", {}).items():
+            setattr(nt, k, v)
+        if kind == "compositor" and spec.get("scene"):
+            bpy.context.scene.compositing_node_group = nt
     nodes = {}
     if kind != "shader" or not spec.get("material"):
         nodes["in"] = nt.nodes.new("NodeGroupInput")
@@ -175,7 +183,7 @@ def _parse_val(s):
     return {"true": True, "false": False}.get(s.lower(), s)
 
 
-def run(spec=None, apply_to=None, set=None, describe_types=None, **_):  # noqa: A002
+def run(spec=None, apply_to=None, set=None, describe_types=None, save=None):  # noqa: A002
     if describe_types:
         return {"ok": True, "nodes": describe(describe_types)}
     if isinstance(spec, str):

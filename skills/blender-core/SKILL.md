@@ -14,14 +14,17 @@ metadata:
 | Task | Skill |
 |---|---|
 | Units, collections, naming, linking, asset libraries | `blender-scene-setup` |
+| Game-mesh modeling to a size and triangle budget, cleanup, retopology, UVs, LOD meshes, collision hulls | `blender-modeling` |
 | Hard-surface modeling, bevels, booleans, normals | `blender-hardsurface-modeling` |
 | Sculpting, multires, remesh | `blender-sculpting` |
 | Retopology, UV unwrap, texel density | `blender-retopology-uv` |
 | PBR materials, color spaces, texture sets | `blender-pbr-materials` |
 | Wear, grime, dust, decals, trim sheets, texture painting | `blender-texturing` |
-| Baking high→low maps (normal, AO, curvature, ...) | `blender-texture-baking` |
+| Baking high→low maps (normal, AO, curvature, ID, thickness, DirectX or OpenGL), any engine | `blender-texture-baking` |
+| Baking normal, AO, base color, roughness and ORM for an asset that goes to Unreal with `blender-ue-pipeline` names | `blender-baking` |
 | Geometry Nodes, procedural modeling | `blender-geometry-nodes` |
-| Body rigging, Rigify, weight painting | `blender-character-rigging` |
+| Body rigging, Rigify, weight painting, Unity, Unreal or Roblox R15 skeletons | `blender-character-rigging` |
+| Armature with a root bone, automatic weights, weight cleanup and shape keys for an Unreal mesh with `blender-ue-pipeline` | `blender-rigging` |
 | Face rig, shape keys, ARKit, visemes | `blender-facial-shapekeys` |
 | Keyframes, actions, NLA, mocap retarget, loops, root motion | `blender-animation` |
 | Garments, layered clothing, body poke-through | `blender-clothing` |
@@ -53,7 +56,8 @@ Each MCP call runs in a **fresh namespace**: re-`import` in every call. That's c
 python <skills_dir>/blender-core/scripts/run_in_blender.py --blend in.blend <script.py> -- --objects Chair --save out.blend
 python <skills_dir>/blender-core/scripts/run_in_blender.py --expr "import bpy; print(len(bpy.data.objects))"
 ```
-Raw form: `blender -b in.blend --factory-startup --python-exit-code 1 -P x.py -- args`. Every script here exposes `run(**kw) -> dict` and the same flags after `--`.
+`run_in_blender.py` flags: `--blend FILE` opens a file, `--expr CODE` runs an expression, `--which` prints the Blender path it uses (`$BLENDER_EXE`, then `PATH`, then the standard install folders), and `--user-prefs` keeps your preferences and add-ons (the default is `--factory-startup`). Exit code: 0 ok, 1 script error, 2 Blender not found.
+Raw form: `blender -b in.blend --factory-startup --python-exit-code 1 -P x.py -- args`. `run_in_blender.py` is the host-side runner and has no `run()`. Every other script of the blender-* skills, `env_report.py` included, exposes `run(**kw) -> dict`, takes its flags after `--` and prints one `@@JSON@@` line.
 **First call in a session**: `scripts/env_report.py`, which returns the version, engines, GPU, add-ons, units, color management and scene counts.
 
 ## Rules
@@ -80,6 +84,11 @@ Raw form: `blender -b in.blend --factory-startup --python-exit-code 1 -P x.py --
 2. Geometry changed → run `blender-asset-qa` `qa_check.py` (z-fighting, detached parts, non-manifold, flipped normals, scale).
 3. Look at it: MCP `look` (`mode="angles"`, shading `material`/`wireframe`). Headless: `blender-asset-qa/scripts/review_shots.py` renders contact sheets.
 4. Re-read your own output: confirm that exported files exist and that their size is non-zero.
+
+## Finish (after Verify passes)
+1. Save: pass `--save out.blend` to the script, or call `bpy.ops.wm.save_as_mainfile(filepath=...)`. In a live session, save a copy with `copy=True` and do not overwrite the user's file unless asked.
+2. Delete the temporary files and objects that you created (review renders, scratch .blend copies, helper objects), and keep the files the task asked for.
+3. Report: the output paths, the numbers from Verify step 1, the QA result, and every warning that a script printed.
 
 ## References
 - [references/api-changes-5x.md](references/api-changes-5x.md): 4.x→5.2 migration table. Load it when code fails with AttributeError/KeyError.

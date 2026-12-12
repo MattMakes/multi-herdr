@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-core
-source_digest: "sha256:9bb8a5527182fbf0fe152802cbe4bb30a375eeeb90f32918125124567be02e45"
+source_digest: "sha256:f9b93921c3c4d35e51787b281935618906a7d8923308cc7e0e196cded7471463"
 kind: workflow
 intent: >-
   Foundation for any Blender 5.2+ task an agent drives: route the task to a
@@ -67,6 +67,26 @@ triggers:
     when: "a skill script must emit a machine-readable result or fail in background mode"
     depth: 2
     source: {file: scripts/_bpyx.py}
+  - phrase: "drive a property from another property with a driver"
+    when: "a value must follow a transform or a custom property through a driver expression"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: Drivers}
+  - phrase: "append or link data from another .blend with a library override"
+    when: "objects, collections or materials come from a library .blend"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: Append / link from another .blend}
+  - phrase: "run code on frame change, file load or a timer"
+    when: "a live session or an add-on needs a handler or a bpy.app.timers callback"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: Handlers and timers (live sessions / add-ons)}
+  - phrase: "render a still image headless"
+    when: "a background run must write a single rendered frame to a file"
+    depth: 2
+    source: {file: references/bpy-patterns.md, section: Render a still headless}
+  - phrase: "find the Blender executable or keep user preferences in a headless run"
+    when: "run_in_blender.py needs --which or --user-prefs, or its exit code must be read"
+    depth: 1
+    source: {file: SKILL.md, section: Execute}
 skill_links:
   - type: composes_with
     target: blender-asset-qa
@@ -106,40 +126,18 @@ skill_links:
     target: blender-texture-baking
     when: ["the task bakes high to low maps"]
     reason: "the route table sends baking to blender-texture-baking."
-  - type: similar_to
+  - type: composes_with
     target: blender-baking
-    reason: "the catalog also holds blender-baking, which the route table does not name next to blender-texture-baking."
-  - type: similar_to
+    when: ["the task bakes maps for an asset that goes to Unreal with blender-ue-pipeline names"]
+    reason: "the route table sends Unreal-bound bakes to blender-baking and every other bake to blender-texture-baking."
+  - type: composes_with
     target: blender-modeling
-    reason: "the catalog holds blender-modeling and blender-rigging, which the route table does not name."
-findings:
-  - code: near_duplicate
-    severity: low
-    detail: "The route table names blender-texture-baking, but the catalog also holds blender-baking. The body does not say which one owns baking."
-    target: blender-baking
-  - code: untriggered_step
-    severity: low
-    detail: "The catalog holds blender-modeling and blender-rigging, but the route table does not route to them. Modeling and rigging tasks reach only the narrower hardsurface and character-rigging rows."
-    target: blender-modeling
-  - code: other
-    severity: medium
-    detail: "SKILL.md says every script here exposes run(**kw) and the same flags after --, but scripts/run_in_blender.py is a host-side runner with no run() and different flags (--blend, --expr, --which, --user-prefs)."
-    target: scripts/run_in_blender.py
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md shows --blend and --expr for run_in_blender.py but omits --which, --user-prefs and the exit codes (0 ok, 1 script error, 2 Blender not found)."
-    target: scripts/run_in_blender.py
-  - code: other
-    severity: low
-    detail: "scripts/env_report.py leaves the engines variable unbound if assigning the probe engine does not raise TypeError, so run() fails with an UnboundLocalError."
-    target: scripts/env_report.py
-  - code: missing_finalize
-    severity: low
-    detail: "The body has no finalize step. It says to save explicitly but gives no order for saving, cleaning up temp files and reporting after the Verify checks."
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/bpy-patterns.md: drivers, append and link with library overrides, handlers and timers, and the headless still render."
-    target: references/bpy-patterns.md
+    when: ["the task models a game mesh to a size and triangle budget, cleans it, retopologizes or unwraps it"]
+    reason: "the route table sends game-mesh modeling, cleanup, retopology, UVs, LOD meshes and collision hulls to blender-modeling."
+  - type: composes_with
+    target: blender-rigging
+    when: ["the task rigs and skins a mesh for Unreal with blender-ue-pipeline names"]
+    reason: "the route table sends Unreal-bound rigs to blender-rigging and Rigify or multi-engine rigs to blender-character-rigging."
 scenes:
   - id: prepare
     type: PREPARE
@@ -274,9 +272,9 @@ scenes:
     steps:
       - id: save-and-report
         when: "the checks pass"
-        do: "Save the .blend explicitly with a path from bpy.path.abspath when the task needs it, then report the numbers, the QA result and the files."
-        check: "the saved file exists and the report names the numbers, the QA result and the files"
+        do: "Save with --save or save_as_mainfile (copy=True in a live session), delete the temporary files and objects you created, then report the output paths, the numbers, the QA result and every script warning."
+        check: "the saved file exists, no temporary file of the run is left, and the report names the paths, the numbers, the QA result and the warnings"
         needs: [recheck-outputs, run-qa-check]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Rules}
+        source: {file: SKILL.md, section: Finish (after Verify passes)}
