@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-genre-blueprints
-source_digest: "sha256:e02adff69a1425d69c3b036983ed8c33c7c0248551c2b1a07e3ae00f96828360"
+source_digest: "sha256:d4fb6d51a8f561e52c8fac882e3b2c0c8884bd217799de1a7acd351325597e6c"
 kind: reference
 intent: >-
   Router for Godot 4.7 genre work: pick 1 of 27 genres, then read only that
@@ -203,36 +203,17 @@ skill_links:
     target: godot-brainstorming
     when: ["the genre is not clear"]
     reason: "godot-brainstorming helps shape an unclear game idea before a genre is picked."
-findings:
-  - code: dead_skill_ref
-    severity: medium
-    detail: "Step 1 tells the worker to ask for godot-tech-lead, but godot-tech-lead is a teammate in teammates/, not a skill in the catalog."
-    target: godot-tech-lead
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the shared-rules block, the Proving the work block and the pause, autoload and DLC detail of project-templates.md."
-    target: SKILL.md
-  - code: missing_finalize
-    severity: low
-    detail: "No step names what to report when the genre read is done. Only the proof step mentions DONE: with the Godot version and results."
-    target: SKILL.md
-  - code: near_duplicate
-    severity: low
-    detail: "shooter.md and shooter-fps.md both hold hitscan versus projectile and server-rewind theory and point to each other, so a hybrid shooter reads 2 overlapping files."
-    target: references/shooter-fps.md
-  - code: conflict
-    severity: low
-    detail: "Step 2 says read only one reference, but references (for example battle-royale.md, horror.md, metroidvania.md, romance.md) name other genre files in their system tables with no rule for when to follow them."
-    target: SKILL.md
-  - code: untriggered_step
-    severity: low
-    detail: "Step 6 reads project-templates.md for a new project, but the genre table row for it has no genre cue a router would match."
-    target: references/project-templates.md
+findings: []
 topics:
   - id: router
     title: "Pick a genre and read one reference"
-    triggers: ["which genre", "hybrid genre", "genre not clear"]
-    summary: "Read the project context, pick the genre that owns the core loop, read only its reference plus at most 1 second, and send QUESTION: with a proposed genre when unclear."
+    triggers: ["which genre", "hybrid genre", "genre not clear", "reference names another genre file"]
+    summary: "Read the project context, pick the genre that owns the core loop, read only its reference plus at most 1 second (a genre file that a systems table names counts as that second), and send QUESTION: with a proposed genre when unclear."
+    source: {file: SKILL.md, section: How to use it}
+  - id: report
+    title: "Report the genre work"
+    triggers: ["genre work DONE", "genre plan report"]
+    summary: "DONE: names the genre, each reference read, each system built with its skill, the Godot version and the proof results; a plan-only task lists the systems and says nothing was built."
     source: {file: SKILL.md, section: How to use it}
   - id: shared-rules
     title: "Rules that hold in every genre"
@@ -342,13 +323,13 @@ topics:
   - id: shooter-fps
     title: "First-person shooter"
     triggers: ["view model", "mouse look", "recoil"]
-    summary: "First-person gunplay; recoil is a camera kick plus a part the player pulls down; shared gun theory is in shooter.md."
+    summary: "First-person gunplay; recoil is a camera kick plus a part the player pulls down; the gun pitfalls of both views are only in the Shared gun pitfalls section of shooter.md."
     source: {file: references/shooter-fps.md}
   - id: shooter
     title: "Third-person and cover shooter"
     triggers: ["over the shoulder", "cover", "aim assist"]
-    summary: "Aim from the camera and fire from the muzzle; find what the crosshair points at first."
-    source: {file: references/shooter.md}
+    summary: "Aim from the camera and fire from the muzzle; find what the crosshair points at first. Its Shared gun pitfalls section holds the rules for both views: rays in _physics_process, exclude the shooter, weapon Resources, camera recoil, server rewind."
+    source: {file: references/shooter.md, section: [Genre code, Shared gun pitfalls]}
   - id: simulation
     title: "Simulation / tycoon / management"
     triggers: ["tycoon", "city builder", "factory"]
