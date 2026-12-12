@@ -1,10 +1,9 @@
 use std::path::Path;
 
-use horch_core::roster::{ProjectFacts, Roster};
+use crate::skill_graph::bundled_searcher;
+use horch_core::roster::ProjectFacts;
 use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
-use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
-use horch_core::skills::SkillCatalog;
 
 struct Ticket {
     title: String,
@@ -82,17 +81,6 @@ fn repository_facts() -> ProjectFacts {
         "AGENTS.md",
         "GLOSSARY.md",
     ])
-}
-
-fn bundled_searcher() -> Searcher {
-    let catalog = SkillCatalog::bundled().unwrap();
-    let roster = Roster::builtin().unwrap();
-    let inputs = Inputs::load(
-        SkillsFrom::Catalog(&catalog),
-        TeammatesFrom::Roster(&roster),
-    )
-    .unwrap();
-    Searcher::new(&inputs)
 }
 
 fn rank_of(found: &[String], expected: &[String]) -> Option<usize> {
@@ -192,7 +180,7 @@ fn the_fixture_holds_40_labelled_titles_split_20_and_20() {
 #[test]
 fn search_rank_meets_the_floor_on_the_tuning_titles() {
     let (tuning, _) = split(tickets());
-    let got = rates(&bundled_searcher(), &tuning);
+    let got = rates(bundled_searcher(), &tuning);
     let floor = Floor {
         top1: 6,
         top3: 6,
@@ -206,7 +194,7 @@ fn search_rank_meets_the_floor_on_the_tuning_titles() {
 #[test]
 fn search_rank_meets_the_floor_on_the_holdout_titles() {
     let (_, holdout) = split(tickets());
-    let got = rates(&bundled_searcher(), &holdout);
+    let got = rates(bundled_searcher(), &holdout);
     let floor = Floor {
         top1: 5,
         top3: 6,

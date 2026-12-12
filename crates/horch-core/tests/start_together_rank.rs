@@ -1,9 +1,8 @@
 use std::path::Path;
 
+use crate::skill_graph::bundled_searcher;
 use horch_core::roster::Roster;
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
-use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
-use horch_core::skills::SkillCatalog;
 
 struct Row {
     query: String,
@@ -51,17 +50,6 @@ fn split(tune: bool) -> Vec<Row> {
     rows().into_iter().filter(|r| r.tune == tune).collect()
 }
 
-fn bundled_searcher() -> Searcher {
-    let catalog = SkillCatalog::bundled().unwrap();
-    let roster = Roster::builtin().unwrap();
-    let inputs = Inputs::load(
-        SkillsFrom::Catalog(&catalog),
-        TeammatesFrom::Roster(&roster),
-    )
-    .unwrap();
-    Searcher::new(&inputs)
-}
-
 fn start_together(searcher: &Searcher, query: &str) -> Vec<String> {
     let mut request = SearchRequest::new(query);
     request.eligibility = true;
@@ -94,11 +82,11 @@ fn report(searcher: &Searcher, rows: &[Row]) -> String {
 fn assert_floor(tune: bool, precision: f64, with_fit: usize) {
     let rows = split(tune);
     let searcher = bundled_searcher();
-    let got = measure(&searcher, &rows);
+    let got = measure(searcher, &rows);
     let shown = format!(
         "{got:?} precision {:.2}\n{}",
         got.precision(),
-        report(&searcher, &rows)
+        report(searcher, &rows)
     );
     assert!(
         got.precision() >= precision,

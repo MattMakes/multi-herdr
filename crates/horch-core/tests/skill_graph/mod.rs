@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use horch_core::roster::ProjectFacts;
 use horch_core::skill_graph::graph::GraphState;
@@ -366,6 +367,24 @@ impl Fixture {
     fn query(&self, text: &str) -> SearchResponse {
         self.search(&SearchRequest::new(text))
     }
+}
+
+fn bundled_inputs() -> &'static Inputs {
+    static INPUTS: OnceLock<Inputs> = OnceLock::new();
+    INPUTS.get_or_init(|| {
+        let catalog = horch_core::skills::SkillCatalog::bundled().unwrap();
+        let roster = horch_core::roster::Roster::builtin().unwrap();
+        Inputs::load(
+            SkillsFrom::Catalog(&catalog),
+            TeammatesFrom::Roster(&roster),
+        )
+        .unwrap()
+    })
+}
+
+pub(crate) fn bundled_searcher() -> &'static Searcher {
+    static SEARCHER: OnceLock<Searcher> = OnceLock::new();
+    SEARCHER.get_or_init(|| Searcher::new(bundled_inputs()))
 }
 
 fn ids(response: &SearchResponse) -> Vec<&str> {
