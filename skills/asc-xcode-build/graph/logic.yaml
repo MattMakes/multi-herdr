@@ -1,6 +1,6 @@
 schema_version: 1
 skill: asc-xcode-build
-source_digest: "sha256:de7fa19b2bb2b7cddcbce7fb8a744f735aa4d4cecf1dcbbb9178f60b775df037"
+source_digest: "sha256:6edf8128cdf0cc2cace3c9d71ec9d3a20ef7aaa438f070c4501b3c18504214c8"
 kind: procedure
 intent: >-
   Build an Xcode app from source and prepare a local artifact for App Store
@@ -30,6 +30,14 @@ triggers:
     when: "the task asks for an upload; the worker writes the command and does not run it"
     depth: 1
     source: {file: SKILL.md, section: "Fleet rule: App Store Connect writes"}
+  - phrase: "raw xcodebuild for an option asc xcode does not cover"
+    when: "neither asc xcode archive --help nor asc xcode export --help has a project-specific option"
+    depth: 1
+    source: {file: SKILL.md, section: Raw xcodebuild fallback}
+  - phrase: "archive a tvOS or visionOS app"
+    when: "the scheme builds for tvOS or visionOS"
+    depth: 2
+    source: {file: SKILL.md, section: 1. Archive with asc}
   - phrase: "macOS App Store PKG"
     when: "the target platform is macOS"
     depth: 1
@@ -113,9 +121,15 @@ scenes:
       - id: export-artifact
         when: "the archive exists"
         do: "Run asc xcode export with the archive path and --ipa-path or --pkg-path; add --method release-testing with manual signing and a team ID for registered devices; do not use --wait."
-        check: "the IPA or PKG exists at the output path"
+        check: "asc xcode export exits 0 and prints the artifact path"
         needs: [archive]
         source: {file: SKILL.md, section: 2. Export with asc}
+      - id: verify-artifact
+        when: "the IPA or PKG is exported"
+        do: "Check the artifact is non-empty, unpack it under build/ipa-check, compare bundle ID, version and build number with asc xcode version view, run codesign --verify and read the Authority and TeamIdentifier (pkgutil --check-signature for a PKG)."
+        check: "version and build match, codesign --verify exits 0, the authority is Apple Distribution of the intended team, or the failed check is reported instead of an upload command"
+        needs: [export-artifact]
+        source: {file: SKILL.md, section: 3. Verify the artifact}
       - id: generate-export-options
         when: "the export plist needs review, reuse or manual signing"
         do: "Run asc xcode export-options generate with the archive path and an output path; add --overwrite only to replace a file on purpose."
@@ -161,22 +175,7 @@ scenes:
         when: "the export succeeded and the task wants an upload"
         do: "Send the exact upload command with every value filled in, the resolved IDs and the artifact path to the orchestrator with horch tell orchestrator; do not run it."
         check: "the horch tell message holds the command, the IDs and the artifact path"
-        needs: [export-artifact]
+        needs: [verify-artifact]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Fleet rule: App Store Connect writes"}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step checks the exported artifact beyond the command output; the body gives no check that the IPA or PKG exists, has the intended version or has the intended signing."
-    target: export-artifact
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names IPA and PKG for App Store Connect; the compile-only build and the raw xcodebuild fallback are not in the description."
-    target: compile-only
-  - code: dead_skill_ref
-    severity: low
-    detail: "The body says to report device and profile reconciliation, isolated signing, private publication, resumability and live verification to the orchestrator, but names no skill or command for those stages."
-  - code: other
-    severity: low
-    detail: "The body shows the IPA flow with iOS, tvOS and visionOS in the heading but gives only an iOS destination; no destination is shown for tvOS or visionOS."
-    target: archive
+findings: []

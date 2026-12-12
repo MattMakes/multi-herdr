@@ -75,6 +75,8 @@ asc xcode archive \
 
 Use `--project "App.xcodeproj"` instead of `--workspace` for project-only apps.
 
+For tvOS, pass `--xcodebuild-flag=generic/platform=tvOS` after `--xcodebuild-flag=-destination`. For visionOS, pass `--xcodebuild-flag=generic/platform=visionOS`. The export and upload steps are the same for all 3 platforms; use `--platform TV_OS` or `--platform VISION_OS` in the `--next-build-number` commands.
+
 ### 2. Export with asc
 
 By default, `asc xcode export` generates App Store Connect export options with automatic signing. It uses a local export destination unless `--wait` is set, in which case it uses direct upload:
@@ -125,9 +127,11 @@ asc xcode export-options generate \
 
 `release-testing` always exports locally and cannot be combined with `--wait`.
 An explicit `--export-options` plist cannot be combined with `--method`,
-`--signing-style`, or `--team-id`. For device/profile reconciliation, isolated
-signing, private publication, resumability, and live verification, report the
-need to the orchestrator instead of assembling those stages manually.
+`--signing-style`, or `--team-id`. Device/profile reconciliation, isolated
+signing, private publication, resumability, and live verification have no fleet
+skill: they need a human with access to the team account. Do not assemble those
+stages manually. Send `horch tell orchestrator` with the stage name, the bundle
+ID, the export method, and the exact error or missing input.
 
 Xcode can also upload directly and wait for App Store Connect processing: omit `--export-options` and add `--wait`. This is an upload. Do not run it; send it to the orchestrator for a human (see the fleet rule):
 
@@ -139,7 +143,34 @@ asc xcode export \
   --output json
 ```
 
-### 3. Upload or publish
+### 3. Verify the artifact
+
+Do not send an upload command until the exported artifact passes these checks. Unpack into a folder inside the project, because the fleet sandbox writes only there:
+
+```bash
+test -s ".asc/artifacts/App.ipa"
+rm -rf build/ipa-check && mkdir -p build/ipa-check
+unzip -q ".asc/artifacts/App.ipa" -d build/ipa-check
+plutil -p build/ipa-check/Payload/*.app/Info.plist | grep -E 'CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion'
+codesign --verify --deep --strict build/ipa-check/Payload/*.app
+codesign -dv --verbose=4 build/ipa-check/Payload/*.app 2>&1 | grep -E '^Authority=|^TeamIdentifier='
+```
+
+- The bundle ID, version and build number match what `asc xcode version view` reported before the archive.
+- `codesign --verify` exits 0.
+- The first `Authority=` line is an `Apple Distribution` certificate (or the older `iPhone Distribution`) and `TeamIdentifier` is the intended team. An `Apple Development` authority means the export used the wrong method or profile.
+
+For a macOS `.pkg`, read the version from the archive and check the installer signature:
+
+```bash
+test -s ".asc/artifacts/MacApp.pkg"
+plutil -p .asc/artifacts/MacApp.xcarchive/Products/Applications/*.app/Contents/Info.plist | grep -E 'CFBundleShortVersionString|CFBundleVersion'
+pkgutil --check-signature ".asc/artifacts/MacApp.pkg"
+```
+
+The `--version` and `--build-number` of the upload command must equal these 2 values, and `pkgutil` must report a signed package from the intended team. If any check fails, report the check and its output to the orchestrator instead of the upload command.
+
+### 4. Upload or publish
 
 Fleet rule: the commands in this section write to App Store Connect. Never run them. Write the exact command for a human and send it to the orchestrator. See "Fleet rule: App Store Connect writes" above.
 
