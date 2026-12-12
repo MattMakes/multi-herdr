@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-project-context
-source_digest: "sha256:18b2e65a815beb11653a3799b08d82f4cdd394580a7f4ff133451877519a8df8"
+source_digest: "sha256:7f53a840981a0188d08cc89866b3a71b836bd6abeb630d0b6b13506974fc8a1a"
 kind: procedure
 intent: >-
   Create, refresh or repair .agents/godot-project-context.md, the file that
@@ -97,7 +97,7 @@ scenes:
         source: {file: references/context-scan.md, section: Run}
       - id: read-files-by-hand
         when: "no engine is installed or the scan script exits with SCAN_ERROR"
-        do: "Read project.godot by section, addons/*/plugin.cfg and export_presets.cfg with the table in What to scan."
+        do: "After a SCAN_ERROR, check that project.godot is in the folder you ran from and report its absence instead of writing a file; otherwise read project.godot by section, addons/*/plugin.cfg and export_presets.cfg with the table in What to scan."
         check: "each field in the table has a value or is marked as unproven"
         optional: true
         report_skip_reason: true
@@ -159,26 +159,16 @@ scenes:
         check: "the header line shows the version and today's date and no earlier section was lost on a refresh"
         needs: [write-draft]
         source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+      - id: verify-saved-file
+        when: "the file is saved"
+        do: "Match each value that is not [unknown] to a scan line, a by-hand check or the orchestrator's reply, change any other value to [unknown], then count [unknown] in the saved file with grep."
+        check: "every value traces to a source and the count comes from the saved file"
+        needs: [stamp-and-save]
+        source: {file: SKILL.md, section: "Step 3: Save and confirm"}
       - id: report-to-orchestrator
         when: "the file is saved"
         do: "Report the path, the count of [unknown] fields and the version; if config/features is newer than 4.7, say that the skills target 4.7."
-        check: "the report names the path, the [unknown] count and the version"
-        needs: [stamp-and-save]
+        check: "the report names the path, the [unknown] count from the saved file and the version"
+        needs: [verify-saved-file]
         source: {file: SKILL.md, section: "Step 3: Save and confirm"}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step checks the written file against the scan output, for example that no field holds a value the files cannot prove or that the [unknown] count in the report equals the count in the file."
-    target: stamp-and-save
-  - code: other
-    severity: low
-    detail: "The scan table says godot-gdextension applies to *.gdextension files, but the Related skills list omits godot-gdextension and godot-project-setup."
-    target: godot-gdextension
-  - code: other
-    severity: low
-    detail: "The scan script has no recovery for a missing engine except 'read the files by hand'; the SCAN_ERROR exit in references/context-scan.md does not say to fall back to the by-hand table."
-    target: references/context-scan.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branch in references/context-scan.md: the scan script source, its wrapper and the SCAN_ERROR exit."
-    target: references/context-scan.md
+findings: []
