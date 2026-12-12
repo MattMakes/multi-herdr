@@ -5,7 +5,7 @@ description: Use when using the LimboAI addon — behavior trees and hierarchica
 
 # LimboAI
 
-> **Related skills:** **godot-ai-navigation** for movement the tasks drive, **godot-state-machine** for core-engine FSM (when you don't need an addon), **godot-brainstorming** for choosing an AI approach.
+> **Related skills:** **godot-ai-navigation** for movement the tasks drive, **godot-state-machine** for core-engine FSM (when you don't need an addon), **godot-brainstorming** for choosing an AI approach, **godot-beehave** for the lighter GDScript-only behavior tree that section 1 compares.
 
 > **Addon:** LimboAI · version `v1.8.0` · Godot 4.6+ (GDExtension) · source: https://github.com/limbonaut/limboai · written in C++ (GDExtension; engine-module build also available). GDExtension exposes GDScript; **C# requires the module build** (not GDExtension in v1.8.0), and the v1.8.0 module build targets **Godot 4.7**.
 
@@ -46,6 +46,8 @@ macos.debug            = "res://addons/limboai/bin/liblimboai.macos.editor.frame
 macos.release          = "res://addons/limboai/bin/liblimboai.macos.template_release.framework"
 # ... (additional platform entries for linux arm64/rv64, android, iOS, web)
 ```
+
+The v1.8.0 release ships this file with `compatibility_minimum = "4.2"`. Do not edit it, and do not read it as the supported range. The field is only the lowest GDExtension API that Godot accepts before it loads the library. The upstream README gives the supported engine for v1.8.0 as Godot 4.6, so the rule above stands: use Godot 4.6 or later, not 4.3 to 4.5.
 
 **GDExtension limitations:** no in-editor documentation tooltips; `BBParam` property editor not available in the inspector.
 

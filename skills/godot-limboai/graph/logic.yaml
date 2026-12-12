@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-limboai
-source_digest: "sha256:a0d8822d47cae9cd61e18db1991d47dc0a5264106468de7e5218477e534b9ceb"
+source_digest: "sha256:96f8dd38d5e89d7ebea66e24cf6a8422b4c8e8062b9b47fc1603ba0e9997cafc"
 kind: reference
 intent: >-
   Reference for the LimboAI addon (v1.8.0, Godot 4.6+): when to pick it over
@@ -8,7 +8,7 @@ intent: >-
   module build), BTPlayer behavior trees, custom BTAction and BTCondition
   tasks, the Blackboard and BlackboardPlan, and LimboHSM state machines.
   Deep branches in references/hsm.md cover any-state transitions, guard
-  callables, fluent single-file setup, BTState bridging and event dispatch.
+  callables, fluent single-file setup, nested HSMs, BTState bridging and event dispatch.
 triggers:
   - phrase: "LimboAI behavior tree or hierarchical state machine"
     when: "the project uses or plans the LimboAI addon"
@@ -42,6 +42,10 @@ triggers:
     when: "states are procedural or data-driven"
     depth: 2
     source: {file: references/hsm.md, section: Fluent (single-file) setup}
+  - phrase: "nested state machine inside a LimboHSM state"
+    when: "a group of states shares exits and should be its own LimboHSM under the root"
+    depth: 2
+    source: {file: references/hsm.md, section: Nested HSMs}
 skill_links:
   - type: composes_with
     target: godot-ai-navigation
@@ -68,7 +72,7 @@ topics:
   - id: install-gdextension
     title: "GDExtension install"
     triggers: ["install LimboAI", "AssetLib", ".gdextension manifest"]
-    summary: "Install from AssetLib or GitHub Releases into res://addons/limboai/, enable the plugin; the GDExtension lacks doc tooltips and the BBParam editor."
+    summary: "Install from AssetLib or GitHub Releases into res://addons/limboai/, enable the plugin; the shipped manifest keeps compatibility_minimum 4.2, which is the lowest loadable API and not the supported range (Godot 4.6+); the GDExtension lacks doc tooltips and the BBParam editor."
     source: {file: SKILL.md, section: GDExtension (recommended — no custom engine)}
   - id: install-module
     title: "Module build for C#"
@@ -125,20 +129,9 @@ topics:
     triggers: ["hsm.dispatch", "event cargo"]
     summary: "Events go from the leaf state up to the root; dispatch returns true when a transition consumed it, and unhandled events are ignored."
     source: {file: references/hsm.md, section: Dispatching events}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "The sample .gdextension manifest says compatibility_minimum = \"4.2\", but the text says LimboAI needs Godot 4.6+ and is not usable on 4.3-4.5."
-    target: install-gdextension
-  - code: other
-    severity: low
-    detail: "SKILL.md section 6 and the hsm.md header promise nested HSM patterns, but references/hsm.md has no nested HSM section."
-    target: references/hsm.md
-  - code: other
-    severity: low
-    detail: "Section 1 compares against Beehave by name but does not name the godot-beehave skill in its Related skills line."
-    target: godot-beehave
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep hsm.md branches: any-state transitions, guards, fluent setup and BTState."
-    target: references/hsm.md
+  - id: nested-hsm
+    title: "Nested HSMs"
+    triggers: ["LimboHSM inside LimboHSM", "sub-state machine", "initialize must be called on the root HSM"]
+    summary: "A LimboHSM can be a child state of another; initialize and activate only the root, update_mode applies only to the root, a nested HSM re-enters its initial_state each time, and the innermost transition for an event wins."
+    source: {file: references/hsm.md, section: Nested HSMs}
+findings: []

@@ -156,6 +156,58 @@ public override void _Ready()
 
 ---
 
+## Nested HSMs
+
+`LimboHSM` inherits `LimboState`, so a `LimboHSM` can be a child state of another `LimboHSM`. Use this to group states that share exits: for example a `Combat` HSM with `Aim`, `Fire` and `Reload` inside a root HSM with `Idle` and `Combat`. A transition from the `Combat` node leaves whichever substate is active.
+
+Rules (LimboAI v1.8.0 class reference and `hsm/limbo_hsm.cpp`):
+
+- Call `initialize()` and `set_active(true)` only on the root HSM. `initialize()` on a nested HSM fails with "initialize() must be called on the root HSM". The root initializes every child state, nested HSMs included.
+- `update_mode` applies only to the root. The inspector hides it on a nested HSM.
+- A nested HSM enters its `initial_state` each time it becomes active. If `initial_state` is not set, its first child is the initial state.
+- An event goes from the active leaf state up to the root and stops at the first state that consumes it. A transition inside the nested HSM wins over a transition on the root with the same event.
+
+### GDScript
+
+```gdscript
+# Scene tree: Character → RootHSM → IdleState, CombatHSM (LimboHSM) → AimState, FireState, ReloadState
+@onready var root_hsm: LimboHSM = $RootHSM
+@onready var idle_state: LimboState = $RootHSM/IdleState
+@onready var combat_hsm: LimboHSM = $RootHSM/CombatHSM
+@onready var aim_state: LimboState = $RootHSM/CombatHSM/AimState
+@onready var fire_state: LimboState = $RootHSM/CombatHSM/FireState
+
+func _ready() -> void:
+    root_hsm.add_transition(idle_state, combat_hsm, &"enemy_seen")
+    root_hsm.add_transition(combat_hsm, idle_state, &"enemy_lost")
+    combat_hsm.initial_state = aim_state
+    combat_hsm.add_transition(aim_state, fire_state, &"aimed")
+    root_hsm.initialize(self)
+    root_hsm.set_active(true)
+```
+
+### C#
+
+```csharp
+public override void _Ready()
+{
+    var rootHsm = GetNode<LimboHSM>("RootHSM");
+    var idle = GetNode<LimboState>("RootHSM/IdleState");
+    var combat = GetNode<LimboHSM>("RootHSM/CombatHSM");
+    var aim = GetNode<LimboState>("RootHSM/CombatHSM/AimState");
+    var fire = GetNode<LimboState>("RootHSM/CombatHSM/FireState");
+
+    rootHsm.AddTransition(idle, combat, "enemy_seen");
+    rootHsm.AddTransition(combat, idle, "enemy_lost");
+    combat.InitialState = aim;
+    combat.AddTransition(aim, fire, "aimed");
+    rootHsm.Initialize(this);
+    rootHsm.SetActive(true);
+}
+```
+
+---
+
 ## Dispatching events
 
 Any state or external code can dispatch events. Events propagate from the leaf state up to the root:
