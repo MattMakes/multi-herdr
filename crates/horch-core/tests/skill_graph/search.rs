@@ -488,3 +488,522 @@ fn search_is_deterministic() {
         assert_eq!(first, again);
     }
 }
+
+fn link_text_fixture() -> Fixture {
+    let f = Fixture::new();
+    f.described("aa-pantry", "Plain pantry text.", None);
+    f.described("bb-shelf", "Plain shelf text.", None);
+    f.described("cc-cellar", "Plain cellar text.", None);
+    fillers(&f, 6, "Plain filler text here.");
+    f.teammate(
+        "cook-dev",
+        "skills: [aa-pantry, bb-shelf, cc-cellar]\nskill_links:\n  aa-pantry:\n    when: [{ticket_keyword: marmalade}]\n  bb-shelf:\n    when: [{event: quokka}]\n  cc-cellar:\n    when: [{file_glob: \"*.quince\"}, {phase: plan}, always]\n",
+    );
+    f.teammate("idle-dev", "skills: [filler-00]\n");
+    f
+}
+
+fn teammate_ids(response: &SearchResponse) -> Vec<&str> {
+    response.teammates.iter().map(|t| t.name.as_str()).collect()
+}
+
+#[test]
+fn a_ticket_keyword_of_a_teammate_link_finds_the_skill_and_the_teammate() {
+    let response = link_text_fixture().query("marmalade");
+    assert_eq!(ids(&response), ["aa-pantry"]);
+    assert_eq!(teammate_ids(&response), ["cook-dev"]);
+    assert!(
+        hit(&response, "aa-pantry").reason.contains("marmalade"),
+        "{:?}",
+        hit(&response, "aa-pantry").reason
+    );
+}
+
+#[test]
+fn an_event_of_a_teammate_link_finds_the_skill_and_the_teammate() {
+    let response = link_text_fixture().query("quokka");
+    assert_eq!(ids(&response), ["bb-shelf"]);
+    assert_eq!(teammate_ids(&response), ["cook-dev"]);
+}
+
+#[test]
+fn a_file_glob_a_phase_or_always_on_a_teammate_link_adds_no_search_text() {
+    let f = link_text_fixture();
+    for query in ["quince", "plan", "always"] {
+        let response = f.query(query);
+        assert!(response.skills.is_empty(), "{query}: {:?}", response.skills);
+        assert!(
+            response.teammates.is_empty(),
+            "{query}: {:?}",
+            response.teammates
+        );
+    }
+}
+
+fn rarity_fixture() -> Fixture {
+    let f = Fixture::new();
+    f.described("aardvark", "Papaya plain text.", None);
+    f.described("badger", "Mango kiwi text.", None);
+    f.described("cheetah", "Mango plain text.", None);
+    f.described("dingo", "Mango plain text.", None);
+    f.described("eland", "Kiwi plain text.", None);
+    f.described("ferret", "Kiwi plain text.", None);
+    fillers(&f, 4, "Plain plain text.");
+    f
+}
+
+#[test]
+fn two_words_held_by_3_of_10_skills_outrank_1_word_held_by_1_skill() {
+    let response = rarity_fixture().query("papaya mango kiwi");
+    assert_eq!(
+        ids(&response)[..2],
+        ["badger", "aardvark"],
+        "{:?}",
+        ids(&response)
+    );
+}
+
+fn maple_pair() -> Fixture {
+    let f = Fixture::new();
+    let phrase = [("red maple", "a ticket asks", 0)];
+    f.described(
+        "aa-maple",
+        "Red maple skill.",
+        Some(&Logic {
+            triggers: &phrase,
+            links: &[("similar_to", "bb-maple")],
+            ..logic("aa-maple", "Do it.")
+        }),
+    );
+    f.described(
+        "bb-maple",
+        "Red maple skill.",
+        Some(&Logic {
+            triggers: &phrase,
+            ..logic("bb-maple", "Do it.")
+        }),
+    );
+    fillers(&f, 4, "Plain filler.");
+    f.teammate("dev", "skills: [aa-maple, bb-maple]\n");
+    f.teammate(
+        "godot-dev",
+        "skills_when:\n  \"*.godot\": [aa-maple, bb-maple]\n",
+    );
+    f
+}
+
+fn seed_parts(hit: &SkillHit) -> f64 {
+    let c = &hit.components;
+    assert!(c.lexical > 0.0 && c.specificity > 0.0, "{hit:?}");
+    assert!(c.persona > 0.0 && c.project > 0.0, "{hit:?}");
+    c.lexical + c.specificity + c.persona + c.project
+}
+
+#[test]
+fn a_linked_skill_passes_on_half_of_the_sum_of_the_4_seed_parts_of_its_neighbour() {
+    let mut request = SearchRequest::new("red maple");
+    request.persona = Some("dev".into());
+    request.project = Some(ProjectFacts::from_names(["main.godot"]));
+    let response = maple_pair().search(&request);
+    let (a, b) = (hit(&response, "aa-maple"), hit(&response, "bb-maple"));
+    let (seed_a, seed_b) = (seed_parts(a), seed_parts(b));
+    let expect = |own: f64, other: f64| 0.5 * other + 0.25 * own;
+    assert!(expect(seed_a, seed_b) < seed_a && expect(seed_b, seed_a) < seed_b);
+    assert!(
+        (a.components.graph - expect(seed_a, seed_b)).abs() < 1e-9,
+        "{a:?} {b:?}"
+    );
+    assert!(
+        (b.components.graph - expect(seed_b, seed_a)).abs() < 1e-9,
+        "{a:?} {b:?}"
+    );
+}
+
+#[test]
+fn a_teammate_takes_the_trigger_phrase_part_of_each_skill_it_expects() {
+    let response = maple_pair().query("red maple");
+    let (a, b) = (hit(&response, "aa-maple"), hit(&response, "bb-maple"));
+    assert!(a.components.specificity > 0.0 && b.components.specificity > 0.0);
+    let dev = response
+        .teammates
+        .iter()
+        .find(|t| t.name == "dev")
+        .unwrap_or_else(|| panic!("no dev in {:?}", response.teammates));
+    let expect = a.components.specificity + b.components.specificity;
+    assert!(
+        (dev.components.specificity - expect).abs() < 1e-9,
+        "{:?} {a:?} {b:?}",
+        dev.components
+    );
+}
+
+fn quad_fixture() -> Fixture {
+    let f = Fixture::new();
+    let phrase = [("red maple", "a ticket asks", 0)];
+    f.described(
+        "aa-phrase",
+        "Plain text.",
+        Some(&Logic {
+            triggers: &phrase,
+            ..logic("aa-phrase", "Do it.")
+        }),
+    );
+    for id in ["bb-words", "cc-words", "dd-words"] {
+        f.described(id, "Red maple red maple.", None);
+    }
+    fillers(&f, 12, "Plain filler.");
+    f.teammate(
+        "quad",
+        "skills: [aa-phrase, bb-words, cc-words, dd-words]\n",
+    );
+    f
+}
+
+#[test]
+fn a_teammate_keeps_a_phrase_skill_among_its_3_best_links_when_the_other_links_hold_more_words() {
+    let response = quad_fixture().query("red maple");
+    let phrase = hit(&response, "aa-phrase");
+    let words = hit(&response, "bb-words");
+    assert!(phrase.components.specificity > 0.0, "{phrase:?}");
+    assert_eq!(words.components.specificity, 0.0, "{words:?}");
+    let quad = response
+        .teammates
+        .iter()
+        .find(|t| t.name == "quad")
+        .unwrap_or_else(|| panic!("no quad in {:?}", response.teammates));
+    assert!(
+        (quad.components.specificity - phrase.components.specificity).abs() < 1e-9,
+        "{:?} {phrase:?}",
+        quad.components
+    );
+}
+
+fn project_quad_fixture() -> Fixture {
+    let f = Fixture::new();
+    for id in ["aa-proj", "bb-words", "cc-words", "dd-words"] {
+        f.described(id, "Red maple red maple.", None);
+    }
+    fillers(&f, 12, "Plain filler.");
+    f.teammate("quad", "skills: [aa-proj, bb-words, cc-words, dd-words]\n");
+    f.teammate("godot-dev", "skills_when:\n  \"*.godot\": [aa-proj]\n");
+    f
+}
+
+#[test]
+fn a_teammate_keeps_a_project_skill_among_its_3_best_links_when_the_other_links_hold_more_words() {
+    let mut request = SearchRequest::new("red maple");
+    request.project = Some(ProjectFacts::from_names(["main.godot"]));
+    let response = project_quad_fixture().search(&request);
+    let project = hit(&response, "aa-proj");
+    assert!(project.components.project > 0.0, "{project:?}");
+    assert_eq!(hit(&response, "bb-words").components.project, 0.0);
+    let quad = response
+        .teammates
+        .iter()
+        .find(|t| t.name == "quad")
+        .unwrap_or_else(|| panic!("no quad in {:?}", response.teammates));
+    assert!(
+        (quad.components.project - project.components.project).abs() < 1e-9,
+        "{:?} {project:?}",
+        quad.components
+    );
+}
+
+#[test]
+fn the_specificity_of_a_phrase_held_by_1_of_8_skills_is_its_field_weight_times_its_rarity() {
+    let f = Fixture::new();
+    let phrase = [("red maple", "a ticket asks", 0)];
+    f.described(
+        "aa-phrase",
+        "Plain text.",
+        Some(&Logic {
+            triggers: &phrase,
+            ..logic("aa-phrase", "Do it.")
+        }),
+    );
+    fillers(&f, 7, "Plain filler.");
+    let response = f.query("red maple");
+    let specificity = hit(&response, "aa-phrase").components.specificity;
+    let expected = 2.0 * (1.0_f64 + 7.5 / 1.5).ln();
+    assert!((specificity - expected).abs() < 1e-9, "{specificity}");
+}
+
+#[test]
+fn a_word_is_credited_to_the_cue_of_the_strongest_field_that_holds_it() {
+    let f = Fixture::new();
+    f.described("maple", "Maple skill.", None);
+    fillers(&f, 4, "Plain filler.");
+    let reason = hit(&f.query("maple"), "maple").reason.clone();
+    assert_eq!(reason, "id \"maple\" matches maple");
+}
+
+#[test]
+fn a_word_in_a_description_and_a_trigger_phrase_is_credited_to_the_trigger_phrase() {
+    let f = Fixture::new();
+    let phrase = [("maple syrup", "a ticket asks", 0)];
+    f.described(
+        "aa-tree",
+        "Maple skill.",
+        Some(&Logic {
+            triggers: &phrase,
+            ..logic("aa-tree", "Do it.")
+        }),
+    );
+    fillers(&f, 4, "Plain filler.");
+    let reason = hit(&f.query("maple"), "aa-tree").reason.clone();
+    assert_eq!(reason, "trigger \"maple syrup\" matches maple");
+}
+
+#[test]
+fn the_reason_lists_the_cue_with_the_larger_word_score_first() {
+    let f = Fixture::new();
+    f.described("beta", "Alpha skill.", None);
+    fillers(&f, 6, "Plain filler.");
+    let got = f.query("alpha beta");
+    assert_eq!(
+        hit(&got, "beta").reason,
+        "id \"beta\" matches beta; description matches alpha"
+    );
+}
+
+#[test]
+fn the_reason_lists_a_phrase_cue_above_a_cue_with_a_smaller_score() {
+    let f = Fixture::new();
+    let phrase = [("red maple", "a ticket asks", 0)];
+    f.described(
+        "red-maple",
+        "Zeta skill.",
+        Some(&Logic {
+            triggers: &phrase,
+            ..logic("red-maple", "Do it.")
+        }),
+    );
+    fillers(&f, 7, "Plain filler.");
+    let reason = hit(&f.query("red maple zeta"), "red-maple").reason.clone();
+    assert!(reason.starts_with("id \"red-maple\" matches"), "{reason}");
+    assert!(
+        reason.ends_with("; trigger \"red maple\" matches \"red maple\""),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_link_to_a_skill_that_does_not_exist_takes_no_share_of_the_links_of_its_skill() {
+    let f = Fixture::new();
+    f.described(
+        "aa-quince",
+        "Quince skill.",
+        Some(&Logic {
+            links: &[("similar_to", "bb-quince"), ("similar_to", "ghost")],
+            ..logic("aa-quince", "Do it.")
+        }),
+    );
+    f.described(
+        "bb-quince",
+        "Quince skill.",
+        Some(&logic("bb-quince", "Do it.")),
+    );
+    fillers(&f, 5, "Plain filler.");
+    let response = f.query("quince");
+    let (a, b) = (hit(&response, "aa-quince"), hit(&response, "bb-quince"));
+    let (seed_a, seed_b) = (seed_score(a), seed_score(b));
+    assert!(seed_a > 0.0 && seed_b > 0.0, "{a:?} {b:?}");
+    let expected = 0.5 * seed_a + 0.25 * seed_b;
+    assert!((b.components.graph - expected).abs() < 1e-9, "{a:?} {b:?}");
+}
+
+#[test]
+fn a_skill_that_links_to_itself_gets_nothing_from_that_link() {
+    let f = Fixture::new();
+    f.described(
+        "aa-quince",
+        "Quince skill.",
+        Some(&Logic {
+            links: &[("similar_to", "aa-quince")],
+            ..logic("aa-quince", "Do it.")
+        }),
+    );
+    fillers(&f, 5, "Plain filler.");
+    let response = f.query("quince");
+    let a = hit(&response, "aa-quince");
+    assert!(a.components.lexical > 0.0, "{a:?}");
+    assert_eq!(a.components.graph, 0.0, "{a:?}");
+}
+
+fn two_sources(desc_a: &str, desc_b: &str) -> SearchResponse {
+    let f = Fixture::new();
+    for (id, desc) in [("aa-src", desc_a), ("bb-src", desc_b)] {
+        f.described(
+            id,
+            desc,
+            Some(&Logic {
+                links: &[("similar_to", "target")],
+                ..logic(id, "Do it.")
+            }),
+        );
+    }
+    f.described("target", "Quince skill.", Some(&logic("target", "Do it.")));
+    fillers(&f, 5, "Plain filler.");
+    f.query("quince walnut")
+}
+
+fn linked_from(response: &SearchResponse) -> Vec<&'static str> {
+    let reason = &hit(response, "target").reason;
+    ["aa-src", "bb-src"]
+        .into_iter()
+        .filter(|id| reason.contains(&format!("similar_to link from {id}")))
+        .collect()
+}
+
+#[test]
+fn the_reason_names_the_stronger_of_2_linked_skills_when_it_comes_first() {
+    let response = two_sources("Quince walnut skill.", "Quince skill.");
+    assert!(seed_score(hit(&response, "aa-src")) > seed_score(hit(&response, "bb-src")));
+    assert_eq!(
+        linked_from(&response),
+        ["aa-src"],
+        "{:?}",
+        hit(&response, "target")
+    );
+}
+
+#[test]
+fn the_reason_names_the_stronger_of_2_linked_skills_when_it_comes_last() {
+    let response = two_sources("Quince skill.", "Quince walnut skill.");
+    assert!(seed_score(hit(&response, "bb-src")) > seed_score(hit(&response, "aa-src")));
+    assert_eq!(
+        linked_from(&response),
+        ["bb-src"],
+        "{:?}",
+        hit(&response, "target")
+    );
+}
+
+#[test]
+fn the_reason_names_the_first_of_2_linked_skills_of_equal_strength() {
+    let response = two_sources("Quince skill.", "Quince skill.");
+    assert_eq!(
+        seed_score(hit(&response, "aa-src")),
+        seed_score(hit(&response, "bb-src"))
+    );
+    assert_eq!(
+        linked_from(&response),
+        ["aa-src"],
+        "{:?}",
+        hit(&response, "target")
+    );
+}
+
+#[test]
+fn the_reason_names_a_direct_link_over_a_link_through_a_middle_skill() {
+    let f = Fixture::new();
+    f.described(
+        "dd-src",
+        "Quince skill.",
+        Some(&Logic {
+            links: &[("similar_to", "target")],
+            ..logic("dd-src", "Do it.")
+        }),
+    );
+    f.described(
+        "mm-mid",
+        "Plain filler.",
+        Some(&Logic {
+            links: &[("similar_to", "ss-far"), ("similar_to", "target")],
+            ..logic("mm-mid", "Do it.")
+        }),
+    );
+    f.described("ss-far", "Quince skill.", Some(&logic("ss-far", "Do it.")));
+    f.described("target", "Quince skill.", Some(&logic("target", "Do it.")));
+    fillers(&f, 4, "Plain filler.");
+    let reason = hit(&f.query("quince"), "target").reason.clone();
+    assert!(reason.contains("similar_to link from dd-src"), "{reason}");
+    assert!(!reason.contains("link from mm-mid"), "{reason}");
+}
+
+#[test]
+fn a_prerequisite_that_is_not_a_skill_of_the_corpus_is_not_named() {
+    let f = Fixture::new();
+    f.described(
+        "aa-quince",
+        "Quince skill.",
+        Some(&Logic {
+            links: &[("depends_on", "ghost")],
+            ..logic("aa-quince", "Do it.")
+        }),
+    );
+    fillers(&f, 5, "Plain filler.");
+    assert_eq!(ids(&f.query("quince")), ["aa-quince"]);
+}
+
+fn needs_two() -> Fixture {
+    let f = Fixture::new();
+    f.described(
+        "aa-quince",
+        "Quince skill.",
+        Some(&Logic {
+            links: &[("depends_on", "pp-one"), ("depends_on", "pp-two")],
+            ..logic("aa-quince", "Do it.")
+        }),
+    );
+    f.described("pp-one", "Plain text.", Some(&logic("pp-one", "Do it.")));
+    f.described("pp-two", "Plain text.", Some(&logic("pp-two", "Do it.")));
+    fillers(&f, 5, "Plain filler.");
+    f
+}
+
+#[test]
+fn each_of_2_prerequisites_gets_a_quarter_of_the_score_of_the_skill_that_needs_them() {
+    let response = needs_two().query("quince");
+    assert_eq!(ids(&response), ["aa-quince", "pp-one", "pp-two"]);
+    let parent = hit(&response, "aa-quince").score;
+    for id in ["pp-one", "pp-two"] {
+        let prerequisite = hit(&response, id);
+        assert!(
+            (prerequisite.components.graph - 0.25 * parent).abs() < 1e-9,
+            "{prerequisite:?} {parent}"
+        );
+        assert_eq!(prerequisite.score, prerequisite.components.graph);
+    }
+}
+
+#[test]
+fn prerequisites_never_take_the_list_above_its_limit() {
+    let mut request = SearchRequest::new("quince");
+    request.skill_limit = 2;
+    assert_eq!(ids(&needs_two().search(&request)), ["aa-quince", "pp-one"]);
+}
+
+#[test]
+fn a_prerequisite_that_is_already_a_text_hit_is_listed_once() {
+    let response = chain().query("zebra okapi");
+    let mut seen = ids(&response);
+    let listed = seen.len();
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen.len(), listed, "{:?}", ids(&response));
+}
+
+fn wire_name<T: serde::Serialize>(value: &T) -> String {
+    serde_json::from_value::<String>(serde_json::to_value(value).unwrap()).unwrap()
+}
+
+#[test]
+fn the_text_of_a_teammate_class_is_its_name_in_the_json_output() {
+    use horch_core::skill_graph::search::TeammateClass;
+    for class in [TeammateClass::Eligible, TeammateClass::Related] {
+        assert_eq!(class.as_str(), wire_name(&class));
+    }
+    assert_ne!(
+        TeammateClass::Eligible.as_str(),
+        TeammateClass::Related.as_str()
+    );
+}
+
+#[test]
+fn the_text_of_a_left_out_reason_is_its_name_in_the_json_output() {
+    use horch_core::skill_graph::search::LeftOutReason;
+    let reason = LeftOutReason::NotOffered;
+    assert_eq!(reason.as_str(), wire_name(&reason));
+    assert!(!reason.as_str().is_empty());
+}

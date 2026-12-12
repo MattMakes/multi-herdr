@@ -137,6 +137,21 @@ fn mut_26_a_phrase_synonym_finds_the_skill_that_writes_the_phrase() {
 }
 
 #[test]
+fn a_phrase_in_the_query_finds_the_skill_that_writes_its_synonym() {
+    let f = Fixture::new();
+    f.described("aa-mixer", "Mix the sound effect.", None);
+    f.described("bb-mixer", "Mix the sfx.", None);
+    f.described("cc-other", "Mix the music.", None);
+    let got = query_with(&f, "sound effect");
+    assert_eq!(ids(&got), ["aa-mixer", "bb-mixer"]);
+    assert!(
+        got.skills[1].reason.contains("sound effect as sfx"),
+        "{:?}",
+        got.skills[1].reason
+    );
+}
+
+#[test]
 fn mut_27_a_skill_with_the_word_and_its_synonym_scores_the_larger_not_the_sum() {
     let f = Fixture::new();
     f.described("aa-plain", "Tune perf quickly.", None);
@@ -209,6 +224,14 @@ fn mut_40_a_group_of_1_term_is_refused() {
     assert_one_problem(&report, &lists_path(), 4, &["gamma", "2 terms"]);
 }
 
+#[test]
+fn a_synonym_term_that_is_twice_in_1_group_is_refused_as_a_repeat() {
+    let report = checked(
+        "schema_version: 1\nsynonyms:\n  - [alpha, beta]\n  - [gamma, gamma]\nfold_exceptions: []\n",
+    );
+    assert_one_problem(&report, &lists_path(), 4, &["gamma", "twice in 1 group"]);
+}
+
 fn warnings(report: &CheckReport) -> Vec<&LogicWarning> {
     report
         .logic_warnings
@@ -241,6 +264,14 @@ fn the_word_lists_refuse_a_wrong_schema_version_and_an_unknown_key() {
         "schema_version: 1\nsynonyms:\n  - [alpha, beta]\nfold_exceptions: []\nstems: []\n",
     );
     assert_one_problem(&report, &lists_path(), 5, &["stems"]);
+}
+
+#[test]
+fn a_wrong_schema_version_is_reported_on_the_line_that_holds_it() {
+    let report = checked(
+        "# word lists\n\nschema_version: 2\nsynonyms:\n  - [alpha, beta]\nfold_exceptions: []\n",
+    );
+    assert_one_problem(&report, &lists_path(), 3, &["schema_version", "2"]);
 }
 
 #[test]
@@ -371,4 +402,25 @@ fn mut_26_sfx_finds_godot_sound_design_through_its_synonym_in_the_top_5() {
             hit.reason
         );
     }
+}
+
+#[test]
+fn a_synonym_found_only_in_a_description_is_no_key_match() {
+    let got = query_with(&tuners(), "perf");
+    let hit = &got.skills[1];
+    assert_eq!(hit.id, "aa-tuner");
+    assert!(!hit.key_match, "{hit:?}");
+    assert_eq!(hit.key_matched, 0, "{hit:?}");
+}
+
+#[test]
+fn a_skill_that_holds_the_word_as_strongly_as_its_synonym_is_credited_to_the_word() {
+    let f = Fixture::new();
+    f.described("aa-mixer", "Sfx sound effect.", None);
+    for n in 0..6 {
+        f.described(&format!("filler-{n}"), "Plain text here.", None);
+    }
+    let got = query_with(&f, "sfx");
+    assert_eq!(ids(&got), ["aa-mixer"]);
+    assert_eq!(got.skills[0].reason, "description matches sfx");
 }
