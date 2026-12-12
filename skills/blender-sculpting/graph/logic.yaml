@@ -153,7 +153,7 @@ scenes:
         source: {file: SKILL.md, section: Professional workflow}
       - id: hard-surface-parts
         when: "the sculpt needs plates, panels or crisp cuts"
-        do: "Use trim gestures, mask extract or slice, face sets with expand, and mesh_filter SHARPEN or RELAX_FACE_SETS; these need a UI session."
+        do: "Use trim gestures, mask extract or slice, face sets with expand, and mesh_filter SHARPEN or RELAX_FACE_SETS; these Sculpt Mode operators need a UI session and crash Blender in background mode."
         check: "the extracted shells exist as separate objects or the panels have crisp borders"
         needs: [build-primary-secondary]
         optional: true
@@ -165,9 +165,16 @@ scenes:
     entry_conditions: ["the detail pass is done"]
     exit_conditions: ["the result is viewed and density is usable"]
     steps:
+      - id: check-ops-result
+        when: "scripts/sculpt_ops.py has finished"
+        do: "Read the result JSON: ok, and per object ops, evaluated_tris, multires_levels and stack."
+        check: "ok is true, ops lists every op passed, evaluated_tris is above 0 and inside the density budget, multires_levels equals the requested levels and stack holds the expected modifiers"
+        needs: [add-tertiary-detail]
+        optional: true
+        source: {file: SKILL.md, section: "Agents: what you can and can't do"}
       - id: view-result
         when: "an op or sculpt pass has finished"
-        do: "Show the user the model with look in flat matcap (shading solid) from several angles and compare against the 1.75 m reference."
+        do: "Show the user the model in flat matcap (shading solid) from several angles, with MCP look from blender-core in a live session or blender-asset-qa review_shots.py headless, and compare against the 1.75 m reference."
         check: "views from at least 2 angles were captured and the silhouette matches the reference"
         needs: [add-tertiary-detail]
         report_skip_reason: true

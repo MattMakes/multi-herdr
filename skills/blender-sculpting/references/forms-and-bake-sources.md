@@ -19,6 +19,7 @@ Check proportions in an orthographic front/side view against a 1.75 m reference 
 Sculpt from reference, check every few minutes in a flat matcap from several angles, and turn the model upside down/mirrored to see errors fresh.
 
 ## Hard-surface sculpting (concepts, kitbash, organic-mechanical)
+- The trim gestures, mask extract, `sculpt.expand` and `sculpt.mesh_filter` below are Sculpt Mode operators. They need a live session with a UI and a 3D View. In background mode (`-b`) they crash Blender like every other Sculpt Mode operator: headless, use `scripts/sculpt_ops.py` instead.
 - **Trim gestures** cut or extrude crisp shapes: `sculpt.trim_box_gesture` / `trim_lasso_gesture` / `trim_line_gesture` (`trim_mode` DIFFERENCE/UNION/JOIN, `trim_solver` EXACT/FLOAT/MANIFOLD). `sculpt.project_line_gesture` flattens to a line.
 - **Masks to parts**: paint a mask (or `sculpt.mask_from_cavity`), then `mesh.paint_mask_extract` (new shell object with thickness) or `mesh.paint_mask_slice` (split). `sculpt.face_set_extract` does the same per face set. Ideal for armor plates on a body.
 - **Panels**: Face Sets (`sculpt.face_sets_init` by loose parts/normals/UV seams) + `sculpt.expand` for clean borders. Then `sculpt.mesh_filter(type="SHARPEN"|"RELAX_FACE_SETS"|"SURFACE_SMOOTH")` to crisp or relax along them.

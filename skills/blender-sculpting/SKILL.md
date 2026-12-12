@@ -11,10 +11,13 @@ metadata:
 
 The execution model is in `blender-core`. The handoff goes to `blender-retopology-uv` → `blender-texture-baking`.
 
+Related skills: `blender-core` (how scripts run: `run_in_blender.py`, MCP `look`), `blender-geometry-nodes`, `blender-asset-qa`, `blender-retopology-uv`, `blender-texture-baking`, `blender-hardsurface-modeling`, `blender-facial-shapekeys`, `blender-export-pipelines`.
+
 ## Agents: what you can and can't do
 - **Sculpt Mode operators crash Blender in background mode** (`-b`), including `mesh_filter`. Never enter Sculpt Mode headless.
 - Headless or MCP: use `scripts/sculpt_ops.py` for object-level ops: `remesh=SIZE`, `symmetrize=+X`, `multires=N`, `inflate=D`, `detail=STR,SCALE`, `smooth=N`, `apply`. Combine these with Geometry Nodes (`blender-geometry-nodes`: SDF grid booleans/fillets, noise displacement) and shape modeling for procedural organic forms.
-- Live sessions with a UI: brush strokes via `bpy.ops.sculpt.brush_stroke(stroke=[...])` need a 3D View region override and are fragile. Prefer procedural ops, then show the user with `look`. Hand detailed brushwork to the human.
+- **Check after `sculpt_ops.py`** (headless or MCP): the result has `ok: true`, and for each object `ops` lists every op you passed, `evaluated_tris` is above 0 and inside your density budget, `multires_levels` equals the levels you asked for, and `stack` holds the modifiers you expect. Then look at it: `blender-asset-qa/scripts/review_shots.py` headless, or MCP `look` (`blender-core`) in a live session, and check the silhouette from several angles. Any check that fails is a fail: fix the op values and run again.
+- Live sessions with a UI: brush strokes via `bpy.ops.sculpt.brush_stroke(stroke=[...])` need a 3D View region override and are fragile. Prefer procedural ops, then show the user with MCP `look` (`blender-core`). Hand detailed brushwork to the human.
 
 ## Professional workflow
 1. **Base mesh / blockout**: primitives, metaballs, Skin modifier, or a low-poly base at real scale. Proportions first: compare with references and check against a human 1.75 m.
@@ -40,7 +43,7 @@ The execution model is in `blender-core`. The handoff goes to `blender-retopolog
 - Use symmetry (`mesh.use_mirror_x`, radial: `mesh.radial_symmetry`) on characters until the asymmetry pass at the end.
 - Face Sets organise parts (head, torso, hands). Hide them and mask by face set to isolate.
 - Watch density: a 2 m character at voxel 0.005 is already millions of polys. Keep viewport FPS usable and work up in levels.
-- Silhouette first. Check from several angles in flat matcap (`look` shading `solid`) before adding detail.
+- Silhouette first. Check from several angles in flat matcap (MCP `look` shading `solid`, or `review_shots.py`) before adding detail.
 - Floaters/kitbash for hard-surface details on organic models: separate objects, combined at bake time.
 - Before baking, run `blender-asset-qa` on the high (no inverted parts, no huge self-intersections in the bake range).
 

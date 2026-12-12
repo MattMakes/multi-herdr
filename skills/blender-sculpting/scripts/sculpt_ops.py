@@ -1,6 +1,6 @@
 """Headless-safe sculpt preparation and procedural "sculpt" ops (no Sculpt Mode - it crashes in -b).
 
-Ops run in the order given:
+Ops run in the order given. An unknown op or symmetrize axis raises ValueError.
   remesh=SIZE        voxel remesh (uniform topology, fuses parts)   e.g. remesh=0.01
   symmetrize=+X      mirror one side onto the other (+X|-X|+Y|-Y|+Z|-Z)
   multires=LEVELS    add Multires and subdivide (Catmull-Clark) LEVELS times
@@ -19,6 +19,15 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(__file__))
 import _bpyx as bx  # noqa: E402
+
+AXES = {"+X": "POSITIVE_X", "-X": "NEGATIVE_X", "+Y": "POSITIVE_Y", "-Y": "NEGATIVE_Y",
+        "+Z": "POSITIVE_Z", "-Z": "NEGATIVE_Z"}
+
+
+def _axis(v):
+    if v not in AXES:
+        raise ValueError(f"symmetrize axis {v}: use one of {' '.join(AXES)}")
+    return AXES[v]
 
 
 def _ctx(ob):
@@ -47,8 +56,7 @@ def run(objects=None, ops=None, **_):
                 with _ctx(ob):
                     bpy.ops.object.voxel_remesh()
             elif k == "symmetrize":
-                axis = {"+X": "POSITIVE_X", "-X": "NEGATIVE_X", "+Y": "POSITIVE_Y", "-Y": "NEGATIVE_Y",
-                        "+Z": "POSITIVE_Z", "-Z": "NEGATIVE_Z"}[v or "+X"]
+                axis = _axis(v or "+X")
                 bx.select_only([ob])
                 bpy.ops.object.mode_set(mode="EDIT")
                 bpy.ops.mesh.select_all(action="SELECT")
