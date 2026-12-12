@@ -1,10 +1,12 @@
 """Generate an LOD chain (<name>_LOD1..N) with Decimate, preserving UV seams/normals/silhouette.
 
 Default ratios halve the triangles per level: 1.0, 0.5, 0.25, 0.125. LOD0 is the source (renamed
-<base>_LOD0 if --rename). Also cleans the mesh first (merge by distance, delete loose, degenerate).
+<base>_LOD0 if --rename). --cleanup cleans the mesh first (merge by distance, delete loose,
+degenerate); --cleanup-only cleans it and makes no LODs. Decimation is COLLAPSE only. The LODs are
+hidden in the viewport and the render; screen_size_hint repeats the ratio of each level.
 Usage:
   blender -b f.blend -P make_lods.py -- --objects SM_Crate [--ratios 0.5 0.25 0.125]
-      [--symmetry] [--cleanup] [--rename] [--collection LODs] [--save out.blend]
+      [--symmetry] [--cleanup | --cleanup-only] [--rename] [--collection LODs] [--save out.blend]
   MCP: import make_lods; print(make_lods.run(objects=["SM_Crate"], ratios=[0.5, 0.2]))
 """
 import os
@@ -32,8 +34,10 @@ def cleanup(ob, dist=1e-4):
 
 
 def run(objects=None, ratios=None, symmetry=False, do_cleanup=False, rename=False,
-        collection=None, **_):
+        collection=None, cleanup_only=False, **_):
     bx.object_mode()
+    if cleanup_only:
+        return {"ok": True, "cleanup_removed_verts": {ob.name: cleanup(ob) for ob in bx.objects(objects)}}
     ratios = ratios or [0.5, 0.25, 0.125]
     out = {}
     for src in bx.objects(objects):
@@ -80,8 +84,9 @@ def run(objects=None, ratios=None, symmetry=False, do_cleanup=False, rename=Fals
             rec[f"LOD{i}"] = bx.mesh_tris(lod, evaluated=False)
         out[src.name] = rec
     return {"ok": True, "lods": out,
-            "screen_size_hint": {"LOD1": 0.5, "LOD2": 0.25, "LOD3": 0.125},
-            "note": "check each LOD silhouette (look/review_shots) and UV seams; LOD3+ may need a billboard/imposter"}
+            "screen_size_hint": {f"LOD{i}": r for i, r in enumerate(ratios, start=1)},
+            "note": "LODs are hidden: unhide one at a time to check its silhouette (look/review_shots) and UV "
+                    "seams; LOD3+ may need a billboard/imposter"}
 
 
 if __name__ == "__main__":
@@ -89,6 +94,7 @@ if __name__ == "__main__":
     p.add_argument("--ratios", nargs="*", type=float, default=None)
     p.add_argument("--symmetry", action="store_true")
     p.add_argument("--cleanup", dest="do_cleanup", action="store_true")
+    p.add_argument("--cleanup-only", action="store_true")
     p.add_argument("--rename", action="store_true")
     p.add_argument("--collection", default=None)
     bx.cli(run, p)

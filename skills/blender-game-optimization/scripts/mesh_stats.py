@@ -1,7 +1,11 @@
 """Budget report: tris/verts per object, materials (draw calls), textures + VRAM, vs a platform budget.
 
+The kind is character when a mesh has an Armature modifier, else prop; --kind overrides it.
+Roblox checks each object against the 20k MeshPart limit for a prop, and the summed tris against the
+body (10,742) or accessory (4,000) limit.
 Usage:
   blender -b f.blend -P mesh_stats.py -- [--objects A B] [--budget mobile|roblox|console|pc|vr|web]
+      [--kind character|prop|accessory]
   MCP: import mesh_stats; print(mesh_stats.run(budget="mobile"))
 """
 import os
@@ -15,7 +19,8 @@ import _bpyx as bx  # noqa: E402
 # per-ASSET guidance, not hard engine limits (Roblox: 20k tris/mesh, 10,742 tris/R15 body - Creator Hub)
 BUDGETS = {
     "mobile":  {"char_tris": 15000, "prop_tris": 3000, "materials": 2, "tex": 1024, "bones": 75},
-    "roblox":  {"char_tris": 10742, "prop_tris": 20000, "materials": 1, "tex": 1024, "bones": None},
+    "roblox":  {"char_tris": 10742, "prop_tris": 20000, "accessory_tris": 4000, "per_part": True,
+                "materials": 1, "tex": 1024, "bones": None},
     "web":     {"char_tris": 30000, "prop_tris": 10000, "materials": 2, "tex": 2048, "bones": 100},
     "vr":      {"char_tris": 40000, "prop_tris": 10000, "materials": 3, "tex": 2048, "bones": 100},
     "console": {"char_tris": 80000, "prop_tris": 30000, "materials": 4, "tex": 4096, "bones": 250},
@@ -29,7 +34,14 @@ def _vram(img):
     return w * h * bpp * 4 / 3  # + mip chain, uncompressed upper bound
 
 
-def run(objects=None, budget=None, **_):
+def _tri_over(b, kind, per, total_tris):
+    if kind == "prop" and b.get("per_part"):
+        return [f"{n}: tris {p['tris']} > {b['prop_tris']}" for n, p in per.items() if p["tris"] > b["prop_tris"]]
+    lim = b["char_tris"] if kind == "character" else b.get(f"{kind}_tris", b["prop_tris"])
+    return [f"tris {total_tris} > {lim}"] if total_tris > lim else []
+
+
+def run(objects=None, budget=None, kind=None, **_):
     bx.object_mode()
     obs = bx.objects(objects, types=("MESH",))
     per, mats, imgs = {}, set(), set()
@@ -62,13 +74,10 @@ def run(objects=None, budget=None, **_):
            "draw_calls_est": sum(p["materials"] or 1 for p in per.values()),
            "unique_materials": len(mats), "textures": tex,
            "texture_vram_mb_uncompressed": round(sum(_vram(i) for i in imgs) / 2**20, 1),
-           "bones": bones, "kind": "character" if is_char else "prop"}
+           "bones": bones, "kind": kind or ("character" if is_char else "prop")}
     if budget:
         b = BUDGETS[budget]
-        lim = b["char_tris"] if is_char else b["prop_tris"]
-        over = []
-        if total_tris > lim:
-            over.append(f"tris {total_tris} > {lim}")
+        over = _tri_over(b, rep["kind"], per, total_tris)
         if len(mats) > b["materials"]:
             over.append(f"materials {len(mats)} > {b['materials']} (merge/atlas)")
         big = [t["name"] for t in tex if max(t["size"]) > b["tex"]]
@@ -83,4 +92,5 @@ def run(objects=None, budget=None, **_):
 if __name__ == "__main__":
     p = bx.add_common(bx.parser(__doc__), save=False)
     p.add_argument("--budget", choices=list(BUDGETS), default=None)
+    p.add_argument("--kind", choices=["character", "prop", "accessory"], default=None)
     bx.cli(run, p)

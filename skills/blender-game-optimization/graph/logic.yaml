@@ -129,7 +129,7 @@ scenes:
     steps:
       - id: measure-baseline
         when: "starting optimization of a Blender asset for a target platform"
-        do: "Run scripts/mesh_stats.py with --objects and --budget mobile|roblox|web|vr|console|pc (triangulate first if the engine will triangulate)."
+        do: "Run scripts/mesh_stats.py with --objects and --budget mobile|roblox|web|vr|console|pc, plus --kind character|accessory for an unrigged body or accessory (triangulate first if the engine will triangulate); keep the report as the before numbers."
         check: "the @@JSON@@ output reports ok true, total_tris, draw_calls_est, unique_materials, texture_vram_mb_uncompressed, bones, and budget.over"
         source: {file: scripts/mesh_stats.py}
   - id: clean
@@ -140,7 +140,7 @@ scenes:
     steps:
       - id: clean-mesh-geometry
         when: "baseline measurement shows geometry to optimize or before decimation"
-        do: "Merge vertices by distance (0.1 mm, or non-destructive Weld modifier with mode=CONNECTED), dissolve degenerate edges and faces, and delete loose vertices (via make_lods.py cleanup() or --cleanup)."
+        do: "Merge vertices by distance (0.1 mm, or non-destructive Weld modifier with mode=CONNECTED), dissolve degenerate edges and faces, and delete loose vertices (via make_lods.py --cleanup-only, which makes no LODs)."
         check: "cleanup removes duplicate, degenerate, and loose vertices without welding separate parts"
         needs: [measure-baseline]
         source: {file: scripts/make_lods.py}
@@ -221,7 +221,7 @@ scenes:
       - id: inspect-lod-silhouettes
         when: "LOD meshes were generated"
         do: "Unhide or target each generated LOD (make_lods.py hides LOD1..N by default) and inspect every LOD silhouette and UV seam with look or blender-asset-qa review_shots."
-        check: "every LOD level silhouette and UV seam is visually reviewed at expected screen-size ratios (0.5, 0.25, 0.125)"
+        check: "every LOD level silhouette and UV seam is visually reviewed at the screen_size_hint ratios that make_lods.py returns"
         needs: [generate-lod-chain]
         optional: true
         report_skip_reason: true
