@@ -14,6 +14,7 @@ Export settings as Python, and the evidence for every rule, are in `references/e
 - A task needs a mesh, a rig, a collision hull, LODs or textures for an Unreal project.
 - A UE teammate reports a bad import (wrong scale, rotated, no collision, broken normals) of an asset that came from Blender.
 - Not for: import into Unreal, material graphs, Blueprints (the UE teammate, with `ue-editor-scripting`); concept art or look decisions (ask the orchestrator).
+- Use `blender-export-pipelines` instead when no UE teammate and no shared Unreal project are involved: its `unreal` and `unreal_skeletal` presets export with the same FBX rules, without the locks and the hand-off.
 
 ## Inputs
 
@@ -33,17 +34,19 @@ Export settings as Python, and the evidence for every rule, are in `references/e
 
 5. **Prepare the asset for Unreal.** Apply each rule in [Rules for Unreal](#rules-for-unreal). Check: every rule is true when you read the file again in a new process (step 7).
 
-6. **Export.** Export one asset per file into the export folder with the settings in `references/export-settings.md`. FBX is the default. Use glTF (`.glb`) only for a static prop when the UE teammate asks for it. Check: the file exists, and its size is not 0.
+6. **Export.** Export one asset per file into the export folder with the settings in `references/export-settings.md`. FBX is the default. Use glTF (`.glb`) only for a static prop when the UE teammate asks for it, and only when the prop has no custom collision: it is not verified that Unreal's glTF importer reads `UCX_` children. Check: the file exists, and its size is not 0.
 
-7. **Verify in a new process.** Open the saved `.blend` in a new background run and assert the end state: names, applied transforms, origin, triangle counts per LOD, collision objects, UV layers, texture sizes. If you can, import the exported FBX into an empty scene in a second run and check its bounds. Check: every assertion passes, and the bounds match the brief.
+7. **Verify in a new process.** Open the saved `.blend` in a new background run and assert the end state: names, applied transforms, origin, triangle counts per LOD, collision objects, UV layers, texture sizes. If you can, import the exported FBX into an empty scene in a second run and check its bounds. Check: every assertion passes, and the bounds match the brief. If an assertion fails, fix the rule in step 5, export again (step 6) and repeat this step. Do the same when a UE teammate reports a bad import.
 
 8. **Hand off.** Write `<AssetName>.handoff.md` beside the exports: each exported file, the asset type, the expected bounds in centimetres, the triangle count per LOD, the collision objects, each texture with its size and color space, and the normal map convention (OpenGL). Check: a UE teammate can import and check the asset from this file alone.
 
-9. **Report.** `DONE:` names the script, the `.blend` files, the exports, the hand-off file, the verification result, and the locks you released. Say which UE teammate imports it.
+9. **Report.** Run `git status --porcelain` and `git diff --cached --name-only`. Check: no `.uasset`, `.umap` or `.blend1` path is in the output. Then unlock your files. `DONE:` names the script, the `.blend` files, the exports, the hand-off file, the verification result, and the locks you released. Say which UE teammate imports it.
 
 ## Rules for Unreal
 
-1. **Scale.** Keep the scene at Metric with Unit Scale 1.0, and model at real size (1 Blender unit = 1 m). Export with Apply Unit on and Apply Scalings = `FBX All`. Unreal then imports 1 m as 100 cm, and every object and the armature keep a scale of 1. Never scale by 100 in Blender.
+Some rules rest on community reports or on Unreal's left-handed frame, not on Epic or Blender docs: the root bone x100 cure in rule 1, the facing in rule 3, the texture descriptors in rule 4 and the `Armature` name in rule 10. The evidence table in `references/export-settings.md` marks each one. The hand-off asks the UE teammate to confirm them on the first import.
+
+1. **Scale.** Keep the scene at Metric with Unit Scale 1.0, and model at real size (1 Blender unit = 1 m). Export with Apply Unit on and Apply Scalings = `FBX All`. Unreal then imports 1 m as 100 cm, and every object and the armature keep a scale of 1. Never scale by 100 in Blender. With `global_scale` 1.0, `FBX Units Scale` (the `unreal` preset of `blender-export-pipelines`) writes the same file.
 2. **Transforms.** Apply rotation and scale on every exported object and armature (`transform_apply(location=False, rotation=True, scale=True)`). Put the asset's pivot at the world origin, at the point the level designer snaps from (the base, or a corner for modular pieces). Leave Apply Transform (`bake_space_transform`) off: Blender marks it experimental and broken with armatures.
 3. **Axes.** Keep the exporter's defaults: Forward `-Z`, Up `Y`, Use Space Transform on. Unreal's importer converts to Z up. Blender `+X` becomes Unreal `+X`, and Blender `-Y` becomes Unreal `+Y`. Face a character toward Blender `-Y` (Unreal skeletal meshes face `+Y`, like the Mannequin). Face a prop that has a front toward Blender `+X` (Unreal forward). Write the facing in the hand-off file so the UE teammate checks it on the first import.
 4. **Names.** Static mesh `SM_<Name>`, skeletal mesh `SK_<Name>`, skeleton `SKEL_<Name>`, animation `AS_<Name>_<Action>`, texture `T_<Name>_<Descriptor>` (`_BC` base color, `_N` normal, `_ORM` occlusion-roughness-metallic), material `M_<Name>`. Blender object, mesh data and file names match the asset name. ASCII letters, digits and `_` only.

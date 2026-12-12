@@ -83,9 +83,10 @@ skill_links:
     target: blender-asset-qa
     when: ["the asset needs a review gate before hand-off"]
     reason: "blender-asset-qa checks normals, non-manifold geometry and floating parts before export."
-  - type: similar_to
+  - type: composes_with
     target: blender-export-pipelines
-    reason: "blender-export-pipelines holds presets for several engines including Unreal; this skill is the Unreal pipeline with the hand-off."
+    when: ["no UE teammate and no shared Unreal project are involved"]
+    reason: "When to use routes solo Unreal exports to the unreal and unreal_skeletal presets of blender-export-pipelines, which follow the same FBX rules."
   - type: similar_to
     target: blender-game-optimization
     when: ["LOD chains or budgets are the main work"]
@@ -142,7 +143,7 @@ scenes:
         source: {file: SKILL.md, section: Rules for Unreal}
       - id: export
         when: "the asset meets the rules"
-        do: "Export one asset per file into the export folder with the settings in references/export-settings.md; use FBX by default and glTF only when the UE teammate asks for a static prop."
+        do: "Export one asset per file into the export folder with the settings in references/export-settings.md; use FBX by default and glTF only when the UE teammate asks for a static prop that has no custom collision."
         check: "each exported file exists and its size is not 0"
         needs: [prepare-asset]
         source: {file: SKILL.md, section: Workflow}
@@ -159,6 +160,19 @@ scenes:
         needs: [export]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a failed verification or a bad import report."
+    entry_conditions: ["an assertion of step 7 fails or a UE teammate reports a bad import"]
+    exit_conditions: ["the rule is fixed, the asset is exported again and step 7 passes"]
+    steps:
+      - id: fix-and-reexport
+        when: "an assertion fails or a UE teammate reports a bad import"
+        do: "Fix the failed rule in step 5, export again with step 6 and repeat step 7."
+        check: "every assertion of step 7 passes on the new export"
+        needs: [verify-new-process]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
   - id: finalize
     type: FINALIZE
     goal: "Hand the asset to the UE importer and report."
@@ -171,11 +185,17 @@ scenes:
         check: "a UE teammate can import and check the asset from this file alone"
         needs: [verify-new-process]
         source: {file: SKILL.md, section: Workflow}
+      - id: check-change-paths
+        when: "the hand-off file is written"
+        do: "Run git status --porcelain and git diff --cached --name-only."
+        check: "no .uasset, .umap or .blend1 path is in the output"
+        needs: [write-handoff]
+        source: {file: SKILL.md, section: Workflow}
       - id: release-locks
         when: "the commit is made and the worker holds locks"
         do: "Run git lfs unlock <path> for each locked file and keep *.blend1 backups out of the commit."
         check: "git lfs locks shows no lock held by this worker"
-        needs: [write-handoff]
+        needs: [check-change-paths]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Version control (Git LFS)}

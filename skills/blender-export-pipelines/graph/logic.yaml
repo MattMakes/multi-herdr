@@ -130,11 +130,11 @@ skill_links:
     class: informational
     when: ["generating lightmap UV2 or packing UVs inside 0-1 before export"]
     reason: "references/unity.md cites uv_pack.py --lightmap from blender-retopology-uv for lightmap UV2 generation."
-  - type: similar_to
+  - type: composes_with
     target: blender-ue-pipeline
     class: informational
-    when: ["the target engine is Unreal Engine 5"]
-    reason: "blender-ue-pipeline also defines Blender-to-Unreal FBX settings, UCX collision, LODs and skeleton rules, adding Git LFS and UE handoff."
+    when: ["a UE teammate imports the asset into a shared Unreal project"]
+    reason: "SKILL.md routes shared Unreal projects to blender-ue-pipeline, which adds Git LFS locks, the hand-off note and the UE import check on the same FBX rules."
   - type: composes_with
     target: godot-assets-pipeline
     class: informational
@@ -238,6 +238,18 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Verify after export (required)"}
+  - id: report-export
+    type: FINALIZE
+    goal: "Report each export and its open warnings."
+    entry_conditions: ["the verify checks ran"]
+    exit_conditions: ["the report names every file, its checks and every warning"]
+    steps:
+      - id: report-export-results
+        when: "the verify checks pass"
+        do: "Report for each export the preset, the file path and size, the .glb summary counts or the FBX/USD re-import check, and every entry of warnings, with the reason for each warning left unfixed."
+        check: "the report names every exported file, its size, its check result and every warning"
+        needs: [inspect-export-result]
+        source: {file: SKILL.md, section: "Finish (after Verify passes)"}
   - id: recover-export-issues
     type: RECOVER
     goal: "Fix common scale, tangent, shape-key, animation and orientation defects found during verification."
