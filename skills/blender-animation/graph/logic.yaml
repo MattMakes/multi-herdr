@@ -26,12 +26,12 @@ triggers:
     source: {file: SKILL.md, section: Shape keys and other properties}
   - phrase: "list clips or restore live control rig following"
     when: "the user needs action inventory or wants muted target constraints enabled again"
-    depth: 2
-    source: {file: scripts/bake_action.py, section: run}
+    depth: 1
+    source: {file: SKILL.md, section: Bake control rig → export skeleton}
   - phrase: "self-bake IK and constraints or extract root motion"
     when: "a rig needs visual keys on itself or hips travel moved to an export root"
-    depth: 2
-    source: {file: scripts/bake_action.py, section: run}
+    depth: 1
+    source: {file: SKILL.md, section: [Bake control rig → export skeleton, Game animation rules]}
   - phrase: "loop seam pops and speed hitches"
     when: "an animation cycle needs evaluated pose and seam-speed checks"
     depth: 2
@@ -42,8 +42,8 @@ triggers:
     source: {file: scripts/retarget.py, section: run}
   - phrase: "marked JSON output and optional blend save"
     when: "a script runs through Blender background CLI or MCP"
-    depth: 2
-    source: {file: scripts/_bpyx.py, section: cli}
+    depth: 1
+    source: {file: SKILL.md, section: Bake control rig → export skeleton}
 skill_links:
   - type: depends_on
     target: blender-core

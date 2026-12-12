@@ -65,6 +65,8 @@ def weight_problems(mesh_ob, arm, max_influences=4, eps=1e-3):
         "weights_on_root": 0,
     }
     for v in mesh_ob.data.vertices:
+        if any(groups[g.group] == "root" and g.weight > 0 for g in v.groups):
+            out["weights_on_root"] += 1
         ws = [(groups[g.group], g.weight) for g in v.groups if g.weight > 0 and groups[g.group] in deform]
         if not ws:
             out["unweighted_verts"] += 1
@@ -73,8 +75,6 @@ def weight_problems(mesh_ob, arm, max_influences=4, eps=1e-3):
             out["not_normalized"] += 1
         if len(ws) > max_influences:
             out["over_influence"] += 1
-        if any(n == "root" for n, _ in ws):
-            out["weights_on_root"] += 1
     mod = next((m for m in mesh_ob.modifiers if m.type == 'ARMATURE'), None)
     out["armature_modifier"] = bool(mod and mod.object == arm)
     return out
@@ -97,10 +97,19 @@ def pose_test(arm, bone_name, axis='X', degrees=45.0):
     return restore
 
 
+def _data_paths(act):
+    """Every F-curve data path of a 5.x slotted action (layers > strips > channelbags)."""
+    return [fc.data_path for layer in act.layers for strip in layer.strips
+            for cb in strip.channelbags for fc in cb.fcurves]
+
+
 def actions_for_export(arm):
-    """Actions that will be exported, with frame ranges and AS_ naming check."""
+    """Actions that key a bone of `arm`, with frame ranges and AS_ naming check."""
+    bones = {b.name for b in arm.data.bones}
     out = []
     for act in bpy.data.actions:
+        if not any(p.startswith('pose.bones["') and p.split('"')[1] in bones for p in _data_paths(act)):
+            continue
         start, end = act.frame_range
         out.append({
             "action": act.name,
@@ -116,7 +125,8 @@ def actions_for_export(arm):
 - `build_armature` points `root` along `+Y`, matching `primary_bone_axis='Y'` in the export settings.
 - `skin_auto` uses heat weighting (`ARMATURE_AUTO`). On failure the log says so, and vertices are left unweighted; `weight_problems` counts them.
 - `clean_weights` runs clean, then limit, then normalize. Normalize goes last because clean and limit remove weight and leave sums below 1.
-- `weight_problems` ignores vertex groups for non-deform bones when it sums weights, as the exporter does with `use_armature_deform_only=True`.
+- `weight_problems` ignores vertex groups for non-deform bones when it sums weights, as the exporter does with `use_armature_deform_only=True`. It counts `weights_on_root` from the `root` vertex group before that filter, because `root` is non-deform.
+- `actions_for_export` lists only actions with an F-curve on a bone of `arm`. An action with no keys, or with keys only on other objects, is not listed.
 - `pose_test` changes the pose bone's rotation mode for the test. Always call the restore function it returns, even when an assertion fails (use `try`/`finally`).
 - Measure deformation in world space (`ob.matrix_world @ v.co` on the evaluated mesh). A mesh whose location was not applied reads offset in local coordinates.
 - Blender's FBX importer can shift a re-imported action's frame range by one frame. Compare the frame count, not the start frame.

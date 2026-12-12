@@ -16,9 +16,13 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
   - phrase: "bone heat weights fail on non-manifold mesh"
-    when: "automatic weights leave too many vertices unweighted"
-    depth: 2
-    source: {file: scripts/bind_mesh.py}
+    when: "automatic weights leave more than 2% of vertices unweighted, or a few unweighted vertices remain below that limit"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
+  - phrase: "bind with bone envelopes or empty vertex groups"
+    when: "a mechanical part needs envelope weights, or weights are written by script into empty groups (--method envelope or empty)"
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
   - phrase: "corrective shape driven by bone rotation"
     when: "weights alone cannot preserve joint volume"
     depth: 1
@@ -33,8 +37,8 @@ triggers:
     source: {file: scripts/stress_poses.py}
   - phrase: "remove QA stress action"
     when: "temporary deformation test poses are no longer needed"
-    depth: 2
-    source: {file: scripts/stress_poses.py}
+    depth: 1
+    source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
 skill_links:
   - type: depends_on
     target: blender-core
