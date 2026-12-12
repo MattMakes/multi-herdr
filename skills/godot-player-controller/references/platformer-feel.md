@@ -56,7 +56,7 @@ func _physics_process(delta: float) -> void:
 
 ## Wall slide and wall-coyote window
 
-A wall slide caps the fall speed while the player presses into a wall. The wall-coyote window lets the player jump a short time after they leave the wall, like coyote time on a ledge. Store the wall normal while in contact, because `get_wall_normal()` is only valid while `is_on_wall()` is true.
+A wall slide caps the fall speed while the player presses into a wall. The wall-coyote window lets the player jump a short time after they leave the wall, like coyote time on a ledge. Store the wall normal while in contact, because `get_wall_normal()` is only valid while `is_on_wall()` is true. The basic wall jump without the window is in [common-movement-recipes.md](common-movement-recipes.md).
 
 ```gdscript
 extends CharacterBody2D
@@ -133,7 +133,7 @@ Do not decay with `lerp(Vector2.ZERO, 0.2)` each frame. That rate depends on the
 
 ## Dash with invulnerability
 
-The dash reports its start and end as signals. A hurtbox or health component listens and ignores damage between the two. The dash also refuses to start again until the cooldown ends.
+The dash reports its start and end as signals. A hurtbox or health component listens and ignores damage between the two. The dash also refuses to start again until the cooldown ends. The dash without signals, with a C# version, is in [common-movement-recipes.md](common-movement-recipes.md).
 
 ```gdscript
 extends CharacterBody2D

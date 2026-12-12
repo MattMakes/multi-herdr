@@ -1,12 +1,12 @@
 schema_version: 1
 skill: godot-player-controller
-source_digest: "sha256:96f12abe48366c180cc34a3f9e1e678b0193af45a804a63c7df2e0924dcbb604"
+source_digest: "sha256:48917fb0fc492695d10f3f2db6716a75e23c770121e9ce775367b10ffb2c0871"
 kind: reference
 intent: >-
   Reference for Godot 4.3+ player movement on CharacterBody2D and
   CharacterBody3D: the movement loop, top-down, platformer and first-person
   controllers in GDScript and C#, dash and wall jump recipes, pitfalls and a
-  checklist. Deep branches cover platformer feel (air control, ceiling bonk,
+  checklist. The deep branches target Godot 4.7 and cover platformer feel (air control, ceiling bonk,
   wall slide with wall-coyote, decaying knockback, dash invulnerability, jump
   arc view), collision response (slide-collision loop, floor properties,
   one-way platforms with drop-through, moving platforms, 2D step-up) and
@@ -141,13 +141,13 @@ topics:
     source: {file: references/common-movement-recipes.md, section: Dash (GDScript)}
   - id: pitfalls
     title: "Common pitfalls"
-    triggers: ["player sticks to walls", "jittery movement", "slides down slopes", "inverted mouse look"]
-    summary: "5 symptoms with fixes: floor_block_on_wall false, move code to _physics_process, cut velocity.y on release, set floor_snap_length, negate the mouse delta."
+    triggers: ["player sticks to walls", "jittery movement", "slides down slopes", "inverted mouse look", "cannot drop through a one-way platform", "body stops at a low ledge"]
+    summary: "7 symptoms with fixes: floor_block_on_wall false, move code to _physics_process, cut velocity.y on release, set floor_snap_length, negate the mouse delta, clear the platform mask bit and check one_way_collision_direction, step up with test_move."
     source: {file: SKILL.md, section: 6. Common Pitfalls}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["controller review", "controller done"]
-    summary: "7 checks: _physics_process only, exact InputMap names, gravity from ProjectSettings, move_and_slide last, coyote and buffer, mouse capture, variable jump."
+    summary: "7 base checks (_physics_process only, exact InputMap names, gravity from ProjectSettings, move_and_slide last, coyote and buffer, mouse capture, variable jump) and 5 checks for the fleet additions: wall-coyote, knockback decay, one-way platforms, moving platforms and pixel snapping."
     source: {file: SKILL.md, section: 7. Implementation Checklist}
   - id: air-control-bonk
     title: "Air control and ceiling bonk"
@@ -214,24 +214,4 @@ topics:
     triggers: ["VisibleOnScreenEnabler2D", "VisibleOnScreenNotifier2D", "many characters"]
     summary: "A VisibleOnScreenEnabler2D turns off an off-screen body; a notifier allows custom logic. An off-screen body still collides as a static obstacle."
     source: {file: references/top-down-pixel-and-crowds.md, section: "Many bodies: stop what is off screen"}
-findings:
-  - code: near_duplicate
-    severity: medium
-    detail: "references/common-movement-recipes.md and references/platformer-feel.md both give a dash recipe, and SKILL.md section 5 points only to the first. A reader can pick the one without the invulnerability signals."
-    target: references/platformer-feel.md
-  - code: other
-    severity: low
-    detail: "The wall jump in common-movement-recipes.md and the wall slide with wall-coyote in platformer-feel.md overlap, but neither file links to the other."
-    target: references/common-movement-recipes.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The 4.7 one_way_collision_direction drop-through and the 2D step-up sit only in references/collision-and-platforms.md; the Common Pitfalls table in SKILL.md has no row that routes to them."
-    target: references/collision-and-platforms.md
-  - code: missing_verify
-    severity: low
-    detail: "The Implementation Checklist covers only the base controllers. No check covers the fleet additions: wall-coyote, knockback decay, one-way platforms, moving platforms or pixel snapping."
-    target: implementation-checklist
-  - code: conflict
-    severity: low
-    detail: "SKILL.md says all examples target Godot 4.3+, but the three fleet reference files say all code targets Godot 4.7."
-    target: SKILL.md
+findings: []
