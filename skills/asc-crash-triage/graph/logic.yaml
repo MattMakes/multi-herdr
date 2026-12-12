@@ -1,6 +1,6 @@
 schema_version: 1
 skill: asc-crash-triage
-source_digest: "sha256:59cb988e29615b6340fdba4bb6d2d36e22f85573d282e5faac05e374b83b62bc"
+source_digest: "sha256:e3e337358e0b64def699e09f2430471d056548b8c56a39154fd886eb8071d723"
 kind: procedure
 intent: >-
   Resolve App Store Connect app and build IDs, fetch TestFlight crash reports,
@@ -43,6 +43,14 @@ triggers:
     when: "the summary must cover all pages instead of only the newest 10 items"
     depth: 1
     source: {file: SKILL.md, section: Notes}
+  - phrase: "no recent TestFlight crashes shown yet"
+    when: "a crash list is empty or misses a recent build because App Store Connect data lags 24-48h"
+    depth: 1
+    source: {file: SKILL.md, section: Verify before you summarize}
+  - phrase: "crash triage for a macOS, tvOS or visionOS app"
+    when: "the app's builds are on MAC_OS, TV_OS or VISION_OS"
+    depth: 1
+    source: {file: SKILL.md, section: Resolving IDs}
 skill_links:
   - type: depends_on
     target: asc-cli-usage
@@ -80,8 +88,14 @@ scenes:
     entry_conditions: ["the task names an app, bundle ID, or build to triage"]
     exit_conditions: ["APP_ID is resolved, and BUILD_ID is resolved when querying diagnostics or a specific build"]
     steps:
-      - id: resolve-app-id
+      - id: check-auth
         when: "triage starts"
+        do: "Run asc auth status --validate; on failure stop and report that auth is not configured."
+        check: "asc auth status --validate exits 0"
+        source: {file: SKILL.md, section: Workflow}
+      - id: resolve-app-id
+        when: "auth is valid"
+        needs: [check-auth]
         do: "Use the provided APP_ID or ASC_APP_ID; if missing, run asc apps list with --name or --bundle-id and optionally export ASC_APP_ID."
         check: "an unambiguous APP_ID is available for downstream asc commands"
         source: {file: SKILL.md, section: Resolving IDs}
@@ -126,6 +140,26 @@ scenes:
         needs: [fetch-diagnostics]
         optional: true
         source: {file: SKILL.md, section: "Performance diagnostics (hangs, disk writes, launches)"}
+  - id: verify-data
+    type: VERIFY
+    goal: "Confirm the fetched data is complete and error-free before it is summarized."
+    entry_conditions: ["one or more asc fetch commands ran"]
+    exit_conditions: ["errors are reported, empty results are stated, and truncation is resolved or labeled"]
+    steps:
+      - id: check-errors-and-empty
+        when: "a fetch command finished"
+        do: "Treat a non-zero exit or an errors array as a failure and report it; report an empty data array as 0 results with the 24-48h delay note."
+        check: "no summary is built from a failed command, and each empty result is stated with its filter"
+        needs: [resolve-app-id]
+        source: {file: SKILL.md, section: Verify before you summarize}
+      - id: check-truncation
+        when: "the record count equals --limit"
+        do: "Run the command again with --paginate, or label the total as at least N; confirm each record matches the --build-id filter."
+        check: "the reported Total count comes from a paginated run or carries the at-least label"
+        needs: [check-errors-and-empty]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Verify before you summarize}
   - id: analyze
     type: REASON
     goal: "Parse JSON output and rank findings by severity, frequency, or diagnostic weight."
@@ -136,7 +170,7 @@ scenes:
         when: "crash, feedback, or diagnostic data is fetched"
         do: "Parse the JSON output; group crashes by exception type or crash reason ranked by count across builds, device models, OS versions, and timeline; rank performance diagnostics by highest weight first."
         check: "ranked signatures, totals, affected builds, device/OS counts, and timeline match the fetched records"
-        needs: [resolve-app-id]
+        needs: [check-errors-and-empty]
         source: {file: SKILL.md, section: Workflow}
   - id: summarize
     type: FINALIZE
@@ -151,19 +185,4 @@ scenes:
         needs: [parse-and-rank]
         report_skip_reason: true
         source: {file: SKILL.md, section: Summary format}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "SKILL.md has no VERIFY scene: it does not check asc auth/availability, verify whether --limit 10 truncated the dataset before reporting Total count, or handle empty/error JSON responses."
-  - code: conflict
-    severity: low
-    detail: "Notes states 'Default output is JSON', which conflicts with asc-cli-usage and asc-id-resolver stating asc output defaults are TTY-aware (table in interactive terminals, json when piped) unless --output json is passed."
-    target: asc-cli-usage
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits device-model and OS-version crash filters, --include-screenshots on beta feedback, viewing individual diagnostic signature logs, downloading raw metrics JSON, and the 24-48h App Store Connect delay."
-    target: fetch-crashes
-  - code: other
-    severity: low
-    detail: "Build resolution examples hardcode --platform IOS without noting MAC_OS, TV_OS, or VISION_OS for non-iOS apps, and duplicate basic ID lookup without linking asc-id-resolver."
-    target: resolve-build-id
+findings: []
