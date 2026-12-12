@@ -93,7 +93,7 @@ impl Exemption {
 pub enum MissingPiece {
     NoLogicGraph,
     NoSkillLinks,
-    NoStrongLink,
+    NoLink,
     NotFindable,
 }
 
@@ -102,7 +102,7 @@ impl MissingPiece {
         match self {
             MissingPiece::NoLogicGraph => "no logic graph",
             MissingPiece::NoSkillLinks => "no skill_links",
-            MissingPiece::NoStrongLink => "no strong link from an offered teammate",
+            MissingPiece::NoLink => "no link from an offered teammate",
             MissingPiece::NotFindable => "not findable",
         }
     }
@@ -223,12 +223,12 @@ impl<'s> Finder<'s> {
         }
     }
 
-    fn strong_linkers(&self, id: &str) -> BTreeSet<String> {
+    fn linkers(&self, id: &str) -> BTreeSet<String> {
         let graph = self.searcher.graph();
         graph
             .links
             .iter()
-            .filter(|l| l.skill == id && l.link_type.strength() == Strength::Strong)
+            .filter(|l| l.skill == id && l.link_type.strength() != Strength::None)
             .filter(|l| {
                 graph
                     .teammates
@@ -262,7 +262,7 @@ impl<'s> Finder<'s> {
         item.verdict = if worker {
             match orchestrator {
                 OrchestratorSide::Reached => Verdict::Pass,
-                OrchestratorSide::NoStrongLink => Verdict::Miss(MissingPiece::NoStrongLink),
+                OrchestratorSide::NoLink => Verdict::Miss(MissingPiece::NoLink),
                 OrchestratorSide::Unreached => Verdict::Miss(MissingPiece::NotFindable),
             }
         } else {
@@ -280,9 +280,9 @@ impl<'s> Finder<'s> {
         if ORCHESTRATOR_ONLY_SKILLS.contains(&id) {
             return OrchestratorSide::Reached;
         }
-        let linked = self.strong_linkers(id);
+        let linked = self.linkers(id);
         if linked.is_empty() {
-            return OrchestratorSide::NoStrongLink;
+            return OrchestratorSide::NoLink;
         }
         let mut reached = false;
         for query in triggers {
@@ -362,6 +362,6 @@ impl<'s> Finder<'s> {
 
 enum OrchestratorSide {
     Reached,
-    NoStrongLink,
+    NoLink,
     Unreached,
 }

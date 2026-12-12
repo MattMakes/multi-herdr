@@ -726,7 +726,7 @@ fn skills_graph_check_prints_each_findability_query_rank_and_verdict() {
             "findability skill alpha: findable [pass]",
             "  worker query \"alpha work\": alpha rank 1, pass",
             "  orchestrator query \"alpha work\": worker rank 1, pass",
-            "findability skill beta: missing: no strong link from an offered teammate [warning]",
+            "findability skill beta: missing: no link from an offered teammate [warning]",
             "  worker query \"brass bell\": beta rank 1, pass",
         ],
         "{}",
@@ -737,7 +737,7 @@ fn skills_graph_check_prints_each_findability_query_rank_and_verdict() {
     let item = &v["findability"][0];
     assert_eq!(item["name"], "beta");
     assert_eq!(item["outcome"], "warning");
-    assert_eq!(item["verdict"]["reason"], "no_strong_link");
+    assert_eq!(item["verdict"]["reason"], "no_link");
     assert_eq!(item["probes"][0]["rank"], 1);
 }
 

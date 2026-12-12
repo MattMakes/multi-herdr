@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- `horch skills graph check` counts a weak (`available_skills`) link on the
+  orchestrator side of findability when search returns its offered,
+  non-generic teammate as eligible. The miss reason "no strong link from an
+  offered teammate" is now "no link from an offered teammate" (JSON
+  `no_link`).
 - `horch teammates search` names the candidates to start together: the
   eligible teammates that score 0.6 or more of the first and whose name or
   `brief_description` holds a word of the query, at most 4, and only 1 of 2

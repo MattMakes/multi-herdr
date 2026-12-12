@@ -8,8 +8,10 @@ disagree.
 - **A skill, worker side:** a search with each depth-0 trigger phrase alone
   returns the skill in the top 3 skills.
 - **A skill, orchestrator side:** for at least 1 of those phrases, the
-  eligibility search returns an `eligible` teammate with a strong link to the
-  skill. Orchestrator-only skills are exempt.
+  eligibility search returns as `eligible` a teammate that is offered, is not
+  generic, and has a strong or weak link to the skill. A `blocks` link does
+  not count. Orchestrator-only skills are exempt. A skill with no such link
+  misses as "no link from an offered teammate".
 - **A teammate:** a search with its `brief_description` returns it as
   `eligible` in the top 3 teammates, and for each gating link, a search with
   the first depth-0 trigger of the linked skill returns it as `eligible` at
@@ -27,6 +29,20 @@ a warning and a `not_findable` row in `horch skills graph gaps`.
 Before this check, a skill could pass every check and never appear in a
 worker's results. The recipes are documents that a worker reads only when
 told to, so the standard must be a test.
+
+## Why a weak link counts on the orchestrator side
+
+The orchestrator side measures what the orchestrator sees: a search that
+returns an eligible teammate who can do the skill's work. A may-use link
+(`available_skills`) from a domain teammate is a true statement that the
+teammate can use the skill. The first version counted only strong links, and
+121 bundled skills missed only because each link to them was a may-use link.
+To make each such link strong would change what each worker loads at launch,
+a side effect that nobody asked for. Eligibility still comes from search, so
+a weak link passes only when search returns its teammate as `eligible` for
+the skill's own trigger. A generic teammate does not count, because the
+orchestrator reaches it as a fallback, not by the skill's work. A `blocks`
+link states that the teammate must not use the skill.
 
 ## Baseline
 

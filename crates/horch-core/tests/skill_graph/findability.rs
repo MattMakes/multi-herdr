@@ -172,10 +172,7 @@ fn every_probe_side_exemption_and_missing_piece_has_its_report_text() {
     let pieces = [
         (MissingPiece::NoLogicGraph, "no logic graph"),
         (MissingPiece::NoSkillLinks, "no skill_links"),
-        (
-            MissingPiece::NoStrongLink,
-            "no strong link from an offered teammate",
-        ),
+        (MissingPiece::NoLink, "no link from an offered teammate"),
         (MissingPiece::NotFindable, "not findable"),
     ];
     for (piece, text) in pieces {
@@ -311,18 +308,72 @@ fn mut_42_a_skill_that_no_eligible_teammate_reaches_fails_the_orchestrator_side(
     );
 }
 
-#[test]
-fn mut_42_a_skill_with_only_weak_links_names_the_missing_strong_link() {
+fn kettle_check(front: &str, brief: &str) -> FindabilityCheck {
     let f = Fixture::new();
     kettle(&f);
-    f.teammate("weak-dev", "available_skills: [kettle]\n");
-    f.teammate("hidden-dev", "offered: false\nskills: [kettle]\n");
+    f.briefed_teammate("pot-dev", brief, front);
     let report = check(&as_builtin(f.inputs()), &skill_targets("kettle"));
-    let c = found(&report, ItemKind::Skill, "kettle");
+    found(&report, ItemKind::Skill, "kettle").clone()
+}
+
+#[test]
+fn mut_42_a_skill_linked_only_by_a_hidden_teammate_names_the_missing_link() {
+    let c = kettle_check("offered: false\nskills: [kettle]\n", "Copper kettle work.");
     assert_eq!(
         c.item.verdict,
-        Verdict::Miss(MissingPiece::NoStrongLink),
+        Verdict::Miss(MissingPiece::NoLink),
         "{c:#?}"
+    );
+    assert!(probes(&c.item, Side::Orchestrator).is_empty(), "{c:#?}");
+}
+
+#[test]
+fn a_weak_link_from_an_offered_teammate_that_search_returns_as_eligible_passes() {
+    let c = kettle_check("available_skills: [kettle]\n", "Copper kettle work.");
+    assert_eq!(c.item.verdict, Verdict::Pass, "{c:#?}");
+    assert_eq!(
+        probes(&c.item, Side::Orchestrator),
+        [("copper kettle", Some(1), true)]
+    );
+}
+
+#[test]
+fn a_weak_link_from_a_generic_teammate_does_not_reach_the_skill() {
+    let c = kettle_check(
+        "generic: true\navailable_skills: [kettle]\n",
+        "Copper kettle work.",
+    );
+    assert_eq!(
+        c.item.verdict,
+        Verdict::Miss(MissingPiece::NoLink),
+        "{c:#?}"
+    );
+}
+
+#[test]
+fn a_blocks_link_does_not_reach_the_skill() {
+    let c = kettle_check(
+        "skills: []\ndisabled_skills: [\"horch:kettle\"]\n",
+        "Copper kettle work.",
+    );
+    assert_eq!(
+        c.item.verdict,
+        Verdict::Miss(MissingPiece::NoLink),
+        "{c:#?}"
+    );
+}
+
+#[test]
+fn a_weak_link_whose_teammate_search_does_not_return_as_eligible_is_not_findable() {
+    let c = kettle_check("available_skills: [kettle]\n", "Melon farm tools.");
+    assert_eq!(
+        c.item.verdict,
+        Verdict::Miss(MissingPiece::NotFindable),
+        "{c:#?}"
+    );
+    assert_eq!(
+        probes(&c.item, Side::Orchestrator),
+        [("copper kettle", None, false)]
     );
 }
 

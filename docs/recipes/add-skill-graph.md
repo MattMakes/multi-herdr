@@ -95,7 +95,8 @@ as eligible for its `brief_description`.
    type of the teammate to it, or `none`.
 3. Search as the orchestrator:
    `./target/debug/horch teammates search "<trigger phrase>"`. At least 1
-   eligible teammate must have a strong link to the skill.
+   eligible teammate that is offered and not generic must have a strong or
+   weak link to the skill. A `blocks` link does not count.
 4. Run the check that the gate runs:
    `./target/debug/horch skills graph check --skill <id>`, or
    `--teammate <name>`. It prints each query, the rank it got and pass or
