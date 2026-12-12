@@ -56,11 +56,11 @@ triggers:
   - phrase: "sim_setup.py --shape primitives (CYLINDER, CONE, COMPOUND), --friction, --bounce or --save"
     when: "rigid-body setup needs non-default collision shapes, friction, restitution or saving the .blend"
     depth: 2
-    source: {file: scripts/sim_setup.py, section: run}
+    source: {file: SKILL.md, section: One call}
   - phrase: "bind a named attribute to a GN Cloth Dynamics input with @attr in --set"
     when: "a Cloth Dynamics node-group input such as Pin Group must read a mesh attribute"
     depth: 2
-    source: {file: scripts/sim_setup.py, section: _set_inputs}
+    source: {file: SKILL.md, section: One call}
   - phrase: "call sim_setup.py from MCP or Python via run() or parse @@JSON@@ CLI output"
     when: "a simulation script runs through Python import or headless Blender CLI"
     depth: 2
@@ -190,11 +190,25 @@ scenes:
     steps:
       - id: verify-contact-and-frames
         when: "baking finishes"
-        do: "Inspect frames with look(mode=\"frames\") and compare reported final positions and min_z against collider top heights to verify contact and no tunnelling."
+        do: "Compare reported final positions and min_z against collider top heights, then inspect frames with MCP look(mode=\"frames\") from blender-core in a live session, or headless call sim_setup.run(bake=True) and review_shots.run() from blender-asset-qa in one background run."
         check: "min_z matches the collider top height within tolerance and inspected frames show no tunnelling or explosion"
         needs: [bake-simulation]
         report_skip_reason: true
         source: {file: SKILL.md, section: Rules}
+      - id: verify-fluid-bake
+        when: "a Mantaflow bake finishes"
+        do: "List the cache directory and read the domain at the last frame."
+        check: "the cache holds files for every frame of the range, and the evaluated domain mesh has vertices (liquid) or domain_settings.density_grid has values above 0 (gas)"
+        needs: [bake-simulation]
+        optional: true
+        source: {file: SKILL.md, section: "Fluids (Mantaflow) quick setup"}
+      - id: verify-hair-dynamics
+        when: "a Hair Dynamics run finishes"
+        do: "Compare the curve points at the last frame with the rest positions."
+        check: "the points moved, no coordinate is NaN and the roots stay on the surface within the collision radius"
+        needs: [bake-simulation]
+        optional: true
+        source: {file: SKILL.md, section: Hair Dynamics check}
   - id: recover
     type: RECOVER
     goal: "Repair tunnelling, exploding cloth and invalidated caches, then re-bake."
@@ -231,11 +245,11 @@ scenes:
       - id: save-or-export-result
         when: "the baked simulation is verified"
         do: "Save the .blend via --save, apply a static cloth drape as a shape key (modifier_apply_as_shapekey) or export an Alembic/point cache for render, or export baked rigid-body/bone actions with blender-export-pipelines."
-        check: "the saved .blend or exported action/cache file exists on disk with non-zero size"
+        check: "the saved .blend exists; a re-imported Alembic matches the frame range and vertex count, the shape-key count is right and each baked action has one key per frame; the report names the saved path, the frame range, min_z per object and each exported file"
         needs: [verify-contact-and-frames]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Rigid bodies}
+        source: {file: SKILL.md, section: Finish}
 findings:
   - code: other
     severity: medium

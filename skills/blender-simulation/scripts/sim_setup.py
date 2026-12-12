@@ -8,6 +8,7 @@ Usage:
   blender -b f.blend -P sim_setup.py -- --gn-cloth Sheet --colliders Table --set Bendiness=0.5 [--bake]
   MCP: import sim_setup as s; print(s.run(rigid=True, active=["Crate"], passive=["Floor"], bake=True))
 Returns per-object settings and, after baking, the final world positions / evaluated bounds.
+--rigid uses only the objects named by --active and --passive. --to-keys needs --rigid and --bake.
 """
 import os
 import sys
@@ -79,39 +80,51 @@ def _num(s):
             return {"true": True, "false": False}.get(s.lower(), s)
 
 
+def _check_args(rigid, active, passive, bake, to_keys):
+    if rigid and not (active or passive):
+        raise ValueError("--rigid needs --active or --passive object names")
+    if to_keys and not (rigid and bake):
+        raise ValueError("--to-keys needs --rigid and --bake")
+
+
+def _rigid(sc, active, passive, shape, density, friction, bounce):
+    if sc.rigidbody_world is None:
+        with bpy.context.temp_override(scene=sc):
+            bpy.ops.rigidbody.world_add()
+    rbw = sc.rigidbody_world
+    if rbw.collection is None:
+        rbw.collection = bpy.data.collections.new("RigidBodyWorld")
+    rbw.point_cache.frame_start, rbw.point_cache.frame_end = sc.frame_start, sc.frame_end
+    rbw.substeps_per_frame, rbw.solver_iterations = 10, 10
+    rec = {}
+    for kind, names in (("ACTIVE", active), ("PASSIVE", passive)):
+        for ob in bx.objects(names) if names else []:
+            if ob.rigid_body is None:
+                with _ctx(ob):
+                    bpy.ops.rigidbody.object_add(type=kind)
+            rb = ob.rigid_body
+            rb.type = kind
+            rb.collision_shape = "MESH" if kind == "PASSIVE" and shape == "CONVEX_HULL" and len(
+                ob.data.polygons) > 6 else shape
+            rb.friction, rb.restitution = friction, bounce
+            rb.use_margin, rb.collision_margin = True, 0.001
+            if kind == "ACTIVE":
+                rb.mass = max(_volume(ob) * density, 0.01)
+            rec[ob.name] = {"type": kind, "shape": rb.collision_shape, "mass": round(rb.mass, 3)}
+    return rec
+
+
 def run(rigid=False, active=None, passive=None, shape="CONVEX_HULL", density=500.0, friction=0.5,
         bounce=0.1, cloth=None, preset="cotton", pin=None, colliders=None, gn_cloth=None, set=None,  # noqa: A002
         frames=None, bake=False, to_keys=False, **_):
+    _check_args(rigid, active, passive, bake, to_keys)
     bx.object_mode()
     sc = bpy.context.scene
     if frames:
         sc.frame_start, sc.frame_end = frames
     out = {"ok": True}
     if rigid:
-        if sc.rigidbody_world is None:
-            with bpy.context.temp_override(scene=sc):
-                bpy.ops.rigidbody.world_add()
-        rbw = sc.rigidbody_world
-        if rbw.collection is None:
-            rbw.collection = bpy.data.collections.new("RigidBodyWorld")
-        rbw.point_cache.frame_start, rbw.point_cache.frame_end = sc.frame_start, sc.frame_end
-        rbw.substeps_per_frame, rbw.solver_iterations = 10, 10
-        rec = {}
-        for kind, names in (("ACTIVE", active or []), ("PASSIVE", passive or [])):
-            for ob in bx.objects(names):
-                if ob.rigid_body is None:
-                    with _ctx(ob):
-                        bpy.ops.rigidbody.object_add(type=kind)
-                rb = ob.rigid_body
-                rb.type = kind
-                rb.collision_shape = "MESH" if kind == "PASSIVE" and shape == "CONVEX_HULL" and len(
-                    ob.data.polygons) > 6 else shape
-                rb.friction, rb.restitution = friction, bounce
-                rb.use_margin, rb.collision_margin = True, 0.001
-                if kind == "ACTIVE":
-                    rb.mass = max(_volume(ob) * density, 0.01)
-                rec[ob.name] = {"type": kind, "shape": rb.collision_shape, "mass": round(rb.mass, 3)}
-        out["rigid"] = rec
+        out["rigid"] = _rigid(sc, active, passive, shape, density, friction, bounce)
     if cloth:
         ob = bpy.data.objects[cloth]
         m = next((m for m in ob.modifiers if m.type == "CLOTH"), None) or ob.modifiers.new("Cloth", "CLOTH")
