@@ -1,6 +1,6 @@
 schema_version: 1
 skill: asc-submission-health
-source_digest: "sha256:8d9220197725948c8de42e4f598c8d09c277d05074c167948531f85ae9f3394e"
+source_digest: "sha256:5202a47784d9d3823e73a336484898f9761b840599520153b89c84ea0e67cf6f"
 kind: workflow
 intent: >-
   Diagnose App Store submission blockers and monitor review health using
@@ -119,7 +119,7 @@ scenes:
     steps:
       - id: resolve-target-ids
         when: "submission health diagnosis or review monitoring starts"
-        do: "Confirm auth via asc auth login or ASC_* env vars (use ASC_BYPASS_KEYCHAIN=1 only for isolated tests) and resolve APP_ID, version or VERSION_ID, BUILD_ID, platform (IOS or MAC_OS), and any known SUBMISSION_ID; stop when app, version, or product resolution is ambiguous, and disambiguate multiple app infos with asc apps info list."
+        do: "Check auth with asc auth status --validate and stop on failure (a human runs asc auth login or sets ASC_* env vars, see asc-cli-usage; use ASC_BYPASS_KEYCHAIN=1 only for isolated tests) and resolve with asc-id-resolver APP_ID, version or VERSION_ID, BUILD_ID, platform (IOS or MAC_OS), and any known SUBMISSION_ID; stop when app, version, or product resolution is ambiguous, and disambiguate multiple app infos with asc apps info list."
         check: "exact APP_ID, platform, and version or VERSION_ID (and APP_INFO_ID if multiple) are recorded without ambiguity"
         source: {file: SKILL.md, section: Establish the target}
   - id: collect-diagnostics
@@ -183,7 +183,7 @@ scenes:
     steps:
       - id: draft-public-api-dry-runs
         when: "public-API blocker inspections are complete"
-        do: "Draft one exact proposed repair command per blocker in asc validate order with resolved IDs: respect age-rating prerequisites (userGeneratedContent, ageAssurance) and --age-rating-override-v2, never run metadata push without --dry-run, do not assume availability territories, report missing screenshot sizes instead of uploading, and omit demo-account secrets from logs or handoff text."
+        do: "Draft one exact proposed repair command per blocker in asc validate order with resolved IDs: respect age-rating prerequisites (userGeneratedContent, ageAssurance) and --age-rating-override-v2, route metadata repairs through asc-metadata-sync and never run metadata push without --dry-run, route the rebuild after exempt-declare to asc-xcode-build, do not assume availability territories, report missing screenshot sizes instead of uploading, and omit demo-account secrets from logs or handoff text."
         check: "each public-API blocker has a single proposed command with resolved IDs and no live mutation or leaked secret"
         needs: [inspect-public-api-blockers]
         optional: true
@@ -235,20 +235,4 @@ scenes:
         needs: [verify-read-only-guardrails]
         report_skip_reason: true
         source: {file: SKILL.md, section: Answer order}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md ('Fleet rule: diagnosis only') and references/readiness-repairs.md line 5 restrict execution to read-only verbs (validate, review doctor, info, view, list, status, history, sizes, --dry-run), but references/readiness-repairs.md still phrases mutating commands (create, assign-builds, edit, set, details-create, details-update) imperatively and omits metadata pull and local-only encryption declarations exempt-declare from the allowed-verbs list."
-    target: references/readiness-repairs.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The SKILL.md description omits deep branches in SKILL.md and references/readiness-repairs.md: IAP/subscription validation and first-attachment limits, App Privacy and Game Center escalations, macOS --platform MAC_OS support, and the 8 readiness-repair playbooks (encryption, content rights, age rating prerequisites, metadata, app info, screenshots, initial availability bootstrap, and review details)."
-    target: references/readiness-repairs.md
-  - code: other
-    severity: low
-    detail: "SKILL.md ('Establish the target') tells workers to resolve APP_ID, VERSION_ID, BUILD_ID, and SUBMISSION_ID and configure auth with asc auth login or ASC_* env vars, without naming sibling skills asc-id-resolver and asc-cli-usage or giving a non-interactive auth check for fleet panes."
-    target: resolve-target-ids
-  - code: other
-    severity: low
-    detail: "references/readiness-repairs.md routes metadata repairs to the canonical asc metadata workflow and exempt-encryption fixes to a local plist rebuild without naming sibling skills asc-metadata-sync or asc-xcode-build."
-    target: draft-public-api-dry-runs
+findings: []
