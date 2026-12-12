@@ -79,8 +79,4 @@ topics:
     triggers: ["ASC_TIMEOUT", "ASC_TIMEOUT_SECONDS", "ASC_UPLOAD_TIMEOUT", "ASC_UPLOAD_TIMEOUT_SECONDS"]
     summary: "Request and upload timeouts each have dedicated environment variable aliases."
     source: {file: SKILL.md, section: Timeouts}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits schema and capabilities discovery, availability bootstrap, the mutation handoff and the local Xcode edit exception."
-    target: SKILL.md
+findings: []
