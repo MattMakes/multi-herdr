@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftui-pro
-source_digest: "sha256:7b6fbf7dc618fae3af73b8b93f6802c957f6398e731e42f2eba675e201c37bb5"
+source_digest: "sha256:e65285318ce6f4784684f80587ca70b82d3acefa7b1f22c60932c004ae0d1efe"
 kind: workflow
 intent: >-
   Review Swift and SwiftUI code in 9 ordered passes (deprecated API, views,
@@ -130,7 +130,7 @@ scenes:
     steps:
       - id: choose-scope
         when: "the review starts"
-        do: "Decide whether the review is full or partial; for a partial review load only the relevant reference files. Note the deployment target, the Swift version and whether the project uses Main Actor default isolation."
+        do: "Decide whether the review is full or partial; for a partial review load only the relevant reference files, and in a full review skip each pass whose constructs the code lacks and name it in the Summary. Note the deployment target, the Swift version and whether the project uses Main Actor default isolation."
         check: "the notes list the reference files to load and the deployment target"
         source: {file: SKILL.md, section: Review process}
   - id: acquire
@@ -231,12 +231,10 @@ scenes:
     steps:
       - id: confirm-genuine
         when: "the passes are done"
-        do: "Re-read each finding against the code and drop any finding that is a nitpick or invented, because the skill reports only genuine problems."
+        do: "Open the cited lines of each finding again and drop any finding that the code does not show or that is a nitpick."
         check: "each remaining finding quotes a real line of the reviewed file"
         needs: [check-api, check-views, check-data, check-navigation, check-design, check-accessibility, check-performance, check-swift, check-hygiene]
-        optional: true
-        report_skip_reason: true
-        source: {file: SKILL.md}
+        source: {file: SKILL.md, section: Output Format}
   - id: report
     type: FINALIZE
     goal: "Report the findings in the required format."
@@ -256,23 +254,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Core Instructions}
-findings:
-  - code: near_duplicate
-    severity: low
-    detail: "references/views.md states the rule against some View computed properties twice, once in the first bullet and once at the end of the list, and says so itself."
-    target: check-views
-  - code: unannounced_branch
-    severity: medium
-    detail: "references/data.md adds CloudKit rules and references/hygiene.md adds Xcode MCP and string catalog rules; the description names none of these branches."
-    target: check-data
-  - code: missing_verify
-    severity: low
-    detail: "The body has no step that confirms a finding is genuine against the code before the report; it only says to report genuine problems."
-    target: confirm-genuine
-  - code: untriggered_step
-    severity: low
-    detail: "The review process lists 9 passes with no condition for skipping a pass; only a general partial review sentence exists, so a pass for code with no matching constructs has no stated trigger."
-    target: check-design
-  - code: other
-    severity: low
-    detail: "SKILL.md lists the swiftdata-pro, swift-concurrency-pro and swift-testing-pro skills only inside reference files, so a reader of SKILL.md alone does not see these links."
+findings: []

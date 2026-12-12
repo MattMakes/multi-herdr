@@ -7,7 +7,7 @@ metadata:
 
 Review Swift and SwiftUI code for correctness, modern API usage, and adherence to project conventions. Report only genuine problems - do not nitpick or invent issues.
 
-Review process:
+## Review process
 
 1. Check for deprecated API using `references/api.md`.
 1. Check that views, modifiers, and animations have been written optimally using `references/views.md`.
@@ -19,7 +19,9 @@ Review process:
 1. Quick validation of Swift code using `references/swift.md`.
 1. Final code hygiene check using `references/hygiene.md`.
 
-If doing a partial review, load only the relevant reference files.
+If doing a partial review, load only the relevant reference files. In a full review, skip a pass when the code has none of its constructs (for example, no navigation code means no navigation pass), and name each skipped pass in the Summary.
+
+For SwiftData models use the `swiftdata-pro` skill, for Swift concurrency `swift-concurrency-pro`, and for tests `swift-testing-pro`.
 
 
 ## Core Instructions
@@ -41,6 +43,8 @@ Organize findings by file. For each issue:
 3. Show a brief before/after code fix.
 
 Skip files with no issues. End with a prioritized summary of the most impactful changes to make first.
+
+Before you report, open the cited lines of each finding again and drop any finding that the code does not show.
 
 Example output:
 
