@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-phantom-camera
-source_digest: "sha256:a89a73f13adab088e853cd9993157f5b33bb99c0b92ac1292050aa3f64c72460"
+source_digest: "sha256:3c3a24c9c2fdf8eb923a4a21e2b088063017c3461b622d7cb915def10fcb9ae8"
 kind: reference
 intent: >-
   Reference for the Phantom Camera addon (v0.11.0.2, Godot 4.4+, pre-1.0):

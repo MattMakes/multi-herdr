@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-limboai
-source_digest: "sha256:96f8dd38d5e89d7ebea66e24cf6a8422b4c8e8062b9b47fc1603ba0e9997cafc"
+source_digest: "sha256:69770459888171c75fde62722368d777389572926bcb43a71df252fa9f4eb8d0"
 kind: reference
 intent: >-
   Reference for the LimboAI addon (v1.8.0, Godot 4.6+): when to pick it over

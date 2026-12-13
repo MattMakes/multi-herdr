@@ -171,11 +171,12 @@ Rules (LimboAI v1.8.0 class reference and `hsm/limbo_hsm.cpp`):
 
 ```gdscript
 # Scene tree: Character → RootHSM → IdleState, CombatHSM (LimboHSM) → AimState, FireState, ReloadState
-@onready var root_hsm: LimboHSM = $RootHSM
-@onready var idle_state: LimboState = $RootHSM/IdleState
-@onready var combat_hsm: LimboHSM = $RootHSM/CombatHSM
-@onready var aim_state: LimboState = $RootHSM/CombatHSM/AimState
-@onready var fire_state: LimboState = $RootHSM/CombatHSM/FireState
+# The nodes are typed Node so the block parses without the addon; each is a LimboHSM or LimboState.
+@onready var root_hsm: Node = $RootHSM
+@onready var idle_state: Node = $RootHSM/IdleState
+@onready var combat_hsm: Node = $RootHSM/CombatHSM
+@onready var aim_state: Node = $RootHSM/CombatHSM/AimState
+@onready var fire_state: Node = $RootHSM/CombatHSM/FireState
 
 func _ready() -> void:
     root_hsm.add_transition(idle_state, combat_hsm, &"enemy_seen")
@@ -191,20 +192,23 @@ func _ready() -> void:
 ```csharp
 public override void _Ready()
 {
-    var rootHsm = GetNode<LimboHSM>("RootHSM");
-    var idle = GetNode<LimboState>("RootHSM/IdleState");
-    var combat = GetNode<LimboHSM>("RootHSM/CombatHSM");
-    var aim = GetNode<LimboState>("RootHSM/CombatHSM/AimState");
-    var fire = GetNode<LimboState>("RootHSM/CombatHSM/FireState");
+    // Without the LimboAI C# classes, call its methods by name.
+    var rootHsm = GetNode("RootHSM");
+    var idle = GetNode("RootHSM/IdleState");
+    var combat = GetNode("RootHSM/CombatHSM");
+    var aim = GetNode("RootHSM/CombatHSM/AimState");
+    var fire = GetNode("RootHSM/CombatHSM/FireState");
 
-    rootHsm.AddTransition(idle, combat, "enemy_seen");
-    rootHsm.AddTransition(combat, idle, "enemy_lost");
-    combat.InitialState = aim;
-    combat.AddTransition(aim, fire, "aimed");
-    rootHsm.Initialize(this);
-    rootHsm.SetActive(true);
+    rootHsm.Call("add_transition", idle, combat, "enemy_seen");
+    rootHsm.Call("add_transition", combat, idle, "enemy_lost");
+    combat.Set("initial_state", aim);
+    combat.Call("add_transition", aim, fire, "aimed");
+    rootHsm.Call("initialize", this);
+    rootHsm.Call("set_active", true);
 }
 ```
+
+The typed LimboAI C# classes come from the NuGet packages of the module (custom engine) build; the LimboAI docs confirm C# only with that build. With them, the typed calls (`GetNode<LimboHSM>`, `AddTransition`, `InitialState`) do the same.
 
 ---
 

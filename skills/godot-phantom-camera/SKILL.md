@@ -386,8 +386,8 @@ an error and does not play.
 # Player.gd — shake the camera when the player takes damage
 extends CharacterBody2D
 
-@export var hit_shake: PhantomCameraNoiseEmitter2D   # its noise resource and duration set in the inspector
-@export var follow_pcam: PhantomCamera2D
+@export var hit_shake: Node2D     # a PhantomCameraNoiseEmitter2D; noise resource and duration set in the inspector
+@export var follow_pcam: Node2D   # a PhantomCamera2D
 
 func _ready() -> void:
     follow_pcam.noise_emitter_layer = 1               # match the emitter's default layer
@@ -397,8 +397,6 @@ func take_damage() -> void:
 ```
 
 ```csharp
-using PhantomCamera;
-
 public partial class Player : CharacterBody2D
 {
     [Export] private Node2D _hitShakeNode;   // PhantomCameraNoiseEmitter2D node
@@ -406,14 +404,14 @@ public partial class Player : CharacterBody2D
 
     public override void _Ready()
     {
-        _followPCamNode.AsPhantomCamera2D().NoiseEmitterLayer = 1;
+        _followPCamNode.Set("noise_emitter_layer", 1);
     }
 
-    public void TakeDamage() => _hitShakeNode.AsPhantomCameraNoiseEmitter2D().Emit();
+    public void TakeDamage() => _hitShakeNode.Call("emit");
 }
 ```
 
-The 3D emitter has the same API with `PhantomCameraNoise3D` and `AsPhantomCameraNoiseEmitter3D()`.
+The C# block calls the addon through `Set` and `Call`, so it compiles without the addon's C# wrapper. With the wrapper, `_followPCamNode.AsPhantomCamera2D().NoiseEmitterLayer = 1` and `_hitShakeNode.AsPhantomCameraNoiseEmitter2D().Emit()` do the same. The 3D emitter has the same API with `PhantomCameraNoise3D` and `AsPhantomCameraNoiseEmitter3D()`.
 
 ---
 
