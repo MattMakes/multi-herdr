@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-qa
-source_digest: "sha256:de011be219fef08276a5a527f04272269f52c837093872d423e01c5122a70048"
+source_digest: "sha256:13f5ce6260b6c13284c89823124df5f521860126d8614b2aa713838d41f0ecd0"
 kind: workflow
 intent: >-
   Pass a rendered video (render/master.mp4) through the final quality gate:

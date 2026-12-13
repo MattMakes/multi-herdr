@@ -1,13 +1,11 @@
 # Blind 8-axis review rubric
 
-Score each axis with an integer from `1` to `5`. Score what the render shows.
-A plan that promises a good result does not raise a score.
+Score each axis with an integer from `1` to `5`, on what the render shows.
 
 The verdict rule is in `SKILL.md` step 4. A score of `3` or lower needs at least 1 fix line for that axis.
 
-Before scoring, read `qa/accepted-exceptions.md` (empty when absent). Do not
-report an issue that it accepts. Keep the recorded reason in mind when you score
-the related axis.
+`qa/accepted-exceptions.md` may be absent. Keep each reason it records in mind
+when you score the related axis.
 
 ## General score anchors
 
@@ -20,11 +18,8 @@ When the evidence fits 2 levels, give the lower score and write the reason.
 
 ## Phone-size self-review
 
-A numeric self-review is not enough: faults hid the key action at phone size
-(a `100 px` subject, a `2 px` ring, a hero weaker than an earlier shot).
-
-Run `qa_video.py --phone-frames qa/phone-frames`, then view `hero.png` and every
-key-action frame at `360 px` height. Answer both questions for each frame:
+Numbers miss a key action hidden at phone size. Run `qa_video.py --phone-frames
+qa/phone-frames` and view each frame at `360 px` height. Answer both questions:
 
 1. Can a new viewer see what happened within `1 s`?
 2. Is the hero the strongest moment?
@@ -178,9 +173,8 @@ Average score: <x.xx> / 5. Lowest axis: <axis name> (<score>).
 
 Fix line rules (the line form, ranking and `BLOCKER` rules are in `SKILL.md` step 5):
 
-- Include every numeric gate error and rank it by impact with the other lines.
-  Use the `timestamp` from `render-check.json`. For an error without a time, use
-  `[00:00.000]` and the first scene ID.
+- A numeric gate error without a `timestamp` uses `[00:00.000]` and the first
+  scene ID.
 - `<issue>` gives what a viewer sees or the check measured, with the number:
   "headline is 22 px high at 360 px", "freeze 2.10 s".
 - `<fix>` is 1 action with a target value: "raise headline to 96 px",

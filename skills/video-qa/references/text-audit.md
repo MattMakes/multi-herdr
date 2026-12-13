@@ -7,12 +7,8 @@ It needs Node and Google Chrome. It downloads nothing.
 
 ## Run it
 
-Run it once for each HTML scene, from the video project root:
-
-```bash
-node "<skill-dir>/scripts/text_audit.mjs" \
-  --scene scenes/s01-hook/index.html --out qa/text-audit-s01-hook.json
-```
+Run it once for each HTML scene, from the video project root, with the
+command of `SKILL.md` step 1b.
 
 | Flag | Default | Use |
 | :--- | :--- | :--- |
