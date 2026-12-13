@@ -79,9 +79,13 @@ skill_links:
     when: ["the recipe needs auto_retopo.py or uv_pack.py"]
     reason: "recipes 1, 2, 3 and 5 retopologize and UV through its scripts."
   - type: composes_with
-    target: blender-baking
+    target: blender-texture-baking
     when: ["the recipe bakes maps with bake_maps.py"]
-    reason: "recipes 2, 3 and 5 bake normal, AO, curvature and basecolor maps."
+    reason: "bake_maps.py is in blender-texture-baking; recipes 2, 3 and 5 bake normal, AO, curvature and basecolor maps with it."
+  - type: composes_with
+    target: blender-baking
+    when: ["the baked asset goes to Unreal through blender-ue-pipeline"]
+    reason: "the intro routes Unreal-bound bakes to blender-baking instead of bake_maps.py."
   - type: composes_with
     target: blender-asset-qa
     reason: "every recipe gates on qa_check.py, scene_audit.py and the look tool."
@@ -253,7 +257,7 @@ scenes:
       - id: roblox-prop-or-accessory
         when: "the asset is a MeshPart prop or a rigid accessory"
         do: "Follow recipe 1 with qa_check.py --profile roblox (20k tris or fewer, watertight, no n-gons, 1 UV in 0-1); give an accessory 4k tris or fewer and an attachment empty with an R15 _Att name."
-        check: "qa_check.py --profile roblox exits 0"
+        check: "qa_check.py --profile roblox passes, mesh_stats.py --budget roblox (with --kind accessory for an accessory) has no over entry, the _Att empty matches an R15 attachment and the export re-imports with the same dimensions"
         needs: [set-runner]
         optional: true
         source: {file: SKILL.md, section: "4. Roblox"}
@@ -286,7 +290,7 @@ scenes:
         source: {file: SKILL.md, section: "5. Cleaning AI-generated / downloaded assets"}
       - id: audit-and-fix
         when: "the import is normalized"
-        do: "Run scene_audit.py --fix purge scale and qa_check.py --profile game, then fix with make_lods.py --cleanup, recalc normals, delete floating debris, and auto_retopo.py --method decimate to budget."
+        do: "Run scene_audit.py --fix purge scale and qa_check.py --profile game, then fix with make_lods.py --cleanup-only, recalc normals, delete floating debris, and auto_retopo.py --method decimate to budget."
         check: "qa_check.py --profile game exits 0"
         needs: [normalize-import]
         optional: true
@@ -319,6 +323,13 @@ scenes:
         needs: [terrain-and-scatter]
         optional: true
         source: {file: SKILL.md, section: "6. Procedural environment"}
+      - id: deliver-environment
+        when: "the environment passed its mesh_stats and look gate"
+        do: "For an engine, export the heightmap and splat from the terrain.py run (--export-heightmap, --export-splat), the scatter points (--export-points) and each prop with export_asset.py (GLB with --set export_gpu_instances=true); for a still, render with render_batch.py --preset preview, then the final preset."
+        check: "each export re-imports with the right dimensions or GLB summary, or the render has no black or clipped areas"
+        needs: [keep-instances]
+        optional: true
+        source: {file: SKILL.md, section: "6. Procedural environment"}
   - id: light-and-weather
     type: ACT
     goal: "Set mood, practical lights and weather for a shot."
@@ -334,14 +345,14 @@ scenes:
         source: {file: SKILL.md, section: "8. Product shot / turntable"}
       - id: scene-mood
         when: "the shot is a mood or weather shot (recipe 9)"
-        do: "Make a real-scale scene with a camera, QA the hero assets, run scene_mood.py --time night --fog-visibility 250 (or --mood), and add practical lights at real color temperatures."
+        do: "Make a real-scale scene with a camera, QA the hero assets, run scene_mood.py from blender-time-of-day --time night --fog-visibility 250 (or --mood), and add practical lights at real color temperatures."
         check: "the scene has a mood setting and practical lights"
         needs: [set-runner]
         optional: true
         source: {file: SKILL.md, section: "9. Mood / weather shot (rainy night, snowy morning, foggy dawn)"}
       - id: weather-layers
         when: "the shot needs rain, snow or lightning"
-        do: "Run precipitation.py --type rain --intensity heavy --ground <ground/roofs>, then surface_weather.py --objects <surfaces> --wetness 0.7 --puddles 0.4 --ripples 1 --streaks 0.5, then lightning.py --flashes 2; for snow use --type snow with --snow 0.8 --snow-depth 0.06."
+        do: "With blender-weather-fx, run precipitation.py --type rain --intensity heavy --ground <ground/roofs>, then surface_weather.py --objects <surfaces> --wetness 0.7 --puddles 0.4 --ripples 1 --streaks 0.5, then lightning.py --flashes 2; for snow use --type snow with --snow 0.8 --snow-depth 0.06."
         check: "the weather objects and wet-surface materials exist"
         needs: [scene-mood]
         optional: true
