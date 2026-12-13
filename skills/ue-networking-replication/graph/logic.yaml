@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-networking-replication
-source_digest: "sha256:ec6444de9b18f8781c108a8d800b3cedf982de89a0e6868fb9062e2e2e379411"
+source_digest: "sha256:4deca199a812847b5cbb8979a7f2d1a3967a994639af5cfb1fdca8e830a0422d"
 kind: reference
 intent: >-
   Reference for server-authoritative replication in UE 5.8 C++: property
@@ -77,6 +77,14 @@ triggers:
     when: "a UObject pointer sent in an RPC is null on the remote side"
     depth: 2
     source: {file: references/rpc-decision-guide.md, section: Common RPC Mistakes}
+  - phrase: "legacy ReplicateSubobjects override"
+    when: "the project keeps bReplicateUsingRegisteredSubObjectList off and overrides ReplicateSubobjects"
+    depth: 3
+    source: {file: references/replication-patterns.md, section: Legacy path}
+  - phrase: "prove a replicated property or RPC works in PIE"
+    when: "a replication change is written and must be built, tested and checked with 2 clients"
+    depth: 1
+    source: {file: SKILL.md, section: Verify}
 skill_links:
   - type: depends_on
     target: ue-cpp-foundations
@@ -98,7 +106,7 @@ skill_links:
   - type: similar_to
     target: ue-mover
     when: ["the task needs rollback networking for movement"]
-    reason: "ue-mover covers Mover rollback networking, which overlaps the physics and movement replication topics here."
+    reason: "Physics Replication hands predicted pawn movement off to ue-mover, which covers Mover rollback networking."
   - type: composes_with
     target: ue-serialization-savegames
     reason: "NetSerialize versus Serialize and persistence of state that outlives a session."
@@ -115,6 +123,12 @@ skill_links:
   - type: composes_with
     target: ue-async-threading
     reason: "off-thread work that feeds replicated state."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "SKILL.md Verify uses stat net, network tracing and automation tests from ue-testing-debugging."
 topics:
   - id: roles-and-authority
     title: "Net roles, net modes and authority"
@@ -266,16 +280,9 @@ topics:
     triggers: ["_Implementation", "_Validate"]
     summary: "Declare the plain name; implement _Implementation and _Validate; never write a body for the plain name."
     source: {file: references/rpc-decision-guide.md, section: Generated Names}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/replication-patterns.md: dormancy with FlushNetDormancy, custom relevancy, movement without CMC and the legacy ReplicateSubobjects path."
-    target: references/replication-patterns.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list names ue-mover and ue-physics-collision, but the body never says when to hand off to them; the Physics Replication section names neither."
-    target: ue-mover
-  - code: other
-    severity: low
-    detail: "The skill has no verification step; it gives no command or console check, such as a PIE multiplayer run, to prove a replicated property or RPC works."
-    target: SKILL.md
+  - id: verify
+    title: "Verify a replication change"
+    triggers: ["prove replicated property works", "Play As Client 2 players", "stat net before and after"]
+    summary: "Build and test with ue-build-verify, run a 2-player Play As Client session and check that the server and other clients see the change, and record stat net or a NetTrace for a bandwidth change."
+    source: {file: SKILL.md, section: Verify}
+findings: []

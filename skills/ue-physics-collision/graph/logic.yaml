@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-physics-collision
-source_digest: "sha256:766c39e4bac4b2bc0431e9841591827b68e41e9659b2652898a6cbea72372078"
+source_digest: "sha256:c0aca2b550a175ff20dc725f25f49aab655856dac2bc04d7f0ca7f0e110b968c"
 kind: reference
 intent: >-
   Reference for Unreal Engine 5.8 C++ collision and physics: collision
@@ -90,6 +90,22 @@ triggers:
     when: "a trace, overlap or hit gives an unexpected result and the cause is unknown"
     depth: 2
     source: {file: references/collision-channel-setup.md, section: "When collision is not behaving, check in this order"}
+  - phrase: "ground check trace under a pawn"
+    when: "the task traces down to find the floor below an actor"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: "Pattern 4: Ground check"}
+  - phrase: "line of sight test between two actors"
+    when: "the task checks whether one actor can see another"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: "Pattern 6: Line of sight test"}
+  - phrase: "async trace for a high-frequency sensor"
+    when: "a sensor traces every tick and reads the result 1 frame later"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: "Pattern 8: Async trace for high-frequency sensors"}
+  - phrase: "declare a channel or profile in DefaultEngine.ini"
+    when: "the task writes DefaultChannelResponses or Profiles lines in config"
+    depth: 3
+    source: {file: references/collision-channel-setup.md, section: [Declaring channels, Declaring profiles]}
 skill_links:
   - type: depends_on
     target: ue-actor-component-architecture
@@ -120,6 +136,10 @@ skill_links:
     target: ue-module-build-system
     when: ["PhysicsCore or Chaos must be added to Build.cs"]
     reason: "ue-module-build-system owns Build.cs dependency edits."
+  - type: depends_on
+    target: ue-project-context
+    when: ["the file .agents/ue-project-context.md is missing and module names are unknown"]
+    reason: "SKILL.md Context reads .agents/ue-project-context.md, which ue-project-context creates."
 topics:
   - id: channels-and-profiles
     title: "Collision channels and profiles"
@@ -201,20 +221,4 @@ topics:
     triggers: ["which query to use", "trace performance", "FCollisionShape quick reference"]
     summary: "Quick references for query params and shapes, the Blueprint wrappers, a table to choose a query and performance guidance."
     source: {file: references/trace-patterns.md, section: Choosing a query}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits constraints and joints, physical materials, Chaos solver settings, async physics tick and network physics replication modes, which SKILL.md covers in full sections."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the 8 query patterns in references/trace-patterns.md or the ini declaration and renaming steps in references/collision-channel-setup.md."
-    target: references/trace-patterns.md
-  - code: other
-    severity: low
-    detail: "The routing table in the Context section has no row for Module Dependencies, Deprecated, or Common Mistakes, so a reader scanning the table cannot find them."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The skill reads .agents/ue-project-context.md but does not link the ue-project-context skill that creates that file, and its Related Skills list omits ue-project-context and ue-module-build-system."
-    target: ue-project-context
+findings: []

@@ -30,6 +30,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | UI rendered in the level | [World-Space UI](#world-space-ui) |
 | Iterating widgets, drag/drop, brushes, geometry | [Widget Tree and Helper Libraries](#widget-tree-and-helper-libraries) |
 | Custom `SWidget`, `SNew`, `SLATE_BEGIN_ARGS` | [Slate](#slate) |
+| Proving a finished UMG or Slate change works | [Verify](#verify) |
 
 Per-widget method tables (setters, delegates, enums) live in [references/widget-types.md](references/widget-types.md). Full Common UI plugin setup lives in [references/common-ui-setup.md](references/common-ui-setup.md). A complete custom Slate widget lives in [references/slate-patterns.md](references/slate-patterns.md).
 
@@ -428,9 +429,16 @@ PrivateDependencyModuleNames.AddRange(new string[] {
 
 **No `UPROPERTY` after `RemoveFromParent`:** the widget is unrooted and collectable. Hold a `UPROPERTY() TObjectPtr<>` if you intend to re-add it.
 
-**Unspecified Z-order:** widgets added at the same Z-order have undefined draw order. Pass an explicit value to `AddToViewport(ZOrder)` and reserve ranges (for example HUD 0-9, menus 10-19, popups 20+). Slate ticks a widget from its paint pass (`SWidget.cpp:1511`), so `NativeTick` stops while it is `Hidden` or `Collapsed` — do not rely on `NativeTick` to un-hide it.
+**Unspecified Z-order:** widgets added at the same Z-order have undefined draw order. Pass an explicit value to `AddToViewport(ZOrder)`. Write the layer plan down once: with Common UI, add 1 root widget at Z-order 0 that holds the game, menu and modal stacks ([UI Layer Architecture Pattern](references/common-ui-setup.md)); without Common UI, declare the reserved ranges as named constants in 1 header (for example HUD 0-9, menus 10-19, popups 20+) and pass only those constants. Slate ticks a widget from its paint pass (`SWidget.cpp:1511`), so `NativeTick` stops while it is `Hidden` or `Collapsed` — do not rely on `NativeTick` to un-hide it.
 
 **Calling `SetInputMode` under Common UI:** it bypasses the activation tree and fights the router. Return an `FUIInputConfig` from `GetDesiredInputConfig()` instead.
+
+## Verify
+
+1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
+2. Run Play In Editor and open the screen you changed. Check: it appears at the planned Z-order, every `BindWidget` member is valid, and closing it removes it from the viewport.
+3. Test the screen with a mouse and with a gamepad. Check: focus lands on the intended widget, and the input mode or `GetDesiredInputConfig` returns control to the game when the screen closes.
+4. For a new Common UI screen, also complete the [Checklist: Adding a New Screen](references/common-ui-setup.md).
 
 ## Related Skills
 
@@ -442,4 +450,5 @@ PrivateDependencyModuleNames.AddRange(new string[] {
 - `ue-data-assets-tables` — data assets and data tables that back list items and icon sets
 - `ue-gameplay-abilities` — attribute change delegates that drive health/resource bars
 - `ue-blueprint-cpp-interop` — exposing C++ to Blueprint: UFUNCTION/UPROPERTY meta keys, latent actions and async nodes
-- `ue-gameplay-cameras` — spring arms, view targets, camera modifiers, shakes and the Gameplay Camera System
+- `ue-build-verify` — builds the changed target and runs the automation tests in Verify
+- `ue-testing-debugging` — automation tests and debug tools for a UI regression

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-mover
-source_digest: "sha256:6af956f802f234c208bacff2258ed1976d19857a853969817cc3ff673a7e9c98"
+source_digest: "sha256:6e3b641f6aa691e31883cbbfd4633ddddbad2ec50e901a1b1a472e8a16597778"
 kind: reference
 intent: >-
   Reference for the Unreal Engine 5.8 Mover plugin (Experimental): choosing
@@ -96,6 +96,26 @@ triggers:
     when: "a Mover feature behaves unexpectedly and may be an engine limit"
     depth: 2
     source: {file: references/mover-reference.md, section: Known limitations in 5.8}
+  - phrase: "custom movement modifier such as a slow"
+    when: "the task needs a full FMovementModifierBase subclass with OnStart and OnEnd"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 5. A custom movement modifier}
+  - phrase: "custom instant movement effect"
+    when: "the task needs a full FInstantMovementEffect subclass that forces a mode"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 6. A custom instant movement effect}
+  - phrase: "read Mover state or predicted trajectory from gameplay code"
+    when: "gameplay code outside the simulation reads velocity, mode or trajectory"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 9. Reading state from gameplay code}
+  - phrase: "shipped Mover layered moves, modifiers and effects"
+    when: "the task looks for a shipped move before writing a custom one"
+    depth: 2
+    source: {file: references/mover-reference.md, section: "Layered moves, modifiers and effects shipped with the plugin"}
+  - phrase: "verify a Mover change in a multiplayer PIE session"
+    when: "a Mover change is written and must be built, tested and checked for corrections"
+    depth: 1
+    source: {file: SKILL.md, section: Verify}
 skill_links:
   - type: depends_on
     target: ue-project-context
@@ -132,6 +152,12 @@ skill_links:
   - type: composes_with
     target: ue-gameplay-tags-messaging
     reason: "Mover declares native gameplay tags and reads them with HasGameplayTag."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "SKILL.md Verify writes a new Mover regression test with ue-testing-debugging."
 topics:
   - id: cmc-vs-mover
     title: "CMC versus Mover"
@@ -298,20 +324,9 @@ topics:
     triggers: ["Mover Experimental limits", "Mover not supported"]
     summary: "List of features that 5.8 Mover does not support or leaves unfinished."
     source: {file: references/mover-reference.md, section: Known limitations in 5.8}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: 9 C++ recipes in references/mover-recipes.md and the catalogue, debugging and known-limitations sections in references/mover-reference.md."
-    target: references/mover-reference.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list omits ue-project-context and ue-gameplay-tags-messaging, although the Context section reads .agents/ue-project-context.md and Reading State and Events relies on gameplay tags."
-    target: ue-project-context
-  - code: other
-    severity: low
-    detail: "The skill says the plugin is Experimental and its APIs may change, but it gives no step that checks an API against the installed 5.8 headers before use."
-    target: Setup
-  - code: missing_verify
-    severity: low
-    detail: "The skill gives no build or runtime check for a finished Mover change, such as ue-build-verify or a resimulation test, and does not name ue-build-verify or ue-testing-debugging."
-    target: ue-build-verify
+  - id: verify
+    title: "Verify a Mover change"
+    triggers: ["build Mover change", "Mover.LocalPlayer.ShowCorrections", "check API against installed header"]
+    summary: "Confirm each first-use API against the installed Mover header, build and test with ue-build-verify, and check corrections in a 2-player Play As Client session."
+    source: {file: SKILL.md, section: [Setup, Verify]}
+findings: []

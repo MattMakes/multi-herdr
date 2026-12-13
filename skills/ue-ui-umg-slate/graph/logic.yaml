@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-ui-umg-slate
-source_digest: "sha256:d7723865beeb9501ab14734d8200045db3384bee37bb48e6afe4e886ab96c8b3"
+source_digest: "sha256:8f30ace21ae18d0ca420d64bc3835e0be03d59fadd3d5e5c48e942ffa25f3659"
 kind: reference
 intent: >-
   Reference for Unreal Engine 5.8 C++ UI: UMG widget lifecycle, BindWidget,
@@ -55,6 +55,14 @@ triggers:
     when: "a build warns about UE_DEPRECATED on a widget, router or MVVM call"
     depth: 1
     source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "verify a UMG or Slate screen with mouse and gamepad"
+    when: "a UI change is written and must be built, opened in PIE and checked for focus"
+    depth: 1
+    source: {file: SKILL.md, section: Verify}
+  - phrase: "checklist for adding a new Common UI screen"
+    when: "a new UCommonActivatableWidget screen is ready for a final check"
+    depth: 2
+    source: {file: references/common-ui-setup.md, section: "Checklist: Adding a New Screen"}
 skill_links:
   - type: depends_on
     target: ue-input-system
@@ -82,9 +90,12 @@ skill_links:
   - type: composes_with
     target: ue-blueprint-cpp-interop
     reason: "exposing widget C++ to Blueprint uses its UFUNCTION and UPROPERTY meta keys."
-  - type: similar_to
-    target: ue-gameplay-cameras
-    reason: "SKILL.md lists it as related, but it covers cameras and view targets, not UI."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "automation tests and debug tools for a UI regression."
 topics:
   - id: widget-lifecycle
     title: "Widget lifecycle overrides"
@@ -196,20 +207,4 @@ topics:
     triggers: ["UButton methods", "UProgressBar fill type", "UComboBoxString", "USlateBlueprintLibrary"]
     summary: "Setter, delegate and enum tables for 11 stock widgets, the visibility reference, UWidgetTree and the two Blueprint libraries."
     source: {file: references/widget-types.md}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the references: Common UI plugin setup, UI layer architecture, Enhanced Input integration and the per-widget method tables."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list names ue-gameplay-cameras, which covers cameras and view targets and has no UI link to this skill."
-    target: ue-gameplay-cameras
-  - code: other
-    severity: low
-    detail: "The Common Mistakes section gives the Z-order ranges only as an example, and no UMG section defines a standard layer plan; the layer plan sits in common-ui-setup.md."
-    target: references/common-ui-setup.md
-  - code: missing_verify
-    severity: low
-    detail: "SKILL.md has no verification step or checklist for a UMG or Slate change; only the Common UI screen checklist in common-ui-setup.md verifies."
-    target: SKILL.md
+findings: []

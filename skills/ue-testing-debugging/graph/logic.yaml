@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-testing-debugging
-source_digest: "sha256:df4d0aae717527d139c8d1177da57adfa711c724109a52428bcf04c34ecc340b"
+source_digest: "sha256:f2f1ee5c95427dbb95b2bf7393dc5277b88497a30f6ca1f260245d34a0617971"
 kind: reference
 intent: >-
   Reference for Unreal Engine 5.8 logging, assertions, automation tests,
@@ -74,6 +74,14 @@ triggers:
     when: "Insights must record from a console or mobile device"
     depth: 2
     source: {file: references/profiling-commands.md, section: Profiling on device}
+  - phrase: "network trace with -NetTrace or stat net"
+    when: "the task measures replication bandwidth or traces network traffic in Insights"
+    depth: 2
+    source: {file: references/profiling-commands.md, section: Networking}
+  - phrase: "profiling command-line flag reference"
+    when: "the task needs the meaning of a launch flag such as -trace, -csvCaptureFrames or -AttachRenderDoc"
+    depth: 2
+    source: {file: references/profiling-commands.md, section: Command-line flag reference}
 skill_links:
   - type: depends_on
     target: ue-module-build-system
@@ -107,7 +115,7 @@ skill_links:
     reason: "ue-cpp-foundations owns the UObject, delegate and specifier basics that the test code uses."
   - type: similar_to
     target: ue-build-verify
-    reason: "ue-build-verify also verifies Unreal changes, with a build step instead of a test step."
+    reason: "Related Skills names ue-build-verify: it builds the target and runs the tests that this skill writes headless before DONE."
 topics:
   - id: logging
     title: "Logging"
@@ -239,20 +247,4 @@ topics:
     triggers: ["-tracefile", "-statnamedevents", "-csvMetadata", "-ExecCmds"]
     summary: "A table of 13 launch flags for trace, LLM, CSV, network trace, RenderDoc and ExecCmds."
     source: {file: references/profiling-commands.md, section: Command-line flag reference}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the profiling branches in references/profiling-commands.md: GPU profiling, RenderDoc, network tracing, on-device capture and the flag table."
-    target: references/profiling-commands.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits test module wiring, PushContext grouping and the command line test runner in references/automation-test-patterns.md."
-    target: references/automation-test-patterns.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list names ue-module-build-system for test modules but not ue-build-verify, which also verifies Unreal changes."
-    target: ue-build-verify
-  - code: other
-    severity: low
-    detail: "SKILL.md lists Automation RunTest and the reference lists RunTests as an alias, so the 2 files name the run command differently."
-    target: running-tests
+findings: []
