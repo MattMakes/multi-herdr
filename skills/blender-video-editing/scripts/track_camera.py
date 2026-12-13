@@ -91,7 +91,7 @@ def run(clip=None, focal=None, sensor=None, threshold=0.3, min_distance=60, min_
                 bpy.ops.clip.setup_tracking_scene()
             res["camera"] = sc.camera.name if sc.camera else None
         if not ok:
-            res["warning"] = "solve failed: give --focal/--sensor, track more frames, or use tripod=True for pans"
+            res["warning"] = "solve failed: give focal= and sensor=, track more frames, or use tripod=True for pans"
         elif err > 1.0:
             res["warning"] = f"solve error {err:.2f} px: > 0.5 px will slide; refine tracks around the keyframes"
         return res

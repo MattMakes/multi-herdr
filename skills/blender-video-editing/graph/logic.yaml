@@ -153,7 +153,7 @@ scenes:
         source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
       - id: orient-scene
         when: "the solve is valid and the scene needs real scale and up"
-        do: "In the Clip Editor select 3 floor tracks and call clip.set_plane, 1 track and call clip.set_origin, 2 tracks a known distance apart and call clip.set_scale."
+        do: "In a live session, in the Clip Editor or under the Clip Editor override that track_camera.run builds (area switched to CLIP_EDITOR, its WINDOW region, space_data, edit_movieclip), select 3 floor tracks and call clip.set_plane, 1 track and call clip.set_origin, 2 tracks a known distance apart and call clip.set_scale; restore the area after."
         check: "the floor is level and a measured distance matches the scene"
         needs: [run-track-camera]
         optional: true
@@ -161,7 +161,7 @@ scenes:
         source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
       - id: other-track-jobs
         when: "the shot needs a screen replacement, stabilization or modeling points"
-        do: "Call clip.create_plane_track on 4 or more planar tracks, enable tracking.stabilization.use_2d_stabilization, or call clip.bundles_to_mesh."
+        do: "No script does these: in a live session with the same Clip Editor context, call clip.create_plane_track on 4 or more planar tracks, enable tracking.stabilization.use_2d_stabilization, or call clip.bundles_to_mesh."
         check: "the plane track, stabilization or bundle mesh exists"
         needs: [run-track-camera]
         optional: true
@@ -175,7 +175,7 @@ scenes:
     steps:
       - id: recover-solve
         when: "the solve fails or the error is above 1 px"
-        do: "Give focal and sensor, track more frames, use tripod=True for pans, or reshoot with parallax and a fast shutter."
+        do: "Pass focal= and sensor= to track_camera.run, track more frames, use tripod=True for pans, or reshoot with parallax and a fast shutter."
         check: "a rerun gives solved true and a lower solve_error_px"
         optional: true
         report_skip_reason: true
@@ -195,8 +195,8 @@ scenes:
     steps:
       - id: check-output
         when: "the render finished"
-        do: "Compare the reported duration_s, frame_end and file size with the expected edit length; each crossfade shortens the edit by --crossfade frames."
-        check: "the frame count and size match the plan"
+        do: "Compare the reported duration_s and frame_end with the expected edit length (each crossfade shortens the edit by --crossfade frames), and read decoded and decode_ok for a video, or count the PNG frames."
+        check: "ok and decode_ok are true: decoded.frames equals frame_end and decoded.size equals --resolution, or the PNG count equals frame_end"
         needs: [render-output]
         report_skip_reason: true
         source: {file: SKILL.md, section: vse_edit.py}

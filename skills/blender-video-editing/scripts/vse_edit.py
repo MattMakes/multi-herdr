@@ -7,6 +7,7 @@ Builds into its own scene (--scene, default "Edit") so the user's 3D scenes stay
 alternate channels 1/2 so each crossfade (channel 3) overlaps the previous clip by --crossfade frames.
 A clip may be a movie file, a single image (held --still-seconds), a folder of frames, or a
 frame pattern with # (render_####.png).
+After a video render it decodes the file back: ok is false unless the frame count and size match.
 Usage:
   blender -b -P vse_edit.py -- --clips intro.mp4 //shots/sh010/ //logo.png [--fps 30]
       [--resolution 1920 1080] [--crossfade 12] [--still-seconds 3] [--title "My Film"]
@@ -81,6 +82,18 @@ def _output(sc, out):
     return path
 
 
+def _check_video(path, frames, resolution):
+    if not os.path.exists(path):
+        return {"bytes": 0, "decoded": None, "decode_ok": False}
+    mc = bpy.data.movieclips.load(path)
+    try:
+        dec = {"frames": mc.frame_duration, "size": list(mc.size)}
+    finally:
+        bpy.data.movieclips.remove(mc)
+    return {"bytes": os.path.getsize(path), "decoded": dec,
+            "decode_ok": dec["frames"] == frames and dec["size"] == list(resolution)}
+
+
 def run(clips=None, fps=30, resolution=(1920, 1080), crossfade=12, still_seconds=3.0, title=None,
         title_seconds=3.0, audio=None, audio_fade=1.0, out=None, render=False, scene="Edit", **_):
     if not clips:
@@ -142,7 +155,8 @@ def run(clips=None, fps=30, resolution=(1920, 1080), crossfade=12, still_seconds
             with bpy.context.temp_override(scene=sc):
                 bpy.ops.render.render(animation=True, scene=sc.name)
             if sc.render.image_settings.media_type == "VIDEO":
-                res["bytes"] = os.path.getsize(path) if os.path.exists(path) else 0
+                res.update(_check_video(path, end, resolution))
+                res["ok"] = res["decode_ok"]
     return res
 
 
