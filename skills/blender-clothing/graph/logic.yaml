@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-clothing
-source_digest: "sha256:372c7c7496573ba80b40960f0eaf612ca91aedf6f7574981c57f16b8c8c28d44"
+source_digest: "sha256:630768af34032c6f862aff90f9beccaa16516a2e58a6fb8e293d0962eb115970"
 kind: procedure
 intent: >-
   Build game-ready garments on a Blender 5.2 body mesh with scripts/garment.py

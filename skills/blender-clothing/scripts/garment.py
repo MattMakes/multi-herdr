@@ -18,6 +18,7 @@ Usage:
 """
 import os
 import sys
+from dataclasses import dataclass, fields
 
 import bmesh
 import bpy
@@ -200,49 +201,130 @@ def penetration(garment, body, tol=0.0005, reach=0.1):
         be.to_mesh_clear()
 
 
-def run(body=None, group=None, zmin=None, zmax=None, name="Garment", offset=0.008, thickness=0.003, subdiv=0,
-        max_influences=4, hide_body=False, drape=0, morphs=False, check=None, weights_from=None, **_):
-    bx.object_mode()
-    if not body:
-        raise ValueError("--body is required")
-    bod = bpy.data.objects[body]
-    if check:
-        return {"ok": True, "garment": check, **penetration(bpy.data.objects[check], bod)}
-    skin = bpy.data.objects[weights_from] if weights_from else bod
-    verts = _region(bod, group, zmin, zmax)
+@dataclass
+class Args:
+    body: str = None
+    group: str = None
+    zmin: float = None
+    zmax: float = None
+    name: str = "Garment"
+    offset: float = 0.008
+    thickness: float = 0.003
+    subdiv: int = 0
+    max_influences: int = 4
+    hide_body: bool = False
+    drape: int = 0
+    morphs: bool = False
+    check: str = None
+    weights_from: str = None
+
+    @classmethod
+    def of(cls, kw):
+        names = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in kw.items() if k in names})
+
+
+def _verts(bod, args):
+    verts = _region(bod, args.group, args.zmin, args.zmax)
     if not verts:
         raise ValueError("region is empty")
-    g = _shell(bod, verts, name, offset)
-    res = {"ok": True, "garment": g.name, "region_verts": len(verts), "offset_m": offset, "thickness_m": thickness,
-           "weights_from": skin.name}
-    arm = next((m.object for m in skin.modifiers if m.type == "ARMATURE" and m.object), None)
-    if skin.vertex_groups:
-        _transfer_weights(g, skin, max_influences)
-        res["vertex_groups"] = len(g.vertex_groups)
-    if subdiv:
-        sd = g.modifiers.new("Subdiv", "SUBSURF")
-        sd.levels = sd.render_levels = subdiv
-    if drape:
-        _drape(g, bod, int(drape))
-        res["draped_frames"] = int(drape)
-    if morphs:
-        res["morphs"] = transfer_morphs(g, bod)
-    if thickness > 0:
-        so = g.modifiers.new("Thickness", "SOLIDIFY")
-        so.thickness, so.offset, so.use_even_offset, so.use_quality_normals = thickness, 1.0, True, True
-    if arm is not None:
-        am = g.modifiers.new("Armature", "ARMATURE")
-        am.object = arm
-        g.parent = arm
-        g.matrix_parent_inverse = arm.matrix_world.inverted()
-        res["armature"] = arm.name
-    if hide_body:
-        res["hidden_group"], res["hidden_verts"] = _hide_body(bod, verts, name)
+    return verts
+
+
+def _weights(g, skin, args):
+    if not skin.vertex_groups:
+        return {}
+    _transfer_weights(g, skin, args.max_influences)
+    return {"vertex_groups": len(g.vertex_groups)}
+
+
+def _summary(g, verts, skin, args):
+    return {"ok": True, "garment": g.name, "region_verts": len(verts), "offset_m": args.offset,
+            "thickness_m": args.thickness, "weights_from": skin.name}
+
+
+def _rig(skin):
+    return next((m.object for m in skin.modifiers if m.type == "ARMATURE" and m.object), None)
+
+
+def _build(args, bod):
+    skin = bpy.data.objects[args.weights_from] if args.weights_from else bod
+    verts = _verts(bod, args)
+    g = _shell(bod, verts, args.name, args.offset)
+    res = _summary(g, verts, skin, args)
+    arm = _rig(skin)
+    res.update(_weights(g, skin, args))
+    return verts, g, res, arm
+
+
+def _subdiv(g, levels):
+    sd = g.modifiers.new("Subdiv", "SUBSURF")
+    sd.levels = sd.render_levels = levels
+
+
+def _drape_step(g, bod, args):
+    if not args.drape:
+        return {}
+    _drape(g, bod, int(args.drape))
+    return {"draped_frames": int(args.drape)}
+
+
+def _morphs(g, bod, args):
+    return {"morphs": transfer_morphs(g, bod)} if args.morphs else {}
+
+
+def _solidify(g, thickness):
+    so = g.modifiers.new("Thickness", "SOLIDIFY")
+    so.thickness, so.offset, so.use_even_offset, so.use_quality_normals = thickness, 1.0, True, True
+
+
+def _attach(g, arm):
+    if arm is None:
+        return {}
+    am = g.modifiers.new("Armature", "ARMATURE")
+    am.object = arm
+    g.parent = arm
+    g.matrix_parent_inverse = arm.matrix_world.inverted()
+    return {"armature": arm.name}
+
+
+def _hide(bod, verts, args):
+    if not args.hide_body:
+        return {}
+    group, count = _hide_body(bod, verts, args.name)
+    return {"hidden_group": group, "hidden_verts": count}
+
+
+def _measure(g, bod, res):
     bpy.context.view_layer.update()
     res.update(penetration(g, bod))
     if res["poke_verts"]:
         res["warning"] = "body pokes through: raise --offset, smooth the body there, or --hide-body"
     return res
+
+
+def _make(args, bod):
+    verts, g, res, arm = _build(args, bod)
+    if args.subdiv:
+        _subdiv(g, args.subdiv)
+    res.update(_drape_step(g, bod, args))
+    res.update(_morphs(g, bod, args))
+    if args.thickness > 0:
+        _solidify(g, args.thickness)
+    res.update(_attach(g, arm))
+    res.update(_hide(bod, verts, args))
+    return _measure(g, bod, res)
+
+
+def run(**kw):
+    args = Args.of(kw)
+    bx.object_mode()
+    if not args.body:
+        raise ValueError("--body is required")
+    bod = bpy.data.objects[args.body]
+    if args.check:
+        return {"ok": True, "garment": args.check, **penetration(bpy.data.objects[args.check], bod)}
+    return _make(args, bod)
 
 
 if __name__ == "__main__":
