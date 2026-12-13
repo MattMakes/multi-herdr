@@ -1484,7 +1484,7 @@ fn briefing_of(skill: &str) -> String {
 #[test]
 fn skl_10_briefing_names_skills_outside_the_bundle() {
     let text = briefing_of("godot-save-load");
-    let want = " Your skills name 4 skills that are not in this bundle, for example \
+    let want = " Your skills name 5 skills that are not in this bundle, for example \
                 godot-inventory-system, godot-popochiu, godot-project-setup. Read one with \
                 horch skills read <id> only when your step needs it. Report unresolved \
                 dependencies through horch tell orchestrator.\n";
@@ -1497,6 +1497,7 @@ fn skl_10_briefing_names_skills_outside_the_bundle() {
             ("godot-popochiu".to_string(), 1),
             ("godot-project-setup".to_string(), 1),
             ("godot-resource-pattern".to_string(), 1),
+            ("godot-save-security".to_string(), 1),
         ]
     );
 }
