@@ -221,8 +221,4 @@ scenes:
         check: "each issue has a file, line, rule and before/after fix, and the report ends with a summary"
         needs: [cross-check-bug-patterns]
         source: {file: SKILL.md, section: Output Format}
-findings:
-  - code: other
-    severity: medium
-    detail: "references/build-settings.md is not in the copied_files list of the skills show output, although SKILL.md links it and the file exists in the folder."
-    target: references/build-settings.md
+findings: []

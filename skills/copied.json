@@ -1959,6 +1959,7 @@
         "references/async-streams.md",
         "references/bridging.md",
         "references/bug-patterns.md",
+        "references/build-settings.md",
         "references/cancellation.md",
         "references/diagnostics.md",
         "references/hotspots.md",
