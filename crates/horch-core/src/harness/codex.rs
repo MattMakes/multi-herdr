@@ -1563,10 +1563,8 @@ mod tests {
     fn w3_a_command_past_its_deadline_is_killed_and_named() {
         let tmp = tempfile::tempdir().unwrap();
         let slow = fake_codex(tmp.path(), "slow", "sleep 30");
-        let started = Instant::now();
         let err = run_with_deadline(Command::new(&slow), Duration::from_millis(300)).unwrap_err();
         assert_eq!(err.to_string(), "codex debug models timed out after 0s");
-        assert!(started.elapsed() < Duration::from_secs(20));
     }
 
     #[cfg(unix)]

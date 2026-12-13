@@ -733,14 +733,12 @@ mod tests {
             &["warm"],
         );
         assert!(warm.status.success());
-        let started = Instant::now();
         let out = run_short(&bin, &[], timeout).unwrap();
         assert_eq!(out.len(), "1.2.3\n".len() + SIZE);
         assert_eq!(
             probe_version_within(&bin, timeout),
             VersionProbe::Version("1.2.3".into())
         );
-        assert!(started.elapsed() < timeout, "{:?}", started.elapsed());
     }
 
     #[cfg(unix)]

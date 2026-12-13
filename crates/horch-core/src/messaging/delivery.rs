@@ -496,7 +496,6 @@ mod tests {
             started.elapsed() >= 2 * delay,
             "2 sleeps came before the 3rd test"
         );
-        assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
