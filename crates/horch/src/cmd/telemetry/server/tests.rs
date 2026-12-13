@@ -54,10 +54,17 @@ fn serve() -> Fixture {
 }
 
 fn serve_with(idle: Duration) -> Fixture {
-    let tmp = tempfile::tempdir().unwrap();
+    serve_in(tempfile::tempdir().unwrap(), idle)
+}
+
+fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
     let state = tmp.path().join("state");
     let env = MapEnv::new("/")
         .with("HORCH_STATE_DIR", &state.to_string_lossy())
+        .with(
+            "HORCH_TEAMMATES_DIR",
+            &tmp.path().join("teammates").to_string_lossy(),
+        )
         .with("HORCH_TELEMETRY_PORT", "0");
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let loc = locations(tmp.path().join("home"));
@@ -616,39 +623,76 @@ fn an_unknown_teammate_or_skill_gives_404_and_an_empty_name_gives_400() {
     assert_eq!(get(&f, "/api/skill-graph/nothing").status, 404);
 }
 
+fn serve_with_gaps() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let teammates = tmp.path().join("teammates");
+    let operator = tmp.path().join("operator-skills");
+    std::fs::create_dir_all(&teammates).unwrap();
+    std::fs::create_dir_all(operator.join("plain")).unwrap();
+    std::fs::write(
+        operator.join("plain/SKILL.md"),
+        "---\nname: plain\ndescription: A skill with no graph.\n---\n# Plain\n",
+    )
+    .unwrap();
+    std::fs::write(
+        teammates.join("scout.md"),
+        format!(
+            "---\nname: scout\nbrief_description: A test teammate.\nagent: claude\nmodel: opus\n\
+             skills: [tdd, debug, check, handoff, no-such-skill]\n\
+             operator_skills: {{dir: \"{}\", names: [plain]}}\n---\nbody\n",
+            operator.display()
+        ),
+    )
+    .unwrap();
+    serve_in(tmp, IDLE)
+}
+
+fn gap_rows(f: &Fixture, query: &str) -> Vec<Value> {
+    let body = ok_json(f, &format!("/api/skill-graph/gaps?{query}{RANGE}"));
+    body["gaps"].as_array().unwrap().clone()
+}
+
+fn rows_where(rows: &[Value], key: &str, want: &str) -> Vec<Value> {
+    rows.iter().filter(|g| g[key] == want).cloned().collect()
+}
+
 #[test]
 fn the_skill_graph_gaps_route_ranks_and_filters_gaps() {
-    let f = serve();
-    let all_path = format!("/api/skill-graph/gaps?{RANGE}");
-    let all = ok_json(&f, &all_path);
-    let rows = all["gaps"].as_array().unwrap();
-    assert!(!rows.is_empty(), "{all}");
-    let rank = |s: &Value| {
-        ["high", "medium", "low"]
-            .iter()
-            .position(|x| s == x)
-            .unwrap()
-    };
-    let ranks: Vec<usize> = rows.iter().map(|g| rank(&g["severity"])).collect();
-    assert!(ranks.windows(2).all(|w| w[0] <= w[1]), "{ranks:?}");
-    assert_eq!(ok_json(&f, &all_path), all);
-    let path = format!("/api/skill-graph/gaps?severity=medium&{RANGE}");
-    let medium = ok_json(&f, &path);
-    assert!(medium["gaps"]
-        .as_array()
-        .unwrap()
+    let f = serve_with_gaps();
+    let all = gap_rows(&f, "");
+    let user: Vec<(&str, &str)> = all
         .iter()
-        .all(|g| g["severity"] == "medium"));
-    let kind = rows[0]["kind"].as_str().unwrap();
-    let kinds = ok_json(
-        &f,
-        &format!("/api/skill-graph/gaps?kind={kind}&teammate=rust-developer&skill=tdd"),
+        .filter(|g| g["origin"] == "user")
+        .map(|g| (g["severity"].as_str().unwrap(), g["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        user,
+        [
+            ("high", "unknown_skill"),
+            ("medium", "missing_graph"),
+            ("low", "overloaded_expected"),
+        ]
     );
-    assert!(kinds["gaps"]
-        .as_array()
-        .unwrap()
+    let ranked: Vec<Value> = ["high", "medium", "low"]
         .iter()
-        .all(|g| g["kind"] == kind));
+        .flat_map(|s| rows_where(&all, "severity", s))
+        .collect();
+    assert_eq!(all, ranked);
+    assert_eq!(gap_rows(&f, ""), all);
+
+    assert_eq!(
+        gap_rows(&f, "severity=medium&"),
+        rows_where(&all, "severity", "medium")
+    );
+    assert_eq!(
+        gap_rows(&f, "kind=unknown_skill&"),
+        rows_where(&all, "kind", "unknown_skill")
+    );
+    let plain = rows_where(&all, "skill", "plain");
+    assert_eq!(plain.len(), 1, "{all:?}");
+    assert_eq!(gap_rows(&f, "skill=plain&"), plain);
+    assert_eq!(gap_rows(&f, "teammate=scout&skill=plain&"), plain);
+    assert!(gap_rows(&f, "teammate=rust-developer&skill=plain&").is_empty());
 }
 
 #[test]

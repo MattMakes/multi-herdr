@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion
-source_digest: "sha256:15b6d48a8bc75183beba8295ad25e91ac61aa694fecfe311a3a5df6c1b7095b4"
+source_digest: "sha256:f39665a35de2183497e93e70a5314a1342ddd86ef956818579bca280bd1fa318"
 kind: procedure
 intent: >-
   Build a video scene as HTML, CSS, SVG or Canvas that a headless browser

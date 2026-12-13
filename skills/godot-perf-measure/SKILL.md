@@ -58,8 +58,8 @@ The main procedure is an A/B measure. Every other section feeds it or ends in it
 3. **Uncap the frame.** Run with `--disable-vsync` and `--max-fps 0` for timing runs. The flag
    forces V-Sync off even when the project enables it, but it sets only the start state. Game code
    (for example a saved settings file) can change V-Sync and `max_fps` later, and driver-level
-   enforcement can defeat the flag. Also write `override.cfg` (`project.godot` format) in the
-   project folder or next to the exported binary: `[display]` `window/vsync/vsync_mode=0` and
+   enforcement can defeat the flag. For reproducibility, also write `override.cfg` (`project.godot`
+   format) in the project folder or next to the exported binary: `[display]` `window/vsync/vsync_mode=0` and
    `[application]` `run/max_fps=0`. Delete it after the run. Point a game settings file at a
    scratch copy with V-Sync off.
    Check: frame time is not stuck at the display period (for example 8.33 ms at 120 Hz).
@@ -110,11 +110,11 @@ The main procedure is an A/B measure. Every other section feeds it or ends in it
 
 9 more procedures feed the Method or end in it: cost budgets, hitch and cost maps, stress and leaks, research,
 shader warm-up, MultiMesh batching, physics interpolation, pixel-art camera and chunk content.
-[References](#references) names the file of each one and when to read it.
+[References](#references) names each file and when to read it.
 
 ## Pitfalls
 
-The 7 most frequent rows. The full table of 56 rows is in `references/pitfalls.md`.
+The 7 most frequent of the 56 rows in `references/pitfalls.md`.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
@@ -129,8 +129,8 @@ The 7 most frequent rows. The full table of 56 rows is in `references/pitfalls.m
 ## Artifacts to build
 
 - **Frame sampler:** a script that logs callback-to-callback `Time.get_ticks_usec()` wall time per
-  frame and the 1-second peak `TIME_*` values of step 1. It also logs render CPU and GPU (summed over
-  every viewport), draw calls, primitives, node count and static memory to CSV.
+  frame, and the 1-second peaks `Performance.TIME_PROCESS` and `TIME_PHYSICS_PROCESS`. It also logs
+  render CPU and GPU (summed over every viewport), draw calls, primitives, node count and static memory to CSV.
 - **A/B pair runner:** a shell script that takes the lock, runs the warm-up, runs A and B
   interleaved for N pairs, and writes one CSV with variant, pair, load and process count per row.
 - **A/B report:** `references/script-ab_report.md`. Copy the block into a file. It reads frame CSVs and prints per-take
@@ -165,7 +165,7 @@ The 7 most frequent rows. The full table of 56 rows is in `references/pitfalls.m
 
 ## References
 
-- `references/script-ab_report.md`: the A/B report script; read it at step 10 of the Method.
+- `references/script-ab_report.md`: the A/B report script; read it at Method step 10.
 - `references/cost-budgets.md`: read it before you write a per-frame or draw-call budget test.
 - `references/hitch-and-cost-maps.md`: read it when players report lag, a hitch or slow play over time.
 - `references/stress-and-leaks.md`: read it to build a stress harness or to hunt a memory leak.

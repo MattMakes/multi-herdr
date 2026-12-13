@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-perf-measure
-source_digest: "sha256:bdc1500e9511b3d9268a18f6d33b4b54e81d1238ea0b2ea3f81550ee2e8bc1d6"
+source_digest: "sha256:294b761beb8da478833a1c8fb634861644316f8efddef2ee4d1f52ceb90c2c63"
 kind: procedure
 intent: >-
   Prove a Godot 4.7 frame-cost change or find a frame-cost cause with numbers
