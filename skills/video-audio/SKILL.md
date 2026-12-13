@@ -31,15 +31,19 @@ Every rule below applies to both formats, unless it names a format.
 3. Beat grid -> `audio/beats.json`.
    3b. Sync sheet -> `audio/sync-sheet.json` (word times and beats).
 4. SFX cues -> `audio/sfx/*.wav` and `audio/sfx-bus.wav`.
-5. Duck and master -> `audio/mix.wav`.
+   4b. Music edit, when the film has a music bed -> `audio/music-edit.md` and
+   `audio/music.wav`, proved by `scripts/check_music.py`.
+5. Duck and master -> `audio/bed.wav`, `audio/premix.wav` and `audio/mix.wav`.
 6. Gate -> `<skill-dir>/scripts/check_audio.py`. Fix and repeat until it passes.
 
 Recipes for steps 3 to 5: `<skill-dir>/references/lavfi-sfx-recipes.md`.
 The sync sheet, effect placement, arc rules, series grid (measure 1
 per song) and cut check against the final bed:
 `<skill-dir>/references/sync-and-placement.md`.
-Lock picture before the final continuous music bed, then run `scripts/check_music.py`.
-The edit, continuity and SFX variation rules: `<skill-dir>/references/music-laid-last.md`.
+The edit, continuity and SFX variation rules of step 4b: `<skill-dir>/references/music-laid-last.md`.
+`check_audio.py` and `check_music.py` import `scripts/beat_grid.py` (the shared
+beat grid reader). Keep the 3 files together and run the checkers from
+`<skill-dir>/scripts/`.
 
 ## 1. Voice-over
 
@@ -74,6 +78,18 @@ silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse"
 
 Listen to each file once. Fix a wrong pronunciation by a respelling in the
 text sent to TTS, for example `"horch"` -> `"horrch"`. Do not change the caption text.
+
+Check each voice file before step 2:
+
+```bash
+ffprobe -v error -show_entries stream=sample_rate,channels -of csv=p=0 audio/vo-s01-hook.wav
+ffmpeg -hide_banner -i audio/vo-s01-hook.wav -af silencedetect=n=-50dB:d=0.06 -f null - 2>&1 | grep silence_
+```
+
+Pass: `ffprobe` prints `48000,1`, no line reads `silence_start: 0`, and the
+last `silence_start` (if any) has a matching `silence_end`, so no silence of
+`0.06 s` or more (the `50 ms` kept plus a margin) sits at the start or the end.
+A pause between phrases inside the file is allowed.
 
 ## 2. Timing reconciliation
 
@@ -160,13 +176,33 @@ Cue sources:
 - `timeline.json` `scenes[].transition_out` -> `whoosh` or `whip`, centred on the cut.
 - Callout reveals -> `chime` or `pop`. The CTA or hero drop -> `riser` + `impact-sub`.
 
-Write every cue to `audio/sfx-cues.json` as
+Write every cue to `audio/sfx-cues.json` with all 6 fields, as
 `{ "time_sec", "kind", "scene_id", "gain_db", "sync", "start_sec" }`. Place
 each effect by its measured sync point, not by its first sample: run
 `check_audio.py --measure-sfx audio/sfx`, then set
 `start_sec = time_sec - <onset, peak or end of the file>`. A riser ends on
 the drop (`sync: end`). Build the SFX bus with 1 `adelay` of `start_sec` per cue.
 Keep SFX `12-20 dB` under the voice, fade every edge, and use 1 key sound per `60 ms` at most.
+
+## 4b. Music edit
+
+Only for a film with a music bed. Lock the picture first: the beat grid of
+step 3 only plans cuts. Then follow `references/music-laid-last.md`:
+
+1. Write `audio/music-edit.md`: 1 row per edit (source, section, source in,
+   source out, film in, film out, edit type, crossfade ms).
+2. Build the continuous bed `audio/music.wav` from 1 script: edits on
+   downbeats at 4-bar or 8-bar phrase boundaries, no stop for a picture cut.
+3. Run the gate:
+
+```bash
+python3 "<skill-dir>/scripts/check_music.py" audio/music.wav audio/beats.json \
+  --edit-plan audio/music-edit.md --out audio/music-continuity.json
+```
+
+Exit `0`: every join and every `film in` passes. For a series song grid, run
+`check_music.py <song.wav> --write-grid <series-root>/music/grids/<song-id>.json`
+(`references/sync-and-placement.md`).
 
 ## 5. Ducking and master
 
@@ -239,6 +275,9 @@ change the script.
 - `qa/audio-check.json` has `"passed": true`.
 - `audio/sync-sheet.json` exists and the gate ran with `--sync-sheet`.
 - `qa/plan-check.json` passes on the reconciled `timeline.json`.
+- A film with a music bed: `audio/music-edit.md` exists and `check_music.py`
+  exited `0` (`audio/music-continuity.json`).
+- Every voice file passed the format and trim check of step 1.
 
 - `DONE:` states the LUFS, the true peak, the final duration, the TTS engine
   and voice, the sync sheet `timing`, and each changed scene.

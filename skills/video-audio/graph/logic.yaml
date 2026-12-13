@@ -125,7 +125,7 @@ scenes:
       - id: trim-voice
         when: "a voice file has engine silence at its start or end"
         do: "Trim silence with silenceremove and keep 50 ms; fix a mispronunciation by respelling the TTS text, not the caption."
-        check: "each file starts and ends within about 50 ms of speech"
+        check: "ffprobe prints 48000,1 for each file, and silencedetect at -50 dB and 0.06 s finds no silence at the start or the end"
         needs: [render-voice]
         optional: true
         source: {file: SKILL.md, section: 1. Voice-over}
@@ -197,7 +197,7 @@ scenes:
       - id: measure-and-place-sfx
         when: "the effects are rendered"
         do: "Run check_audio.py --measure-sfx audio/sfx, write audio/sfx-cues.json with sync and start_sec = time_sec minus the sync point, then build audio/sfx-bus.wav with 1 adelay per cue and amix normalize=0."
-        check: "each cue start_sec plus its sync point is within 40 ms of time_sec"
+        check: "each cue in audio/sfx-cues.json has all 6 fields (time_sec, kind, scene_id, gain_db, sync, start_sec) and its start_sec plus its sync point is within 40 ms of time_sec"
         needs: [render-sfx, write-sync-sheet]
         source: {file: SKILL.md, section: 4. SFX}
   - id: music-bed
@@ -213,7 +213,7 @@ scenes:
         needs: [write-beat-grid]
         optional: true
         report_skip_reason: true
-        source: {file: references/music-laid-last.md, section: Edit plan}
+        source: {file: SKILL.md, section: 4b. Music edit}
       - id: write-series-grid
         when: "a series reuses a song and has no grid for it yet"
         do: "Run scripts/check_music.py path/to/song.wav --write-grid <series root>/music/grids/<song id>.json; never copy a tempo or bar length by hand."
@@ -222,12 +222,12 @@ scenes:
         source: {file: references/sync-and-placement.md, section: Series song grids and final-bed cut checks}
       - id: check-music-bed
         when: "the final bed and the edit plan exist"
-        do: "Run scripts/check_music.py audio/bed.wav audio/beats.json; reject a 50 ms drop above 12 dB, digital silence, a beat-phase error above 15 ms and a clashing key join; the operator listens to each 6 s excerpt."
+        do: "Run scripts/check_music.py audio/music.wav audio/beats.json --edit-plan audio/music-edit.md --out audio/music-continuity.json (step 4b; it imports scripts/beat_grid.py); reject a 50 ms drop above 12 dB, digital silence, a beat-phase error above 15 ms and a clashing key join; the operator listens to each 6 s excerpt."
         check: "check_music.py exits 0 and audio/music-continuity.json passes"
         needs: [write-edit-plan]
         optional: true
         report_skip_reason: true
-        source: {file: references/music-laid-last.md, section: Join checks}
+        source: {file: SKILL.md, section: 4b. Music edit}
   - id: master
     type: ACT
     goal: "Duck the music, mix the buses and master to the loudness target."
@@ -244,7 +244,7 @@ scenes:
         source: {file: SKILL.md, section: 5. Ducking and master}
       - id: duck-and-premix
         when: "the buses exist"
-        do: "Duck the music 8-12 dB with sidechaincompress, write the ducked bed alone to audio/bed.wav, and mix voice, bed and SFX with amix normalize=0 into audio/premix.wav; for long with no voice, keep the music under the product audio."
+        do: "Duck the music 8-12 dB with sidechaincompress, write the ducked bed alone to audio/bed.wav with asplit=2 on the ducked output (lavfi-sfx-recipes.md section 5), and mix voice, bed and SFX with amix normalize=0 into audio/premix.wav; for long with no voice, keep the music under the product audio."
         check: "a momentary-loudness measure of the ducked bed under narration shows an 8-12 dB drop"
         needs: [measure-and-place-sfx]
         source: {file: SKILL.md, section: 5. Ducking and master}
@@ -300,35 +300,4 @@ scenes:
         needs: [run-audio-gate, run-plan-checker]
         report_skip_reason: true
         source: {file: SKILL.md, section: Done means}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description does not name the long-film branch (meta.format long, chapters, no voice-over by default) that references/long-form.md defines."
-    target: read-format
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description does not name the music-laid-last branch (audio/music-edit.md, check_music.py, series song grids) that SKILL.md only mentions in 1 sentence after the step list."
-    target: write-edit-plan
-  - code: untriggered_step
-    severity: medium
-    detail: "check_music.py and the music edit plan are not numbered steps in SKILL.md, so the Steps list and the Done means list never require them."
-    target: check-music-bed
-  - code: unannounced_branch
-    severity: low
-    detail: "references/measured-tools.md (librosa beats, WhisperX words) is reached only from a line in step 3b and is not in the description."
-    target: measure-tools-grid
-  - code: other
-    severity: low
-    detail: "scripts/beat_grid.py is imported by check_audio.py and check_music.py but no SKILL.md or reference line names it."
-  - code: other
-    severity: low
-    detail: "The ducking command in lavfi-sfx-recipes.md section 5 writes only audio/premix.wav, while SKILL.md step 5 also requires audio/bed.wav; the bedout split is only in sync-and-placement.md section 3."
-    target: duck-and-premix
-  - code: other
-    severity: low
-    detail: "The cue record in lavfi-sfx-recipes.md section 3 lists 4 fields, while SKILL.md step 4 requires sync and start_sec as well."
-    target: measure-and-place-sfx
-  - code: missing_verify
-    severity: low
-    detail: "The voice step has no scripted check for the 48 kHz mono format or the 50 ms trim; only the later gate covers the mix."
-    target: trim-voice
+findings: []

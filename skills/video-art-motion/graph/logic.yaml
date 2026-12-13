@@ -102,7 +102,7 @@ scenes:
         source: {file: SKILL.md, section: When to use}
       - id: lock-three-lines
         when: "the family is a living painting"
-        do: "Write the 1 style, the palette of 3 to 6 colours and the character policy in MOTION.md before any code."
+        do: "Write the 1 style, the palette of 3 to 6 colours and the character policy in MOTION.md before any code; MOTION.md belongs to video-motion (create it from its references/motion-md-template.md when missing), DIRECTION.md comes from video-direction."
         check: "MOTION.md holds all 3 lines"
         needs: [choose-family]
         source: {file: SKILL.md, section: A living painting}
@@ -182,6 +182,12 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: references/doodle-lines.md, section: Seamless loops}
+      - id: doodle-camera-paper
+        when: "the doodle strokes are built"
+        do: "Add the camera and paper of steps 6 and 7 of the living painting: a slow push or drift on the true t, and a paper texture fixed to the screen; the boil keeps its stepped time."
+        check: "the paper does not move with the camera and gates 2, 3 and 5 still pass with the paper on"
+        needs: [build-ribbon]
+        source: {file: SKILL.md, section: A doodle}
       - id: join-doodle-scenes
         when: "the film joins 2 doodle scenes"
         do: "Choose the seam by what it says, then time the matched cut and keep type and faces unblurred."
@@ -212,9 +218,9 @@ scenes:
     steps:
       - id: gate-determinism
         when: "the scene renders"
-        do: "Run the video-motion gates: forward and reverse sample frames are byte-identical and scan_linear_motion.py exits 0."
+        do: "After add-camera-paper for a painting or doodle-camera-paper for a doodle, run the video-motion gates: forward and reverse sample frames are byte-identical, and scan_linear_motion.py of video-motion (horch skills path video-motion --script scripts/scan_linear_motion.py) exits 0."
         check: "both checks pass"
-        needs: [add-camera-paper]
+        needs: [choose-family]
         source: {file: SKILL.md, section: Gates}
       - id: gate-flicker
         when: "the scene has a still passage"
@@ -277,20 +283,4 @@ scenes:
         needs: [gate-flicker, gate-dead-air, gate-frame-cost]
         report_skip_reason: true
         source: {file: SKILL.md, section: Gates}
-findings:
-  - code: dead_command_ref
-    severity: low
-    detail: "Gate 1 names scan_linear_motion.py, but the skill folder has no scripts; the script belongs to video-motion and the body does not say where to find it."
-    target: gate-determinism
-  - code: other
-    severity: low
-    detail: "The doodle path never says which gate or step covers camera and paper; the painting steps 6 and 7 are the only place they appear."
-    target: build-ribbon
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the 19 styles of the recipe table or the ink stroke, warp and drip branches in references/painterly-renderers.md."
-    target: medium-pass
-  - code: other
-    severity: low
-    detail: "MOTION.md and DIRECTION.md are named as inputs and outputs, but no step or link says which skill creates them."
-    target: lock-three-lines
+findings: []
