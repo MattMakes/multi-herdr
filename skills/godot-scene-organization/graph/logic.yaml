@@ -136,7 +136,7 @@ topics:
   - id: checklist
     title: "Scene organization checklist"
     triggers: ["scene review", "scene tree done"]
-    summary: "7 checks: one responsibility, components as .tscn files, no scene over 15 nodes, signals up, EventBus for peers, no parent chains, grouped containers."
+    summary: "12 checks: one responsibility, components as .tscn files, no scene over 15 nodes, signals up, EventBus for peers, no parent chains, grouped containers, threaded loads with a failure path, fade caller in an autoload, pause overlay process mode, cross-level state outside the level, 0 orphans after a change."
     source: {file: SKILL.md, section: 6. Checklist}
   - id: threaded-loading
     title: "Threaded loading API and SceneLoader autoload"
@@ -166,7 +166,7 @@ topics:
   - id: fade-transition
     title: "Fade transition autoload"
     triggers: ["fade_out fade_in", "scene_changed signal", "MOUSE_FILTER_STOP"]
-    summary: "A CanvasLayer autoload on layer 100 fades a ColorRect and blocks the mouse while dark; the caller is another autoload."
+    summary: "A CanvasLayer autoload Fader on layer 100 fades a ColorRect and blocks the mouse while dark; the caller is another autoload that calls Fader by name, because an @export on an autoload stays empty."
     source: {file: references/scene-transitions.md, section: A fade transition}
   - id: pause-overlays
     title: "Overlays that keep the world"
@@ -188,24 +188,4 @@ topics:
     triggers: ["OBJECT_ORPHAN_NODE_COUNT", "print_orphan_nodes"]
     summary: "In debug builds, read the orphan node count after each scene change and print orphans; queue_free on the parent frees its children."
     source: {file: references/scene-transitions.md, section: Leak check after a change}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The section 6 checklist covers only the SKILL.md tree rules. It has no check for the loading, transition, pause or orphan guidance in the two reference files."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The Related skills line names 4 neighbors but not godot-save-load or godot-multithreading, which the reference files depend on for saves and worker threads."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The fade example go_to declares an @export var fader on an autoload with no scene, so nothing assigns fader and fader.fade_out() fails unless the caller sets it in code."
-    target: fade-transition
-  - code: other
-    severity: low
-    detail: "The reference files give GDScript only. SKILL.md gives GDScript and C# for its examples, so a C# project gets no loader or fade code."
-    target: references/scene-loading.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says godot-2d-essentials covers TileMapLayer organization, but SKILL.md itself has no TileMapLayer guidance beyond one level tree line."
-    target: godot-2d-essentials
+findings: []

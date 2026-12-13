@@ -57,6 +57,10 @@ triggers:
     when: "an old game build loads a save with a higher version"
     depth: 2
     source: {file: references/validation-and-recovery.md, section: 2. What the player sees}
+  - phrase: "run the save test matrix before a release"
+    when: "the save code is built or changed and a release is near"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
   - phrase: "NaN or 1e999 in a save field"
     when: "a field check must reject non-finite or out-of-range numbers"
     depth: 2
@@ -255,20 +259,4 @@ scenes:
         needs: [run-review-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Report}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits signed update manifests (reduced TUF), mod allow-lists, Steam auth tickets, replay validation and bans. These are deep branches in shipped-data.md and online.md."
-    target: references/online.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says it targets Godot 4.7 and its proof line names 4.7.2, but Steam, a server and a Windows rename are 'proof: not run', so the Windows rename branch is untested."
-    target: SKILL.md
-  - code: untriggered_step
-    severity: low
-    detail: "The test matrix has 12 rows and the checklist item 16 runs rows 1 to 12, but SKILL.md does not name the matrix in its routing table. Only validation-and-recovery.md holds it."
-    target: references/validation-and-recovery.md
-  - code: near_duplicate
-    severity: low
-    detail: "SKILL.md and references/review-checklist.md both state the rules for atomic write, quarantine and no code from user://. The 2 texts can drift."
-    target: references/review-checklist.md
+findings: []

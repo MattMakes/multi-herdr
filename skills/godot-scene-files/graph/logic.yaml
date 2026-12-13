@@ -69,7 +69,7 @@ scenes:
     steps:
       - id: read-context
         when: "the task starts"
-        do: "Read .agents/godot-project-context.md for the engine version and main scene; for a new project use the version and scene in the brief and say so in DONE:."
+        do: "Read .agents/godot-project-context.md for the engine version and main scene; if it is missing, send QUESTION: to the orchestrator to run the godot-tech-lead teammate; for a new project use the version and scene in the brief and say so in DONE:."
         check: "the engine version and main scene are known"
         report_skip_reason: true
         source: {file: SKILL.md, section: Inputs}
@@ -198,28 +198,14 @@ scenes:
     steps:
       - id: review-checklist
         when: "verification passed"
-        do: "Walk the 8-item review checklist: no editor, unique ids, no typed uid or unique_id, owner set, no forbidden files, clean check, values read back, .uid sidecars committed."
-        check: "all 8 items are true"
+        do: "Walk the 9-item review checklist: no editor, unique ids, no typed uid or unique_id, owner set, no forbidden files, clean check, values read back, .uid sidecars committed, changed scene and resource files committed."
+        check: "all 9 items are true"
         needs: [run-build-verify]
         source: {file: SKILL.md, section: Review checklist}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names only editing and load errors; it omits the UID-on-demand branch and the autoload builder trap in references/worked-example.md."
-    target: references/worked-example.md
-  - code: dead_skill_ref
-    severity: low
-    detail: "SKILL.md says to ask godot-tech-lead when the context file is missing, but godot-tech-lead is a teammate, not a bundled skill, and no skill_link can name it."
-    target: godot-tech-lead
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md names godot-scene-organization only in the References list, with no condition for when to load it."
-    target: godot-scene-organization
-  - code: other
-    severity: low
-    detail: "The skill promises scene_check.gd and read_back.gd as scripts, but they exist only as inline code in references/worked-example.md; the worker must copy them by hand."
-    target: references/worked-example.md
-  - code: missing_finalize
-    severity: low
-    detail: "The review checklist is the last step, but the skill does not say to commit the changed scene files; only the .uid sidecars are named for the commit."
-    target: review-checklist
+      - id: commit-scene-files
+        when: "the review checklist passed"
+        do: "Commit the changed .tscn and .tres files and the new .uid sidecars by path, not with git add -A, and leave the .godot/horch-home/ scripts out unless the task keeps them."
+        check: "git status --short lists no scene, resource or .uid file of this task"
+        needs: [review-checklist]
+        source: {file: SKILL.md, section: Finish}
+findings: []
