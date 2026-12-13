@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-hardsurface-modeling
-source_digest: "sha256:2a704912e1f4529dd1a83e1af62bdeda7a8b13c213df628d0b8f2b19c27adb6f"
+source_digest: "sha256:81f95dd170a25dd1b773a7aa8e6f158bcbe437eb9ab7ce54940e0a233db4d0a4"
 kind: procedure
 intent: >-
   Model hard-surface props in Blender 5.2: pick the mid-poly, high-to-low or
