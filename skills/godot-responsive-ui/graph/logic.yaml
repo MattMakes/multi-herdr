@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-responsive-ui
-source_digest: "sha256:c1d9171c57910ffb0b511f59082eff992fa547bf9325ac01da7c286b7bf76927"
+source_digest: "sha256:860048fcb38010b2ca005896b91462c7a9330fcfc2b5ef7c7036292bd5ffc648"
 kind: reference
 intent: >-
   Reference for making a Godot 4.3+ UI work at many resolutions: base
@@ -90,7 +90,7 @@ topics:
   - id: project-settings
     title: "Project settings for resolution"
     triggers: ["viewport_width", "window/stretch/mode", "Godot 4.7 stretch defaults"]
-    summary: "Set the base viewport to the design size, stretch mode canvas_items and aspect expand; Godot 4.7 new projects default to these, older projects keep disabled and keep."
+    summary: "Set the base viewport to the design size, stretch mode canvas_items and aspect expand; Godot 4.7 new projects default to these, older projects keep disabled and keep. Godot reads the stretch keys once at startup; at runtime set the Window content_scale_* properties, not ProjectSettings."
     source: {file: SKILL.md, section: 1. Project Settings for Resolution}
   - id: stretch-modes
     title: "Stretch mode comparison"
@@ -104,8 +104,8 @@ topics:
     source: {file: SKILL.md, section: 3. Aspect Ratio Handling}
   - id: pixel-art
     title: "Pixel art setup"
-    triggers: ["320x180 base", "Nearest filter", "integer scale"]
-    summary: "Use viewport stretch at the native pixel size, set the default texture filter to Nearest, and compute an integer content_scale_factor from the screen size."
+    triggers: ["320x180 base", "Nearest filter", "integer scale", "stretch scale_mode integer"]
+    summary: "Use viewport stretch at the native pixel size, scale_mode integer with scale 1, and the Nearest default texture filter; in viewport mode content_scale_factor divides the render size, so keep it at 1. A script sets the same Window values at runtime."
     source: {file: references/pixel-art-setup.md, section: Integer Scaling via Script}
   - id: dpi-scaling
     title: "DPI scaling"
@@ -120,7 +120,7 @@ topics:
   - id: safe-area
     title: "Safe-area insets"
     triggers: ["get_display_safe_area", "MarginContainer insets"]
-    summary: "Compute the 4 insets from DisplayServer.get_display_safe_area() and the screen size, then apply them as margin overrides on a root MarginContainer."
+    summary: "On mobile only, compute the 4 insets in screen pixels from DisplayServer.get_display_safe_area() and the screen size, divide them by the stretch scale to get content units, then apply them as margin overrides on a root MarginContainer."
     source: {file: references/mobile.md, section: Safe Area Insets}
   - id: orientation
     title: "Orientation lock"
@@ -144,44 +144,17 @@ topics:
     source: {file: references/adaptive-layouts.md, section: Detecting Resolution Changes}
   - id: testing-resolutions
     title: "Testing multiple resolutions"
-    triggers: ["--resolution", "Test Width/Height", "ultrawide and portrait"]
-    summary: "Test the design resolution, one ultrawide such as 21:9 and one mobile portrait size; --resolution WxH overrides the window size from the command line."
+    triggers: ["--resolution", "window_width_override", "ultrawide and portrait"]
+    summary: "Test the design resolution, one ultrawide such as 21:9 and one mobile portrait size; --resolution WxH overrides the window size from the command line, and display/window/size/window_width_override and window_height_override set it in project.godot."
     source: {file: SKILL.md, section: 8. Testing Multiple Resolutions}
   - id: checklist
     title: "Responsive UI checklist"
     triggers: ["responsive UI review", "responsive UI done"]
-    summary: "15 checks: base size, stretch mode, aspect, pixel-art settings, anchors, tap-target minimum 44x44, size flags, size_changed, safe area, DPI scale, touch events, orientation, keyboard, 3 test sizes and --resolution smoke tests."
+    summary: "15 checks: base size, stretch mode, aspect, pixel-art settings, anchors, tap-target minimum 44x44, size flags, size_changed, safe area, DPI scale, touch events, orientation, keyboard, 3 test sizes, and a --resolution matrix by a person with the headless stretch check in CI."
     source: {file: SKILL.md, section: 9. Checklist}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 1 says ProjectSettings.set_setting on stretch/mode takes effect next frame (C# comment). Changing a project setting at runtime does not rescale a live window; the Window content_scale_mode property does that, as pixel-art-setup.md shows."
-    target: project-settings
-  - code: conflict
-    severity: low
-    detail: "pixel-art-setup.md Project Settings says Stretch Scale = 2, but the integer-scaling script then overwrites content_scale_factor with a computed value, and the SKILL.md table says scale 1. The text does not say which wins."
-    target: pixel-art
-  - code: other
-    severity: low
-    detail: "SKILL.md section 8 names Editor Settings Run Window Placement and a Test Width/Height project setting without giving the project.godot key, unlike section 1 which lists keys."
-    target: testing-resolutions
-  - code: other
-    severity: low
-    detail: "The --resolution commands in section 8 open game windows for a person at the screen. The text says a fleet worker does not run them, but the checklist item 15 asks for --resolution in CI smoke tests without a headless alternative."
-    target: testing-resolutions
-  - code: missing_verify
-    severity: low
-    detail: "Section 9 is a checklist with no runnable check for a worker without a display. The skill gives no headless way to confirm the stretch settings in project.godot."
-    target: checklist
-  - code: other
-    severity: low
-    detail: "mobile.md safe-area code reads the screen size from DisplayServer.screen_get_size() but the safe area is in window coordinates; the skill does not say which space the insets are in on multi-window or scaled displays."
-    target: safe-area
-  - code: unannounced_branch
-    severity: low
-    detail: "The 107-byte description names only stretch modes, aspect ratios, DPI scaling and mobile/desktop adaptation. It omits pixel-art integer scaling, safe-area insets, orientation lock, virtual keyboard and the resolution test matrix."
-    target: references/mobile.md
-  - code: other
-    severity: low
-    detail: "The references keep the SKILL.md section numbers 4, 5, 6 and 7 as headings, so section numbers in a reference do not match its position in its own file."
-    target: references/adaptive-layouts.md
+  - id: headless-stretch-check
+    title: "Headless stretch check"
+    triggers: ["check stretch settings headless", "check_stretch.gd", "no display"]
+    summary: "A SceneTree script compares the stretch keys in ProjectSettings with expected values, prints PASS or FAIL per key and exits 1 on any FAIL; a missing key reads as its default."
+    source: {file: SKILL.md, section: Headless stretch check}
+findings: []

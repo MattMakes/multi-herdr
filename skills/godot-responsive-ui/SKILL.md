@@ -1,6 +1,6 @@
 ---
 name: godot-responsive-ui
-description: Use when handling multiple resolutions — stretch modes, aspect ratios, DPI scaling, and mobile/desktop adaptation
+description: Use when handling multiple resolutions — stretch modes, aspect ratios, pixel-art integer scaling, DPI scaling, mobile/desktop adaptation (touch, safe-area insets, orientation lock, virtual keyboard), adaptive layouts, the resolution test matrix and a headless check of the stretch settings
 ---
 
 # Responsive UI in Godot 4.3+
@@ -23,11 +23,12 @@ Key settings and their `.godot/project.godot` keys:
 | Viewport height | `window/size/viewport_height` | `1080` (or your base design height) |
 | Stretch mode | `window/stretch/mode` | `canvas_items` (most games) |
 | Stretch aspect | `window/stretch/aspect` | `expand` (fill screen) or `keep` (letterbox) |
-| Scale factor | `window/stretch/scale` | `1` (adjust for pixel art integer scaling) |
+| Scale factor | `window/stretch/scale` | `1`. It multiplies the automatic scale, so keep it at `1` for pixel art too |
+| Scale mode | `window/stretch/scale_mode` | `fractional`, or `integer` for pixel art |
 
 > **Godot 4.7+:** Projects **newly created** in Godot 4.7 already default `display/window/stretch/mode` to `canvas_items` and `display/window/stretch/aspect` to `expand` (previously `disabled` / `keep`) — the recommendations above are now the out-of-the-box values. Projects created on older versions are unchanged (the property default is still `disabled`), so set both explicitly when upgrading. See the [4.7 migration guide](https://docs.godotengine.org/en/latest/tutorials/migrating/upgrading_to_godot_4.7.html).
 
-These can also be set at runtime:
+Godot reads the stretch settings once, at startup, and copies them to the root `Window`. A later `ProjectSettings.set_setting()` on a stretch key changes nothing on screen. To change the stretch at runtime, set the `content_scale_*` properties of the window:
 
 **GDScript:**
 
@@ -36,7 +37,8 @@ These can also be set at runtime:
 var viewport_size: Vector2 = get_viewport().get_visible_rect().size
 
 # Change stretch mode at runtime
-ProjectSettings.set_setting("display/window/stretch/mode", "canvas_items")
+get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 ```
 
 **C#:**
@@ -45,8 +47,9 @@ ProjectSettings.set_setting("display/window/stretch/mode", "canvas_items")
 // Read current viewport size
 Vector2 viewportSize = GetViewport().GetVisibleRect().Size;
 
-// Change a project setting at runtime (takes effect next frame)
-ProjectSettings.SetSetting("display/window/stretch/mode", "canvas_items");
+// Change stretch mode at runtime
+GetWindow().ContentScaleMode = Window.ContentScaleModeEnum.CanvasItems;
+GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
 ```
 
 ---
@@ -84,9 +87,9 @@ Set via `Project > Project Settings > Display > Window > Stretch > Aspect` or th
 
 ## 4. Pixel Art Setup
 
-For crisp pixel-art games: `Project Settings → Display → Window → Stretch → Mode = viewport`, base resolution at native pixel size (e.g., 320×180), `Window Size Override = 4×` for editor preview. Use integer scaling to avoid sub-pixel blur.
+For crisp pixel-art games: `Project Settings → Display → Window → Stretch → Mode = viewport`, `Scale Mode = integer`, `Scale = 1`, base resolution at native pixel size (e.g., 320×180), and a window width and height override of 4× the base (1280×720), so the game window opens at a usable size on desktop. Integer scale mode floors the automatic scale to a whole number, so no pixel is blurred.
 
-> See [references/pixel-art-setup.md](references/pixel-art-setup.md) for full project settings, integer-scaling script, nearest-neighbour filter overrides.
+> See [references/pixel-art-setup.md](references/pixel-art-setup.md) for full project settings, the same setup in a script, nearest-neighbour filter overrides.
 
 ---
 
@@ -118,9 +121,9 @@ Anchor presets + Container nodes do most of the work. Use `size_flags_horizontal
 
 ### Editor Preview Sizes
 
-In the editor viewport, use **Editor > Editor Settings > Run > Window Placement** to start the game at specific sizes, or use the viewport size selector in the 2D editor toolbar.
+**Editor > Editor Settings > Run > Window Placement** sets where the game window opens: the editor settings `run/window_placement/rect` and `run/window_placement/rect_custom_position`. These live in the editor settings file, not in `project.godot`.
 
-Add common test sizes under **Project > Project Settings > Display > Window > Size > Test Width/Height** to preview in the editor.
+To start the game window at a test size, set **Project > Project Settings > Display > Window > Size > Window Width Override** and **Window Height Override**. The `project.godot` keys are `display/window/size/window_width_override` and `display/window/size/window_height_override`. A value of `0` uses the viewport size. The override is ignored on iOS, Android and Web.
 
 ### `--resolution` CLI Flag
 
@@ -162,7 +165,7 @@ godot --path /projects/mygame --resolution 1280x720
 - [ ] Base viewport size (`viewport_width` / `viewport_height`) matches the design canvas in the editor
 - [ ] Stretch mode chosen deliberately: `canvas_items` for most games, `viewport` for pixel art
 - [ ] Aspect ratio mode chosen: `expand` unless fixed-layout content requires `keep`
-- [ ] Pixel art games use `viewport` stretch + `Nearest` texture filter + integer `content_scale_factor`
+- [ ] Pixel art games use `viewport` stretch + `Nearest` texture filter + `scale_mode = integer` with `scale = 1`
 - [ ] All HUD `Control` nodes use anchors anchored to the nearest edge, not fixed `position` values
 - [ ] `custom_minimum_size` set on buttons and interactive elements to prevent collapse below tap target size (minimum 44×44 px recommended for mobile)
 - [ ] `size_flags_horizontal` / `size_flags_vertical` set to `SIZE_EXPAND_FILL` on elements that should fill space
@@ -173,4 +176,31 @@ godot --path /projects/mygame --resolution 1280x720
 - [ ] Orientation locked to the correct mode (`SCREEN_LANDSCAPE` / `SCREEN_PORTRAIT`) or `SCREEN_SENSOR` where rotation is intended
 - [ ] Virtual keyboard height queried after show and used to shift UI content upward on mobile
 - [ ] Tested at minimum: design resolution, one ultra-wide (21:9), and one mobile portrait resolution
-- [ ] `--resolution` flag used in CI or playtest scripts to automate multi-resolution smoke tests
+- [ ] A person runs the `--resolution` matrix of section 8 before a release. CI and a worker with no display run the headless stretch check below instead
+
+### Headless stretch check
+
+A worker with no display cannot look at a window, but it can prove the stretch keys in `project.godot`. Save this script as `res://tools/check_stretch.gd`, set `EXPECTED` to the values you chose, and run `godot --headless --path . -s res://tools/check_stretch.gd`. It prints 1 PASS or FAIL line per key and exits 1 on any FAIL. A key that is missing from `project.godot` reads as its default.
+
+```gdscript
+extends SceneTree
+
+const EXPECTED := {
+	"display/window/size/viewport_width": 1920,
+	"display/window/size/viewport_height": 1080,
+	"display/window/stretch/mode": "canvas_items",
+	"display/window/stretch/aspect": "expand",
+	"display/window/stretch/scale_mode": "fractional",
+}
+
+
+func _initialize() -> void:
+	var failed := 0
+	for key: String in EXPECTED:
+		var value: Variant = ProjectSettings.get_setting(key)
+		var ok: bool = typeof(value) == typeof(EXPECTED[key]) and value == EXPECTED[key]
+		print("%s %s = %s" % ["PASS" if ok else "FAIL", key, value])
+		if not ok:
+			failed += 1
+	quit(1 if failed > 0 else 0)
+```

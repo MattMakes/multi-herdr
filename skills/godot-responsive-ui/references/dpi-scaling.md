@@ -5,7 +5,6 @@ Reference for `skills/godot-responsive-ui/SKILL.md` — `content_scale_factor`, 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. DPI Scaling
 
 ### content_scale_factor
 
