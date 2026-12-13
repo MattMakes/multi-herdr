@@ -26,13 +26,21 @@ Apply the phone framing, proof, hero, and brand intro rules in
    token file, or brand colors in the product's CSS. Reuse them (see
    "Reuse existing tokens").
 4. Read `Format` from `PRODUCTION.md`: `short` or `long`. Write `BRIEF.md`.
+   When `PRODUCTION.md` is missing or has no `Format:` line, do not guess:
+   send `QUESTION:` to the orchestrator with the target length and your
+   recommended format, and stop before step 5. Steps 1 to 3 do not need it.
 5. Pick 1 archetype from `references/archetypes.md`. Its format label must
    match `Format`. Its duration range must contain the target duration.
 6. Write 3 directions and render 1 key frame for each (see "Three
-   directions"). Send them to the orchestrator and stop. The orchestrator
-   or the operator picks 1. Write the pick as a `chosen:` line.
+   directions"). Send them to the orchestrator with `horch tell
+   orchestrator` and end your turn. The orchestrator or the operator picks
+   1. The pick arrives as a message from the orchestrator; that message
+   resumes you at step 7. Until it arrives, do not pick, do not poll and do
+   not start step 7. Write the pick as a `chosen:` line.
 7. Write the rest of `DIRECTION.md` for the chosen direction.
-8. Check every number in the "Direction checklist" below. Fix a value
+8. Apply `references/phone-framing.md` to the planned shots and the brand
+   intro (see "Phone framing and brand intro").
+9. Check every number in the "Direction checklist" below. Fix a value
    that fails before you hand off.
 
 ## BRIEF.md
@@ -198,6 +206,24 @@ moves, and how the first 30 s prove the promise of the title.
 | `sfx` | The sound for clicks, key presses, reveals and transitions. Quiet, short, consistent. |
 | `sound_off` | What carries the story with no sound (captions, on-screen text). `short`: assume a feed plays muted. `long`: captions carry the story, and game or product audio and music play under them. |
 
+### Phone framing and brand intro
+
+Write a `## Phone framing` section in `DIRECTION.md` from
+`references/phone-framing.md`:
+
+- For each planned shot: the expected subject width at 1080p (100 px or
+  more), the smallest important label in a 360 px-high view (10 px or
+  more, or a planned `1.5` to `1.6` push-in), and the hero hold after the
+  payoff (2 s to 2.5 s).
+- The total menu and UI footage, scaled from 8 s per 80 s of film.
+- `Brand intro:` the path of the approved intro (5 s to 6 s), or `needed`.
+  When it is `needed`, name it as its own unit in the hand-off, so the
+  orchestrator iterates it with the operator before episode production.
+  A short opens on content: write `Brand intro: none (short)`.
+
+The storyboard gate, the capture sidecar gate and the critic measure these
+values later. This section is the plan they measure against.
+
 ## Reuse existing tokens
 
 When the project has `MOTION.md`, `BRAND.md` or a design-token file, the
@@ -233,10 +259,13 @@ under "Checks".
 - [ ] `long`: the cold open and the first 30 s are described: what moves and how they prove the title's promise.
 - [ ] 3 directions, exactly 1 with depth, each with a key frame PNG and a palette source. 1 `chosen:` line.
 - [ ] `BRIEF.md` has a `Loaded notes:` line.
+- [ ] `## Phone framing` gives each shot's subject width (100 px or more at 1080p), smallest label (10 px or more at 360 px high, or a push-in), the menu and UI total, the hero hold of 2 s to 2.5 s, and a `Brand intro:` line.
 
 ## Hand-off
 
-Send the storyboard phase the paths of `BRIEF.md` and `DIRECTION.md`, the
-archetype name, and any open risk (a product feature that is not ready
-to capture, a missing brand file). Do not write `timeline.json`. That
+Send the hand-off to the orchestrator with `horch tell orchestrator`. The
+orchestrator holds the pick and queues the storyboard phase
+(`video-storyboard`). Send the paths of `BRIEF.md` and `DIRECTION.md`, the
+archetype name, a brand intro marked `needed`, and any open risk (a product
+feature that is not ready to capture, a missing brand file). Do not write `timeline.json`. That
 belongs to `video-storyboard`.

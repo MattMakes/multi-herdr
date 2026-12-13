@@ -103,10 +103,10 @@ scenes:
     steps:
       - id: read-timeline
         when: "the host check passed"
-        do: "Read the scene row of timeline.json and the word times in audio/sync-sheet.json; subtract the scene start_sec for scene time."
+        do: "Read the scene row of timeline.json (id, kind, start_sec, duration_sec) and vo_segments[].words[] of audio/sync-sheet.json, with the fields listed in Inputs; subtract the scene start_sec for scene time."
         check: "each beat has a scene-time start in seconds"
         needs: [check-host-tools]
-        source: {file: SKILL.md, section: Fit the timeline}
+        source: {file: SKILL.md, section: [Inputs, Fit the timeline]}
       - id: list-beats
         when: "the scene times are known"
         do: "List the beats with a start time and a run_time for each animation; round every run_time and wait to a multiple of 1 / fps; keep the table at the top of the scene file and compute waits from it."
@@ -153,14 +153,14 @@ scenes:
         source: {file: SKILL.md, section: Render}
       - id: render-plate
         when: "the stills look right"
-        do: "Run manim render --format png --fps 60 --resolution 1920,1080 --disable_caching --seed 7 --media_dir media; add the transparent option when the plate sits over another layer; never upscale a draft."
+        do: "Run manim render --format png --fps 60 --resolution 1920,1080 --disable_caching --seed 7 --media_dir media; add -t (--transparent) when the plate sits over another layer; never upscale a draft."
         check: "the command exits 0 and a PNG sequence exists"
         needs: [render-stills]
         source: {file: SKILL.md, section: Render}
       - id: place-frames
         when: "the render finished"
-        do: "Find where the installed version wrote the frames from its own output lines and move them to plates/<clip>/; encode with the ffmpeg command of the plate contract."
-        check: "plates/<clip>/ holds the frames and the film has 1 encoder"
+        do: "Find where the installed version wrote the frames from its own output lines and move them to plates/<clip>/f%05d.png; for an opaque plate run the ffmpeg libx264 yuv420p bt709 encode given in SKILL.md (the video-plates contract command) into plates/<clip>.mp4; keep a transparent plate as PNG frames."
+        check: "plates/<clip>/ holds the frames, and plates/<clip>.mp4 exists for an opaque plate, encoded once"
         needs: [render-plate]
         source: {file: SKILL.md, section: Render}
   - id: verify-plate
@@ -232,20 +232,4 @@ scenes:
         needs: [deliver-files]
         report_skip_reason: true
         source: {file: SKILL.md, section: Hand-off}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md names input files timeline.json, audio/sync-sheet.json, MOTION.md and DIRECTION.md and a sidecar key_actions_sec field, but defines none of them. The reader must load video-plates, video-audio and video-direction to learn their shape."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Render section says 'add the transparent option' without naming the flag, so the step cannot run from SKILL.md alone."
-    target: SKILL.md
-  - code: untriggered_step
-    severity: low
-    detail: "The encode of the PNG sequence is delegated to the ffmpeg command of the plate contract; SKILL.md gives no command and no trigger for it, so the place-frames step depends on video-plates."
-    target: SKILL.md
-  - code: near_duplicate
-    severity: low
-    detail: "video-motion and video-webgl also produce animated scenes for the film timeline; the boundary with this skill rests on the When to use list and a 1-line 'not for' rule."
-    target: SKILL.md
+findings: []

@@ -34,7 +34,7 @@ triggers:
   - phrase: "long-form episode or YouTube devlog of 3 to 15 minutes"
     when: "PRODUCTION.md says Format long, or the target duration is 180 s to 900 s"
     depth: 1
-    source: {file: references/archetypes.md, section: 5. Long-form episode}
+    source: {file: references/archetypes.md, section: "5. Long-form episode (long, 180 s to 900 s)"}
   - phrase: "pick a narrative archetype"
     when: "the beat list and hook pattern for the film are not chosen"
     depth: 1
@@ -66,11 +66,11 @@ triggers:
   - phrase: "terminal or CLI capture text size"
     when: "the archetype is the CLI walkthrough and the terminal text must be legible"
     depth: 2
-    source: {file: references/archetypes.md, section: 2. CLI or developer tool walkthrough}
+    source: {file: references/archetypes.md, section: "2. CLI or developer tool walkthrough (short, 30 s to 90 s)"}
   - phrase: "9:16 safe zones and muted social cut"
     when: "the cut is a 9:16 social hook and the sound is off"
     depth: 2
-    source: {file: references/archetypes.md, section: 4. Short social hook cut}
+    source: {file: references/archetypes.md, section: "4. Short social hook cut (short, 15 s to 30 s)"}
 skill_links:
   - type: depends_on
     target: video-storyboard
@@ -123,8 +123,8 @@ scenes:
         source: {file: SKILL.md, section: Order of work}
       - id: read-format
         when: "the request is known"
-        do: "Read Format (short or long) from PRODUCTION.md."
-        check: "Format is exactly short or long"
+        do: "Read Format (short or long) from PRODUCTION.md; when the file or its Format: line is missing, send QUESTION: to the orchestrator with the target length and a recommended format, and stop before the archetype pick."
+        check: "Format is exactly short or long, or a QUESTION: is sent"
         report_skip_reason: true
         source: {file: SKILL.md, section: Order of work}
   - id: write-brief
@@ -178,7 +178,7 @@ scenes:
         source: {file: SKILL.md, section: Three directions}
       - id: send-and-stop
         when: "the key frames exist"
-        do: "Send the 3 directions to the orchestrator and stop; write the chosen: line only after the orchestrator or the operator picks."
+        do: "Send the 3 directions with horch tell orchestrator and end the turn; the orchestrator's message with the pick resumes the work at step 7; until it arrives do not pick, poll or start step 7; write the chosen: line only after the pick."
         check: "the message is sent and no chosen: line exists before the pick"
         needs: [render-key-frames]
         source: {file: SKILL.md, section: Order of work}
@@ -227,11 +227,11 @@ scenes:
         source: {file: SKILL.md, section: Reuse existing tokens}
       - id: apply-phone-framing
         when: "the direction is written and before hand-off"
-        do: "Apply the phone framing, proof, hero and brand intro rules of references/phone-framing.md."
-        check: "DIRECTION.md states the subject size, hook proof, hero hold of 2 s to 2.5 s and intro length that the shots will follow"
+        do: "Write the Phone framing section of DIRECTION.md from references/phone-framing.md: per shot the subject width at 1080p, the smallest label at 360 px high or a planned push-in, and the hero hold; the menu and UI total; and a Brand intro: line with the approved path, needed, or none (short)."
+        check: "the Phone framing section shows each value inside its range (subject 100 px or more, label 10 px or more or a push-in, hero hold 2 s to 2.5 s, menu and UI within 8 s per 80 s) and a Brand intro: line exists"
         needs: [write-archetype-beats]
         report_skip_reason: true
-        source: {file: references/phone-framing.md}
+        source: {file: SKILL.md, section: Phone framing and brand intro}
   - id: verify
     type: VERIFY
     goal: "Check every number of the direction checklist."
@@ -252,33 +252,9 @@ scenes:
     steps:
       - id: send-hand-off
         when: "the checklist passes"
-        do: "Send the paths of BRIEF.md and DIRECTION.md, the archetype name and any open risk to the storyboard phase; do not write timeline.json."
-        check: "the message holds 2 paths, the archetype and the open risks, and no timeline.json exists"
+        do: "Send the hand-off with horch tell orchestrator, which queues video-storyboard: the paths of BRIEF.md and DIRECTION.md, the archetype name, a brand intro marked needed, and any open risk; do not write timeline.json."
+        check: "the orchestrator message holds 2 paths, the archetype and the open risks, and no timeline.json exists"
         needs: [run-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Hand-off}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not mention the long-form format (180 s to 900 s, no voice-over, chapters) or the phone framing, hero and brand intro rules in references/phone-framing.md."
-    target: apply-phone-framing
-  - code: missing_verify
-    severity: low
-    detail: "The phone framing rules say the critic and check_timeline.py check them, but this skill gives no step that shows subject width, label height or hero hold before hand-off."
-    target: apply-phone-framing
-  - code: untriggered_step
-    severity: low
-    detail: "Step 6 stops and waits for the pick, and step 7 resumes after it; the body does not say how the resume is triggered or what to do when no answer arrives."
-    target: send-and-stop
-  - code: other
-    severity: low
-    detail: "The body reads Format from PRODUCTION.md but does not say what to do when PRODUCTION.md is missing or has no Format line."
-    target: read-format
-  - code: other
-    severity: low
-    detail: "The brand intro rule says Iterate it with the operator before episode production, yet this skill has no step or output for the intro; the intro duration is only a critic check."
-    target: apply-phone-framing
-  - code: other
-    severity: low
-    detail: "The Hand-off says send to the storyboard phase, but the orchestrator holds the pick; the body does not say whether the message goes to video-storyboard or to the orchestrator."
-    target: send-hand-off
+findings: []
