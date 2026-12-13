@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-simulation
-source_digest: "sha256:e4d44f0e9568d3bd23d2fc86c9a00a0d07134d7cb78e80324a773f6c60305318"
+source_digest: "sha256:6d5c190ccb5ed37480e0dcbff5a15dea06b117d0cd2d401008a2c0370ec91f18"
 kind: workflow
 intent: >-
   Set up, bake and verify physics simulations in Blender 5.2: Bullet rigid
