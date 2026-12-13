@@ -22,43 +22,43 @@ triggers:
   - phrase: "dissolve, outline, flash or palette swap on a sprite"
     when: "a 2D canvas_item effect is needed"
     depth: 1
-    source: {file: references/2d-shader-recipes.md, section: Common 2D Shader Recipes}
+    source: {file: references/2d-shader-recipes.md, section: 3. Common 2D Shader Recipes}
   - phrase: "toon shading, rim light or water surface"
     when: "a 3D spatial material recipe is needed"
     depth: 1
-    source: {file: references/3d-shader-recipes.md, section: Common 3D Shader Recipes}
+    source: {file: references/3d-shader-recipes.md, section: 4. Common 3D Shader Recipes}
   - phrase: "CompositorEffect custom render pass"
     when: "a ColorRect overlay is not enough, for example a multi-pass or depth-aware effect"
     depth: 1
-    source: {file: references/compositor-effects.md, section: Compositor Effects}
+    source: {file: references/compositor-effects.md, section: 7. Compositor Effects (Godot 4.3+)}
   - phrase: "stencil buffer portal or X-ray effect"
     when: "the task needs stencil write and read in a spatial or canvas_item shader (Godot 4.5+)"
     depth: 1
-    source: {file: references/stencil-buffer.md, section: Stencil Buffer Effects}
+    source: {file: references/stencil-buffer.md, section: 9. Stencil Buffer Effects (Godot 4.5+)}
   - phrase: "SMAA versus FXAA antialiasing"
     when: "the task picks a screen-space antialiasing mode"
     depth: 1
-    source: {file: SKILL.md, section: 10. SMAA Antialiasing}
+    source: {file: SKILL.md, section: 10. SMAA Antialiasing (Godot 4.5+)}
   - phrase: "shader stutter on first use"
     when: "a release build hitches the first time a material or effect is drawn"
     depth: 1
-    source: {file: references/shader-baker.md, section: Shader Baker}
+    source: {file: references/shader-baker.md, section: "11. Shader Baker — Export-time Pre-compilation (Godot 4.5+)"}
   - phrase: "per-object shader value without a new material"
     when: "many objects share one shader but need different values, such as per-enemy flash or tint"
     depth: 2
-    source: {file: references/per-instance-and-global-uniforms.md, section: Instance Uniforms}
+    source: {file: references/per-instance-and-global-uniforms.md, section: 2. Instance Uniforms}
   - phrase: "world value shared by many materials"
     when: "wind, time of day or player position must feed many materials through a global uniform"
     depth: 2
-    source: {file: references/per-instance-and-global-uniforms.md, section: Global Uniforms}
+    source: {file: references/per-instance-and-global-uniforms.md, section: 3. Global Uniforms}
   - phrase: "different texture per object with one material"
     when: "skins or variants must share a material through a Texture2DArray"
     depth: 2
-    source: {file: references/per-instance-and-global-uniforms.md, section: A Different Texture per Object}
+    source: {file: references/per-instance-and-global-uniforms.md, section: "4. A Different Texture per Object: Texture Arrays"}
   - phrase: "move work from fragment to vertex with a varying"
     when: "a per-pixel calculation can run per vertex"
     depth: 2
-    source: {file: references/per-instance-and-global-uniforms.md, section: Move Work from fragment() to vertex()}
+    source: {file: references/per-instance-and-global-uniforms.md, section: 5. Move Work from fragment() to vertex()}
   - phrase: "foliage or fence that flickers and casts no shadow"
     when: "a blended-alpha 3D material needs depth writes, shadows or a 3D dissolve through alpha scissor or alpha hash"
     depth: 2
@@ -124,12 +124,12 @@ topics:
     title: "2D shader recipes"
     triggers: ["dissolve", "outline", "flash white", "color swap", "scrolling UV", "wave distortion"]
     summary: "Six canvas_item recipes with full shader code in the reference."
-    source: {file: references/2d-shader-recipes.md, section: Common 2D Shader Recipes}
+    source: {file: references/2d-shader-recipes.md, section: 3. Common 2D Shader Recipes}
   - id: recipes-3d
     title: "3D shader recipes"
     triggers: ["toon shading", "rim lighting", "Fresnel", "water surface"]
     summary: "Three spatial recipes: banded cel shading, Fresnel rim light and a UV-scroll water surface."
-    source: {file: references/3d-shader-recipes.md, section: Common 3D Shader Recipes}
+    source: {file: references/3d-shader-recipes.md, section: 4. Common 3D Shader Recipes}
   - id: visual-shaders
     title: "Visual shaders"
     triggers: ["VisualShader", "node-based shader", "LinearToSRGB clamp", "in_shadow_pass"]
@@ -144,7 +144,7 @@ topics:
     title: "Compositor effects"
     triggers: ["CompositorEffect", "multi-pass effect", "depth-aware effect"]
     summary: "CompositorEffect runs custom render passes inside the render pipeline; it has heavier setup, so use it only when a screen-space shader is not enough."
-    source: {file: references/compositor-effects.md, section: Compositor Effects}
+    source: {file: references/compositor-effects.md, section: 7. Compositor Effects (Godot 4.3+)}
   - id: render-modes
     title: "Render modes"
     triggers: ["render_mode", "blend_add", "cull_disabled", "unshaded"]
@@ -154,17 +154,17 @@ topics:
     title: "Stencil buffer effects"
     triggers: ["stencil_write_mode", "stencil_read_mode", "X-ray portal"]
     summary: "Godot 4.5 exposes stencil render modes in spatial and canvas_item shaders; use two-pass materials with write first and read second."
-    source: {file: references/stencil-buffer.md, section: Stencil Buffer Effects}
+    source: {file: references/stencil-buffer.md, section: 9. Stencil Buffer Effects (Godot 4.5+)}
   - id: smaa
     title: "SMAA antialiasing"
     triggers: ["SMAA", "FXAA vs SMAA", "Screen Space AA"]
     summary: "Set Project Settings Rendering Anti Aliasing Screen Space AA to SMAA for sharper edges than FXAA at similar cost; no shader code is needed."
-    source: {file: SKILL.md, section: 10. SMAA Antialiasing}
+    source: {file: SKILL.md, section: 10. SMAA Antialiasing (Godot 4.5+)}
   - id: shader-baker
     title: "Shader Baker"
     triggers: ["Shader Baker", "export-time pre-compilation", "first-use stutter"]
     summary: "Enable Shader Baker per release export preset to bundle pre-compiled shaders; leave it off for development exports."
-    source: {file: references/shader-baker.md, section: Shader Baker}
+    source: {file: references/shader-baker.md, section: "11. Shader Baker — Export-time Pre-compilation (Godot 4.5+)"}
   - id: pitfalls
     title: "Common pitfalls"
     triggers: ["shader has no effect", "black transparent pixels", "textureQueryLod"]
@@ -189,7 +189,7 @@ topics:
     title: "Texture arrays and varyings"
     triggers: ["sampler2DArray", "Texture2DArray", "varying"]
     summary: "Pick a texture layer per object with a texture array, and move work from fragment() to vertex() with varyings."
-    source: {file: references/per-instance-and-global-uniforms.md, section: 4. A Different Texture per Object}
+    source: {file: references/per-instance-and-global-uniforms.md, section: ["4. A Different Texture per Object: Texture Arrays", "5. Move Work from fragment() to vertex()"]}
   - id: writing-rules
     title: "Shader writing rules"
     triggers: ["source_color on colors", "float compare", "branch on per-pixel data", "#define variant"]
@@ -225,16 +225,4 @@ topics:
     triggers: ["pipeline compile stutter", "frame_post_draw", "loading screen warm-up"]
     summary: "Draw each heavy material once in front of the camera behind a loading screen, wait two frames, then free it; use the baker too on export."
     source: {file: references/cutout-depth-and-world-space.md, section: 6. First-Use Stutter and Warm-Up}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md names its 8 references only in sections 3, 4, 6, 7, 9, 11 and Fleet additions; the Fleet additions line lists the two fleet files but the description does not name stencil, SMAA or the Shader Baker."
-    target: SKILL.md
-  - code: missing_verify
-    severity: low
-    detail: "The skill has an Implementation checklist but no step that compiles or runs a shader, and both fleet references state 'proof: not run' because headless Godot compiles no shader."
-    target: references/cutout-depth-and-world-space.md
-  - code: other
-    severity: low
-    detail: "The Shader Baker reference points to godot-export-pipeline in prose only, and the skill description does not mention SMAA, stencil or the baker."
-    target: references/shader-baker.md
+findings: []

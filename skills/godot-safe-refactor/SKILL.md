@@ -70,8 +70,12 @@ everything the game did.
    code and the scenario has no kill, add 1 fixed enemy, so kill events enter the proof.
 3. **Remove drift.** Use the same seed, a fixed frame rate and no delta smoothing. Pin every
    timing setting that can vary, for example hit-stop. Make the baseline twice and diff the 2
-   runs. Check: the 2 runs match byte for byte. If they cannot match, record the normal spread
-   and say so in the report. A proof against a noisy reference proves nothing.
+   runs. Check: the 2 runs match byte for byte. If they cannot match, the proof is a range check,
+   not an identity proof: run the base 5 times and record the minimum and the maximum of each
+   compared value. The changed run passes only when each value is inside that range, and the
+   report says that the proof is a range check. If a value differs between 2 base runs by more
+   than 1% of its mean, find the drift source before you change code. A proof against a noisy
+   reference proves nothing.
 4. **Keep an exact base copy.** Extract the base without a git write:
    `git archive HEAD <project dir> | tar -x -C <temp dir>`. A detached worktree also works. For
    a single script, save the old file under a temp path and strip its `class_name` line, so the
@@ -98,6 +102,10 @@ everything the game did.
 11. **When an outcome differs, find the first difference.** Diff the event logs or the telemetry
     to the first line that differs. The first difference names the cause. Later differences are
     only its echo. Use `references/script-first-diff.md`: copy the block into a file.
+12. **Report the proof.** Write the baseline test counts and the final counts, the reference
+    type and its hash before and after, the paired timings of a speed change, the recorded range
+    of a range check, and what the reference does not cover. Check: the report names each
+    reference hash and each test count, and a reader can rerun the proof from it.
 
 ## Find every enforcement site
 

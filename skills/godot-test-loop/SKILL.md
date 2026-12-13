@@ -32,6 +32,7 @@ failure", "this test catches the bug") rests on a run you can repeat, not on a r
 - The suite prints "leaked at exit" or RID leak lines.
 - A big suite breaks on every valid tuning change, or holds tests that assert nothing.
 - A test must drive menus or the player with input.
+- A test needs a draw or a real renderer, so it cannot pass in a headless run.
 - A unit of work is about to report done.
 
 ## When not to use
@@ -124,6 +125,9 @@ The most frequent rows. The full table of 70 rows is in
 
 ## Artifacts to build
 
+The 3 scripts are in "Scripts to copy". The reset hook, the test spot helper and the 3 templates
+are blocks in [artifact-templates.md](references/artifact-templates.md).
+
 - **Test runner** (`run_tests.gd`): a `SceneTree` script; `--filter`, `--list-unchecked`; fails on engine
   errors; counts skips; exits 1 on 0 tests; calls an optional per-file reset hook.
 - **Test base class** (`test_case.gd`): counted asserts, `skip()`, `skip_if_headless()`,
@@ -190,5 +194,8 @@ Smoke test for the GDScript files: see
 - [input-and-route-tests.md](references/input-and-route-tests.md): read it when a test
   drives menus or the player, or a screen shows the wrong state.
 - [finish-gate.md](references/finish-gate.md): read it before a unit reports done.
+- [artifact-templates.md](references/artifact-templates.md): the reset hook, the test spot
+  helper, the baseline report, the audit notes and the allowed-flake list; read it when you
+  build one of them.
 - [pitfalls.md](references/pitfalls.md): the full symptom, cause and fix table; read
   it when a test acts in a way you cannot explain.

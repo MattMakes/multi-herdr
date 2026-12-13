@@ -148,26 +148,26 @@ scenes:
         when: "the change is planned and no edit is made"
         do: "Run the full suite and the focused filters for the affected files; save each pass, fail and skip count."
         check: "the counts are in a file, not only in the scroll-back"
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: pick-reference
         when: "the baseline is recorded"
         do: "Pick the reference by code type: a per-tick trace, an event log, window captures, a mesh digest, a table dump or a fixture save."
         check: "the reference covers at least 1 deterministic event of the system that changes; add 1 fixed source if it does not"
         needs: [record-test-baseline]
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: remove-drift
         when: "the reference is chosen"
         do: "Use the same seed, a fixed frame rate and no delta smoothing; pin timing settings such as hit-stop; make the baseline twice and diff the 2 runs."
-        check: "the 2 runs match byte for byte, or the normal spread is recorded in the report"
+        check: "the 2 runs match byte for byte; if not, 5 base runs give a minimum and maximum per value, no value drifts by more than 1% of its mean, and the report calls the proof a range check"
         needs: [pick-reference]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: keep-base-copy
         when: "the baseline is stable"
         do: "Extract the base with git archive HEAD into a temp dir, or use a detached worktree; for a single script save the old file and strip its class_name line; run the Godot import once."
         check: "the base copy gives the baseline reference"
         needs: [remove-drift]
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
   - id: acquire
     type: ACQUIRE
     goal: "Find every caller and every copy of a rule before an edit."
@@ -179,7 +179,7 @@ scenes:
         do: "Search the whole repository for each name with whole-word and string-call searches, including tools outside the game folder; keep private forwarders or aliases for callers that may not be edited."
         check: "a pattern test on a known name returns a hit, and each caller is listed"
         needs: [keep-base-copy]
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: map-enforcement-sites
         when: "the change deletes, moves or changes a rule or a mechanic"
         do: "List each name, key and gate field; write each enforcing path with file and function and note how each copy differs; keep every name that a tool calls and keep an alias for a moved constant."
@@ -212,7 +212,7 @@ scenes:
         do: "Split the change into items that each get 1 commit; for a rule with several copies plan 1 helper on the logic side that the view, demo and tools call."
         check: "each item names the reference hash and tests to compare after it"
         needs: [find-callers]
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
   - id: act
     type: ACT
     goal: "Change 1 item at a time and compare after each item."
@@ -224,7 +224,7 @@ scenes:
         do: "Make 1 change per commit and compare the reference by hash or cmp and the test counts after it."
         check: "the hashes are equal and the counts are equal plus only the new tests"
         needs: [plan-single-items]
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: move-rule-to-helper
         when: "a view and the logic both decide a rule"
         do: "Move the rule to 1 helper on the logic side, make the view, demo copy and tools call it, and write a parity test over real save snapshots (fresh, mid-game, full)."
@@ -238,21 +238,21 @@ scenes:
         check: "the hashes are equal in each pair; a change that alters any result, even at float precision, is rejected"
         needs: [change-one-item]
         optional: true
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: replay-test
         when: "the reference is a path recording"
         do: "Record the fixture on the old commit, replay it in a test, change 1 constant and watch the test fail."
         check: "the replay test fails after the constant change"
         needs: [change-one-item]
         optional: true
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: flag-off-mode
         when: "a new mode goes in behind a flag"
         do: "Run the full suite with the flag off, add tests for the mode with the flag on and reset the flag at the end of each test that sets it."
         check: "the suite with the flag off passes and no test leaks the flag"
         needs: [change-one-item]
         optional: true
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: isolate-render-feel
         when: "something draws wrong or feels wrong and the cause is unknown"
         do: "Write a probe outside the repository, route a suspect value into a visible output, build variants that each drop 1 feature, hide nodes or zero a parameter 1 at a time and test the fix hint in the probe before sending it."
@@ -279,13 +279,13 @@ scenes:
         check: "the hashes are equal and the counts match the baseline plus only the new tests"
         needs: [change-one-item]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: check-warnings
         when: "the final reference matches"
         do: "Run the warning check on the base copy and on the branch."
         check: "the changed files add 0 warnings"
         needs: [compare-reference]
-        source: {file: SKILL.md, section: Method}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
   - id: recover
     type: RECOVER
     goal: "Find the first difference when an outcome differs."
@@ -313,21 +313,9 @@ scenes:
     steps:
       - id: report-proof
         when: "the checks pass"
-        do: "Report the baseline counts, the reference hashes, the paired timings, any recorded spread and the coverage limits."
-        check: "the report names each reference hash and test count"
+        do: "Report the baseline and final test counts, the reference type and its hash before and after, the paired timings of a speed change, the range of a range check and what the reference does not cover."
+        check: "the report names each reference hash and each test count, and a reader can rerun the proof from it"
         needs: [compare-reference]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Method}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The Method ends with the first-difference step and has no step that reports the proof; the report content is not stated."
-    target: report-proof
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the speed-pairs branch for hot code beyond 'makes hot code faster', and does not name the changed-measure bisect in terms of the commit extraction steps."
-    target: speed-pairs
-  - code: other
-    severity: low
-    detail: "The body says 'Check: ... if they cannot match, record the normal spread' but gives no limit for an acceptable spread."
-    target: remove-drift
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
+findings: []

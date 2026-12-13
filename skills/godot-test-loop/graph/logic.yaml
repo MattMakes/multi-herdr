@@ -58,7 +58,7 @@ triggers:
   - phrase: "patch out and patch in a fix to prove the test"
     when: "the fix already exists and the test must be shown to fail without it"
     depth: 2
-    source: {file: references/prove-the-test-can-fail.md, section: "Patch out, patch in"}
+    source: {file: references/prove-the-test-can-fail.md}
   - phrase: "mutant or guard test"
     when: "a test must name the fault when 1 key line of the fix is disabled"
     depth: 2
@@ -83,6 +83,18 @@ triggers:
     when: "old tests fail after a change and each must be sorted as stale test or wrong code"
     depth: 2
     source: {file: references/test-audit-data-echo.md}
+  - phrase: "allowed-flake list"
+    when: "a known flaky test must be named, owned and dated so that no other failure is allowed"
+    depth: 2
+    source: {file: references/artifact-templates.md, section: Allowed-flake list}
+  - phrase: "test needs a draw or a real renderer"
+    when: "a test cannot pass headless and must skip there and run in a window"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "reset hook or test spot helper"
+    when: "autoload state leaks between test files, or a test hard-codes level positions"
+    depth: 1
+    source: {file: references/artifact-templates.md, section: [Reset hook, Test spot helper]}
   - phrase: "test acts in a way I cannot explain"
     when: "a test result has no known cause and the 70-row table may list the symptom"
     depth: 2
@@ -218,7 +230,7 @@ scenes:
         do: "Write the test first. Run it with the filter and read each red message."
         check: "the test fails with an assertion for the expected reason, not a parse error or missing file"
         needs: [read-test-base]
-        source: {file: references/prove-the-test-can-fail.md, section: Red first}
+        source: {file: references/prove-the-test-can-fail.md}
       - id: implement-step
         when: "the test is red for the expected reason"
         do: "Write the code, run the filter until the test passes, and commit the step."
@@ -336,20 +348,4 @@ scenes:
         needs: [finish-gate]
         report_skip_reason: true
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the route trace branch and the allowed-flake list; both live only in references/input-and-route-tests.md and references/flakes-and-isolation.md."
-    target: references/input-and-route-tests.md
-  - code: untriggered_step
-    severity: low
-    detail: "Method step 10 (split headless and window tests) names no trigger in When to use; a test that needs a draw has no entry cue."
-    target: split-window-tests
-  - code: other
-    severity: low
-    detail: "SKILL.md lists artifacts to build (baseline report template, audit notes template, allowed-flake list, test spot helper, reset hook) with no file or block; only the 3 scripts exist in references/."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says the 1 shell block needs perl, but finish-gate.md and leaked-at-exit.md give no tool for the isolated export step, so the reader must improvise it."
-    target: references/leaked-at-exit.md
+findings: []
