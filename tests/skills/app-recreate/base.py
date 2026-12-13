@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import collections
 import copy
 import functools
 import hashlib
@@ -92,16 +93,26 @@ def public_attrs(case: unittest.TestCase) -> dict:
     return {k: v for k, v in vars(case).items() if not k.startswith("_")}
 
 
+def plain_attrs(case: unittest.TestCase) -> list[tuple[str, str]]:
+    return sorted((k, repr(v)) for k, v in public_attrs(case).items() if plain(v))
+
+
+def helper_names(cls: type) -> set[str]:
+    return {n for n in vars(cls) if not n.startswith(("test_", "__"))}
+
+
+def owner(classes: list[type], name: str) -> str:
+    return next(c for c in classes if name in vars(c)).__qualname__
+
+
 def overrides(case: unittest.TestCase) -> list[tuple[str, str]]:
     own = [c for c in type(case).__mro__ if c not in unittest.TestCase.__mro__]
-    names = [n for c in own for n in vars(c) if not n.startswith(("test_", "__"))]
-    twice = sorted({n for n in names if names.count(n) > 1})
-    return [(n, next(c for c in own if n in vars(c)).__qualname__) for n in twice]
+    counts = collections.Counter(n for c in own for n in helper_names(c))
+    return [(n, owner(own, n)) for n in sorted(counts) if counts[n] > 1]
 
 
 def state_key(case: unittest.TestCase, name: str, args: tuple, kwargs: dict) -> str:
-    attrs = sorted((k, repr(v)) for k, v in public_attrs(case).items() if plain(v))
-    parts = (name, args, sorted(kwargs.items()), sorted(allowed_values().items()), os.getcwd(), attrs,
+    parts = (name, args, sorted(kwargs.items()), sorted(allowed_values().items()), os.getcwd(), plain_attrs(case),
              overrides(case), tree_digest(case.tmp))
     return hashlib.sha256(repr(parts).encode()).hexdigest()
 
