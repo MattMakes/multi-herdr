@@ -348,57 +348,9 @@ gdUnit4Net `gdUnit4.api` 5.0.0 has no `Mock` and no `Spy`. For a test double, wr
 
 ## CLI Commands
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
-
-### GDScript tests only
-
-```bash
-gd \
-  -s addons/gdUnit4/GdUnitRunner.gd \
-  -- \
-  --testsuites res://tests
-```
-
-### C# tests (requires .NET Godot build)
-
-```bash
-gd \
-  -s addons/gdUnit4/bin/GdUnit4CSharpApiLoader.cs \
-  -- \
-  --testsuites res://tests
-```
-
-### Common CLI flags
-
-| Flag                          | Description                                          |
-|-------------------------------|------------------------------------------------------|
-| `--testsuites <path>`         | Path to test directory or specific file              |
-| `--report-dir <path>`         | Output directory for HTML/XML reports                |
-| `--report-count <n>`          | Number of reports to keep (default: 20)              |
-| `--verbose`                   | Verbose output                                       |
-| `--ignore-pause`              | Skip `pause()` calls during CI runs                  |
-
-### Minimal CI invocation
-
-```bash
-# GDScript
-godot --headless \
-  -s addons/gdUnit4/GdUnitRunner.gd \
-  -- \
-  --testsuites res://tests \
-  --report-dir ./reports
-
-# C# (mixed project)
-godot --headless \
-  -s addons/gdUnit4/bin/GdUnit4CSharpApiLoader.cs \
-  -- \
-  --testsuites res://tests \
-  --report-dir ./reports
-```
-
-### Exit codes
-
-| Code | Meaning                  |
-|------|--------------------------|
-| 0    | All tests passed         |
-| 1    | One or more tests failed |
+The current commands, flags and exit codes are in
+[references/running-tests.md](references/running-tests.md), section
+"gdUnit4 CLI". They were measured with gdUnit4 6.2.1 on Godot 4.7.2: the
+runner is `addons/gdUnit4/bin/GdUnitCmdTool.gd`, and a failed test exits 100,
+not 1. The same section covers C# suites, which run through the gdUnit4Net
+`dotnet test` adapter and a `.runsettings` file.

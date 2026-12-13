@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-testing
-source_digest: "sha256:2eebe16855535939de3b0cb0eb0dc440ddec118c1d45684e62ffd4d598a35e39"
+source_digest: "sha256:f0e8a94c772234de656a98ae1ddad35c28f07d35753e59bbe4c65dbad58e33e8"
 kind: reference
 intent: >-
   Reference for tests in Godot 4.3+ projects: choose GUT or gdUnit4, run the
@@ -148,7 +148,7 @@ topics:
   - id: running-and-ci
     title: "Run suites and read exit codes"
     triggers: ["gut_cmdln.gd -gexit", "GdUnitCmdTool.gd", "CI exit code"]
-    summary: "GUT exits 0 on a parse error or no test; gdUnit4 exits 100 for a failure, 101 for orphans, 103 without --ignoreHeadlessMode, 105 for a broken script, so check the log as well as the exit code."
+    summary: "GUT exits 0 on a parse error or no test; gdUnit4 exits 100 for a failure, 101 for orphans, 103 without --ignoreHeadlessMode, 105 for a broken script, so check the log as well as the exit code. SKILL.md Running Tests routes to this file for the CI workflow and gdUnit4Net, and to headless-gut.md for a host with no editor."
     source: {file: references/running-tests.md, section: Running Tests}
   - id: gdunit4net
     title: "gdUnit4Net C# runs"
@@ -237,23 +237,7 @@ topics:
     source: {file: gut-reference.md}
   - id: gdunit4-quick-ref
     title: "gdUnit4 quick reference"
-    triggers: ["auto_free", "mock", "spy", "GdUnitCmdTool flags"]
-    summary: "Lists gdUnit4 install, GDScript and C# lifecycle, memory management, assertions, mocking and CLI flags."
+    triggers: ["auto_free", "mock", "spy"]
+    summary: "Lists gdUnit4 install, GDScript and C# lifecycle, memory management, assertions and mocking; for CLI commands and exit codes it points to the gdUnit4 CLI section of references/running-tests.md."
     source: {file: gdunit4-reference.md}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "gdunit4-reference.md lists exit codes 0 and 1 only, but SKILL.md and references/running-tests.md give 100, 101, 103 and 105 for gdUnit4 6.2.1."
-    target: gdunit4-reference.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The Running Tests section of SKILL.md gives 1 command and no CI steps; the workflow file, gdUnit4Net C# runs and runsettings are only in references/running-tests.md."
-    target: references/running-tests.md
-  - code: other
-    severity: low
-    detail: "gdunit4-reference.md and references/running-tests.md carry the gdUnit4 CLI flags twice; the reference file does not say which is current."
-    target: gdunit4-reference.md
-  - code: other
-    severity: low
-    detail: "SKILL.md lists the headless-gut.md install and run script only under Fleet additions, and the Running Tests section does not point to it for a worker without the editor."
-    target: references/headless-gut.md
+findings: []
