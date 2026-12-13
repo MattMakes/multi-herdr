@@ -3,7 +3,7 @@ thermal erosion, terraces, flattened play areas, slope/height attributes, an aut
 material, and engine exports (16-bit heightmap + RGBA splat map, same grid).
 
 Grid --res is vertices per side: use 2^n + 1 (129, 257, 513, 1025) so heightmaps import 1:1 into
-Unity Terrain / UE Landscape. Attributes ENV_Slope (deg / 90) and ENV_Height (0-1) drive the material
+Unity Terrain, and a UE Landscape recommended size (505, 1009, 2017, 4033) for UE. Attributes ENV_Slope (deg / 90) and ENV_Height (0-1) drive the material
 and blender-environment-kits scatter.py.
 Usage:
   blender -b f.blend -P terrain.py -- [--size 200] [--res 257] [--height 30] [--type fbm|ridged|hills]

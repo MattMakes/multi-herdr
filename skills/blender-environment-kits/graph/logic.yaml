@@ -26,7 +26,7 @@ triggers:
   - phrase: "export scatter world transforms to JSON"
     when: "an engine foliage or instancing system needs instance transforms"
     depth: 2
-    source: {file: scripts/scatter.py, section: run}
+    source: {file: SKILL.md, section: Scatter (scatter.py)}
   - phrase: "terrain erosion, terraces or flattened play area"
     when: "terrain shape needs erosion or a level region"
     depth: 2
@@ -38,7 +38,7 @@ triggers:
   - phrase: "marked JSON and save Blender output"
     when: "a script runs in background Blender or through Python"
     depth: 2
-    source: {file: scripts/_bpyx.py, section: cli}
+    source: {file: SKILL.md, section: One call each}
 skill_links:
   - type: depends_on
     target: blender-core
