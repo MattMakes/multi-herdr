@@ -41,6 +41,9 @@
   ue-world-level-streaming) fix their skill graph findings: new Verify steps
   that send the build to `ue-build-verify`, handoff lines for each Related
   Skill, missing routing rows, and triggers for deep reference sections.
+- 21 bundled skills (the Rust, ddd, schema-design and other fleet
+  engineering skills) fix the gaps their logic graphs found, and
+  `ddd plan` now prints the `--own` paths of each per-context task.
 - `horch skills graph check` exempts a skill from the orchestrator side of
   findability when each teammate that links it has `offered: false`. Every
   bundled skill and built-in teammate is now findable: new triggers for
