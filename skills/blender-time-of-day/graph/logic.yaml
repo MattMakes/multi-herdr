@@ -164,7 +164,7 @@ scenes:
         needs: [run-scene-mood]
         optional: true
         report_skip_reason: true
-        source: {file: references/night-and-moods.md, section: Finishing each mood}
+        source: {file: SKILL.md, section: Rules}
   - id: reason
     type: REASON
     goal: "Choose the volume and engine settings that match the fog."
@@ -193,8 +193,8 @@ scenes:
     steps:
       - id: render-preview
         when: "the environment and practicals are in place"
-        do: "Render a preview with blender-rendering render_batch.py --preset preview, because fog, stars and bloom do not show in the viewport."
-        check: "the preview image shows the intended key light, fog, stars and bloom and no blown or black exposure"
+        do: "Render a preview with blender-rendering scripts/render_batch.py -- --preset preview --frames 1, because fog, stars and bloom do not show in the viewport, and read the warnings of the scene_mood.py result."
+        check: "a mid-grey surface facing the key reads near the preset brightness with no clipped sky or black frame, shadows fall from key.elevation and the heading, fog fades distant objects without hiding the subject, and night or mood renders show the stars, city glow and bloom"
         needs: [run-scene-mood]
         report_skip_reason: true
         source: {file: SKILL.md, section: Rules}
@@ -213,7 +213,7 @@ scenes:
     steps:
       - id: resolve-grade-conflict
         when: "the result says the compositor tree is not ENV_Grade"
-        do: "Rename or remove the foreign compositor tree, or pass --no-grade, then run scene_mood.py again; the script re-run replaces what it made."
+        do: "Keep the foreign tree, run with --no-grade and add the mood's glare, color balance and saturation nodes to it in the Grade order of references/night-and-moods.md; or, if the user agrees, note its name, set scene.compositing_node_group = None and run scene_mood.py again to get ENV_Grade."
         check: "the result has no compositor warning, or the report says the grade was skipped on purpose"
         needs: [run-scene-mood]
         optional: true
