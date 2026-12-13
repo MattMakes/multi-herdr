@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-sound-design
-source_digest: "sha256:6fba5c7715f624af64e6d3c1c426b2de9e30f8bd86144300c0acc32dce4e411a"
+source_digest: "sha256:462b5fec87152ef3eb22df0be75cfe00bd34373d12f438a9a1b204b4caca7f39"
 kind: workflow
 intent: >-
   Decide what a Godot 4.7 feedback sound is and how loud, how long and how
@@ -99,9 +99,10 @@ skill_links:
     target: godot-testing
     when: ["the map contract test is added"]
     reason: "godot-testing runs the contract test of the sound map."
-  - type: similar_to
+  - type: composes_with
     target: godot-game-audio
-    reason: "godot-game-audio also makes, wires and measures Godot audio by numbers, with seeded procedural effects."
+    when: ["the project already has the godot-game-audio generator and file report", "the played mix or music sets must be measured"]
+    reason: "godot-game-audio owns the project audio pipeline (seeded generator, file report, played-mix measure, music sets); this skill owns the feedback rules and checks that pipeline's output against rules 2, 6, 7 and 11."
   - type: similar_to
     target: audio-review
     reason: "audio-review scores WAV files by ear; this skill audits rules by measured values."
@@ -114,8 +115,8 @@ scenes:
     steps:
       - id: choose-loudness-target
         when: "the task starts"
-        do: "Use -24 LUFS for TV and speakers or -18 LUFS for handheld and laptop; when the task names no platform, use -18 LUFS and send 1 QUESTION: that names the -24 LUFS option."
-        check: "the target is written and the QUESTION: was sent when the platform was unnamed"
+        do: "Use -24 LUFS for TV and speakers or -18 LUFS for handheld and laptop; when the task names no platform, use -18 LUFS and ask once about the -24 LUFS option: a QUESTION: to the orchestrator in a fleet run, else a question at the top of the report to the user."
+        check: "the target is written and the question was asked when the platform was unnamed"
         source: {file: SKILL.md, section: Report}
       - id: list-events-and-rates
         when: "the work is a new sound set"
@@ -155,7 +156,7 @@ scenes:
         source: {file: references/feedback-design.md, section: 2. Length by event rate}
       - id: synthesize-files
         when: "the cues are designed"
-        do: "Write the synthesis script, render the files and commit both."
+        do: "When the project has no generator, write the synthesis script, render the files and commit both; when it has the godot-game-audio generator, use it."
         check: "2 runs of the script give byte-identical files"
         needs: [design-feedback-sounds]
         source: {file: references/synthesis.md, section: "2. Recipes: recipes.py"}
@@ -232,20 +233,10 @@ scenes:
         needs: [run-contract-test, measure-assets]
         report_skip_reason: true
         source: {file: SKILL.md, section: Report}
-findings:
-  - code: near_duplicate
-    severity: medium
-    detail: "godot-game-audio also covers seeded procedural effects, a file report and loudness numbers; neither skill names the other or says which one owns synthesis."
-    target: godot-game-audio
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: the map contract test, the LatencyProbe, the press-to-ear flash test, combo escalation and mix capture."
-    target: references/event-sound-map.md
-  - code: other
-    severity: low
-    detail: "The workflow tells the agent to send QUESTION: to the orchestrator, which only works in a fleet run; outside a fleet there is no target for it."
-    target: SKILL.md
-  - code: missing_finalize
-    severity: low
-    detail: "The Workflow section names no commit or hand-off step after the review; only the Report section ends the work."
-    target: SKILL.md
+      - id: commit-and-hand-off
+        when: "the report is written"
+        do: "Commit the sound files, the synthesis script, the bus layout and the map in 1 commit, then hand the report to whoever gave the task."
+        check: "git log shows the commit and the report went to the task giver"
+        needs: [write-report]
+        source: {file: SKILL.md, section: Workflow}
+findings: []

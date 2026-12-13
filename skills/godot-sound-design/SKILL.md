@@ -12,6 +12,15 @@ This skill decides **what** a feedback sound is and **how loud, how long and
 how fast** it plays. `godot-audio-system` owns the engine side: players, the
 bus API, pools, music. Read both when you build the sound of a game.
 
+`godot-game-audio` also makes seeded procedural sound effects, reports on the
+files and measures loudness. The split: that skill owns the project audio
+pipeline (the generator, the file report, the played-mix measure, music
+sets), and this skill owns the feedback rules, their pass marks, the latency
+budget, the event-to-sound map and the review. When the project already has
+the `godot-game-audio` generator and report, keep them and check their output
+against rules 2, 6, 7 and 11 here. Use `references/synthesis.md` only when
+the project has no generator yet.
+
 ## What the research shows
 
 Each rule carries a tag: **research** (a study supports it), **standard** (a
@@ -86,11 +95,16 @@ review.
 latency, loudness and masking, repetition, taste. Measure again after each
 change, and record the before and after values.
 
+**Finish.** Commit the sound files, the synthesis script, the bus layout and
+the map in 1 commit. Then write the report below and hand it to whoever gave
+you the task.
+
 ## Other skills own these parts
 
 | Need | Skill |
 | --- | --- |
 | Players, bus API, voice pool code, music, spatial audio, settings sliders | `godot-audio-system` |
+| The project audio pipeline: seeded generator, file report, played-mix measure, music sets | `godot-game-audio` |
 | The event bus that the sound director listens to | `godot-event-bus` |
 | `SoundCue`, `SoundMap` and `RewardTiers` as data resources | `godot-resource-pattern` |
 | Visual feedback that matches the sound (flash, shake, particles) | `godot-particles-vfx`, `godot-tween-animation` |
@@ -109,6 +123,7 @@ change, and record the before and after values.
 
 Report each rule as a row with the measured value and the pass mark. Write
 "not run" with the reason for a check you did not run. When a task does not
-say the platform, use the -18 LUFS handheld target, and send 1 `QUESTION:` to
-the orchestrator that names the -24 LUFS option. Do not wait for the answer
-before you continue.
+say the platform, use the -18 LUFS handheld target and ask once about the
+-24 LUFS option. In a fleet run, send 1 `QUESTION:` to the orchestrator.
+Outside a fleet, put the question at the top of the report to the user. Do
+not wait for the answer before you continue.
