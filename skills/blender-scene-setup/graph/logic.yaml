@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-scene-setup
-source_digest: "sha256:bafa0d94bcee427adedb86e4ee285f679e95b0adbf8cfb90901d648a437706ae"
+source_digest: "sha256:d2ac752638c66125da0b6892b717e6ca9092eb0c630f95fc007d6b0dcfa7b331"
 kind: procedure
 intent: >-
   Set up and audit a Blender scene to studio standard: run scripts/scene_audit.py,
@@ -58,7 +58,7 @@ triggers:
 skill_links:
   - type: depends_on
     target: blender-core
-    reason: "the body states that the execution model and verification steps are in blender-core."
+    reason: "the body loads blender-core before step 1 when the worker does not yet know how to run a skill script or read its @@JSON@@ line."
   - type: composes_with
     target: blender-export-pipelines
     reason: "step 2 keeps unit scale 1.0 because the exporters handle the engine conversion."
@@ -182,19 +182,15 @@ scenes:
         needs: [purge-and-paths]
         report_skip_reason: true
         source: {file: SKILL.md, section: Procedure}
-findings:
-  - code: dead_command_ref
-    severity: low
-    detail: "scripts/_bpyx.py names run_in_blender.py, shared/_bpyx.py and tools/sync_shared.py; none ships in this skill, so the references dead-end."
-    target: run-audit
-  - code: missing_finalize
-    severity: low
-    detail: "The procedure ends at the re-audit; it gives no step to save the .blend or to report the final audit result to the caller."
-    target: reaudit
-  - code: untriggered_step
-    severity: low
-    detail: "Collection Exporters, link and override, and asset library setup sit in reference sections outside the numbered procedure, so no step tells the worker when to use them."
-    target: define-exporters
-  - code: other
-    severity: low
-    detail: "The body says the execution model and verification steps are in blender-core but gives no condition for loading it before the first step."
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the cleaned file and report the result to the caller."
+    entry_conditions: ["the re-audit passed"]
+    exit_conditions: ["the .blend is saved and the caller has the path, the final issues list and a reason for each remaining issue"]
+    steps:
+      - id: save-and-report
+        when: "the re-audit passed"
+        do: "Re-run scripts/scene_audit.py with --save out.blend, or save in the live session, and report the saved path, the final issues list and the reason for each remaining issue."
+        check: "the JSON line has saved set to the path, and the report lists every remaining issue with a reason"
+        needs: [reaudit]
+        source: {file: SKILL.md, section: Procedure}

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-rendering
-source_digest: "sha256:0df0822ae9e34d49e3a33532d1641dfb32a42e273108532aa8b5624f9e192fba"
+source_digest: "sha256:8bf03acbbf72d96548531b03e36410432a6bc91af6d35076a37459dd3003822b"
 kind: procedure
 intent: >-
   Render a Blender 5.2 scene to stills, animations, turntables or multi-camera
@@ -111,9 +111,17 @@ scenes:
       - id: run-render-batch
         when: "the options are chosen"
         do: "Run scripts/render_batch.py -- with --engine, --preset, --res, --out, --format and --frames or --cameras."
-        check: "the script prints @@JSON@@ with files and sec_per_image"
+        check: "the script prints @@JSON@@ with ok true, files and sec_per_image, and every path in files exists"
         needs: [choose-engine, check-camera]
         source: {file: SKILL.md, section: One call}
+      - id: enable-passes
+        when: "the format is EXR_MULTI and the comp needs passes"
+        do: "Before render_batch.py, turn on the view layer passes with --python-expr: use_pass_z, use_pass_mist, use_pass_ambient_occlusion, use_pass_cryptomatte_object and cycles.denoising_store_passes."
+        check: "the EXR holds the Depth, Mist, Ambient Occlusion, CryptoObject and Denoising layers"
+        needs: [choose-engine]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output formats}
       - id: build-compositor
         when: "the render needs post effects in the compositor"
         do: "Create a CompositorNodeTree, assign it to scene.compositing_node_group, link Render Layers to the Group Output and set options through input sockets."
@@ -186,19 +194,3 @@ scenes:
         needs: [verify-output]
         report_skip_reason: true
         source: {file: scripts/render_batch.py, section: run}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md says Cycles 512 spp for final but gives the product preset only 1024 spp and a 0.005 threshold in the script; the body states the threshold as 0.01 for final and does not give the product threshold."
-    target: run-render-batch
-  - code: untriggered_step
-    severity: low
-    detail: "The EXR_MULTI pass list (Denoising Data, Cryptomatte, AO, Mist, Z) is named but no step enables the passes; render_batch.py sets the format and does not add passes."
-    target: run-render-batch
-  - code: other
-    severity: low
-    detail: "scripts/_bpyx.py says run_in_blender.py parses its output line; that script lives in blender-core and the body names no command to run it."
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the 5.0 compositor API or the CLI farm branch, which sit deep in the body."
-    target: build-compositor

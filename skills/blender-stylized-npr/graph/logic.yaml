@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-stylized-npr
-source_digest: "sha256:e9a7fcc15acaff8c598821894babd6973f92193ba2afb6b59ba51c4e5d3026bf"
+source_digest: "sha256:e7cb4cbb6de165adc8b358b2f9030479a45425944302a8961f2aede484553eb8"
 kind: procedure
 intent: >-
   Give Blender 5.2 meshes a reversible stylized look with scripts/toon_setup.py:
@@ -109,6 +109,14 @@ scenes:
         needs: [scope-targets]
         optional: true
         source: {file: SKILL.md, section: Outlines (pros use several at once)}
+      - id: enable-freestyle
+        when: "the chosen outline method is Freestyle"
+        do: "Run blender -b f.blend --python-expr that sets render.use_freestyle, line_thickness_mode ABSOLUTE, line_thickness and view_layers[0].use_freestyle, then saves."
+        check: "the reopened file has render.use_freestyle and view_layers[0].use_freestyle both true"
+        needs: [pick-outline]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Outlines (pros use several at once)}
   - id: act
     type: ACT
     goal: "Run toon_setup.py and add the optional face, hair and Grease Pencil work."
@@ -164,11 +172,19 @@ scenes:
         source: {file: scripts/toon_setup.py, section: run}
       - id: test-render
         when: "the look is applied"
-        do: "Render one frame with view transform Standard and check the bands, outline width and shadow tint."
-        check: "the render shows hard bands, a colored shadow tint and a closed outline"
+        do: "Render one frame with blender-rendering render_batch.py --preset preview --frames 1 (EEVEE for --lighting scene) and open the PNG."
+        check: "the JSON lists every target material and view_transform Standard, the render shows 2 or 3 flat bands, a tinted shadow and a continuous outline, and a render after --remove matches the render before the setup"
         needs: [read-result]
         report_skip_reason: true
-        source: {file: SKILL.md, section: toon_setup.py}
+        source: {file: SKILL.md, section: Verify}
+      - id: set-scene-lighting
+        when: "the lighting mode is scene"
+        do: "Set a dim, uniform world strength, 1 key light and at most 1 rim light yourself, because toon_setup.py changes no world, bloom, AO or light, then render again."
+        check: "the second render keeps the flat bands without bloom or AO smearing them"
+        needs: [test-render]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
   - id: recover
     type: RECOVER
     goal: "Fix a wrong look or restore the original materials."
@@ -214,24 +230,3 @@ scenes:
         needs: [test-render]
         optional: true
         source: {file: scripts/_bpyx.py, section: cli}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the SDF face shadow texture, the Grease Pencil 5.x API, the --remove restore and the KHR_materials_unlit export branches."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The body names blender-core, blender-pbr-materials and blender-texturing in prose but does not name blender-export-pipelines, which owns the engine export rules."
-    target: blender-export-pipelines
-  - code: untriggered_step
-    severity: low
-    detail: "The Freestyle method has a table row with 2 properties to set but no flag or script step to set them."
-    target: pick-outline
-  - code: missing_verify
-    severity: low
-    detail: "The body gives no verification step; only the Gotchas hint at what a correct render looks like."
-    target: test-render
-  - code: other
-    severity: low
-    detail: "The Gotchas say to use one key light and a dim world, but toon_setup.py does not check the world strength or add a rim light."
-    target: SKILL.md

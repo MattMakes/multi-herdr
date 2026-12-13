@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-retopology-uv
-source_digest: "sha256:49be6ea4c9813c2ef74ab7aa1d3e16651d0fa77f84f0dd8a34ed6901fd0412e0"
+source_digest: "sha256:fec9c75ec7cff065dc1e3cc18e9619abeb0a55cf8040e951f4633e5a7483eb05"
 kind: workflow
 intent: >-
   Turn a sculpt, scan or AI-generated mesh into a game mesh and prepare its UVs
@@ -136,7 +136,7 @@ scenes:
       - id: manual-retopo
         when: "the mesh deforms (hero character)"
         do: "Make a new mesh with a Shrinkwrap modifier (PROJECT, target the sculpt), snap with FACE_PROJECT and use_snap_project, and follow the edge flow rules (3 loops at joints, poles on stiff regions)."
-        check: "joints have 3 loops, rings surround the eyes and mouth, and no poles sit in bending areas"
+        check: "the bmesh count reports 0 n-gons and no pole coordinate in a bending area, and a wire review_shots sheet shows 3 loops per joint and 3 or more rings around the eyes and mouth"
         needs: [pick-route]
         optional: true
         source: {file: SKILL.md, section: Edge flow rules for deforming meshes}
@@ -160,7 +160,7 @@ scenes:
         source: {file: SKILL.md, section: UVs}
       - id: straighten-islands
         when: "islands are rectangular and trims or pixel grids must line up"
-        do: "Straighten the islands with Follow Active Quads in a live Blender session."
+        do: "Make the active face a UV rectangle, then run bpy.ops.uv.follow_active_quads(mode=\"LENGTH_AVERAGE\"); headless, set bm.faces.active and call bmesh.update_edit_mesh first."
         check: "rectangular islands have straight edges aligned to the UV axes"
         needs: [unwrap]
         optional: true
@@ -239,25 +239,8 @@ scenes:
     steps:
       - id: save-result
         when: "the checks pass"
-        do: "Pass --save out.blend to the script run, or save in the live session."
-        check: "the output .blend exists and holds <name>_low with its UV maps"
+        do: "Pass --save out.blend to the script run, or save in the live session, then reopen out.blend in a new process and run texel_density.py on <name>_low; export with blender-export-pipelines."
+        check: "the reopened file reports px_per_m near the target for <name>_low and no 'no UV map' error"
         needs: [measure-density]
         report_skip_reason: true
-        source: {file: scripts/uv_pack.py, section: run}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the edge flow rules, the density targets, UDIMs, trim sheets or Roblox; they appear only in SKILL.md sections."
-    target: special-uvs
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md gives no save or export step; --save appears only in the script usage lines."
-    target: save-result
-  - code: missing_verify
-    severity: low
-    detail: "The manual retopo path has no check for loop counts or poles; the body gives rules but no measurement."
-    target: manual-retopo
-  - code: other
-    severity: low
-    detail: "Follow Active Quads works in a live session only; the body gives no headless alternative."
-    target: straighten-islands
+        source: {file: SKILL.md, section: UVs}

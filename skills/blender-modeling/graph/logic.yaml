@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-modeling
-source_digest: "sha256:3f48dd75df32c1a5951031824bec64268d7beb334ded8fb4681c19194a91bac9"
+source_digest: "sha256:19d3101210341ce3e1a8ba0285d71296a5c4a573f3b94b3ae4e895d3472b9fdf"
 kind: workflow
 intent: >-
   Build game-mesh geometry in Blender by script before export: model to the
