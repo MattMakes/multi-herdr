@@ -35,6 +35,10 @@ triggers:
     when: "the series needs a 15 s to 30 s social vertical script"
     depth: 2
     source: {file: references/script-format.md, section: Packaging}
+  - phrase: "add a new cut to every episode, for example a Steam or vertical cut"
+    when: "the operator asks for a cut that the episodes do not have yet"
+    depth: 1
+    source: {file: SKILL.md, section: "7. Update a series"}
   - phrase: "check a script against the video rules"
     when: "a script needs the audience, logo, narration budget or accuracy rules"
     depth: 2
@@ -175,11 +179,17 @@ scenes:
         needs: [mark-approved]
         optional: true
         source: {file: SKILL.md, section: "6. Render"}
-      - id: render-cuts
-        when: "episodes are approved"
-        do: "Follow orchestrate references/video-pipeline.md; 1 cut is 1 production; put script path, cut, Format, aspect, call to action and voice in each request."
-        check: "each production request holds those 6 items"
+      - id: check-format
+        when: "episodes are approved and before the first production starts"
+        do: "Compare each cut's target length in its script with the series Format: short 15 s to 90 s, long 180 s to 900 s and 16:9, social vertical 15 s to 30 s; send a failing script back as a fix ticket."
+        check: "every cut's target length is inside its range"
         needs: [mark-approved]
+        source: {file: SKILL.md, section: "6. Render"}
+      - id: render-cuts
+        when: "episodes are approved and their cuts pass the Format check"
+        do: "Follow orchestrate references/video-pipeline.md from wave 0: queue 1 video-producer, which loads video-produce; 1 cut is 1 production; with 2 or more productions ask for workflow batch, 1 manifest gated by validate_batch.py; put script path, cut, Format, aspect, call to action and voice in each request."
+        check: "each production request holds those 6 items, and a render of 2 or more productions has 1 batch manifest that validate_batch.py passes"
+        needs: [check-format]
         source: {file: SKILL.md, section: "6. Render"}
       - id: short-cut-exception
         when: "a short social main cut opens with the studio logo intro"
@@ -228,20 +238,4 @@ scenes:
         needs: [record-rendered-cuts]
         report_skip_reason: true
         source: {file: SKILL.md, section: Done means}
-findings:
-  - code: other
-    severity: low
-    detail: "Step 6 names the orchestrate file references/video-pipeline.md and the video-* skills without naming one entry skill; the exact rendering skill (video-produce or a video-* teammate) is not stated."
-    target: render-cuts
-  - code: untriggered_step
-    severity: low
-    detail: "The unnamed 'batch workflow' for 2 or more productions in step 6 has no trigger condition or command in the body."
-    target: render-cuts
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names new series, new episodes and changes, but not the add-a-cut and series-wide rule-change branches of step 7."
-    target: route-update
-  - code: missing_verify
-    severity: low
-    detail: "The body has no check that the series Format (short or long) matches the cut lengths before render; only the script checks of step 4 cover length."
-    target: check-scripts
+findings: []

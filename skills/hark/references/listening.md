@@ -65,7 +65,8 @@ engine, vehicle) is a warning sign.
 
 Trust order: measurements, then verdicts, z values and probabilities. Never report a cosine as a confidence. For
 critique, loudness follows web delivery practice: true peak <= -1 dBTP for a master, <= 0 dBTP for decoded AAC or MP3
-(which already includes codec overshoot).
+(which already includes codec overshoot). These are pass limits, not mastering targets: the `video-audio` skill
+masters its WAV to -2 dBTP, so the encoded AAC stays at or under -1 dBTP and passes both limits.
 
 ## Writing queries
 

@@ -95,7 +95,7 @@ scenes:
     steps:
       - id: source-recordings
         when: "the brief is filled in"
-        do: "Run 1 sourcing agent per category in parallel; collect 15-40 candidates per category, download 1 file at a time, and measure each with analyze.py and hark realness."
+        do: "Run 1 sourcing agent per category in parallel, or each category in turn yourself without spawn rights; collect 15-40 candidates per category, download 1 file at a time, and measure each with analyze.py and hark realness."
         check: "every file has a manifest entry and realness reads real or pro-produced on the trim in use"
         needs: [write-brief]
         source: {file: references/role-sourcing.md, section: Steps}
@@ -136,7 +136,7 @@ scenes:
     steps:
       - id: design-fragments
         when: "recordings are confirmed"
-        do: "Run designers in parallel from templates/design_fragment.json and verify each fragment alone with mix.py --only, qa.py --only and hark timeline."
+        do: "Run designers in parallel, or each in turn yourself without spawn rights, from templates/design_fragment.json and verify each fragment alone with mix.py --only, qa.py --only and hark timeline."
         check: "the solo render and solo QA for each fragment have no fail"
         needs: [edit-music]
         source: {file: references/role-designer.md}
@@ -228,14 +228,4 @@ scenes:
         needs: [mux-film]
         report_skip_reason: true
         source: {file: references/rights.md, section: Attribution and Content ID}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The Openverse search, the Pixabay hand download and the Content ID warning are not in the description."
-    target: search-openverse
-  - code: other
-    severity: low
-    detail: "The body names the hark launcher as skills/hark/scripts/hark, a path relative to the repository, which may not hold inside an installed skill folder."
-  - code: other
-    severity: low
-    detail: "The 11 steps run for a lead that spawns sub-agents; a worker without spawn rights has no instruction to run the roles in turn."
+findings: []

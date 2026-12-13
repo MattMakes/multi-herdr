@@ -129,28 +129,39 @@ approved episode to `approved`.
 
 ## 6. Render
 
-Follow `references/video-pipeline.md` of the `orchestrate` skill. That recipe
-and the `video-*` skills own every production rule. This step adds only what
-the recipe cannot know:
+Follow `references/video-pipeline.md` of the `orchestrate` skill
+(`horch skills read orchestrate references/video-pipeline.md`). The entry is
+wave 0 of that recipe: 1 `video-producer` teammate, which loads the
+`video-produce` skill and runs the waves. That recipe and the `video-*` skills
+own every production rule. This step adds only what the recipe cannot know:
 
 1. 1 cut is 1 production. An episode with a social main, a social vertical and
    a Steam cut is 3 productions. The social vertical is produced from the
-   vertical cutdown script. Use the `batch` workflow for 2 or more.
-2. Put in each production request: the script path, the cut, the `Format`, the
+   vertical cutdown script. When this render has 2 or more productions, ask
+   the `video-producer` for workflow `batch` (section "Batch" of the recipe):
+   it writes 1 manifest with 1 film per production and gates it with
+   `validate_batch.py` of `video-produce`. With 1 production, use the
+   workflow that fits the cut.
+2. Before the first production starts, check each cut against the series
+   `Format`. Check: every main cut's target length in its script is inside
+   the `Format` range (`short` 15 s to 90 s, `long` 180 s to 900 s and
+   `16:9`), and every social vertical cut is 15 s to 30 s. Send a script that
+   fails back as a fix ticket, as in step 4.
+3. Put in each production request: the script path, the cut, the `Format`, the
    aspect, the call to action and the voice. The producer then asks the
    operator nothing twice.
-3. Gate 2 is the script approval that the recipe needs. Its claims check still
+4. Gate 2 is the script approval that the recipe needs. Its claims check still
    runs: an `[inferred]` flag is not evidence, so verify the claim or cut it.
-4. Build the studio logo intro once, as its own unit, before the first social
+5. Build the studio logo intro once, as its own unit, before the first social
    main cut. A Steam cut needs the studio logo as a still. When
    `devblog/00-index.md` names an approved intro or still, reuse that file.
    Record a new one there.
-5. A `short` social main cut opens with the studio logo intro by operator
+6. A `short` social main cut opens with the studio logo intro by operator
    decision. Before critic round 1, write 1 line yourself in that production's
    `qa/accepted-exceptions.md`: the operator's rule replaces the check that a
    short opens on content. A social vertical cut and a Steam cut get no such
    line: they open on gameplay.
-6. After the critic passes a cut, add it to `Rendered cuts` of its episode.
+7. After the critic passes a cut, add it to `Rendered cuts` of its episode.
    Deliver the masters as the recipe says.
 
 ## 7. Update a series

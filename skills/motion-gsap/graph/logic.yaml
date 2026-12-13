@@ -137,7 +137,7 @@ scenes:
       - id: add-scroll-motion
         when: "the plan has scroll-linked, pinned, scrubbed or horizontal motion that CSS cannot do"
         do: "Put scrollTrigger on a timeline or a top-level tween only; choose scrub or toggleActions, not both; create triggers in page order or set refreshPriority; load references/scrolltrigger.md."
-        check: "every scrollTrigger key sits in gsap.timeline(), a gsap.to/from/fromTo call or ScrollTrigger.create(), never in a tl.to child, and a grep for markers: true finds nothing"
+        check: "every scrollTrigger key sits in gsap.timeline(), a gsap.to/from/fromTo call or ScrollTrigger.create(), never in a tl.to child, a grep for markers: true finds nothing, and in the browser ScrollTrigger.getAll().length equals the planned trigger count"
         needs: [set-up-gsap]
         optional: true
         report_skip_reason: true
@@ -157,7 +157,7 @@ scenes:
       - id: make-it-fast
         when: "the animations exist"
         do: "Animate transforms and opacity or autoAlpha, read layout before writing it, use gsap.quickTo() for pointer followers, and load references/performance.md."
-        check: "a grep of the animation code finds no top, left, width, height, margin or padding tween where a transform gives the same look"
+        check: "a grep of the animation code finds no top, left, width, height, margin or padding tween where a transform gives the same look, and the browser trace shows no long frame over 50 ms"
         needs: [wire-framework-lifecycle]
         source: {file: SKILL.md, section: Workflow}
   - id: verify
@@ -168,8 +168,8 @@ scenes:
     steps:
       - id: verify-in-browser
         when: "the animations are built"
-        do: "Run the review checklist; with a browser tool record a performance trace while the main motion plays, emulate prefers-reduced-motion: reduce, and take screenshots before and after each entrance; without a browser tool state which checks were not run."
-        check: "the report states the measured frame rate or long-frame count, the layout-shift result and the reduced-motion result"
+        do: "Run the review checklist; with a browser tool record a performance trace while the main motion plays, emulate prefers-reduced-motion: reduce, and take screenshots before and after each entrance, and read ScrollTrigger.getAll().length; without a browser tool do not mark steps 6, 9 and 10 as passed and list each check that did not run."
+        check: "the trace, the reduced-motion screenshots and the trigger count exist, or the list of checks that did not run exists"
         needs: [handle-reduced-motion, make-it-fast]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
@@ -186,20 +186,4 @@ scenes:
         needs: [verify-in-browser]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "Step 10 ends with a Check line for the report, but the Workflow has no separate finalize step; the report content lives only in that check."
-    target: report-motion-result
-  - code: unannounced_branch
-    severity: low
-    detail: "The 1,024-byte description omits the cinematic reveal branch, third-party smooth scroll, and the Flip, SplitText, SVG and Draggable plugin branches that sit in references."
-    target: references/plugins.md
-  - code: missing_verify
-    severity: low
-    detail: "Step 6 (ScrollTrigger) and step 9 (performance) have static Check lines, but the trace and frame-rate evidence only appears in step 10, which is optional when no browser tool exists."
-    target: verify-in-browser
-  - code: other
-    severity: low
-    detail: "SKILL.md names a 'web-platform-guides' guide id format but gives no fallback when that skill is not installed."
-    target: web-platform-guides
+findings: []

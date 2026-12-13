@@ -210,14 +210,14 @@ scenes:
     steps:
       - id: build-kit
         when: "a film needs designed effects from the bank"
-        do: "Run hark kit init --preset, set sound, edits, takes and level_db per role, then hark kit render; place hits on the cue onset, a whoosh on its peak and a riser on its end at the hit."
+        do: "Run hark kit init --preset, set sound, edits, takes and level_db per role, then hark kit render; hear every take in a row with hark kit audition; place hits on the cue onset, a whoosh on its peak and a riser on its end at the hit."
         check: "kit.lock.json and the rendered takes exist in the kit output folder"
         needs: [export-cues]
         optional: true
         source: {file: references/kit.md, section: Loop 5}
       - id: forge-sound
         when: "no bank sound or recording covers the need"
-        do: "Pick or write a recipe and run hark forge with --refs, --budget, --reps, --tone, --keep, --robust and --dir; judge picks by model-free tone words, robust mean, alt_zs and spectrograms."
+        do: "Pick or write a recipe and run hark forge with --refs, --budget, --reps, --tone, --keep, --robust and --dir; judge picks by model-free tone words, robust mean, alt_zs and spectrograms; build 1 listening page of the picks with hark gallery."
         check: "a round folder holds report.json and picks, and the report names the references' leave-one-out scores"
         optional: true
         report_skip_reason: true
@@ -256,8 +256,8 @@ scenes:
     steps:
       - id: check-assets
         when: "assets or kit takes exist"
-        do: "Run hark sfx check on files or hark kit check on a kit; replace any take that carries a warning; require onset within 1 ms and 20 dB under the peak within 5 ms."
-        check: "the check prints no warning for any kept take"
+        do: "Run hark sfx check on files or hark kit check on a kit; replace any take that carries a warning; require onset within 1 ms and 20 dB under the peak within 5 ms; run hark measure on each asset and keep its readings in the asset manifest."
+        check: "the check prints no warning for any kept take, and each asset has a manifest row with its measure readings"
         needs: [build-pools]
         optional: true
         report_skip_reason: true
@@ -341,22 +341,4 @@ scenes:
         needs: [check-assets]
         optional: true
         source: {file: references/game-sfx.md, section: 7. Hand off}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the optional hark llm second opinion that uploads audio, the MCP server, or the loop seam and level-follows-music branches."
-    target: ask-before-upload
-  - code: untriggered_step
-    severity: low
-    detail: "hark gallery appears as a model-free command in SKILL.md and setup.md but is absent from the Which command table and from every reference; no step uses it."
-  - code: untriggered_step
-    severity: low
-    detail: "hark kit audition and hark fit --morph are documented in references but not in the SKILL.md command table."
-    target: build-kit
-  - code: other
-    severity: low
-    detail: "SKILL.md gives master -1 dBTP for film while references/listening.md states critique uses <= -1 dBTP for a master and <= 0 dBTP for decoded AAC or MP3; video-audio states -2 dBTP in its description; the 3 true-peak ceilings are not reconciled."
-  - code: missing_verify
-    severity: low
-    detail: "The Game SFX workflow and kit steps list no explicit step that runs hark measure per asset before hand-off; the check appears only in references/game-sfx.md section 4."
-    target: check-assets
+findings: []

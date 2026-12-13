@@ -48,6 +48,18 @@ triggers:
     when: "a required part of src/ cannot be made without guessing brand art"
     depth: 2
     source: {file: SKILL.md, section: Parts}
+  - phrase: "make only the steam-optimized cut with --only steam-optimized"
+    when: "the studio has no intro, or only the first store trailer is needed"
+    depth: 2
+    source: {file: SKILL.md, section: Parts}
+  - phrase: "the project uses git LFS for the reel videos"
+    when: ".gitattributes has an LFS rule or a video is over the host size limit"
+    depth: 2
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "seed the save for a Linux capture under xdg/data"
+    when: "the take runs on Linux and needs a seeded user:// save"
+    depth: 2
+    source: {file: SKILL.md, section: Workflow}
 skill_links:
   - type: depends_on
     target: godot-visual-verification
@@ -105,7 +117,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: guard-save
         when: "the game writes a save"
-        do: "Run through capture.sh with its private HOME; to start from a seeded save, run 1 short take, copy the save into user:// under that home and pass the same --home. Pass a game save argument after --. Send QUESTION: if the game writes an absolute path."
+        do: "Run through capture.sh with its private HOME; to start from a seeded save, run 1 short take, copy the save into user:// under that home (macOS Library/Application Support/Godot/app_userdata/<name>, Linux xdg/data/godot/app_userdata/<name>, which capture.sh sets through XDG_DATA_HOME) and pass the same --home. Pass a game save argument after --. Send QUESTION: if the game writes an absolute path."
         check: "the checksum of the player's save is the same before and after"
         needs: [prepare-state]
         report_skip_reason: true
@@ -130,10 +142,10 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: record-take
         when: "the dry run passed"
-        do: "Run the same capture.sh command without --dry-run; use a background shell for a long take; hold 1 window at a time."
+        do: "Run the same capture.sh command without --dry-run; use a background shell for a long take; follow the Capture rules (window lock, window size, frame size, time limit, stop by PID, real window, AVI limit); on a non-zero exit go to the Faults table."
         check: "exit 0 and the size and frames lines are as requested"
         needs: [dry-run-capture]
-        source: {file: SKILL.md, section: Workflow}
+        source: {file: SKILL.md, section: [Workflow, Capture rules]}
       - id: look-at-take
         when: "the take exists"
         do: "Make a contact sheet with ffmpeg and look at it."
@@ -209,16 +221,4 @@ scenes:
         needs: [commit-videos]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "The Capture rules section (window lock, window size, frame size, time limit, AVI limit) is not tied to a numbered workflow step; the fix-capture scene exists only through the Faults table."
-    target: read-fault-table
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the branches for a missing intro or title screen, an LFS rule, or the --only steam-optimized cut."
-    target: check-parts
-  - code: other
-    severity: low
-    detail: "The Linux save path was not run, and the body gives no step for a Linux capture."
-    target: guard-save
+findings: []
