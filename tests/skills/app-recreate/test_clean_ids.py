@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from base import shared_state
 from test_e2e_pipeline import BUILD, DISPOSITIONS, RolePipelineCase, read, write
 
 from intakelib.recreate import app_roles, capabilities, gate1, state
@@ -32,6 +33,7 @@ def entry_text(path: Path) -> str:
 
 
 class CleanIdCase(RolePipelineCase):
+    @shared_state
     def every_stage(self) -> None:
         self.select()
         self.draft_units()

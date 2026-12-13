@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from base import bind
+from base import bind, shared_state
 from intakelib.recreate import app_domain, app_roles, gate2, state
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 
@@ -35,10 +35,12 @@ class Gate2NextCase(ParallelRolesTest):
         path.write_text(f"def run():\n    value = '{unit}'\n    return value\n", encoding="utf-8")
         return path
 
+    @shared_state
     def fix_unit(self, unit: str) -> None:
         start = self.spawn("writer", "--unit", unit, "--fix")
         self.settle_ok(start, [self.rewrite(unit), self.report(unit, "writer")])
 
+    @shared_state
     def scaffold_passed(self) -> None:
         self.ready_for_writers()
         self.write_scaffold()
@@ -47,6 +49,7 @@ class Gate2NextCase(ParallelRolesTest):
         self.record(SCAFFOLD, "passed", T1)
         self.clock(T2)
 
+    @shared_state
     def all_reviewed(self) -> None:
         self.scaffold_passed()
         for unit in (CART, STOCK):
@@ -107,6 +110,7 @@ class VerifyStepTest(Gate2NextCase):
 
 
 class FreshnessTest(Gate2NextCase):
+    @shared_state
     def passed_cart(self) -> None:
         self.scaffold_passed()
         self.write_unit(CART)

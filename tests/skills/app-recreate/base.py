@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import atexit
+import copy
+import functools
 import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -29,9 +33,125 @@ WARM = ("import importlib, pathlib, sys\n"
         "for p in sorted(pathlib.Path(sys.argv[1], 'intakelib', 'recreate').glob('[!_]*.py')):\n"
         "    importlib.import_module('intakelib.recreate.' + p.stem)\n")
 
+ROOT = Path(tempfile.mkdtemp(prefix="recreate-test-")).resolve()
+SAVED: dict[str, Saved] = {}
+PLAIN = (str, int, float, bool, type(None), Path)
+
 if str(INTAKE_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(INTAKE_SCRIPTS))
 atexit.register(shutil.rmtree, BYTECODE, True)
+atexit.register(shutil.rmtree, ROOT, True)
+
+
+@dataclass(frozen=True)
+class Saved:
+    tree: Path
+    env: dict[str, str]
+    cwd: str
+    attrs: dict
+    result: object
+
+
+def remove_tree(root: Path) -> None:
+    if not root.exists():
+        return
+    os.chmod(root, 0o700)
+    for folder, dirs, _ in os.walk(root):
+        for name in [d for d in dirs if not os.path.islink(os.path.join(folder, d))]:
+            os.chmod(os.path.join(folder, name), 0o700)
+    shutil.rmtree(root)
+
+
+def entry_bytes(path: str, info: os.stat_result) -> bytes:
+    if stat.S_ISLNK(info.st_mode):
+        return os.readlink(path).encode()
+    return Path(path).read_bytes() if stat.S_ISREG(info.st_mode) else b""
+
+
+def tree_digest(root: Path) -> str:
+    digest = hashlib.sha256()
+    for folder, dirs, files in os.walk(root):
+        dirs.sort()
+        for name in sorted(dirs + files):
+            path = os.path.join(folder, name)
+            info = os.lstat(path)
+            digest.update(f"{os.path.relpath(path, root)}\0{info.st_mode:o}\0".encode())
+            digest.update(hashlib.sha256(entry_bytes(path, info)).digest())
+    return digest.hexdigest()
+
+
+def plain(value) -> bool:
+    if isinstance(value, (list, tuple)):
+        return all(map(plain, value))
+    if isinstance(value, dict):
+        return all(plain(k) and plain(v) for k, v in value.items())
+    return isinstance(value, PLAIN)
+
+
+def public_attrs(case: unittest.TestCase) -> dict:
+    return {k: v for k, v in vars(case).items() if not k.startswith("_")}
+
+
+def overrides(case: unittest.TestCase) -> list[tuple[str, str]]:
+    own = [c for c in type(case).__mro__ if c not in unittest.TestCase.__mro__]
+    names = [n for c in own for n in vars(c) if not n.startswith(("test_", "__"))]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    return [(n, next(c for c in own if n in vars(c)).__qualname__) for n in twice]
+
+
+def state_key(case: unittest.TestCase, name: str, args: tuple, kwargs: dict) -> str:
+    attrs = sorted((k, repr(v)) for k, v in public_attrs(case).items() if plain(v))
+    parts = (name, args, sorted(kwargs.items()), sorted(allowed_values().items()), os.getcwd(), attrs,
+             overrides(case), tree_digest(case.tmp))
+    return hashlib.sha256(repr(parts).encode()).hexdigest()
+
+
+def save_state(case: unittest.TestCase, key: str, result) -> None:
+    tree = ROOT / "saved" / key
+    try:
+        saved = Saved(tree, allowed_values(), os.getcwd(), copy.deepcopy(public_attrs(case)), copy.deepcopy(result))
+        shutil.copytree(case.tmp, tree, symlinks=True)
+    except (OSError, shutil.Error, TypeError, copy.Error):
+        remove_tree(tree)
+        return
+    SAVED[key] = saved
+
+
+def restore_state(case: unittest.TestCase, saved: Saved):
+    remove_tree(case.tmp)
+    shutil.copytree(saved.tree, case.tmp, symlinks=True)
+    RecreateTestCase._restore_env(saved.env)
+    os.chdir(saved.cwd)
+    for name, value in copy.deepcopy(saved.attrs).items():
+        setattr(case, name, value)
+    return copy.deepcopy(saved.result)
+
+
+def shared_state(step):
+    @functools.wraps(step)
+    def run(case: unittest.TestCase, *args, **kwargs):
+        key = state_key(case, step.__qualname__, args, kwargs)
+        if key in SAVED:
+            return restore_state(case, SAVED[key])
+        result = step(case, *args, **kwargs)
+        save_state(case, key, result)
+        return result
+
+    run.shares_state = True
+    return run
+
+
+def shares_state(cls: type) -> bool:
+    return any(getattr(getattr(cls, name, None), "shares_state", False) for name in dir(cls))
+
+
+def case_folder(cls: type) -> Path:
+    if not shares_state(cls):
+        return Path(tempfile.mkdtemp(prefix="test-", dir=ROOT))
+    folder = ROOT / "test"
+    remove_tree(folder)
+    folder.mkdir()
+    return folder
 
 
 def write_files(root: Path, files: dict[str, str | bytes]) -> Path:
@@ -123,9 +243,8 @@ def load_schema(name: str) -> dict:
 
 class RecreateTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="recreate-test-")
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name).resolve()
+        self.tmp = case_folder(type(self))
+        self.addCleanup(remove_tree, self.tmp)
         self.home = self.tmp / "home"
         self.state = self.tmp / "state"
         self.home.mkdir()

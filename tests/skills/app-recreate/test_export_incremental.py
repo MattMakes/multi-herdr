@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
 
-from base import RecreateTestCase, approve_drafts, bind, git, git_repo, write_files
+from base import RecreateTestCase, approve_drafts, bind, git, git_repo, shared_state, write_files
 from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, bound_review, committed, file_row, verify_record
 from test_gate2_isolation import BUNDLE
 
@@ -107,8 +107,12 @@ class IncrementalCase(RecreateTestCase):
         super().setUp()
         self.dest = self.tmp / "internal-app"
         self.outside = self.tmp / "outside"
-        git_repo(self.outside, OUTSIDE)
+        self.make_outside()
         self.seq = 0
+
+    @shared_state
+    def make_outside(self) -> None:
+        git_repo(self.outside, OUTSIDE)
 
     def cli(self, c: Path, command: str, *args: str):
         return self.run_recreate(command, "--task", str(c), *args)
@@ -118,6 +122,7 @@ class IncrementalCase(RecreateTestCase):
         self.assertEqual(r.returncode, 0, f"{command}: {r.stderr}{r.stdout}")
         return json.loads(r.stdout)
 
+    @shared_state
     def task(self, dispositions: dict[str, str]) -> Path:
         c = Path(self.ok("acquire", str(self.outside))["task_dir"])
         for stage in ("capabilities", "graph", "triage"):
@@ -130,6 +135,7 @@ class IncrementalCase(RecreateTestCase):
         self.must(c, "gate1", "--decision", str(decision))
         return c
 
+    @shared_state
     def build(self, dispositions: dict[str, str], code: dict[str, dict[str, str]] | None = None,
               status: dict[str, str] | None = None, scaffold: dict[str, str] | None = None,
               modes: dict[str, int] | None = None, web: bool = False) -> Path:
@@ -178,6 +184,7 @@ class IncrementalCase(RecreateTestCase):
     def export(self, c: Path) -> dict:
         return self.must(c, "export")
 
+    @shared_state
     def first(self) -> dict:
         return self.export(self.build(FIRST))
 

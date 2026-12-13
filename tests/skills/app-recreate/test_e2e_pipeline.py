@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from base import FLEET_ENV, REPO, RecreateTestCase, approve_drafts, git, git_repo, load_schema, write_files
+from base import (FLEET_ENV, REPO, RecreateTestCase, approve_drafts, git, git_repo, load_schema, shared_state,
+                  write_files)
 
 from intakelib.recreate import app_domain, app_roles, authority, export, gate2, runner, state
 
@@ -153,6 +154,10 @@ class PipelineCase(RecreateTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.dest = self.tmp / "internal-app"
+        self.acquire_outside()
+
+    @shared_state
+    def acquire_outside(self) -> None:
         git_repo(self.tmp / "outside", OUTSIDE)
         self.c = Path(self.ok("acquire", str(self.tmp / "outside"))["task_dir"])
         base = self.c.parent.parent
@@ -167,6 +172,7 @@ class PipelineCase(RecreateTestCase):
         self.assertEqual(r.returncode, 0, f"{command}: {r.stderr}{r.stdout}")
         return json.loads(r.stdout)
 
+    @shared_state
     def select(self, graph_change=None) -> None:
         for stage in ("capabilities", "graph"):
             self.must(stage)
@@ -196,6 +202,7 @@ class PipelineCase(RecreateTestCase):
     def out(self, cap: str, rel: str = "") -> str:
         return f"units/{self.unit(cap)}/out/{rel}".rstrip("/")
 
+    @shared_state
     def hand_off(self, test: list[list[str]] | None = None) -> None:
         cart, receipts = self.unit("cart"), self.unit("receipts")
         drafts = [write(self.d / "drafts" / cart / "spec.json", spec("cart", cart, [], 0)),
@@ -239,12 +246,14 @@ class PipelineCase(RecreateTestCase):
     def id_map(self) -> Path:
         return write(self.tmp / "ids.json", {c: self.unit(c) for c in BUILD})
 
+    @shared_state
     def ready_with(self, extra: dict[str, dict[str, str | bytes]], test: list[list[str]] | None = None) -> None:
         self.select()
         self.hand_off(test)
         self.build_units(extra)
         self.record_gate2()
 
+    @shared_state
     def ready(self, status: dict[str, str] | None = None) -> None:
         self.select()
         self.hand_off()
