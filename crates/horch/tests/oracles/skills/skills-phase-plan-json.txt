@@ -12,7 +12,7 @@
     {
       "description": "Use before executing a plan to verify wiring, contracts, preservation, configuration, and prerequisites against source.",
       "name": "pre-flight",
-      "skill_file_bytes": 2758
+      "skill_file_bytes": 2864
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",
