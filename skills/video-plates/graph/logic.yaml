@@ -56,10 +56,14 @@ triggers:
     when: "the project has Remotion code or the operator asks for Remotion"
     depth: 1
     source: {file: references/remotion.md, section: "Before you start: licence and downloads"}
+  - phrase: "Remotion licence question before render"
+    when: "a Remotion plate needs the operator's company licence answer in decisions.md and leave for each download before the first render"
+    depth: 1
+    source: {file: SKILL.md}
   - phrase: "Remotion word-level captions"
     when: "a Remotion plate carries captions that the storyboard puts inside the scene"
     depth: 2
-    source: {file: references/remotion.md, section: Word-level captions}
+    source: {file: SKILL.md, section: Renderers}
 skill_links:
   - type: depends_on
     target: video-render
@@ -197,8 +201,8 @@ scenes:
         source: {file: SKILL.md, section: Encode and check}
       - id: write-sidecar
         when: "the plate is encoded"
-        do: "Write plates/<clip>.json with measured fps and frame_count, seed, build, key_actions_sec, pixel_facts, max_frozen_sec and render_scale."
-        check: "the sidecar fps and frame_count equal the ffprobe values of the written file"
+        do: "Write plates/<clip>.json with measured fps and frame_count, seed, build, key_actions_sec, pixel_facts, max_frozen_sec, render_scale and timers_forced (the forced wall-clock timer names, or [] for a renderer with none)."
+        check: "the sidecar fps and frame_count equal the ffprobe values of the written file and timers_forced is a list"
         needs: [encode-plate]
         source: {file: SKILL.md, section: The sidecar}
       - id: wrap-plate-in-html
@@ -267,16 +271,4 @@ scenes:
         needs: [look-at-frames]
         report_skip_reason: true
         source: {file: SKILL.md, section: Standing rules}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description does not name the Remotion licence question or the download gate; references/remotion.md requires a QUESTION to the operator before any render."
-    target: ask-remotion-licence
-  - code: untriggered_step
-    severity: low
-    detail: "The Remotion word-level captions branch in references/remotion.md has no cue in SKILL.md or in the description."
-    target: references/remotion.md
-  - code: other
-    severity: low
-    detail: "The sidecar example holds the field timers_forced and the Remotion page refers to MOTION.md, but SKILL.md does not define timers_forced or say who fills it."
-    target: write-sidecar
+findings: []

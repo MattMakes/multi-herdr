@@ -1,6 +1,6 @@
 ---
 name: video-plates
-description: Use when a video scene comes from a renderer other than the HTML seek contract and must enter the timeline as a frame-exact plate - a Blender shot, a Manim animation, a WebGL or Remotion composition, a game-engine recording or a composited layer. Covers the plate contract (size, constant frame rate, exact frame count, colour tags, alpha), the sidecar file, lossless intermediates and the final encode with ffmpeg, wrapping a plate in an HTML scene for overlays, compositing with ffmpeg or the EffectCraft command line, and the checks before hand-off.
+description: Use when a video scene comes from a renderer other than the HTML seek contract and must enter the timeline as a frame-exact plate - a Blender shot, a Manim animation, a WebGL or Remotion composition, a game-engine recording or a composited layer. Covers the plate contract (size, constant frame rate, exact frame count, colour tags, alpha), the sidecar file, lossless intermediates and the final encode with ffmpeg, wrapping a plate in an HTML scene for overlays, compositing with ffmpeg or the EffectCraft command line, and the checks before hand-off. A Remotion plate waits for the operator's licence answer to a QUESTION, and for leave for each download, before its first render.
 ---
 
 # Plates: frames from any renderer, exact in the timeline
@@ -50,6 +50,7 @@ Write `plates/<clip>.json` in this shape. It is the same shape that recorded pla
 - `key_actions_sec` lists every moment that sound or a cut must hit, from frame 0 of the clip. The director and the audio seat sync to these.
 - `max_frozen_sec` is the longest run of identical frames that you intend. A plate animated on 2s at 24 fps has `0.042`. Write the real value: the editor reads it to tell a designed hold from a fault.
 - `render_scale` is the plate width over the timeline width.
+- `timers_forced` lists the names of the wall-clock timers that the render was forced to count in frames (`video-capture`, `references/app-engine-capture.md`). The worker who renders the plate fills it. A renderer with no wall-clock timer, such as Blender, Manim or Remotion, writes `[]`.
 
 The plate gate of the capture skill (`check_plate.py`) is for recordings. It fails any run of identical frames longer than 1 frame, so a stepped or held render fails it by design. Use the checks below for a rendered plate.
 
@@ -90,7 +91,7 @@ When the scene needs type, callouts or a camera move over the plate, wrap it in 
 | Blender | `references/blender-shots.md`, with the `blender-rendering` skill | frames first, then encode |
 | Manim | the `video-manim` skill | exact frame counts from run times |
 | three.js, WebGL | the `video-webgl` skill | usually a normal HTML scene; a plate only when it is too slow to seek |
-| Remotion | `references/remotion.md` | licence check first |
+| Remotion | `references/remotion.md` | licence `QUESTION:` and download leave first; word-level captions convert from `audio/sync-sheet.json` only when the storyboard puts captions inside the scene |
 | Godot or another engine | the capture seat, or the `godot-cutscenes` skill | Movie Maker frames |
 | Layered composite | `references/compositing.md` | ffmpeg first; EffectCraft when installed |
 
