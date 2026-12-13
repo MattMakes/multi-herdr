@@ -58,6 +58,10 @@ triggers:
     when: "the film needs 1 blur style or a stepped drawn look"
     depth: 2
     source: {file: references/transitions-and-camera.md, section: Blur grammar}
+  - phrase: "sync a cut or a hit to a sound"
+    when: "a transition or an impact must land on a sound or the beat"
+    depth: 2
+    source: {file: references/transitions-and-camera.md, section: Sound meets picture}
   - phrase: "template motion tells and troubleshooting by symptom"
     when: "a film looks robotic, busy, slow, nervous or floaty and the cause is unknown"
     depth: 2
@@ -172,7 +176,7 @@ scenes:
         do: "Write the scene so every value is a function of t, a random offset comes from a seeded generator, and each token is recorded in MOTION.md before a second use."
         check: "the scene code has no per-frame state and each new token is in MOTION.md"
         needs: [set-timing]
-        source: {file: SKILL.md, section: Motion craft}
+        source: {file: SKILL.md, section: "Motion craft: timing and easing like a trained animator"}
       - id: apply-budgets
         when: "the scene is built"
         do: "Check the stagger, overshoot, hold, travel and moving-at-once budgets and fix every move that exceeds a limit."
@@ -188,15 +192,15 @@ scenes:
       - id: run-gates
         when: "the scene is built"
         do: "Run scan_linear_motion.py of video-motion, count the distinct (duration, ease) pairs and the overshooting eases, check the stagger totals, and render a contact sheet with 1 hero sentence per frame."
-        check: "gate 1 exits 0, the pair count is above 1 and at most about 6, and each frame has exactly 1 hero"
+        check: "qa/motion-craft.md holds the tween table, the stagger rows, the grep output and the hero sentences; gate 1 exits 0, the pair count is above 1 and at most about 6, and each frame has exactly 1 hero"
         needs: [apply-budgets]
         source: {file: SKILL.md, section: Gates}
       - id: run-slop-audit
         when: "the gates ran"
-        do: "Mark each row of references/slop-audit.md clear or found on the contact sheet, the scene code and a half-speed play."
+        do: "Mark each row of references/slop-audit.md clear or found on the contact sheet, the scene code and a half-speed play; run the freezedetect and grep commands of its script checks and paste the output into qa/motion-craft.md."
         check: "every audit row is clear or has a line in MOTION.md that says why the film keeps it"
         needs: [run-gates]
-        source: {file: references/slop-audit.md, section: The audit}
+        source: {file: references/slop-audit.md, section: [Motion tells, Layout and look tells, The second set, Checks that a script can make]}
   - id: recover
     type: RECOVER
     goal: "Fix found tells in the stated order."
@@ -232,24 +236,4 @@ scenes:
         needs: [run-slop-audit]
         report_skip_reason: true
         source: {file: SKILL.md, section: Gates}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches for springs in closed form, ambient loops, words and counters, blur grammar, frame clocks and sound sync."
-    target: references/timing-and-easing.md
-  - code: other
-    severity: low
-    detail: "references/slop-audit.md lists 6 checks that a script can make (pair count, overshoot count, opacity without transform, still runs, end hold, scene text) but names no script for them; gate 1 names only scan_linear_motion.py."
-    target: references/slop-audit.md
-  - code: missing_verify
-    severity: low
-    detail: "Gates 2 to 6 are manual counts with no command; only gate 1 names a command, so a worker has no way to prove the gate results other than reporting counts."
-    target: run-gates
-  - code: untriggered_step
-    severity: low
-    detail: "Sections on type that holds, recipes and frame clocks are reference tables with no step in Order of work that tells the worker when to read them."
-    target: references/timing-and-easing.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says an exit takes 65 to 75 % of its entrance, but references/timing-and-easing.md gives exit eases without a duration rule, so the 2 files do not share 1 exit number."
-    target: references/timing-and-easing.md
+findings: []

@@ -12,7 +12,7 @@ The animator named in the task owns `MOTION.md`. Other teammates send a change t
 1. Copy the block below into `MOTION.md` in the project folder.
 2. Fill the tokens from `DIRECTION.md` and `BRAND.md`. Keep the defaults for tokens they do not set.
 3. Copy each motion rule from the task or `DIRECTION.md` into "Owner rules", with its source.
-4. When the film has a character, add the `## Character` section from `video-character` (`references/rig-and-visemes.md`) and fill "Rig limits".
+4. When the film has a character, add the `## Character` section from `video-character` (`references/rig-and-visemes.md`, read with `horch skills read video-character references/rig-and-visemes.md`) and fill "Rig limits".
 
 ## The template
 
@@ -35,7 +35,7 @@ Read first:
 
 Check:
 - Every rule has a check. Use the strongest that fits:
-  1. a script: `scan_linear_motion.py` for eases, the seek self-check, `compare_frames.py` for a reference;
+  1. a script: `scan_linear_motion.py` for eases, the seek self-check, `compare_frames.py` of the `video-motion-match` skill for a reference (`horch skills path video-motion-match --script scripts/compare_frames.py`);
   2. a frame check: render the named frames and look at them;
   3. a read check: read the scene code against the rule.
 - Run every check of every rule before a scene is called done. Name each check and its result in the DONE line.

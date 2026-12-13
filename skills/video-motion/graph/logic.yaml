@@ -192,11 +192,19 @@ scenes:
         needs: [build-timeline]
         optional: true
         report_skip_reason: true
-        source: {file: references/organic-motion.md, section: Plate scale}
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-library-self-tests
+        when: "seek-timeline.js or scan_linear_motion.py was edited"
+        do: "Run node <skill-dir>/scripts/seek-timeline.selftest.mjs and python3 <skill-dir>/scripts/scan_linear_motion.py --self-test."
+        check: "both self-tests pass"
+        needs: [build-timeline]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
       - id: compare-frame-order
         when: "the forbidden API search and the linear scan pass"
         do: "Render frames 0, N/2 and N-1 forward, then N-1, N/2 and 0 in reverse order, and compare the 2 sets; also look at frame 0."
-        check: "the 2 sets are identical, and frame 0 shows designed content"
+        check: "the 2 sets are byte-identical (PSNR of 45 dB or more only for a scene with a GPU-drawn layer, with the value reported), and frame 0 shows designed content"
         needs: [search-forbidden-apis, scan-linear-motion]
         report_skip_reason: true
         source: {file: references/seek-contract.md, section: 9. Self-check before hand-off}
@@ -233,32 +241,4 @@ scenes:
         check: "the report names each check and its result"
         needs: [record-tokens]
         source: {file: references/motion-md-template.md, section: The template}
-findings:
-  - code: conflict
-    severity: low
-    detail: "SKILL.md says the forward and reverse frames must be identical, but references/seek-contract.md section 9 allows byte-identical or PSNR of 45 dB or more."
-    target: compare-frame-order
-  - code: untriggered_step
-    severity: medium
-    detail: "The raster-sizes.json gate is described only in the plate scale paragraph, and the numbered Workflow in SKILL.md has no step that runs it."
-    target: check-raster-plates
-  - code: dead_command_ref
-    severity: low
-    detail: "references/motion-md-template.md names compare_frames.py as a check script, but that script lives in the video-motion-match skill and SKILL.md does not point to it."
-    target: compare_frames.py
-  - code: untriggered_step
-    severity: low
-    detail: "scripts/seek-timeline.selftest.mjs and scan_linear_motion.py --self-test are never named in SKILL.md or in a reference, so no step runs them after the library is edited."
-    target: scripts/seek-timeline.selftest.mjs
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: organic FABRIK chains, the 1.2x raster plate gate, SeekTimeline.plateFrame and the paused CSS animation and video plate rules."
-    target: references/seek-contract.md
-  - code: other
-    severity: low
-    detail: "SKILL.md allows spring-playful at about 23% overshoot, but references/seek-contract.md section 7 limits text springs to 6% overshoot; neither file says which rule wins for text."
-    target: spring-playful
-  - code: other
-    severity: low
-    detail: "SKILL.md step 4 points to references/idle-life.md of the video-character skill, and the template points to references/rig-and-visemes.md; both files exist only in video-character, so a worker that does not load that skill cannot read them."
-    target: video-character
+findings: []

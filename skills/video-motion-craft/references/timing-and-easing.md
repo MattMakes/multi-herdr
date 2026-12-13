@@ -23,6 +23,8 @@ Scale by distance. Take a 100 px move at 1920 px width as 1.0:
 
 Scale by material when the thing has one: rigid 1.2, elastic 0.8, fluid 1.5, paper 1.0, gas 2.0, glass 0.9.
 
+An exit takes 65 to 75 % of the duration of its entrance (SKILL.md, "The measured defaults"), on the `leave` or `leave-hard` ease below. A 400 ms card entrance leaves in 260 to 300 ms.
+
 Measured medians in professional films, at 30 fps: translate 12 frames, scale 10, rotation 11, opacity 6, blur 7. A call-to-action group moves fast (about 6 frames); a hero mark takes 18 to 30.
 
 ## Easing catalogue
