@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-core
-source_digest: "sha256:1e74a25174b71b5bc6adf7f28279faa76b957307dce053459f13065b8f5d54a1"
+source_digest: "sha256:91b74c5bcb7cc4e650d47737fe982461b1503c3477dd0cd0ce4c35b3b5d6ccb6"
 kind: workflow
 intent: >-
   Foundation for any Blender 5.2+ task an agent drives: route the task to a
