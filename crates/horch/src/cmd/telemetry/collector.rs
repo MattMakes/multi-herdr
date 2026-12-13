@@ -400,4 +400,95 @@ mod tests {
         assert_eq!(reply.try_recv(), Ok(Err("tick error".into())));
         assert!(wake.take_refreshes().is_empty());
     }
+
+    const WORKER_RECORD: &str = "rec-joined";
+    const WORKER_ROLE: &str = "opus-1";
+
+    fn seed_worker(state: &std::path::Path, home: &std::path::Path) {
+        use horch_core::execution::legacy::Record;
+        use horch_core::execution::records::SessionLedger;
+        use horch_core::telemetry::skill_loads::{append, SkillLoadRecord};
+
+        let session = "77777777-7777-4777-8777-777777777777";
+        SessionLedger::for_project(state, "/work/alpha")
+            .insert(Record {
+                record_id: WORKER_RECORD.into(),
+                session_id: Some(session.into()),
+                agent: "claude".into(),
+                role: WORKER_ROLE.into(),
+                ..Record::default()
+            })
+            .unwrap();
+        append(
+            state,
+            &SkillLoadRecord {
+                ts: clock::stamp(clock::now() + chrono::Duration::minutes(5)),
+                skill: "horch:tdd".into(),
+                file: "SKILL.md".into(),
+                source: "skills_read".into(),
+                role: Some(WORKER_ROLE.into()),
+                ..SkillLoadRecord::default()
+            },
+        )
+        .unwrap();
+        let dir = home.join(".claude/projects/-alpha");
+        std::fs::create_dir_all(&dir).unwrap();
+        let call = serde_json::json!({
+            "type": "assistant", "timestamp": "2026-12-01T10:10:00Z",
+            "message": {
+                "id": "m1", "role": "assistant", "model": "claude-opus-5-5",
+                "content": [{"type": "tool_use", "id": "tu-m1", "name": "Skill",
+                             "input": {"skill": "horch:check"}}],
+                "usage": {"input_tokens": 2, "output_tokens": 3},
+            },
+        });
+        std::fs::write(dir.join(format!("{session}.jsonl")), format!("{call}\n")).unwrap();
+    }
+
+    fn running_over(state: &std::path::Path, home: &std::path::Path) -> Running {
+        use horch_core::runtime::MapEnv;
+        use horch_core::telemetry::lock;
+
+        let env = MapEnv::new("/").with("HORCH_STATE_DIR", &state.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let loc = Locations {
+            claude_projects: home.join(".claude/projects"),
+            codex_sessions: home.join(".codex/sessions"),
+            pi_sessions: home.join(".pi/agent/sessions"),
+            opencode_db: home.join("opencode.db"),
+            sqlite3: PathBuf::from("sqlite3"),
+            home: home.to_path_buf(),
+        };
+        let collector = Collector::open_at(state, loc, Probing::Never, clock::now()).unwrap();
+        let held = lock::acquire(state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
+            .unwrap()
+            .unwrap();
+        Running::new(collector, held)
+    }
+
+    #[test]
+    fn a_tick_joins_the_cli_and_transcript_loads_of_one_worker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        seed_worker(&state, &home);
+        let mut running = running_over(&state, &home);
+
+        running.tick(clock::now()).unwrap();
+
+        let usage = running.live().wake.skill_graph.usage();
+        let mut loads: Vec<_> = usage
+            .telemetry
+            .loads_of(WORKER_RECORD)
+            .map(|l| (l.skill.as_str(), l.source))
+            .collect();
+        loads.sort();
+        assert_eq!(
+            loads,
+            [
+                ("check", LoadSource::Transcript),
+                ("tdd", LoadSource::SkillsRead)
+            ]
+        );
+        assert_eq!(usage.telemetry.loads.len(), 2);
+    }
 }

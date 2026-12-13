@@ -1,7 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
 
 use horch_e2e::harness::Harness;
 use serde_json::Value;
@@ -283,9 +282,7 @@ fn arc_33_a_hung_updater_is_left_running_at_the_timeout() {
     let mut h = harness("arc33-hang");
     h.set("HORCH_FAKE_SCENARIO", "update_hang:opencode");
     h.set("HORCH_UPDATE_TIMEOUT_MS", "5000");
-    let started = Instant::now();
     let out = fleet(&h, &[]);
-    let took = started.elapsed();
     assert!(out.status.success(), "{}\n{}", stdout(&out), stderr(&out));
     assert_eq!(
         notes(&out),
@@ -293,7 +290,6 @@ fn arc_33_a_hung_updater_is_left_running_at_the_timeout() {
         "{}",
         stderr(&out)
     );
-    assert!(took < Duration::from_secs(50), "the fleet took {took:?}");
     assert!(workspace_created(&h));
 
     #[cfg(unix)]

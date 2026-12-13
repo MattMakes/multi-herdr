@@ -172,17 +172,6 @@ fn write_session(file: &Path, resumed: bool) {
         lines.push(json!({"type": "session", "version": 3, "id": id,
             "timestamp": "2026-09-28T12:59:00.000Z", "cwd": cwd.to_string_lossy()}));
     }
-    if std::env::var("HORCH_FAKE_TRANSCRIPTS").is_ok_and(|v| v == "1") {
-        lines.push(json!({"type": "message", "id": "p1",
-            "timestamp": "2026-09-28T13:00:00.000Z",
-            "message": {"role": "assistant", "provider": "anthropic",
-                "model": "claude-opus-5-5",
-                "usage": {"input": 50, "output": 40, "cacheRead": 1000, "cacheWrite": 200,
-                          "totalTokens": 1290,
-                          "cost": {"input": 0, "output": 0, "cacheRead": 0,
-                                   "cacheWrite": 0, "total": 0}},
-                "stopReason": "stop"}}));
-    }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

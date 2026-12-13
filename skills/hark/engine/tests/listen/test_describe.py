@@ -312,26 +312,3 @@ def test_rnk_6_cached_rerank(tmp_path, write, sig, fake_clap):
     assert windows > 0
     search.rank([folder], "a door knock")
     assert fake_clap.audio_windows == windows
-
-
-@pytest.mark.ml
-def test_rnk_6_cached_rerank_real_model(tmp_path, write, sig, monkeypatch):
-    from hark.models import clap
-
-    for i in range(3):
-        write(f"pack/c{i}.wav", sig.click(dur=3.0, freq=900 + 400 * i))
-    folder = str(tmp_path / "pack")
-    model = clap.get()
-    embed_audio = model.embed_audio
-    calls = []
-
-    def counting_embed_audio(*args, **kwargs):
-        calls.append(1)
-        return embed_audio(*args, **kwargs)
-
-    monkeypatch.setattr(model, "embed_audio", counting_embed_audio)
-    search.rank([folder], "a click")
-    cold = len(calls)
-    assert cold > 0
-    search.rank([folder], "a door knock")
-    assert len(calls) == cold

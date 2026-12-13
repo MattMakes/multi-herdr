@@ -180,7 +180,6 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let stop = AtomicBool::new(false);
         let mut ticks = 0;
-        let began = Instant::now();
         run_ticks(Duration::from_secs(30), &rx, &stop, || {
             ticks += 1;
             if ticks == 1 {
@@ -190,23 +189,33 @@ mod tests {
             }
         });
         assert_eq!(ticks, 2);
-        assert!(began.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            rx.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "the second tick ran without taking the refresh"
+        );
     }
 
     #[test]
     fn spc_04_a_stop_ends_the_wait_between_ticks() {
-        let (_tx, rx) = mpsc::channel::<()>();
-        let stop = AtomicBool::new(false);
-        let began = Instant::now();
-        let mut ticks = 0;
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                std::thread::sleep(Duration::from_millis(100));
-                stop.store(true, Ordering::SeqCst);
+        let (ticked_tx, ticked_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let runner_stop = std::sync::Arc::clone(&stop);
+        std::thread::spawn(move || {
+            let (_wake_tx, wake_rx) = mpsc::channel::<()>();
+            let mut ticks = 0;
+            run_ticks(Duration::from_secs(3600), &wake_rx, &runner_stop, || {
+                ticks += 1;
+                ticked_tx.send(()).unwrap();
             });
-            run_ticks(Duration::from_secs(30), &rx, &stop, || ticks += 1);
+            done_tx.send(ticks).unwrap();
         });
+        ticked_rx.recv().unwrap();
+        stop.store(true, Ordering::SeqCst);
+        let ticks = done_rx
+            .recv_timeout(Duration::from_secs(60))
+            .expect("run_ticks kept waiting for the next tick after the stop");
         assert_eq!(ticks, 1);
-        assert!(began.elapsed() < Duration::from_secs(5));
     }
 }
