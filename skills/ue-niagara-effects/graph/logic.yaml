@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-niagara-effects
-source_digest: "sha256:064363e66c76e661125adeb654f470acbcded226829e44e6e49681e31a220feb"
+source_digest: "sha256:7bbf801338ede9fef2e0de94b073fbb0e1bd9bc2eef2f2d75309fc7a503d0c55"
 kind: reference
 intent: >-
   Reference for driving Niagara VFX from C++ in UE 5.8: spawning and owning
@@ -99,6 +99,10 @@ skill_links:
     target: ue-module-build-system
     when: ["the Niagara or NiagaraCore module is not in Build.cs"]
     reason: "ue-module-build-system owns the Build.cs dependency lists that the Build Setup section edits."
+  - type: depends_on
+    target: ue-project-context
+    when: ["the file .agents/ue-project-context.md is missing and module names are unknown"]
+    reason: "SKILL.md Context reads .agents/ue-project-context.md, which ue-project-context creates."
 topics:
   - id: system-component-model
     title: "System and component model"
@@ -205,20 +209,4 @@ topics:
     triggers: ["ManualRelease_OnComplete", "FreeInPool"]
     summary: "Lists every ENCPoolMethod value and marks the hidden internal ones that a spawn call must not take."
     source: {file: references/niagara-parameter-types.md, section: ENCPoolMethod Values}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/niagara-data-interfaces.md: the built-in DI catalogue, the Export DI particle receiver and the custom DI class template."
-    target: references/niagara-data-interfaces.md
-  - code: other
-    severity: low
-    detail: "The Context section reads .agents/ue-project-context.md, but the Related Skills list does not name the ue-project-context skill that creates it."
-    target: ue-project-context
-  - code: other
-    severity: low
-    detail: "The Related Skills list does not name ue-module-build-system, but the Build Setup section edits Build.cs dependency lists that this skill owns."
-    target: ue-module-build-system
-  - code: untriggered_step
-    severity: low
-    detail: "The Deprecated and Common Mistakes sections have no entry in the Context routing table, so a reader who routes by that table skips them."
-    target: SKILL.md
+findings: []

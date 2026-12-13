@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-materials-rendering
-source_digest: "sha256:cf9c043e416617dadaa6e324d6f689bb11dc9f7c96a16080ed1de2e17497cb88"
+source_digest: "sha256:c959bddb3e97dd00de49133837540f50405686e003872427a3402fa02be6ced1"
 kind: reference
 intent: >-
   Reference for runtime material and rendering C++ in Unreal Engine 5.8:
@@ -99,11 +99,9 @@ skill_links:
     target: ue-actor-component-architecture
     reason: "Component setup, attachment and lifetime for the components used here belong to ue-actor-component-architecture."
   - type: composes_with
-    target: ue-data-assets-tables
-    reason: "Data assets and tables drive material and rendering configuration."
-  - type: composes_with
     target: ue-procedural-generation
-    reason: "PCG and runtime mesh generation assign the materials this skill drives."
+    when: ["1 instance of an instanced static mesh needs its own material value"]
+    reason: "Dynamic Material Instances sends per-instance values to the custom data that ue-procedural-generation writes on instanced components."
   - type: composes_with
     target: ue-project-context
     reason: "The skill reads .agents/ue-project-context.md for module names and renderer settings."
@@ -218,16 +216,4 @@ topics:
     triggers: ["MID every frame", "raw MID pointer", "replicating a MID", "static switch at runtime"]
     summary: "Create a MID once and store it in a UPROPERTY, set the override bit with each post process value, replicate values and not the MID, and use one constant instance per static permutation."
     source: {file: SKILL.md, section: Common Mistakes}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names no deep reference branch: the presets, volume priority, index setters and scene capture cost sections sit only in references/."
-    target: references/post-process-settings.md
-  - code: other
-    severity: low
-    detail: "The Related Skills list names ue-procedural-generation and ue-data-assets-tables, but the body gives no step or section that uses them."
-    target: ue-procedural-generation
-  - code: other
-    severity: low
-    detail: "The body names the PostConfigInit loading phase but does not link ue-module-build-system, which owns Build.cs and uproject module settings."
-    target: ue-module-build-system
+findings: []
