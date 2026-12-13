@@ -253,17 +253,16 @@ function ownLines(tasks) {
   return owning.length ? ["", "own:", ...owning.map(ownLine)] : [];
 }
 
+const headerLines = (result) => [`ddd plan ${result.ddd_dir} (mode ${result.mode})`, `next: ${result.next_step ?? "-"}`, ""];
+
+const footerLines = (result) => [
+  "",
+  `stop at: ${result.stop_at}`,
+  `open decisions: ${result.open_decisions}, blocking questions: ${result.blocking_questions}`,
+];
+
 function renderText(result) {
-  const lines = [
-    `ddd plan ${result.ddd_dir} (mode ${result.mode})`,
-    `next: ${result.next_step ?? "-"}`,
-    "",
-    ...taskLines(result.tasks),
-    ...ownLines(result.tasks),
-    "",
-    `stop at: ${result.stop_at}`,
-    `open decisions: ${result.open_decisions}, blocking questions: ${result.blocking_questions}`,
-  ];
+  const lines = [...headerLines(result), ...taskLines(result.tasks), ...ownLines(result.tasks), ...footerLines(result)];
   return lines.join("\n") + "\n";
 }
 

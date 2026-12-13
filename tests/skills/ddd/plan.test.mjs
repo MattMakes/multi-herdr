@@ -119,15 +119,19 @@ const ownShape = (task) => ({ id: task.id, own: task.own });
 const inDir = (dir) => (rel) => (rel.endsWith('/') ? `${path.join(dir, rel)}/` : path.join(dir, rel));
 const expectedOwn = (dir, step) => (ctx) => ({ id: `${FOLDER_OF[step]}-${ctx}`, own: OWN_OF[step](ctx).map(inDir(dir)) });
 
+const ownOf = (task) => task.own ?? [];
+const isContextTask = (task) => task.mode === 'context';
+const hasOwnKey = (task) => 'own' in task;
+const assertStepOwn = (tasks, dir) => (step) =>
+  assert.deepEqual(tasks.filter(ofStep(step, 'context')).map(ownShape), CONTEXTS.map(expectedOwn(dir, step)));
+
 test('each fan-out context task names the files it owns, and no 2 context tasks of a step share a file', (t) => {
   const dir = workspace(t, doneThrough('balance'));
   const { tasks } = planJson(dir);
-  for (const step of ['define', 'code', 'contracts']) {
-    assert.deepEqual(tasks.filter(ofStep(step, 'context')).map(ownShape), CONTEXTS.map(expectedOwn(dir, step)));
-  }
-  const owned = tasks.flatMap((task) => task.own ?? []);
+  ['define', 'code', 'contracts'].forEach(assertStepOwn(tasks, dir));
+  const owned = tasks.flatMap(ownOf);
   assert.equal(new Set(owned).size, owned.length);
-  assert.equal(tasks.filter((task) => task.mode !== 'context').some((task) => 'own' in task), false);
+  assert.equal(tasks.filter(hasOwnKey).every(isContextTask), true);
 });
 
 test('the text plan prints the --own flags of each context task', (t) => {
