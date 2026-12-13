@@ -426,12 +426,16 @@ mod tests {
     fn fake_chrome(folder: &Path, body: &str) -> PathBuf {
         let path = folder.join("chrome");
         let log = folder.join("starts");
-        let script = format!("#!/bin/sh\necho \"$2\" >> '{}'\n{body}\n", log.display());
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\necho \"$2\" >> '{}'\n{body}\n",
+            log.display()
+        );
         let source = folder.join("chrome.src");
         std::fs::write(&source, script).unwrap();
         std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
         let copied = Command::new("cp").arg(&source).arg(&path).status();
         assert!(copied.unwrap().success());
+        assert!(Command::new(&path).arg("warm").status().unwrap().success());
         path
     }
 
