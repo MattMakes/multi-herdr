@@ -1824,6 +1824,10 @@ class LifecycleTest(CdpTestCase):
         self.addCleanup(proc.kill)
         return proc
 
+    def first_start(self, launcher: subprocess.Popen) -> None:
+        wait_for(lambda: bool(self.started()) or launcher.poll() is not None, cdp.START_TIMEOUT)
+        self.assertEqual(len(self.started()), 1, f"launcher exit code {launcher.poll()}")
+
     def unrelated(self) -> subprocess.Popen:
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
         self.addCleanup(proc.wait, 30)
@@ -1904,16 +1908,39 @@ class LifecycleTest(CdpTestCase):
         cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0)
         [pid] = self.started()
         record = self.record()
-        for name, body in (("denied", "echo 'ps: Operation not permitted' >&2; exit 1"), ("slow", "exec sleep 5"),
+        for name, body in (("denied", "echo 'ps: Operation not permitted' >&2; exit 1"), ("slow", "exec /bin/sleep 5"),
                            ("empty", "exit 0")):
             with self.subTest(name), mock.patch.object(cdp, "SYSTEM_PATH", self.fake_ps(body)), \
-                    mock.patch.object(cdp, "STOP_GRACE", 0.5):
+                    mock.patch.object(cdp, "PS_TIMEOUT", 0.5):
                 self.assertCode("chrome_identity", cdp.stop_standalone, self.chrome_dir)
                 self.assertCode("chrome_identity", cdp.launch_standalone, self.chrome_dir, str(self.chrome), 5.0)
                 self.assertEqual(self.record(), record)
                 self.assertTrue(running(pid))
         self.assertEqual(len(self.started()), 1)
         self.assertTrue(cdp.stop_standalone(self.chrome_dir))
+        self.assertTrue(wait_for(lambda: not running(pid)))
+
+    def test_a_slow_chrome_is_ended_at_the_start_deadline_and_never_restarted(self):
+        spawned: list[subprocess.Popen] = []
+
+        def spawn(*args):
+            spawned.append(real(*args))
+            return spawned[-1]
+
+        real = cdp._spawn_chrome
+        os.environ["FAKE_CHROME_DELAY"] = "60"
+        with mock.patch.object(cdp, "START_TIMEOUT", 1.0), mock.patch.object(cdp, "_spawn_chrome", spawn):
+            error = self.assertCode("chrome_start", cdp.launch_standalone, self.chrome_dir, str(self.chrome), 5.0)
+        self.assertIn("did not open its debugger", error.message)
+        self.assertEqual(len(spawned), 1)
+        self.assertIsNotNone(spawned[0].poll())
+
+    def test_a_ps_slower_than_the_stop_grace_still_identifies_the_chrome(self):
+        cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0)
+        [pid] = self.started()
+        slow = self.fake_ps('/bin/sleep 1; exec /bin/ps "$@"')
+        with mock.patch.object(cdp, "SYSTEM_PATH", slow), mock.patch.object(cdp, "STOP_GRACE", 0.5):
+            self.assertTrue(cdp.stop_standalone(self.chrome_dir))
         self.assertTrue(wait_for(lambda: not running(pid)))
 
     def test_a_chrome_that_cannot_be_spawned_is_a_start_error(self):
@@ -1926,7 +1953,7 @@ class LifecycleTest(CdpTestCase):
 
     def test_stop_ends_a_chrome_whose_launcher_died_before_the_record(self):
         launcher = self.child({"FAKE_CHROME_DELAY": "60"})
-        self.assertTrue(wait_for(lambda: len(self.started()) == 1, 20))
+        self.first_start(launcher)
         launcher.kill()
         launcher.wait(10)
         [orphan] = self.started()
@@ -1976,7 +2003,7 @@ class LifecycleTest(CdpTestCase):
 
     def test_an_interrupted_start_leaves_no_orphan_chrome(self):
         launcher = self.child({"FAKE_CHROME_DELAY": "60"})
-        self.assertTrue(wait_for(lambda: len(self.started()) == 1, 20))
+        self.first_start(launcher)
         launcher.kill()
         launcher.wait(10)
         [orphan] = self.started()
@@ -2030,7 +2057,7 @@ class LifecycleTest(CdpTestCase):
 
     def test_a_live_lock_holder_is_never_expired(self):
         holder = self.child({"FAKE_CHROME_DELAY": "60"})
-        self.assertTrue(wait_for(lambda: len(self.started()) == 1, 20))
+        self.first_start(holder)
         real = time.time
         with mock.patch.object(cdp, "LOCK_WAIT", 1.0, create=True), mock.patch("time.time", lambda: real() + 10_000):
             self.assertCode("lock", cdp.launch_standalone, self.chrome_dir, str(self.chrome), 5.0)

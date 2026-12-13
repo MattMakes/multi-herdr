@@ -90,9 +90,10 @@ CHROME_FLAGS = (
     "about:blank",
 )
 START_ATTEMPTS = 3
-START_TIMEOUT = 15.0
+START_TIMEOUT = 45.0
+PS_TIMEOUT = 15.0
 STOP_GRACE = 5.0
-LOCK_WAIT = START_ATTEMPTS * START_TIMEOUT + 30.0
+LOCK_WAIT = START_TIMEOUT + 30.0
 PID_MAX = 2**31 - 1
 RECORD = "chrome.json"
 LOCK_FILE = "start.lock"
@@ -1384,7 +1385,7 @@ def _ps(args: list[str]) -> subprocess.CompletedProcess | None:
     ps = shutil.which("ps", path=SYSTEM_PATH)
     try:
         return subprocess.run([ps, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                              env={"LC_ALL": "C", "PATH": SYSTEM_PATH}, timeout=STOP_GRACE) if ps else None
+                              env={"LC_ALL": "C", "PATH": SYSTEM_PATH}, timeout=PS_TIMEOUT) if ps else None
     except (OSError, subprocess.TimeoutExpired):
         return None
 
@@ -1458,8 +1459,7 @@ def _answers(ws: str, timeout: float) -> bool:
         return False
 
 
-def _await_start(proc: subprocess.Popen, state_dir: Path) -> str:
-    deadline = time.monotonic() + START_TIMEOUT
+def _await_start(proc: subprocess.Popen, state_dir: Path, deadline: float) -> str:
     while time.monotonic() < deadline:
         code = proc.poll()
         _refuse(code is not None, "chrome_start", f"Chrome exited with code {code}")
@@ -1519,19 +1519,19 @@ def _end_child(proc: subprocess.Popen) -> None:
     CHILDREN.pop(proc.pid, None)
 
 
-def _adopt(proc: subprocess.Popen, state_dir: Path) -> str:
+def _adopt(proc: subprocess.Popen, state_dir: Path, deadline: float) -> str:
     started = _identity(proc.pid)
-    ws = _await_start(proc, state_dir)
+    ws = _await_start(proc, state_dir, deadline)
     _refuse(started is None, "chrome_start", "Chrome exited before ps read its start time")
     _write_record(state_dir, {"pid": proc.pid, "ws_url": ws, "started": started[0], "profile": str(state_dir / "profile")})
     return ws
 
 
-def _attempt(chrome: str, state_dir: Path) -> str:
+def _attempt(chrome: str, state_dir: Path, deadline: float) -> str:
     proc = _spawn_chrome(chrome, state_dir)
     ws = None
     try:
-        ws = _adopt(proc, state_dir)
+        ws = _adopt(proc, state_dir, deadline)
     finally:
         if ws is None:
             _end_child(proc)
@@ -1559,14 +1559,16 @@ def _end_orphans(chrome: str, profile: Path) -> bool:
 def _start_chrome(state_dir: Path, chrome: str) -> str:
     _make_private(state_dir / "profile")
     _end_orphans(chrome, state_dir / "profile")
-    last = None
-    for _ in range(START_ATTEMPTS):
+    deadline = time.monotonic() + START_TIMEOUT
+    starts, last = 0, None
+    while starts < START_ATTEMPTS and time.monotonic() < deadline:
+        starts += 1
         try:
-            return _attempt(chrome, state_dir)
+            return _attempt(chrome, state_dir, deadline)
         except CdpError as e:
             last = e
-    raise CdpError("chrome_start", f"Chrome did not become ready in {START_ATTEMPTS} starts: {last.message}; "
-                                   f"see {state_dir / 'chrome.log'}")
+    raise CdpError("chrome_start", f"Chrome did not become ready after {starts} of {START_ATTEMPTS} starts: "
+                                   f"{last.message}; see {state_dir / 'chrome.log'}")
 
 
 def _end_recorded(record: dict) -> None:
