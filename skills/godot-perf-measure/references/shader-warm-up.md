@@ -25,3 +25,13 @@ enough. Only the Compatibility renderer needs a first-draw warm-up of every vari
    per compile.
 8. When you add a material, add one row to its group. Remove rows for deleted placeholders.
 9. Measure the first render frame on its own. Part of its cost is not shader compile.
+
+## Checks
+
+- Step 1: the list names every `.gdshader`, every material built in code and every MultiMesh.
+- Steps 2 and 3: each group draws at load, and the warm-up node holds a reference to each material.
+- Steps 4 and 5: the guard test fails on a planted shader file and on the old list, then passes.
+- Step 6: no title-screen animation moves before the warm-up ends.
+- Step 7: the A/B table has frames over 60 ms and the worst frame, with and without the warm-up.
+- Step 8: the guard test passes after each new material.
+- Step 9: the first render frame has its own row in the notes.

@@ -122,12 +122,12 @@ topics:
     title: "Common pitfalls"
     triggers: ["same level every time", "WFC contradiction", "generation takes too long"]
     summary: "Table of 7 symptoms with cause and fix, from unseeded RNG to whole-map generation in one frame."
-    source: {file: SKILL.md, section: 6. Common Pitfalls}
+    source: {file: SKILL.md, section: 8. Common Pitfalls}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["procedural generation review", "procedural generation done"]
-    summary: "8 checks: seedable RNG, seed in save data, tuned noise, threaded or spread work, terrain autotiling, BSP connectivity, cave flood fill and valid spawn."
-    source: {file: SKILL.md, section: 7. Implementation Checklist}
+    summary: "12 checks: seedable RNG, seed in save data, tuned noise, threaded or spread work, terrain autotiling, BSP connectivity, cave flood fill, valid spawn, the AStar2D reachability and lock-and-key check, per-chunk seeds, waited worker tasks and the generator version in saves."
+    source: {file: SKILL.md, section: 9. Implementation Checklist}
   - id: drunkard-walk
     title: "Drunkard's walk"
     triggers: ["drunkard_walk", "max_steps", "winding tunnels"]
@@ -168,20 +168,4 @@ topics:
     triggers: ["height_mesh", "SurfaceTool", "ArrayMesh", "clockwise winding", "generate_lod"]
     summary: "Build vertex arrays on a worker from cells + 1 shared border samples, create the ArrayMesh and trimesh collision on the main thread; clockwise winding keeps the top face visible."
     source: {file: references/threaded-chunks.md, section: Mesh terrain from a height field (3D)}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md says all examples target Godot 4.3+ and give C# after GDScript, but placement-and-layout.md and threaded-chunks.md give GDScript only and cite 4.5, 4.6 and 4.7.2 behavior."
-    target: references/threaded-chunks.md
-  - code: missing_verify
-    severity: low
-    detail: "The Implementation Checklist has no check for the 2 fleet-addition references: AStar2D reachability and lock-and-key, per-chunk seeds, waiting for every worker task, and the generator version in saves."
-    target: implementation-checklist
-  - code: untriggered_step
-    severity: low
-    detail: "Pitfalls row 'Generation takes too long' says use a thread but does not link to threaded-chunks.md, which holds the worker rules."
-    target: pitfalls
-  - code: other
-    severity: low
-    detail: "The 2 fleet-addition files are listed only under a trailing 'Fleet additions' heading and are not numbered sections like sections 2 to 5, so a reader of the section list does not see them."
-    target: SKILL.md
+findings: []

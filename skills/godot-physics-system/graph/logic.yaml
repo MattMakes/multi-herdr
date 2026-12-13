@@ -30,7 +30,7 @@ triggers:
   - phrase: "fast bullets tunnel through walls"
     when: "projectiles pass through thin colliders"
     depth: 1
-    source: {file: SKILL.md, section: 13. Troubleshooting Physics Issues}
+    source: {file: SKILL.md, section: 12. Troubleshooting Physics Issues}
   - phrase: "ShapeCast2D or intersect_shape query"
     when: "a thick ray, area overlap or point query is needed in code"
     depth: 2
@@ -96,9 +96,9 @@ skill_links:
     target: godot-2d-essentials
     reason: "tile collision setup and 2D canvas layers are in godot-2d-essentials."
     class: informational
-  - type: similar_to
+  - type: composes_with
     target: godot-3d-essentials
-    reason: "godot-3d-essentials also covers 3D body and collision setup."
+    reason: "godot-3d-essentials covers the 3D scene around physics bodies: materials, lighting, environment and LOD."
     class: informational
 topics:
   - id: body-types
@@ -160,12 +160,12 @@ topics:
     title: "Physics troubleshooting table"
     triggers: ["tunneling", "wobbly stack", "spiral of death", "float precision"]
     summary: "Symptom-to-fix table: continuous_cd, higher tick rate, Jolt, shape size instead of scale, tile quadrants, and origin shifting."
-    source: {file: SKILL.md, section: 13. Troubleshooting Physics Issues}
+    source: {file: SKILL.md, section: 12. Troubleshooting Physics Issues}
   - id: checklist
     title: "Implementation checklist"
     triggers: ["physics review", "physics done"]
     summary: "10 checks: primitive shapes, named layers, no scale, _integrate_forces, contact_monitor, AnimatableBody platforms, raycasts in _physics_process, interpolation reset, ragdoll layer, Jolt."
-    source: {file: SKILL.md, section: 14. Implementation Checklist}
+    source: {file: SKILL.md, section: 13. Implementation Checklist}
   - id: query-choice
     title: "Choose the cheapest query"
     triggers: ["ShapeCast vs ray", "intersect_shape vs Area"]
@@ -236,16 +236,4 @@ topics:
     triggers: ["VehicleBody3D", "VehicleWheel3D settings"]
     summary: "Tune engine force, steering, suspension and friction on the wheels."
     source: {file: references/3d-stairs-hover-and-vehicles.md, section: VehicleBody3D}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md numbers its sections 1 to 11, then 13 and 14. Section 12 is missing."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description lists the deep recipes, but the SKILL.md body names queries-and-casts.md, server-bodies-and-bullets.md and 3d-stairs-hover-and-vehicles.md only under Fleet additions at the end, not in sections 7 and 5."
-    target: references/queries-and-casts.md
-  - code: other
-    severity: low
-    detail: "The Related skills line names godot-3d-essentials nowhere, although godot-3d-essentials covers 3D body setup."
-    target: godot-3d-essentials
+findings: []

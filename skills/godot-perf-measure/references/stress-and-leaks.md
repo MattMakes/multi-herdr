@@ -21,3 +21,15 @@ leak across many runs.
    log flood, crash and hang with steps to reproduce.
 8. Scale scripted routes to the bot's speed. A fast bot that circles a waypoint it cannot reach
    never triggers a late event.
+
+## Checks
+
+- Step 1: `git diff` on shipping code is empty after the harness is added.
+- Step 2: the summary CSV has 1 column per part, and render time is summed over every SubViewport.
+- Step 3: 3 back-to-back runs of scenario 1 give medians within about 10 % of each other.
+- Step 4: each matrix row has a renderer, a load value and a lock owner.
+- Step 5: the endurance log has counts and memory per run, and each growing count is named.
+- Step 6: the churn loop and the control churn both print counts per cycle, and each leak cause has
+  a call count and a growth per call.
+- Step 7: the hotspot list has 10 rows with ms and frame share, and each error has repro steps.
+- Step 8: the late event of each scripted route fires in the bot run log.

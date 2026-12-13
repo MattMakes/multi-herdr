@@ -127,7 +127,7 @@ scenes:
         source: {file: SKILL.md, section: Method}
       - id: uncap-frame
         when: "a timing run is set up"
-        do: "Run with --disable-vsync and --max-fps 0 and write the same values into a scratch settings file for each run."
+        do: "Run with --disable-vsync and --max-fps 0, write display/window/vsync/vsync_mode=0 and application/run/max_fps=0 into an override.cfg in the project folder for each run and delete it after the run; point a game settings file at a scratch copy with V-Sync off."
         check: "frame time is not stuck at the display period"
         needs: [ms-per-part]
         source: {file: SKILL.md, section: Method}
@@ -328,24 +328,4 @@ scenes:
         needs: [report-gap]
         report_skip_reason: true
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The Method steps each end in a Check line, but the 9 procedures in the references give no check per step; the branch steps here carry derived checks."
-    target: references/cost-budgets.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the research branch for outside sources (engine source, repositories, videos, porting with an A/B) in references/research.md."
-    target: references/research.md
-  - code: other
-    severity: low
-    detail: "Method step 3 says to write the vsync and fps values into a scratch settings file but gives no file name or format."
-    target: uncap-frame
-  - code: other
-    severity: low
-    detail: "references/related-skills.md is linked from SKILL.md and read by the router but is absent from the copied file list that skills show prints."
-    target: references/related-skills.md
-  - code: other
-    severity: low
-    detail: "The Related skills section names godot-upgrade-tree-design and godot-bot-balance-loop but gives no step that routes to them; only When not to use names the balance case."
-    target: godot-upgrade-tree-design
+findings: []

@@ -40,6 +40,8 @@ the noise even when the absolute numbers do not.
 - You only need to prove a refactor keeps behaviour. Use `godot-safe-refactor`.
 - You need a visual check, not a time. Use `godot-visual-verification`.
 - The problem is a headless tool that hangs or writes files. Use `godot-headless-runs`.
+- The question is whether an upgrade or a mechanic is fun, not how long a frame takes. Use
+  `godot-upgrade-tree-design`.
 
 ## Method
 
@@ -56,8 +58,11 @@ The main procedure is an A/B measure. Every other section feeds it or ends in it
 3. **Uncap the frame.** Run with `--disable-vsync` and `--max-fps 0` for timing runs. The flag
    forces V-Sync off even when the project enables it, but it sets only the start state. Game code
    (for example a saved settings file) can change V-Sync and `max_fps` later, and driver-level
-   enforcement can defeat the flag. Also write these into a scratch settings file for each run, for
-   reproducibility.
+   enforcement can defeat the flag. Also write these values into an `override.cfg` file in the
+   project folder (or next to an exported binary) for each run, and delete it after the run. It
+   uses the `project.godot` format:
+   `[display]` with `window/vsync/vsync_mode=0`, and `[application]` with `run/max_fps=0`.
+   If the game loads its own settings file, point the run at a scratch copy with V-Sync off.
    Check: frame time is not stuck at the display period (for example 8.33 ms at 120 Hz).
 4. **Check the GPU timers.** On any driver, a GPU timer can read 0 or be unavailable. Detect this
    at run time and report it. Record it as unavailable, not as 0. On a renderer with no GPU timer,
@@ -151,7 +156,19 @@ The 7 most frequent rows. The full table of 56 rows is in [references/pitfalls.m
 
 ## Related skills
 
-The 8 related skills and what each one owns are in [references/related-skills.md](references/related-skills.md); read it to route work outside this skill.
+- `godot-bot-balance-loop`: plays the game with bots for balance numbers; this skill reuses its drives
+  for perf scenarios only.
+- `godot-safe-refactor`: proves that a change keeps behaviour; this skill adds the speed proof.
+- `godot-visual-verification`: owns the visual proof. It gives fixed-state window captures, 1x
+  comparison, before-and-after pairs and the pixel-diff noise floor that prove "same pixels". This
+  skill gives only the paired timing evidence.
+- `godot-headless-runs`: tool-script hygiene, flags and process cleanup for the headless probes
+  here.
+- `godot-test-loop`: the test loop, proof that a test can fail, and the exit leak hunt at suite end.
+- `godot-feature-seams-and-saves`: data seams and flags that let a probe switch a variant in one binary.
+- `godot-upgrade-tree-design`: design research for questions that are about fun, not frame time.
+- `godot-fleet-game-dev`: the mkdir perf and window locks, the owner check, and wave plans from the
+  ranked perf ideas.
 
 ## References
 
