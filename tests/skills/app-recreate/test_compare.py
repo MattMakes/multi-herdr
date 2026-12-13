@@ -35,6 +35,19 @@ def capability(cid: str, behaviors: list[str], unknowns: list[str] | None = None
     }
 
 
+def capabilities(count: int) -> list[dict]:
+    return [capability(f"c-{n}", []) for n in range(count)]
+
+
+def cpu_seconds(work) -> float:
+    runs = []
+    for _ in range(3):
+        start = time.process_time()
+        work()
+        runs.append(time.process_time() - start)
+    return min(runs)
+
+
 def capability_list(kind: str, name: str, caps: list[dict], commit: str | None = None) -> dict:
     target = {"kind": kind, "name": name}
     if commit:
@@ -392,19 +405,23 @@ class CompareTest(RecreateTestCase):
     def test_many_escaped_quotes_split_in_linear_time(self) -> None:
         from intakelib.recreate import compare
 
-        start = time.monotonic()
-        compare._rule('"' + '\\"' * 200000)
-        compare._rule("`" * 200000 + '"' * 200000)
-        self.assertLess(time.monotonic() - start, 5.0)
+        def split(n: int) -> None:
+            compare._rule('"' + '\\"' * n)
+            compare._rule("`" * n + '"' * n)
+
+        small = cpu_seconds(lambda: split(200000))
+        large = cpu_seconds(lambda: split(800000))
+        self.assertLess(large, 8 * small)
 
     def test_a_large_list_with_unique_ids_loads_in_linear_time(self) -> None:
         from intakelib.recreate import compare
 
-        caps = [capability(f"c-{n}", []) for n in range(40000)]
-        path = self.write("large.json", capability_list("repo", "outside-app", caps))
-        start = time.monotonic()
-        self.assertEqual(len(compare.load_list(path)["capabilities"]), 40000)
-        self.assertLess(time.monotonic() - start, 4.0)
+        small_path = self.write("small.json", capability_list("repo", "outside-app", capabilities(10000)))
+        large_path = self.write("large.json", capability_list("repo", "outside-app", capabilities(40000)))
+        self.assertEqual(len(compare.load_list(large_path)["capabilities"]), 40000)
+        small = cpu_seconds(lambda: compare.load_list(small_path))
+        large = cpu_seconds(lambda: compare.load_list(large_path))
+        self.assertLess(large, 8 * small)
 
     def test_a_named_pipe_input_is_refused_without_a_wait(self) -> None:
         fifo = self.tmp / "pipe.json"
