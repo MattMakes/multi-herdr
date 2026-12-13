@@ -1,9 +1,5 @@
 """_bpyx - tiny shared helpers for the blender-* skill scripts (Blender 5.2+).
 
-Each blender-* skill ships an identical copy of this file in its scripts/ folder.
-Change every copy together. blender-core/scripts/run_in_blender.py runs a script
-headless and prints only its @@JSON@@ line.
-
 Every skill script follows one contract:
   run(**kwargs) -> dict          # call from MCP / Python (import the module)
   blender -b f.blend -P x.py -- --arg v   # CLI: prints one line "@@JSON@@{...}"
