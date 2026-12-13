@@ -104,7 +104,7 @@ scenes:
         needs: [read-inputs]
         optional: true
         report_skip_reason: true
-        source: {file: references/motion-fidelity.md, section: Choose the fidelity first}
+        source: {file: SKILL.md, section: 1. Decompose the reference}
   - id: decompose
     type: ACQUIRE
     goal: "Measure the reference into frames, keyframes, a contact sheet and a spec."
@@ -131,8 +131,8 @@ scenes:
         source: {file: SKILL.md, section: 1. Decompose the reference}
       - id: make-contact-sheet
         when: "the keyframes are copied"
-        do: "Write contact-sheet.html with a CSS grid of img tiles and HTML captions (frame, seconds, tau). Capture it with headless Chrome through horch browser run-exclusive. Do not use ffmpeg drawtext."
-        check: "contact-sheet.png exists and each tile shows frame number, timestamp and tau"
+        do: "Write contact-sheet.html with a CSS grid of img tiles and HTML captions (frame, seconds, tau). Capture it with headless Chrome through horch browser run-exclusive. Chrome is CHROME_PATH, else the path horch browser binary prints (it installs chrome-headless-shell on macOS and Linux). On Linux with neither, stop and report the contact sheet as blocked. Do not use ffmpeg drawtext."
+        check: "contact-sheet.png exists and each tile shows frame number, timestamp and tau, or the report names the contact sheet as blocked"
         needs: [find-keyframes]
         source: {file: SKILL.md, section: 1. Decompose the reference}
       - id: write-motion-spec
@@ -198,7 +198,7 @@ scenes:
       - id: run-compare
         when: "the keyframes are rendered"
         do: "Run python3 <skill-dir>/scripts/compare_frames.py with --ref, --rendered, --spec, --out qa/motion-match-check.json and --diff-strip."
-        check: "exit 0 pass, 1 gate fail, 2 bad input; mean SSIM and mean IoU are both 0.85 or more"
+        check: "exit 0 pass, 1 gate fail, 2 bad input; mean SSIM and mean IoU are both 0.85 or more; a self-test FAIL on a size budget names the skill that is over 12288 bytes"
         needs: [render-keyframes]
         source: {file: SKILL.md, section: The script}
       - id: compare-motion
@@ -208,7 +208,7 @@ scenes:
         needs: [render-keyframes]
         optional: true
         report_skip_reason: true
-        source: {file: references/motion-fidelity.md, section: "Pass numbers, motion-faithful"}
+        source: {file: SKILL.md, section: 4. Compare and iterate}
   - id: iterate
     type: RECOVER
     goal: "Fix the worst frame, one cause at a time."
@@ -218,7 +218,7 @@ scenes:
       - id: fix-worst-frame
         when: "the gate fails"
         do: "Read qa/motion-match-check.json and fix the frame at worst_tau first. Low IoU is a wrong box or transform. Good IoU with low SSIM is a wrong shape, colour, blur or lagging easing. Read the diff strip. Change 1 cause per round and run the check again."
-        check: "the next run shows a better mean SSIM or mean IoU for the frame at worst_tau"
+        check: "the next run shows a better mean SSIM or mean IoU for the frame at worst_tau; after 6 rounds without a pass the report says FAIL with the last pass value and exit code"
         needs: [run-compare]
         optional: true
         report_skip_reason: true
@@ -236,24 +236,4 @@ scenes:
         needs: [run-compare]
         report_skip_reason: true
         source: {file: SKILL.md, section: Output}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "After 6 rounds without a pass, SKILL.md says to report the numbers, but gives no check that a failed gate is not shipped as a pass."
-    target: fix-worst-frame
-  - code: other
-    severity: low
-    detail: "The motion-faithful gate (pass numbers in motion-fidelity.md) is not linked from the verify steps of SKILL.md; compare_frames.py enforces only SSIM and IoU. The body says 5 rounds in motion-fidelity.md and 6 rounds in SKILL.md."
-    target: compare-motion
-  - code: untriggered_step
-    severity: low
-    detail: "The step that writes spec.md and the 2 fidelity levels are in the reference only; SKILL.md body does not tell when to choose the level."
-    target: write-fidelity
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md and the script rely on horch browser run-exclusive and horch browser binary, and CHROME_PATH or a fixed macOS Chrome path; no check says what to do on Linux."
-    target: make-contact-sheet
-  - code: other
-    severity: low
-    detail: "compare_frames.py --self-test also checks the size budgets (12288 bytes) of video-motion, video-character and video-motion-match by name; a failed budget of a sibling skill fails the self-test of this skill."
-    target: run-compare
+findings: []

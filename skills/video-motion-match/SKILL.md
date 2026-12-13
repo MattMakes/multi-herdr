@@ -26,6 +26,8 @@ The rebuilt scene follows the seek contract of the `video-motion` skill. A chara
 
 Work in `motion-match/<scene-id>/`.
 
+Before you measure, choose the fidelity level and write it in `motion-match/<scene-id>/spec.md` (`references/motion-fidelity.md`, section "Choose the fidelity first"). Choose motion-faithful when the rebuild uses the project's own brand, copy or characters. This is the default. Choose pixel-faithful only when the operator asks for a close recreation of the picture.
+
 1. Probe it: `ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration -of json ref/clip.mp4`.
 2. Extract all frames at the target size for inspection:
    `ffmpeg -i ref/clip.mp4 -vf "fps=<fps>,scale=<w>:<h>:flags=area" motion-match/<scene-id>/ref/all/f%05d.png`
@@ -37,7 +39,7 @@ Work in `motion-match/<scene-id>/`.
    - Warning: the local `ffmpeg` has no `drawtext` filter. Do not label tiles with `ffmpeg`.
    - Write `contact-sheet.html`: a CSS grid of `<img>` tiles with an HTML caption under each tile.
    - Capture it with headless Chrome: `horch browser run-exclusive -- "<chrome>" --headless=new --disable-features=MacAppCodeSignClone --screenshot=contact-sheet.png --window-size=1920,1080 file://$PWD/contact-sheet.html`.
-   - `"<chrome>"` is `CHROME_PATH` when it is set. Else it is the path that `horch browser binary` prints. Without `horch`, it is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
+   - `"<chrome>"` is `CHROME_PATH` when it is set. Else it is the path that `horch browser binary` prints. `horch browser binary` works on macOS and Linux: with no Chrome set in its config, it installs `chrome-headless-shell` with `npx` and prints its path. Without `horch`, set `CHROME_PATH`. On macOS the default is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. On Linux there is no default path: with no `CHROME_PATH` and no `horch`, stop and report the contact sheet as blocked.
    - `horch browser run-exclusive --` waits until no other dedicated Chrome runs on the machine. If `horch` is not on `PATH`, run the same command without that prefix.
 6. Write `motion-spec.json` (format below).
 
@@ -101,6 +103,8 @@ python3 "<skill-dir>/scripts/compare_frames.py" \
    - Good IoU with low SSIM means a wrong shape, colour, blur or an easing that lags. Compare the in-between frames.
 4. Look at `qa/motion-match-diff-strip.png`. Each row shows reference, candidate and the absolute difference. Bright areas are wrong.
 5. Change 1 cause per round. Run the check again. Stop when it passes, or after 6 rounds. Then report the numbers and the remaining defect.
+6. A motion-faithful rebuild must also pass the pass numbers of `references/motion-fidelity.md` (section "Pass numbers, motion-faithful"). `compare_frames.py` does not check them. Measure them with the activity curve of the same page, and count those rounds in the same limit of 6.
+7. After 6 rounds without a pass, the result is FAIL. Report the `pass` value and the exit code of the last run of `qa/motion-match-check.json`, and each failed pass number. Never call a failed gate a pass, and never ship the scene as done.
 
 ## The script
 
@@ -111,7 +115,7 @@ python3 "<skill-dir>/scripts/compare_frames.py" \
 - For each pair it reports SSIM (from `ffmpeg` `ssim`), pixel accuracy (`1 - mean |difference| / 255`), the share of pixels that differ by more than 25 of 255, both foreground boxes and their IoU.
 - The foreground box comes from the alpha channel when the frame has transparency. Otherwise it is the set of pixels that differ from the most common border colour by more than 24 of 255.
 - The gate: exit 1 when mean SSIM `< 0.85` or mean IoU `< 0.85`. Exit 0 on pass. Exit 2 on bad input.
-- `--self-test` builds synthetic frames in a temp folder, checks pass and fail cases, and checks the size budgets of the 3 video motion skills.
+- `--self-test` builds synthetic frames in a temp folder, checks pass and fail cases, and checks the size budgets (12288 bytes) of the 3 video motion skills: `video-motion`, `video-character` and this skill. A `FAIL <skill>/SKILL.md < 12288 bytes` line names the skill that is over budget. When that skill is a sibling, shorten that skill's SKILL.md, or report it to its owner. The SSIM and IoU checks of the same run still show if this script works.
 
 The gate is the minimum. For a close recreation, also aim for `mean_mismatch_ratio <= 0.02` and `max_mismatch_ratio <= 0.05`.
 
@@ -123,4 +127,4 @@ A rebuild in the project's own brand cannot match the reference pixel by pixel, 
 
 - `motion-match/<scene-id>/ref/keyframes/`, `contact-sheet.png` and `motion-spec.json`.
 - `scenes/<scene-id>/index.html`.
-- `qa/motion-match-check.json` and `qa/motion-match-diff-strip.png` from the passing run.
+- `qa/motion-match-check.json` and `qa/motion-match-diff-strip.png` from the last run, with its `pass` value stated in the report.
