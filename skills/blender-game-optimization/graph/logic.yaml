@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-game-optimization
-source_digest: "sha256:d75dd403d57852d70e47c189e40efa509541baa2acf8e506e7a59f78851c2f6f"
+source_digest: "sha256:5d5a00e647107e34f47425e93b096e6e969198dbdc72626c4f4ed74a48003a8c"
 kind: procedure
 intent: >-
   Measure, clean, reduce, and validate Blender assets against real-time engine

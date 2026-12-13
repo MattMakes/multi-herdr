@@ -10,6 +10,7 @@ Usage:
 """
 import os
 import sys
+from dataclasses import dataclass, field
 
 import bpy
 
@@ -41,51 +42,101 @@ def _tri_over(b, kind, per, total_tris):
     return [f"tris {total_tris} > {lim}"] if total_tris > lim else []
 
 
+def _tris(ob):
+    eo = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    me = eo.to_mesh()
+    me.calc_loop_triangles()
+    t, v = len(me.loop_triangles), len(me.vertices)
+    eo.to_mesh_clear()
+    return t, v
+
+
+def _node_images(m):
+    nodes = m.node_tree.nodes if m.node_tree else []
+    return [n.image for n in nodes if n.type == "TEX_IMAGE" and n.image]
+
+
+def _images(used):
+    return [img for m in used for img in _node_images(m)]
+
+
+def _armature(ob):
+    return next((m.object for m in ob.modifiers if m.type == "ARMATURE" and m.object), None)
+
+
+def _row(ob, used, t, v):
+    return {"tris": t, "verts": v, "materials": len(used),
+            "modifiers": [m.type for m in ob.modifiers],
+            "uv_maps": len(ob.data.uv_layers), "shape_keys":
+            len(ob.data.shape_keys.key_blocks) if ob.data.shape_keys else 0}
+
+
+@dataclass
+class Scan:
+    per: dict = field(default_factory=dict)
+    mats: set = field(default_factory=set)
+    imgs: set = field(default_factory=set)
+    tris: int = 0
+    verts: int = 0
+    is_char: bool = False
+
+    def add(self, ob):
+        t, v = _tris(ob)
+        used = {s.material for s in ob.material_slots if s.material}
+        self.mats |= used
+        self.imgs.update(_images(used))
+        self.is_char |= _armature(ob) is not None
+        self.per[ob.name] = _row(ob, used, t, v)
+        self.tris += t
+        self.verts += v
+
+
+def _bones(obs):
+    return max((len(m.object.data.bones) for ob in obs for m in ob.modifiers
+                if m.type == "ARMATURE" and m.object), default=0)
+
+
+def _textures(imgs):
+    return [{"name": i.name, "size": list(i.size), "mb": round(_vram(i) / 2**20, 1)} for i in imgs]
+
+
+def _vram_mb(imgs):
+    return round(sum(_vram(i) for i in imgs) / 2**20, 1)
+
+
+def _report(scan, obs, kind):
+    bones = _bones(obs)
+    tex = _textures(scan.imgs)
+    return {"ok": True, "objects": scan.per, "total_tris": scan.tris, "total_verts": scan.verts,
+            "draw_calls_est": sum(p["materials"] or 1 for p in scan.per.values()),
+            "unique_materials": len(scan.mats), "textures": tex,
+            "texture_vram_mb_uncompressed": _vram_mb(scan.imgs),
+            "bones": bones, "kind": kind or ("character" if scan.is_char else "prop")}
+
+
+def _limits(b, mats, tex, bones):
+    big = [t["name"] for t in tex if max(t["size"]) > b["tex"]]
+    mat_over = [f"materials {len(mats)} > {b['materials']} (merge/atlas)"] if len(mats) > b["materials"] else []
+    tex_over = [f"textures > {b['tex']}px: {big}"] if big else []
+    bone_over = [f"bones {bones} > {b['bones']}"] if b["bones"] and bones > b["bones"] else []
+    return mat_over + tex_over + bone_over
+
+
+def _budget(budget, rep, scan):
+    b = BUDGETS[budget]
+    over = _tri_over(b, rep["kind"], scan.per, scan.tris) + _limits(b, scan.mats, rep["textures"], rep["bones"])
+    return {"name": budget, "limits": b, "over": over, "pass": not over}
+
+
 def run(objects=None, budget=None, kind=None, **_):
     bx.object_mode()
     obs = bx.objects(objects, types=("MESH",))
-    per, mats, imgs = {}, set(), set()
-    total_tris = total_verts = 0
-    is_char = False
+    scan = Scan()
     for ob in obs:
-        eo = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        me = eo.to_mesh()
-        me.calc_loop_triangles()
-        t, v = len(me.loop_triangles), len(me.vertices)
-        eo.to_mesh_clear()
-        used = {s.material for s in ob.material_slots if s.material}
-        mats |= used
-        for m in used:
-            for n in m.node_tree.nodes if m.node_tree else []:
-                if n.type == "TEX_IMAGE" and n.image:
-                    imgs.add(n.image)
-        arm = next((m.object for m in ob.modifiers if m.type == "ARMATURE" and m.object), None)
-        is_char |= arm is not None
-        per[ob.name] = {"tris": t, "verts": v, "materials": len(used),
-                        "modifiers": [m.type for m in ob.modifiers],
-                        "uv_maps": len(ob.data.uv_layers), "shape_keys":
-                        len(ob.data.shape_keys.key_blocks) if ob.data.shape_keys else 0}
-        total_tris += t
-        total_verts += v
-    bones = max((len(m.object.data.bones) for ob in obs for m in ob.modifiers
-                 if m.type == "ARMATURE" and m.object), default=0)
-    tex = [{"name": i.name, "size": list(i.size), "mb": round(_vram(i) / 2**20, 1)} for i in imgs]
-    rep = {"ok": True, "objects": per, "total_tris": total_tris, "total_verts": total_verts,
-           "draw_calls_est": sum(p["materials"] or 1 for p in per.values()),
-           "unique_materials": len(mats), "textures": tex,
-           "texture_vram_mb_uncompressed": round(sum(_vram(i) for i in imgs) / 2**20, 1),
-           "bones": bones, "kind": kind or ("character" if is_char else "prop")}
+        scan.add(ob)
+    rep = _report(scan, obs, kind)
     if budget:
-        b = BUDGETS[budget]
-        over = _tri_over(b, rep["kind"], per, total_tris)
-        if len(mats) > b["materials"]:
-            over.append(f"materials {len(mats)} > {b['materials']} (merge/atlas)")
-        big = [t["name"] for t in tex if max(t["size"]) > b["tex"]]
-        if big:
-            over.append(f"textures > {b['tex']}px: {big}")
-        if b["bones"] and bones > b["bones"]:
-            over.append(f"bones {bones} > {b['bones']}")
-        rep["budget"] = {"name": budget, "limits": b, "over": over, "pass": not over}
+        rep["budget"] = _budget(budget, rep, scan)
     return rep
 
 
