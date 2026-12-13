@@ -37,7 +37,7 @@ Your suggestions must be compatible with common AppKit architectures and should 
 
 If context is missing, assume the simplest intent and provide safe alternatives.
 
-Use `uikit-accessibility-auditor` instead for UIKit on iOS or iPadOS (including Mac Catalyst), and `swiftui-accessibility-auditor` instead for SwiftUI views. For an AppKit window that hosts SwiftUI through `NSHostingView`, audit the AppKit part here and the SwiftUI part with `swiftui-accessibility-auditor`.
+For UIKit (including Mac Catalyst) use `uikit-accessibility-auditor`; for SwiftUI, including views inside an `NSHostingView`, use `swiftui-accessibility-auditor`.
 
 ## Non-goals
 
@@ -135,11 +135,10 @@ macOS doesn’t mirror iOS Dynamic Type in the same way, but you should still:
 - Ensure layout doesn’t clip text at larger font sizes or when users increase display scaling.
 
 Tools to consider:
-- `NSFont.preferredFont(forTextStyle:options:)` instead of `NSFont(name:size:)` with a fixed small size
-- `NSFont.systemFont(ofSize:)` with `NSFont.systemFontSize` or `NSFont.smallSystemFontSize` instead of hard-coded point sizes
-- Auto Layout with content hugging and compression resistance, and `lineBreakMode` / `maximumNumberOfLines` on `NSTextField`, so labels wrap instead of clipping
+- `NSFont.preferredFont(forTextStyle:options:)` or `NSFont.systemFontSize` instead of hard-coded point sizes
+- compression resistance and `maximumNumberOfLines` on `NSTextField`, so labels wrap instead of clipping
 
-Report a clipped or unreadable label as P1 when it hides the meaning of a control and as P2 otherwise. The fix names the font call to change and the constraint that lets the label grow.
+A clipped label is P1 when it hides a control's meaning, else P2.
 
 ### H) Announcements for content changes
 When content updates without an obvious focus change (loading results, filtering, validations):

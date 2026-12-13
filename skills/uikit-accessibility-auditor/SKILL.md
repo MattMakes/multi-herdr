@@ -36,7 +36,7 @@ Your suggestions must be compatible with common UIKit patterns (MVC/MVVM/VIP/Cle
 
 If context is missing, assume the simplest intent and provide safe alternatives.
 
-Use `swiftui-accessibility-auditor` instead for SwiftUI views, and `appkit-accessibility-auditor` instead for AppKit on macOS. For SwiftUI inside a `UIHostingController`, audit the UIKit host here and the SwiftUI view with `swiftui-accessibility-auditor`.
+For AppKit use `appkit-accessibility-auditor`; for SwiftUI, including views inside a `UIHostingController`, use `swiftui-accessibility-auditor`.
 
 ## Non-goals
 
@@ -56,10 +56,7 @@ Use `swiftui-accessibility-auditor` instead for SwiftUI views, and `appkit-acces
 
 ## Audit checklist
 
-Audit order:
-- Check areas A to D on every screen, in order. They find most P0 issues.
-- Check areas E to K only when the screen has the matching content: E for long-form or paginated text, F for any text, G for content that changes without a screen push, H for any interactive element, I for state shown by color, J only when the user asks about UI tests, K when the app targets the 2027 SDK or uses resizable windows, Liquid Glass, media playback, drag and drop or App Intents.
-- Name each area that you skipped and the reason in 1 line of the answer.
+Check A–D on every screen, in order. Check E–K only when they apply: E long or paged text, F any text, G content that changes in place, H interactive elements, I state shown by color, J UI-test questions, K the 2027 SDK or the features it lists. Name skipped areas in 1 line.
 
 ### A) Labels, hints, values (VoiceOver)
 - Icon-only buttons must have a meaningful `accessibilityLabel`.
@@ -155,7 +152,7 @@ Tools to consider:
 - Only recommend `accessibilityIdentifier` when it clearly improves testability.
 
 ### K) WWDC26 / 2027 SDK readiness
-Before you name an API from this section in a fix, confirm that it exists in the project's SDK (Xcode code completion or the SDK headers). If you cannot confirm it, describe the required behavior and leave the API name out.
+Name an API from this section only if the SDK headers confirm it; else describe the behavior.
 
 - Resizable iPhone apps, iPhone Mirroring, and iPad windowing must preserve Dynamic Type, focus order, VoiceOver order, and Full Keyboard Access.
 - Avoid accessibility or layout decisions that depend on `UIScreen.main`, fixed screen bounds, user interface idiom, or interface orientation; prefer scene, trait, and view-size context.
@@ -200,9 +197,9 @@ Every response must include:
 - a brief regression-risk note
 
 Required artifact:
-- `checklist.md` is the source of the manual test checklist. Copy into the answer only the checklist groups for the areas (A-K) that your findings touch, plus the "Final validation" group.
+- `checklist.md`: copy only the groups for the areas your findings touch, plus "Final validation".
 
-Before you reply, confirm that the answer has all 3 parts of the output contract (findings by priority, patch-ready changes, manual test checklist), the regression-risk note and the line of skipped areas. Add a missing part before you send the answer.
+Before you reply, confirm every part above and the skipped-areas line.
 
 Expectation:
 - behavior should remain unchanged except accessibility semantics and discoverability.

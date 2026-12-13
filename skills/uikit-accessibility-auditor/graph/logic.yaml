@@ -1,6 +1,6 @@
 schema_version: 1
 skill: uikit-accessibility-auditor
-source_digest: "sha256:f4e641ece1a57550ca9aa7e478c3b866cc6f6641423ca1fdd258d909ebf27774"
+source_digest: "sha256:53a40b8d3c86d7a3bb761c71fc09d5f2d17c955514cdcf32f508e1e2528aeb62"
 kind: procedure
 intent: >-
   Audit UIKit code on iOS and iPadOS for accessibility issues and return

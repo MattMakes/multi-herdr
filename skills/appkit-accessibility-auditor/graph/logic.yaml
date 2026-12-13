@@ -1,6 +1,6 @@
 schema_version: 1
 skill: appkit-accessibility-auditor
-source_digest: "sha256:ad07e1ff800a35c820899250fd170f77d2d6c200604b9cb5d436d4035ff0e84b"
+source_digest: "sha256:115912c5c1c91f01e673b1f61e3cc2a3c2b06d748b8a6f9abe37e5fc1c39f732"
 kind: procedure
 intent: >-
   Audit macOS AppKit code for accessibility and return P0/P1/P2 findings with
