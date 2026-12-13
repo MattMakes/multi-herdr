@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-version-migration
-source_digest: "sha256:55b9fb9a1049a83024dce3f906adefba3084efae1b2d1a8bcdd9762c0e42e99d"
+source_digest: "sha256:7846f56dae7fce055d3e34d10e3d5ff5646209a0596e92698c2e4b2f0a71e487"
 kind: procedure
 intent: >-
   Move a Godot project to 4.7 only: detect the version from project.godot,

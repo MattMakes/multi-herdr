@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-safe-refactor
-source_digest: "sha256:ba82871d7e210ada8b502bb843067bdb4e2e3889dba61f81780b6f7fb18b6499"
+source_digest: "sha256:a340f289e2f39ed522d16483f55d6348750f92004e3e49211b5d43f0b24f5b0f"
 kind: workflow
 intent: >-
   Prove that a change in a Godot 4.7 project keeps behavior unchanged: record a

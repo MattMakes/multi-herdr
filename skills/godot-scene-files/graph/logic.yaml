@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-scene-files
-source_digest: "sha256:225ed3cecb9b2f612adeb8d47ea6771cee8c9425a68dd114f6b05502e0ba5d9b"
+source_digest: "sha256:92e7cb3c9c73fd4910bb6498aaf2d6e3537fd21e18f9796eac24f29d64bf23bc"
 kind: procedure
 intent: >-
   Change a Godot 4.7 .tscn or .tres file safely, by text edit or by a

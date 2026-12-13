@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-mobile-development
-source_digest: "sha256:5a0d2be4ccc5f4c2dbedba6e3bdedfb397ca4f4e0bebf47812c75ede89908682"
+source_digest: "sha256:85490b74da382c9b7610e637b70c2653a0005a5b0d880f00f70946dd3ce2df47"
 kind: reference
 intent: >-
   Reference for shipping a Godot 4.x game to Android and iOS: export and

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-multiplayer-sync
-source_digest: "sha256:3e209ec476400ad210be8d1c5c976bd4fad8a3470f2c2fb3d60eda9046b7eb61"
+source_digest: "sha256:96b44f0e79b1bb6eb2555605fe9328e0ce75abd98572e739bebc4038aadea1a5"
 kind: reference
 intent: >-
   Reference for synchronizing multiplayer state in Godot 4.3+: the

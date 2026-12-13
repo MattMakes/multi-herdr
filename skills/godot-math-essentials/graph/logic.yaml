@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-math-essentials
-source_digest: "sha256:f7229d5251ed37275fe6c322ae71e2de4507eb8a910e6807e8ce4837c097bf8d"
+source_digest: "sha256:2c5a23bcce87db0e56464537021cc28878ab2d28bf77faf3089f9617035f22ef"
 kind: reference
 intent: >-
   Reference for Godot 4.3+ game math in GDScript and C#: vector methods,

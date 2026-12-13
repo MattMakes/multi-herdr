@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-visual-verification
-source_digest: "sha256:6eec480a2a08d6a90b7adf21a1a30ffd25245ae08b5357bb78ea05cfd75f68de"
+source_digest: "sha256:c2c56ced3c3fa83fb0bf920391e6b97979a7450a7f606de13c5b5a8ae594bb11"
 kind: procedure
 intent: >-
   Prove the look of a Godot 4.7 change with real window frames, because headless

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-scene-organization
-source_digest: "sha256:73d497a0b733fc868f28e079ca7854d82039f116b7e43d33687cddec531f8304"
+source_digest: "sha256:69e0464009d5e39aaf01ca73c344f9270cc70b4e3d426b190b0613ac39bf51ea"
 kind: reference
 intent: >-
   Reference for structuring Godot 4.3+ scene trees: one responsibility per

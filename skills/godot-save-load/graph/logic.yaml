@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-save-load
-source_digest: "sha256:129c5e5a9b99f1d914e1414edd853056345dd991a0fa74127f2814e79585ec25"
+source_digest: "sha256:bf67c796a3fa094d46ac962076d98a360a74eaa3dda309b0b4c28a611d0e6c55"
 kind: reference
 intent: >-
   Reference for Godot 4.3+ save and load systems: pick ConfigFile for

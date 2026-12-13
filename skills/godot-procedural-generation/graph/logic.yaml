@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-procedural-generation
-source_digest: "sha256:87e3e1e7170e70958d9702e16698d52539e9aaa810cd81cced569ea38603d1be"
+source_digest: "sha256:e9100919a7f579752ab7275cfe92604137f55ced537bc220121dcfc417e41033"
 kind: reference
 intent: >-
   Reference for procedural generation in Godot 4.3+: seeded

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-multithreading
-source_digest: "sha256:4a31d9c77eaf0598ec98fff93c16e1c37ddf5b553da7973798bf4936c9543fc5"
+source_digest: "sha256:ea08b953d64aaaa3d6c2b7c42c87ef3e0ab2e3eaa78d7c162467d1c2c2a7a330"
 kind: reference
 intent: >-
   Reference for running work off the main thread in Godot 4.x: the scene-tree

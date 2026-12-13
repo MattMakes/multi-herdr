@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-state-machine
-source_digest: "sha256:72392ab623285e3fd20dd2e526cba2ae6b2780de810f6d8a32d826bcf24b8631"
+source_digest: "sha256:9b8b26684d55aff9f6f630f061c66b9ad85b16a3518660f7469f23a05496c3a0"
 kind: reference
 intent: >-
   Reference for state machines in Godot 4.3+ (fleet references checked on

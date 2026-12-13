@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-tween-animation
-source_digest: "sha256:d1d9de7474d3332749147a76466c18fb1f54d5be5a4004861b257a8d52180be9"
+source_digest: "sha256:d9004989dc464a37e6198f435509b3f04ee7fed11e5186fab7603554a9b1ffe3"
 kind: reference
 intent: >-
   Reference for code-driven Godot 4.3+ Tween animation: create_tween, the four

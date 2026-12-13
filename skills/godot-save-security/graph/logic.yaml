@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-save-security
-source_digest: "sha256:bf7420bb30d2408347184d6a557dba8d0cfb1679a82bb4df8451e9fc41cfd8ca"
+source_digest: "sha256:803e42dadacfe0e63b884c8bbe29c2ea76c5ac183ea5cc69b50ca2425e386fb8"
 kind: procedure
 intent: >-
   Make Godot 4.7 saves, settings and shipped data tamper-evident, or review
