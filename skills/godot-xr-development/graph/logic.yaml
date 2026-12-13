@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-xr-development
-source_digest: "sha256:a895cb0fdb6dd7857e21de94eb7f05235fac73fcabe9be98249c36bd17269875"
+source_digest: "sha256:7a4308cf9bf50fa0011c759edcf1f4466156514f767ee19984e3727f7eeed998"
 kind: reference
 intent: >-
   Reference for VR, AR and XR apps in Godot 4.3+: OpenXR setup, the XROrigin3D
@@ -112,7 +112,7 @@ topics:
   - id: controllers-input
     title: "Controllers and input"
     triggers: ["XRController3D", "button_pressed", "trigger_click", "thumbstick locomotion"]
-    summary: "Connect button_pressed, button_released and input_float_changed; move XROrigin3D from the thumbstick in the camera yaw direction."
+    summary: "Connect button_pressed, button_released and input_float_changed; the default action map names are trigger_click, grip_click and the Vector2 primary; move XROrigin3D from get_vector2(primary) in the camera yaw direction, and skip it when the controller is not active (hand tracking)."
     source: {file: references/controllers-and-input.md, section: 2. Controllers and Input}
   - id: hand-tracking
     title: "Hand tracking"
@@ -121,8 +121,8 @@ topics:
     source: {file: references/hand-tracking.md, section: 3. Hand Tracking}
   - id: grabbing
     title: "Physics-based grabbing"
-    triggers: ["grab area", "Generic6DOFJoint3D", "throw with controller velocity"]
-    summary: "An Area3D finds a RigidBody3D, grip press joins it to the controller, and grip release frees the joint and applies the pose velocity."
+    triggers: ["grab area", "freeze and reparent", "throw with controller velocity"]
+    summary: "An Area3D finds a RigidBody3D, grip press freezes it kinematic and reparents it to the controller, and grip release restores the parent, unfreezes it and applies the pose velocity; a joint cannot attach to the controller because it is not a physics body."
     source: {file: references/grabbing-objects.md, section: 4. Grabbing Objects}
   - id: xr-ui
     title: "In-world UI"
@@ -152,7 +152,7 @@ topics:
   - id: godot-4-6-features
     title: "Godot 4.6 OpenXR 1.1 and spatial entities"
     triggers: ["OpenXR 1.1", "XRAnchor3D", "OpenXRSpatialAnchorCapability"]
-    summary: "OpenXR 1.1 negotiates at startup with no project change; spatial anchors, plane detection and marker tracking use the spatial entities extension."
+    summary: "OpenXR 1.1 shipped in 4.6 stable and falls back to 1.0 on an older runtime; spatial anchors, plane detection and marker tracking use the spatial entities extension, whose classes are marked experimental."
     source: {file: SKILL.md, section: 9. Godot 4.6+ XR Features}
   - id: godot-4-7-features
     title: "Godot 4.7 user presence and eye visibility"
@@ -202,55 +202,11 @@ topics:
   - id: frame-time-levers
     title: "Frame time levers"
     triggers: ["display_refresh_rate", "foveation_level", "render_target_size_multiplier", "effects budget"]
-    summary: "In cost order: refresh rate, foveation, render scale (set before initialize), effects budget (SSAO, SSR, SDFGI, glow off), then draw calls."
+    summary: "In cost order: refresh rate, foveation (Compatibility renderer, or Vulkan with Viewport.vrs_mode VRS_XR), render scale (set before initialize), effects budget (SSAO, SSR, SDFGI, glow off), then draw calls."
     source: {file: references/session-and-performance.md, section: "Frame time levers, in order of cost"}
   - id: measure-on-headset
     title: "Measure on the headset"
     triggers: ["XR performance report", "unverified result"]
     summary: "A report on XR performance names the headset, refresh rate and measured frame time, or marks the result unverified."
     source: {file: references/session-and-performance.md, section: Measure on the headset}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 6 names XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND, but references/passthrough.md uses XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND."
-    target: passthrough
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 2 gives the thumbstick as primary_axis Vector2, controllers-and-input.md lists primary as the stick click and primary_x/y as axes, and comfort-and-locomotion.md reads get_vector2(&\"primary\")."
-    target: controllers-input
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 4 says to parent the body to the controller and freeze it, but references/grabbing-objects.md joins it with a Generic6DOFJoint3D and never freezes or reparents it."
-    target: grabbing
-  - code: conflict
-    severity: low
-    detail: "SKILL.md section 11 says to place UI at 1 to 2 m, but comfort-and-locomotion.md says 1 to 3 m."
-    target: comfort-rules
-  - code: conflict
-    severity: low
-    detail: "SKILL.md section 2 names the buttons select_button and grip_button, but its checklist and controllers-and-input.md use trigger_click and grip_click."
-    target: controllers-input
-  - code: conflict
-    severity: low
-    detail: "godot-4-5-features.md says foveation needs the Mobile Vulkan renderer and has no effect on Forward+, but session-and-performance.md says foveation applies to the Mobile and Compatibility renderers."
-    target: frame-time-levers
-  - code: other
-    severity: low
-    detail: "SKILL.md section 9 says OpenXR 1.1 and spatial entities are 'beta as of this writing' and links a 4.6 beta article, while section 10 documents Godot 4.7."
-    target: godot-4-6-features
-  - code: other
-    severity: low
-    detail: "The thumbstick recipe in controllers-and-input.md declares turn_speed and snap_turn_degrees but never uses them, and it has no hand-tracking fallback in code even though the checklist requires one."
-    target: controllers-input
-  - code: other
-    severity: low
-    detail: "SKILL.md names godot-3d-essentials, godot-physics-system, godot-input-handling and godot-export-pipeline in Related skills, but not godot-mobile-development or godot-optimization, which session-and-performance.md uses."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits grabbing, in-world UI, Godot 4.5 to 4.7 features (D3D12, SpaceWarp, Render Models, visionOS, spatial anchors, user presence) and the 4.7 foveation defaults."
-    target: SKILL.md
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md does not link references/comfort-and-locomotion.md or references/session-and-performance.md from the numbered sections; only the Fleet additions list at the end does, so section 11 and 12 do not point to them."
-    target: references/comfort-and-locomotion.md
+findings: []

@@ -1,13 +1,13 @@
 ---
 name: godot-xr-development
-description: "Use when building VR/AR/XR applications — OpenXR setup, XROrigin3D, hand tracking, controllers, passthrough, and Meta Quest deployment in Godot 4.3+. Also covers comfort-first locomotion (snap turn around the head, teleport, play-area checks, vignette, seated mode) and the OpenXR session lifecycle (focus, visibility, recenter, session loss) with frame-time levers (refresh rate, foveation, render scale, effects budget)"
+description: "Use when building VR/AR/XR applications — OpenXR setup, XROrigin3D, hand tracking, controllers, grabbing objects, in-world UI on a SubViewport, passthrough, and Meta Quest deployment in Godot 4.3+, plus Godot 4.5 to 4.7 XR features (D3D12, SpaceWarp, Render Models, visionOS, OpenXR 1.1, spatial anchors, user presence, the 4.7 foveation defaults). Also covers comfort-first locomotion (snap turn around the head, teleport, play-area checks, vignette, seated mode) and the OpenXR session lifecycle (focus, visibility, recenter, session loss) with frame-time levers (refresh rate, foveation, render scale, effects budget)"
 ---
 
 # XR Development in Godot 4.3+
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-3d-essentials** for 3D rendering and environment, **godot-physics-system** for 3D physics interactions, **godot-input-handling** for non-XR input patterns, **godot-export-pipeline** for platform exports.
+> **Related skills:** **godot-3d-essentials** for 3D rendering and environment, **godot-physics-system** for 3D physics interactions, **godot-input-handling** for non-XR input patterns, **godot-export-pipeline** for platform exports, **godot-mobile-development** for the adaptive 3D scale on standalone headsets, **godot-optimization** for draw calls and shared materials in the effects budget.
 
 ---
 
@@ -69,7 +69,7 @@ public partial class XRMain : Node3D
 
 ## 2. Controllers and Input
 
-`XRController3D` nodes (one per hand, child of `XROrigin3D`) expose buttons via the OpenXR action map. Common buttons: trigger (`select_button`), grip (`grip_button`), thumbstick (`primary_axis` Vector2). Apply thumbstick locomotion velocity to `XROrigin3D` (not the camera).
+`XRController3D` nodes (one per hand, child of `XROrigin3D`) expose buttons via the OpenXR action map. Common actions of the default action map: trigger (`trigger_click`, analog `trigger`), grip (`grip_click`, analog `grip`), thumbstick (`primary`, a Vector2 read with `get_vector2("primary")`). Apply thumbstick locomotion velocity to `XROrigin3D` (not the camera).
 
 > See [references/controllers-and-input.md](references/controllers-and-input.md) for full XRController3D wiring, OpenXR button reference, and thumbstick locomotion recipe.
 
@@ -85,7 +85,7 @@ When the headset supports hand tracking (Quest 2+, Vision Pro), `XRController3D`
 
 ## 4. Grabbing Objects
 
-Standard pattern: an `Area3D` on the controller detects nearby `RigidBody3D` objects; on grip-press, parent the body to the controller and freeze it; on grip-release, restore the parent and apply the controller's velocity to launch.
+Standard pattern: an `Area3D` on the controller detects nearby `RigidBody3D` objects; on grip-press, freeze the body (kinematic freeze mode) and reparent it to the controller; on grip-release, restore the parent, unfreeze it and apply the controller's velocity to launch. A joint does not work here, because a joint needs a physics body on both ends.
 
 > See [references/grabbing-objects.md](references/grabbing-objects.md) for the full physics-based grabbing implementation (GDScript + C#).
 
@@ -101,7 +101,7 @@ For UI in VR, render a `Control` tree to a `SubViewport`, map its texture onto a
 
 ## 6. Passthrough (Mixed Reality)
 
-For headsets that support it (Quest 2+, Vision Pro), set `OpenXRInterface.environment_blend_mode = XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND` and clear the `WorldEnvironment` background to transparent. The user sees the real world with virtual content composited on top.
+For headsets that support it (Quest 2+, Vision Pro), set `environment_blend_mode = XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND` on the OpenXR interface and clear the `WorldEnvironment` background to transparent. The user sees the real world with virtual content composited on top.
 
 > See [references/passthrough.md](references/passthrough.md) for the full enabling steps and Quest-specific notes.
 
@@ -130,7 +130,7 @@ For headsets that support it (Quest 2+, Vision Pro), set `OpenXRInterface.enviro
 | Texture Compression | ETC2/ASTC |
 | Target FPS | 72 (Quest 2) or 90 (Quest 3) |
 
-> **Critical:** VR must maintain consistent frame rate. Dropped frames cause nausea. Profile aggressively and keep draw calls low.
+> **Critical:** VR must maintain consistent frame rate. Dropped frames cause nausea. Profile aggressively and keep draw calls low. The frame-time levers in order of cost (refresh rate, foveation, render scale, effects budget) and the OpenXR session signals are in [references/session-and-performance.md](references/session-and-performance.md).
 
 > ⚠️ **Changed in Godot 4.7:** New project settings `xr/openxr/foveation_eye_tracked` and `xr/openxr/foveation_with_subsampled_images` both default to `true` — when the foveation level is not "Disabled", eye-tracked foveation is used where the headset supports it, and subsampled images are used on Vulkan for a bigger foveation win. Subsampled images are incompatible with many screen-space features (e.g., FXAA, glow); if any are enabled, subsampled images are automatically disabled with a log warning. Set either setting to `false` to opt out. See [GH-117868](https://github.com/godotengine/godot/pull/117868).
 
@@ -150,7 +150,7 @@ Godot 4.5 adds a D3D12 OpenXR backend on Windows (Quest Link / SteamVR alternati
 
 Godot 4.6 ships with native OpenXR 1.1 runtime support. Devices and runtimes that implement OpenXR 1.1 automatically unlock 1.1 features (improved compositor layers, updated interaction profiles, etc.) without any project-level change. No API change is required — the engine negotiates the spec version with the runtime at startup.
 
-> **Note:** OpenXR 1.1 was introduced in Godot 4.6 (beta as of this writing). API behaviour may evolve before the stable release — see https://godotengine.org/article/dev-snapshot-godot-4-6-beta-1/ for current details.
+> **Note:** OpenXR 1.1 support shipped in Godot 4.6 stable: the engine asks the runtime for OpenXR 1.1 first and falls back to 1.0 when the runtime does not support it.
 
 ---
 
@@ -209,7 +209,7 @@ public partial class SpatialAnchorManager : XROrigin3D
 }
 ```
 
-> **Note:** The spatial anchor, plane tracking, and marker tracking APIs were introduced in Godot 4.6 (beta as of this writing). The full API surface — especially persistence, query callbacks, and plane/marker node types — may change before the stable release. See https://godotengine.org/article/dev-snapshot-godot-4-6-beta-1/ for current signatures and the Godot OpenXR Vendors plugin for platform-specific spatial entity setup.
+> **Note:** The spatial anchor, plane tracking, and marker tracking APIs shipped in Godot 4.6 stable, and the class reference marks them experimental: `OpenXRSpatialAnchorCapability` carries the experimental flag, so its signatures can change in a later minor version. Section 10 lists the 4.7 additions. See the Godot OpenXR Vendors plugin for platform-specific spatial entity setup.
 
 ---
 
@@ -275,8 +275,8 @@ GetNode<OpenXRCompositionLayerQuad>("OpenXRCompositionLayerQuad").EyeVisibility 
 | Black screen in headset | `use_xr = true` not set on viewport | Set in `_ready()` after checking XR interface |
 | Controller input not firing | Wrong signal name for the platform | Check OpenXR action map bindings in Project Settings |
 | Objects scale wrong in VR | Scene not built at real-world scale | Use 1 unit = 1 meter throughout the scene |
-| Motion sickness from locomotion | Smooth rotation | Use snap turning (30° increments) or add a vignette during movement |
-| UI unreadable in VR | Panel too far away or too small | Place UI at 1–2m distance, use SubViewport at 1024+ resolution |
+| Motion sickness from locomotion | Smooth rotation | Use snap turning (30° increments) or add a vignette during movement; the comfort rules, snap turn around the head, teleport and seated mode are in [references/comfort-and-locomotion.md](references/comfort-and-locomotion.md) |
+| UI unreadable in VR | Panel too far away or too small | Place UI at 1–3m distance, use SubViewport at 1024+ resolution |
 | Hand tracking jittery | Raw joint data used directly | Apply smoothing (lerp toward new position each frame) |
 | Export fails on Quest | Missing Android build template or wrong architecture | Install Android Build Template; enable arm64; set API level 29+ |
 
@@ -291,7 +291,8 @@ GetNode<OpenXRCompositionLayerQuad>("OpenXRCompositionLayerQuad").EyeVisibility 
 - [ ] Controller input uses OpenXR action names (`trigger_click`, `grip_click`, etc.)
 - [ ] Fallback exists for hand tracking → controller tracking
 - [ ] UI panels use SubViewport rendered on a 3D mesh
-- [ ] Locomotion includes comfort options (snap turn, vignette)
+- [ ] Locomotion includes comfort options (snap turn, vignette), per [references/comfort-and-locomotion.md](references/comfort-and-locomotion.md)
+- [ ] Focus loss, visibility loss, recenter and session loss are handled, per [references/session-and-performance.md](references/session-and-performance.md)
 - [ ] VSync is disabled (XR runtime handles frame timing)
 - [ ] Quest export uses Mobile renderer, arm64 architecture, API level 29+
 - [ ] On Windows Quest Link / SteamVR builds, consider D3D12 backend if Vulkan drivers are problematic (Godot 4.5+)
