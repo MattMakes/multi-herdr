@@ -22,7 +22,7 @@ triggers:
   - phrase: "record a browser or terminal walkthrough as a plate with telemetry"
     when: "the task asks for captures/<scene-id>.mp4 plus cursor, click, key, zoom and speed-ramp telemetry"
     depth: 0
-    source: {file: SKILL.md, section: Telemetry}
+    source: {file: SKILL.md, section: "Telemetry: `captures/<scene-id>.json`"}
   - phrase: "terminal walkthrough"
     when: "the scene shows a CLI command and its output"
     depth: 1
@@ -35,6 +35,10 @@ triggers:
     when: "the product is a desktop app or an engine build and the clip goes to plates/<clip>.mp4"
     depth: 1
     source: {file: references/app-engine-capture.md, section: Build and isolation}
+  - phrase: "write the clip sidecar plates/<clip>.json for an app or engine plate"
+    when: "a desktop app or engine clip is written under plates/"
+    depth: 2
+    source: {file: references/app-engine-capture.md, section: Clip sidecar}
   - phrase: "zoom plan with required_capture_scale"
     when: "the storyboard lists plates with a required_capture_scale"
     depth: 2
@@ -146,6 +150,13 @@ scenes:
         needs: [choose-capture-path]
         optional: true
         source: {file: references/app-engine-capture.md, section: Staging driver}
+      - id: wait-browser-lock
+        when: "capture.mjs or materials.mjs waits for the browser lock"
+        do: "Let the script wait for horch browser run-exclusive --hold to print ACQUIRED; do not kill the holder, do not start Chrome yourself and do not wrap the script in run-exclusive."
+        check: "Chrome starts only after ACQUIRED, or capture.mjs prints that it runs without the lock"
+        needs: [choose-capture-path]
+        optional: true
+        source: {file: SKILL.md, section: Tools}
       - id: force-wall-clock-timers
         when: "the engine product has wall-clock timers"
         do: "Search the product code for delta time, real time and second-based timers; force each to a frame count at the capture fps."
@@ -206,7 +217,7 @@ scenes:
       - id: prove-determinism
         when: "the plate passes the gate"
         do: "Run the take 2 times and compare ffmpeg -v error -i <plate> -f framemd5 - output."
-        check: "the frame hashes of both runs are equal"
+        check: "gate G7: the frame hashes of both runs are equal, or the hand-off names the operator-accepted skip reason"
         needs: [run-plate-gate]
         report_skip_reason: true
         source: {file: SKILL.md, section: Plate gate}
@@ -216,7 +227,7 @@ scenes:
         check: "check_plate.py reports no G6 sidecar failure and no frozen run longer than 1 frame"
         needs: [run-plate-gate]
         optional: true
-        source: {file: references/app-engine-capture.md, section: Clip sidecar}
+        source: {file: SKILL.md, section: Workflow}
   - id: recover
     type: RECOVER
     goal: "Fix a failing gate or a take that differs between runs."
@@ -249,25 +260,4 @@ scenes:
         needs: [run-plate-gate, prove-determinism]
         report_skip_reason: true
         source: {file: SKILL.md, section: Hand-off}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md says the take script lives in captures/src/ and the output stays inside captures/ and materials/, but the app and engine reference writes plates/<clip>.mp4 and plates/<clip>.json. The write boundary is not stated for plates/."
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description names browser and terminal capture and materials only; desktop app or engine capture with a zoom plan, forced timers and a sidecar is not in the description."
-    target: stage-engine-shot
-  - code: missing_verify
-    severity: low
-    detail: "The determinism compare is described as 'also run the take 2 times' with no pass or fail rule in the gate table, so a worker can skip it without a recorded reason."
-    target: prove-determinism
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md names no skill for the editor ('video-editor' and 'compositor'); the catalog has video-render and no video-editor skill."
-  - code: other
-    severity: low
-    detail: "capture.mjs and materials.mjs call 'horch browser run-exclusive --hold' for a browser lock; no step or reference in SKILL.md tells the worker that this lock exists or what to do when it blocks."
-  - code: untriggered_step
-    severity: low
-    detail: "The sidecar write for app clips has no trigger in SKILL.md; only the reference file tells the worker to write it."
-    target: check-sidecar
+findings: []

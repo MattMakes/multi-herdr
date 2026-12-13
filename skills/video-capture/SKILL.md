@@ -27,7 +27,10 @@ API (`h`) and the gotchas.
   `captures/src/<scene-id>.mjs`. The scene's `plate` in `timeline.json` is
   `captures/<scene-id>.mp4`.
 - Brand materials, when the task asks for them: `materials/` (see below).
-- Do not write outside `captures/` and `materials/`. Do not edit `timeline.json`. If a take
+- Output, per desktop app or engine clip: `plates/<clip>.mp4` and its sidecar
+  `plates/<clip>.json` (`references/app-engine-capture.md`).
+- Do not write outside `captures/`, `materials/` and, for app and engine clips,
+  `plates/`. Do not edit `timeline.json`. If a take
   needs a different duration, tell the director the measured length.
 
 ## Tools
@@ -36,6 +39,14 @@ Chrome at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`
 (`CHROME_PATH` overrides it), Node built-ins, `ffmpeg` and `ffprobe`. Do not
 install packages. Do not import `playwright` or `playwright-core`: the
 harness drives Chrome through the DevTools Protocol (CDP) directly.
+
+Browser lock: `capture.mjs` and `materials.mjs` start Chrome only after
+`horch browser run-exclusive --hold` prints `ACQUIRED`, so 1 Chrome of this kind
+runs on the machine at a time. While another worker holds the lock, the script
+waits; do not kill the holder and do not start Chrome yourself. Never wrap these
+scripts in `horch browser run-exclusive -- ...`: a nested call exits 2. Without
+a `horch` that knows `browser run-exclusive`, `capture.mjs` prints a line and
+runs without the lock; `materials.mjs` stops.
 
 ## Workflow
 
@@ -47,8 +58,10 @@ harness drives Chrome through the DevTools Protocol (CDP) directly.
 3. Run `node "<skill-dir>/scripts/capture.mjs" . <scene-id>` from the project
    root. It exits 1 on any uncaught page error, `console.error` or blocked
    request.
-4. Run the plate gate below. Look at frame 0, the middle frame and the last
-   frame as PNGs.
+4. Run the plate gate below, G1 to G7. Look at frame 0, the middle frame and
+   the last frame as PNGs. For a desktop app or engine clip, write the sidecar
+   `plates/<clip>.json` first (`references/app-engine-capture.md`, section
+   "Clip sidecar"): the gate validates it.
 5. Fix and run again until the gate passes. Then report the plates.
 
 If the harness fails for a reason that is not the take, run
@@ -112,7 +125,7 @@ first frame:
 ## Rule 4: zoom and pan keyframes
 
 The plate is never zoomed. The take script records camera keyframes in
-`zoom_keyframes`, and the compositor or scene renderer applies them to the
+`zoom_keyframes`, and the compositor of the `video-render` skill or the scene renderer applies them to the
 HiDPI plate. Zoom to the active input before typing and back to 1.0x after
 the result:
 
@@ -139,7 +152,8 @@ after stays at real speed. Waits under 500 ms play at 1x. Never use
 
 ## Telemetry: `captures/<scene-id>.json`
 
-The harness writes this file. `video-audio` and `video-editor` read it. All
+The harness writes this file. The `video-audio` skill and the editor of the
+`video-render` skill read it. All
 times are seconds from the first frame of the plate, after speed ramps. All
 `x` and `y` values are plate pixels (CSS px times `deviceScaleFactor`). `cx`
 and `cy` are normalized: 0.0 is the left or top edge, 1.0 is the right or
@@ -191,9 +205,13 @@ It prints 1 JSON line: `{"scene_id", "duration_sec", "fails": [...]}`.
 | G2 duration | Plate duration is the scene `duration_sec` within +-0.05 s. |
 | G3 frame 0 | Luma range (`YMAX - YMIN`) of frame 0 is 24 or more: fonts and UI are drawn, not a blank page. |
 | G4 errors | The capture command exits 0: no uncaught `pageerror`, no `console.error`, no blocked live request. |
+| G5 frozen | No run of identical decoded frames is longer than 1 frame. |
+| G6 sidecar | An app or engine clip's `plates/<clip>.json` has the contract fields, and its `fps` and `frame_count` match the MP4. |
+| G7 determinism | Run the take 2 times. `ffmpeg -i <plate> -f framemd5 -` gives the same hashes for both runs. |
 
-Also run the take 2 times and compare `ffmpeg -i <plate> -f framemd5 -`
-output. Equal hashes prove the take is deterministic.
+`check_plate.py` checks G1 to G6. G7 is required. Skip it only for a take that the operator accepts as different
+between runs (a live `ttyd` page); then the hand-off names the scene and that
+reason.
 
 ## Brand and material capture
 
@@ -215,7 +233,8 @@ task. Without the flag, requests to other hosts are blocked and listed.
 
 ## Hand-off
 
-Report to the orchestrator: each plate path, its gate JSON line, the
+Report to the orchestrator: each plate path, its gate JSON line, the G7
+result or its skip reason, the
 telemetry counts (clicks, keys, zoom keyframes, speed ramps), and any scene
 whose take does not fit its `duration_sec`, with the measured length. When
 you captured materials, also report the `materials.md` path and the

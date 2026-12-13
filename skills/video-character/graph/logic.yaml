@@ -33,6 +33,10 @@ triggers:
     when: "a non-character drawn thing holds still between moves"
     depth: 2
     source: {file: references/idle-life.md, section: Rules for all recipes}
+  - phrase: "idle life for things other than a character: sway, flicker, ripple"
+    when: "a scene needs idle motion of a non-character thing"
+    depth: 1
+    source: {file: SKILL.md, section: Inputs}
   - phrase: "flicker for a flame or neon sign"
     when: "a thing needs uneven brightness change"
     depth: 2
@@ -119,12 +123,12 @@ scenes:
         source: {file: SKILL.md, section: 3. Reaction states}
       - id: precompute-lipsync
         when: "the voice-over plays in the scene"
-        do: "Precompute the amplitude envelope with ffmpeg (option A) or the viseme table from audio/sync-sheet.json word timings (option B) into a JSON file beside the scene. Never analyse audio in the browser."
+        do: "Precompute the amplitude envelope with ffmpeg, offset by the voice-over start in scene time (option A), or the viseme table from audio/sync-sheet.json word timings minus the scene start_sec (option B), letting the envelope decide open or closed when timing is estimated; shift the shapes 1-2 frames early. Never analyse audio in the browser."
         check: "envelope.json or visemes.json exists, holds each shape for at least 2 frames and closes the mouth within 3 frames after a word ends"
         needs: [write-render-character]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 4. Lip-sync}
+        source: {file: SKILL.md, section: [4. Lip-sync, Workflow]}
   - id: verify
     type: VERIFY
     goal: "Prove the rig is deterministic and matches the identity."
@@ -132,7 +136,7 @@ scenes:
     exit_conditions: ["the rig check passes"]
     steps:
       - id: run-rig-check
-        when: "the rig exists; the cues and the lip-sync data exist when the scene needs them, and a scene with only the idle state or without voice-over skips them"
+        when: "the rig exists and renderCharacter is written; the cue and lip-sync items apply to a scene that has them"
         do: "Run the 8-item rig check in references/rig-and-visemes.md: rig- ids and pivots, limb turn, banned time APIs, forward and reverse frames, blink length, squash limit, mouth hold, cross-scene tokens."
         check: "all 8 items pass"
         needs: [write-render-character]
@@ -156,24 +160,4 @@ scenes:
         check: "the files named in the Output section exist for the scene"
         needs: [render-forward-reverse]
         source: {file: SKILL.md, section: Output}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md says no pose change lasts less than 100 ms, but references/rig-and-visemes.md allows a 2 frame (about 33 ms at 60 fps) mouth hold and a 120 ms blink; the exemption for mouth and blink is not stated."
-    target: references/rig-and-visemes.md
-  - code: other
-    severity: low
-    detail: "SKILL.md names 3 frames after a word ends for the mouth to close, while rig-and-visemes.md also asks to lead the mouth 1-2 frames before the sound; SKILL.md omits the lead rule."
-    target: references/rig-and-visemes.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branch references/idle-life.md for idle motion of non-character things (sway, flicker, ripple)."
-    target: references/idle-life.md
-  - code: untriggered_step
-    severity: low
-    detail: "Option A envelope offset by the voice-over start and the estimated-timing rule (let the envelope decide) appear only in rig-and-visemes.md; the Workflow in SKILL.md has no step that names them."
-    target: precompute-lipsync
-  - code: other
-    severity: low
-    detail: "SKILL.md names no sibling skill for the voice-over or the storyboard, though it reads audio/sync-sheet.json and timeline.json that other video skills write."
-    target: video-audio
+findings: []
