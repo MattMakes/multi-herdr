@@ -9,7 +9,7 @@ metadata:
 
 # Weather FX
 
-The execution model is in `blender-core`. Sky, sun/moon, fog and mood come from `blender-time-of-day`, so run `scene_mood.py` first, then add weather. Rendering settings are in `blender-rendering`.
+The execution model is in `blender-core`. Sky, sun/moon, fog and mood come from `blender-time-of-day`, so run `blender-time-of-day/scripts/scene_mood.py` first, then add weather. Rendering settings are in `blender-rendering`.
 
 ## One call each
 ```
@@ -19,8 +19,9 @@ scripts/lightning.py -- --flashes 2 --strokes 3
 scripts/precipitation.py -- --type snow --intensity moderate --ground Terrain
 scripts/surface_weather.py -- --objects Terrain Roofs --snow 0.8 --snow-depth 0.06
 scripts/surface_weather.py -- --objects Street Car Walls --remove     # exact restore
+scripts/surface_weather.py -- --objects Street Roofs --puddles 0.4 --snow 0.5 --vertex-mask   # engine mask (R puddles, G snow, B walls)
 ```
-A rainy night: `scene_mood.py --time night --fog-visibility 250` → rain → wetness + puddles → lightning. Rain and puddles at night are what sell a wet scene: wet surfaces reflect every practical light.
+A rainy night: `blender-time-of-day/scripts/scene_mood.py -- --time night --fog-visibility 250` → rain → wetness + puddles → lightning. Rain and puddles at night are what sell a wet scene: wet surfaces reflect every practical light.
 
 ## precipitation.py (rain, snow, dust, ash, embers)
 - Builds a GN modifier on `ENV_Weather_<Type>`. Its box covers what the camera sees across the frame range: world-fixed, so moving cameras don't drag the rain. With no camera, it covers a 18 m box. The floor is the lowest top of `--ground`.
@@ -53,7 +54,19 @@ A rainy night: `scene_mood.py --time night --fog-visibility 250` → rain → we
 - Check with a render at the final resolution. Rain density and streak visibility don't show in the viewport (10% count, no fog).
 - Run `blender-asset-qa` on the snow geometry if the asset will be exported.
 
-## Games and real-time
+## Checks
+- **`--remove` restores exactly**: dump each material before the weather run and after `--remove`, and compare. Check: the dumps are equal, and no `ENV_Weather` node is left.
+  ```python
+  def dump(mat):
+      nt = mat.node_tree
+      links = sorted((l.from_node.name, l.from_socket.identifier, l.to_node.name, l.to_socket.identifier) for l in nt.links)
+      vals = sorted((n.name, i.identifier, str(tuple(i.default_value) if hasattr(i.default_value, "__len__") else i.default_value))
+                    for n in nt.nodes for i in n.inputs if hasattr(i, "default_value"))
+      return links, vals, sorted(n.name for n in nt.nodes)
+  ```
+- **The loop closes**: read the instance positions at `frame_start` and at `frame_start + --loop-frames` through `depsgraph.object_instances` (`i.is_instance`, `i.matrix_world.translation`, rounded to 4 places, sorted). Check: the two lists are equal.
+
+## Games and real-time (Unreal, Unity, Godot, Roblox)
 Weather is an engine system (Unreal Niagara, Unity VFX Graph, Roblox ParticleEmitter). From Blender, export the **masks**: the vertex color attribute (`--vertex-mask`) or baked textures (`blender-texture-baking` self-bake of the wet material), plus snow cover meshes. Details are in [references/realtime-engines.md](references/realtime-engines.md). Physical values and the look library are in [references/weather-values.md](references/weather-values.md).
 
 ## Gotchas

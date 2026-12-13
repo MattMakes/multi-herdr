@@ -39,10 +39,14 @@ triggers:
     when: "rain is front-lit or the viewport shows 10% of the count"
     depth: 1
     source: {file: SKILL.md, section: Rules}
+  - phrase: "write an engine weather mask with surface_weather.py --vertex-mask"
+    when: "an engine shader needs puddle, snow and wall masks as a vertex color"
+    depth: 1
+    source: {file: SKILL.md, section: One call each}
   - phrase: "export weather masks to Unreal, Unity, Godot or Roblox"
     when: "the asset goes to a game engine that owns weather at runtime"
-    depth: 2
-    source: {file: references/realtime-engines.md, section: What to export from Blender}
+    depth: 1
+    source: {file: SKILL.md, section: "Games and real-time (Unreal, Unity, Godot, Roblox)"}
   - phrase: "glTF or FBX export of the ENV_Weather vertex color"
     when: "the mask must survive an exporter without gamma shift"
     depth: 2
@@ -116,7 +120,7 @@ scenes:
     steps:
       - id: run-scene-mood
         when: "the scene has no sky, fog or mood yet"
-        do: "Run scene_mood.py from blender-time-of-day first, for example --time night --fog-visibility 250 for a rainy night."
+        do: "Run blender-time-of-day/scripts/scene_mood.py first, for example --time night --fog-visibility 250 for a rainy night."
         check: "the scene has a sky, a key light and fog before any weather script runs"
         optional: true
         report_skip_reason: true
@@ -211,6 +215,13 @@ scenes:
         needs: [add-precipitation]
         optional: true
         source: {file: SKILL.md, section: Gotchas}
+      - id: check-loop-closes
+        when: "the precipitation must loop"
+        do: "Read the instance positions at frame_start and at frame_start + --loop-frames through depsgraph.object_instances, rounded to 4 places and sorted."
+        check: "the two position lists are equal"
+        needs: [add-precipitation]
+        optional: true
+        source: {file: SKILL.md, section: Checks}
   - id: recover
     type: RECOVER
     goal: "Undo surface weather exactly."
@@ -219,8 +230,8 @@ scenes:
     steps:
       - id: remove-surface-weather
         when: "the surface weather must go away"
-        do: "Run surface_weather.py with --objects and --remove to restore the links and values."
-        check: "the original Principled BSDF links and values are back on each listed object"
+        do: "Dump each material's links, input values and node names before the weather run, run surface_weather.py with --objects and --remove, then dump again."
+        check: "the dumps before and after are equal and no ENV_Weather node is left"
         needs: [add-surface-weather]
         optional: true
         source: {file: SKILL.md, section: One call each}
@@ -236,7 +247,7 @@ scenes:
         check: "the exported mesh holds the ENV_Weather color with R puddles, G snow and B walls"
         needs: [add-surface-weather]
         optional: true
-        source: {file: references/realtime-engines.md, section: What to export from Blender}
+        source: {file: SKILL.md, section: "Games and real-time (Unreal, Unity, Godot, Roblox)"}
       - id: qa-snow-geometry
         when: "the snow geometry will be exported"
         do: "Apply ENV_SnowCover or export it as a separate mesh, then run blender-asset-qa and blender-game-optimization."
