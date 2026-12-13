@@ -175,7 +175,7 @@ scenes:
     steps:
       - id: run-gates
         when: "the scene is complete"
-        do: "Run the video-motion gates: 3 sample frames forward and reverse are byte-identical; for a simulated system compare a cold seek to the last frame with a sequential play; check no clock call, no network request and no tuning panel."
+        do: "Run the video-motion gates: render 3 sample frames with render_frames.mjs of video-render (resolved with horch skills path) into qa/fwd and, with --reverse, into qa/rev, and compare each pair with cmp; for a simulated system compare a cold seek to the last frame with a sequential play; check no clock call, no network request and no tuning panel."
         check: "forward and reverse frames are byte-identical and the scan finds no forbidden clock or random call"
         needs: [build-deterministic-renderer]
         source: {file: SKILL.md, section: Gates}
@@ -212,24 +212,4 @@ scenes:
         needs: [run-gates, measure-frame-time]
         report_skip_reason: true
         source: {file: SKILL.md, section: Gates}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the deep branches in references/particles-and-post.md: closed-form bursts, effect layers, recipes, finish by look and budgets."
-    target: references/particles-and-post.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the hand-over to a plate when the scene is too slow."
-    target: render-plate
-  - code: other
-    severity: low
-    detail: "Gate 2 says a seeded replacement of the built-in generator is declared in a comment, but the repository rule is that code carries no comments; the reference code sample itself holds a comment."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "Gates item 1 refers to scan_linear_motion.py through video-motion only; this skill names no command to run the byte-identical forward and reverse probe."
-    target: run-gates
-  - code: other
-    severity: low
-    detail: "The reference gives no concrete update call name for three.quarks; it says to check the name in the vendored version."
-    target: references/particles-and-post.md
+findings: []

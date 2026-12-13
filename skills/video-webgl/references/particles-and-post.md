@@ -22,13 +22,12 @@ function makeReplay(fps, reset, step) {
 ```
 
 - `reset` rebuilds the system to its state at frame 0 and reseeds the generator.
-- `step` advances the system by a fixed delta. For three.quarks that is the update call of its batched renderer; check the name and the reset call in the vendored version.
+- `step` advances the system by a fixed delta. For three.quarks that is `batchRenderer.update(1 / fps)`: the three.quarks README advances the batched renderer with `update(delta)`. The README names no reset call, so `reset` removes the system and builds it again from its saved settings. Check both against the vendored version.
 - Call `seek(frameIndex)` inside `__seekToFrame`, then render.
 
-When a library draws its random numbers from the built-in generator, install a seeded one before the library loads, and reseed it in `reset`:
+When a library draws its random numbers from the built-in generator, install a seeded one before the library loads, and reseed it in `reset`. Record the replacement and its reason in `MOTION.md`, not in a code comment. The `drag` term gives a fast start that slows down.
 
 ```js
-// Seeded on purpose: the particle library calls the built-in generator.
 let rngState = 7;
 function seededRandom() {
   rngState |= 0; rngState = (rngState + 0x6D2B79F5) | 0;
@@ -49,7 +48,7 @@ function burstPosition(i, t, seed) {
   const angle = r() * Math.PI * 2, speed = 2 + r() * 4, lift = 2 + r() * 3;
   const life = 0.6 + r() * 0.6;
   const u = Math.min(t / life, 1);
-  const drag = 1 - Math.exp(-3 * t);          // fast start, slows down
+  const drag = 1 - Math.exp(-3 * t);
   return {
     x: Math.cos(angle) * speed * drag / 3,
     y: lift * t - 4.9 * t * t,

@@ -1,6 +1,6 @@
 ---
 name: video-webgl
-description: Use when a video scene needs real-time 3D, particles or a shader look rendered in the browser - a three.js scene, a three.quarks particle system, a post-processing chain (bloom, depth of field, vignette, grain, colour grade) with the postprocessing library or react-postprocessing, a full-screen shader, or look-development with Tweakpane sliders - built so that every frame depends on the frame index only and renders the same forward, in reverse and cold in headless Chrome.
+description: Use when a video scene needs real-time 3D, particles or a shader look rendered in the browser - a three.js scene, a three.quarks particle system, a post-processing chain (bloom, depth of field, vignette, grain, colour grade) with the postprocessing library or react-postprocessing, a full-screen shader, or look-development with Tweakpane sliders - built so that every frame depends on the frame index only and renders the same forward, in reverse and cold in headless Chrome. A scene too slow to seek becomes a plate.
 ---
 
 # WebGL scenes: 3D, particles and the cinematic finish
@@ -86,8 +86,9 @@ Measure the time per frame at the output size. Above about 0.5 s per frame, or w
 
 ## Gates
 
-1. The `video-motion` gates: 3 sample frames rendered forward and then in reverse are byte-identical. For a simulated system, also compare a cold seek to the last frame with a sequential play.
-2. No forbidden clock or random call in scene code. A seeded replacement of the built-in generator is declared in a comment that says why.
+1. The `video-motion` gates: 3 sample frames rendered forward and then in reverse are byte-identical. Render them with the renderer of `video-render`, then compare each pair with `cmp qa/fwd/<name> qa/rev/<name>`:
+   `node "$(horch skills path video-render --script scripts/render_frames.mjs)" --scene scenes/<id>/index.html --out qa/fwd --frames 0,<mid>,<last>`, then the same with `--out qa/rev` and `--reverse`. For a simulated system, also compare a cold seek to the last frame with a sequential play.
+2. No forbidden clock or random call in scene code. A seeded replacement of the built-in generator is recorded in `MOTION.md` with its reason, not in a code comment.
 3. No network request while the scene loads or renders.
 4. The tuning panel is absent from the rendered page.
 5. The time per frame and the GPU mode are in `DONE:`.
