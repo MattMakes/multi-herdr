@@ -24,6 +24,10 @@
   orchestrate, pixel-vfx, research-codebase, skill-creator, trace) fix the
   gaps their logic graphs found: missing checks, unclear commands and
   stale section citations.
+- The 26 bundled Apple skills (App Store Connect, accessibility auditors,
+  Swift, SwiftUI, SwiftData and WidgetKit) close their logic-graph gaps:
+  added verify and report steps, fixed wrong cross-references and stale
+  examples, and removed findings that the graph already covered.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an
