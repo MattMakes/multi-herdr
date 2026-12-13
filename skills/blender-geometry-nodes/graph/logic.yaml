@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-geometry-nodes
-source_digest: "sha256:f2e6d07db21de8bb2762bb312184af2c0db3489001ab3023f01be730b8db8d52"
+source_digest: "sha256:387c37731ddbc1c7739b6bc7612a016f3e13ba494fffbf41904fbc23c61cf2a2"
 kind: procedure
 intent: >-
   Design, inspect, build and verify Blender 5.2 Geometry Nodes setups using

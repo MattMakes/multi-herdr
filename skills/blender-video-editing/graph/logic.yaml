@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-video-editing
-source_digest: "sha256:cc82b43bb35a4e35693ce35f924103db4bee1d27ad2b043d46bf8090dfd702dc"
+source_digest: "sha256:c300c7ea71e2b84077635562b33c2c9728a507b57b91cd940395f226c456447e"
 kind: workflow
 intent: >-
   Cut rendered shots and footage into a video in Blender 5.2 with
