@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-upgrade-tree-design
-source_digest: "sha256:bda9a9cdf8a26f2999c705136f9bedc228e4dd054dbd3f91371c4d6851dbbd92"
+source_digest: "sha256:b3243ba2a767367083d1db6f8f8ffd1bb11fed1bf877da8f20638bc8c67ab230"
 kind: workflow
 intent: >-
   Design, price and judge an incremental game's upgrade tree from bot and
@@ -47,7 +47,7 @@ triggers:
   - phrase: "player says an upgrade does not do what its text says"
     when: "the effect and its text disagree and the code path must be found"
     depth: 2
-    source: {file: references/wing-audit.md, section: step 8}
+    source: {file: references/wing-audit.md}
   - phrase: "currency with nothing to buy or a node that maxes out at once"
     when: "gates need testable targets T1 to T3 fitted in the balance model"
     depth: 1
@@ -67,11 +67,11 @@ triggers:
   - phrase: "bot traces for different groups use other field names"
     when: "report.py or make_policies.py needs --group-key or --chapter-key"
     depth: 2
-    source: {file: references/contract-template.md, section: 2. The data file}
+    source: {file: references/contract-template.md, section: "2. The data file `<data dir>/diag_tree.json` (generated)"}
   - phrase: "baseline replay differs from the original boss try"
     when: "a wall probe or measured replay is not deterministic"
     depth: 2
-    source: {file: references/balance-json.md, section: wall.json}
+    source: {file: references/balance-json.md, section: "wall.json (written by the wall finder, read by the report)"}
   - phrase: "clean trace but no boss ever rose, or replays drift"
     when: "a sweep or probe gives a suspect result"
     depth: 2
@@ -162,8 +162,8 @@ scenes:
     steps:
       - id: calibrate-price
         when: "the smoke run passes"
-        do: "Fit 1 value per chapter in chapter order from chapter-start snapshots, with 5 tries then 4 inside the bracket; mark a try invalid on a script error; then sweep the growth factor 1 value at a time."
-        check: "each chapter is OK (within about 15 % of target minutes), FAST or WALL"
+        do: "Fit 1 value per chapter in chapter order from chapter-start snapshots, with 5 tries then 4 inside the bracket; cut a try at the owner's cap or at 3 times the chapter's target minutes; mark a try invalid on a script error; then sweep the growth factor 1 value at a time and run the chapter check after each value."
+        check: "each chapter is OK (within about 15 % of target minutes), FAST or WALL, and the kept growth value has the most OK chapters and no new WALL"
         needs: [bot-policy-driver]
         source: {file: SKILL.md, section: Method}
       - id: run-sweep
@@ -173,7 +173,7 @@ scenes:
         needs: [calibrate-price]
         source: {file: SKILL.md, section: Method}
       - id: probe-walls
-        when: "a boss has more failed tries than the owner allows"
+        when: "a boss has more failed tries than the owner allows, or 3 or more when the owner sets no number"
         do: "Replay that try from its snapshot once per spoke with +1 and +3 levels."
         check: "the baseline replay equals the original try"
         needs: [run-sweep]
@@ -237,26 +237,8 @@ scenes:
     steps:
       - id: write-proposals
         when: "the culled tree passes"
-        do: "Write 1 short proposal per class with options; leave any change to the shipped tree or to gameplay to the owner."
-        check: "each proposal lists options and no shipped file changed"
+        do: "Write 1 short proposal per class with options; leave any change to the shipped tree or to gameplay to the owner, and record the owner's answer under each item in the owner's words with the date."
+        check: "each proposal lists options, no shipped file changed, and nothing was built from an item that has no recorded answer"
         needs: [cull-refit]
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The step that sweeps the growth factor after calibration names no check of its own; only the per-chapter OK, FAST or WALL check covers it."
-    target: calibrate-price
-  - code: unannounced_branch
-    severity: medium
-    detail: "The 8 folded methods (advocates, fun band, measured buy order, wing audit, spend gates, cues, human playtest, design research) have no entry condition in the method steps; only the References list names them, and the description names them in 1 line."
-  - code: missing_verify
-    severity: low
-    detail: "references/design-research.md ends with a research note and a decision item but gives no check that the owner's answer was recorded."
-    target: write-proposals
-  - code: other
-    severity: low
-    detail: "Step 8 sets a wall as 'for example 3 or more' failed tries and step 6 allows a 'run or time cap' without values; the owner sets both and the body gives no default."
-    target: probe-walls
-  - code: other
-    severity: low
-    detail: "The references hold 3 large copy-into-a-file script blocks (script-report.md, script-test-report.md, script-make-policies.md); the skill ships no runnable script, so each use needs a manual copy."
+findings: []

@@ -26,5 +26,7 @@ cue is a proposal, not a build. A help or coach text that changes how players fi
 - Look for an option that is a new number on an existing mechanic. Prefer the local lever (the entity's own data row)
   over a new global mechanic; a global mechanic for 1 boss is an over-reaction.
 - Record the answer under the item in the owner's exact words. Only the owner's own words are direction.
+- Check: before you build anything from an item, the decision file shows the owner's answer under it, with the
+  date. An item with no answer stays a proposal.
 
 The ask-and-wait protocol for a team of agents is in `godot-fleet-game-dev`.
