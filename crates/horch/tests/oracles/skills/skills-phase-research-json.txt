@@ -7,7 +7,7 @@
     {
       "description": "Use when refining a feature, rewrite, or refactor into a design before implementation planning.",
       "name": "brainstorm",
-      "skill_file_bytes": 2640
+      "skill_file_bytes": 3026
     },
     {
       "description": "Use when answering how an existing codebase works or locating its components and relationships.",
@@ -22,7 +22,7 @@
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",
       "name": "handoff",
-      "skill_file_bytes": 2629
+      "skill_file_bytes": 3113
     }
   ]
 }
