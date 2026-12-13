@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-grill
-source_digest: "sha256:344b96d127a591d4768d9bc59f8e433b9caa45666f25fd73d42eb8a3ed359a63"
+source_digest: "sha256:59fa8b2f5a31a6784694b2e5e03f87a8bceba430a9d98d2d77844a18b3c9fe35"
 kind: procedure
 intent: >-
   Settle the decisions only the operator knows before any Godot design or
@@ -35,6 +35,10 @@ triggers:
     when: "a reply overrides a settled row of the decision record"
     depth: 1
     source: {file: SKILL.md, section: "3. Fill the record, then ask once"}
+  - phrase: "no open decision, nothing to ask"
+    when: "the records or the request already settle every decision"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Ending the grill}
   - phrase: "cannot write files for the decision record"
     when: "the worker has no file write access"
     depth: 1
@@ -44,9 +48,10 @@ skill_links:
     target: godot-brainstorming
     when: ["the record is complete and the work needs a scene tree, signal map or plan"]
     reason: "godot-brainstorming takes the settled record into its Step 2 approaches."
-  - type: similar_to
+  - type: composes_with
     target: godot-scene-organization
-    reason: "SKILL.md names it for composition versus inheritance trade-offs, which godot-grill only records as a decision."
+    when: ["the entity model row needs composition versus inheritance worked out in scenes"]
+    reason: "godot-grill records the entity model decision and hands the scene work to godot-scene-organization."
   - type: conflicts_with
     target: godot-brainstorming
     when: ["the request is a choice between nodes or APIs"]
@@ -89,6 +94,20 @@ scenes:
         check: "every open decision has all prerequisites settled or is marked as depending on an earlier one"
         needs: [classify-decisions]
         source: {file: SKILL.md, section: 2. The seeded dependency tree}
+  - id: nothing-open
+    type: FINALIZE
+    goal: "End the grill when no decision is open."
+    entry_conditions: ["the frontier is empty because records or the request settle every decision"]
+    exit_conditions: ["the report says no decision was open and the next skill is named"]
+    steps:
+      - id: report-no-open-decision
+        when: "the frontier is empty"
+        do: "Write no new rows and send no QUESTION:; state in the report that no decision was open, name the records and request lines that settle them, then hand off."
+        check: "no QUESTION: was sent and the report names the settling sources and the next skill"
+        needs: [walk-tree]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 4. Ending the grill}
   - id: write-record
     type: ACT
     goal: "Write the decision record with a proposed answer per open row."
@@ -169,24 +188,8 @@ scenes:
     steps:
       - id: route-next-skill
         when: "the grill ends"
-        do: "Hand off to godot-brainstorming from Step 2 when the work needs a scene tree, signal map or plan, or to the matching domain skill for a single known change."
+        do: "Hand off to godot-brainstorming from Step 2 when the work needs a scene tree, signal map or plan, to godot-scene-organization when the entity model needs composition versus inheritance worked out in scenes, or to the matching domain skill for a single known change."
         check: "the final report names the next skill and the record path"
         needs: [run-checklist]
         source: {file: SKILL.md, section: 4. Ending the grill}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the branches for an existing decision record, for an answer that contradicts a recorded decision and for the horch done summary fallback."
-    target: SKILL.md
-  - code: untriggered_step
-    severity: low
-    detail: "The branch where an orchestrator answer contradicts a recorded decision has no trigger in the description; it appears only in section 3."
-    target: ask-reopen
-  - code: other
-    severity: low
-    detail: "Section 3 says to write the record, then ask; section 4 says the grill ends once the orchestrator has had the 1 QUESTION. Neither section says how to end when no decision is open and no QUESTION is needed."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Related skills line names godot-scene-organization for composition versus inheritance, but section 4 hand-off lists only godot-brainstorming and the domain skills."
-    target: godot-scene-organization
+findings: []

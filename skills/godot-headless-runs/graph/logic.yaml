@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-headless-runs
-source_digest: "sha256:2cbca1dc964332aabc2a5ae68dfbed638cc748f22381f3bec0e3384999dc0634"
+source_digest: "sha256:864859728dfc898ef2b4fdf3d2d93380dee0b047535aa6538f976375598436dc"
 kind: procedure
 intent: >-
   Write and run Godot 4 headless tools (godot -s SceneTree scripts, probes,
@@ -68,6 +68,18 @@ triggers:
     when: "a bot run needs a fixed tick rate"
     depth: 2
     source: {file: references/run-hygiene.md}
+  - phrase: "a play recipe or bot run never ends"
+    when: "a headless run has no frame limit, quit() or --quit-after and runs until the alarm"
+    depth: 1
+    source: {file: SKILL.md, section: Run hygiene}
+  - phrase: "nice -n 10 for batch runs"
+    when: "a batch of headless runs shares the machine with timing runs or a player"
+    depth: 1
+    source: {file: SKILL.md, section: Run hygiene}
+  - phrase: "zsh variable with several flags does not split"
+    when: "a flag list stored in one zsh variable reaches godot as 1 argument"
+    depth: 1
+    source: {file: SKILL.md, section: Run hygiene}
   - phrase: "leftover Godot processes before reporting done"
     when: "a run ends and own Godot processes may still run"
     depth: 2
@@ -208,8 +220,8 @@ scenes:
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
       - id: run-wrapped
         when: "the parse check passes"
-        do: "Run sh godot-run.sh <seconds> <log> godot --headless ... with the alarm on the Godot command only, an absolute log path and GODOT_RUN_REQUIRE set to the summary line."
-        check: "the exit code is 0 and the log holds the summary line"
+        do: "Check the copies first (test -f, sh -n, and sh godot-run.sh 5 /tmp/run-smoke.log true exits 0), then run sh godot-run.sh <seconds> <log> godot --headless ... with the alarm on the Godot command only, an absolute log path and GODOT_RUN_REQUIRE set to the summary line."
+        check: "the copy checks pass, the exit code is 0 and the log holds the summary line"
         needs: [parse-check-tool, run-import]
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
       - id: feed-real-input
@@ -293,11 +305,11 @@ scenes:
     steps:
       - id: list-godot-processes
         when: "before reporting done"
-        do: "Run godot-procs.sh <worktree path>; stop only processes marked MINE; report the others; never start or stop the player's game."
+        do: "Run godot-procs.sh <worktree path>; stop only processes marked MINE, by PID; report the others; never start or stop the player's game."
         check: "no MINE process remains"
         needs: [scan-log]
         report_skip_reason: true
-        source: {file: references/script-godot-procs.md}
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
       - id: delete-scratch-slots
         when: "the tool run used a scratch save or settings slot"
         do: "Delete your scratch slot files by name and change nothing near the player's save."
@@ -305,24 +317,10 @@ scenes:
         needs: [prove-save-untouched]
         optional: true
         source: {file: references/tool-save-isolation.md}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md has no step that ends a run with a process list and a report; the only process-cleanup rule is rule 13 of references/run-hygiene.md."
-    target: list-godot-processes
-  - code: other
-    severity: low
-    detail: "The invalid-run markers differ: SKILL.md lists SCRIPT ERROR, Parse Error and Identifier not found, and godot-run.sh adds Could not find type, Failed to load script and No loader found."
-    target: references/script-godot-run.md
-  - code: other
-    severity: low
-    detail: "Rule 8 of references/run-hygiene.md and SKILL.md refer to a godot-run.sh and a godot-procs.sh that exist only as blocks inside reference files; the worker must copy them, and no step checks that the copy exists before run-wrapped."
-    target: run-wrapped
-  - code: untriggered_step
-    severity: low
-    detail: "Pitfall rows such as zsh variable splitting, a play recipe with no end and nice -n 10 for batch runs appear only in run-hygiene.md and pitfalls.md; the description and the SKILL.md method do not mention them."
-    target: references/run-hygiene.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches of run-hygiene (determinism flags, test filters, nice priority) and the isolated check project steps; it names only the isolated check project in general terms."
-    target: references/run-hygiene.md
+      - id: report-run
+        when: "processes and scratch files are cleaned up"
+        do: "Report the command, the exit code, the summary line and the log path."
+        check: "the report names the log path and the exit code"
+        needs: [list-godot-processes]
+        source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
+findings: []

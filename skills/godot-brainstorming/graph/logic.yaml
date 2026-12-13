@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-brainstorming
-source_digest: "sha256:69878830d9475e8e4145ef3d3b4bbf00dd89255d8ff83e15db6799dba412d729"
+source_digest: "sha256:6d224beafd08867df76c2997b805c8409ea5f0480a7253ab92cfc16aba3bb540"
 kind: workflow
 intent: >-
   Plan a new Godot 4.3+ feature or system before implementation: settle open
@@ -172,15 +172,4 @@ scenes:
         check: "each Godot-system task in the plan has a Skills: line"
         needs: [create-plan]
         source: {file: SKILL.md, section: "Step 4: Prepare for implementation"}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "Section 6 saves the design in a root script comment block or a DESIGN.md file, but no process step says when to write it or where the Step 3 design goes."
-    target: write-design-entry
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names scene tree planning and node selection; it does not name the decision step with godot-grill, the single QUESTION: to the orchestrator or the plan annotation with godot-* skills."
-    target: send-open-items
-  - code: other
-    severity: low
-    detail: "Step 3 says to send 1 QUESTION: to the orchestrator, but the skill gives no path for a session with no orchestrator. Section 6 offers a comment block in the root script, which a project rule against code comments can forbid."
+findings: []

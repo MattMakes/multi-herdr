@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-language-choice
-source_digest: "sha256:f43a8bbab9702cbb1fd4038b8e1e0ecc88281dd9aa40fdc7a8009aeda816b82e"
+source_digest: "sha256:0e1ddb401aa5dc8796c13bc26f298d6c2319221429bbbe16baae8fb41549777a"
 kind: procedure
 intent: >-
   Pick GDScript or C# for a Godot 4.7.2 project or system. The default is
@@ -49,6 +49,14 @@ triggers:
     when: "a project with C# must be built, imported or tested"
     depth: 1
     source: {file: SKILL.md, section: "Step 6: Build and verify each language"}
+  - phrase: "dotnet or the Godot .NET editor is missing"
+    when: "a project with C# must be built on a machine without the .NET SDK or the .NET editor"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 6: Build and verify each language"}
+  - phrase: "which role decides the language of a system"
+    when: "a worker must know whether it decides the language or follows the record"
+    depth: 1
+    source: {file: SKILL.md, section: Godot Language Choice}
   - phrase: "source and date of a language rule or benchmark"
     when: "a claim such as the 117 ms against 2 ms loop or the Web limit needs its source"
     depth: 2
@@ -73,11 +81,11 @@ skill_links:
     reason: "step 3 names GDExtension as the next step after C#."
   - type: composes_with
     target: godot-csharp-godot
-    when: ["the choice is C#"]
+    when: ["the choice is C#", "step 5 writes the C# class"]
     reason: "godot-csharp-godot says how to write the C# side."
   - type: composes_with
     target: godot-csharp-signals
-    when: ["the choice is C#"]
+    when: ["the choice is C#", "step 5 adds a C# signal that GDScript connects to"]
     reason: "godot-csharp-signals says how to write the C# signals that cross the boundary."
   - type: composes_with
     target: godot-gdscript-patterns
@@ -135,8 +143,8 @@ scenes:
     steps:
       - id: build-boundary
         when: "the project uses both GDScript and C#"
-        do: "Mark the C# class GlobalClass, expose coarse methods, signals and exported properties, call GDScript from C# only by snake_case name, pass Godot types, use composition not inheritance."
-        check: "GDScript calls the C# class by its C# name, no cross-language inheritance exists and no System.Collections.Generic type crosses"
+        do: "Load godot-csharp-godot before the C# class and godot-csharp-signals before a C# signal; mark the C# class GlobalClass, expose coarse methods, signals and exported properties, call GDScript from C# only by snake_case name, pass Godot types, use composition not inheritance."
+        check: "every C# class that GDScript names has GlobalClass, no cross-language inheritance exists, no System.Collections.Generic type crosses and no by-name call runs per frame"
         needs: [decide-who-decides]
         optional: true
         source: {file: SKILL.md, section: "Step 5: Build the boundary in 1 direction"}
@@ -146,11 +154,19 @@ scenes:
     entry_conditions: ["the language choice and boundary are in place"]
     exit_conditions: ["the C# build, the import, the tests and the GDScript parse check pass"]
     steps:
-      - id: build-and-verify
+      - id: check-dotnet-tools
         when: "the project has C#"
-        do: "Use the Godot .NET editor binary (GODOT_MONO_PATH, else the macOS Godot_mono path), run dotnet build before the import and the tests, and run the GDScript parse check too; the loop is godot-build-verify."
-        check: "dotnet build exits 0 and the GDScript parse check and the tests pass"
+        do: "Check that command -v dotnet prints a path, dotnet --version exits 0 and the Godot .NET editor binary exists (GODOT_MONO_PATH, else the macOS Godot_mono path); if one is missing, stop, report the C# build as not run and send 1 QUESTION to install it."
+        check: "both tools exist, or the report names the missing tool and the QUESTION was sent"
         needs: [build-boundary]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 6: Build and verify each language"}
+      - id: build-and-verify
+        when: "the project has C# and the tools exist"
+        do: "In the godot-build-verify loop, run dotnet build before the import and the tests, and run the GDScript parse check too."
+        check: "dotnet build exits 0 and the GDScript parse check and the tests pass"
+        needs: [check-dotnet-tools]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 6: Build and verify each language"}
@@ -166,24 +182,4 @@ scenes:
         check: "the line names the system, the language and the reason"
         needs: [decide-who-decides]
         source: {file: SKILL.md, section: Report}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the evidence file: references/evidence.md holds the sources, dates and benchmark figures for every rule and SKILL.md never says when to open it beyond the first paragraph."
-    target: references/evidence.md
-  - code: other
-    severity: low
-    detail: "Step 5 has no Check line, unlike steps 1 and 4, so the boundary rules have no stated pass condition."
-    target: "Step 5: Build the boundary in 1 direction"
-  - code: other
-    severity: low
-    detail: "The Report example is tagged godot-tech-lead, a role name that is not a skill in the catalog, and the skill never says which role runs it."
-    target: Report
-  - code: other
-    severity: low
-    detail: "Step 6 duplicates godot-build-verify and gives no check for the case that dotnet or the .NET editor binary is missing."
-    target: "Step 6: Build and verify each language"
-  - code: other
-    severity: low
-    detail: "The Related skills list names godot-csharp-signals and godot-csharp-godot but steps 5 and 6 never tell the reader when to load them."
-    target: Related skills
+findings: []

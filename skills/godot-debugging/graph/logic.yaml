@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-debugging
-source_digest: "sha256:7e3452e60a8648770d32fb2da571e4b0b95d9284e7cdfd8c2d204854ee5e671a"
+source_digest: "sha256:8e43f564a5eba7d09fcac56819c3f736e1cf8bce0fe9e68e62a71e3901b7d6d3"
 kind: reference
 intent: >-
   Reference for debugging Godot projects in GDScript and C#: print and push_error
@@ -206,24 +206,4 @@ topics:
     triggers: ["Engine.is_editor_hint", "@tool script runs in editor"]
     summary: "Guard game logic with Engine.is_editor_hint so a @tool script does not run it in the editor."
     source: {file: references/headless-and-in-game-diagnostics.md, section: 6. Editor and Game Paths in `@tool` Scripts}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The Related skills line names 3 skills, but the references also point to godot-build-verify, godot-multithreading and godot-addon-development."
-    target: SKILL.md
-  - code: conflict
-    severity: low
-    detail: "SKILL.md says it covers Godot 4.3+, but the fleet references say all code targets Godot 4.7 and the custom Logger needs 4.5+."
-    target: references/logging-and-crash-context.md
-  - code: other
-    severity: low
-    detail: "The copied references keep upstream section numbers (5, 6, 7, 3) as their headings, so section numbers in them do not match their own order."
-    target: references/performance-debugging.md
-  - code: missing_verify
-    severity: low
-    detail: "Section 8 checklist ends with a regression test but gives no command to run it; the verify step is in references/systematic-method.md only."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "Section 8 checklist does not mention the leak, logging or headless-failure checks that the fleet additions add."
-    target: SKILL.md
+findings: []

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-debug-levers
-source_digest: "sha256:c729886acd4c236bf974e305de67a23fac973fdb9c9dba450c80083020fa403e"
+source_digest: "sha256:d95a6d549460beaaec85f1ce2776f2b96a3e6e6ecdef9eb82fe296c45379c114"
 kind: procedure
 intent: >-
   Add debug levers to a Godot 4 game: start flags and a debug boot scene that
@@ -208,24 +208,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Read a boot error}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "The boot refusal step and the 600-frame wait for a group route are described only in the scripts; the SKILL.md text does not say what the worker does when the boot prints 'the game did not open a scene'."
-    target: read-boot-error
-  - code: dead_command_ref
-    severity: low
-    detail: "The steps run <godot-build-verify dir>/scripts/godot-run.sh and name a godot-build-verify checker step 5, but the text gives no path and no check that the script exists in the project."
-    target: godot-build-verify
-  - code: missing_finalize
-    severity: low
-    detail: "The build steps end at the parse check; no step says to record or commit the levers or to report the levers added, only the ticket section reports lever runs."
-    target: parse-check
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the export-pack proof, the debug-export refusal, the private-home rule for windowed runs or the ROUTES group wait, which the body and templates hold."
-    target: references/DebugLevers.gd
-  - code: other
-    severity: low
-    detail: "The text says the levers run in the order of ORDER, but --speed is absent from ORDER and ROUTES; apply() sets Engine.time_scale after the ORDER loop, and the text does not say so."
-    target: references/DebugLevers.gd
+findings: []

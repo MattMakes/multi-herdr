@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-combat-system
-source_digest: "sha256:edb68acaf5575d1e87e2535ee3f5f35297d8dd8a24e46be1d720db1d30904a04"
+source_digest: "sha256:97bbf623df51657ae61e6376cc47be7805e54b7da5af989d00641aaf7e790ce2"
 kind: reference
 intent: >-
   Reference for combat in Godot 4.7 GDScript: the shared damage pipeline
@@ -255,16 +255,4 @@ topics:
     triggers: ["speeds 10 30 30 order 2 3 1", "dead actor does not act"]
     summary: "5 checks: queue order, a mid-round death, timeline preview counts, failed spend, a path around a wall."
     source: {file: references/turn-based.md, section: Checks}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names only godot-component-system and godot-ability-system as owners; the other 10 owner skills appear only in the body table."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches for turn-based undo with UndoRedo and the debug collision overlay in real-time.md."
-    target: references/turn-based.md
-  - code: other
-    severity: low
-    detail: "The proof line says gameplay_scenarios.py runs the checks of both references in the gate, but the skill does not say how a worker runs it alone."
-    target: SKILL.md
+findings: []

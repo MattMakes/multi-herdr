@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dialogue-system
-source_digest: "sha256:c04803ad60abc457135e339a751052b96909503dca8156c60ecc387c6682d560"
+source_digest: "sha256:9f71ccf5bd13d13af429cb43111e555987e2cc8f7b658ee49392c3f2a78befb2"
 kind: reference
 intent: >-
   Reference for a hand-built dialogue system in Godot 4.3+ (GDScript and C#):
@@ -178,24 +178,4 @@ topics:
     triggers: ["OS.add_logger", "ChoiceLogger", "[CHOICE] tag"]
     summary: "Dialogue code prints a tagged line; a custom Logger (4.5+) filters it under a mutex because engine threads can call it."
     source: {file: references/events-validation-state.md, section: Choice analytics without I/O in the dialogue code}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The Related skills line names neither godot-localization, godot-audio-system nor godot-quest-system, though the localization, voice-over and event branches rely on them."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section numbers 1 to 9 do not cover the two Fleet additions, which have no section number and are not named in the Implementation Checklist."
-    target: SKILL.md
-  - code: missing_verify
-    severity: low
-    detail: "The Implementation Checklist has no check for the Fleet additions: no item for the graph validator, translation keys, seen-line saves or the Logger mutex."
-    target: implementation-checklist
-  - code: other
-    severity: low
-    detail: "dialogue-manager.md line 106 points to section 5 for the condition evaluator, but the condition evaluator lives in references/branching-and-conditions.md."
-    target: references/dialogue-manager.md
-  - code: near_duplicate
-    severity: low
-    detail: "godot-dialogue-manager covers a dialogue addon with overlapping branching and UI topics; SKILL.md names it only as a full-featured addon without a rule for choosing between them."
-    target: godot-dialogue-manager
+findings: []

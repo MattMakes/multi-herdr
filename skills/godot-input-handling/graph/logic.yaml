@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-input-handling
-source_digest: "sha256:29385ce376eb22ec06f8b76e80cc6b5f09711af64ee0460eac83a993331a6e56"
+source_digest: "sha256:54e26f74455f559084fd6b6a49f2b462eb3f667d18dd83c8b47c841ac8ace3b6"
 kind: reference
 intent: >-
   Reference for input in Godot 4.3+: the InputEvent pipeline and which
@@ -170,7 +170,7 @@ topics:
   - id: checklist
     title: "Implementation checklist"
     triggers: ["input review", "input done"]
-    summary: "10 checks: Input Map actions, callback choice, mouse guard, keyboard and gamepad bindings, deadzone, pause process mode, handled input, device prompts, saved bindings."
+    summary: "14 checks: Input Map actions, callback choice, mouse guard, keyboard and gamepad bindings, deadzone, pause process mode, handled input, device prompts, saved bindings, echo filter, hold-or-toggle, rebind conflicts, injected-input tests."
     source: {file: SKILL.md, section: 10. Implementation Checklist}
   - id: action-buffer
     title: "Multi-action buffer"
@@ -217,16 +217,4 @@ topics:
     triggers: ["[input] section", "physical_keycode text", "InputMap.action_get_events"]
     summary: "Write the [input] section by hand for a headless worker and prove it by printing each action's events."
     source: {file: references/input-map-text.md, section: Format}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names the fleet branches but not the 4.7 joypad sensors, VirtualJoystick or the device id change, which sit in SKILL.md sections 5, 6 and 9."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md names Related skills godot-player-controller, godot-ui and others, but not godot-testing or godot-headless-runs, which the injection and input-map-text references serve."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Implementation checklist has no item for the fleet additions: echo handling, hold-or-toggle, rebind conflict checks and injected-input tests."
-    target: SKILL.md
+findings: []

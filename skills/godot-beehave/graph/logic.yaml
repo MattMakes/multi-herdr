@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-beehave
-source_digest: "sha256:e9c33211a2665b33eafd9065764801f687b8d003f4eeae838870c6f567501156"
+source_digest: "sha256:55bce0663463fa60d11d5bce21a49d7d51ea69d2615ecddf028428a6bb70246b"
 kind: reference
 intent: >-
   Reference for the Beehave addon (v2.9.2, Godot 4.1+, GDScript only): when to
@@ -110,7 +110,7 @@ topics:
     title: "Verify a MANUAL tree and interrupt cleanup"
     triggers: ["test MANUAL Beehave tree", "assert interrupt cleanup", "Blackboard key left after interrupt"]
     summary: "Call bt.tick() from a test and assert the code and that no tick runs on its own; force a reactive composite to interrupt a RUNNING action and assert its Blackboard keys are gone."
-    source: {file: SKILL.md, section: Verify a MANUAL tree and interrupt cleanup}
+    source: {file: references/custom-nodes.md, section: Verify a MANUAL tree and interrupt cleanup}
   - id: movement-leaves
     title: "Movement leaves"
     triggers: ["Beehave move action", "NavigationAgent in a leaf"]
@@ -146,20 +146,4 @@ topics:
     triggers: ["get_class_name bug", "RepeaterDecorator identity"]
     summary: "RepeaterDecorator.get_class_name returns LimiterDecorator; use the is operator and not get_class_name for identity checks."
     source: {file: references/custom-nodes.md, section: Known issues (v2.9.2)}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep custom-nodes.md branches: custom decorators, interrupt cleanup, MANUAL ticking, shared Blackboards, random weights and the get_class_name bug."
-    target: references/custom-nodes.md
-  - code: other
-    severity: low
-    detail: "The Related skills line names godot-limboai but section 1 and the checklist never link godot-ai-navigation usage to a concrete step; leaf movement code is only shown in custom-nodes.md."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The custom decorator example calls the private-named _safe_tick on the child; the text does not say it is an internal API that can change between addon versions."
-    target: custom-decorator
-  - code: missing_verify
-    severity: low
-    detail: "Only the final checklist item mentions the debugger as a check; no step verifies a MANUAL-mode tree or an interrupt cleanup at runtime."
-    target: manual-tick
+findings: []

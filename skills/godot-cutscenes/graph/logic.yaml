@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-cutscenes
-source_digest: "sha256:1a25252fd0692d39c60b0c8f158c856a4831545757aa40d801c1eda4aaf16650"
+source_digest: "sha256:bb14d4ef41937720394a1cd93639d72a6c303c83be6fe3df175a28c93ecdb030"
 kind: workflow
 intent: >-
   Workflow for building or fixing a Godot 4 cutscene (target engine 4.7):
@@ -334,20 +334,4 @@ scenes:
         needs: [run-state-tests]
         report_skip_reason: true
         source: {file: references/verification.md, section: What to report}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches: hold-to-skip and play-once saves in sequencer.md, beat markers and voice in audio-and-subtitles.md, and the plate hand-off to the video team in prerendered-and-capture.md."
-    target: references/sequencer.md
-  - code: missing_verify
-    severity: low
-    detail: "SKILL.md rule 6 sets a limit of 3 flashes per second and a reduced-motion setting, but references/verification.md has no test or frame check for either."
-    target: references/verification.md
-  - code: other
-    severity: low
-    detail: "The Hand-offs section names the video-* team but no skill id; the catalog has video-capture, video-produce and video-audio as candidate neighbors."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says every GDScript block is proof: not run until the gate parses it on 4.7.2, but the skill names no command or skill that performs that parse check; the nearest is godot-build-verify."
-    target: godot-build-verify
+findings: []

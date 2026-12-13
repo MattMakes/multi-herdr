@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dimension-port
-source_digest: "sha256:cf8ea38f06b8eb5d19b1f5176bb6b2e8dda18b9da2c1422dbe58a1ae1a6c46cd"
+source_digest: "sha256:aefd42e767fb086e3d434fe3b30da4b3c76acd182e490b414aa9ff4922cd3016"
 kind: procedure
 intent: >-
   Port a Godot 4.7 project between 2D and 3D: choose the target (full 3D, 2.5D,
@@ -262,16 +262,4 @@ scenes:
         needs: [run-parse-and-tests]
         report_skip_reason: true
         source: {file: SKILL.md, section: DONE}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches: mouse-to-world picking, UI over 3D things, 8-direction sprite views and the HeightBody2D hit check."
-    target: references/2d-to-3d.md
-  - code: other
-    severity: low
-    detail: "SKILL.md reads with godot-scene-files and godot-build-verify, but the Related skills line omits both."
-    target: godot-build-verify
-  - code: other
-    severity: low
-    detail: "The headless limits promise a QUESTION: for sprite bakes, but SKILL.md step 4 has no step that names the escalation; it appears only in the headless section and in 3d-to-2d.md section 7."
-    target: escalate-visual-work
+findings: []

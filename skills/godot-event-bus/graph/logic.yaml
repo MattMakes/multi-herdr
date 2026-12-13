@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-event-bus
-source_digest: "sha256:97105bffddf6d0c36f5e6917702f443e959e2ba455a19c7f86d91dce47a74c56"
+source_digest: "sha256:b07e22d9dc5157d0c33572e3f850fd7c77faf356ca995c05253b989351ec5122"
 kind: reference
 intent: >-
   Reference for a global EventBus autoload with typed signals in Godot 4.3+:
@@ -199,16 +199,4 @@ topics:
     triggers: ["handler never runs", "runs twice", "runs one frame late"]
     summary: "Causes: connected to another instance, listener freed, CONNECT_DEFERRED (flag 1), CONNECT_ONE_SHOT (flag 4), two different callables, or a plain double connect."
     source: {file: references/inspecting-connections.md, section: Common causes of a handler that does not run}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names the fleet additions but omits the deep branches in references/typed-signals.md, references/anti-patterns.md and the emit-then-free and no-streaming rules."
-    target: references/connection-lifetime.md
-  - code: other
-    severity: low
-    detail: "connection-lifetime.md sends the reader to godot-gdscript-advanced for a timeout race, but the SKILL.md Related skills line does not name it."
-    target: godot-gdscript-advanced
-  - code: missing_verify
-    severity: low
-    detail: "Section 8 and the checklist name GUT only; the headless recorder in inspecting-connections.md is not linked from section 8 as the no-framework way to verify a bus event."
-    target: references/inspecting-connections.md
+findings: []

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-hfr-hunt
-source_digest: "sha256:ba588aa3fc258b2ff1cf39152e7a9e2cfe3cacb730a53433008379fe24a0ef03"
+source_digest: "sha256:c89aaa0be0ef2ede7d8edec4c6a4fc2ab041cf9f40aaeb90d513906f1ea7a531"
 kind: workflow
 intent: >-
   Find and remove what keeps a Godot 4.7 game from 200 to 300 fps by working on
@@ -51,6 +51,18 @@ triggers:
     when: "PHYSICS_*_COLLISION_PAIRS grow while the entity count stays flat"
     depth: 2
     source: {file: references/physics-servers-threads.md, section: Ranked techniques}
+  - phrase: "benchmark pure simulation or pathfinding headless"
+    when: "the cost is logic with no rendering and a headless timed benchmark is enough"
+    depth: 2
+    source: {file: references/measure-harness.md, section: 14. Headless logic companion benchmark}
+  - phrase: "GDScript or main-thread CPU owns the frame"
+    when: "the TIME_PROCESS peak rises with the slow interval and the Profiler ranks script functions"
+    depth: 2
+    source: {file: references/script-cpu.md, section: Ranked techniques}
+  - phrase: "render thread or GPU owns the frame"
+    when: "draw calls, frame setup CPU time or viewport GPU time are near the budget"
+    depth: 2
+    source: {file: references/render-gpu.md, section: Ranked techniques}
   - phrase: "C# allocations or GDExtension call overhead per frame"
     when: "a boundary loop makes thousands of native calls or a managed GC event lines up with a slow frame"
     depth: 3
@@ -112,6 +124,12 @@ scenes:
         check: "the scenario settles, warms up for 5 s and records for 30 s"
         needs: [uncap-run]
         source: {file: references/measure-harness.md, section: Scenario contract}
+      - id: check-recorder-copy
+        when: "the recorder was just copied"
+        do: "Run 1 take and check that the export quits with 0, writes the take file and that hfr_bench.py summarize exits 0; run 1 take without --disable-vsync and check that the recorder quits with 2."
+        check: "both takes give the expected exit codes, or the recorder is copied again"
+        needs: [add-recorder]
+        source: {file: SKILL.md, section: Workflow}
       - id: run-take
         when: "the recorder and scenario exist"
         do: "Run python3 scripts/hfr_bench.py summarize on a take file, or compare to produce takes."
@@ -170,6 +188,24 @@ scenes:
         needs: [apply-technique]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
+      - id: loop-exit-check
+        when: "the verdict is PASS"
+        do: "Read the median candidate p99 from the compare output; go to the report when it is at or below the target budget on the target hardware, else go back to read-percentiles with the new take."
+        check: "the next step is named from the median candidate p99 and the budget"
+        needs: [paired-compare]
+        source: {file: SKILL.md, section: Workflow}
+  - id: report
+    type: FINALIZE
+    goal: "Report the frame-time result before and after."
+    entry_conditions: ["p99 is inside the target budget, or the loop stops above it"]
+    exit_conditions: ["the report holds the before and after percentiles and the verdict"]
+    steps:
+      - id: report-before-after
+        when: "the loop ends"
+        do: "Write 1 table with p50, p95, p99, worst frame and 1% low of the first baseline and the last accepted candidate, the target budget, each technique with its verdict and the final verdict; name the take folder and any hot spot left."
+        check: "the table holds both rows, the budget and the final verdict"
+        needs: [loop-exit-check]
+        source: {file: SKILL.md, section: Workflow}
   - id: invalid-run
     type: RECOVER
     goal: "Fix the machine or the change when the compare does not pass."
@@ -184,24 +220,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The workflow ends with 'stop when p99 is inside the target budget' and names no final report of the before and after p50, p95, p99 and the verdict."
-    target: paired-compare
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the escalation ladder, the drift invalidation and the 4 class reference files with 16 to 18 ranked techniques each."
-    target: references/measure-harness.md
-  - code: untriggered_step
-    severity: low
-    detail: "The headless logic companion benchmark (measure-harness.md technique 14) has no trigger in SKILL.md; only the Workflow step 1 says a headless run is valid for pure simulation."
-    target: references/measure-harness.md
-  - code: other
-    severity: low
-    detail: "SKILL.md step 3 says the harness never averages FPS, but the recorder and take-file contract live only in measure-harness.md, and SKILL.md gives no check that the recorder was copied correctly."
-    target: add-recorder
-  - code: other
-    severity: low
-    detail: "Step 5 says to go back to step 3 after a pass, but the stop rule 'p99 inside the target budget' is stated only as a closing sentence; the loop exit has no explicit check."
-    target: paired-compare
+findings: []

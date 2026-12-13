@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-gameplay-loops
-source_digest: "sha256:bb4783a0bb6acf7367f1279e9636818fbecd982fef40db3e61cbd2b2a0783f61"
+source_digest: "sha256:978ac549f2f4cbdb7075ed34ba68332294fd6c0cad54b9601e17f732ceb5b784"
 kind: reference
 intent: >-
   Router and reference for repeatable gameplay loops in Godot 4.7 GDScript:
@@ -181,17 +181,17 @@ topics:
   - id: other-skills
     title: "Other skills own these parts"
     triggers: ["inventory", "save file", "state machine", "event bus", "HUD"]
-    summary: "A table maps 13 needs to the godot-* skill that owns them, so this skill does not repeat their content."
+    summary: "A table maps 17 needs to the godot-* skill that owns them, so this skill does not repeat their content."
     source: {file: SKILL.md, section: Other skills own these parts}
   - id: prove-the-loop
     title: "Prove the loop headless"
     triggers: ["headless loop check", "SceneTree script", "gameplay_scenarios.py"]
-    summary: "A SceneTree script builds the manager, calls its methods, reads signals and quits non-zero on failure; run --import first on a fresh checkout."
+    summary: "gameplay_scenarios.py runs from a multi-herdr checkout and 'skipped: no Godot' is not a pass; in a game project a SceneTree script builds the manager, calls its methods, reads signals and quits non-zero on failure; run --import first on a fresh checkout."
     source: {file: SKILL.md, section: Prove the loop}
   - id: report-variant
     title: "Report the loop variant"
     triggers: ["which loop variant", "corpse run or plain checkpoint"]
-    summary: "When the task does not name the variant, build the simpler one and send 1 QUESTION to the orchestrator that names the other, without waiting."
+    summary: "When the task does not name the variant, build the simpler one and send 1 QUESTION to the orchestrator that names the other, without waiting; finish by running the headless loop check and the parse check, then report the result and the feel items as not run."
     source: {file: SKILL.md, section: Report}
   - id: collection-tracker
     title: "Collection tracker and pickup"
@@ -268,20 +268,4 @@ topics:
     triggers: ["hint every secret", "server-checked secret"]
     summary: "Hint and mark every secret, keep a found spot visible but inactive, and check an advantage secret on the server in multiplayer."
     source: {file: references/secrets.md, section: Design rules}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches in the references: offline gains, tool wear, ghost recording, corpse run, endless mode and meta unlocks."
-    target: references/harvest.md
-  - code: untriggered_step
-    severity: low
-    detail: "The Other skills table omits godot-physics-system, godot-shader-basics, godot-procedural-generation and godot-multiplayer-sync, which the references name."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Prove the loop note names scripts/godot/gameplay_scenarios.py, which lives outside the skill folder and is not bundled with the skill."
-    target: scripts/godot/gameplay_scenarios.py
-  - code: missing_finalize
-    severity: low
-    detail: "The skill ends with a report rule for loop variants but gives no final step that runs the headless check and reports its result."
-    target: report-variant
+findings: []

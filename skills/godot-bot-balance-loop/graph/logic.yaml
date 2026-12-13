@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-bot-balance-loop
-source_digest: "sha256:90abfce9c92ddc986e536e8b611ba6441e90b134e8eeb352bea58cda1124c954"
+source_digest: "sha256:5e24ac97ed751a2402cd7454cb5e3d777d011d692a6f5d34bdddec6a63b8df51"
 kind: workflow
 intent: >-
   Balance a Godot boss, encounter or rule with scripted bots that play the real
@@ -266,16 +266,4 @@ scenes:
         needs: [smoke-each-steering]
         optional: true
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: other
-    severity: low
-    detail: "pitfalls.md says its summary table holds 12 rows and that SKILL.md shows the summary in part; SKILL.md says it shows the 6 costliest and that pitfalls.md holds all 100 rows. The counts are not checked against each other."
-    target: references/pitfalls.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names the full-playthrough bot and wall triage but not the findings-file format (GAMEPLAY, BALANCE, PERF, BUG, POLISH) that references/artifacts.md and full-playthrough.md define."
-    target: write-bands
-  - code: other
-    severity: low
-    detail: "The steps for the shared skill draw, the tool generator and the row setter exist only as 1-line items in references/artifacts.md; no reference gives their procedure."
-    target: references/artifacts.md
+findings: []

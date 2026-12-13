@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-export-pipeline
-source_digest: "sha256:7b6542112cdd9b2d257b4e511a5f7c41f1a310d91a6bdafc2b397d75a08cdad1"
+source_digest: "sha256:e9a9c975872fa33b83a0cb28dbce73bf0db2d468a32a9baf6e0c324e5f91011c"
 kind: reference
 intent: >-
   Reference for exporting and distributing Godot 4.3+ games: export presets,
@@ -109,9 +109,14 @@ topics:
     source: {file: SKILL.md, section: 2. Platform-Specific Settings}
   - id: cli-export
     title: "Export from the CLI"
-    triggers: ["--export-release", "--export-debug", "--export-pack", "PCKPacker"]
-    summary: "Run gd with --headless and a preset name that matches name= exactly; --export-pack ships data only, and PCKPacker.add_file_from_buffer needs 4.7."
+    triggers: ["--export-release", "--export-debug", "--export-pack", "--export-patch", "PCKPacker"]
+    summary: "Run gd with --headless and a preset name that matches name= exactly; --export-pack ships data only, --export-patch ships only the changes since the packs that --patches lists, and PCKPacker.add_file_from_buffer needs 4.7."
     source: {file: SKILL.md, section: 3. Export from CLI}
+  - id: check-exported-build
+    title: "Check the exported build"
+    triggers: ["export exited 0 but", "smoke-run the export", "artifact missing"]
+    summary: "After each export, check that the artifact is new and not empty, smoke-run a desktop build with --headless --quit-after 120 and scan its log; report web and mobile builds as not run."
+    source: {file: SKILL.md, section: Check the Exported Build}
   - id: ci-github-actions
     title: "CI/CD with GitHub Actions"
     triggers: ["setup-godot", "export.yml", "matrix presets"]
@@ -140,7 +145,7 @@ topics:
   - id: export-checklist
     title: "Export checklist"
     triggers: ["export review", "release readiness"]
-    summary: "16 checks: templates, committed presets, secrets, preset names, output dirs, chmod, version, COOP and COEP, signing, artifacts, Butler key, Steam configs, Shader Baker."
+    summary: "18 checks: templates, committed presets, secrets, preset names, output dirs, chmod, artifact and smoke run, operator plan for signing and upload, version, COOP and COEP, signing, artifacts, Butler key, Steam configs, Shader Baker, Windows metadata."
     source: {file: SKILL.md, section: 9. Checklist}
   - id: feature-tags
     title: "Feature tags and build variants"
@@ -175,8 +180,8 @@ topics:
   - id: signing-upload-plan
     title: "Signing, notarization and upload plan"
     triggers: ["notarytool", "operator runs these"]
-    summary: "Signing, notarization and upload are operator steps; the reference lists the commands but a worker does not run them."
-    source: {file: references/patch-packs-and-export-plugins.md, section: "Signing, notarization and upload are the orchestrator's call"}
+    summary: "Signing, notarization and upload are operator steps; SKILL.md section 6 names the operator as owner, and the worker writes the commands in its DONE report as a plan."
+    source: {file: SKILL.md, section: "6. Distribution: itch.io and Steam"}
   - id: desktop-window-settings
     title: "Window modes and settings file"
     triggers: ["DisplaySettings autoload", "window mode", "user:// settings"]
@@ -217,24 +222,4 @@ topics:
     triggers: ["input parity table", "graphics quality ladder", "UI density"]
     summary: "Follow the work order, map touch to mouse and keyboard, scale UI density and add a graphics quality ladder."
     source: {file: references/mobile-to-desktop-port.md, section: Work order}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md section 1 shows runnable=true while a 4.7 note says it left the file; the sample targets 4.3-4.6 only in prose, not in a label."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Fleet additions list at the end of SKILL.md names the 6 deep references but gives no trigger cue; they are reachable only by that list."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section 3 documents --export-pack but the patch workflow with --export-patch appears only in references/patch-packs-and-export-plugins.md."
-    target: references/patch-packs-and-export-plugins.md
-  - code: missing_verify
-    severity: low
-    detail: "No step checks that an exported build runs; sections 3 and 4 export but never launch the result headless or confirm the artifact exists."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The signing and upload commands are an operator plan with no named skill or owner step in SKILL.md."
-    target: references/patch-packs-and-export-plugins.md
+findings: []

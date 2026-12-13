@@ -112,6 +112,11 @@ func execute_enemy_turn() -> void:
 
 ---
 
+## Verify a MANUAL tree and interrupt cleanup
+
+1. **MANUAL tree:** with `process_thread = MANUAL`, call `bt.tick()` from a test scene or a headless script and assert the returned code (`BeehaveNode.SUCCESS`, `FAILURE` or `RUNNING`). Assert also that a frame with no `bt.tick()` call changes no Blackboard key: a MANUAL tree must not run on its own.
+2. **Interrupt cleanup:** put the action under a `SequenceReactiveComposite` or `SelectorReactiveComposite`, tick until the action returns `RUNNING`, then make the earlier condition change its result and tick again. Assert that each Blackboard key the action wrote is gone (`blackboard.has_value(key)` is `false`) and that the actor stopped.
+
 ## Sharing a Blackboard across multiple trees
 
 One common pattern: give the actor a single `Blackboard` node and export it into several `BeehaveTree` nodes (e.g., movement tree + combat tree). All trees read/write the same key space.

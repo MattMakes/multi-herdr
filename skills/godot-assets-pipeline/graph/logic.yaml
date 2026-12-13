@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-assets-pipeline
-source_digest: "sha256:a7436db1ff3e76f7cdd6a40d2b456e50415e8c1f3f926de96256a008d9b893de"
+source_digest: "sha256:97df75425cca5ab30c026d655368c19bc9545aa93691fc680812874460b43f60"
 kind: reference
 intent: >-
   Reference for the Godot 4.3+ import pipeline: how .import sidecar files and
@@ -147,20 +147,4 @@ topics:
     triggers: ["EditorSceneFormatImporter", "IMPORT_SCENE moved to ImportFlags enum"]
     summary: "Importer constants moved into an ImportFlags enum in 4.7; GDScript is compatible, and C# importer plugins must switch to the enum members."
     source: {file: SKILL.md, section: Import Dock Settings}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: runtime and threaded resource loading, runtime glTF ImportFlags and the Godot 4.7 import changes."
-    target: references/runtime-resource-loading.md
-  - code: other
-    severity: low
-    detail: "The header says all examples have no deprecated APIs for Godot 4.3+, but the 4.7 sections use APIs that exist only in 4.7 and do not say how to behave on 4.3-4.6."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The threaded loading snippet reads _loading_path in _process, but load_level_async never assigns it and the snippet never declares it."
-    target: references/runtime-resource-loading.md
-  - code: near_duplicate
-    severity: low
-    detail: "godot-resource-pattern and this skill both cover .tres custom resources and ResourceSaver; the skill does not name godot-resource-pattern in its Related skills line."
-    target: godot-resource-pattern
+findings: []

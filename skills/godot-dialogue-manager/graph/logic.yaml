@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dialogue-manager
-source_digest: "sha256:7d10bfc5576ad8568bb337bd78d0301bb04ce471c6e44ebd5eba23efc4ae9656"
+source_digest: "sha256:131ca4ef07fb6fada6304fab48fd16470f45917111a9820055134eb4b2637226"
 kind: reference
 intent: >-
   Reference for the Dialogue Manager addon (v3.10.4, Godot 4.6): when to pick
@@ -113,16 +113,4 @@ topics:
     triggers: ["Dialogue Manager review", "Dialogue Manager done"]
     summary: "11 checks: plugin enabled, awaited calls, null end detection, [if] before jumps, instance states, C# [Export] and naming, Balloon Path, static IDs, do!."
     source: {file: SKILL.md, section: Implementation checklist}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md names a mutation_behaviour param and says the example balloon supports only Wait, but gives no case where DoNotWait or Skip is wanted."
-    target: runtime-api
-  - code: other
-    severity: low
-    detail: "Section 3 says Dialogue Manager has a visual editor tab and CSV or PO round-trip, yet no step explains how to import an edited CSV back into a project."
-    target: translations
-  - code: unannounced_branch
-    severity: low
-    detail: "The 1,024-byte description omits the deep branches: the null end-of-dialogue return, lazy C# event wiring, extra_game_states instances and translation IDs."
-    target: SKILL.md
+findings: []

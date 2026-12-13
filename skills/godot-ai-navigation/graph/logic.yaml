@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-ai-navigation
-source_digest: "sha256:0cec7f6eb19dd532a4f0a8a699151e58da6159d7eee6cc7e916d9f14ae8b7d34"
+source_digest: "sha256:aa66bf16c961861a8443df531157e1158a5f82512b41d1b7ceae86ca62f9c862"
 kind: reference
 intent: >-
   Reference for AI movement in Godot 4.3+: NavigationRegion setup and baking,
@@ -198,20 +198,4 @@ topics:
     triggers: ["is_target_reachable", "empty navigation path", "agent never finishes"]
     summary: "Set target_position, wait 1 physics frame, check is_target_reachable() and a non-empty get_current_navigation_path() before the agent moves."
     source: {file: SKILL.md, section: Verify that a path exists before the agent moves}
-findings:
-  - code: other
-    severity: low
-    detail: "The pitfalls table and checklist say agent_radius, but the NavigationAgent property is radius, as the property table in section 2 shows."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The checklist names get_target_position(), which is not a NavigationAgent method; the path call is get_next_path_position()."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The Fleet additions section lists both reference files at the end, after the checklist, and no numbered section links to them, so a reader who stops at the checklist misses region costs, links, stuck recovery and server crowds."
-    target: references/costs-links-obstacles-and-recovery.md
-  - code: missing_verify
-    severity: low
-    detail: "The skill has no step that verifies a path exists, for example checking a non-empty path or is_target_reachable, before the agent moves."
-    target: SKILL.md
+findings: []

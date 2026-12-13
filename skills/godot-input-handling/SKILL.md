@@ -7,7 +7,7 @@ description: Use when implementing input — InputEvent system, Input Map action
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-player-controller** for movement driven by input, **godot-ui** for UI input focus and navigation, **godot-save-load** for persisting custom key bindings, **godot-responsive-ui** for touch vs desktop input adaptation, **godot-xr-development** for XR controller and hand tracking input, **godot-mobile-development** for mobile sensors and app lifecycle.
+> **Related skills:** **godot-player-controller** for movement driven by input, **godot-ui** for UI input focus and navigation, **godot-save-load** for persisting custom key bindings, **godot-responsive-ui** for touch vs desktop input adaptation, **godot-xr-development** for XR controller and hand tracking input, **godot-mobile-development** for mobile sensors and app lifecycle, **godot-testing** for tests that use injected input and replay, **godot-headless-runs** for headless workers that write the Input Map as text and check it.
 
 ---
 
@@ -307,6 +307,10 @@ Input propagates in **reverse scene tree order** (deepest child first, root last
 - [ ] `get_viewport().set_input_as_handled()` is called after consuming events that shouldn't propagate
 - [ ] Input device detection exists if showing keyboard vs gamepad UI prompts
 - [ ] Key rebinding saves to and loads from `user://` on game launch
+- [ ] Discrete actions ignore echo events (`event.is_echo()`) unless key repeat is wanted
+- [ ] Held actions (sprint, aim, crouch) offer a hold-or-toggle setting
+- [ ] A rebind that would put 1 key on 2 actions in the same context removes the key from the other action or swaps the old key to it, never keeps both
+- [ ] Input logic has a test that injects events with `Input.parse_input_event()` or `Input.action_press()`
 
 ## Fleet additions
 

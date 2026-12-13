@@ -15,41 +15,26 @@ All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first,
 
 ## 1. Architecture Overview
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                        UI Layer                         │
-│   DialogueUI (Control)                                  │
-│     ├─ Label (speaker_name)                             │
-│     ├─ TextureRect (portrait)                           │
-│     ├─ RichTextLabel (dialogue_text, typewriter effect) │
-│     └─ VBoxContainer (choice_container)                 │
-│           └─ Button × N (choice buttons)                │
-│                                                         │
-│   Connects to: line_displayed, choice_presented signals │
-└───────────────────────┬─────────────────────────────────┘
-                        │ drives UI via signals
-┌───────────────────────▼─────────────────────────────────┐
-│              DialogueManager (Autoload / Node)           │
-│   start_dialogue(dialogue_data)                         │
-│   advance()  → next line or end                         │
-│   choose(choice_index)                                  │
-│   current_line: DialogueLine (read-only)                │
-│                                                         │
-│   signals: dialogue_started                             │
-│             line_displayed(line)                        │
-│             choice_presented(choices)                   │
-│             dialogue_ended                              │
-└───────────────────────┬─────────────────────────────────┘
-                        │ reads
-┌───────────────────────▼─────────────────────────────────┐
-│                   Data Layer (Resources)                 │
-│   DialogueData (Resource)                               │
-│     lines: Dictionary  ← id → DialogueLine              │
-│     start_line_id: String                               │
-│                                                         │
-│   DialogueLine (Resource)                               │
-│     speaker, text, choices, next_line_id, condition     │
-└─────────────────────────────────────────────────────────┘
+```text
+UI layer: DialogueUI (Control)
+  Label (speaker_name)
+  TextureRect (portrait)
+  RichTextLabel (dialogue_text, typewriter effect)
+  VBoxContainer (choice_container)
+    Button x N (choice buttons)
+  connects to: line_displayed, choice_presented
+    ^ the manager drives the UI through signals
+DialogueManager (Autoload / Node)
+  start_dialogue(dialogue_data)
+  advance() -> next line or end
+  choose(choice_index)
+  current_line: DialogueLine (read-only)
+  signals: dialogue_started, line_displayed(line),
+           choice_presented(choices), dialogue_ended
+    v the manager reads the data
+Data layer (Resources)
+  DialogueData: lines (Dictionary, id -> DialogueLine), start_line_id (String)
+  DialogueLine: speaker, text, choices, next_line_id, condition
 ```
 
 ---

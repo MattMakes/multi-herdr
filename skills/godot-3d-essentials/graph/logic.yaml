@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-3d-essentials
-source_digest: "sha256:216c6446170c6b3fb8286b7701bc9531bbbcaae38dfc48d2cf05f1cf264b72c1"
+source_digest: "sha256:c8185f947f916794adcff9cfff9c63a5e2263bc07258e59298675eb138ceef65"
 kind: reference
 intent: >-
   Reference for 3D systems in Godot 4.3+: materials and transparency, lights
@@ -209,16 +209,4 @@ topics:
     triggers: ["cell_octant_size", "get_used_octants", "smoothing_angle"]
     summary: "GridMap exposes octant queries for regional work and CSGShape3D gains autosmooth with a smoothing angle."
     source: {file: references/godot-4.7-additions.md}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The three Fleet additions links at the end of SKILL.md are not tied to any step or section; a reader of sections 1 to 11 does not see the light budget, advanced materials or GridMap branches until the last lines."
-    target: references/lighting-budget-and-bakes.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section 11 checklist has no item for the Fleet additions topics, such as the shadowed-light budget, the VoxelGI size rule or the MeshLibrary collision check."
-    target: implementation-checklist
-  - code: other
-    severity: low
-    detail: "The Z-fighting fix in materials-advanced.md changes Camera3D.near but does not link to godot-camera-system, which owns Camera3D setup."
-    target: references/materials-advanced.md
+findings: []
