@@ -1,6 +1,6 @@
 schema_version: 1
 skill: data-migrations
-source_digest: "sha256:e913a3f20fd1d2d568d093bf7be65f2415acaa9f07bad97d5ec7df3e6011f173"
+source_digest: "sha256:45d7a19f41acd11ccc4789cde2f1ac71164c77f88c48bf147ce09f165eb0ac1d"
 kind: procedure
 intent: >-
   Change persisted data safely against existing rows and live traffic: split
@@ -91,7 +91,7 @@ scenes:
     steps:
       - id: read-current-state
         when: "a change alters persisted data"
-        do: "Find the real schema and every reader and writer of the data, including jobs, reports, exports, other services and raw SQL strings."
+        do: "Find the real schema and every reader and writer of the data, including jobs, reports, exports, other services and raw SQL strings. Check the migration tool's behaviour for the locked version with a docs tool, or its --help and its official docs page."
         check: "a list of readers and writers with paths exists"
         source: {file: SKILL.md, section: Workflow}
       - id: size-the-data
@@ -179,20 +179,9 @@ scenes:
     steps:
       - id: report-migration
         when: "verification passed"
-        do: "Report the steps and the deploy of each, the lock notes, the backfill command and dry-run output, the verification queries and the rollback path; name any step that waits for a release cycle."
-        check: "the DONE message holds all 5 items and does not run the contract step in the same change"
+        do: "Go through the review checklist and fix each unticked item or name it with its reason. Report the steps and the deploy of each, the lock notes, the backfill command and dry-run output, the verification queries and the rollback path; name any step that waits for a release cycle."
+        check: "each review checklist item is ticked or named with a reason, the DONE message holds all 5 items, and the contract step does not run in the same change"
         needs: [verify-result, plan-rollback]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: other
-    severity: low
-    detail: "The skill says to use the docs tool for exact migration-tool behavior, but names no docs skill or command for the worker to call."
-  - code: untriggered_step
-    severity: low
-    detail: "The non-database data order has no trigger in the description; a file, cache or queue format change is named in the description only as a file or message format change."
-    target: non-database-order
-  - code: other
-    severity: low
-    detail: "The review checklist at the end repeats the workflow checks but has no step that runs it before the report."
-    target: report-migration
+        source: {file: SKILL.md, section: [Workflow, Review checklist]}
+findings: []

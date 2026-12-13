@@ -1,6 +1,6 @@
 schema_version: 1
 skill: api-contracts
-source_digest: "sha256:3b7d89fffe79b24ac12f09433588cdb695dc2bf21b19b1e20b1d0464864a0f09"
+source_digest: "sha256:e6bdbc7de066c3e2d34a4521fead66a28aef47b319627a0897aa3ee0a6b2d02d"
 kind: workflow
 intent: >-
   Define and test service boundary contracts using existing repository conventions.
@@ -155,13 +155,17 @@ scenes:
         check: "each applicable review checklist item is satisfied"
         needs: [test-contract]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Review checklist}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The skill has a review checklist but does not specify a final report of contract changes and verification evidence."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits poison-message handling, read-after-write visibility and the staged removal of a breaking contract."
-    target: SKILL.md
+        source: {file: SKILL.md, section: [Workflow, Review checklist]}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the contract change and the evidence."
+    entry_conditions: ["the review checklist is done"]
+    exit_conditions: ["the report names the contract location, the change, the test result and the open checklist items"]
+    steps:
+      - id: report-contract
+        when: "the review checklist is done"
+        do: "Report where the contract is written, what changed (additive, or breaking with its migration order), the test command and its result, and each checklist item left open with its reason."
+        check: "the report holds each item and the test output shows the contract tests pass"
+        needs: [review-checklist]
+        source: {file: SKILL.md, section: Workflow}
+findings: []

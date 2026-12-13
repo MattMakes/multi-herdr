@@ -72,6 +72,8 @@ This skill is language-neutral. Use the framework, error types and validation li
 
 11. **Test the contract, not the implementation.** Handler tests at the boundary for: each validation rule, each error kind, the idempotent repeat, the concurrency conflict, the page boundary, the timeout path of each dependency (with a fake that stalls). Use `tdd` for the red/green loop.
 
+12. **Review and report.** Go through the review checklist below. Fix each unticked item, or name it with its reason. Then report where the contract is written, what changed (additive, or breaking with its migration order), the test command and its result, and each checklist item left open. Check: the report holds each item, and the test output shows the contract tests pass.
+
 ## Review checklist
 
 - [ ] The contract is written down in the repo's schema or doc format.

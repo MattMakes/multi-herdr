@@ -1,6 +1,6 @@
 schema_version: 1
 skill: system-design
-source_digest: "sha256:b4c0ef855a61602fa38b539073477c1b26bfeb3fab9009fdeaee446bb79fb889"
+source_digest: "sha256:be38a8191c2c3bb0da942cb3585e4ec6fc64637d2f1ceb3130f4fd44e989fed0"
 kind: procedure
 intent: >-
   Decide how a change should be built before any plan exists, and write the
@@ -189,7 +189,7 @@ scenes:
         check: "all 7 checklist items hold, or the gap is fixed in the design"
         needs: [name-non-goals]
         report_skip_reason: true
-        source: {file: SKILL.md, section: "Review checklist"}
+        source: {file: SKILL.md, section: [Workflow, "Review checklist"]}
   - id: finalize
     type: FINALIZE
     goal: "Write the design file and hand it on."
@@ -204,25 +204,9 @@ scenes:
         source: {file: SKILL.md, section: "Output template"}
       - id: report-design
         when: "the design file is written"
-        do: "Hand the design to create-plan, and send DONE: with the path, the chosen option in 1 line and the open decisions."
-        check: "the DONE: message holds the path, the option and the open decisions"
+        do: "Hand the design to the planner that the task names, or else write the plan yourself with create-plan. Send DONE: with the path, the chosen option in 1 line and the open decisions, with horch tell orchestrator in a horch fleet or as the final reply outside one."
+        check: "the DONE: message holds the path, the option and the open decisions, and the design file exists at that path"
         needs: [write-design]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not say that a missing-requirements case is handled by an [assumed] version and a QUESTION: to the orchestrator."
-    target: confirm-requirements
-  - code: other
-    severity: low
-    detail: "Step 10 says to hand the design to create-plan 'yourself or the planner the orchestrator names' but gives no rule for choosing which."
-    target: report-design
-  - code: other
-    severity: low
-    detail: "The body names 'DONE:' and 'QUESTION:' report keywords but not horch tell; the channel for the report is not stated."
-    target: report-design
-  - code: other
-    severity: low
-    detail: "The review checklist has 7 items but no step runs it; the Workflow ends at step 10 without a verify step."
-    target: run-review-checklist
+findings: []
