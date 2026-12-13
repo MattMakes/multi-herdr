@@ -69,6 +69,10 @@ triggers:
     when: "the brief gives a mood such as warm, precise, premium, loud or nostalgic"
     depth: 2
     source: {file: references/styles.md, section: Choosing between them}
+  - phrase: "motion numbers of the launch-film form"
+    when: "arrivals, exits, durations by distance, type settle, springs and staggers of a launch film must be set"
+    depth: 2
+    source: {file: references/launch-film.md, section: Motion numbers of the form}
   - phrase: "end card, address and sound decay to silence"
     when: "the launch film end is built from the carried element"
     depth: 2
@@ -203,7 +207,7 @@ scenes:
     type: RECOVER
     goal: "Fix a style that fails its own test."
     entry_conditions: ["a feature is broken or a part is generic"]
-    exit_conditions: ["the broken feature holds on a new render"]
+    exit_conditions: ["the broken feature holds on a new render, or the self-score is 8 or more, or 2 rescoring rounds are used and the open fixes go to the critic"]
     steps:
       - id: fix-broken-feature
         when: "a feature is marked broken or a part could sit in any film"
@@ -213,40 +217,24 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Scoring a style}
+      - id: rescore-below-eight
+        when: "the self-score is below 8"
+        do: "Make the written fixes, render the stills again and score again. After 2 rounds still below 8, hand off with the score and each open fix written down for the critic of video-qa."
+        check: "the score is 8 or more, or the hand-off note holds the score and the open fixes after 2 rounds"
+        needs: [score-style]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Scoring a style}
   - id: finalize
     type: FINALIZE
     goal: "Hand off the film with credits and the end frame held."
-    entry_conditions: ["the scores reach about 8"]
+    entry_conditions: ["the self-score is 8 or more, or 2 rescoring rounds are used"]
     exit_conditions: ["the end frame holds and the assets have recorded terms"]
     steps:
       - id: confirm-end-and-assets
         when: "the film is ready for hand-off"
-        do: "Confirm the end frame holds 0.8 to 1.2 s with a small living motion, and that every asset is the brand's own or has its terms recorded."
-        check: "the end frame hold and the asset terms are in the hand-off note"
+        do: "Confirm the end frame holds 0.8 to 1.2 s with a small living motion, or 2 to 3 s for the end card of a launch, teaser or update film, and that text on it passes read_hold. Confirm every asset is the brand's own or has its source, licence and author in CREDITS.md at the project root."
+        check: "the end frame hold and CREDITS.md are in the hand-off note"
         needs: [score-style]
         source: {file: SKILL.md, section: Rules that hold for every style}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md says assets are free to use with terms recorded but names no file where the terms go; the launch-film page says only that credits go in a credits file."
-    target: confirm-end-and-assets
-  - code: other
-    severity: medium
-    detail: "SKILL.md rule 'end frame holds 0.8 to 1.2 s' differs from launch-film.md 'end card holds 2 to 3 s'; the text says the plan gate wins but names no gate for the end hold."
-    target: references/launch-film.md
-  - code: missing_verify
-    severity: low
-    detail: "The skill gives a score scale of 5 to 9 with target 8 but no pass or fail rule for a score below 8, so the RECOVER branch has no stated exit."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the handover table, cut devices, motion numbers and end-card rules of references/launch-film.md."
-    target: references/launch-film.md
-  - code: dead_skill_ref
-    severity: low
-    detail: "The skill points to the seat video-3d-animator, blender-cinematographer, video-math-animator, video-illustrator and video-animator; these are teammates, not skills, and no reference file lists where they live."
-    target: SKILL.md
-  - code: near_duplicate
-    severity: low
-    detail: "The 'Rules that hold for every style' hook, hero and end-hold numbers repeat limits of the launch-film form and video-storyboard plan gates, so 3 places state timing rules."
-    target: SKILL.md
+findings: []
