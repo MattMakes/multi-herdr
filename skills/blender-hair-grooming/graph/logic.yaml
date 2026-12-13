@@ -119,8 +119,8 @@ scenes:
         source: {file: SKILL.md, section: groom.py}
       - id: comb-by-hand
         when: "the groom is a hero asset"
-        do: "Comb the guides in Curves Sculpt mode with Comb, Add, Puff, Pinch, Grow/Shrink, Smooth, Slide, Density, Delete and Pull Tips."
-        check: "the guides were styled and the children were not"
+        do: "In a live session, make the hair active, run bpy.ops.object.mode_set(mode=\"SCULPT_CURVES\") and comb the guides with Comb, Add, Puff, Pinch, Grow/Shrink, Smooth, Slide, Density, Delete and Pull Tips; headless, shape with --droop, --curl, --noise and the modifier inputs and report the skip."
+        check: "the guides were styled and the children were not, or the report says combing was skipped because the run is headless"
         needs: [run-groom]
         optional: true
         report_skip_reason: true
@@ -134,7 +134,7 @@ scenes:
       - id: read-stats
         when: "run-groom returned"
         do: "Read curves, length_mean_m, root_gap_max_m and the modifier stacks in the JSON line."
-        check: "root_gap_max_m is near 0 and the curve count matches the plan"
+        check: "root_gap_max_m is at most 0.001 and the curve count matches the plan"
         needs: [run-groom]
         source: {file: SKILL.md, section: groom.py}
   - id: cards
@@ -154,7 +154,7 @@ scenes:
       - id: layer-cards
         when: "the card mesh exists"
         do: "Layer cards from the scalp outward: dense opaque cards, mid layers, then thin flyaway cards; bend them in S or C shapes."
-        check: "the card triangle count is inside the hero or NPC budget and the cards look right from every angle"
+        check: "card_count equals --card-count or the groom curve count, tris is inside the hero or NPC budget, the 3 atlas PNGs exist, and a review_shots contact sheet shows no flat or floating card"
         needs: [run-cards]
         optional: true
         source: {file: SKILL.md, section: Game hair cards (--cards HAIR)}
@@ -167,7 +167,7 @@ scenes:
       - id: lookdev-check
         when: "the groom exists"
         do: "Render under the final lights and judge specular and clump depth, then compare the strand count with the Numbers table."
-        check: "a render was viewed and the strand count and radius are in the table range"
+        check: "a render was viewed, root_gap_max_m is at most 0.001, and the strand count and radius are in the table range"
         needs: [read-stats]
         report_skip_reason: true
         source: {file: SKILL.md, section: How pros groom}
@@ -191,33 +191,16 @@ scenes:
     steps:
       - id: bake-dynamics
         when: "the render is animated"
-        do: "Bake the node Hair Dynamics modifier with blender-simulation before the animated render."
-        check: "the bake exists, or the frame is a still on frame 1"
+        do: "In a live session, select the hair and run bpy.ops.object.simulation_nodes_cache_bake(selected=True); headless, render the frames in order from frame_start with blender -b f.blend -a, because the headless bake writes nothing."
+        check: "a disk bake directory holds files, the headless render stepped every frame in order, or the frame is a still on frame 1"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Gotchas}
       - id: export-groom
         when: "the target tool needs strand curves"
-        do: "Export with wm.alembic_export or wm.usd_export(export_curves=True); bake the modifier stack first if the target needs guides only."
-        check: "the exported file holds the evaluated curve count"
+        do: "Run blender -b f.blend --python-expr with bpy.ops.wm.alembic_export(filepath=...) or bpy.ops.wm.usd_export(filepath=..., export_curves=True); bake the modifier stack first if the target needs guides only."
+        check: "the file imported into an empty scene holds 1 Curves object with at least the curve count that groom.py reported"
         needs: [read-stats]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Export grooms}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "The Curves Sculpt comb step has no script and no tool call; the body lists brush names only."
-    target: comb-by-hand
-  - code: missing_verify
-    severity: low
-    detail: "The body gives no pass limit for root_gap_max_m beyond 'must be ~0'; the groom.py cards path returns no root-gap or curve check."
-    target: lookdev-check
-  - code: other
-    severity: low
-    detail: "The Export grooms section names no script for Alembic or USD export; the agent writes the wm.* calls itself."
-    target: export-groom
-  - code: other
-    severity: low
-    detail: "The Hair Dynamics bake step points to blender-simulation but gives no command; groom.py always adds the modifier, even for stills."
-    target: bake-dynamics

@@ -51,6 +51,10 @@ triggers:
     when: "the finished keys must reach a game engine, Roblox dynamic head or glTF viewer"
     depth: 1
     source: {file: SKILL.md, section: Engine notes}
+  - phrase: "Roblox dynamic head FACS poses"
+    when: "the face keys must become a Roblox dynamic head on the official template"
+    depth: 1
+    source: {file: SKILL.md, section: Procedure (blendshapes)}
   - phrase: "blendshape, bone or hybrid face rig choice"
     when: "the task must pick between blendshapes, bones, a hybrid and a Rigify face"
     depth: 1
@@ -121,7 +125,7 @@ scenes:
         source: {file: SKILL.md, section: Shape key rules}
       - id: split-symmetric
         when: "an expression is symmetric and the spec needs a Left and a Right key"
-        do: "Sculpt the symmetric key once, then run --split <key> with --falloff for the blend width across X=0."
+        do: "Sculpt the symmetric key once, then run --split <key> with --falloff for the blend width across X=0, and --style dot for .L and .R names; add --save out.blend to keep the result."
         check: "the script output lists the 2 split key names"
         needs: [sculpt-keys]
         optional: true
@@ -151,13 +155,13 @@ scenes:
     steps:
       - id: report-keys
         when: "the keys are sculpted"
-        do: "Run --report and read the unsculpted keys, the max offset per key and the missing ARKit names."
-        check: "unsculpted is empty and arkit_missing is empty"
+        do: "Run --report and read the unsculpted keys, the max offset per key and, when the mesh holds an ARKit name, arkit_missing."
+        check: "unsculpted is empty, arkit_missing is empty when present, and keys is 15 for a viseme-only mesh"
         needs: [sculpt-keys]
-        source: {file: scripts/shapekeys.py}
+        source: {file: SKILL.md, section: Procedure (blendshapes)}
       - id: look-at-extremes
         when: "the report is clean"
-        do: "View the extremes and combinations such as jawOpen with mouthSmile and eyeBlink with eyeSquint with the look command."
+        do: "Set the extreme and combination key values to 1, such as jawOpen with mouthSmile and eyeBlink with eyeSquint, and view them with the MCP look tool of blender-core or, headless, with blender-asset-qa/scripts/review_shots.py."
         check: "no pose shows broken lips, lids through the eye or a collapsed mesh"
         needs: [report-keys]
         report_skip_reason: true
@@ -186,34 +190,21 @@ scenes:
     type: FINALIZE
     goal: "Prepare the keys for the target engine."
     entry_conditions: ["the verify scene passed"]
-    exit_conditions: ["unused keys are dropped and the target settings are noted"]
+    exit_conditions: ["the exported file, imported into an empty scene, reports the same key count and names as the source, or the Roblox template frames show every mapped pose"]
     steps:
       - id: prepare-export
-        when: "the keys must leave Blender"
-        do: "Drop unused keys, keep relative keys and exact names, and apply the engine notes for Unity, Unreal, Roblox dynamic heads or VRM/web."
-        check: "the exported file holds the morph targets under the spec names"
+        when: "the keys must leave Blender for Unity, Unreal or VRM/web"
+        do: "Drop unused keys, export with blender-export-pipelines and the engine notes, then import the exported file into an empty scene and run --report on the imported head."
+        check: "the imported keys count and key names match the source report"
         needs: [report-keys]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Engine notes}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names Unity, Unreal, Roblox and VRM, but the Roblox branch (FACS poses as animation frames, 4,000 triangle limit, official template) has no step or script in the body."
-    target: prepare-export
-  - code: missing_finalize
-    severity: low
-    detail: "The procedure ends at drivers and a look check; export is only in the engine notes and no check proves the exported names and morph counts."
-    target: prepare-export
-  - code: dead_command_ref
-    severity: low
-    detail: "Step 7 says to check poses with look; this skill does not define or link look, and the script has no look option."
-    target: look-at-extremes
-  - code: other
-    severity: low
-    detail: "scripts/shapekeys.py accepts --style dot (.L and .R key names) and --save, and --mirror also accepts .L and .R names; the body documents none of them."
-    target: split-symmetric
-  - code: other
-    severity: low
-    detail: "SKILL.md says the --report step lists missing ARKit names, but the script adds arkit_missing only when ARKit keys exist or --create arkit ran, so a viseme-only mesh gets no such field."
-    target: report-keys
+        source: {file: SKILL.md, section: Procedure (blendshapes)}
+      - id: map-roblox-poses
+        when: "the target is a Roblox dynamic head"
+        do: "Open the official Blender template, map each sculpted ARKit pose to its Roblox FACS pose name and animation frame, and keep the head at most 4,000 triangles."
+        check: "each template pose frame shows its mapped expression and the head has at most 4,000 triangles"
+        needs: [report-keys]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure (blendshapes)}

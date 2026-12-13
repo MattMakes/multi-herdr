@@ -201,26 +201,9 @@ scenes:
     steps:
       - id: confirm-export-rules
         when: "the material is for an engine"
-        do: "Confirm one material per texture set, power-of-two sizes, PNG or TGA for data maps, and save the .blend with --save."
-        check: "texture sizes are powers of two and no normal map is JPEG"
+        do: "Confirm one material per texture set, power-of-two sizes, PNG or TGA for data maps, save the .blend with --save, then read back the export: the glTF materials array, or the FBX imported into an empty scene."
+        check: "texture sizes are powers of two, no normal map is JPEG, and the exported glTF material lists baseColorTexture, normalTexture, metallicRoughnessTexture and occlusionTexture for the maps of the set, or the reimported FBX material links an Image Texture to Base Color and a Normal Map node to Normal"
         needs: [run-sanity-checks]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Engine export rules}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md says build_pbr_material.py routes AO to glTF, but the AO group is wired only when an AO map or an ORM map is present."
-    target: scripts/build_pbr_material.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the preset list and the pixel sanity checks that live in references/pbr-values.md."
-    target: references/pbr-values.md
-  - code: missing_verify
-    severity: low
-    detail: "The body has no verification step for the final engine export; the sanity checks cover textures only."
-    target: confirm-export-rules
-  - code: other
-    severity: low
-    detail: "The script docstring lists a single-letter filename token table (d, a, r, m, n, e, h) that can match unrelated files."
-    target: scripts/build_pbr_material.py

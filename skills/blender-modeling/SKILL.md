@@ -7,7 +7,7 @@ description: Use when building or fixing game-mesh geometry in Blender by script
 
 Make the geometry right before it is exported: the right size, clean topology, a UV layout that bakes and textures cleanly, LODs that hit their budgets, and collision that is convex and cheap. `blender-ue-pipeline` owns the conventions (names, scale, axes, smoothing, export) and the workflow wrapper (tool check, locks, hand-off). This skill owns how to build what that workflow exports.
 
-Tested helper functions for every step are in `references/mesh-helpers.md`. They were run against the `bpy` 5.0.1 module. On 2026-10-06 the same helpers ran headless (`--background --factory-startup`) on Blender 3.5.1, the Blender installed on the operator's Mac; the results are in `docs/live-checks/blender.md`. Before you rely on a call, confirm it on the installed Blender with `get_python_api_docs` or `search_api_docs`: operator arguments change between releases.
+Tested helper functions for every step are in `references/mesh-helpers.md`. They were run against the `bpy` 5.0.1 module. On 2026-10-06 the same helpers ran headless (`--background --factory-startup`) on Blender 3.5.1, the Blender installed on the operator's Mac; the results are in `docs/live-checks/blender.md`. Before you rely on a call, confirm it on the installed Blender: operator arguments change between releases. Use the Blender MCP tools `get_python_api_docs` or `search_api_docs` when the session has them. Without them, print the signature from the installed Blender: `blender --background --factory-startup --python-expr "import bpy; print(bpy.ops.uv.unwrap.__doc__)"`.
 
 ## When to use
 
@@ -16,13 +16,14 @@ Tested helper functions for every step are in `references/mesh-helpers.md`. They
 - UVs are missing, overlapping, stretched, or at the wrong texel density.
 - LODs or collision hulls are missing or over budget.
 - Not for: rigs and skin weights (`blender-rigging`); texture bakes (`blender-baking`); export settings (`blender-ue-pipeline`).
+- This skill is the scripted, Unreal-bound path with its own tested helpers. Use `blender-retopology-uv` instead for its retopo and UV scripts (edge flow, UDIMs, mirrored UVs), `blender-hardsurface-modeling` instead for modifier-stack prop modeling and custom normals, and `blender-game-optimization` instead for budgets per platform other than Unreal, draw calls and atlases.
 
 ## Rules
 
-1. **Script everything.** Every change is a Python script in the repository (`Scripts/Blender/<task>.py`), run with `execute_blender_code_for_cli` or `blender --background <file> --python <script>`. Interactive edits are not reviewable or repeatable. Scripts are idempotent: running twice gives the same file.
+1. **Script everything.** Every change is a Python script in the repository (`Scripts/Blender/<task>.py`), run with the Blender MCP tool `execute_blender_code_for_cli` when the session has it, else with `blender --background <file> --python <script>`. Interactive edits are not reviewable or repeatable. Scripts are idempotent: running twice gives the same file.
 2. **Measure, do not trust the viewport.** Triangle counts come from the evaluated mesh (`evaluated_tris`), which is what the exporter writes. A quad count or the viewport statistics overlay is not the budget.
 3. **Real size.** Model in metres at the brief's size, scale 1, rotation 0. Apply scale before any UV, texel density, bevel or weight work, because those read object-space sizes.
-4. **Quads and triangles only.** N-gons triangulate unpredictably and break tangent space. Tri/quad meshes only, then the Triangulate modifier that `blender-ue-pipeline` rule 7 puts last.
+4. **Quads and triangles only.** N-gons triangulate unpredictably and break tangent space. Tri/quad meshes only, then the Triangulate modifier that the "Smoothing and normals" rule of `blender-ue-pipeline` puts last.
 5. **Do not destroy the source.** Keep the high-poly or source mesh in a collection named `_source` that is excluded from export. Make LODs and the low-poly from copies.
 
 ## Workflow
@@ -39,11 +40,11 @@ Tested helper functions for every step are in `references/mesh-helpers.md`. They
    - **Characters that deform:** automatic retopology rarely gives good edge loops at joints. Do an automatic pass for a starting point, then check for loops around shoulders, elbows, knees, hips, mouth and eyes. If they are missing, report it in `DONE:` as a limit and say what a manual pass needs.
    Then bake the detail from the source onto the result (`blender-baking`). Check: the evaluated triangle count is at or under the LOD0 budget.
 
-5. **Mark seams and sharp edges together.** Every edge you mark sharp for smoothing (`blender-ue-pipeline` rule 7) also needs a UV seam, or the normal map shows a visible line along it. Add seams where the eye does not look: under, behind, inside corners, along existing hard edges. Check: every sharp edge is also a seam.
+5. **Mark seams and sharp edges together.** Every edge you mark sharp for smoothing (the "Smoothing and normals" rule of `blender-ue-pipeline`) also needs a UV seam, or the normal map shows a visible line along it. Add seams where the eye does not look: under, behind, inside corners, along existing hard edges. Check: every sharp edge is also a seam.
 
 6. **Unwrap UV channel 0.** Use seams plus `bpy.ops.uv.unwrap(method='ANGLE_BASED')` for organic and important assets, or `unwrap_smart` (Smart UV Project) for hard-surface props. Then pack with a margin. The helpers pass `margin_method='FRACTION'`, so the margin is pixels divided by the texture size: 0.004 is 8 px at 2048. Use at least 8 px at 2048 (16 px at 4096) so lower mip levels do not bleed; `unwrap_smart` defaults to 0.004. Rules:
    - Every island inside 0..1 (`uv_out_of_bounds` returns 0) unless the brief asks for a tiling or trim-sheet layout.
-   - No overlapping islands for a unique bake. Mirrored parts may share UV space only when the brief allows it, and then the overlapping copies move +1 in U before baking (`blender-baking` step 3).
+   - No overlapping islands for a unique bake. Mirrored parts may share UV space only when the brief allows it, and then the overlapping copies move +1 in U before baking (the "Handle overlapping UVs" step of `blender-baking`).
    - Straighten islands of hard-surface parts where you can, so texture pixels line up and do not alias.
    Check: no out-of-bounds UVs, and no stretching you can see in a checker test, if you can render one.
 
@@ -59,7 +60,7 @@ Tested helper functions for every step are in `references/mesh-helpers.md`. They
     - Concave objects (an arch, a table, a U shape): split the shape into convex parts and make one hull per part (`_00`, `_01`, ...). One hull around a concave shape fills the gap and blocks players.
     Run `is_convex` on each hull. Check: every hull is convex, closed (`mesh_problems` zeros) and named after the render mesh exactly.
 
-11. **Verify in a new process, then hand over.** Re-open the saved file and assert: dimensions, scale and rotation, triangle counts per LOD, zero topology problems, UV channels and bounds, texel density, collision names and convexity. Put the numbers in the hand-off file that `blender-ue-pipeline` step 8 writes.
+11. **Verify in a new process, then hand over.** Re-open the saved file and assert: dimensions, scale and rotation, triangle counts per LOD, zero topology problems, UV channels and bounds, texel density, collision names and convexity. Put the numbers in the hand-off file that the "Hand off" step of `blender-ue-pipeline` writes.
 
 ## Common mistakes
 

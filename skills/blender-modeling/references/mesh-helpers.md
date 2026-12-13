@@ -58,7 +58,7 @@ def make_lod(src, level, ratio):
     mod.decimate_type = 'COLLAPSE'
     mod.ratio = ratio
     mod.use_collapse_triangulate = True
-    # Keep the Triangulate modifier last, as blender-ue-pipeline rule 7 says.
+    # Keep the Triangulate modifier last, as the "Smoothing and normals" rule of blender-ue-pipeline says.
     tri = next((m for m in lod.modifiers if m.type == 'TRIANGULATE'), None)
     if tri is not None:
         bpy.context.view_layer.objects.active = lod
@@ -108,7 +108,7 @@ def unwrap_smart(ob, angle_deg=66.0, margin=0.004):
 
 
 def add_lightmap_uv(ob, margin=0.01):
-    """Non-overlapping UV channel 1 for baked lighting (blender-ue-pipeline rule 9)."""
+    """Non-overlapping UV channel 1 for baked lighting (the "UVs" rule of blender-ue-pipeline)."""
     me = ob.data
     if len(me.uv_layers) < 2:
         me.uv_layers.new(name="Lightmap")
