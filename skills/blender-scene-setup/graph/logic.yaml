@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-scene-setup
-source_digest: "sha256:d2ac752638c66125da0b6892b717e6ca9092eb0c630f95fc007d6b0dcfa7b331"
+source_digest: "sha256:4c323fb0b654ee55f63388353bb59dccee5259c249c2edde6fba562e11c96d93"
 kind: procedure
 intent: >-
   Set up and audit a Blender scene to studio standard: run scripts/scene_audit.py,

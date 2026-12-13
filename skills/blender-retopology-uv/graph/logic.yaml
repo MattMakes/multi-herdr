@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-retopology-uv
-source_digest: "sha256:fec9c75ec7cff065dc1e3cc18e9619abeb0a55cf8040e951f4633e5a7483eb05"
+source_digest: "sha256:6771dca99c832d2893ded74eb5876110e966c95af0b6804740780b09729c373a"
 kind: workflow
 intent: >-
   Turn a sculpt, scan or AI-generated mesh into a game mesh and prepare its UVs

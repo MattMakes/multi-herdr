@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-stylized-npr
-source_digest: "sha256:e7cb4cbb6de165adc8b358b2f9030479a45425944302a8961f2aede484553eb8"
+source_digest: "sha256:ce6c3f630f46da75d86544ba21330d066052aa8648a7d2bda2879d69f19bcb92"
 kind: procedure
 intent: >-
   Give Blender 5.2 meshes a reversible stylized look with scripts/toon_setup.py:

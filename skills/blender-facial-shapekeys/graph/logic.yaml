@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-facial-shapekeys
-source_digest: "sha256:f47adfcd2d6e9120b98df8d14f2d721f01e02c1f74a4a7db2e5d2adeafa8e2a2"
+source_digest: "sha256:2079bd3f626b910ab6cda79a84db1f80989dba628bd6f5203cf308d6c13646df"
 kind: procedure
 intent: >-
   Build a facial shape-key rig in Blender: create ARKit 52 or viseme keys,
