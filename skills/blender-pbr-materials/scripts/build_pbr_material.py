@@ -61,18 +61,23 @@ def _srgb_to_lin(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
+def _counts(cand, suffix):
+    return cand in TOKENS and (len(cand) > 1 or suffix)
+
+
+def _token_map(toks, i):
+    suffix = 0 < i == len(toks) - 1
+    cands = (toks[i - 1] + toks[i] if i else "", toks[i])
+    ok = [c for c in cands if _counts(c, suffix)]
+    return TOKENS[ok[0]] if ok else None
+
+
 def classify(path):
     """Map type from filename tokens, scanning from the end (suffixes win)."""
     stem = os.path.splitext(os.path.basename(path))[0].lower()
     toks = [t for t in re.split(r"[_\-. ]+", stem) if t]
-    for i in range(len(toks) - 1, -1, -1):
-        for cand in ((toks[i - 1] + toks[i]) if i else None, toks[i]):
-            if not cand or cand not in TOKENS:
-                continue
-            if len(cand) == 1 and (i == 0 or i < len(toks) - 1):
-                continue
-            return TOKENS[cand]
-    return None
+    hits = (_token_map(toks, i) for i in reversed(range(len(toks))))
+    return next(filter(None, hits), None)
 
 
 def _find_textures(textures):

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-pbr-materials
-source_digest: "sha256:2667c469d14eb581738e78cf6517d2197d303005a4a67ef894018a87c8e6d674"
+source_digest: "sha256:22a4b0cffb29e51642d62bdbeb28f36a8b83528ebbe7a51a89c559b4b8b61c4b"
 kind: procedure
 intent: >-
   Build or fix a physically based material in Blender 5.2 from a texture set
