@@ -94,13 +94,13 @@ scenes:
     steps:
       - id: copy-template
         when: "a new add-on starts"
-        do: "Copy assets/addon_template/ and set id (lowercase underscores, permanent), name, tagline (no trailing period, 64 chars at most), maintainer, version (semver), license (SPDX) and blender_version_min."
-        check: "blender_manifest.toml has all required fields and the id is lowercase with underscores"
+        do: "Copy assets/addon_template/ and set id (lowercase underscores, permanent), name, tagline (no trailing period, 64 chars at most), maintainer, version (semver), license (SPDX) and blender_version_min (5.0.0 or higher when the add-on relies on the 5.x rules)."
+        check: "blender_manifest.toml has all required fields, the id is lowercase with underscores and blender_version_min covers every API the code uses"
         source: {file: SKILL.md, section: Procedure}
       - id: declare-deps-permissions
         when: "the add-on uses wheels, files, network, clipboard, camera or microphone"
-        do: "List wheels under wheels = [...] with platforms = [...] when they are platform-specific, and declare each permission with a reason."
-        check: "the manifest lists every wheel and every permission the code uses"
+        do: "List wheels under wheels = [...]; read each wheel file name: leave platforms out for none-any wheels, else ship one wheel per supported platform and list exactly those platforms; declare each permission with a reason."
+        check: "the manifest lists every wheel and every permission the code uses, and platforms matches the platform tags of the wheels"
         needs: [copy-template]
         optional: true
         report_skip_reason: true
@@ -157,8 +157,8 @@ scenes:
         source: {file: SKILL.md, section: Procedure}
       - id: headless-test
         when: "the add-on has operators"
-        do: "Register the package in-process, call operators with temp_override and assert on data."
-        check: "the headless test exits 0 and asserts on scene data, not only on the return value"
+        do: "Save the test_addon.py of step 4 beside the package folder and run blender -b --factory-startup -P test_addon.py: it registers the package in-process, calls operators with temp_override and asserts on data."
+        check: "the test prints PASS, exits without a traceback and asserts on scene data, not only on the return value"
         needs: [validate-build]
         report_skip_reason: true
         source: {file: SKILL.md, section: Procedure}

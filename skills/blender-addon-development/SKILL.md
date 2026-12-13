@@ -9,10 +9,12 @@ metadata:
 
 # Add-on (Extension) Development
 
-The execution model is in `blender-core`. Start from `assets/addon_template/` (validated, built, and registered in CI): `blender_manifest.toml`, `__init__.py`, `operators.py`, `ui.py`.
+The execution model is in `blender-core`. Start from `assets/addon_template/`: `blender_manifest.toml`, `__init__.py`, `operators.py`, `ui.py`. It passes the validate and build commands of step 3 and the headless test of step 4 on Blender 5.2.2. No CI runs them, so run both yourself after each change.
+
+The template keeps `distance` and `axis` twice on purpose: the PropertyGroup (`scene.my_tool`) holds the panel values saved with the file, and the operator properties drive the redo panel and take arguments from scripts. `invoke` (a click in the UI) copies the panel values into the operator. A script call runs `execute` with its own arguments.
 
 ## Procedure
-1. Copy the template, then set `id` (lowercase_underscores, permanent), `name`, `tagline` (no trailing period, ≤ 64 chars), `maintainer`, `version` (semver), `license` (SPDX, GPL-3.0-or-later for code using bpy), and `blender_version_min = "4.2.0"` or higher if you use newer APIs (e.g. `"5.2.0"` for the GN `properties.inputs` API).
+1. Copy the template, then set `id` (lowercase_underscores, permanent), `name`, `tagline` (no trailing period, ≤ 64 chars), `maintainer`, `version` (semver), `license` (SPDX, GPL-3.0-or-later for code using bpy), and `blender_version_min`. The template sets `"4.2.0"` because it uses no newer API. The 5.x rules below (properties, `bgl`, private modules) hold only on 5.0+ hosts: set `"5.0.0"` or higher when you rely on them (e.g. `"5.2.0"` for the GN `properties.inputs` API), or test the add-on on a 4.2 host too.
 2. Write classes with the prefix convention `MYTOOL_OT_x` (operator), `_PT_` (panel), `_MT_` (menu), `_PG_` (property group), `_AP_` (preferences), `_UL_` (UI list). `bl_idname` for operators is `my_tool.verb_noun`.
 3. Validate and build:
    ```
@@ -20,13 +22,29 @@ The execution model is in `blender-core`. Start from `assets/addon_template/` (v
    blender --command extension build --source-dir ./my_tool --output-dir ./dist
    blender --command extension install-file -r user_default -e ./dist/my_tool-1.0.0.zip
    ```
-4. Test headless: register the package in-process, call operators with `temp_override`, and assert on data (see `tests/test_addon.py` in this repo).
+4. Test headless: register the package in-process, call operators with `temp_override`, and assert on data. Save this as `test_addon.py` beside the package folder and run `blender -b --factory-startup -P test_addon.py`. Check: it prints `PASS` and exits without a traceback.
+   ```python
+   import importlib, os, sys, bpy
+   sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+   bpy.ops.wm.read_factory_settings(use_empty=True)
+   pkg = importlib.import_module("my_tool")
+   pkg.register()
+   try:
+       bpy.ops.mesh.primitive_cube_add()
+       ob = bpy.context.object
+       with bpy.context.temp_override(selected_objects=[ob]):
+           assert bpy.ops.my_tool.offset_selected(distance=2.0, axis="Z") == {"FINISHED"}
+       assert abs(ob.location.z - 2.0) < 1e-6, ob.location
+       print("PASS")
+   finally:
+       pkg.unregister()
+   ```
 
 ## Rules (extension-era, 5.x)
 - **Relative imports only** (`from . import ops`). The package name is decided by Blender, so preferences use `bl_idname = __package__`.
 - No `bl_info` (it's ignored for extensions). Everything goes in the manifest.
 - **No network or file access at import/register time.** Declare `[permissions]` (`files`, `network`, `clipboard`, `camera`, `microphone`) with a reason. Check `bpy.app.online_access` before any network call.
-- **Third-party Python packages**: ship `.whl` files in `./wheels/` and list them under `wheels = [...]`. Never `pip install` at runtime. Platform-specific wheels require `platforms = [...]`.
+- **Third-party Python packages**: ship `.whl` files in `./wheels/` and list them under `wheels = [...]`. Never `pip install` at runtime. Choose the platforms from the wheel file names: a wheel tagged `none-any` runs everywhere, so leave `platforms` out. A wheel with a platform tag (`win_amd64`, `macosx_*_arm64`, `macosx_*_x86_64`, `manylinux*_x86_64`) needs one wheel per platform you support, and `platforms = [...]` must list exactly those (`windows-x64`, `macos-arm64`, `macos-x64`, `linux-x64`). `extension build --split-platforms` then writes one zip per platform.
 - **Properties (5.0+)**: `bpy.props` values are attributes, not dict entries (`scene["my_prop"]` no longer reaches them). For read-only props use `options={'READ_ONLY'}`. `get_transform`/`set_transform` adapt values while keeping storage. Register with `PointerProperty(type=PG)` on an ID type, and `del` it on unregister.
 - **Operators**: `bl_options={"REGISTER","UNDO"}` for undo plus a redo panel. `poll()` guards the context. Return `{"FINISHED"}`/`{"CANCELLED"}`. `self.report({"WARNING"}, msg)` for user feedback. Don't call other operators in loops if a data API exists.
 - **UI**: `layout.use_property_split = True` gives modern alignment. Panels in the N-panel use `bl_region_type="UI"` + `bl_category`. Append menu entries with `VIEW3D_MT_*.append(func)` and remove them on unregister.
