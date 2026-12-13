@@ -67,6 +67,7 @@
   report steps, unnamed owners, wrong facts (navigation agent radius,
   Dialogue Manager CSV re-import, `--quit-after` units) and a stale section
   citation in godot-cutscenes.
+- 18 Godot skills (list K02) fix the gaps their logic graphs found. Wrong engine facts are corrected against Godot 4.7.2 and the pinned addons: Popochiu item use, the 4.7.2 `.csproj`, runtime stretch changes, pixel-art integer scaling, safe-area units, gdUnit4 6.2.1 exit codes, OpenXR action names and XR grabbing.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an
