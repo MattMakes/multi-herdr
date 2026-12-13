@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-lighting-lookdev
-source_digest: "sha256:080170205c71d9dd8616aef6f3ba3dc31aae22340f6a54ab5c7c7d7076212655"
+source_digest: "sha256:95c8eacfe295f70827d20b42dcef6694c4ba900f6772c906aeb9c92d11fafd4d"
 kind: procedure
 intent: >-
   Set up Blender 5.2 studio, product, exterior, interior and portrait lighting,
