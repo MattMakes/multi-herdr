@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- 22 bundled Godot skills (list K04: `godot-math-essentials` to
+  `godot-visual-verification`) fix each logic-graph finding: checks for
+  steps that had none, corrected code checked on Godot 4.7.2 (a fade
+  autoload that calls `Fader` by name, a screen shake with a new offset per
+  step, no `make_unique()` call), a measured tween pitfall (freeing the owner
+  kills the tween, so `finished` never fires), and full section names in
+  every graph citation.
 - 22 bundled Godot skills (list K01: `godot-2d-essentials` to
   `godot-inventory-system`) fix each logic-graph finding: one target engine
   version per skill, verify steps that prove the work, corrected code
