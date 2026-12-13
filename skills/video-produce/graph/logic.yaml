@@ -50,7 +50,7 @@ triggers:
   - phrase: "promo script and claims.md gate"
     when: "a product promo, trailer or devlog script must be approved before production"
     depth: 1
-    source: {file: references/promo-brief.md, section: Verify every caption claim}
+    source: {file: SKILL.md, section: Steps}
   - phrase: "caption claim with a false or unverified verdict"
     when: "scripts/check_claims.py exits 1"
     depth: 2
@@ -83,6 +83,10 @@ triggers:
     when: "a project build script runs a gate script that a skill supplies"
     depth: 2
     source: {file: references/project-tools.md}
+  - phrase: "self-test after a script change"
+    when: "a script of video-produce changed and its --self-test must pass"
+    depth: 2
+    source: {file: SKILL.md, section: Self-tests}
   - phrase: "share.md fails check_share.py"
     when: "scripts/check_share.py exits 1 on the X or LinkedIn post"
     depth: 2
@@ -161,7 +165,7 @@ scenes:
       - id: approve-script
         when: "the claims gate passes"
         do: "Give the script and claims.md to the operator and wait for approval."
-        check: "the operator approved the script before any production unit starts"
+        check: "the operator approved the script before any production unit starts, and PRODUCTION.md records the check_claims.py result and the approval"
         needs: [run-claims-gate]
         source: {file: references/promo-brief.md, section: Write for the viewer}
   - id: hand-off
@@ -244,47 +248,30 @@ scenes:
         source: {file: references/taste-notes.md, section: "Harvest, after the critic loop"}
       - id: write-share-kit
         when: "the critic loop ended with VERDICT: PASS"
-        do: "Write render/share.md with an X post of at most 280 characters and a LinkedIn post, each holding the core takeaway word for word."
-        check: "python3 scripts/check_share.py render/share.md --brief BRIEF.md exits 0"
+        do: "Write render/share.md with an X post of at most 280 characters and a LinkedIn post, each holding the core takeaway word for word. When round 3 ends without a pass, write no share kit, add a Rounds row that says so and tell the orchestrator."
+        check: "python3 scripts/check_share.py render/share.md --brief BRIEF.md exits 0, or after round 3 without a pass no render/share.md exists and the Rounds row says why"
         needs: [harvest-notes]
         report_skip_reason: true
         source: {file: SKILL.md, section: 6. Harvest and share kit}
       - id: validate-batch
         when: "the workflow is batch"
-        do: "Run validate_batch.py on the manifest before the first film."
+        do: "Run validate_batch.py on the manifest before the first film. shared.notes may be absolute or relative to the manifest folder; each film folder is relative."
         check: "python3 scripts/validate_batch.py <batch>.json exits 0"
         needs: [write-production]
         optional: true
         source: {file: SKILL.md, section: 7. Batch}
       - id: write-batch-summary
-        when: "a film of a batch finished its share kit"
+        when: "a film of a batch ended its critic loop"
         do: "Run validate_batch.py with --summary to write the table again."
         check: "<batch>-summary.md has 1 row per film"
         needs: [validate-batch, write-share-kit]
         optional: true
         source: {file: references/ab-and-batch.md, section: Run}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "The Self-tests section tells the producer to run 4 script self-tests after a script change, but no step or Done means line names that event."
-    target: SKILL.md
-  - code: missing_verify
-    severity: medium
-    detail: "The Done means list has no line for check_claims.py or the operator's script approval, although the body says production starts only after both pass."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: medium
-    detail: "The promo brief and claims gate runs before wave 1 but is absent from the numbered Steps list and from the description."
-    target: run-claims-gate
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the project-tools rule that a script must resolve skill scripts with horch skills path and fail when resolution fails."
-    target: SKILL.md
-  - code: conflict
-    severity: low
-    detail: "The Steps list says to write the share kit after the critic loop, while section 6 says to write it only after a VERDICT: PASS, so a round 3 end has no defined share kit rule."
-    target: write-share-kit
-  - code: other
-    severity: low
-    detail: "The ab-and-batch.md manifest example uses an absolute notes path, while validate_batch.py documents a relative example; the body does not say which form the validator accepts."
-    target: validate-batch
+      - id: run-self-tests
+        when: "a script of this skill changed"
+        do: "Run the --self-test of each changed script: lint_notes.py, validate_batch.py, ab_blind.py, check_share.py or check_claims.py."
+        check: "each self-test of a changed script exits 0"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Self-tests}
+findings: []
