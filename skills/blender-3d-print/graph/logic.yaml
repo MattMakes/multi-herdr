@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-3d-print
-source_digest: "sha256:b50868a1bb020c13bbb8b111fde3f17ca20848512ea3ea798ec8dd24374d051e"
+source_digest: "sha256:68b7baf22bb1f414f6c74b39b905db10616e9c08bde3cbc1fd5d2e69f370e020"
 kind: workflow
 intent: >-
   Check and repair any mesh for FDM or resin 3D printing using headless Blender
