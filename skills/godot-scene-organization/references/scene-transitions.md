@@ -60,8 +60,10 @@ func fade_in() -> void:
 
 Register it as the autoload `Fader`. The caller is another autoload (or the
 loader), never the level that is replaced. An autoload has no scene, so an
-`@export` field on it stays empty. Call the fader by its autoload name:
+`@export` field on it stays empty. Call the fader by its autoload name. The
+block needs that autoload, so the skill's GDScript check skips it:
 
+<!-- gdscript-check: skip -->
 ```gdscript
 extends Node
 

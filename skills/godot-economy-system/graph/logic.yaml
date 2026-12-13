@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-economy-system
-source_digest: "sha256:53ae796f5dbe40f28e2bed2c5d90b39362374cf791685d78df45733bf45f5d15"
+source_digest: "sha256:5bf0e16fc751913fa4622e687a310e9c9d202c4b94cb8297b4c2d6638d49f015"
 kind: reference
 intent: >-
   Reference for a Godot 4.7 GDScript game economy: integer money in the

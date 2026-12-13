@@ -98,8 +98,10 @@ func _find(item_id: StringName) -> ShopEntry:
 The order in `try_buy` matters: the spend runs first and the stock changes
 only after it succeeds. A full inventory must not take the money. Put the
 item in the inventory first, then buy, and take the item out again when the
-buy fails. No refund is then needed:
+buy fails. No refund is then needed. The block needs the classes of
+`godot-inventory-system`, so the GDScript check of this skill skips it:
 
+<!-- gdscript-check: skip -->
 ```gdscript
 func buy_into(shop: Shop, wallet: Wallet, inventory: Inventory, item: ItemData) -> bool:
 	if inventory.add_item(item, 1) > 0:

@@ -39,7 +39,7 @@ func _on_peer_connected(peer_id: int) -> void:
     if player_list.size() >= max_players:
         # Reject: lobby is full. Kicker (host-security.md section 6) sends the
         # reason, then the server drops the peer after a short delay.
-        Kicker.kick(peer_id, "Lobby is full")
+        get_node("/root/Kicker").kick(peer_id, "Lobby is full")
         return
 
     player_list[peer_id] = {"username": "Player%d" % peer_id, "ready": false}

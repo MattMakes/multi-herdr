@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dedicated-server
-source_digest: "sha256:aabd8c06c1124feb7b19f7ffcac48275b6848281b3dd2f4b36c77ce78d5ef3ba"
+source_digest: "sha256:de71aff090ed09dabaa6462968e467bf3de81f285275053c1a25c593968c35c4"
 kind: reference
 intent: >-
   Reference for a Godot 4.3+ dedicated server: headless export and feature
