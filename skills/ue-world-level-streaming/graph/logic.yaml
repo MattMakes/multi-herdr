@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-world-level-streaming
-source_digest: "sha256:501353109e80e883a92aaa0defeffe34473a11279dafd33b572612c7b3dfcf3c"
+source_digest: "sha256:b109b77571b34e9c6cb29801ec1df388b408c93b1bbaa5e55dc4934e65c7c080"
 kind: reference
 intent: >-
   Reference for UE 5.8 world composition and swapping at runtime: choosing
@@ -75,6 +75,10 @@ triggers:
     when: "the task sizes cells or limits simultaneously resident zones"
     depth: 2
     source: {file: references/streaming-patterns.md, section: Budget Guidelines}
+  - phrase: "full IWorldPartitionStreamingSourceProvider actor"
+    when: "the task needs the complete header and source of a custom streaming source actor"
+    depth: 3
+    source: {file: references/streaming-patterns.md, section: Custom Streaming Source Provider}
 skill_links:
   - type: depends_on
     target: ue-cpp-foundations
@@ -103,10 +107,12 @@ skill_links:
     reason: "streaming-source actors and world managers follow its component design rules."
   - type: composes_with
     target: ue-game-features
-    reason: "the Related Skills line lists Game Feature plugins as adjacent to world content."
+    when: ["a Game Feature plugin adds World Partition content"]
+    reason: "Related Skills sends UGameFeatureAction_AddWorldPartitionContent, which adds World Partition content on feature activation, to ue-game-features."
   - type: composes_with
     target: ue-sequencer-cinematics
-    reason: "the Related Skills line lists Level Sequences and cine cameras as adjacent to streaming."
+    when: ["a cutscene needs levels streamed in before playback or Data Layer state during a render"]
+    reason: "Related Skills ties cutscene level loading and render-time Data Layer state to ue-sequencer-cinematics."
 topics:
   - id: choosing-model
     title: "Choosing a streaming model"
@@ -218,20 +224,4 @@ topics:
     triggers: ["MaxLoadingStreamingCells", "FlushLevelStreaming"]
     summary: "A table sizes cells per scenario; flushing collapses streaming into 1 frame and is acceptable only behind a loading screen."
     source: {file: references/streaming-patterns.md, section: Budget Guidelines}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits level instances, HLOD, Level Streaming Persistence and dedicated server streaming."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the 5 patterns in references/streaming-patterns.md, including the custom streaming source provider and Budget Guidelines."
-    target: references/streaming-patterns.md
-  - code: other
-    severity: low
-    detail: "The Related Skills lines for ue-game-features and ue-sequencer-cinematics give no reason that ties them to level streaming, and the first has no final period."
-    target: ue-game-features
-  - code: other
-    severity: low
-    detail: "In streaming-patterns.md the section Custom Streaming Source Provider sits between Pattern 1 and Pattern 2 but belongs to World Partition streaming; it has no pattern number."
-    target: references/streaming-patterns.md
+findings: []
