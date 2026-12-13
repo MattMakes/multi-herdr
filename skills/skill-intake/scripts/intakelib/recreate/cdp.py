@@ -1559,7 +1559,10 @@ def _end_orphans(chrome: str, profile: Path) -> bool:
 def _start_chrome(state_dir: Path, chrome: str) -> str:
     _make_private(state_dir / "profile")
     _end_orphans(chrome, state_dir / "profile")
-    deadline = time.monotonic() + START_TIMEOUT
+    return _start_by(chrome, state_dir, time.monotonic() + START_TIMEOUT)
+
+
+def _start_by(chrome: str, state_dir: Path, deadline: float) -> str:
     starts, last = 0, None
     while starts < START_ATTEMPTS and time.monotonic() < deadline:
         starts += 1
