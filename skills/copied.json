@@ -29,7 +29,8 @@
         "references/spotlight.md",
         "references/testing-intents.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "app-recreate",
@@ -86,14 +87,14 @@
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "asc-id-resolver",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "asc-metadata-sync",
@@ -154,7 +155,7 @@
         "assets/addon_template/operators.py",
         "assets/addon_template/ui.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-animation",
@@ -165,7 +166,7 @@
         "scripts/loop_check.py",
         "scripts/retarget.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-asset-qa",
@@ -175,7 +176,7 @@
         "scripts/qa_check.py",
         "scripts/review_shots.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-baking",
@@ -192,7 +193,7 @@
         "scripts/rigify_build.py",
         "scripts/stress_poses.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-clothing",
@@ -201,7 +202,7 @@
         "scripts/_bpyx.py",
         "scripts/garment.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-core",
@@ -213,7 +214,7 @@
         "scripts/env_report.py",
         "scripts/run_in_blender.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-environment-kits",
@@ -224,7 +225,7 @@
         "scripts/scatter.py",
         "scripts/terrain.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-export-pipelines",
@@ -237,7 +238,7 @@
         "scripts/_bpyx.py",
         "scripts/export_asset.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-facial-shapekeys",
@@ -246,7 +247,7 @@
         "scripts/_bpyx.py",
         "scripts/shapekeys.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-game-optimization",
@@ -256,7 +257,7 @@
         "scripts/make_lods.py",
         "scripts/mesh_stats.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-geometry-nodes",
@@ -266,7 +267,7 @@
         "scripts/_bpyx.py",
         "scripts/gn_builder.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-hair-grooming",
@@ -275,7 +276,7 @@
         "scripts/_bpyx.py",
         "scripts/groom.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-hardsurface-modeling",
@@ -284,7 +285,7 @@
         "scripts/_bpyx.py",
         "scripts/apply_stack.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-lighting-lookdev",
@@ -293,7 +294,7 @@
         "scripts/_bpyx.py",
         "scripts/turntable.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-modeling",
@@ -308,7 +309,7 @@
         "scripts/_bpyx.py",
         "scripts/build_pbr_material.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-pipeline-automation",
@@ -317,7 +318,7 @@
         "scripts/_bpyx.py",
         "scripts/batch_process.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-rendering",
@@ -326,7 +327,7 @@
         "scripts/_bpyx.py",
         "scripts/render_batch.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-retopology-uv",
@@ -337,7 +338,7 @@
         "scripts/texel_density.py",
         "scripts/uv_pack.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-rigging",
@@ -351,7 +352,7 @@
         "scripts/_bpyx.py",
         "scripts/scene_audit.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-sculpting",
@@ -361,7 +362,7 @@
         "scripts/_bpyx.py",
         "scripts/sculpt_ops.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-simulation",
@@ -370,7 +371,7 @@
         "scripts/_bpyx.py",
         "scripts/sim_setup.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-stylized-npr",
@@ -379,7 +380,7 @@
         "scripts/_bpyx.py",
         "scripts/toon_setup.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-texture-baking",
@@ -388,7 +389,7 @@
         "scripts/_bpyx.py",
         "scripts/bake_maps.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-texturing",
@@ -399,7 +400,7 @@
         "scripts/decal.py",
         "scripts/smart_material.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-time-of-day",
@@ -411,7 +412,7 @@
         "scripts/_bpyx.py",
         "scripts/scene_mood.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-ue-pipeline",
@@ -426,7 +427,7 @@
         "scripts/track_camera.py",
         "scripts/vse_edit.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-weather-fx",
@@ -439,14 +440,14 @@
         "scripts/precipitation.py",
         "scripts/surface_weather.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-workflow-recipes",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "brainstorm",
@@ -1772,7 +1773,8 @@
         "references/symbolication.md",
         "references/third-party-sdks.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "one-page-design",
@@ -1916,7 +1918,8 @@
         "scripts/run_loop.py",
         "scripts/utils.py"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "skill-intake",
@@ -1990,7 +1993,8 @@
         "references/visionos-focus.md",
         "references/watchos-focus.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied files keep their upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "swift-format-style",
@@ -2143,7 +2147,8 @@
         "references/actor-lifecycle.md",
         "references/component-types.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-ai-navigation",
@@ -2152,7 +2157,8 @@
         "references/behavior-tree-patterns.md",
         "references/eqs-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-animation-system",
@@ -2161,7 +2167,8 @@
         "references/anim-notify-reference.md",
         "references/locomotion-setup.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-async-threading",
@@ -2170,7 +2177,8 @@
         "references/thread-safety-guide.md",
         "references/threading-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-audio-system",
@@ -2179,7 +2187,8 @@
         "references/audio-component-reference.md",
         "references/audio-setup-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-blueprint-cpp-interop",
@@ -2188,7 +2197,8 @@
         "references/blueprint-meta-specifiers.md",
         "references/blueprint-node-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-build-verify",
@@ -2202,7 +2212,8 @@
         "references/cmc-extension-patterns.md",
         "references/movement-pipeline.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-cpp-foundations",
@@ -2212,7 +2223,8 @@
         "references/delegate-patterns.md",
         "references/property-specifiers.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-data-assets-tables",
@@ -2221,7 +2233,8 @@
         "references/asset-loading-patterns.md",
         "references/data-driven-design.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-editor-scripting",
@@ -2235,7 +2248,8 @@
         "references/detail-customization-patterns.md",
         "references/editor-module-setup.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-game-features",
@@ -2244,7 +2258,8 @@
         "references/experience-system.md",
         "references/game-feature-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-abilities",
@@ -2254,7 +2269,8 @@
         "references/gameplay-effect-reference.md",
         "references/gas-setup-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-cameras",
@@ -2263,7 +2279,8 @@
         "references/classic-camera-stack.md",
         "references/gameplay-camera-system.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-framework",
@@ -2271,7 +2288,8 @@
         "SKILL.md",
         "references/framework-class-map.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-tags-messaging",
@@ -2280,7 +2298,8 @@
         "references/gameplay-messaging.md",
         "references/gameplay-tag-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-input-system",
@@ -2288,7 +2307,8 @@
         "SKILL.md",
         "references/input-action-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-mass-entity",
@@ -2297,7 +2317,8 @@
         "references/mass-entity-patterns.md",
         "references/mass-fragment-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-materials-rendering",
@@ -2307,7 +2328,8 @@
         "references/material-parameter-reference.md",
         "references/post-process-settings.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-module-build-system",
@@ -2316,7 +2338,8 @@
         "references/build-cs-reference.md",
         "references/common-build-errors.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-mover",
@@ -2325,7 +2348,8 @@
         "references/mover-recipes.md",
         "references/mover-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-networking-replication",
@@ -2334,7 +2358,8 @@
         "references/replication-patterns.md",
         "references/rpc-decision-guide.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-niagara-effects",
@@ -2343,7 +2368,8 @@
         "references/niagara-data-interfaces.md",
         "references/niagara-parameter-types.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-physics-collision",
@@ -2352,7 +2378,8 @@
         "references/collision-channel-setup.md",
         "references/trace-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-procedural-generation",
@@ -2361,7 +2388,8 @@
         "references/pcg-node-reference.md",
         "references/procedural-mesh-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-project-context",
@@ -2377,7 +2405,8 @@
         "SKILL.md",
         "references/sequencer-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-serialization-savegames",
@@ -2385,7 +2414,8 @@
         "SKILL.md",
         "references/save-system-architecture.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-state-trees",
@@ -2394,7 +2424,8 @@
         "references/state-tree-mass-integration.md",
         "references/state-tree-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-testing-debugging",
@@ -2403,7 +2434,8 @@
         "references/automation-test-patterns.md",
         "references/profiling-commands.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-ui-umg-slate",
@@ -2413,7 +2445,8 @@
         "references/slate-patterns.md",
         "references/widget-types.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-world-level-streaming",
@@ -2421,7 +2454,8 @@
         "SKILL.md",
         "references/streaming-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ui-prop-tester",
@@ -2565,7 +2599,8 @@
         "references/timeline-provider.md",
         "references/worked-example.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "writing-for-interfaces",
