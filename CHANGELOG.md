@@ -9,6 +9,12 @@
   bundled skill and built-in teammate is now findable: new triggers for
   `make-videos` and `ship-run`, and new `brief_description` lines for
   `audio-reviewer`, `codex-reviewer` and `codex-reviewer-light`.
+- 17 bundled skills (check, codebase-design, complexity-sweep, ddd-code,
+  ddd-define, design-system, document, execute, grill,
+  improve-codebase-architecture, mutation-testing, one-page-design,
+  orchestrate, pixel-vfx, research-codebase, skill-creator, trace) fix the
+  gaps their logic graphs found: missing checks, unclear commands and
+  stale section citations.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an
