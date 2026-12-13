@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-popochiu
-source_digest: "sha256:ebb012fd9d11820d072fc8a70166d3eabf98a064c50d18117f7bd1c4f6dbafa9"
+source_digest: "sha256:e4ee70e1f75e92d58cc27627eb892960d5ae40bc40c6cd175f4b328ed6f54768"
 kind: reference
 intent: >-
   Reference for the Popochiu addon (v2.1.1, Godot 4.6, GDScript only): when to

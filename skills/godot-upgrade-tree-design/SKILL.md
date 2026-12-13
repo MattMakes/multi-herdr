@@ -107,28 +107,22 @@ contract exists.
 8 more methods are in `references/`. Start one when its entry condition holds, at any point after step 7. A new or
 removed mechanic, verb, behaviour or cue is a proposal for the owner, not a build.
 
-| Start it when | Method |
+| Start it when | Read |
 | --- | --- |
-| Someone asks for the best play style or the best buy order | `references/strategy-advocates.md` |
-| Global tuning (price base, caps, curves, spikes) must meet a stated fun target | `references/fun-band-sweep.md` |
-| Each upgrade needs a score from replays with 1 free level | `references/measured-buy-order.md` |
-| Nodes may be dead, walled, unfelt or out of step with their text | `references/wing-audit.md` |
-| Players have currency but nothing to buy, or a node maxes out at once | `references/spend-gates.md` |
+| Someone asks for the best play style or buy order | `references/strategy-advocates.md` |
+| Global tuning must meet a stated fun target | `references/fun-band-sweep.md` |
+| Each upgrade needs a score from replays | `references/measured-buy-order.md` |
+| Nodes may be dead, walled, unfelt or unlike their text | `references/wing-audit.md` |
+| Currency but nothing to buy, or a node maxes out at once | `references/spend-gates.md` |
 | Each upgrade must show on screen and in sound | `references/upgrade-cues.md` |
-| People must play a build and be compared with the bots | `references/human-playtest.md` |
-| A request asks for a redesign or a new mechanic, verb or cue | `references/design-research.md` |
+| People must play a build beside the bots | `references/human-playtest.md` |
+| A redesign or a new mechanic, verb or cue is asked for | `references/design-research.md` |
 
 ## Pitfalls
 
-The 5 most important rows. The full table is in `references/pitfalls.md`.
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| Every theme bought the same first spokes | A `level / weight` score ties at level 0 | Score `(level + 1) / weight`; break a tie by the higher weight |
-| No buy for hundreds of runs | Weight 0 on more than about 20 % of spokes; the cap share can never be met | Keep weights above 0, or report the deadlock as a finding of the cap rule |
-| A spoke takes levels with no effect | A game cap holds the derived stat | Close a spoke when 1 more level changes no derived stat; count it as at the cap; log the closing level |
-| About 100 levels sold in 1 shop | 1 price curve plus an income jump at a class unlock | A stage multiplier per unlocked class, fitted per chapter |
-| A clean trace, but no boss ever rose | A tool script failed to compile; the trace keys still filled | The smoke check proves key events; a `SCRIPT ERROR` line makes a try invalid |
+Read the table in `references/pitfalls.md` for its cause and fix when a run shows 1 of the 5 most common symptoms:
+every theme buys the same first spokes, no buy for hundreds of runs, a spoke takes levels with no effect, about 100
+levels sell in 1 shop, or a clean trace shows no boss ever rose.
 
 ## Artifacts
 
@@ -156,13 +150,6 @@ calibration drivers, the policy files, the report and the wall finder. The full 
 - `references/script-report.md`: `report.py` (step 10); read it to rebuild the report.
 - `references/script-test-report.md`: tests and fixtures of `report.py`.
 - `references/script-make-policies.md`: `make_policies.py` (step 7).
-- `references/strategy-advocates.md`: the best play style or buy order.
-- `references/fun-band-sweep.md`: global tuning against a fun target.
-- `references/measured-buy-order.md`: replays score each upgrade.
-- `references/wing-audit.md`: dead, walled or unfelt nodes.
-- `references/spend-gates.md`: currency but nothing to buy.
-- `references/upgrade-cues.md`: stat-keyed cues on screen and in sound.
-- `references/human-playtest.md`: people play a build.
-- `references/design-research.md`: redesign requests; the owner's call.
+- The 8 folded methods: the table in Folded methods.
 - `references/pitfalls.md`: the full pitfalls table.
 - `references/artifacts.md`: the full list of tools to build.

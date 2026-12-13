@@ -125,7 +125,7 @@ func _on_item_used(item: PopochiuInventoryItem) -> void:
 
 Full callback set: `_on_room_set`, `_on_click`, `_on_double_click`, `_on_right_click`, `_on_middle_click`, `_on_item_used(item)`, `_on_position_changed`, `_on_movement_started`, `_on_movement_ended`.
 
-**Inventory items** are the fourth kind of interactive object. Create them from the dock's "Create inventory item" button and reach them as `I.<Name>`. A `PopochiuInventoryItem` extends `Node`, not `PopochiuClickable`, but it uses the same underscore callbacks. Its `_on_item_used(item)` runs when the player uses one item on another, which is how items combine. Pick an item up with `I.Key.add()` or `I.Key.add_as_active()`, and combine with `replace()`. The `I` API, the combining pattern and `link_to_item` on props are in [references/inventory.md](references/inventory.md).
+**Inventory items** are the fourth kind of interactive object. Create them from the dock's "Create inventory item" button and reach them as `I.<Name>`. A `PopochiuInventoryItem` extends `Node`, not `PopochiuClickable`, but it uses the same underscore callbacks. Its `_on_item_used(item)` runs when the player uses one item on another, which is how items combine. Pick an item up with `I.Key.add()` and combine with `replace()`. The `I` API, the combining pattern and `link_to_item` on props are in [references/inventory.md](references/inventory.md).
 
 **Command-based GUI, at a glance**: each shipped GUI template (9 Verb / Sierra / SimpleClick) registers verbs via `E.register_command(id, "Display Name", fallback)`. On click, Popochiu snake_cases the active command and looks for `on_<command>()` on the clicked object (e.g. `on_look_at()`) before falling back to `_on_click()`. Full mechanics — including `E.current_command`, registering custom commands, and the deprecated `E.active_command` snippet you may see in older tutorials — are in [references/gui.md](references/gui.md).
 
@@ -158,11 +158,7 @@ Deep dives: [references/dialogs.md](references/dialogs.md), [references/inventor
 
 ## 7. Assets, audio and save/load
 
-Three engine parts sit outside rooms, characters, dialogs and inventory. Each is in [references/pipeline.md](references/pipeline.md):
-
-- **Aseprite import**: the separate PopochiuImporters plugin calls the `aseprite` CLI and builds `SpriteFrames` and animations from the file's tags. Use it for animated characters, props and room art.
-- **Audio cues**: each cue made in the dock is `A.<cue_name>`. Music plays with `A.mx_theme.play()` without `await`. `await A.sfx_boing.play(true)` when a cutscene beat must wait for the sound.
-- **Save/load**: `E.save_game(slot)` and `E.load_game(slot)` write JSON to `user://save_N.json`. Built-in object state saves by itself. Put custom fields on the generated `*_state.gd` resource, and flatten complex types in `_on_save()` and `_on_load()`.
+[references/pipeline.md](references/pipeline.md) covers 3 more engine parts: the **Aseprite importer** (the PopochiuImporters plugin builds `SpriteFrames` from tags), **audio cues** (`A.<cue_name>`; `await` a sound only when a beat waits for it) and **save/load** (`E.save_game(slot)` to `user://save_N.json`, custom fields on `*_state.gd`).
 
 ---
 

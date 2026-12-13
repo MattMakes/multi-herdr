@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-pixel-art-pipeline
-source_digest: "sha256:18d2d429b870d5a7d2314afbe52609bc9ef7b58222281e7a2047a044352df40b"
+source_digest: "sha256:21249349cae306987258cb64590db462d23dbbf6c8a20b0450fe8101bd4777ee"
 kind: procedure
 intent: >-
   Make palette-locked pixel art for a Godot 4.7 game from image-model source
