@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-safe-refactor
-source_digest: "sha256:a340f289e2f39ed522d16483f55d6348750f92004e3e49211b5d43f0b24f5b0f"
+source_digest: "sha256:72f4e4aaff5811545e20d18856ef6c4e21ba7090ea1762d344e8616efe56a4da"
 kind: workflow
 intent: >-
   Prove that a change in a Godot 4.7 project keeps behavior unchanged: record a
@@ -99,6 +99,10 @@ triggers:
     when: "a proof run shows an odd symptom such as a noisy base, a wrong seed or a failing golden compare"
     depth: 1
     source: {file: references/pitfalls.md}
+  - phrase: "base runs never match byte for byte, use a range check"
+    when: "2 base runs differ after the drift is removed, or the proof report must be written"
+    depth: 1
+    source: {file: references/proof-report.md, section: Range check}
 skill_links:
   - type: composes_with
     target: godot-test-loop
@@ -300,7 +304,7 @@ scenes:
         optional: true
         source: {file: references/script-first-diff.md}
       - id: look-up-pitfall
-        when: "a symptom is not in the 8 short pitfall rows"
+        when: "a symptom is not in the 7 short pitfall rows"
         do: "Read the full pitfalls table and apply the fix of the matching row."
         check: "the symptom row is found, or the new symptom is written in the report"
         optional: true
@@ -317,5 +321,5 @@ scenes:
         check: "the report names each reference hash and each test count, and a reader can rerun the proof from it"
         needs: [compare-reference]
         report_skip_reason: true
-        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
+        source: {file: references/proof-report.md, section: Proof report}
 findings: []

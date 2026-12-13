@@ -110,8 +110,7 @@ leaks and gaps that a person does not see by eye.
     argument.
     Move old archives to an old folder, so an upload never takes a stale zip.
     Check: after a dist run, every archive in the upload folder has the current version and
-    commit in its name, and its time is later than the start of the run. The dist recipe
-    fails on any other archive.
+    commit in its name, and its time is later than the start of the run.
 
 ## Demo cut by export plugin
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-mobile-development
-source_digest: "sha256:85490b74da382c9b7610e637b70c2653a0005a5b0d880f00f70946dd3ce2df47"
+source_digest: "sha256:44651655f2ffe36fa4fc5227f35a36925fdeaf819996077736dbeb09d55119d6"
 kind: reference
 intent: >-
   Reference for shipping a Godot 4.x game to Android and iOS: export and
@@ -104,7 +104,7 @@ triggers:
     when: "a battery, heat, resume or ANR change needs proof on a physical device"
     depth: 2
     source: {file: references/battery-and-background.md, section: Verify on a real device}
-  - phrase: "test a purchase with a license tester or sandbox account"
+  - phrase: "test a purchase with a Play test account or sandbox account"
     when: "an IAP or ad change needs proof on a physical device before release"
     depth: 2
     source: {file: references/iap-and-ads.md, section: Verify on a real device}

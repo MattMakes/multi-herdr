@@ -7,7 +7,7 @@ description: Use when running work off the main thread — WorkerThreadPool, Thr
 
 Run expensive work off the main thread without corrupting the scene tree. Prefer `WorkerThreadPool` for short parallel jobs; reach for `Thread`/`Mutex`/`Semaphore` only when you need a long-lived worker.
 
-> **Related skills:** **godot-optimization** for profiling before threading, **godot-assets-pipeline** for asset import, **godot-csharp-godot** for C# specifics, **godot-gdscript-advanced** for async/await pitfalls, **godot-perf-measure** for the paired timing that proves a threaded version is faster, **godot-procedural-generation** for off-tree chunk builds on worker threads.
+> **Related skills:** **godot-optimization** for profiling before threading, **godot-assets-pipeline** for asset import, **godot-csharp-godot** for C# specifics, **godot-gdscript-advanced** for async/await pitfalls, **godot-perf-measure** for paired timing, **godot-procedural-generation** for threaded chunk builds.
 
 ---
 
@@ -159,8 +159,6 @@ public partial class Worker : Node
 }
 ```
 
-Thread creation is slow (especially on Windows) — pre-create before heavy work, not just-in-time. Over-locking mutexes is also costly.
-
 ---
 
 ## 4. Handing results back: call_deferred / set_deferred
@@ -183,7 +181,7 @@ world.AddChild(enemy);
 world.CallDeferred(Node.MethodName.AddChild, enemy);
 ```
 
-In C#, `CallDeferred("AddChild")` fails — the deferred/`Call`/`Connect` APIs use Godot's snake_case names. Prefer the `Node.MethodName.*` constants (avoids the pitfall and an allocation).
+In C#, `CallDeferred("AddChild")` fails — the deferred/`Call`/`Connect` APIs use Godot's snake_case names. Prefer the `Node.MethodName.*` constants.
 
 ---
 
@@ -304,5 +302,4 @@ private void OnComputed(int result) => GD.Print($"Done: {result}");
 - [ ] Threads joined (`wait_to_finish` / `Join`) before the owning node frees
 - [ ] No GPU calls, no AStar sharing, no same-resource loads across threads
 - [ ] Threaded loads poll status before calling `load_threaded_get`
-- [ ] Measured the gain: time the same workload with `Time.get_ticks_usec()` on 1 thread and threaded, back to back, 5 runs each in a release export; keep the threaded version only when its median is lower (see **godot-perf-measure** for paired runs)
-- [ ] Checked for races: run the threaded path 20 times on the same input and compare each result with the 1-thread result; every result is equal, and the run prints no engine error
+- [ ] Gain measured and races checked (references/pitfalls.md, section 6)

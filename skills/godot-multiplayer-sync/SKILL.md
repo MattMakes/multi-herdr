@@ -7,7 +7,7 @@ description: "Use when synchronizing multiplayer state — MultiplayerSynchroniz
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-multiplayer-basics** for ENet setup, RPCs, and authority model, **godot-dedicated-server** for headless export and deployment, **godot-physics-system** for physics interpolation and RigidBody synchronization, **godot-library** for community networking addons such as netfox (rollback, time sync and input handling). The rollback and interest-management references are listed under Fleet additions.
+> **Related skills:** **godot-multiplayer-basics** for ENet setup, RPCs, and authority model, **godot-dedicated-server** for headless export and deployment, **godot-physics-system** for physics interpolation and RigidBody synchronization, **godot-library** for community networking addons such as netfox (rollback, time sync).
 
 ---
 

@@ -52,3 +52,10 @@ The same applies to GDScript: don't `await` a node signal or coroutine from insi
 SKILL.md section 1 holds the server settings, the Jolt and physics-restriction notes and the rule to enable a separate thread only after profiling. This section adds only the instancing case.
 
 The `Separate` thread model lets you instance render nodes (Sprite2D, MeshInstance3D) off the main thread, but this mode **has known bugs** and is not the default. Prefer the server APIs (RenderingServer with thread-safe operation enabled) for thread-driven instancing, and treat the separate render thread as advanced/experimental.
+
+---
+
+## 6. Prove the gain and check for races
+
+- **Measure the gain.** Time the same workload with `Time.get_ticks_usec()` on 1 thread and threaded, back to back, 5 runs each in a release export. Keep the threaded version only when its median is lower. See **godot-perf-measure** for paired runs.
+- **Check for races.** Run the threaded path 20 times on the same input and compare each result with the 1-thread result. Every result must be equal, and the run must print no engine error.

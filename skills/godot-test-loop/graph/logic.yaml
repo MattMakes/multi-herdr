@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-test-loop
-source_digest: "sha256:01880f732e41233ad401ac27f53293f8cd07fec99692a4a13e93b89b204e5925"
+source_digest: "sha256:f9a2a85196cdb1862ee4a74423e1017628d387c1853dbf0fed4acf656eeef4c3"
 kind: workflow
 intent: >-
   Prove a Godot change with a headless GDScript test loop: record a baseline,

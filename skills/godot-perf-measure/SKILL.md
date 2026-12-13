@@ -58,11 +58,10 @@ The main procedure is an A/B measure. Every other section feeds it or ends in it
 3. **Uncap the frame.** Run with `--disable-vsync` and `--max-fps 0` for timing runs. The flag
    forces V-Sync off even when the project enables it, but it sets only the start state. Game code
    (for example a saved settings file) can change V-Sync and `max_fps` later, and driver-level
-   enforcement can defeat the flag. Also write these values into an `override.cfg` file in the
-   project folder (or next to an exported binary) for each run, and delete it after the run. It
-   uses the `project.godot` format:
-   `[display]` with `window/vsync/vsync_mode=0`, and `[application]` with `run/max_fps=0`.
-   If the game loads its own settings file, point the run at a scratch copy with V-Sync off.
+   enforcement can defeat the flag. Also write `override.cfg` (`project.godot` format) in the
+   project folder or next to the exported binary: `[display]` `window/vsync/vsync_mode=0` and
+   `[application]` `run/max_fps=0`. Delete it after the run. Point a game settings file at a
+   scratch copy with V-Sync off.
    Check: frame time is not stuck at the display period (for example 8.33 ms at 120 Hz).
 4. **Check the GPU timers.** On any driver, a GPU timer can read 0 or be unavailable. Detect this
    at run time and report it. Record it as unavailable, not as 0. On a renderer with no GPU timer,
@@ -90,7 +89,7 @@ The main procedure is an A/B measure. Every other section feeds it or ends in it
 10. **Report the gap, not the absolute.** Report the median gap and its share of the frame. Under
     load, report the best median too, because load inflates the best value least. Mark a result
     weak when the per-pair gaps straddle 0 or the A time drifts across the take. Repeat a run with
-    one big spike before you report it. Check: the A/B report script ([script-ab_report.md](references/script-ab_report.md)) prints the gap, the share and
+    one big spike before you report it. Check: the A/B report script (`references/script-ab_report.md`) prints the gap, the share and
     the weak flag.
 11. **Measure through the real setting.** For a graphics setting, switch it through the settings
     API the player uses, not through a direct engine call. Only then does the measure prove the
@@ -115,11 +114,11 @@ shader warm-up, MultiMesh batching, physics interpolation, pixel-art camera and 
 
 ## Pitfalls
 
-The 7 most frequent rows. The full table of 56 rows is in [references/pitfalls.md](references/pitfalls.md).
+The 7 most frequent rows. The full table of 56 rows is in `references/pitfalls.md`.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Frame time sits at 8.33 ms (or 16.67 ms) with vsync "off". | Game code or the driver turns V-Sync on, or the fps cap is on. | `--disable-vsync` and `--max-fps 0`; check the settings that the game loads and the driver settings. |
+| Frame time sits at 8.33 ms (or 16.67 ms) with vsync "off". | Game code or the driver turns V-Sync on, or the fps cap is on. | Method step 3. |
 | Every GPU timer reads 0. | The driver gives no GPU timestamps on this device. | Detect it at run time, report it, and compare wall time and render CPU time. |
 | Render time is tiny next to the frame (for example 0.15 ms against 1.65 ms). | The measure reads only the root viewport. | Sum every SubViewport. |
 | Numbers jump when you switch apps. | The OS throttles a background window. | Run in the foreground. |
@@ -130,12 +129,11 @@ The 7 most frequent rows. The full table of 56 rows is in [references/pitfalls.m
 ## Artifacts to build
 
 - **Frame sampler:** a script that logs callback-to-callback `Time.get_ticks_usec()` wall time per
-  frame, and `Performance.TIME_PROCESS` and `TIME_PHYSICS_PROCESS` as 1-second peak values, not
-  per-frame samples. It also logs render CPU and GPU (summed over
+  frame and the 1-second peak `TIME_*` values of step 1. It also logs render CPU and GPU (summed over
   every viewport), draw calls, primitives, node count and static memory to CSV.
 - **A/B pair runner:** a shell script that takes the lock, runs the warm-up, runs A and B
   interleaved for N pairs, and writes one CSV with variant, pair, load and process count per row.
-- **A/B report:** [references/script-ab_report.md](references/script-ab_report.md). Copy the block into a file. It reads frame CSVs and prints per-take
+- **A/B report:** `references/script-ab_report.md`. Copy the block into a file. It reads frame CSVs and prints per-take
   stats, medians, the gap, its frame share and a weak flag.
 - **Base build helper:** a script that makes, imports and moves the base worktree or export.
 - **Hitch map tool:** a windowed drive along a scripted path that logs frames over a threshold with
@@ -156,30 +154,25 @@ The 7 most frequent rows. The full table of 56 rows is in [references/pitfalls.m
 
 ## Related skills
 
-- `godot-bot-balance-loop`: plays the game with bots for balance numbers; this skill reuses its drives
-  for perf scenarios only.
-- `godot-safe-refactor`: proves that a change keeps behaviour; this skill adds the speed proof.
-- `godot-visual-verification`: owns the visual proof. It gives fixed-state window captures, 1x
-  comparison, before-and-after pairs and the pixel-diff noise floor that prove "same pixels". This
-  skill gives only the paired timing evidence.
-- `godot-headless-runs`: tool-script hygiene, flags and process cleanup for the headless probes
-  here.
-- `godot-test-loop`: the test loop, proof that a test can fail, and the exit leak hunt at suite end.
-- `godot-feature-seams-and-saves`: data seams and flags that let a probe switch a variant in one binary.
-- `godot-upgrade-tree-design`: design research for questions that are about fun, not frame time.
-- `godot-fleet-game-dev`: the mkdir perf and window locks, the owner check, and wave plans from the
-  ranked perf ideas.
+- `godot-bot-balance-loop`: bot drives for balance; reused here for perf scenarios only.
+- `godot-safe-refactor`: proves a change keeps behaviour; this skill adds the speed proof.
+- `godot-visual-verification`: the "same pixels" proof; this skill gives only paired timings.
+- `godot-headless-runs`: flags, tool-script hygiene and cleanup for headless probes.
+- `godot-test-loop`: the test loop and the exit leak hunt.
+- `godot-feature-seams-and-saves`: seams and flags to switch a variant in 1 binary.
+- `godot-upgrade-tree-design`: questions about fun, not frame time.
+- `godot-fleet-game-dev`: perf and window locks, owner check, wave plans from ranked ideas.
 
 ## References
 
-- [references/script-ab_report.md](references/script-ab_report.md): the A/B report script; read it at step 10 of the Method.
-- [references/cost-budgets.md](references/cost-budgets.md): read it before you write a per-frame or draw-call budget test.
-- [references/hitch-and-cost-maps.md](references/hitch-and-cost-maps.md): read it when players report lag, a hitch or slow play over time.
-- [references/stress-and-leaks.md](references/stress-and-leaks.md): read it to build a stress harness or to hunt a memory leak.
-- [references/research.md](references/research.md): read it to rank perf ideas or to study an outside source.
-- [references/shader-warm-up.md](references/shader-warm-up.md): read it when the first draw of a material stalls.
-- [references/multimesh-batching.md](references/multimesh-batching.md): read it before you batch sprites into a MultiMesh.
-- [references/physics-interpolation.md](references/physics-interpolation.md): read it before you turn on physics interpolation.
-- [references/pixel-art-camera.md](references/pixel-art-camera.md): read it for pixel-art camera judder or view-edge fill.
-- [references/chunk-content.md](references/chunk-content.md): read it for seeded per-chunk content and streaming.
-- [references/pitfalls.md](references/pitfalls.md): the full symptom, cause and fix table; read it when a measure looks wrong.
+- `references/script-ab_report.md`: the A/B report script; read it at step 10 of the Method.
+- `references/cost-budgets.md`: read it before you write a per-frame or draw-call budget test.
+- `references/hitch-and-cost-maps.md`: read it when players report lag, a hitch or slow play over time.
+- `references/stress-and-leaks.md`: read it to build a stress harness or to hunt a memory leak.
+- `references/research.md`: read it to rank perf ideas or to study an outside source.
+- `references/shader-warm-up.md`: read it when the first draw of a material stalls.
+- `references/multimesh-batching.md`: read it before you batch sprites into a MultiMesh.
+- `references/physics-interpolation.md`: read it before you turn on physics interpolation.
+- `references/pixel-art-camera.md`: read it for pixel-art camera judder or view-edge fill.
+- `references/chunk-content.md`: read it for seeded per-chunk content and streaming.
+- `references/pitfalls.md`: the full symptom, cause and fix table; read it when a measure looks wrong.
