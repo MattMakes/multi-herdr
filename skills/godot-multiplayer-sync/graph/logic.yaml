@@ -97,6 +97,10 @@ skill_links:
   - type: similar_to
     target: godot-physics-system
     reason: "both cover interpolation of moving bodies, one for local physics frames and one for network snapshots."
+  - type: composes_with
+    target: godot-library
+    when: ["the project uses a community networking addon such as netfox"]
+    reason: "godot-library covers community addons such as netfox, which this skill does not mix with a hand-written rollback core."
 topics:
   - id: multiplayer-synchronizer
     title: "MultiplayerSynchronizer"
@@ -136,7 +140,7 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["multiplayer sync review", "multiplayer sync done"]
-    summary: "14 checks: synchronizer placement, authority writes, intervals, interpolation, bounded buffers, channel choice, quantization, server-validated hits."
+    summary: "17 checks: synchronizer placement, authority writes, intervals, interpolation, bounded buffers, channel choice, quantization, server-validated hits, rollback determinism, desync checksums and measured interest management."
     source: {file: SKILL.md, section: 8. Implementation Checklist}
   - id: rollback-vs-prediction
     title: "Rollback versus client prediction"
@@ -183,20 +187,4 @@ topics:
     triggers: ["pop_statistic", "HOST_TOTAL_SENT_DATA"]
     summary: "Log bytes per second per peer on the server before and after a change with ENetConnection.pop_statistic."
     source: {file: references/interest-management.md, section: Measure}
-findings:
-  - code: other
-    severity: low
-    detail: "references/bandwidth-optimization.md repeats the heading '## 7. Bandwidth Optimization' twice in a row."
-    target: references/bandwidth-optimization.md
-  - code: other
-    severity: low
-    detail: "The SKILL.md implementation checklist has no item for rollback determinism, desync checksums or interest management."
-    target: implementation-checklist
-  - code: unannounced_branch
-    severity: low
-    detail: "Section 6 recommends input sync with deterministic simulation but does not link references/rollback-netcode.md; only the Fleet additions list does."
-    target: references/rollback-netcode.md
-  - code: other
-    severity: low
-    detail: "The Related skills line omits the Fleet additions references and names no skill for rollback netcode addons such as netfox."
-    target: SKILL.md
+findings: []

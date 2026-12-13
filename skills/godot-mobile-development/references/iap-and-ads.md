@@ -59,3 +59,13 @@ There is **no documented first-party API** for iOS in-app purchases — StoreKit
 ## Ads
 
 Godot ships no first-party ad SDK. AdMob, Unity Ads, etc. are integrated as Android v2 / iOS plugins (see [Plugins](plugins.md)). Put every ad call behind the same service-abstraction interface you use for IAP so each platform's plugin is swappable and game code never references a vendor SDK directly.
+
+## Verify on a real device
+
+A purchase flow passes only on a physical device with a test account. The editor and desktop builds have no store.
+
+1. **Android:** upload the build to an internal testing track in the Play Console and add the test Google account as a license tester. Install the build from the track on a phone signed in with that account. Check: a purchase completes without a real charge, `PURCHASED` arrives, and the item is acknowledged or consumed. Kill the app before the acknowledgement once, restart it, and check that the restored purchase is acknowledged.
+2. **Android pending state:** use the license tester's slow test card. Check: the game does not award the item while the state is `PENDING`.
+3. **iOS:** create a sandbox tester in App Store Connect and sign in with it on the device. Check: a purchase completes in the sandbox, and a restore after a reinstall gives the item back.
+4. **Ads:** use the test ad unit IDs or test-device mode of the ad SDK, never live ads, during development. Check: each ad placement shows a test ad and the game resumes after it closes.
+5. Write the device, the OS version, the account type and each result in the release notes.

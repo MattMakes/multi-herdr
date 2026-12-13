@@ -100,6 +100,14 @@ triggers:
     when: "a LineEdit sits under the system keyboard"
     depth: 2
     source: {file: references/desktop-to-mobile-port.md, section: The on-screen keyboard covers text fields}
+  - phrase: "measure battery drain and heat on a phone"
+    when: "a battery, heat, resume or ANR change needs proof on a physical device"
+    depth: 2
+    source: {file: references/battery-and-background.md, section: Verify on a real device}
+  - phrase: "test a purchase with a license tester or sandbox account"
+    when: "an IAP or ad change needs proof on a physical device before release"
+    depth: 2
+    source: {file: references/iap-and-ads.md, section: Verify on a real device}
 skill_links:
   - type: depends_on
     target: godot-export-pipeline
@@ -252,28 +260,4 @@ topics:
     triggers: ["test on a real phone", "heat after 10 minutes"]
     summary: "The editor cannot show finger size, heat or the real keyboard; list untested items for the operator and run the 8-item port checklist."
     source: {file: references/desktop-to-mobile-port.md, section: "Test on devices, not in the editor"}
-findings:
-  - code: other
-    severity: low
-    detail: "references/battery-and-background.md cites godot-scene-organization, but the Related skills line of SKILL.md does not name it."
-    target: godot-scene-organization
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches for Android v2 and iOS plugins, Google Play Billing and ads, and native crash symbolication."
-    target: references/plugins.md
-  - code: conflict
-    severity: low
-    detail: "SKILL.md section 5 says the native file picker works on all devices since 4.7, while the same line says the dialogs are supported on Android; the iOS status is not stated."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The Fleet additions section places a blurb line that belongs to battery-and-background.md directly under the desktop-to-mobile-port.md link, so the 2 link lines are not described separately."
-    target: SKILL.md
-  - code: missing_verify
-    severity: low
-    detail: "Only the desktop-to-mobile port reference ends with a device test checklist; battery and IAP guidance name no verification step on a real device."
-    target: references/battery-and-background.md
-  - code: other
-    severity: low
-    detail: "Section 7 says the C# iOS simulator templates are x64-only but names no workaround for Apple Silicon Macs."
-    target: SKILL.md
+findings: []

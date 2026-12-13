@@ -257,12 +257,21 @@ var t: float = smoothstep(0.0, 10.0, distance)  # 0→1 as distance goes 0→10
 var fog_intensity: float = smoothstep(50.0, 100.0, camera_distance)
 ```
 
+```csharp
+float t = Mathf.SmoothStep(0.0f, 10.0f, distance);
+float fogIntensity = Mathf.SmoothStep(50.0f, 100.0f, cameraDistance);
+```
+
 ### cubic_interpolate — Smooth Path Following
 
 ```gdscript
 # Smooth interpolation using 4 control points (catmull-rom style)
 var point: Vector2 = p1.cubic_interpolate(p2, p0, p3, t)
 # p0 = before start, p1 = start, p2 = end, p3 = after end
+```
+
+```csharp
+Vector2 point = p1.CubicInterpolate(p2, p0, p3, t);
 ```
 
 ### Interpolation Comparison
@@ -311,7 +320,7 @@ Five recipes: **look at target** (2D `Vector2.angle_to_point`), **orbit around a
 | Distance check too slow              | Calling `distance_to` on many objects        | Use `distance_squared_to` and compare against `range * range`    |
 | Normalized zero vector crashes       | Calling `normalized()` on `Vector2.ZERO`     | Check `length() > 0` first, or use `direction_to()`             |
 | Transform interpolation looks wrong  | Lerping euler angles instead of quaternions  | Use `Quaternion.slerp()` or `Transform3D.interpolate_with()`    |
-| Random results repeat after restart  | Using `RandomNumberGenerator` with fixed seed | Godot 4.x auto-seeds global RNG; for `RandomNumberGenerator` use `randomize()` or set `seed` |
+| Random results repeat after restart  | Code sets a fixed `seed` on a `RandomNumberGenerator`, or reloads a saved seed | Call `rng.randomize()` once; keep a fixed `seed` only for replays, tests and seeded generation |
 | Noise values are all ~0              | `frequency` too low                          | Increase `FastNoiseLite.frequency` (try 0.01–0.1)               |
 
 ---

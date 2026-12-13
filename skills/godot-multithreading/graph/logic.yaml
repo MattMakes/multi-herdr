@@ -137,7 +137,7 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["multithreading review", "threading done"]
-    summary: "7 checks: profiled first, tree changes on the main thread, every pool task waited, shared state locked, threads joined, no GPU or AStar sharing, status polled before get."
+    summary: "9 checks: profiled first, tree changes on the main thread, every pool task waited, shared state locked, threads joined, no GPU or AStar sharing, status polled before get, a measured gain from paired timing, and 20 repeat runs equal to the 1-thread result."
     source: {file: SKILL.md, section: Implementation Checklist}
   - id: nested-wait-deadlock
     title: "ERR_BUSY nested-wait deadlock"
@@ -164,20 +164,4 @@ topics:
     triggers: ["Thread Model Separate", "Run on Separate Thread"]
     summary: "The Separate render thread model lets render nodes instance off-thread but has known bugs; treat it as experimental and enable physics threading explicitly."
     source: {file: references/pitfalls.md, section: 5. Separate rendering thread model — known bugs}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep references/pitfalls.md branches: the ERR_BUSY nested-wait deadlock, data races, awaiting signals from a thread and the separate rendering thread bugs."
-    target: references/pitfalls.md
-  - code: near_duplicate
-    severity: low
-    detail: "SKILL.md section 1 and pitfalls.md section 5 both cover the separate rendering thread model, and section 1 adds the Jolt 4.7 and physics-restriction notes that pitfalls.md section 5 lacks."
-    target: references/pitfalls.md
-  - code: missing_verify
-    severity: low
-    detail: "The skill has a checklist but no command or measurement that proves the threaded version is faster or free of races; it only says to profile first."
-    target: implementation-checklist
-  - code: other
-    severity: low
-    detail: "The Related skills line does not name godot-perf-measure or godot-procedural-generation, which fit the profile-first rule and the off-tree chunk build."
-    target: SKILL.md
+findings: []

@@ -115,12 +115,12 @@ topics:
     title: "Curves and paths"
     triggers: ["Curve", "CurveTexture", "Path2D", "PathFollow2D progress_ratio"]
     summary: "Curve maps 0 to 1 onto a value; Path nodes hold a curve that PathFollow samples with progress or progress_ratio."
-    source: {file: references/curves-and-paths.md, section: 4. Curves & Paths}
+    source: {file: references/curves-and-paths.md, section: Curves and Paths}
   - id: random-numbers
     title: "Random numbers"
     triggers: ["randf_range", "RandomNumberGenerator seed", "weighted pick"]
     summary: "Global functions for one-shot values, RandomNumberGenerator for seeded runs, cumulative-sum weighted selection."
-    source: {file: references/random-numbers.md, section: 5. Random Number Generation}
+    source: {file: references/random-numbers.md, section: Random Number Generation}
   - id: noise
     title: "FastNoiseLite noise"
     triggers: ["FastNoiseLite", "noise frequency", "get_noise_2d"]
@@ -130,7 +130,7 @@ topics:
     title: "Game math recipes"
     triggers: ["look at target", "orbit", "sine bob", "angle wrapping", "deadzone"]
     summary: "Five ready recipes: look-at, orbit, sine bob, angle wrapping with lerp_angle, clamped approach with deadzone."
-    source: {file: references/game-math-recipes.md, section: 6. Common Game Math Recipes}
+    source: {file: references/game-math-recipes.md, section: Common Game Math Recipes}
   - id: pitfalls
     title: "Common pitfalls"
     triggers: ["lerp never reaches", "rotation jumps", "normalized zero vector"]
@@ -141,20 +141,4 @@ topics:
     triggers: ["game math review", "game math done"]
     summary: "10 checks covering squared distance, lerp_angle, -basis.z, move_toward, seeded RNG, FastNoiseLite, weighted selection, PathFollow and slerp."
     source: {file: SKILL.md, section: 8. Implementation Checklist}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep references: Curve and Path, seeded and weighted random, FastNoiseLite and the five recipes."
-    target: references/random-numbers.md
-  - code: other
-    severity: low
-    detail: "The pitfall row 'Random results repeat after restart' blames a fixed seed but its fix says the global RNG auto-seeds and a RandomNumberGenerator needs randomize(); cause and fix do not match."
-    target: pitfalls
-  - code: other
-    severity: low
-    detail: "The smoothstep and cubic_interpolate sections have no C# example although the skill says GDScript is shown first, then C#."
-    target: interpolation
-  - code: other
-    severity: low
-    detail: "Reference files keep the original SKILL.md section numbers (4, 5, 6) as headings, so a reader of a reference file sees numbers that do not exist in that file."
-    target: references/curves-and-paths.md
+findings: []

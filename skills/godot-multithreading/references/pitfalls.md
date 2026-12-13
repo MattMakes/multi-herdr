@@ -49,4 +49,6 @@ The same applies to GDScript: don't `await` a node signal or coroutine from insi
 
 ## 5. Separate rendering thread model — known bugs
 
-Setting `Rendering > Driver > Thread Model = Separate` lets you instance render nodes (Sprite2D, MeshInstance3D) off the main thread, but this mode **has known bugs** and is not the default. Prefer the server APIs (RenderingServer with thread-safe operation enabled) for thread-driven instancing, and treat the separate render thread as advanced/experimental. Physics has the analogous `Run on Separate Thread` setting per dimension; enable it explicitly before doing physics work off-thread.
+SKILL.md section 1 holds the server settings, the Jolt and physics-restriction notes and the rule to enable a separate thread only after profiling. This section adds only the instancing case.
+
+The `Separate` thread model lets you instance render nodes (Sprite2D, MeshInstance3D) off the main thread, but this mode **has known bugs** and is not the default. Prefer the server APIs (RenderingServer with thread-safe operation enabled) for thread-driven instancing, and treat the separate render thread as advanced/experimental.

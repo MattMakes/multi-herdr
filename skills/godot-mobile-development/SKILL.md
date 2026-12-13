@@ -7,7 +7,7 @@ description: "Use when targeting Android/iOS — export and signing, permissions
 
 Ship a Godot 4.x game to Android and iOS. This covers the platform-specific deltas beyond a generic export: signing, lifecycle, permissions, plugins, IAP, device features, and the mobile renderer/perf budget.
 
-> **Related skills:** **godot-export-pipeline** for the generic export flow and CI/CD, **godot-responsive-ui** for safe-area layout, **godot-input-handling** for touch, **godot-optimization** for mobile performance, **godot-csharp-godot** for C# mobile caveats.
+> **Related skills:** **godot-export-pipeline** for the generic export flow and CI/CD, **godot-responsive-ui** for safe-area layout, **godot-input-handling** for touch, **godot-optimization** for mobile performance, **godot-csharp-godot** for C# mobile caveats, **godot-scene-organization** for the loading screen that `references/battery-and-background.md` uses for long loads.
 
 ---
 
@@ -231,7 +231,7 @@ public override void _Ready()
 }
 ```
 
-Native file dialogs (`DisplayServer.file_dialog_show()`) are supported on Android; since Godot 4.7 the native file picker works on all devices — the Android version check gating `FEATURE_NATIVE_DIALOG_FILE` support was removed ([GH-115257](https://github.com/godotengine/godot/pull/115257)).
+Native file dialogs (`DisplayServer.file_dialog_show()`) are supported on Android. Since Godot 4.7 the native file picker works on every Android version: the Android version check gating `FEATURE_NATIVE_DIALOG_FILE` support was removed ([GH-115257](https://github.com/godotengine/godot/pull/115257)). This skill does not state the iOS status. On iOS, and on any platform, call the dialog only when `DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE)` returns `true`, and fall back to a Godot `FileDialog` when it returns `false`.
 
 > **Godot 4.7+:** For on-screen touch joysticks, use the built-in `VirtualJoystick` Control node instead of a hand-rolled `TouchScreenButton` rig — see **godot-input-handling** (§ 6, "VirtualJoystick (Godot 4.7+)") for the full API.
 
@@ -265,7 +265,7 @@ Use the **Mobile** (or **Compatibility**) renderer; the iOS simulator is Compati
 
 ## 7. C# on mobile
 
-C# Android/iOS export is **Godot 4.2+ but experimental**. **Android C# export requires .NET 9+** (with Godot 4.5); iOS export only from macOS, and the simulator templates are x64-only. **C# cannot export to Web.** Test the C# export pipeline early — it is the riskiest part of a C# mobile project.
+C# Android/iOS export is **Godot 4.2+ but experimental**. **Android C# export requires .NET 9+** (with Godot 4.5); iOS export only from macOS, and the simulator templates are x64-only. On an Apple Silicon Mac, test a C# iOS build on a physical iPhone or iPad, not in the simulator. **C# cannot export to Web.** Test the C# export pipeline early — it is the riskiest part of a C# mobile project.
 
 > **Deeper:** [Plugins (Android v2 / iOS)](references/plugins.md) · [In-app purchases & ads](references/iap-and-ads.md) · [Crash debugging](references/crash-debugging.md)
 

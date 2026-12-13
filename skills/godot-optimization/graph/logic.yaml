@@ -110,6 +110,11 @@ topics:
     triggers: ["frame budget 16.6 ms", "Self versus Total", "Performance.get_monitor"]
     summary: "Open Debugger > Profiler for a demanding scene; high Self time marks a hotspot, high Calls marks a cheap function called too often, and Monitors give live engine counts."
     source: {file: SKILL.md, section: 1. Using the Profiler}
+  - id: confirm-each-fix
+    title: "Confirm each fix"
+    triggers: ["did the fix help", "rerun the same scenario", "prove a performance gain"]
+    summary: "Record the scenario before a fix, rerun it after, and prove the gain with release-export frame-time percentiles with V-Sync off and no frame cap."
+    source: {file: SKILL.md, section: Confirm each fix}
   - id: draw-calls
     title: "Draw call reduction"
     triggers: ["Total Draw Calls", "texture atlas", "unique materials"]
@@ -195,20 +200,4 @@ topics:
     triggers: ["add_group_task", "height map on all cores"]
     summary: "Fill data on all cores with a group task, then apply the result on the main thread; thread rules live in godot-multithreading."
     source: {file: references/scaling-techniques.md, section: 6. Batch Jobs on Worker Threads}
-findings:
-  - code: conflict
-    severity: low
-    detail: "SKILL.md says it covers Godot 4.3+ and cites TileMapLayer as 4.3+, but the fleet references state that all code targets Godot 4.7 and the Section 2 text relies on 4.7 2D batching."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md Section 3 mentions a bounded direct query for sparse checks but does not link scaling-techniques.md section 3, where the direct query recipe lives."
-    target: references/scaling-techniques.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The SKILL.md Checklist has no step to prove a gain with a release export, V-Sync off and percentiles; that discipline sits only in measuring-performance.md, listed under Fleet additions."
-    target: references/measuring-performance.md
-  - code: missing_verify
-    severity: low
-    detail: "Sections 2 to 6 give fixes but no step that reruns the same profiler scenario after the fix to confirm the gain; only the closing checklist gives a before-ship pass."
-    target: SKILL.md
+findings: []

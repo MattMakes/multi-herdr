@@ -7,7 +7,7 @@ description: "Use when synchronizing multiplayer state — MultiplayerSynchroniz
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-multiplayer-basics** for ENet setup, RPCs, and authority model, **godot-dedicated-server** for headless export and deployment, **godot-physics-system** for physics interpolation and RigidBody synchronization.
+> **Related skills:** **godot-multiplayer-basics** for ENet setup, RPCs, and authority model, **godot-dedicated-server** for headless export and deployment, **godot-physics-system** for physics interpolation and RigidBody synchronization, **godot-library** for community networking addons such as netfox (rollback, time sync and input handling). The rollback and interest-management references are listed under Fleet additions.
 
 ---
 
@@ -216,6 +216,8 @@ Choose the synchronization model that fits your game's needs:
 
 **Hybrid approach** (most real-time games): sync inputs for the local player's character (enabling prediction), sync state for all other objects and game events.
 
+> For input sync with a deterministic simulation (rollback with input delay, rewind and re-simulate, determinism rules and desync checksums), see [references/rollback-netcode.md](references/rollback-netcode.md).
+
 ---
 
 ## 7. Bandwidth Optimization
@@ -242,6 +244,9 @@ Four levers: **sync only changed properties** (replication-config flag per prope
 - [ ] Lag compensation snapshot history is pruned each tick to a bounded window
 - [ ] Server validates all hit detection; clients never self-report kills
 - [ ] Distance-based sync rate reduces bandwidth for far-away objects
+- [ ] A rollback simulation follows the determinism rules of [references/rollback-netcode.md](references/rollback-netcode.md): integer or fixed-point state, a seeded RNG inside the saved state, no physics engine in the loop, and fixed ticks that never read `delta`
+- [ ] A rollback game sends a checksum of a confirmed state every 30 ticks or so, and unequal checksums are logged as a desync
+- [ ] Interest management hides each synchronizer from peers outside the grid range, uses hysteresis, and the bytes per second per peer are measured before and after ([references/interest-management.md](references/interest-management.md))
 
 ## Fleet additions
 
