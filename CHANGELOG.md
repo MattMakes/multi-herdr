@@ -48,6 +48,11 @@
   skill-intake, tdd, test-oracle-audit, ui-prop-tester, ui-redesign, ui-taste,
   web-platform-guides, writing-for-interfaces) fix the gaps their logic graphs
   found: done conditions, recovery steps, defined scales and missing checks.
+- 22 bundled Godot skills (godot-3d-essentials to godot-library in list
+  K03) fix the gaps their logic graphs found: missing checks and final
+  report steps, unnamed owners, wrong facts (navigation agent radius,
+  Dialogue Manager CSV re-import, `--quit-after` units) and a stale section
+  citation in godot-cutscenes.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an
