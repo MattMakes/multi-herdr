@@ -28,10 +28,17 @@ def commands() -> list[str]:
     return sorted(p.stem for p in folder.glob(f"{COMMAND_PREFIX}*.py"))
 
 
-def parser() -> argparse.ArgumentParser:
+def chosen(argv: list[str]) -> list[str]:
+    name = argv[0] if argv else ""
+    module = COMMAND_PREFIX + name.replace("-", "_")
+    every = commands()
+    return [module] if "_" not in name and module in every else every
+
+
+def parser(modules: list[str]) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="recreate", description="app-recreate: clean-room recreation of an application")
     sub = p.add_subparsers(dest="command", metavar="<command>")
-    for module in commands():
+    for module in modules:
         mod = importlib.import_module(f"intakelib.recreate.{module}")
         sp = sub.add_parser(module[len(COMMAND_PREFIX):].replace("_", "-"), help=mod.HELP)
         mod.add_arguments(sp)
@@ -48,7 +55,11 @@ def dispatch(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = parser()
+    argv = sys.argv[1:] if argv is None else argv
+    return run(parser(chosen(argv)), argv)
+
+
+def run(p: argparse.ArgumentParser, argv: list[str]) -> int:
     args = p.parse_args(argv)
     if getattr(args, "_run", None):
         return dispatch(args)
