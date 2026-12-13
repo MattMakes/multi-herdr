@@ -314,7 +314,11 @@ fn crew() -> Fixture {
         "Kiwi ripeness work.",
         "skills: [kiwi-check, kiwi-peel, kiwi-slice]\n",
     );
-    f.teammate("twin-dev", "skills: [kiwi-check, kiwi-peel, kiwi-slice]\n");
+    f.briefed_teammate(
+        "twin-dev",
+        "Kiwi work.",
+        "skills: [kiwi-check, kiwi-peel, kiwi-slice]\n",
+    );
     f.briefed_teammate(
         "pair-dev",
         "Kiwi skins.",
@@ -347,7 +351,7 @@ fn score_of(response: &SearchResponse, name: &str) -> f64 {
 #[test]
 fn mut_72_an_eligible_teammate_under_the_share_of_the_first_is_not_started_together() {
     let f = crew();
-    f.teammate("one-dev", "skills: [kiwi-slice, plum-dry]\n");
+    f.briefed_teammate("one-dev", "Kiwi crew.", "skills: [kiwi-slice, plum-dry]\n");
     let response = eligible_search(&f, CREW_QUERY);
     let top = score_of(&response, "full-dev");
     assert!(score_of(&response, "pair-dev") >= 0.6 * top, "{response:?}");
@@ -356,8 +360,54 @@ fn mut_72_an_eligible_teammate_under_the_share_of_the_first_is_not_started_toget
 }
 
 #[test]
+fn a_teammate_that_names_little_of_the_work_is_not_started_before_one_that_names_more() {
+    let f = crew();
+    f.briefed_teammate(
+        "kiwi-chef",
+        "Peel skins, slice rings.",
+        "skills: [kiwi-slice]\n",
+    );
+    let response = eligible_search(&f, CREW_QUERY);
+    assert_eq!(response.teammates[0].name, "full-dev");
+    assert_eq!(response.start_together[0], "kiwi-chef", "{response:?}");
+}
+
+fn half_and_whole(half_brief: &str) -> Vec<String> {
+    let f = Fixture::new();
+    f.described("kiwi-check", "Check kiwi ripeness.", None);
+    f.described("plum-dry", "Dry plums in the sun.", None);
+    f.described("fig-cut", "Cut figs.", None);
+    f.briefed_teammate(
+        "whole-dev",
+        "Kiwi ripeness work.",
+        "skills: [kiwi-check, plum-dry]\n",
+    );
+    f.briefed_teammate("half-dev", half_brief, "skills: [kiwi-check, fig-cut]\n");
+    let response = eligible_search(&f, "kiwi ripeness");
+    assert!(
+        score_of(&response, "half-dev") >= 0.6 * score_of(&response, "whole-dev"),
+        "{response:?}"
+    );
+    response.start_together
+}
+
+#[test]
+fn a_teammate_that_names_1_of_2_query_words_leaves_the_set_and_one_that_names_both_stays() {
+    assert_eq!(half_and_whole("Kiwi farm work."), ["whole-dev"]);
+    let both = half_and_whole("Ripeness of a kiwi.");
+    assert_eq!(both.len(), 2, "{both:?}");
+}
+
+#[test]
 fn mut_73_a_related_or_generic_teammate_is_never_started_together() {
-    let response = eligible_search(&crew(), CREW_QUERY);
+    let f = crew();
+    f.persona_teammate(
+        "loose-dev",
+        "Rings.",
+        "available_skills: [kiwi-check, kiwi-peel, kiwi-slice]\n",
+        "Kiwi ripeness, kiwi skins and kiwi rings: check, peel and slice kiwi.",
+    );
+    let response = eligible_search(&f, CREW_QUERY);
     assert_eq!(
         class_of(&response, "loose-dev"),
         Some(TeammateClass::Related)
@@ -375,24 +425,7 @@ fn mut_73_a_related_or_generic_teammate_is_never_started_together() {
 }
 
 #[test]
-fn mut_74_of_2_teammates_with_the_same_gating_links_only_the_higher_score_starts() {
-    let response = eligible_search(&crew(), CREW_QUERY);
-    assert_eq!(
-        class_of(&response, "twin-dev"),
-        Some(TeammateClass::Eligible)
-    );
-    assert!(score_of(&response, "twin-dev") < score_of(&response, "full-dev"));
-    assert!(score_of(&response, "twin-dev") > score_of(&response, "pair-dev"));
-    assert!(
-        response.start_together.contains(&"full-dev".to_owned())
-            && !response.start_together.contains(&"twin-dev".to_owned()),
-        "{:?}",
-        response.start_together
-    );
-}
-
-#[test]
-fn of_2_teammates_that_name_the_work_with_the_same_gating_links_only_1_starts() {
+fn mut_74_of_2_teammates_with_the_same_gating_links_only_the_better_fit_starts() {
     let f = crew();
     f.briefed_teammate(
         "ring-dev",
@@ -413,7 +446,7 @@ fn of_2_teammates_that_name_the_work_with_the_same_gating_links_only_1_starts() 
         .iter()
         .filter(|n| same_job.contains(&n.as_str()))
         .collect();
-    assert_eq!(started.len(), 1, "{:?}", response.start_together);
+    assert_eq!(started, ["ring-dev"], "{:?}", response.start_together);
 }
 
 #[test]

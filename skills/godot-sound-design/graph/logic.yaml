@@ -70,6 +70,10 @@ triggers:
     when: "the rate of each event decides the sound length"
     depth: 2
     source: {file: references/review-checklist.md, section: 4. Runtime (run)}
+  - phrase: "add sounds for a jump, a coin pickup, a hit or another game event"
+    when: "the task names game events that need a sound effect"
+    depth: 0
+    source: {file: SKILL.md}
 skill_links:
   - type: depends_on
     target: godot-audio-system

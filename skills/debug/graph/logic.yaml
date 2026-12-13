@@ -46,6 +46,18 @@ triggers:
     when: "a material ambiguity or missing prerequisite blocks the dependent action"
     depth: 1
     source: {file: SKILL.md, section: Worker coordination}
+  - phrase: "the gate or CI is red"
+    when: "a required check is red and the task is to find and remove the cause"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "find and fix the cause of a flaky test"
+    when: "a test passes in some runs and fails in others, or fails only under load"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a page stays blank or a process does not stop"
+    when: "the program shows no error and the behavior is wrong"
+    depth: 1
+    source: {file: SKILL.md, section: Debug}
 skill_links:
   - type: composes_with
     target: tdd

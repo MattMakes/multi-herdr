@@ -39,6 +39,10 @@ triggers:
     when: "a published contract must change incompatibly"
     depth: 1
     source: {file: SKILL.md, section: Workflow}
+  - phrase: "add an HTTP endpoint, a CLI command or a library entry point"
+    when: "the task adds an entry point that other code or people call"
+    depth: 0
+    source: {file: SKILL.md}
 skill_links:
   - type: composes_with
     target: tdd

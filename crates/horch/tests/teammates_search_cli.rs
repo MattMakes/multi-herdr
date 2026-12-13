@@ -21,7 +21,7 @@ const TEAMMATES: &[(&str, &str, &str)] = &[
     ),
     (
         "strong-dev",
-        "A kiwi search teammate.",
+        "A teammate that looks for the ripeness of a kiwi, a pear, a plum, an apple, a mango, a grape, a melon, a lemon, a peach and a fig in a garden, a shop or a market.",
         "skills: [kiwi-check, kiwi-peel]\n",
     ),
     (

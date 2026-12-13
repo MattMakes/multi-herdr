@@ -52,6 +52,7 @@ pub(super) struct TextMatch {
     pub(super) words: f64,
     pub(super) phrases: f64,
     pub(super) matched: usize,
+    pub(super) query_share: f64,
     pub(super) key_match: bool,
     pub(super) key_matched: usize,
     reason: Vec<(String, CueMatch)>,
@@ -166,14 +167,21 @@ fn record<'d>(
 pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query, detail: Detail) -> TextMatch {
     let mut out = TextMatch::default();
     let mut matches = (detail == Detail::Reasons).then(BTreeMap::new);
+    let (mut held, mut asked) = (0.0, 0.0);
     for (unit, ids) in query.units.iter().zip(&query.ids.units) {
+        let rarity: f64 = ids.words.iter().map(|&id| corpus.word_rarity(id)).sum();
+        asked += rarity;
         for hit in unit_hits(corpus, doc, unit, ids) {
+            held += rarity * hit.words as f64 / unit.words.len() as f64;
             out.matched += hit.words;
             out.words += hit.score;
             out.key_match |= hit.key;
             out.key_matched += if hit.key { hit.words } else { 0 };
             record(&mut matches, hit.cue, hit.score, || hit.text);
         }
+    }
+    if asked > 0.0 {
+        out.query_share = held / asked;
     }
     for cue in doc
         .cues_touching(&query.ids.sequence)

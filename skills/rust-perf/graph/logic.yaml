@@ -38,6 +38,10 @@ triggers:
     when: "the task measures frame or request time and a mean may hide a worse tail"
     depth: 2
     source: {file: SKILL.md, section: Gotchas}
+  - phrase: "code uses too much CPU, too many cores or too much time"
+    when: "a profile or a wall-clock number shows waste in Rust code or its tests"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
 skill_links:
   - type: composes_with
     target: rust-unsafe-review

@@ -1,40 +1,81 @@
-Add `Requirement::Node` and `horch doctor` Node 18+ check	rust-testing	rust-developer
-Add read-only Memory view and detail drawer to the Observatory web page	web-platform-guides writing-for-interfaces	frontend-developer
-Add the 11 `ddd-*` teammates and Rust catalog, roster, hygiene, and doctor test suite	rust-testing	rust-developer
-Add ui-prop-tester browser property tests for the Skill Graph view	ui-prop-tester tdd	qa-engineer
-Append step map on horch skills read and record skill-load JSONL telemetry	tdd rust-testing	rust-developer
-Bless the Codex rules fixture that T-2 left behind	rust-testing debug	rust-developer
-Build the core memory SQLite store, causal validation, and project-wall model	tdd schema-design-relational rust-error-handling	rust-developer
-Build the prebuilt validator binary for the Stage 2 fan-out	rust-cargo-workspace	sonnet
-Bundle adapted tactical step skills 08–10 (`ddd-define`, `ddd-code`, `ddd-contracts`) with fan-out and merge modes	skill-intake skill-creator	opus
-Bundle the 10-step `ddd` CLI runtime, `ddd-orchestrate` skill, and renumbered `mealkit` fixture	skill-intake skill-creator	backend-developer
-Code review of pull request 516: Acquisition, state, entry, capability list and curation	code-review security-review	codex-reviewer
-Code review of pull request 516: GATE 2, copied-text check and the report	code-review	codex-reviewer
-Code review of pull request 516: Sandboxed runner and redaction	code-review security-review	codex-reviewer
-Code review of pull request 516: Skill text, role files, teammates, roster tests, decision records and docs	code-review	codex-reviewer
-Code review of pull request 516: Stand-in backend	code-review	codex-reviewer
-Cover the discover lint and render scripts with tests	tdd	backend-developer
-Expose read-only Observatory HTTP endpoints for memory	tdd api-contracts	backend-developer
-Fix the dead-code finding shared_skill_loads	check	rust-developer
-Gate steps green: lints, clippy and docs	check comment-pruning	rust-developer
-Implement `ddd balance` (Run 1 and Run 2) engine and `review.html` Coupling Balance table	tdd	opus-domain
-Implement deterministic graph search and horch skills search CLI	tdd rust-testing	opus-domain
-Implement memory recall filtering, phrase-and-link ranking, and citation staleness sweep	tdd rust-error-handling	rust-developer
-Implement review lifecycle, harm rule, never-recalled triage, abstraction, and Observatory queries	tdd rust-error-handling schema-design-relational	rust-developer
-Ingest skill-loads and skill_steps in telemetry collector, queries, and horch cost	tdd rust-testing	rust-developer
-Make horch telemetry stop within its limit after SIGTERM	debug rust-testing	rust-developer
-Make the whole-run gate green on fleet/fleet-memory	check debug	rust-developer
-Make the whole-run gate green on fleet/persona-skill-graph	check debug	rust-developer
-Merge main into the run branch fleet/fleet-memory and resolve the conflicts	check	rust-developer
-Merge origin/main into the run branch and resolve the CHANGELOG conflict	check	opus-hardening
-Move the 4 own ddd modules to a folder with the strict complexity config	complexity-sweep	backend-developer
-Record run spec and ticket location policy in docs/AGENTS.md	document	sonnet
-Refactor the context fan-out and merge module (`lib/context_fanout.mjs`) to the strict complexity default	tdd complexity-sweep	backend-developer
-Remove tautological tests and flaky causes from horch-core, file list core-part-ab	test-oracle-audit rust-testing	rust-developer
-Remove tautological tests and flaky causes from the horch crate	test-oracle-audit rust-testing debug	rust-developer
-Remove tautological tests from the hark engine tests	test-oracle-audit	rust-developer
-The run gate is red: cargo fmt on crates/horch/src/cmd/doctor.rs	check	rust-developer
-Triage precision on application code, and licence detection in a licence folder	tdd security-review	opus-hardening
-Update `GLOSSARY.md`, 4 ADRs, READMEs, `AGENTS.md` chain, and `CHANGELOG.md`	document	opus
-next shows verify and fix steps, the audit log is used, and a writer can test an http unit	tdd	opus-hardening
-persona-skill-graph (Stage 2 fan-out)	orchestrate	-
+Add `Requirement::Node` and `horch doctor` Node 18+ check	rust-testing	rust-developer	tune
+Add read-only Memory view and detail drawer to the Observatory web page	web-platform-guides writing-for-interfaces	frontend-developer	holdout
+Add the 11 `ddd-*` teammates and Rust catalog, roster, hygiene, and doctor test suite	rust-testing	rust-developer	tune
+Add ui-prop-tester browser property tests for the Skill Graph view	ui-prop-tester tdd	qa-engineer	holdout
+Append step map on horch skills read and record skill-load JSONL telemetry	tdd rust-testing	rust-developer	tune
+Bless the Codex rules fixture that T-2 left behind	rust-testing debug	rust-developer	holdout
+Build the core memory SQLite store, causal validation, and project-wall model	tdd schema-design-relational rust-error-handling	rust-developer	tune
+Build the prebuilt validator binary for the Stage 2 fan-out	rust-cargo-workspace	sonnet	holdout
+Bundle adapted tactical step skills 08–10 (`ddd-define`, `ddd-code`, `ddd-contracts`) with fan-out and merge modes	skill-intake skill-creator	opus	tune
+Bundle the 10-step `ddd` CLI runtime, `ddd-orchestrate` skill, and renumbered `mealkit` fixture	skill-intake skill-creator	backend-developer	holdout
+Code review of pull request 516: Acquisition, state, entry, capability list and curation	code-review security-review	codex-reviewer	tune
+Code review of pull request 516: GATE 2, copied-text check and the report	code-review	codex-reviewer	holdout
+Code review of pull request 516: Sandboxed runner and redaction	code-review security-review	codex-reviewer	tune
+Code review of pull request 516: Skill text, role files, teammates, roster tests, decision records and docs	code-review	codex-reviewer	holdout
+Code review of pull request 516: Stand-in backend	code-review	codex-reviewer	tune
+Cover the discover lint and render scripts with tests	tdd	backend-developer	holdout
+Expose read-only Observatory HTTP endpoints for memory	tdd api-contracts	backend-developer	tune
+Fix the dead-code finding shared_skill_loads	check	rust-developer	holdout
+Gate steps green: lints, clippy and docs	check comment-pruning	rust-developer	tune
+Implement `ddd balance` (Run 1 and Run 2) engine and `review.html` Coupling Balance table	tdd	opus-domain	holdout
+Implement deterministic graph search and horch skills search CLI	tdd rust-testing	opus-domain	tune
+Implement memory recall filtering, phrase-and-link ranking, and citation staleness sweep	tdd rust-error-handling	rust-developer	holdout
+Implement review lifecycle, harm rule, never-recalled triage, abstraction, and Observatory queries	tdd rust-error-handling schema-design-relational	rust-developer	tune
+Ingest skill-loads and skill_steps in telemetry collector, queries, and horch cost	tdd rust-testing	rust-developer	holdout
+Make horch telemetry stop within its limit after SIGTERM	debug rust-testing	rust-developer	tune
+Make the whole-run gate green on fleet/fleet-memory	check debug	rust-developer	holdout
+Make the whole-run gate green on fleet/persona-skill-graph	check debug	rust-developer	tune
+Merge main into the run branch fleet/fleet-memory and resolve the conflicts	check	rust-developer	holdout
+Merge origin/main into the run branch and resolve the CHANGELOG conflict	check	opus-hardening	tune
+Move the 4 own ddd modules to a folder with the strict complexity config	complexity-sweep	backend-developer	holdout
+Record run spec and ticket location policy in docs/AGENTS.md	document	sonnet	tune
+Refactor the context fan-out and merge module (`lib/context_fanout.mjs`) to the strict complexity default	tdd complexity-sweep	backend-developer	holdout
+Remove tautological tests and flaky causes from horch-core, file list core-part-ab	test-oracle-audit rust-testing	rust-developer	tune
+Remove tautological tests and flaky causes from the horch crate	test-oracle-audit rust-testing debug	rust-developer	holdout
+Remove tautological tests from the hark engine tests	test-oracle-audit	rust-developer	tune
+The run gate is red: cargo fmt on crates/horch/src/cmd/doctor.rs	check	rust-developer	holdout
+Triage precision on application code, and licence detection in a licence folder	tdd security-review	opus-hardening	tune
+Update `GLOSSARY.md`, 4 ADRs, READMEs, `AGENTS.md` chain, and `CHANGELOG.md`	document	opus	holdout
+next shows verify and fix steps, the audit log is used, and a writer can test an http unit	tdd	opus-hardening	tune
+persona-skill-graph (Stage 2 fan-out)	orchestrate	-	holdout
+Implement `ddd plan` deterministic run planner and tests	tdd	backend-developer	tune
+Implement per-context `check-context` and `merge` for steps 08, 09, and 10	tdd	backend-developer	tune
+Author own-text `ddd-balance` skill and verified architecture enforcement reference	skill-creator	opus	tune
+Correct 2 skill text defects found after T-9	skill-creator	sonnet-feature	tune
+Add hermetic `horch-e2e` fake-harness DDD Gate 1 test	rust-testing tdd	rust-qa-engineer	tune
+Fix the temp folder path of the contracts test fixture (the run branch is red)	debug	backend-developer	tune
+Refactor the balance engine (`lib/balance.mjs`) and the balance table (`lib/render/page/balance.mjs`) to the strict complexity default	complexity-sweep tdd	backend-developer	tune
+Lower the complexity ratchet of the copied ddd files after the 10 refactor tasks	complexity-sweep	backend-developer	tune
+The run gate is red: horch doctor checks Node.js when no offered teammate needs it	debug tdd	rust-developer	tune
+CI is red: the upstream ddd golden check depends on the temp folder path	debug	backend-developer	tune
+Fix 2 small defects of the balance code	debug tdd	backend-developer	tune
+Add task-ledger memory opt-in column and creative work kind	tdd schema-design-relational data-migrations	rust-developer	tune
+Add creative flag to teammate schema and mark creative personas	tdd	sonnet-feature	tune
+Build the horch memory CLI command group	tdd api-contracts writing-for-interfaces	rust-developer	tune
+Integrate memory index into claim and review gate into run close	tdd api-contracts	rust-developer	tune
+Add memory/skills separation scan, ADRs, glossary terms, and changelog entry	document	rust-developer	tune
+Document the creative field in teammates/_template.md	document	sonnet-bugfix	tune
+Update glossary, ADRs, recipes, READMEs, AGENTS.md, and CHANGELOG	document	sonnet-feature	tune
+Build core skill_graph module, validator, gap report engine, and graph CLI	tdd rust-error-handling api-contracts	rust-developer	tune
+Enforce bundled skill coverage in Roster::check and horch teammates --check	tdd rust-testing	rust-developer	tune
+Add inline skill_links front matter property to Teammate	tdd rust-testing	rust-developer	tune
+Expose GET /api/skill-graph/* endpoints on the telemetry HTTP server	tdd api-contracts	rust-developer	tune
+Build Observatory Skill Graph web view and node --test UI suite	web-platform-guides writing-for-interfaces tdd	frontend-developer	tune
+Build the runtime skill graph from the loaded roster and catalog, user teammates included	tdd rust-error-handling	rust-developer	tune
+Fix the 3 baseline oracle tests that the sonnet-sweep skill change broke	debug rust-testing	sonnet-bugfix	tune
+Fix the telemetry page that can stay blank on the first load	debug	rust-developer	tune
+Review and harden the new HTTP layer of the telemetry server	security-review code-review	rust-developer	tune
+Merge main into the run branch fleet/persona-skill-graph and resolve the conflicts	check	rust-developer	tune
+Gate steps green: the workspace tests	check debug rust-testing	rust-developer	tune
+Find and fix the cause of a flaky terminal driver test	debug	-	tune
+Find the horch-e2e tests that fail under load	debug rust-testing	-	tune
+Find and remove the 2 causes of the red gate and red CI after the merge of main	debug	root-cause-auditor	tune
+Run cargo mutants on the skill graph files and kill each real survivor	cargo-mutants mutation-testing	rust-qa-engineer	tune
+Confirm the 9 open mutant misses and remove the test skip of the mutants recipe	cargo-mutants mutation-testing	rust-qa-engineer	tune
+Find why the skill graph tests use 14 CPU cores for 3 minutes, and remove the waste	rust-perf debug rust-testing	rust-developer	tune
+Make the findability check and skill search use less CPU	rust-perf	rust-developer	tune
+Remove the time-bound tests, the tests of a test double and the test that never ran	test-oracle-audit rust-testing	rust-qa-engineer	tune
+The build of horch-core runs its build script again when a skill or teammate file is deleted	rust-cargo-workspace debug	root-cause-auditor	tune
+The 2 LifecycleTest tests of test_cdp_client.py pass under load	debug	root-cause-auditor	tune
+Remove tautological tests and flaky causes from the tests that are not Rust	test-oracle-audit	rust-developer	tune
+Record the results of the cargo mutants runs in the mutation spec	document cargo-mutants	sonnet	tune

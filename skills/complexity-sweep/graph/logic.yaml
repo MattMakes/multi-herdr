@@ -54,6 +54,10 @@ triggers:
     when: "a finding names essentialComplexity on an if-chain that differs only in data"
     depth: 2
     source: {file: references/examples.md, section: "Policy dispatch: essentialComplexity 5 / 4"}
+  - phrase: "refactor code to the strict complexity limit or lower the complexity ratchet"
+    when: "a task must bring functions under the threshold of the analyzer"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Workflow}
 skill_links:
   - type: depends_on
     target: check

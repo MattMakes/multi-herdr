@@ -39,6 +39,14 @@ triggers:
     when: "a worker has an open question that blocks 1 dependent section"
     depth: 1
     source: {file: SKILL.md, section: Worker coordination}
+  - phrase: "update the glossary, ADRs, recipes, changelog or AGENTS.md"
+    when: "the task changes the records that readers and agents follow"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "record a policy, a decision or results in the docs"
+    when: "the task writes a fact into a docs page or a spec"
+    depth: 1
+    source: {file: SKILL.md, section: Document}
 skill_links:
   - type: composes_with
     target: check

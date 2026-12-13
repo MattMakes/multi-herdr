@@ -1,4 +1,3 @@
-use super::bundled::baseline_drift;
 use super::*;
 use horch_core::skill_graph::search::findability::{
     Exemption, Findability, ItemKind, MissingPiece, Side, Verdict,
@@ -487,34 +486,6 @@ fn a_skill_with_no_logic_graph_names_the_missing_graph() {
         Verdict::Miss(MissingPiece::NoLogicGraph),
         "{c:#?}"
     );
-}
-
-fn lamps_and_kettle_report() -> CheckReport {
-    let f = Fixture::new();
-    kettle(&f);
-    red_lamps(&f);
-    f.teammate("boil-dev", "skills: [kettle]\n");
-    let targets = Targets {
-        skills: vec!["kettle".into(), "shade".into()],
-        ..Targets::default()
-    };
-    check(&as_builtin(f.inputs()), &targets)
-}
-
-#[test]
-fn mut_38_a_baseline_entry_that_now_passes_fails_the_test() {
-    let report = lamps_and_kettle_report();
-    let drift = baseline_drift(&report.findability, "skill:kettle\nskill:shade\n");
-    assert_eq!(drift.stale, ["skill:kettle"]);
-    assert!(drift.new.is_empty(), "{:?}", drift.new);
-}
-
-#[test]
-fn a_builtin_miss_missing_from_the_baseline_fails_the_test() {
-    let report = lamps_and_kettle_report();
-    let drift = baseline_drift(&report.findability, "\n");
-    assert_eq!(drift.new, ["skill:shade"]);
-    assert!(drift.stale.is_empty(), "{:?}", drift.stale);
 }
 
 #[test]

@@ -59,6 +59,10 @@ triggers:
     when: "the environment has no subagents or no browser"
     depth: 1
     source: {file: SKILL.md, section: Claude.ai-specific instructions}
+  - phrase: "write the text of a skill or correct a defect in it"
+    when: "the task authors or repairs SKILL.md or a reference file"
+    depth: 1
+    source: {file: SKILL.md, section: Creating a skill}
 skill_links:
   - type: similar_to
     target: skill-intake

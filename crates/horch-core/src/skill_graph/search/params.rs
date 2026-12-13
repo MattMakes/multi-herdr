@@ -9,6 +9,9 @@ pub(super) const TOPIC_TRIGGER_WEIGHT: f64 = 2.0;
 pub(super) const SKILL_TEXT_WEIGHT: f64 = 1.0;
 
 pub(super) const SYNONYM_DISCOUNT: f64 = 0.5;
+pub(super) const QUERY_SHARE_EXPONENT: f64 = 0.7;
+pub(super) const DOMAIN_MIN_SKILLS: usize = 4;
+pub(super) const UNNAMED_DOMAIN_FACTOR: f64 = 0.5;
 
 pub(super) const TEAMMATE_NAME_WEIGHT: f64 = 3.0;
 pub(super) const BRIEF_DESCRIPTION_WEIGHT: f64 = 2.0;
@@ -40,4 +43,3 @@ pub(super) const ELIGIBLE_IDENTITY_WORDS: usize = 2;
 pub(super) const FALLBACKS: usize = 3;
 pub(super) const START_TOGETHER_SHARE: f64 = 0.6;
 pub(super) const START_TOGETHER_LIMIT: usize = 4;
-pub(super) const START_TOGETHER_IDENTITY_WORDS: usize = 1;

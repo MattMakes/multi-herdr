@@ -29,6 +29,10 @@ triggers:
     when: "the task needs ai_docs/reports/YYYY-MM-DD-implementation-check.md"
     depth: 1
     source: {file: SKILL.md, section: Check}
+  - phrase: "make the gate steps green before DONE"
+    when: "the task is to run the prescribed checks and leave each one green"
+    depth: 1
+    source: {file: SKILL.md, section: Check}
 skill_links:
   - type: composes_with
     target: execute

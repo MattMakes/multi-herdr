@@ -45,17 +45,24 @@ fn load_first_adds_nothing_when_the_ticket_names_3_skills() {
     assert_eq!(got, names(&["tdd", "check", "debug"]));
 }
 
-const LADDER: [(&str, &str); 4] = [
-    ("first", "amber basil cedar dahlia ember fennel"),
-    ("second", "garnet hazel iris juniper"),
-    ("third", "kelp lotus"),
-    ("twin", "maple nutmeg olive pepper"),
-];
+const LADDER: [(&str, usize); 4] = [("first", 16), ("second", 13), ("third", 11), ("twin", 13)];
+
+fn ladder_words(rung: usize, count: usize) -> String {
+    (0..count)
+        .map(|n| format!("{}{}x", LADDER[rung].0, char::from(b'a' + n as u8)))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn ladder_phrase(rung: usize) -> String {
+    ladder_words(rung, LADDER[rung].1)
+}
 
 fn ladder() -> Fixture {
     let f = Fixture::new();
-    for (id, phrase) in LADDER {
-        let triggers = [(phrase, "a ticket asks", 0)];
+    for (rung, (id, _)) in LADDER.into_iter().enumerate() {
+        let phrase = ladder_phrase(rung);
+        let triggers = [(phrase.as_str(), "a ticket asks", 0)];
         f.described(
             id,
             "A ladder skill.",
@@ -74,7 +81,7 @@ fn ladder() -> Fixture {
 #[test]
 fn load_first_never_exceeds_3_skills() {
     let f = ladder();
-    let title = [LADDER[0].1, LADDER[1].1, LADDER[2].1].join(" ");
+    let title = [ladder_phrase(0), ladder_phrase(1), ladder_phrase(2)].join(" ");
     assert_eq!(
         load_first(&f, &[], &title, ""),
         names(&["first", "second", "third"])
@@ -87,10 +94,52 @@ fn load_first_never_exceeds_3_skills() {
 #[test]
 fn load_first_names_nothing_without_a_margin_over_the_next_hit() {
     let f = ladder();
-    let tied = [LADDER[1].1, LADDER[3].1].join(" ");
+    let tied = [ladder_phrase(1), ladder_phrase(3)].join(" ");
     assert!(load_first(&f, &[], &tied, "").is_empty());
-    let leader_then_tie = [LADDER[0].1, LADDER[1].1, LADDER[3].1].join(" ");
+    let leader_then_tie = [ladder_phrase(0), ladder_phrase(1), ladder_phrase(3)].join(" ");
     assert_eq!(load_first(&f, &[], &leader_then_tie, ""), names(&["first"]));
+}
+
+fn lifted_by_a_link(links: &[(&str, &str)]) -> Vec<String> {
+    let f = Fixture::new();
+    for (id, phrase, links) in [
+        ("lifted", "amber basil cedar", links),
+        ("hub", "garnet hazel iris", &[]),
+        ("rival", "maple nutmeg olive", &[]),
+    ] {
+        f.described(
+            id,
+            "A plain skill.",
+            Some(&Logic {
+                triggers: &[(phrase, "a ticket asks", 0)],
+                links,
+                ..logic(id, "Do it.")
+            }),
+        );
+    }
+    add_unrelated(&f, 80);
+    load_first(
+        &f,
+        &[],
+        "amber maple garnet basil nutmeg hazel cedar olive",
+        "",
+    )
+}
+
+#[test]
+fn a_link_to_a_weak_hit_does_not_make_1_of_2_equal_matches_confident() {
+    assert!(lifted_by_a_link(&[]).is_empty());
+    let linked = lifted_by_a_link(&[("depends_on", "hub")]);
+    assert!(linked.is_empty(), "{linked:?}");
+}
+
+#[test]
+fn load_first_drops_a_match_far_weaker_than_the_first() {
+    let f = ladder();
+    let weak = ladder_words(2, 2);
+    let title = [ladder_phrase(0), weak.clone()].join(" ");
+    assert_eq!(load_first(&f, &[], &title, ""), names(&["first"]));
+    assert_eq!(load_first(&f, &[], &weak, ""), names(&["third"]));
 }
 
 #[test]
@@ -221,7 +270,7 @@ fn mut_35_load_first_is_the_same_with_20_unrelated_skills_added() {
 const VOYAGE_LONG: &str =
     "lumab lumac lumad lumaf lumag lumah lumaj lumak lumal lumam lumap lumar lumas lumat lumav lumaw";
 const VOYAGE_SHORT: &str =
-    "rovab rovac rovad rovaf rovag rovah rovaj rovak roval rovam rovap rovar";
+    "rovab rovac rovad rovaf rovag rovah rovaj rovak roval rovam rovap rovar rovas rovat rovav";
 const SKY_WORDS: &str = "quasar nebula pulsar comet meteor aurora";
 
 fn shore() -> Fixture {

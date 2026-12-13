@@ -104,6 +104,17 @@ fn mut_25_a_pair_on_the_exception_list_stays_apart() {
 }
 
 #[test]
+fn an_ending_stays_when_its_stem_is_too_short_to_be_the_same_word() {
+    let f = Fixture::new();
+    f.described("a-plotter", "Draw the r and the br curve.", None);
+    f.described("b-lamp", "Repair a red lamp.", None);
+    assert_finds(&f, "red", "b-lamp");
+    for query in ["bring", "res"] {
+        assert!(ids(&query_with(&f, query)).is_empty(), "{query}");
+    }
+}
+
+#[test]
 fn a_skill_id_is_matched_whole_before_folding() {
     let f = Fixture::new();
     f.described("checks", "Run the lint.", None);
@@ -358,29 +369,15 @@ fn forms_misses(searcher: &Searcher, q: &super::golden::GoldenQuery) -> Vec<Stri
     misses
 }
 
-const KNOWN_FORMS_MISSES: [&str; 2] = ["g03", "g04"];
-
 #[test]
 fn every_forms_golden_query_has_its_skills_and_eligible_teammates_in_the_top_3() {
     let searcher = Searcher::new(&bundled_inputs());
-    let mut misses = Vec::new();
-    let mut known_hits = Vec::new();
-    for q in golden_queries().iter().filter(|q| q.needs == Needs::Forms) {
-        let found = forms_misses(&searcher, q);
-        match (
-            KNOWN_FORMS_MISSES.contains(&q.id.as_str()),
-            found.is_empty(),
-        ) {
-            (true, true) => known_hits.push(q.id.clone()),
-            (false, false) => misses.extend(found),
-            (true, false) | (false, true) => {}
-        }
-    }
+    let misses: Vec<String> = golden_queries()
+        .iter()
+        .filter(|q| q.needs == Needs::Forms)
+        .flat_map(|q| forms_misses(&searcher, q))
+        .collect();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
-    assert!(
-        known_hits.is_empty(),
-        "{known_hits:?} pass now: remove them from KNOWN_FORMS_MISSES"
-    );
 }
 
 #[test]

@@ -4,8 +4,9 @@ use super::super::graph::{SkillGraph, TeammateLink, TeammateNode};
 use super::super::loader::Inputs;
 use super::super::schema::LogicGraph;
 use super::params::{
-    B, BRIEF_DESCRIPTION_WEIGHT, PERSONA_TEXT_WEIGHT, SKILL_ID_WEIGHT, SKILL_TEXT_WEIGHT,
-    TEAMMATE_LINK_TEXT_WEIGHT, TEAMMATE_NAME_WEIGHT, TOPIC_TRIGGER_WEIGHT, TRIGGER_PHRASE_WEIGHT,
+    B, BRIEF_DESCRIPTION_WEIGHT, DOMAIN_MIN_SKILLS, PERSONA_TEXT_WEIGHT, SKILL_ID_WEIGHT,
+    SKILL_TEXT_WEIGHT, TEAMMATE_LINK_TEXT_WEIGHT, TEAMMATE_NAME_WEIGHT, TOPIC_TRIGGER_WEIGHT,
+    TRIGGER_PHRASE_WEIGHT,
 };
 use super::tokenize::{expanded, tokenize, Folder, Query};
 use crate::roster::teammate::LinkWhenPredicate;
@@ -358,6 +359,10 @@ pub(super) struct Corpus {
     mean_length: f64,
 }
 
+pub(super) fn domain_of(id: &str) -> &str {
+    id.split_once('-').map_or(id, |(domain, _)| domain)
+}
+
 impl Corpus {
     pub(super) fn new(cues: BTreeMap<String, Vec<Cue>>, folder: &Folder) -> Corpus {
         let docs: BTreeMap<String, Doc> = cues
@@ -419,6 +424,15 @@ impl Corpus {
         let n = self.docs.len() as f64;
         let df = holders as f64;
         (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
+    }
+
+    pub(super) fn domains(&self) -> BTreeSet<&str> {
+        let mut skills: BTreeMap<&str, usize> = BTreeMap::new();
+        for id in self.docs.keys() {
+            *skills.entry(domain_of(id)).or_default() += 1;
+        }
+        skills.retain(|_, count| *count >= DOMAIN_MIN_SKILLS);
+        skills.into_keys().collect()
     }
 
     pub(super) fn word_rarity(&self, id: Option<usize>) -> f64 {

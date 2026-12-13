@@ -35,7 +35,13 @@ pub(super) fn expanded(tokens: &[String]) -> Vec<String> {
         .collect()
 }
 
-const ENDINGS: [(&str, &str); 5] = [("ies", "y"), ("s", ""), ("es", ""), ("ing", ""), ("ed", "")];
+const ENDINGS: [(&str, &str, usize); 5] = [
+    ("ies", "y", 2),
+    ("s", "", 2),
+    ("es", "", 3),
+    ("ing", "", 3),
+    ("ed", "", 3),
+];
 
 pub(super) struct Folder {
     vocabulary: BTreeSet<String>,
@@ -126,8 +132,8 @@ impl Folder {
         }
         ENDINGS
             .iter()
-            .filter_map(|(ending, with)| {
-                let stem = word.strip_suffix(ending).filter(|s| !s.is_empty())?;
+            .filter_map(|(ending, with, shortest)| {
+                let stem = word.strip_suffix(ending).filter(|s| s.len() >= *shortest)?;
                 Some(format!("{stem}{with}"))
             })
             .find(|stem| self.is_fold(word, stem))

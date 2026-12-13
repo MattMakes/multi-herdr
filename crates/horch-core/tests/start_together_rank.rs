@@ -4,10 +4,12 @@ use crate::skill_graph::bundled_searcher;
 use horch_core::roster::Roster;
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
 
+const SETS: [&str; 3] = ["tune", "added", "holdout"];
+
 struct Row {
     query: String,
     fits: Vec<String>,
-    tune: bool,
+    set: String,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -38,16 +40,16 @@ fn rows() -> Vec<Row> {
 fn parse_row(line: &str) -> Row {
     let cols: Vec<&str> = line.split('\t').collect();
     assert_eq!(cols.len(), 3, "{line}");
-    assert!(cols[2] == "tune" || cols[2] == "holdout", "{line}");
+    assert!(SETS.contains(&cols[2]), "{line}");
     Row {
         query: cols[0].to_owned(),
         fits: cols[1].split(' ').map(str::to_owned).collect(),
-        tune: cols[2] == "tune",
+        set: cols[2].to_owned(),
     }
 }
 
-fn split(tune: bool) -> Vec<Row> {
-    rows().into_iter().filter(|r| r.tune == tune).collect()
+fn split(set: &str) -> Vec<Row> {
+    rows().into_iter().filter(|r| r.set == set).collect()
 }
 
 fn start_together(searcher: &Searcher, query: &str) -> Vec<String> {
@@ -79,8 +81,8 @@ fn report(searcher: &Searcher, rows: &[Row]) -> String {
         .join("\n")
 }
 
-fn assert_floor(tune: bool, precision: f64, with_fit: usize) {
-    let rows = split(tune);
+fn assert_floor(set: &str, precision: f64, with_fit: usize) {
+    let rows = split(set);
     let searcher = bundled_searcher();
     let got = measure(searcher, &rows);
     let shown = format!(
@@ -99,13 +101,15 @@ fn assert_floor(tune: bool, precision: f64, with_fit: usize) {
 }
 
 #[test]
-fn the_fixture_holds_30_labelled_queries_split_15_and_15() {
+fn the_fixture_holds_45_labelled_queries_in_3_sets_of_15() {
     let all = rows();
-    assert_eq!(all.len(), 30);
+    assert_eq!(all.len(), 45);
     assert!(all
         .iter()
         .all(|r| !r.query.is_empty() && (1..=4).contains(&r.fits.len())));
-    assert_eq!(all.iter().filter(|r| r.tune).count(), 15);
+    for set in SETS {
+        assert_eq!(split(set).len(), 15, "{set}");
+    }
     let roster = Roster::builtin().unwrap();
     for name in all.iter().flat_map(|r| &r.fits) {
         assert!(roster.get(name).is_some(), "{name} is not a teammate");
@@ -114,10 +118,15 @@ fn the_fixture_holds_30_labelled_queries_split_15_and_15() {
 
 #[test]
 fn start_together_meets_the_floor_on_the_tune_queries() {
-    assert_floor(true, 0.5, 12);
+    assert_floor("tune", 0.78, 13);
+}
+
+#[test]
+fn start_together_meets_the_floor_on_the_added_tune_queries() {
+    assert_floor("added", 0.24, 5);
 }
 
 #[test]
 fn start_together_meets_the_floor_on_the_holdout_queries() {
-    assert_floor(false, 0.3, 9);
+    assert_floor("holdout", 0.3, 9);
 }

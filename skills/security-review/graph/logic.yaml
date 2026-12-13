@@ -40,6 +40,10 @@ triggers:
     when: "a worker meets a material question that blocks 1 dependent action"
     depth: 1
     source: {file: SKILL.md, section: Worker coordination}
+  - phrase: "harden an HTTP server, a parser or another trust boundary"
+    when: "the task must make code safe against hostile input"
+    depth: 1
+    source: {file: SKILL.md, section: Security Review}
 skill_links:
   - type: similar_to
     target: code-review

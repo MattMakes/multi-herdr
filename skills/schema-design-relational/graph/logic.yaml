@@ -62,6 +62,10 @@ triggers:
     when: "the engineer wants a complete example of a pass through the steps"
     depth: 2
     source: {file: references/worked-example.md, section: Worked example}
+  - phrase: "build a SQLite store or add a table"
+    when: "the task adds tables to a relational store"
+    depth: 1
+    source: {file: SKILL.md, section: "2. When to use, and when not"}
 skill_links:
   - type: depends_on
     class: gating

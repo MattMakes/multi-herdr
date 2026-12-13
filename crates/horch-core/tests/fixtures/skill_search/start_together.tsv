@@ -28,3 +28,18 @@ Improve visual taste of the UI	design-critic designer design-director	tune
 Design a relational schema for orders and invoices	database-dojo opus-architect backend-developer	tune
 Renaming columns of a large table without downtime	backend-developer database-dojo	holdout
 Trace an endpoint from the request to the job queue	researcher opus-architect	holdout
+Run cargo mutants on the skill graph files and kill each real survivor	mutation-test-engineer rust-qa-engineer	added
+Find and fix the cause of a flaky terminal driver test	opus-hardening root-cause-auditor qa-engineer sonnet-bugfix	added
+Fix the telemetry page that can stay blank on the first load	frontend-developer sonnet-bugfix	added
+Review and harden the new HTTP layer of the telemetry server	opus-hardening codex-reviewer rust-reviewer	added
+Build Observatory Skill Graph web view and node --test UI suite	frontend-developer qa-engineer	added
+Expose GET /api/skill-graph/* endpoints on the telemetry HTTP server	backend-developer rust-developer	added
+Refactor the balance engine (`lib/balance.mjs`) and the balance table (`lib/render/page/balance.mjs`) to the strict complexity default	refactor-guru	added
+Make the findability check and skill search use less CPU	rust-developer	added
+Add hermetic `horch-e2e` fake-harness DDD Gate 1 test	rust-qa-engineer qa-engineer	added
+Add creative flag to teammate schema and mark creative personas	sonnet-feature	added
+Find and remove the 2 causes of the red gate and red CI after the merge of main	root-cause-auditor sonnet-bugfix	added
+Remove the time-bound tests, the tests of a test double and the test that never ran	mutation-test-engineer rust-qa-engineer qa-engineer	added
+Add task-ledger memory opt-in column and creative work kind	rust-developer backend-developer database-dojo	added
+Build core skill_graph module, validator, gap report engine, and graph CLI	rust-developer opus-domain	added
+The build of horch-core runs its build script again when a skill or teammate file is deleted	rust-developer root-cause-auditor sonnet-bugfix	added

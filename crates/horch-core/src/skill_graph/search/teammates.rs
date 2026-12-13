@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::graph::{LinkType, SkillGraph, TeammateLink, TeammateNode};
 use super::super::schema::teammate_node;
-use super::index::{Corpus, Doc, Field};
+use super::index::{domain_of, Corpus, Doc, Field};
 use super::params::{
     link_weight, ELIGIBLE_IDENTITY_WORDS, FALLBACKS, PERSONA_SCALE, PROJECT_BOOST,
-    START_TOGETHER_IDENTITY_WORDS, START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS,
-    TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED, WHEN_UNMATCHED,
+    QUERY_SHARE_EXPONENT, START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS,
+    TEAMMATE_TEXT_WEIGHT, UNNAMED_DOMAIN_FACTOR, WHEN_MATCHED, WHEN_UNMATCHED,
 };
 use super::score::{text_match, TextMatch};
 use super::tokenize::Query;
@@ -112,26 +112,33 @@ pub(super) fn seeds(
         .as_deref()
         .map(|name| (name, strongest_links(graph, name)));
     let touched = corpus.touched(query);
+    let mut unnamed = corpus.domains();
+    unnamed.retain(|domain| !query.sequence.iter().any(|w| w == domain));
     let mut out = BTreeMap::new();
     for ((id, doc), touched) in corpus.docs.iter().zip(touched) {
         let mut s = Scored::default();
         if touched {
             s.text = text_match(corpus, doc, query, detail);
         }
-        s.components.lexical = s.text.words;
-        s.components.specificity = s.text.phrases;
-        if let Some((name, link)) = persona
+        let project = request
+            .project
             .as_ref()
-            .and_then(|(name, links)| links.get(id.as_str()).map(|l| (name, l)))
-        {
+            .and_then(|facts| project_glob(graph, id, facts));
+        let mut factor = s.text.query_share.powf(QUERY_SHARE_EXPONENT);
+        let link = persona
+            .as_ref()
+            .and_then(|(name, links)| links.get(id.as_str()).map(|l| (name, l)));
+        let in_scope = project.is_some() || link.is_some();
+        if !in_scope && unnamed.contains(domain_of(id)) {
+            factor *= UNNAMED_DOMAIN_FACTOR;
+        }
+        s.components.lexical = factor * s.text.words;
+        s.components.specificity = factor * s.text.phrases;
+        if let Some((name, link)) = link {
             s.components.persona = link_weight(link.link_type) * PERSONA_SCALE;
             s.persona = Some(format!("persona {name} {}", link_type_name(link.link_type)));
         }
-        if let Some(glob) = request
-            .project
-            .as_ref()
-            .and_then(|facts| project_glob(graph, id, facts))
-        {
+        if let Some(glob) = project {
             s.components.project = PROJECT_BOOST;
             s.project = Some(format!("project matches {glob}"));
         }
@@ -156,8 +163,7 @@ fn matched_condition<'l>(
         LinkWhenPredicate::TicketKeyword(text) | LinkWhenPredicate::Event(text) => {
             query.holds_all(text)
         }
-        LinkWhenPredicate::Phase(phase) => query.words.contains(phase.as_str()),
-        LinkWhenPredicate::Always => true,
+        LinkWhenPredicate::Phase(_) | LinkWhenPredicate::Always => false,
     };
     matched.then_some(match predicate {
         LinkWhenPredicate::FileGlob(text)
@@ -168,20 +174,23 @@ fn matched_condition<'l>(
     })
 }
 
+fn always_holds(predicate: &LinkWhenPredicate) -> bool {
+    matches!(
+        predicate,
+        LinkWhenPredicate::Phase(_) | LinkWhenPredicate::Always
+    )
+}
+
 fn when_state<'l>(
     link: &'l TeammateLink,
     query: &Query,
     project: Option<&ProjectFacts>,
 ) -> WhenState<'l> {
-    let mut conditions = link
-        .when
-        .iter()
-        .filter(|p| **p != LinkWhenPredicate::Always)
-        .peekable();
-    if conditions.peek().is_none() {
+    if link.when.is_empty() || link.when.iter().any(always_holds) {
         return WhenState::Unconditional;
     }
-    conditions
+    link.when
+        .iter()
         .find_map(|p| matched_condition(p, query, project))
         .map_or(WhenState::Unmatched, WhenState::Matched)
 }
@@ -272,6 +281,11 @@ fn identity_words(doc: &Doc, query: &Query) -> usize {
             })
         })
         .count()
+}
+
+fn identity_share(r: &Ranking, name: &str) -> f64 {
+    let named = identity_words(&r.corpus.docs[name], r.query);
+    named as f64 / r.query.ids.words.len().max(1) as f64
 }
 
 fn class_of(eligible_link: bool, identity_words: usize) -> TeammateClass {
@@ -371,31 +385,26 @@ fn gating_skills<'g>(r: &Ranking<'g>, name: &'g str) -> BTreeSet<&'g str> {
         .collect()
 }
 
-fn names_the_work(r: &Ranking, name: &str) -> bool {
-    r.corpus
-        .docs
-        .get(name)
-        .is_some_and(|doc| identity_words(doc, r.query) >= START_TOGETHER_IDENTITY_WORDS)
-}
-
 fn start_together(r: &Ranking, ranked: &[TeammateHit]) -> Vec<String> {
-    let eligible: Vec<&TeammateHit> = ranked
+    let mut fits: Vec<(&str, f64)> = ranked
         .iter()
         .filter(|h| h.class == Some(TeammateClass::Eligible))
+        .map(|h| {
+            (
+                h.name.as_str(),
+                h.score * identity_share(r, &h.name).powf(QUERY_SHARE_EXPONENT),
+            )
+        })
+        .filter(|(_, fit)| *fit > 0.0)
         .collect();
-    let Some(first) = eligible.first() else {
-        return Vec::new();
-    };
-    let floor = START_TOGETHER_SHARE * first.score;
+    fits.sort_by(by_score(|f: &(&str, f64)| f.1, |f| f.0));
+    let floor = fits.first().map_or(0.0, |f| START_TOGETHER_SHARE * f.1);
     let mut kept: Vec<(&str, BTreeSet<&str>)> = Vec::new();
-    for hit in eligible.iter().take_while(|h| h.score >= floor) {
-        if !names_the_work(r, &hit.name) {
-            continue;
-        }
-        let gating = gating_skills(r, &hit.name);
+    for (name, _) in fits.iter().take_while(|f| f.1 >= floor) {
+        let gating = gating_skills(r, name);
         let same_job = !gating.is_empty() && kept.iter().any(|(_, links)| *links == gating);
         if !same_job {
-            kept.push((&hit.name, gating));
+            kept.push((name, gating));
         }
     }
     kept.into_iter()

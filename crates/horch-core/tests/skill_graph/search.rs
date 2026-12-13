@@ -541,6 +541,94 @@ fn a_file_glob_a_phase_or_always_on_a_teammate_link_adds_no_search_text() {
     }
 }
 
+#[test]
+fn a_phase_on_a_teammate_link_is_met_and_reads_no_query_word() {
+    let f = Fixture::new();
+    f.described("aa-pantry", "Plain pantry text.", None);
+    f.teammate("free-dev", "skills: [aa-pantry]\n");
+    f.teammate(
+        "phase-dev",
+        "skills: [aa-pantry]\nskill_links:\n  aa-pantry:\n    when: [{phase: validation}]\n",
+    );
+    for query in ["pantry", "pantry validation"] {
+        let response = f.query(query);
+        let score = |name: &str| {
+            response
+                .teammates
+                .iter()
+                .find(|t| t.name == name)
+                .unwrap()
+                .score
+        };
+        assert_eq!(score("phase-dev"), score("free-dev"), "{query}");
+    }
+}
+
+#[test]
+fn a_skill_that_explains_more_of_the_query_outranks_1_word_held_often() {
+    let f = Fixture::new();
+    f.described("aa-grove", "Papaya papaya papaya papaya.", None);
+    f.described(
+        "bb-basket",
+        "Mango kiwi and other plain text for the long shelf.",
+        None,
+    );
+    f.described("cc-mango", "Mango plain text.", None);
+    f.described("dd-kiwi", "Kiwi plain text.", None);
+    fillers(&f, 6, "Plain plain text.");
+    let response = f.query("papaya mango kiwi lemon");
+    assert_eq!(ids(&response)[0], "bb-basket", "{:?}", response.skills);
+}
+
+fn domain_fixture() -> Fixture {
+    let f = Fixture::new();
+    for id in ["orchard-a", "orchard-b", "orchard-c", "orchard-d"] {
+        f.described(id, "Plain filler text here.", None);
+    }
+    f.described("orchard-press", "Press the fruit.", None);
+    f.described("zz-press", "Press the fruit.", None);
+    f.teammate(
+        "orchard-dev",
+        "skills_when:\n  \"*.orchard\": [orchard-press]\n",
+    );
+    f
+}
+
+#[test]
+fn a_skill_of_a_domain_that_the_query_does_not_name_ranks_below_its_equal() {
+    let f = domain_fixture();
+    assert_eq!(ids(&f.query("press fruit")), ["zz-press", "orchard-press"]);
+    assert_eq!(ids(&f.query("press orchard fruit"))[0], "orchard-press");
+}
+
+#[test]
+fn a_skill_that_the_persona_links_keeps_its_text_score() {
+    let f = domain_fixture();
+    f.teammate("press-dev", "skills: [orchard-press]\n");
+    let mut request = SearchRequest::new("press fruit");
+    request.persona = Some("press-dev".into());
+    let response = f.search(&request);
+    assert_eq!(
+        hit(&response, "orchard-press").components.lexical,
+        hit(&response, "zz-press").components.lexical
+    );
+}
+
+#[test]
+fn a_skill_of_the_domain_of_the_project_keeps_its_text_score() {
+    let f = domain_fixture();
+    let mut request = SearchRequest::new("press fruit");
+    let outside = f.search(&request);
+    request.project = Some(ProjectFacts::from_names(["farm.orchard"]));
+    let inside = f.search(&request);
+    let lexical = |r: &SearchResponse| hit(r, "orchard-press").components.lexical;
+    assert!(lexical(&inside) > lexical(&outside), "{inside:?}");
+    assert_eq!(
+        lexical(&inside),
+        hit(&inside, "zz-press").components.lexical
+    );
+}
+
 fn rarity_fixture() -> Fixture {
     let f = Fixture::new();
     f.described("aardvark", "Papaya plain text.", None);

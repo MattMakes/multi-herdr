@@ -9,6 +9,7 @@ struct Ticket {
     title: String,
     skills: Vec<String>,
     persona: Option<String>,
+    holdout: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -36,31 +37,23 @@ fn tickets() -> Vec<Ticket> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/skill_search/tickets.tsv");
     let text = std::fs::read_to_string(path).unwrap();
-    let mut rows: Vec<Ticket> = text.lines().map(parse_row).collect();
-    rows.sort_by(|a, b| a.title.cmp(&b.title));
-    rows
+    text.lines().map(parse_row).collect()
 }
 
 fn parse_row(line: &str) -> Ticket {
     let cols: Vec<&str> = line.split('\t').collect();
-    assert_eq!(cols.len(), 3, "{line}");
+    assert_eq!(cols.len(), 4, "{line}");
+    assert!(cols[3] == "tune" || cols[3] == "holdout", "{line}");
     Ticket {
         title: cols[0].to_owned(),
         skills: cols[1].split(' ').map(str::to_owned).collect(),
         persona: (cols[2] != "-").then(|| cols[2].to_owned()),
+        holdout: cols[3] == "holdout",
     }
 }
 
 fn split(rows: Vec<Ticket>) -> (Vec<Ticket>, Vec<Ticket>) {
-    let (mut tuning, mut holdout) = (Vec::new(), Vec::new());
-    for (i, row) in rows.into_iter().enumerate() {
-        if i % 2 == 0 {
-            tuning.push(row);
-        } else {
-            holdout.push(row);
-        }
-    }
-    (tuning, holdout)
+    rows.into_iter().partition(|t| !t.holdout)
 }
 
 fn repository_facts() -> ProjectFacts {
@@ -166,15 +159,15 @@ fn assert_floor(set: &str, got: Rates, floor: Floor) {
 }
 
 #[test]
-fn the_fixture_holds_40_labelled_titles_split_20_and_20() {
+fn the_fixture_holds_81_labelled_titles_61_to_tune_and_20_held_out() {
     let rows = tickets();
-    assert_eq!(rows.len(), 40);
+    assert_eq!(rows.len(), 81);
     assert!(rows
         .iter()
         .all(|t| !t.skills.is_empty() && !t.title.is_empty()));
-    assert_eq!(rows.iter().filter(|t| t.persona.is_some()).count(), 39);
+    assert_eq!(rows.iter().filter(|t| t.persona.is_some()).count(), 78);
     let (tuning, holdout) = split(rows);
-    assert_eq!((tuning.len(), holdout.len()), (20, 20));
+    assert_eq!((tuning.len(), holdout.len()), (61, 20));
 }
 
 #[test]
@@ -182,11 +175,11 @@ fn search_rank_meets_the_floor_on_the_tuning_titles() {
     let (tuning, _) = split(tickets());
     let got = rates(bundled_searcher(), &tuning);
     let floor = Floor {
-        top1: 6,
-        top3: 6,
-        top5: 6,
-        precision: 0.5,
-        persona_top3: 4,
+        top1: 28,
+        top3: 40,
+        top5: 45,
+        precision: 0.74,
+        persona_top3: 20,
     };
     assert_floor("tuning", got, floor);
 }

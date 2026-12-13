@@ -29,6 +29,14 @@ triggers:
     when: "the behavior under test is asynchronous or time-based"
     depth: 1
     source: {file: SKILL.md, section: Tdd}
+  - phrase: "implement or add a feature, command, endpoint, field or rule"
+    when: "a ticket asks for new behavior in code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fix a defect with a failing test first"
+    when: "a ticket names a defect in code and the fix needs a test"
+    depth: 0
+    source: {file: SKILL.md}
 skill_links:
   - type: composes_with
     target: check
