@@ -13,6 +13,13 @@
   `tailwind.config.*`, `components.json` or `DESIGN.md`;
   `landing-page-builder` loads `web-platform-guides` only in a project with
   an `*.html` file at its root. The graph recipe defines each finding code.
+- 13 bundled Unreal skills (ue-mass-entity, ue-materials-rendering, ue-mover,
+  ue-networking-replication, ue-niagara-effects, ue-physics-collision,
+  ue-procedural-generation, ue-project-context, ue-sequencer-cinematics,
+  ue-state-trees, ue-testing-debugging, ue-ui-umg-slate,
+  ue-world-level-streaming) fix their skill graph findings: new Verify steps
+  that send the build to `ue-build-verify`, handoff lines for each Related
+  Skill, missing routing rows, and triggers for deep reference sections.
 - `horch skills graph check` exempts a skill from the orchestrator side of
   findability when each teammate that links it has `offered: false`. Every
   bundled skill and built-in teammate is now findable: new triggers for
