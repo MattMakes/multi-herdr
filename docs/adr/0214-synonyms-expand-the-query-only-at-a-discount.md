@@ -11,6 +11,12 @@ a word that the corpus itself holds, so "rendering" becomes "render" and
 and are still wrong, such as "missing" and "miss". A skill id is matched
 whole before folding.
 
+A stem also has a minimum length: 2 letters for "-s" and "-ies", 3 letters for
+"-es", "-ing" and "-ed". The corpus holds single letters, so without the
+minimum "red" became "r" and a title about a red gate matched each text with
+the word "r". A minimum is a rule for each such word. The exception list would
+need a line for each one.
+
 **Synonym groups.** A group is 2 or more terms that mean the same thing, such
 as `sfx` and `sound effect`. A term is 1 word or a phrase, and it belongs to
 at most 1 group. Synonyms expand the query only. The index holds each

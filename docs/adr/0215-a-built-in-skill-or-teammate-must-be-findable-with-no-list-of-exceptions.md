@@ -1,4 +1,4 @@
-# A built-in skill or teammate must be findable, and the baseline of misses only shrinks
+# A built-in skill or teammate must be findable, with no list of exceptions
 
 A skill or a teammate is findable when search returns it for its own cues.
 The check is `crates/horch-core/src/skill_graph/search/findability.rs`. It
@@ -55,13 +55,14 @@ wrong thing. The rule comes from the graph, so it also covers the names of
 `ORCHESTRATOR_ONLY_SKILLS`, and the check does not read that list. A skill
 with 1 offered linker is not exempt: search must return that teammate.
 
-## Baseline
+## No list of exceptions
 
-The built-in items that missed on the day the check landed are listed in
-`crates/horch-core/tests/fixtures/skill_graph/findability_baseline.txt`. The
-bundled completeness test fails on a built-in miss outside the list, and also
-fails when a listed item passes. The list can only shrink. This is the pattern
-of the comment baseline.
+The bundled completeness test fails on each built-in miss. The check started
+with a baseline file of known misses that could only shrink. The list became
+empty, and an empty list that each reader must check is dead weight, so the
+file and its code are deleted. A change to a ranking rule can make an item that
+is not part of the change miss. The fix is a better cue or a better rule, not a
+line in a list.
 
 ## Parameters
 

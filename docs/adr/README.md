@@ -21,9 +21,9 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0206](0206-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md) Step maps are delivered and measured before any finish gate exists
 - [0211](0211-search-ranks-with-bm25-in-memory-and-commits-no-index.md) Search ranks with BM25 in memory and commits no index
 - [0212](0212-teammate-eligibility-reads-roster-facts-only-and-never-quota.md) Teammate eligibility reads roster facts only and never quota
-- [0213](0213-the-confident-match-rule-is-relative-to-the-next-hit.md) The confident-match rule is relative to the next hit, not a fixed score
+- [0213](0213-the-confident-match-rule-is-relative-to-the-next-hit.md) The confident-match rule is relative to the other hits, not a fixed score
 - [0214](0214-synonyms-expand-the-query-only-at-a-discount.md) Synonyms expand the query only, at a discount
-- [0215](0215-a-built-in-skill-or-teammate-must-be-findable-and-the-baseline-of-misses-only-shrinks.md) A built-in skill or teammate must be findable, and the baseline of misses only shrinks
+- [0215](0215-a-built-in-skill-or-teammate-must-be-findable-with-no-list-of-exceptions.md) A built-in skill or teammate must be findable, with no list of exceptions
 - [0216](0216-validation-skills-for-this-repository-are-project-skills-not-bundled-skills.md) Validation skills for this repository are project skills, not bundled skills
 - [0217](0217-units-of-the-skill-graph-are-shaped-by-mutation-testing.md) Units of the skill graph are shaped by mutation testing
 - [0218](0218-teammate-search-names-the-teammates-to-start-together-by-a-share-of-the-first-score.md) Teammate search names the teammates to start together by a share of the first score

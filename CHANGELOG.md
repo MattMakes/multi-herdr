@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- `horch skills search`, `horch teammates search` and `LOAD FIRST` find the
+  right skill more often: a skill that explains more of the query ranks
+  higher, skills of a domain that the query does not name rank lower, a `phase`
+  condition of a link no longer reads a query word, and 11 bundled skills have
+  new trigger cues.
 - 24 bundled skills (list K13: `addictive-game-design-review` to
   `patch-around-audit`) fix each logic-graph finding and graph warning:
   steps that had no check or no trigger, references to files that are not

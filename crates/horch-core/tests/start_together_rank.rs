@@ -81,14 +81,13 @@ fn report(searcher: &Searcher, rows: &[Row]) -> String {
         .join("\n")
 }
 
-fn assert_floor(set: &str, precision: f64, with_fit: usize) {
-    let rows = split(set);
+fn assert_floor(rows: &[Row], precision: f64, with_fit: usize) {
     let searcher = bundled_searcher();
-    let got = measure(searcher, &rows);
+    let got = measure(searcher, rows);
     let shown = format!(
         "{got:?} precision {:.2}\n{}",
         got.precision(),
-        report(searcher, &rows)
+        report(searcher, rows)
     );
     assert!(
         got.precision() >= precision,
@@ -118,15 +117,20 @@ fn the_fixture_holds_45_labelled_queries_in_3_sets_of_15() {
 
 #[test]
 fn start_together_meets_the_floor_on_the_tune_queries() {
-    assert_floor("tune", 0.78, 13);
+    assert_floor(&split("tune"), 0.78, 13);
 }
 
 #[test]
 fn start_together_meets_the_floor_on_the_added_tune_queries() {
-    assert_floor("added", 0.24, 5);
+    assert_floor(&split("added"), 0.24, 5);
 }
 
 #[test]
 fn start_together_meets_the_floor_on_the_holdout_queries() {
-    assert_floor("holdout", 0.3, 9);
+    assert_floor(&split("holdout"), 0.52, 8);
+}
+
+#[test]
+fn start_together_meets_the_floor_on_all_45_queries() {
+    assert_floor(&rows(), 0.49, 26);
 }

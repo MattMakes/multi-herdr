@@ -39,6 +39,21 @@ The values are starting points. The golden query set
   type, so a new type does not compile until it has a weight.
 - **`WHEN_MATCHED` = 1.5 and `WHEN_UNMATCHED` = 0.5.** A link whose `when`
   matches the request counts more. A link with no condition has the factor 1.0.
+  A link that lists a `phase` or `always` has no condition either: the phase is
+  a fact about the teammate, not a word of the query. Before this rule the word
+  "validation" in a title tripled the links of a reviewer whose links list
+  `phase: validation`, and a title without the word halved them.
+- **`QUERY_SHARE_EXPONENT` = 0.7.** The text score of a skill is multiplied by
+  the share of the query that the skill holds, to this power. The share counts
+  each word by its rarity, and a synonym match counts as held. Without it, 1
+  rare word in a long skill outranks a skill that explains most of the title.
+- **`UNNAMED_DOMAIN_FACTOR` = 0.5 and `DOMAIN_MIN_SKILLS` = 4.** A domain is
+  the first part of an id that 4 or more skills share, such as `godot` or
+  `blender`. When the query does not name the domain, no link condition of the
+  skill matches the project and the persona of the request has no link to the
+  skill, the text score of the skill is halved. These
+  skills hold many generic words ("build", "scene", "export") and won titles
+  that have nothing to do with the domain.
 - **`PERSONA_SCALE` = 0.5 and `PROJECT_BOOST` = 5.0.** These were 0.5 and
   0.5 for the old score range. The project boost was set again on the golden
   query set for the BM25 range.
@@ -50,6 +65,29 @@ The values are starting points. The golden query set
   from a skill to its prerequisite, and half back from the prerequisite to
   the skill that builds on it. A prerequisite is needed; the skill that
   builds on it is only near the topic.
+
+## What each rule gained
+
+Measured on the 61 `tune` titles of `tickets.tsv`, each rule added to the ones
+above it. The cue text of the skills was fixed first, because a missing cue
+explained more misses than every rule together.
+
+| step | top 1 / 3 / 5 | `LOAD FIRST` precision | persona top 3 | golden misses |
+|---|---|---|---|---|
+| before | 14 / 24 / 26 | 11 of 32 | 12 | g03, g04 |
+| new cues in 11 skill graphs | 26 / 34 / 38 | 0.55 | not measured | g03 |
+| all rules of this record | 28 / 40 / 45 | 20 of 27 | 20 | none |
+
+The last row also holds the folding rule of
+[ADR 0214](0214-synonyms-expand-the-query-only-at-a-discount.md) and the
+`LOAD FIRST` rule of
+[ADR 0213](0213-the-confident-match-rule-is-relative-to-the-next-hit.md).
+
+Values tried and not taken: a share exponent of 0.5 (top 3 is 1 higher, the
+`LOAD FIRST` precision is lower) and 1.0 (top 3 falls to 36), a domain factor of
+0.3 (5 built-in items are no longer findable), a project boost limited by the
+text score, a lower cap on the graph part, and a domain factor on teammates.
+None of them gained on the `tune` rows without a loss.
 
 ## Consequences
 

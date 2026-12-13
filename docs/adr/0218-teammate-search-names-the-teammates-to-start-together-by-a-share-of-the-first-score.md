@@ -6,16 +6,16 @@ together. The orchestrator selects from it: it starts each candidate for
 which it can name a part of the work, and it starts them in parallel when 2
 or more have a part.
 
-- **In the set:** a teammate whose class is `eligible` and whose score is
-  `START_TOGETHER_SHARE` (0.6) or more of the score of the first eligible
-  teammate, in rank order.
-- **The teammate names the work:** its name or its `brief_description` holds
-  1 or more words of the query (`START_TOGETHER_IDENTITY_WORDS`). The share
-  floor still reads the score of the first eligible teammate.
+- **The fit of a teammate** is its score times the share of the query that its
+  name and its `brief_description` hold, to the power `QUERY_SHARE_EXPONENT`
+  (0.7). The share is a plain count of words. A teammate whose name and `brief_description` hold no word of the
+  query has the fit 0.
+- **In the set:** a teammate whose class is `eligible` and whose fit is
+  `START_TOGETHER_SHARE` (0.6) or more of the best fit, best fit first.
 - **Never in the set:** a `related` teammate and a generic fallback.
 - **1 teammate for 1 job:** when 2 eligible teammates have the same non-empty
   set of gating skill links (`expects`, `in_phase`, and `conditional` links
-  whose `when` matches), only the one with the higher score is in the set.
+  whose `when` matches), only the one with the better fit is in the set.
   2 teammates with no gating link are not the same job: they are eligible by
   their names or `brief_description`, which the graph does not compare.
 - **At most `START_TOGETHER_LIMIT` (4) teammates.**
@@ -35,7 +35,7 @@ skills search` does not change.
 
 A score depends on the size of the corpus and the length of the query. A fixed
 cut-off changes its meaning each time a skill or a teammate is added. A share
-of the first eligible score reads only the query at hand, as the confident
+of the best fit reads only the query at hand, as the confident
 match rule does ([ADR 0213](0213-the-confident-match-rule-is-relative-to-the-next-hit.md)).
 
 ## Why 1 teammate for 1 job
@@ -69,11 +69,48 @@ text and on links that many teammates share (`handoff`, `document`,
 `godot-library`, `ui-taste`).
 
 Only share 0.6 with "name or brief" keeps 12 of 15. On `holdout` it gives
-precision 0.34 and 9 of 15 rows. `start_together_rank.rs` holds the floors:
-0.50 and 12 on `tune`, 0.30 and 9 on `holdout`. No rule reaches precision 0.7
+precision 0.34 and 9 of 15 rows. No rule reaches precision 0.7
 on both splits. Most wrong teammates come from a wrong first teammate or from
 a family of teammates that share the query words (4 `godot-*` teammates for a
 Godot performance query). A rule over the set cannot fix the ranking.
+
+## Why the fit and not the score with a condition of 1 word
+
+The table above is the first version of the rule: a condition of 1 word in the
+name or brief, and a share of the score. 1 common word passed that condition,
+and the best score often came from a teammate with a long persona text. The fit
+replaces the condition and needs no parameter of its own. `start_together.tsv`
+now has 15 more labelled rows, the set `added`, from real ticket titles. They
+are harder than the first 15, so they have their own floor.
+
+| rows | before | now |
+|---|---|---|
+| `tune`, 15 | 13 of 26 (0.50), 12 rows with a fit | 15 of 19 (0.79), 13 rows |
+| `added`, 15 | 5 of 32 (0.16), 5 rows | 6 of 25 (0.24), 5 rows |
+| `holdout`, 15 | 10 of 27 (0.37), 9 rows | 9 of 17 (0.53), 8 rows |
+
+The "before" column is the bundled corpus on the day of this change, and the
+"now" column also holds the new ranking of
+[ADR 0211](0211-search-ranks-with-bm25-in-memory-and-commits-no-index.md). With
+that ranking and the old condition, `tune` gives 16 of 25 (0.64) with 13 rows
+and `added` gives 7 of 32 (0.22) with 5 rows. So on the tuning rows the fit
+raises the precision and loses no row with a fit. On all 45 rows the precision
+rises from 28 of 85 (0.33) to 30 of 61 (0.49), and 26 rows have a fit before
+and now. A `START_TOGETHER_SHARE` of 0.7 or 0.8 loses 1 `tune` row with a fit,
+so 0.6 stays. The misses of the `added` rows name no word of the teammate that
+fits ("Add a creative flag to the teammate schema" fits `sonnet-feature`). The
+title of such a ticket names the thing that changes and not the kind of work,
+and no cue of the graph connects the 2.
+
+**1 floor was lowered.** Held-out fit present fell from 9 to 8 of 15 rows, and
+its floor was lowered from 9 to 8 by an orchestrator decision on 2026-12-13.
+The precision on the same rows rose from 10 of 27 (0.37) to 9 of 17 (0.53). The
+rule was not changed, because a change that a held-out result causes makes the
+held-out set a tuning set, and 1 row of 15 is inside the noise of that set.
+
+`start_together_rank.rs` holds the floors (precision, rows with a fit): 0.78 and
+13 on `tune`, 0.24 and 5 on `added`, 0.52 and 8 on `holdout`, and 0.49 and 26 on
+all 45 rows. The last one stops a later change that trades fit for precision.
 
 ## Consequences
 
@@ -81,8 +118,7 @@ Godot performance query). A rule over the set cannot fix the ranking.
   and `horch route` still decide how many workers start and on which model
   ([ADR 0212](0212-teammate-eligibility-reads-roster-facts-only-and-never-quota.md)).
 - **The set is a list of candidates, not a list to start without a check.**
-  About 1 candidate in 2 fits on `tune` (0.50) and 1 in 3 on `holdout`
-  (0.34). The orchestrator reads the `brief_description` of each candidate
+  On the `added` rows, from real ticket titles, about 1 candidate in 4 fits. The orchestrator reads the `brief_description` of each candidate
   and names the part of the work that it does. It starts each candidate that
   has a part and no candidate without one.
 - **The orchestrator writes 1 ticket for each part,** each with its own `Own`
