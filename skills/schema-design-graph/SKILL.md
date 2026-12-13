@@ -26,13 +26,13 @@ Do not use it for:
 ## Two modes
 
 - **A person is in the session.** Ask the person. Ask 1 question at a time. Wait for the answer before the next question.
-- **A fleet worker with no person.** Answer each question from the brief, the spec and the code first. Send the questions that stay open to the orchestrator in 1 message, each with your recommended answer. Record each question with no answer as an assumption, and continue.
+- **A fleet worker with no person.** Answer each question from the brief, the spec and the code first. Send the questions that stay open to the orchestrator in 1 message, each with your recommended answer (in a horch fleet: `horch tell orchestrator "<questions>"`). Do not wait for the reply. Record each question with no answer as an assumption, and continue. When a reply differs from an assumption, repeat steps 4 to 7 for the statements that the question names, and update the record.
 
 ## Step 1: fit check
 
 Read `references/fit.md`. Use what the request already says about the main queries.
 If another database type fits better, say so and stop. Name the type and the fit check (`F<n>`) that points to it.
-The sibling skills are `schema-design-relational` and `schema-design-nosql`, when they are available.
+The sibling skills are `schema-design-relational` and `schema-design-nosql`, when they are available. When the sibling skill is not available, still stop: give the database type and the `F<n>` statement as the result, and do not design that model with this skill.
 If a graph fits, record LPG or RDF, and the reason. F8 covers a choice that is still open.
 
 ## Step 2: read what exists
@@ -93,6 +93,7 @@ If a step needs downtime or a rewrite of all data, change the model and test aga
 Write the record from `references/data-model-record.md` into the project. Fill every section.
 Each answer names its source: the person, a file, or an assumption.
 List the citation ids that the record uses. `references/sources.md` holds 1 line per source.
+Check the record: it has the 8 `##` sections of the template, `grep -nE '<[a-z][a-z /-]*>' <record>` finds no template placeholder left, and `grep -n '<id>' references/*.md` finds each statement, question and source id that the record cites.
 In fleet mode, report the path of the record and the open questions to the orchestrator.
 
 ## Later

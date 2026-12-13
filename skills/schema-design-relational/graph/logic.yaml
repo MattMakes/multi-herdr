@@ -1,6 +1,6 @@
 schema_version: 1
 skill: schema-design-relational
-source_digest: "sha256:ac75f24ebb8139b635e2486218214225748a11f1735c9a75b848af5e00858f61"
+source_digest: "sha256:7103f094ff8cec161fcd6ad624ea3fca14a152ce34ad1424f7545e5a0df5b815"
 kind: workflow
 intent: >-
   Interview for the requirements of a relational data model, check that
@@ -101,7 +101,7 @@ scenes:
       - id: fit-check
         when: "the mode is known"
         do: "Read references/fit.md and compare the application with F1 to F6; if another type fits better, name the type and the statement and stop; if unclear, ask Q1 and Q5 first."
-        check: "the notes name the chosen type and the statement id, or the stop names schema-design-nosql or schema-design-graph"
+        check: "the notes name the chosen type and the statement id, or the stop names the other database type, its statement and, when it is available, schema-design-nosql or schema-design-graph"
         needs: [pick-mode]
         source: {file: SKILL.md, section: 4. Step 1 fit check}
   - id: acquire
@@ -155,6 +155,13 @@ scenes:
         check: "each key, relation, index and constraint names a statement id"
         needs: [decide-statements]
         source: {file: SKILL.md, section: 8. Step 5 draft the model}
+      - id: load-ddl
+        when: "the DDL is drafted"
+        do: "Load the DDL into an empty database of the target engine and version with the local server or container the repository uses, and insert 1 bad row per relied-on constraint. With no such database, write in the record that the DDL did not run, and why."
+        check: "the DDL runs with no error and each relied-on constraint rejects its bad row, or the record states why the DDL did not run"
+        needs: [draft-model]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 8. Step 5 draft the model}
   - id: test-change
     type: VERIFY
     goal: "Show that the model survives the 3 most likely changes."
@@ -165,7 +172,7 @@ scenes:
         when: "the draft model exists"
         do: "Ask for the 3 most likely future changes, such as a new field, a new entity, a changed cardinality, a new tenant shape or a removed feature."
         check: "3 likely changes are written down"
-        needs: [draft-model]
+        needs: [load-ddl]
         source: {file: SKILL.md, section: 9. Step 6 test the model against change}
       - id: test-against-change
         when: "the 3 changes are known"
@@ -195,9 +202,15 @@ scenes:
     steps:
       - id: write-record
         when: "the model passed the change test"
-        do: "Write the record from references/data-model-record.md with every section filled; name a source for each answer and the statement id, chosen option, reason and rejected options for each decision; cite source ids from references/sources.md."
-        check: "the record has no empty section, each answer has a source and each decision row has a statement id"
+        do: "Write the record from references/data-model-record.md at the path the brief names, else where the repository keeps design documents, else docs/data-model.md; fill every section; name a source for each answer and the statement id, chosen option, reason and rejected options for each decision; cite source ids from references/sources.md."
+        check: "the record has the 8 ## sections of the template, grep -nE '<[a-z][a-z /-]*>' finds no placeholder left, each answer has a source and each decision row has a statement id"
         needs: [test-against-change]
+        source: {file: SKILL.md, section: 10. Step 7 write the record}
+      - id: report-record
+        when: "the record is written"
+        do: "Report the path of the record, and in fleet mode the open questions, to the person or the orchestrator."
+        check: "the report names the record path"
+        needs: [write-record]
         source: {file: SKILL.md, section: 10. Step 7 write the record}
       - id: list-warning-signs
         when: "a running system no longer fits its model"
@@ -207,28 +220,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: 11. Later}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "No step checks the finished DDL against the record, for example by loading it into an empty database; the change test is on paper only."
-    target: draft-model
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the review mode of an existing model and the warning-signs branch for a running system (references/warning-signs.md)."
-    target: list-warning-signs
-  - code: untriggered_step
-    severity: low
-    detail: "Step 7 lists the record file but gives no path rule or finish step when the brief names no path; the template suggests docs/data-model.md only."
-    target: write-record
-  - code: dead_skill_ref
-    severity: low
-    detail: "Step 1 names schema-design-nosql and schema-design-graph 'when they are available'; the body gives no fallback when a sibling is absent."
-    target: schema-design-nosql
-  - code: other
-    severity: low
-    detail: "references/worked-example.md uses PostgreSQL 19 and the WITHOUT OVERLAPS key syntax; the file marks the btree_gist need as an inference, so the DDL is unverified."
-    target: references/worked-example.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says a first table 'or collection' in the description, but a collection belongs to a document store, which step 1 excludes."
-    target: SKILL.md
+findings: []

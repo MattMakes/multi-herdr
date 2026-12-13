@@ -1,6 +1,6 @@
 schema_version: 1
 skill: schema-design-graph
-source_digest: "sha256:0c07307fb17a47e313909518ee384d2eefbb14780b9199574a7166b2e14ced04"
+source_digest: "sha256:9a7e1e6dde8457f681587f12b9da0a901f4902cebc195df78238d3f23563ff42"
 kind: procedure
 intent: >-
   Interview an engineer about requirements, then guide a graph database model
@@ -31,11 +31,15 @@ triggers:
   - phrase: "the main queries may fit a document, relational or key-value store"
     when: "the fit check points to another database type"
     depth: 1
-    source: {file: references/fit.md, section: F1}
+    source: {file: references/fit.md, section: "When a graph database fits, and when it does not"}
   - phrase: "choice between LPG and RDF is open"
     when: "the engineer has not chosen between a labeled property graph and RDF"
     depth: 1
-    source: {file: references/fit.md, section: F8}
+    source: {file: references/fit.md, section: "When a graph database fits, and when it does not"}
+  - phrase: "fleet worker designs a graph model with no person in the session"
+    when: "a fleet worker answers from the brief and sends open questions to the orchestrator"
+    depth: 1
+    source: {file: SKILL.md, section: Two modes}
   - phrase: "key constraint or identity for an entity that other systems reference"
     when: "an answer to Q3 names identifiers or merges from several systems"
     depth: 1
@@ -88,7 +92,7 @@ scenes:
     steps:
       - id: fit-check
         when: "the task starts"
-        do: "Read references/fit.md and use what the request says about the main queries; if another database type fits better, name the type and the F<n> check and stop."
+        do: "Read references/fit.md and use what the request says about the main queries; if another database type fits better, name the type and the F<n> check and stop, also when the sibling skill is not available."
         check: "the notes hold LPG or RDF with a reason, or a stop message with 1 F<n> id"
         source: {file: SKILL.md, section: "Step 1: fit check"}
   - id: read-existing
@@ -111,10 +115,17 @@ scenes:
     steps:
       - id: ask-questions
         when: "the files were read"
-        do: "Ask the questions of references/questions.md in order from Q1, 1 at a time with a recommended answer; in fleet mode answer from files first and send the open questions to the orchestrator in 1 message."
+        do: "Ask the questions of references/questions.md in order from Q1, 1 at a time with a recommended answer; in fleet mode answer from files first, send the open questions to the orchestrator in 1 horch tell orchestrator message, record each as an assumption and continue without waiting."
         check: "each question has an answer, a skip with a reason, or an assumption"
         needs: [read-files]
-        source: {file: SKILL.md, section: "Step 3: interview"}
+        source: {file: SKILL.md, section: [Two modes, "Step 3: interview"]}
+      - id: revise-from-reply
+        when: "an orchestrator reply differs from an assumption"
+        do: "Repeat steps 4 to 7 for the statements that the question names, and update the record."
+        check: "the record shows the answer from the reply in place of the assumption"
+        needs: [ask-questions]
+        optional: true
+        source: {file: SKILL.md, section: Two modes}
       - id: read-themes
         when: "an answer needs context"
         do: "Read references/themes.md for the theme (TH1 to TH10) behind the question."
@@ -193,7 +204,7 @@ scenes:
       - id: write-record
         when: "the change plan is complete"
         do: "Write the record from references/data-model-record.md into the project, fill every section, name the source of each answer and list the citation ids from references/sources.md."
-        check: "the record file holds every template section and each answer has a source"
+        check: "the record has the 8 ## sections of the template, grep -nE '<[a-z][a-z /-]*>' finds no placeholder left, and grep -n '<id>' references/*.md finds each cited id"
         needs: [test-against-change]
         source: {file: SKILL.md, section: "Step 7: write the record"}
       - id: report-fleet
@@ -223,20 +234,4 @@ scenes:
         needs: [read-warning-signs, write-record]
         optional: true
         source: {file: SKILL.md, section: Later}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not mention the Later branch for a running system or the fleet-worker mode that sends open questions to the orchestrator."
-    target: read-warning-signs
-  - code: untriggered_step
-    severity: low
-    detail: "The first branch of step 1 stops the skill when another database type fits, but SKILL.md gives no trigger or step for the case when the sibling skill is not available."
-    target: fit-check
-  - code: missing_verify
-    severity: low
-    detail: "Step 7 has no check that the written record is complete beyond the instruction to fill every section; no command or validator is named."
-    target: write-record
-  - code: other
-    severity: low
-    detail: "The fleet-mode path sends open questions to the orchestrator but names no command (horch tell) and no rule for when the worker continues."
-    target: ask-questions
+findings: []

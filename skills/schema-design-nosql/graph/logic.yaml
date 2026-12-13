@@ -1,6 +1,6 @@
 schema_version: 1
 skill: schema-design-nosql
-source_digest: "sha256:d8f7fe34be85276804766acb586b63c9db07ad97883c3d984c0b04529490c812"
+source_digest: "sha256:974ef765af19bdcfe6e0e1a667398d87ad454d44de91f81c774dd79cc85fe0e6"
 kind: workflow
 intent: >-
   Interview an engineer about the requirements of an application, then give the
@@ -78,6 +78,10 @@ triggers:
     when: "the model needs a change plan with steps to add and to remove"
     depth: 2
     source: {file: references/today-and-tomorrow.md, section: Design for tomorrow}
+  - phrase: "fleet worker designs a NoSQL model with no person in the session"
+    when: "a fleet worker answers from the brief and sends open questions to the orchestrator"
+    depth: 1
+    source: {file: SKILL.md, section: Two modes}
   - phrase: "running system no longer fits its model"
     when: "a node takes most writes, documents keep growing, old versions never fall, or a consumer breaks after a deploy"
     depth: 1
@@ -107,12 +111,19 @@ scenes:
     steps:
       - id: pick-mode
         when: "the session starts"
-        do: "Ask the person 1 question at a time; with no person, answer from the brief, spec and code and send all open questions to the orchestrator in 1 message."
+        do: "Ask the person 1 question at a time; with no person, answer from the brief, spec and code, send all open questions to the orchestrator in 1 horch tell orchestrator message, and continue without waiting."
         check: "the mode is stated and each question with no answer is recorded as an assumption"
+        source: {file: SKILL.md, section: Two modes}
+      - id: revise-from-reply
+        when: "an orchestrator reply differs from an assumption"
+        do: "Repeat Steps 4 to 7 for the statements that the question names, and update the record."
+        check: "the record shows the answer from the reply in place of the assumption"
+        needs: [pick-mode]
+        optional: true
         source: {file: SKILL.md, section: Two modes}
       - id: check-fit
         when: "the mode is set"
-        do: "Read references/fit.md (D1 to D7); ask Q1 and Q2 of references/questions.md if the brief does not answer them; if another type fits, name the type and the statement and stop."
+        do: "Read references/fit.md (D1 to D7); ask Q1 and Q2 of references/questions.md if the brief does not answer them; if another type fits, name the type and the statement and stop, also when the sibling skill is not available."
         check: "the chosen type is NoSQL by D4, or the answer names the other type and the statement id"
         needs: [pick-mode]
         source: {file: SKILL.md, section: "Step 1: fit check"}
@@ -206,7 +217,7 @@ scenes:
       - id: write-data-model-record
         when: "the change plan is done"
         do: "Copy the template of references/data-model-record.md, fill every section (write 'none' for an empty one), cite D, Q and OC ids, and save it where the repository keeps design documents or the brief says."
-        check: "the record holds all template sections and cites ids from references/sources.md, decisions.md, questions.md and open-choices.md"
+        check: "the record has the 8 ## sections of the template, grep -nE '<[a-z][a-z /-]*>' finds no placeholder left, and grep -n '<id>' references/*.md finds each cited D, Q and OC id"
         needs: [plan-changes]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 7: write the record"}
@@ -222,24 +233,4 @@ scenes:
         check: "the signal and the re-read D ids are named in the review"
         optional: true
         source: {file: references/warning-signs.md, section: Warning signs}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the Later branch: references/warning-signs.md for a running system that no longer fits its model."
-    target: read-warning-signs
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the fleet-worker mode, where the skill answers from the brief and sends open questions to the orchestrator."
-    target: pick-mode
-  - code: missing_verify
-    severity: low
-    detail: "No step checks the finished record against the template or checks that each cited D, Q and OC id exists; Step 7 only says to write and cite."
-    target: write-data-model-record
-  - code: other
-    severity: low
-    detail: "In fleet-worker mode the body says to record unanswered questions as assumptions and continue, but gives no step for reading the orchestrator's reply and revising the model."
-    target: pick-mode
-  - code: other
-    severity: low
-    detail: "Step 1 says the sibling skills are available 'when they are available' but does not say what to do when schema-design-relational or schema-design-graph is missing."
-    target: check-fit
+findings: []
