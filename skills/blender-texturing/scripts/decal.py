@@ -26,23 +26,36 @@ def _lin(c):
     return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c[:3])
 
 
+def _image_texture(nt, bsdf, image):
+    tex = bx.node(nt, "TEX_IMAGE") or nt.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    tex.extension = "CLIP"  # no smeared border pixels
+    tex.location = bsdf.location.x - 320, bsdf.location.y
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+
+
+def _principled(nt):
+    bsdf = bx.node(nt, "BSDF_PRINCIPLED")
+    bsdf.inputs["Roughness"].default_value = 0.5
+    return bsdf
+
+
 def _material(name, image, color):
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     nt = mat.node_tree
-    bsdf = bx.node(nt, "BSDF_PRINCIPLED")
-    bsdf.inputs["Roughness"].default_value = 0.5
+    bsdf = _principled(nt)
     if image:
-        tex = bx.node(nt, "TEX_IMAGE") or nt.nodes.new("ShaderNodeTexImage")
-        tex.image = image
-        tex.extension = "CLIP"  # no smeared border pixels
-        tex.location = bsdf.location.x - 320, bsdf.location.y
-        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-        nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+        _image_texture(nt, bsdf, image)
     else:
         bsdf.inputs["Base Color"].default_value = (*_lin(color), 1.0)
+    _alpha_settings(mat)
+    return mat
+
+
+def _alpha_settings(mat):
     mat.surface_render_method = "DITHERED"  # sorts correctly in EEVEE; glTF exports alpha from the Alpha link
     mat.use_backface_culling = True
-    return mat
 
 
 def _gaps(ob, target):
