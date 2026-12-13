@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-pipeline-automation
-source_digest: "sha256:d79deac9c9f1f1bd248156cff1a5dc44c062e2ac005066451156528a00b2c1d5"
+source_digest: "sha256:6e178c32513b3edfb9cfcc7fbd371031f8c32fcf11c8df9f1f6ac7b958a9b416"
 kind: reference
 intent: >-
   Automate Blender 5.2 at scale via headless CLI flags, sharded batch jobs

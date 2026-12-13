@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import time
+from dataclasses import dataclass, field
 
 import bpy
 
@@ -106,64 +107,155 @@ def _out_dir(path):
     return d
 
 
-def _target(f, root, out_dir, ext, written):
+def _dst(f, root, out_dir, ext):
     rel = os.path.relpath(os.path.dirname(f), root) if root else ""
-    dst = os.path.normpath(os.path.join(out_dir, rel, os.path.splitext(os.path.basename(f))[0] + ext))
-    if dst == os.path.normpath(f):
-        raise ValueError(f"output {dst} would overwrite its input")
-    if dst in written:
-        raise ValueError(f"output {dst} was already written by an earlier file of this run")
+    return os.path.normpath(os.path.join(out_dir, rel, os.path.splitext(os.path.basename(f))[0] + ext))
+
+
+def _clash(dst, f, written):
+    overwrites = dst == os.path.normpath(f)
+    repeated = "was already written by an earlier file of this run" if dst in written else None
+    return "would overwrite its input" if overwrites else repeated
+
+
+def _target(f, root, out_dir, ext, written):
+    dst = _dst(f, root, out_dir, ext)
+    clash = _clash(dst, f, written)
+    if clash:
+        raise ValueError(f"output {dst} {clash}")
     written.append(dst)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     return dst
 
 
-def run(inp=None, op="report", to="glb", out="", script=None, kwargs=None, save_to=None, shard=None,
-        set=None, stream=False):  # noqa: A002
-    if op == "convert" and not out:
-        raise ValueError("--op convert needs --out: never write into the source folder")
-    if op == "script" and not script:
-        raise ValueError("--op script needs --script")
-    files = gather(inp)
-    if shard:
-        i, n = (int(x) for x in shard.split("/"))
-        files = files[i::n]
-    out_dir = _out_dir(out)
-    save_dir = _out_dir(save_to)
-    root = os.path.commonpath([os.path.dirname(f) for f in files]) if files else None
-    written = []
-    kw = json.loads(kwargs) if isinstance(kwargs, str) else (kwargs or {})
-    exp_kw = dict(x.split("=", 1) for x in set or [])
-    exp_kw = {k: {"true": True, "false": False}.get(v.lower(), v) for k, v in exp_kw.items()}
-    mod = _module(script) if op == "script" else None
-    results, t0 = [], time.time()
-    for f in files:
-        rec = {"file": f}
-        t = time.time()
-        try:
-            load(f)
-            if op == "report":
-                rec.update(inventory())
-            elif op == "convert":
-                dst = _target(f, root, out_dir, "." + to, written)
-                res = EXPORTERS[to](dst, exp_kw)
-                rec.update(out=dst, ok=res == {"FINISHED"} and os.path.exists(dst))
-            elif op == "script":
-                rec["result"] = mod.run(**kw)
-                if save_dir:
-                    dst = _target(f, root, save_dir, ".blend", written)
-                    bpy.ops.wm.save_as_mainfile(filepath=dst, copy=True)
-                    rec["saved"] = dst
-            rec.setdefault("ok", True)
-        except Exception as e:
-            rec.update(ok=False, error=f"{type(e).__name__}: {e}")
-        rec["sec"] = round(time.time() - t, 2)
-        results.append(rec)
-        if stream:  # CLI: one JSON line per file as it finishes
-            bx.emit(rec)
-    return {"ok": all(r.get("ok") for r in results), "op": op, "files": len(files),
+@dataclass
+class Args:
+    inp: object = None
+    op: str = "report"
+    to: str = "glb"
+    out: str = ""
+    script: str = None
+    kwargs: object = None
+    save_to: str = None
+    shard: str = None
+    set: list = None
+    stream: bool = False
+
+
+@dataclass
+class Job:
+    args: Args
+    files: list
+    out_dir: str = None
+    save_dir: str = None
+    root: str = None
+    kw: dict = None
+    exp_kw: dict = None
+    mod: object = None
+    written: list = field(default_factory=list)
+
+
+NEEDS = {"convert": ("out", "--op convert needs --out: never write into the source folder"),
+         "script": ("script", "--op script needs --script")}
+
+
+def _check(args):
+    need, message = NEEDS.get(args.op, (None, ""))
+    missing = need is not None and not getattr(args, need)
+    if missing:
+        raise ValueError(message)
+
+
+def _shard(files, shard):
+    if not shard:
+        return files
+    i, n = (int(x) for x in shard.split("/"))
+    return files[i::n]
+
+
+def _script_kwargs(kwargs):
+    return json.loads(kwargs) if isinstance(kwargs, str) else (kwargs or {})
+
+
+def _exporter_kwargs(pairs):
+    exp_kw = dict(x.split("=", 1) for x in pairs or [])
+    return {k: {"true": True, "false": False}.get(v.lower(), v) for k, v in exp_kw.items()}
+
+
+def _job(args):
+    files = _shard(gather(args.inp), args.shard)
+    job = Job(args=args, files=files, out_dir=_out_dir(args.out), save_dir=_out_dir(args.save_to))
+    job.root = os.path.commonpath([os.path.dirname(f) for f in files]) if files else None
+    job.kw = _script_kwargs(args.kwargs)
+    job.exp_kw = _exporter_kwargs(args.set)
+    job.mod = _module(args.script) if args.op == "script" else None
+    return job
+
+
+def _report(f, job, rec):
+    rec.update(inventory())
+
+
+def _convert(f, job, rec):
+    dst = _target(f, job.root, job.out_dir, "." + job.args.to, job.written)
+    res = EXPORTERS[job.args.to](dst, job.exp_kw)
+    rec.update(out=dst, ok=res == {"FINISHED"} and os.path.exists(dst))
+
+
+def _save(f, job):
+    dst = _target(f, job.root, job.save_dir, ".blend", job.written)
+    bpy.ops.wm.save_as_mainfile(filepath=dst, copy=True)
+    return {"saved": dst}
+
+
+def _script(f, job, rec):
+    rec["result"] = job.mod.run(**job.kw)
+    rec.update(_save(f, job) if job.save_dir else {})
+
+
+OPS = {"report": _report, "convert": _convert, "script": _script}
+
+
+def _process(f, job, rec):
+    load(f)
+    step = OPS.get(job.args.op)
+    if step:
+        step(f, job, rec)
+    rec.setdefault("ok", True)
+
+
+def _attempt(f, job):
+    rec = {"file": f}
+    t = time.time()
+    try:
+        _process(f, job, rec)
+    except Exception as e:
+        rec.update(ok=False, error=f"{type(e).__name__}: {e}")
+    rec["sec"] = round(time.time() - t, 2)
+    return rec
+
+
+def _file(f, job):
+    rec = _attempt(f, job)
+    if job.args.stream:  # CLI: one JSON line per file as it finishes
+        bx.emit(rec)
+    return rec
+
+
+def _summary(results, job, t0):
+    stream = job.args.stream
+    return {"ok": all(r.get("ok") for r in results), "op": job.args.op, "files": len(job.files),
             "failed": [r["file"] for r in results if not r.get("ok")], "sec": round(time.time() - t0, 1),
             "results": "streamed" if stream else results}
+
+
+def run(**kw):
+    args = Args(**kw)
+    _check(args)
+    job = _job(args)
+    t0 = time.time()
+    results = [_file(f, job) for f in job.files]
+    return _summary(results, job, t0)
 
 
 if __name__ == "__main__":
