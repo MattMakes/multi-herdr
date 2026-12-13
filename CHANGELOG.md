@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- 8 bundled Blender skills (blender-facial-shapekeys, blender-hair-grooming,
+  blender-modeling, blender-pbr-materials, blender-rendering,
+  blender-retopology-uv, blender-scene-setup, blender-stylized-npr) fix
+  their skill graph findings: export round-trip checks, headless commands
+  tested on Blender 5.2, a render-pass setup step, and a Verify section.
+  `build_pbr_material.py` no longer maps a 1-letter name part such as
+  `crate_a_preview.png` to a texture slot unless it is the last part.
 - 22 bundled Godot skills (list K04: `godot-math-essentials` to
   `godot-visual-verification`) fix each logic-graph finding: checks for
   steps that had none, corrected code checked on Godot 4.7.2 (a fade
