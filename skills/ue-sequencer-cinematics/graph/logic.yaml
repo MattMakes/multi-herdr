@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-sequencer-cinematics
-source_digest: "sha256:3326049fb8eb2c87fabec3b8f920bb160c377fcffd0450342e8ef9306d537650"
+source_digest: "sha256:11ee5f85f8908ea06e61793740b3525855a96c335ebf510a4d467f159595ad14"
 kind: reference
 intent: >-
   Reference for UE 5.8 Sequencer and cinematics in C++: Build.cs modules,
@@ -75,6 +75,10 @@ triggers:
     when: "a runtime render needs layer modifiers or the legacy pipeline settings"
     depth: 2
     source: {file: references/sequencer-patterns.md, section: Render layers}
+  - phrase: "cine camera and rail or crane rig setup in C++"
+    when: "the task needs the full worked setup of a cine camera on a rig"
+    depth: 2
+    source: {file: references/sequencer-patterns.md, section: "Pattern 5: Cine Camera and Rig Setup"}
 skill_links:
   - type: composes_with
     target: ue-animation-system
@@ -209,16 +213,4 @@ topics:
     triggers: ["ULevelSequencePlayer members", "FMovieSceneSequencePlaybackSettings fields"]
     summary: "Member lists for the player, playback settings, level sequence actor, director, cine camera component and camera rigs."
     source: {file: references/sequencer-patterns.md, section: API Quick Reference}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the 9 worked patterns in references/sequencer-patterns.md, such as skippable cutscenes, replicated cutscenes and segment chaining."
-    target: references/sequencer-patterns.md
-  - code: other
-    severity: low
-    detail: "SKILL.md Related Skills does not name ue-networking-replication, but the replicated-cutscene pattern and the camera-cut replication mistake depend on it."
-    target: ue-networking-replication
-  - code: other
-    severity: low
-    detail: "SKILL.md Related Skills does not name ue-module-build-system, although the Build.cs Modules section and the plugin enablement note belong there."
-    target: ue-module-build-system
+findings: []

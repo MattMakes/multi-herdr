@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-state-trees
-source_digest: "sha256:6e7fc9928da734e10d74c23f8728f0ff97117597906384a753451683d312f8ab"
+source_digest: "sha256:8b1097ca42ca70272b1178f3c0846c134be1d9c7ae43f902ba3b90843d600972"
 kind: reference
 intent: >-
   Reference for State Tree logic in Unreal Engine 5.8 C++: tasks, conditions,
@@ -90,6 +90,10 @@ triggers:
     when: "the Mass State Tree processor is slow or blocks the Mass graph"
     depth: 3
     source: {file: references/state-tree-mass-integration.md, section: Performance notes}
+  - phrase: "verify a State Tree change compiles and runs in PIE"
+    when: "a node or asset change is written and must be built, compiled and watched in the debugger"
+    depth: 1
+    source: {file: SKILL.md, section: Verify}
 skill_links:
   - type: depends_on
     target: ue-cpp-foundations
@@ -120,6 +124,16 @@ skill_links:
   - type: similar_to
     target: ue-ai-navigation
     reason: "both choose AI logic for an Unreal agent; a State Tree is a hierarchical state machine and ue-ai-navigation covers behavior trees."
+  - type: composes_with
+    target: ue-async-threading
+    when: ["a task is finished from a callback on a worker thread"]
+    reason: "Async Completion sends thread-safety rules for worker-thread callbacks to ue-async-threading."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "SKILL.md Verify watches the instance with the Gameplay Debugger or Visual Logger from ue-testing-debugging."
 topics:
   - id: architecture
     title: "Architecture and instance data"
@@ -301,20 +315,4 @@ topics:
     triggers: ["signals beat ticking", "AddReadOnly", "pooled instance data"]
     summary: "6 rules: signal instead of poll, batch, declare read-only access, pool instance data, stay shallow and profile per entity cost."
     source: {file: references/state-tree-mass-integration.md, section: Performance notes}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names Mass StateTree but omits the deep branches in references/state-tree-patterns.md: FStateTreePropertyRef write-back, a custom runner, runtime overrides and debugging."
-    target: references/state-tree-patterns.md
-  - code: other
-    severity: low
-    detail: "Related Skills lists ue-gameplay-cameras, but no section of SKILL.md or its references uses cameras."
-    target: ue-gameplay-cameras
-  - code: other
-    severity: low
-    detail: "Async Completion does not name ue-async-threading for thread-safety rules, although it covers finishing a task from another thread."
-    target: ue-async-threading
-  - code: other
-    severity: low
-    detail: "The skill gives no verify step such as a build or editor compile check; ue-build-verify and ue-testing-debugging are not named."
-    target: ue-build-verify
+findings: []

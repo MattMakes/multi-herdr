@@ -33,6 +33,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Reducing tick cost / sleeping trees | [Scheduled Tick](#scheduled-tick) |
 | Thousands of entities | [Mass Entity Integration](#mass-entity-integration) |
 | Finishing work from a callback or another thread | [Async Completion](#async-completion) |
+| Proving a finished State Tree change works | [Verify](#verify) |
 
 ## Architecture
 
@@ -104,6 +105,8 @@ OnRequestFinished.AddLambda([WeakContext]()
 ```
 
 Inside a tick, a task finishes itself with `Context.FinishTask(*this, EStateTreeFinishTaskType::Succeeded)` or by returning a completion status from `Tick`.
+
+When the callback runs on a worker thread, follow `ue-async-threading` for the thread-safety rules of the data that the callback touches, and for moving work back to the game thread.
 
 ## Schemas
 
@@ -470,6 +473,12 @@ virtual const UStruct* GetInstanceDataType() const override { return FInstanceDa
 
 **Assuming `Tick` runs:** with `bShouldCallTick = false`, or when a scheduled tick puts the tree to sleep, tasks do not tick and bound properties are not copied. Drive those tasks from events or delegates.
 
+## Verify
+
+1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
+2. Open the State Tree asset in the editor and compile it. Check: the compile reports 0 errors, and every new node shows in the node picker of the asset's schema.
+3. Run Play In Editor and watch the instance in the Gameplay Debugger or the Visual Logger, with `GetDebugInfo` overridden on new tasks and evaluators ([Debugging](references/state-tree-patterns.md)). Check: the tree enters, ticks and leaves the states that the change targets.
+
 ## Related Skills
 
 - `ue-ai-navigation` — behaviour trees, perception, EQS, navigation and Smart Objects
@@ -479,4 +488,6 @@ virtual const UStruct* GetInstanceDataType() const override { return FInstanceDa
 - `ue-actor-component-architecture` — component ownership, ticking and replication setup
 - `ue-cpp-foundations` — `USTRUCT` rules, delegates, subsystem access
 - `ue-gameplay-tags-messaging` — declaring gameplay tags used by State Tree events and transitions
-- `ue-gameplay-cameras` — spring arms, view targets, camera modifiers, shakes and the Gameplay Camera System
+- `ue-async-threading` — thread-safety rules for a task that Async Completion finishes from another thread
+- `ue-build-verify` — builds the target and runs the automation tests in Verify
+- `ue-testing-debugging` — automation tests, the Gameplay Debugger and the Visual Logger for a State Tree regression
