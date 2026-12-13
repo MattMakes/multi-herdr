@@ -1,6 +1,6 @@
 schema_version: 1
 skill: rust-unsafe-review
-source_digest: "sha256:2b281a290f02c72a4c6563e53079f9e1b2ea399a09ac214551d3708194056e79"
+source_digest: "sha256:487864d39494d663ad0dca43539eeba83cca2e8aba4d323372a8762d6d6b0748"
 kind: procedure
 intent: >-
   Review Rust unsafe code as a list of promises: list every unsafe site, require
@@ -38,11 +38,15 @@ triggers:
   - phrase: "panic unwinding across an extern C function"
     when: "an extern C function can panic"
     depth: 1
-    source: {file: SKILL.md, section: Checklist - FFI and GDExtension boundaries}
+    source: {file: SKILL.md, section: "Checklist: FFI and GDExtension boundaries"}
   - phrase: "Gd<T> may point to a freed engine object, or a bind guard is held across a re-entrant call"
     when: "gdext code uses Gd<T>, bind() or bind_mut()"
     depth: 1
-    source: {file: SKILL.md, section: Checklist - FFI and GDExtension boundaries}
+    source: {file: SKILL.md, section: "Checklist: FFI and GDExtension boundaries"}
+  - phrase: "pointer provenance, aliasing of &mut, or transmute between layouts"
+    when: "unsafe code does pointer arithmetic, an integer to pointer cast, builds a &mut from a raw pointer, or calls transmute"
+    depth: 1
+    source: {file: SKILL.md, section: "Checklist: pointers and memory"}
   - phrase: "adding unsafe for speed"
     when: "the change adds unsafe code to gain performance"
     depth: 1
@@ -95,7 +99,7 @@ scenes:
     steps:
       - id: check-preconditions
         when: "every site has a contract"
-        do: "For each promise find the line that makes it true; read all paths that reach the block, including error paths, using the pointers and memory checklist and the FFI checklist."
+        do: "For each promise find the line that makes it true; read all paths that reach the block, including error paths, using the pointers and memory checklist and the FFI checklist. Check each API contract with a docs tool, rustup doc --std, the locked crate source or cargo doc -p <crate> --no-deps."
         check: "each promise points to a line, a type invariant or a caller contract"
         needs: [require-contracts]
         source: {file: SKILL.md, section: Workflow}
@@ -122,7 +126,7 @@ scenes:
       - id: test-invariants
         when: "an invariant can fail"
         do: "Add a test at each boundary: empty input, maximum length, alignment, null from the foreign side, drop after a panic."
-        check: "the tests pass under cargo test and, when available, under Miri"
+        check: "the tests pass under cargo test, under cargo test --release and, when available, under Miri"
         needs: [shrink-surface]
         source: {file: SKILL.md, section: Workflow}
   - id: report
@@ -138,16 +142,4 @@ scenes:
         needs: [test-invariants]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The Gotchas section says to run tests in --release as well as under Miri, but no workflow step runs the release build."
-    target: test-invariants
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the FFI panic, Send and Sync, transmute and provenance checklist branches in detail."
-    target: check-preconditions
-  - code: other
-    severity: low
-    detail: "The body says to check library behaviour with the docs tool but names no tool, so the step has no checkable command."
-    target: check-preconditions
+findings: []

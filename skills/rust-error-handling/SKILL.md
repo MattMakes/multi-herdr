@@ -7,7 +7,7 @@ description: Use when designing, changing or reviewing how Rust code reports fai
 
 A Rust error has 2 readers. Code reads it to decide what to do next. A person reads it to find out what went wrong. A library serves the first reader with a typed error that callers can match. An application serves the second reader with a chain of context that says what it was doing at each level. Pick the right shape for each boundary, keep the chain intact, and never panic on input that you do not control.
 
-Use the error crates that the repository already uses. Check their APIs (`thiserror`, `anyhow`, `eyre`, `snafu` and others) with the docs tool you have, for the versions in `Cargo.lock`. Do not add a new error crate inside an unrelated task.
+Use the error crates that the repository already uses. Check their APIs (`thiserror`, `anyhow`, `eyre`, `snafu` and others) for the versions in `Cargo.lock`: with a docs tool if you have one (for example context7), else in the locked source under `~/.cargo/registry/src/` or with `cargo doc -p <crate> --no-deps`. Do not add a new error crate inside an unrelated task.
 
 ## When to use
 
@@ -15,6 +15,7 @@ Use the error crates that the repository already uses. Check their APIs (`thiser
 - A new `unwrap`, `expect`, `panic!`, `unreachable!`, index or slice that can go out of bounds, or integer arithmetic on external values.
 - A log line or user message that loses the real cause ("failed to load config" with no reason).
 - A review of a parser, a protocol handler, a CLI, or any code that reads files, network data or user input.
+- A review of existing `unwrap` and `expect` calls, to sort each into a stated invariant that stays or a panic on untrusted input that goes.
 
 ## Workflow
 
@@ -24,9 +25,11 @@ Use the error crates that the repository already uses. Check their APIs (`thiser
 
 3. **Propagate with `?` and add context at each layer that knows something new.** Do not log and return the same error; do one or the other. Check: a failure deep in the stack prints a chain that names each layer's operation.
 
-4. **Remove panics on untrusted input.** Use the panic section. Check: `grep -nE 'unwrap\(|expect\(|panic!|\[[a-z_]+\]' ` over the changed files shows only cases with a stated invariant.
+4. **Remove panics on untrusted input.** Use the panic section. Check: `grep -nE 'unwrap\(|expect\(|panic!|unreachable!|\[[a-z_]+\]|\[[a-z_]*\.\.| as (u|i)(8|16|32|64|128|size)' ` over the changed files shows only cases with a stated invariant, and each `+`, `-` or `*` on an external size in those files is a checked operation.
 
 5. **Test the error paths.** For each variant or failure your change adds, write a test that triggers it and asserts the variant (`assert!(matches!(err, MyError::NotFound { .. }))`) or the message. Do not test by `unwrap()` on the happy path only. Check: each new failure has a test.
+
+6. **Report.** Name the error type at each boundary you changed, the panics you removed, each `expect` you kept with its invariant, and the tests that cover the new failures. Check: the report names each item, and the test command's output shows the tests pass.
 
 ## Library code: typed errors
 

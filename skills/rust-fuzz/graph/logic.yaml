@@ -1,6 +1,6 @@
 schema_version: 1
 skill: rust-fuzz
-source_digest: "sha256:99c7d61a0b20de4966c2bbb14b742d1e3da7d54cedfee1d48d445f5274a1fc3e"
+source_digest: "sha256:1660c1ca88882404fa3e94fb77b3345324e9113dfecaac0f5097773e4290db7d"
 kind: procedure
 intent: >-
   State 1 rule that must hold for every input of Rust code (no panic, round
@@ -87,7 +87,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: pick-tool
         when: "the property is written"
-        do: "Use a property test in cargo test first; use cargo fuzz for parsers and unsafe code where the property test found nothing and the input space is large. Use the test crate the repository already has, with docs for the version in Cargo.lock."
+        do: "Use a property test in cargo test first; use cargo fuzz for parsers and unsafe code where the property test found nothing and the input space is large. Use the test crate the repository already has, and check its API for the version in Cargo.lock with a docs tool, the locked source under ~/.cargo/registry/src/, or cargo doc -p <crate> --no-deps."
         check: "the tool and the reason for it are known"
         needs: [write-property]
         source: {file: SKILL.md, section: Workflow}
@@ -100,7 +100,7 @@ scenes:
       - id: write-property-test
         when: "the property is chosen"
         do: "With proptest write a proptest! block with a strategy built from parts, not filtered random values. Without a crate write a fixed-seed PRNG loop of a few hundred to a few thousand cases that prints the seed and input on failure."
-        check: "the test passes on correct code and fails when the code is broken on purpose"
+        check: "the test passes on correct code, fails when the code is broken on purpose, and has no #[ignore] so the cargo test run of CI runs it"
         needs: [pick-tool]
         source: {file: SKILL.md, section: Workflow}
   - id: fuzz
@@ -134,7 +134,7 @@ scenes:
       - id: shrink-failure
         when: "a failing input exists"
         do: "Use the proptest shrink output and commit the proptest-regressions file; run cargo +nightly fuzz tmin then fmt on a crash file; shrink a hand-written PRNG failure by hand."
-        check: "the failing input is as small as you can make it"
+        check: "the failing input is as small as you can make it, and git status --short shows no untracked file under proptest-regressions/"
         needs: [write-property-test]
         optional: true
         source: {file: SKILL.md, section: Workflow}
@@ -152,6 +152,12 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
+      - id: review-gotchas
+        when: "the property tests and fuzz targets are written"
+        do: "Read each property, strategy and target against the Gotchas and fix each one that applies."
+        check: "no property copies the implementation, a parser target also takes raw bytes, every seed is fixed or printed, and no target logs on its hot path"
+        needs: [write-property-test]
+        source: {file: SKILL.md, section: [Workflow, Gotchas]}
   - id: recover
     type: RECOVER
     goal: "Avoid weak or unreproducible properties."
@@ -162,7 +168,7 @@ scenes:
         when: "the property copies the implementation, the strategy makes only valid input, the seed is random, the target is slow, or a timeout or out-of-memory report appears"
         do: "Use a reference version, round trip or simple invariant; fuzz raw bytes as well as valid values; use a fixed seed or print it; remove logging and large allocations from the path; cap recursion and allocation sized from untrusted data and return an error."
         check: "the property fails when the code is broken on purpose and the run repeats with the same seed"
-        needs: [write-property-test]
+        needs: [review-gotchas]
         optional: true
         source: {file: SKILL.md, section: Gotchas}
   - id: report
@@ -175,19 +181,7 @@ scenes:
         when: "the work is finished"
         do: "Give each property, the tool, the case count or run time, each failure with its shrunk input and the unit test that covers it; commit the unit test, not the full corpus or crash artifacts, unless the repository already does."
         check: "the report holds every property, the tool, the count or time and each failure with its unit test"
-        needs: [write-property-test]
+        needs: [review-gotchas]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "The gotchas on weak properties, valid-only strategies, random seeds and slow targets are not tied to a workflow step; no step says to review the property against them before the report."
-    target: repair-weak-property
-  - code: missing_verify
-    severity: low
-    detail: "The workflow has no check that the property test ran in CI or that the proptest-regressions file was committed; step 5 says to commit it but gives no check."
-    target: shrink-failure
-  - code: other
-    severity: low
-    detail: "The skill says to check crate APIs with the docs tool but names no docs tool, and gives no fallback when none exists."
-    target: pick-tool
+findings: []

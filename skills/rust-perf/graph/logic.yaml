@@ -1,6 +1,6 @@
 schema_version: 1
 skill: rust-perf
-source_digest: "sha256:c5629ea212558a12f176cc40ad0a148f36c05db35311f010436dac939490c377"
+source_digest: "sha256:73fda4c5da9fb46377c8eb33d0e03be6f11aa2fc2ab57e11b7750d6ae04972e5"
 kind: procedure
 intent: >-
   Make Rust code faster or lighter by measurement: state a numeric goal, build
@@ -21,7 +21,7 @@ triggers:
   - phrase: "clone, collect or format in a loop or per-frame function"
     when: "a review finds an allocation in a hot path"
     depth: 1
-    source: {file: SKILL.md, section: Checklist - allocation and copies}
+    source: {file: SKILL.md, section: "Checklist: allocation and copies"}
   - phrase: "unsafe or get_unchecked added for speed"
     when: "a diff adds unsafe code and says it is for speed"
     depth: 1
@@ -33,7 +33,7 @@ triggers:
   - phrase: "change lto, codegen-units, opt-level or target-cpu"
     when: "a task changes release profile settings to gain speed"
     depth: 1
-    source: {file: SKILL.md, section: Checklist - build settings}
+    source: {file: SKILL.md, section: [When to use, "Checklist: build settings"]}
   - phrase: "report p99 or worst-case timing"
     when: "the task measures frame or request time and a mean may hide a worse tail"
     depth: 2
@@ -64,7 +64,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: build-measurement
         when: "the goal is stated"
-        do: "Add a benchmark beside the existing ones, wrap inputs and results in std::hint::black_box, use production-like input, and save a baseline with cargo bench --bench <name> -- --save-baseline before."
+        do: "Add a benchmark beside the existing ones, wrap inputs and results in std::hint::black_box, use production-like input, and save a baseline with cargo bench --bench <name> -- --save-baseline before. Without a benchmark crate, use an ignored Instant timing test of at least 100 iterations per run, run 5 times, and record the median and the spread."
         check: "2 baseline runs on the same code give numbers within a few percent of each other"
         needs: [state-goal]
         report_skip_reason: true
@@ -75,7 +75,7 @@ scenes:
         check: "the profile settings are noted and unchanged between baseline and after runs"
         needs: [build-measurement]
         optional: true
-        source: {file: SKILL.md, section: Checklist - build settings}
+        source: {file: SKILL.md, section: "Checklist: build settings"}
   - id: find-cost
     type: ACQUIRE
     goal: "Locate where the time or memory goes."
@@ -119,7 +119,7 @@ scenes:
         do: "Make the smallest change that removes the cost, borrowing instead of cloning, reserving capacity or reusing buffers before anything else."
         check: "the test suite exits 0"
         needs: [pick-change]
-        source: {file: SKILL.md, section: Checklist - allocation and copies}
+        source: {file: SKILL.md, section: "Checklist: allocation and copies"}
       - id: justify-unsafe
         when: "the safe version is profiled and a safe rewrite does not remove the cost"
         do: "Add unsafe only with a benchmark gain above the noise, keep the safe version in a test that asserts the same output, and follow rust-unsafe-review."
@@ -167,20 +167,4 @@ scenes:
         needs: [measure-again]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the release build settings checklist and the p99 tail-latency report rule."
-    target: check-profile
-  - code: untriggered_step
-    severity: low
-    detail: "The When to use list has no entry for build-setting changes, but the build settings checklist gives rules for them."
-    target: check-profile
-  - code: other
-    severity: low
-    detail: "The skill names no check for the rough Instant timing-test fallback beyond saying so in the report; the number of runs is not stated."
-    target: build-measurement
-  - code: other
-    severity: low
-    detail: "The skill says to use the docs tool for crate APIs but does not name a skill or tool, so the step cannot be traced."
-    target: SKILL.md
+findings: []

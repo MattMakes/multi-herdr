@@ -1,6 +1,6 @@
 schema_version: 1
 skill: rust-error-handling
-source_digest: "sha256:3412c246e8492635534705ea1bcd7e147b95ae712ad57a72c08866d872f87f75"
+source_digest: "sha256:84f2f789dc62690149efe64dc6ceb32e4f58621990717bd7571acd875255c9f1"
 kind: procedure
 intent: >-
   Design how Rust code reports failure for its 2 readers: callers that match
@@ -96,7 +96,7 @@ scenes:
     steps:
       - id: find-boundary-type
         when: "the task adds or changes a failure path"
-        do: "Decide whether the code is library code or application code. Read 2 or 3 neighbouring functions for their error type. Use the error crates the repository already uses, with the versions in Cargo.lock."
+        do: "Decide whether the code is library code or application code. Read 2 or 3 neighbouring functions for their error type. Use the error crates the repository already uses, and check their APIs for the versions in Cargo.lock with a docs tool, the locked source under ~/.cargo/registry/src/, or cargo doc -p <crate> --no-deps."
         check: "you can name the error type that your code should return"
         source: {file: SKILL.md, section: Workflow}
   - id: design
@@ -126,7 +126,7 @@ scenes:
       - id: remove-untrusted-panics
         when: "the code reads input that it does not create"
         do: "Replace unwrap and expect on parse results, direct indexing and slicing, unchecked arithmetic and as casts on external sizes, and unreachable on outside values with ? and a typed error, get, checked operations and try_from."
-        check: "grep -nE 'unwrap\\(|expect\\(|panic!|\\[[a-z_]+\\]' over the changed files shows only cases with a stated invariant"
+        check: "grep -nE 'unwrap\\(|expect\\(|panic!|unreachable!|\\[[a-z_]+\\]|\\[[a-z_]*\\.\\.| as (u|i)(8|16|32|64|128|size)' over the changed files shows only cases with a stated invariant, and each +, - or * on an external size is a checked operation"
         needs: [propagate-with-context]
         source: {file: SKILL.md, section: No panics on untrusted input}
       - id: handle-thread-and-ffi-panics
@@ -157,24 +157,16 @@ scenes:
         needs: [propagate-with-context]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The workflow has no final step that reports the error design, the removed panics or the tests; it ends at step 5."
-    target: test-error-paths
-  - code: untriggered_step
-    severity: low
-    detail: "Step 4 removes panics only on untrusted input, but the When to use list has no trigger for a review of existing unwrap calls on trusted paths or for a stated invariant."
-    target: remove-untrusted-panics
-  - code: other
-    severity: low
-    detail: "Step 4's check greps for unwrap, expect, panic! and bracket indexing, but it misses unreachable!, as casts and unchecked arithmetic that the panic section also names."
-    target: remove-untrusted-panics
-  - code: other
-    severity: low
-    detail: "The intro says to check crate APIs with the docs tool you have but names no tool or skill for that."
-    target: find-boundary-type
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the thread, task and FFI panic rules and the Gotchas section (Box<dyn Error> bounds, broad From impls, Option, main returning Result)."
-    target: handle-thread-and-ffi-panics
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the error design, the panics removed and the tests."
+    entry_conditions: ["the error-path tests pass"]
+    exit_conditions: ["the report names the error type per boundary, the removed panics, the kept invariants and the tests"]
+    steps:
+      - id: report-error-design
+        when: "the error-path tests pass"
+        do: "Report the error type at each changed boundary, the panics removed, each expect kept with its invariant, and the tests that cover the new failures."
+        check: "the report names each item and the test command output shows the tests pass"
+        needs: [test-error-paths]
+        source: {file: SKILL.md, section: Workflow}
+findings: []
