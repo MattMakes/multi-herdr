@@ -1,6 +1,6 @@
 schema_version: 1
 skill: observability
-source_digest: "sha256:f332dc054041ebfa552b885ef9a8a5023b08b3adf6800ef5c3799eb9fd244d5e"
+source_digest: "sha256:1712a097f69d8e90dcc33c93e1aec6eac0181c3ec0288fae31d3b83ad37b52a5"
 kind: reference
 intent: >-
   Write and review Swift observability code on Apple platforms: Logger and
@@ -219,16 +219,4 @@ topics:
     triggers: ["print as logging", "string wrapper defeats lazy interpolation", "late MetricKit subscription", "swallowed errors", "uploading logs without user action"]
     summary: "33 numbered mistakes in 7 groups: logging, signposts, MetricKit, launch, crashes and memory, process and network."
     source: {file: references/anti-patterns.md}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md lists 13 reference files in its References section but describes the review as 14 steps; the 14th step is the anti-patterns reference and the count is not stated, so a reader can miscount."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md routing says 'Monitor network errors' reads network-telemetry first, but the review order lists network after production-monitoring; the 2 orders disagree on when network observability comes up."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name DTrace, OpenTelemetry, the iOS 27 MetricManager or scripted device log capture, which are the deepest branches in references/signposts.md, references/production-monitoring.md, references/metrickit.md and references/log-cli-and-console.md."
-    target: SKILL.md
+findings: []

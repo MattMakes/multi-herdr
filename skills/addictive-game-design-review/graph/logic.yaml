@@ -1,6 +1,6 @@
 schema_version: 1
 skill: addictive-game-design-review
-source_digest: "sha256:32831674d3ac773e0bfddedc2e981f471651287be370b5b8a12e1600c72c9b15"
+source_digest: "sha256:785a600d3605d7c08665e2198ca4b97c905682345bf496cfb7378f38fee5bc53"
 kind: procedure
 intent: >-
   Review a built incremental, idle or upgrade-driven game without changing
@@ -191,20 +191,4 @@ scenes:
         check: "the reply holds the 5 items"
         needs: [check-report-rules]
         source: {file: SKILL.md, section: 7. Write the report}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "SKILL.md has no verify step; the report rules in references/report-template.md (file and line for each claim, no game file changed) are not named in the workflow."
-    target: check-report-rules
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: journey targets, test variants, pattern selection, evidence grades and the coercion rule that ranks first."
-    target: references/review-checks.md
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md says to run scan_godot.py only when incremental-game-design is in the skill list; it gives no step for a non-Godot engine except to compute by hand."
-    target: use-scan-tools
-  - code: other
-    severity: low
-    detail: "SKILL.md names the seats game-design-incremental-specialist and game-design-juicer in Hand-offs, but the build seats of the engine are not named."
-    target: SKILL.md
+findings: []

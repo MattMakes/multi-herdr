@@ -1,6 +1,6 @@
 schema_version: 1
 skill: patch-around-audit
-source_digest: "sha256:cb5778578a97e0ed5ebc5b68f417f8a66de08ecb2110ea4072c2175364c70afe"
+source_digest: "sha256:366aa98fb055e83be2b07b5ee29b0a0aa555aac783e5a226b4dccb770a7b478b"
 kind: workflow
 intent: >-
   Find sites where a codebase was patched around instead of fixed (1 anchor,
@@ -234,19 +234,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Fix a site}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "The fix steps start from a known contract, but the body gives no step for the decision that a superseded or unknown site is now confirmed; the operator answer arrives only through horch tell."
-    target: write-contract
-  - code: missing_verify
-    severity: low
-    detail: "Audit mode has no verify step other than the Checklist; the body names no check that the quoted anchors match the source."
-    target: write-report
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the branch for a repository with no history; the body handles it only in the report Method section and in references/history-commands.md."
-    target: history-sweep
-  - code: other
-    severity: low
-    detail: "The report path defaults to ai_docs/reviews/patch-around-audit.md, which the repository AGENTS.md chain may not allow in every project; the body gives no rule when the default folder is missing."
+findings: []

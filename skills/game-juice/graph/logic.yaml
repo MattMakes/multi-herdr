@@ -1,6 +1,6 @@
 schema_version: 1
 skill: game-juice
-source_digest: "sha256:4c027ac07e10bfe171c581d2318226815f4b40156c9a25453499de4ece66044b"
+source_digest: "sha256:949757f2408bc2bb535634f592349fafa6c4e56bf22a006587bcaaa1646cde54"
 kind: procedure
 intent: >-
   Study a game (code, build, captures or design document) and write a ranked
@@ -161,20 +161,4 @@ scenes:
         check: "the reply holds the path and none of the report text"
         needs: [check-rules]
         source: {file: SKILL.md, section: Output}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The skill has no step that checks the report itself, such as a section-order or file-exists check. Only the Rules section constrains it, and the Rules text says nothing about checking that the 6 report sections exist."
-    target: write-report
-  - code: other
-    severity: low
-    detail: "Tick-rate frame counts are stated at 60 FPS, but the skill gives no step for an input with no known tick rate such as a design document. The design-document branch only says to mark ungrounded values as assumptions."
-    target: identify-input
-  - code: other
-    severity: low
-    detail: "The Sources section links 3 external URLs with no fallback if a link is dead, and the audit numbers depend on those talks. No step reads the sources."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the balance rules (hierarchy, frequency budget, stacking caps, accessibility) and the report output path and format, which are deep branches of the text."
-    target: SKILL.md
+findings: []

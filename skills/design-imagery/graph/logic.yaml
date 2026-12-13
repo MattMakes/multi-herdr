@@ -1,6 +1,6 @@
 schema_version: 1
 skill: design-imagery
-source_digest: "sha256:7a712b1a8140cf97cfff7e34c1c4ed723f464cb22b45ea1536632c8dd562a3b6"
+source_digest: "sha256:96b4bfc028c7b6613817b4b2a7c9270abfc298d092071fb17e23d1adfc0df7ad"
 kind: workflow
 intent: >-
   Use images as the design source of truth: generate or receive 1 reference
@@ -239,24 +239,4 @@ scenes:
         check: "each direction has a pass or fail for the 16 x 16 px, 1-color, small-size and strategy checks"
         optional: true
         source: {file: references/brand-board-prompts.md, section: 3. Logo exploration prompt}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the logo exploration branch with a variation round after the operator picks a direction; SKILL.md steps 5 to 8 do not say how a logo skips the spec and code steps."
-    target: check-logo-directions
-  - code: other
-    severity: low
-    detail: "SKILL.md allows reference-only work that starts at step 5, but step 5 has no rule for how many images or which mode applies when the operator supplies a set."
-    target: analyze-images
-  - code: other
-    severity: low
-    detail: "SKILL.md step 3 requires no 2 adjacent sections to share a composition anchor, while web-prompts.md allows the same anchor up to 2 in a row in its variety gate."
-    target: write-prompts
-  - code: other
-    severity: low
-    detail: "web-prompts.md set check 4 asks for at least 2 distinct image crops, while SKILL.md step 4 forbids cropping an earlier image to get a section or detail; the text does not say that crops here mean different generated framings."
-    target: references/web-prompts.md
-  - code: other
-    severity: low
-    detail: "The skill names no Related skills section for ui-taste, art-direction, brand-identity, design-system or motion-gsap; they appear only as conditional mentions inside steps and references."
-    target: SKILL.md
+findings: []

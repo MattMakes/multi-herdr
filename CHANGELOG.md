@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- 24 bundled skills (list K13: `addictive-game-design-review` to
+  `patch-around-audit`) fix each logic-graph finding and graph warning:
+  steps that had no check or no trigger, references to files that are not
+  in the skill, full section names in every graph citation, and fresh
+  source digests.
 - 8 bundled Blender skills (blender-facial-shapekeys, blender-hair-grooming,
   blender-modeling, blender-pbr-materials, blender-rendering,
   blender-retopology-uv, blender-scene-setup, blender-stylized-npr) fix

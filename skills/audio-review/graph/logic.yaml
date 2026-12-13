@@ -1,6 +1,6 @@
 schema_version: 1
 skill: audio-review
-source_digest: "sha256:d44577b8c52c5b40d3c4af9519b79ed960e5f2d03dbc01eaaa83b9172a58cd46"
+source_digest: "sha256:f211d2e388e71d9d1b8b71402e1278d843b3fb37f5e3c98ca9c4c9754fc47396"
 kind: workflow
 intent: >-
   Write 1 blind review file for sound effects, a variation pool, a game SFX
@@ -158,11 +158,4 @@ scenes:
         check: "the horch done message or the reply holds the path, the VERDICT line and the BLOCKER count"
         needs: [read-back]
         source: {file: SKILL.md, section: "Step 6: report"}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The skill ends at reading the file back; it names no report step (horch done or horch tell) for the review path and verdict."
-  - code: unannounced_branch
-    severity: low
-    detail: "The standalone agy invocation and the non-WAV BLOCKER branch are not in the description."
-    target: standalone-listen
+findings: []

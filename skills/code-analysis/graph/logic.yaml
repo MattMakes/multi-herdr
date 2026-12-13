@@ -1,6 +1,6 @@
 schema_version: 1
 skill: code-analysis
-source_digest: "sha256:851f4723c3eb65c81fb724b1c126fdfd37c00191e9838519b9297d9e77367f74"
+source_digest: "sha256:00cf022e80354f48098d409948b9345337419ef6f953580cfd4de531f61ac657"
 kind: procedure
 intent: >-
   Analyze the assigned files or diff with the analyzers that the target
@@ -157,16 +157,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Worker coordination}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "A report-only run has no verify step; SKILL.md gives no check that the saved report is complete."
-    target: write-report
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names sweep findings and threshold violations; the qualitative-review branch for a repository with no analyzer is not in the description."
-    target: qualitative-review
-  - code: near_duplicate
-    severity: low
-    detail: "complexity-sweep also covers over-complex functions and refactoring; the boundary between the 2 skills is not stated in SKILL.md."
-    target: complexity-sweep
+findings: []

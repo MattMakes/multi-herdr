@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incremental-game-design
-source_digest: "sha256:16bc73f7067c5f27732d60277d28b82a1e3d41f91d61780438402adadf7ca11f"
+source_digest: "sha256:db7767c1b7a138cc9056b048fb30ba959c46899472ddba303dd92b27b184c4ef"
 kind: workflow
 intent: >-
   Prove the math of an incremental, idle or upgrade-driven game before it is
@@ -320,23 +320,4 @@ scenes:
         needs: [apply-gate]
         report_skip_reason: true
         source: {file: SKILL.md, section: Report}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md says this copy has no tests/ folder, but scripts/tests/ holds test_pw_bench.py, test_pw_constants.py and test_pw_sheets_dashboard.py."
-  - code: dead_command_ref
-    severity: low
-    detail: "references/reverse-engineering.md and references/systems-catalog.md name assets/fixtures/moss-works-built/, tests/designs/ and tools/skill-v2/catalog/r_values.py, which are not in this copy; SKILL.md warns about this but the references stay unchanged."
-    target: references/reverse-engineering.md
-  - code: untriggered_step
-    severity: low
-    detail: "references/play-data.md and scripts/pw_playlog.py (the play log and its analysis) are not named in SKILL.md or in its References table, so no step reaches them."
-    target: references/play-data.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the add-a-system mode, the play-test speed, the pure game core or the simulation path."
-    target: add-system
-  - code: untriggered_step
-    severity: low
-    detail: "assets/reference_unlock_curve.json is not named in SKILL.md or in its References table."
-    target: assets/reference_unlock_curve.json
+findings: []

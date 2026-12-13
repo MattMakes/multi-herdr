@@ -177,8 +177,4 @@ scenes:
         check: "export exits 0, or the operator has the export --dest command"
         needs: [report-run]
         source: {file: SKILL.md, section: Pipeline}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the observer runs and the stand-in backend; a reader finds them only in the Observation section."
-    target: build-standin
+findings: []

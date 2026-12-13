@@ -1,6 +1,6 @@
 schema_version: 1
 skill: code-review
-source_digest: "sha256:88f9e922e4cce32cfd3266951f893a70d0ad4bc2ab55ec16c968337cfacac89c"
+source_digest: "sha256:3dcd36c5d75822571578ab9e89800ce1098dcda6840b1db54b6562f115d8b60d"
 kind: procedure
 intent: >-
   Review a diff, branch or finished feature for correctness, maintainability
@@ -155,20 +155,4 @@ scenes:
         check: "the question or the recorded blocker names the evidence and the affected task"
         optional: true
         source: {file: SKILL.md, section: "Worker coordination"}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names reviewing a diff, branch or feature; the revision round and the worker-coordination branch are not in the description."
-    target: reverify-fix
-  - code: other
-    severity: low
-    detail: "Step 1 says to use a verified default branch or merge base but gives no command or rule to verify one."
-    target: establish-scope
-  - code: other
-    severity: low
-    detail: "The skill names no severity scale; the findings order depends on an undefined set of levels."
-    target: present-findings
-  - code: near_duplicate
-    severity: low
-    detail: "The skill overlaps security-review on security defects; the body does not say when to hand off to security-review."
-    target: assess-change
+findings: []

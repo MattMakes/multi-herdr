@@ -1,6 +1,6 @@
 schema_version: 1
 skill: debug
-source_digest: "sha256:5cadb3f51c01887db98b15e39a68196da06761c4e05d699e3852ac1d7c468c41"
+source_digest: "sha256:573493003056f750f83a11f34fe3d52e1755ac4ff9f93fde7768b9cfa08acbd6"
 kind: procedure
 intent: >-
   Find the cause of a failing test, build, command or run before any

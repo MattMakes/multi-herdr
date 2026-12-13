@@ -51,8 +51,8 @@ Conventions:
 - "Reference game" means Idle Obelisk Miner. "IOM" in an evidence cell is the same game.
 - A game name appears only as evidence. The system names are neutral.
 - **(inference)** marks a claim that no source states directly.
-- **(computed)** marks a number from `tools/skill-v2/catalog/r_values.py`. That script computes
-  `r` and the earnings factor for a doubled reset gain.
+- **(computed)** marks a number that a script of the test set computed (not in this skill): `r`
+  and the earnings factor for a doubled reset gain. To check one, compute `r` by the formula below.
 - `r = log(value ratio) / log(cost ratio)` for each level, as `O:184-189` defines it. A line with
   linear value for each level and geometric cost has `r = 0`: its value grows as the log of the
   spend (inference from `O:184-189` with a value ratio that goes to 1).
@@ -1044,7 +1044,7 @@ Rules for the starter sets:
    play-test speed (PO13). PO2 to PO5 are not applicable: no reset layer. Its class is `simulated`
    only because no law covers S24. K9 solves with no override. With a content file that names the
    content, the result is ready (`assets/examples/ready-long-run/`). With no content file the model
-   is a skeleton: row CG fails and the result is not ready (`tests/designs/long-run/`).
+   is a skeleton: row CG fails and the result is not ready.
 
 ## Decisions
 

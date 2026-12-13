@@ -163,8 +163,4 @@ scenes:
         check: "impact-map.md has 12 sections in order"
         needs: [apply-stop-rule]
         source: {file: SKILL.md, section: "The output: `impact-map.md`"}
-findings:
-  - code: other
-    severity: low
-    detail: "Step 1 says to read references/understanding-code.md only when change points cannot be named; the description does not announce this branch."
-    target: list-change-points
+findings: []

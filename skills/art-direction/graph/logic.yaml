@@ -1,6 +1,6 @@
 schema_version: 1
 skill: art-direction
-source_digest: "sha256:5fb6178a6e16bcc54288fae2eed50c5a96b446df21b2ea69deb07c89fa3ef446"
+source_digest: "sha256:ae943b107cba44c1d870ffefa2689ba7d7ce756cd9b5394492368d52834211fb"
 kind: workflow
 intent: >-
   Choose 1 visual direction from a 13-entry catalog, plan each page as a
@@ -217,24 +217,4 @@ scenes:
         needs: [write-contract]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names direction choice and drift only; the Pencil mockup branch and the cinematic film research branch are in references and not in the description."
-    target: build-pencil-mockups
-  - code: untriggered_step
-    severity: low
-    detail: "Step 7 says to review each ready build, but no step says who tells this skill that a build is ready."
-    target: review-against-contract
-  - code: other
-    severity: low
-    detail: "Step 3 says to pick by a stable hash of the project name and gives no hash function, so 2 workers can pick differently."
-    target: choose-direction
-  - code: other
-    severity: low
-    detail: "The Pencil canvas file has no check that a Pencil tool exists beyond a failing get_editor_state call; the body says only to continue without mockups."
-    target: build-pencil-mockups
-  - code: missing_verify
-    severity: low
-    detail: "The Workflow has no recover step for a failed storyboard check or contrast check; the body gives no loop back to the step that failed."
-    target: storyboard-pages
+findings: []

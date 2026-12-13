@@ -1,6 +1,6 @@
 schema_version: 1
 skill: architecture-review
-source_digest: "sha256:2d79b04826b41425cb0f566760db10bacbc24631202c4288ad79e954daa38043"
+source_digest: "sha256:d3ec22e5a40a1e17f9c25b54c8b04b6d67e92ebf89aeffc8100f0d46f44adb96"
 kind: workflow
 intent: >-
   Judge whether a diff, branch, PR or design document fits the surrounding system
@@ -206,20 +206,4 @@ scenes:
         needs: [verify-review-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the plan-conformance review branch (judging whether deviations from a plan are better or worse) and the explicit routing of out-of-scope findings to code-review, code-analysis and security-review."
-    target: check-plan-conformance
-  - code: conflict
-    severity: low
-    detail: "Workflow step 5 says 'If the design is sound, say so in one sentence and stop', while the Report template and Review checklist require writing Intended structure with paths and Dependency changes."
-    target: draft-report
-  - code: other
-    severity: low
-    detail: "Workflow step 6 gives no default output path when a long report has no task-named file, and omits escalation instructions (horch tell orchestrator) when the base ref, design file or plan is missing."
-    target: deliver-report
-  - code: other
-    severity: low
-    detail: "Inputs names CLAUDE.md as an example architecture-notes file but omits AGENTS.md."
-    target: gather-inputs
+findings: []

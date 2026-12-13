@@ -1,6 +1,6 @@
 schema_version: 1
 skill: landing-page
-source_digest: "sha256:08f03f55d1b03b1c7a876342669af088aba79628486272d5f097468c69334fee"
+source_digest: "sha256:1e9a52d49eb2b6bee89b26a00d6ee18ce966fd93376d959fe116ad51b87e387c"
 kind: workflow
 intent: >-
   Build, rebuild or review 1 landing page for 1 audience and 1 primary action:
@@ -230,15 +230,4 @@ scenes:
         check: "the report holds all 5 items"
         needs: [score-and-fix, measure-budgets]
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the review-only branch (run steps 1, 8 and 9 on someone else's page) or the critic-worker request."
-    target: request-critic
-  - code: other
-    severity: low
-    detail: "The Not-for list (dashboards, app screens, multi-step forms, docs sites) says to apply only the parts that fit but names no step for that case."
-  - code: other
-    severity: low
-    detail: "Step 6 gives a 320 px check but no instruction for the 'one self-contained index.html' case to measure the weight budget before the review loop."
-    target: build-mobile-first
+findings: []

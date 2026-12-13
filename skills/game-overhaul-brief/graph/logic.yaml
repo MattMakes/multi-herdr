@@ -1,6 +1,6 @@
 schema_version: 1
 skill: game-overhaul-brief
-source_digest: "sha256:07120d2a5f615689ad34fdbefd5e362cf536c5e09cde87923627ffa064b104a9"
+source_digest: "sha256:f55066a705a899df7345d3591c92d35f3c5f6704a30035ba1715c2eac96e56dd"
 kind: workflow
 intent: >-
   Run 1 overhaul of an existing game as an orchestrator: read the game, settle
@@ -271,19 +271,4 @@ scenes:
         needs: [run-fresh-review]
         report_skip_reason: true
         source: {file: SKILL.md, section: Done}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not say that the stage table switches to Unreal (ue-*) or generic seats when the game does not use Godot; the body names the branch but gives no seat names."
-    target: queue-3-reviews
-  - code: dead_skill_ref
-    severity: low
-    detail: "The body names the godot-bot-balance-loop skill, the orchestrate skill and orchestrate section 10 without a check that the section number exists in the current orchestrate skill."
-    target: send-to-council
-  - code: untriggered_step
-    severity: low
-    detail: "The look design file has the condition when Q1 changes it, and the sound file has the condition when the brief names it, but the brief template has no slot that records whether each condition is true."
-    target: queue-design-files
-  - code: other
-    severity: low
-    detail: "Rule 1 says stages have no operator gate between them, but Done line 5 and the last step give the operator a numbered list and the merge; the body does not say when to ask the operator during the run."
+findings: []

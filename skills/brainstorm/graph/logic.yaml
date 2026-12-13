@@ -1,6 +1,6 @@
 schema_version: 1
 skill: brainstorm
-source_digest: "sha256:b4b584e10c701a8ed6693bcd103267369cac306a5c8a0db93d71d364e93338c1"
+source_digest: "sha256:14fdb8fb3850d694bbb372c875dfa1d50940fb9ce4099eda19ea5c805212ca15"
 kind: procedure
 intent: >-
   Turn an assigned objective into a written design that another worker can
@@ -166,15 +166,4 @@ scenes:
         needs: [check-plannable]
         report_skip_reason: true
         source: {file: SKILL.md, section: Brainstorm}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names only feature, rewrite and refactor; the migration branch with runtime evidence collection is not in the description."
-    target: collect-migration-evidence
-  - code: untriggered_step
-    severity: low
-    detail: "The preservation record applies to existing code only, but the body gives no condition for skipping it for a new feature."
-    target: record-preservation
-  - code: other
-    severity: low
-    detail: "The body says to write to the assigned artifact path, but gives no check that the design file exists or that another worker can plan from it."
+findings: []

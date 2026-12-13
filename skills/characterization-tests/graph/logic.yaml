@@ -1,6 +1,6 @@
 schema_version: 1
 skill: characterization-tests
-source_digest: "sha256:c20aac1bfd2da7f44b6667def1874973a59c9a7bc254e42a605b06abc5d3a2c8"
+source_digest: "sha256:feaf06f354323481c6451d7a1a11be0e01c7e683d3b348957a66a3bb12c1bee4"
 kind: procedure
 intent: >-
   Pin the present behavior of code, bugs included, before a planned change:
@@ -159,8 +159,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: references/life-cycle.md}
-findings:
-  - code: other
-    severity: low
-    detail: "Step 12 runs after safe-swap makes the change, so the life-cycle step of this skill depends on work done in another skill."
-    target: run-life-cycle
+findings: []

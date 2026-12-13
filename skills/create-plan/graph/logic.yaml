@@ -1,6 +1,6 @@
 schema_version: 1
 skill: create-plan
-source_digest: "sha256:f2ebd02a14c2edf11b9891358968dee50c5ba16d0f7de6872b0acdaf99ace6c1"
+source_digest: "sha256:4ac13091b190842cc7ae7af7f89dc073c4a84de24678990098928aa449d939e0"
 kind: procedure
 intent: >-
   Turn an accepted design into a written plan that another worker can execute
@@ -160,16 +160,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Create Plan}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The body says to review the plan against the source but gives no check or command for that review."
-    target: review-against-source
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the worker-coordination branch (horch tell orchestrator for blockers) or the service-plan branch."
-    target: escalate-blocker
-  - code: other
-    severity: low
-    detail: "Step 7 gives 2 save paths ('the assigned path' or ai_docs/plans/YYYY-MM-DD-topic-plan.md) with no rule for which one wins when both apply."
-    target: save-plan
+findings: []

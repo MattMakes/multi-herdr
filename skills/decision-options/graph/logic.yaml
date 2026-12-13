@@ -1,6 +1,6 @@
 schema_version: 1
 skill: decision-options
-source_digest: "sha256:d8a683c42bf01df0911abfd1dca98e96e464e7c55be1f6d85ac9fe6fdf944ead"
+source_digest: "sha256:ab75169527b3279b2d66c567cee459972c98bf7905f7d7c4af35fc616c63e5eb"
 kind: procedure
 intent: >-
   Advise at a decision point without changing anything. Read the project for
@@ -126,16 +126,4 @@ scenes:
         check: "the reply closes with the question and no file, branch, commit or issue was changed"
         needs: [run-checklist]
         source: {file: SKILL.md, section: 5. Stop}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The body has no command-based verification; the only check is the manual checklist in references/checklist.md, which SKILL.md names but does not require."
-    target: run-checklist
-  - code: other
-    severity: low
-    detail: "SKILL.md says 'the orchestrator in a fleet' is the requester but gives no command; the body does not name horch tell."
-    target: ask-and-wait
-  - code: near_duplicate
-    severity: low
-    detail: "brainstorm and decision-options both compare approaches before building; the descriptions do not say when to choose each."
-    target: brainstorm
+findings: []

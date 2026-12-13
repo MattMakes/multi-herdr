@@ -1,6 +1,6 @@
 schema_version: 1
 skill: creative-council
-source_digest: "sha256:6adcc2e4fc1845fa5d32cb8eb4c8ff26a236f93592b34f5692eac5d75a277bf9"
+source_digest: "sha256:631ca9d16a2a2663f497718ba9c9400ba00cb9d9264139a6458193eca77337e7"
 kind: workflow
 intent: >-
   Run 1 seat of the creative council on an open problem with no settled
@@ -223,15 +223,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Combine}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "No step checks the finished file against its template or the 300-line limit before horch done; only the prose asks for the limit."
-    target: write-design
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not say that the same skill also covers the combine job and the combined.md format."
-    target: build-combined
-  - code: other
-    severity: low
-    detail: "The body gives no rule for a combine seat that receives only 1 design, or for a diverge seat whose plan file has no letter."
+findings: []

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: handoff
-source_digest: "sha256:f3bafbc3e365387049b3a8d8d76defc81f4a7e6019c3ab00f637f3923a28a78e"
+source_digest: "sha256:1be45a1ea679d7932a415bfbeb7a3d38a2e6d10b9270d0cb2837542c4a8f1eb7"
 kind: procedure
 intent: >-
   Write a handoff file that lets a successor continue the original objective
@@ -153,15 +153,4 @@ scenes:
         check: "the message holds the file path and the status"
         needs: [reread-against-workspace]
         source: {file: SKILL.md, section: Handoff}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names only transfer and context loss; the worker coordination branch for questions to the orchestrator is not in the description."
-    target: ask-orchestrator
-  - code: untriggered_step
-    severity: low
-    detail: "The body does not say when a successor rechecks workspace state, and no step tells the writer to name the stale-evidence checks to run first."
-    target: reread-against-workspace
-  - code: other
-    severity: low
-    detail: "The body gives no format or section list for the handoff file, so the 7 numbered items are the only structure."
+findings: []

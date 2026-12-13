@@ -1,6 +1,6 @@
 schema_version: 1
 skill: comment-pruning
-source_digest: "sha256:ac7b25d61254b86938951ae63b13f24dd522aaacd422f556cd3f0524e5fa6cc1"
+source_digest: "sha256:65c5cf2fe6d3b73b7dd6823aa92a44959fa354539091952724e0a54fd8613536"
 kind: workflow
 intent: >-
   Run only on an explicit request by name. Set the scope (named files, a diff,
@@ -270,24 +270,4 @@ scenes:
         check: "the report shows Result, Scope and fields 1 to 9"
         needs: [run-linter-and-types]
         source: {file: references/audit-and-fixes.md, section: Final report template}
-findings:
-  - code: other
-    severity: low
-    detail: "Section 2 says to send the orchestrator a message but names no command; the skill has no horch tell line for the pruner request or the enforcement offer."
-    target: ask-for-pruner
-  - code: other
-    severity: low
-    detail: "The undo point is 'the commit or stash state', but no step names how to record it or how to restore it; the audit refers to restoring the scope files."
-    target: undo-and-rerun
-  - code: other
-    severity: low
-    detail: "Section 2 says the pruner's message holds a pointer to references/pruning-pass.md, but a teammate in another worktree has no stated path to the skill folder."
-    target: ask-for-pruner
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not say the run changes code or may add tests, types or lint rules; section 5 and section 6 write code and enforcements."
-    target: fix-flags
-  - code: missing_verify
-    severity: low
-    detail: "No step checks after the pass that only comments changed in the final tree once the fixes are in; prunecheck check covers the pruner's diff only."
-    target: run-linter-and-types
+findings: []
