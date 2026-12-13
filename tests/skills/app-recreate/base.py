@@ -34,14 +34,17 @@ WARM = ("import importlib, pathlib, sys\n"
         "for p in sorted(pathlib.Path(sys.argv[1], 'intakelib', 'recreate').glob('[!_]*.py')):\n"
         "    importlib.import_module('intakelib.recreate.' + p.stem)\n")
 
-ROOT = Path(tempfile.mkdtemp(prefix="recreate-test-")).resolve()
+ROOT = Path(tempfile.mkdtemp(prefix="recreate-saved-")).resolve()
+SHARED = Path(tempfile.mkdtemp(prefix="recreate-test-")).resolve()
 SAVED: dict[str, Saved] = {}
 PLAIN = (str, int, float, bool, type(None), Path)
+SUITE_STATE = {"_classSetupFailed", "_class_cleanups"}
 
 if str(INTAKE_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(INTAKE_SCRIPTS))
 atexit.register(shutil.rmtree, BYTECODE, True)
 atexit.register(shutil.rmtree, ROOT, True)
+atexit.register(shutil.rmtree, SHARED, True)
 
 
 @dataclass(frozen=True)
@@ -98,7 +101,7 @@ def plain_attrs(case: unittest.TestCase) -> list[tuple[str, str]]:
 
 
 def helper_names(cls: type) -> set[str]:
-    return {n for n in vars(cls) if not n.startswith(("test_", "__"))}
+    return {n for n in vars(cls) if not n.startswith(("test_", "__")) and n not in SUITE_STATE}
 
 
 def owner(classes: list[type], name: str) -> str:
@@ -118,7 +121,7 @@ def state_key(case: unittest.TestCase, name: str, args: tuple, kwargs: dict) -> 
 
 
 def save_state(case: unittest.TestCase, key: str, result) -> None:
-    tree = ROOT / "saved" / key
+    tree = ROOT / key
     try:
         saved = Saved(tree, allowed_values(), os.getcwd(), copy.deepcopy(public_attrs(case)), copy.deepcopy(result))
         shutil.copytree(case.tmp, tree, symlinks=True)
@@ -158,11 +161,10 @@ def shares_state(cls: type) -> bool:
 
 def case_folder(cls: type) -> Path:
     if not shares_state(cls):
-        return Path(tempfile.mkdtemp(prefix="test-", dir=ROOT))
-    folder = ROOT / "test"
-    remove_tree(folder)
-    folder.mkdir()
-    return folder
+        return Path(tempfile.mkdtemp(prefix="recreate-test-")).resolve()
+    remove_tree(SHARED)
+    SHARED.mkdir()
+    return SHARED
 
 
 def write_files(root: Path, files: dict[str, str | bytes]) -> Path:
