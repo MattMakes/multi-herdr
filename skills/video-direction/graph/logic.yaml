@@ -199,25 +199,25 @@ scenes:
         do: "Write 5 colors or fewer with roles, the WCAG contrast ratio of every text pair (4.5:1 or more), and the scrim color and opacity when captions sit on a busy plate."
         check: "every text-on-background pair has a written ratio of 4.5:1 or more"
         needs: [send-and-stop]
-        source: {file: SKILL.md, section: Palette}
+        source: {file: references/direction-tokens.md, section: Palette}
       - id: write-typography
         when: "the pick arrived"
         do: "Write 2 font families or fewer, local or system only, with size, weight, line height and letter spacing per level."
         check: "headline is 64 px or more and body is 36 px or more at 1080p"
         needs: [send-and-stop]
-        source: {file: SKILL.md, section: Typography}
+        source: {file: references/direction-tokens.md, section: Typography}
       - id: write-motion-grammar
         when: "the pick arrived"
         do: "Write 2 easing curves or fewer with cubic-bezier values, transitions of 250 ms to 450 ms, entrance and stagger times, hold times and what never moves."
         check: "the grammar names at most 2 curves and every transition is 250 ms to 450 ms"
         needs: [send-and-stop]
-        source: {file: SKILL.md, section: Motion grammar}
+        source: {file: references/direction-tokens.md, section: Motion grammar}
       - id: write-audio-mood
         when: "the pick arrived"
         do: "Write bpm, key, voice_persona, voice_wpm, lufs_target -14, sfx and sound_off; for long write voice_persona none."
         check: "all 7 audio tokens exist and short voice_wpm is 130 to 160"
         needs: [send-and-stop]
-        source: {file: SKILL.md, section: Audio mood}
+        source: {file: references/direction-tokens.md, section: Audio mood}
       - id: reuse-tokens
         when: "find-tokens found MOTION.md, BRAND.md or a token file"
         do: "Copy each reused value with its source file and token name; keep the rules when a brand value breaks them, and mark new tokens new."

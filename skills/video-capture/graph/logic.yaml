@@ -156,7 +156,7 @@ scenes:
         check: "Chrome starts only after ACQUIRED, or capture.mjs prints that it runs without the lock"
         needs: [choose-capture-path]
         optional: true
-        source: {file: SKILL.md, section: Tools}
+        source: {file: references/cdp-harness.md, section: Browser lock}
       - id: force-wall-clock-timers
         when: "the engine product has wall-clock timers"
         do: "Search the product code for delta time, real time and second-based timers; force each to a frame count at the capture fps."

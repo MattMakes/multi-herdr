@@ -33,6 +33,16 @@ in about 25 s.
   synthetic plates (pass at 1x and 2x, blank, short, wrong rate, wrong size)
   in under 2 s.
 
+## Browser lock
+
+Browser lock: `capture.mjs` and `materials.mjs` start Chrome only after
+`horch browser run-exclusive --hold` prints `ACQUIRED`, so 1 Chrome of this kind
+runs on the machine at a time. While another worker holds the lock, the script
+waits; do not kill the holder and do not start Chrome yourself. Never wrap these
+scripts in `horch browser run-exclusive -- ...`: a nested call exits 2. Without
+a `horch` that knows `browser run-exclusive`, `capture.mjs` prints a line and
+runs without the lock; `materials.mjs` stops.
+
 ## How the harness works
 
 - The prelude freezes `Date` at `clockIso` and runs `setTimeout`,

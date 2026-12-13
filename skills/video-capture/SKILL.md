@@ -40,13 +40,10 @@ Chrome at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`
 install packages. Do not import `playwright` or `playwright-core`: the
 harness drives Chrome through the DevTools Protocol (CDP) directly.
 
-Browser lock: `capture.mjs` and `materials.mjs` start Chrome only after
-`horch browser run-exclusive --hold` prints `ACQUIRED`, so 1 Chrome of this kind
-runs on the machine at a time. While another worker holds the lock, the script
-waits; do not kill the holder and do not start Chrome yourself. Never wrap these
-scripts in `horch browser run-exclusive -- ...`: a nested call exits 2. Without
-a `horch` that knows `browser run-exclusive`, `capture.mjs` prints a line and
-runs without the lock; `materials.mjs` stops.
+Browser lock: `capture.mjs` and `materials.mjs` take the lock themselves and
+wait while another worker holds it. Do not kill the holder, start Chrome
+yourself or wrap them in `run-exclusive`. See `references/cdp-harness.md`,
+section "Browser lock".
 
 ## Workflow
 
@@ -223,13 +220,11 @@ node "<skill-dir>/scripts/materials.mjs" . <url>
 node "<skill-dir>/scripts/materials.mjs" --check .
 ```
 
-It writes `materials/` with `first-screen.png`, `full-page.png`,
-`colors.json`, `fonts.json`, `wording.md`, `logo-<n>.<ext>` and
-`materials.md`, which lists every file with its source URL. A local URL
-(`file:`, `localhost`, `127.0.0.1`) needs no flag. Any other site needs
-`--allow-network`: pass it only when the operator allows that site in the
-task. Without the flag, requests to other hosts are blocked and listed.
-`<skill-dir>/references/materials.md` explains each file and the gotchas.
+It writes `materials/` and `materials/materials.md`, which lists every file
+with its source URL. A site that is not local needs `--allow-network`, and
+only when the operator allows that site in the task.
+`<skill-dir>/references/materials.md` explains each file, the network rule
+and the gotchas.
 
 ## Hand-off
 

@@ -37,7 +37,7 @@ triggers:
   - phrase: "word times for highlights, visemes or captions"
     when: "video-motion, video-character or the critic needs audio/sync-sheet.json"
     depth: 1
-    source: {file: SKILL.md, section: 3b. Sync sheet}
+    source: {file: references/sync-sfx-music.md, section: 3b. Sync sheet}
   - phrase: "SFX lands early or late on the cut"
     when: "a riser or impact must hit the drop and the gate reports sfx.sync"
     depth: 1
@@ -181,7 +181,7 @@ scenes:
         do: "Run scripts/sync_sheet.py --timeline timeline.json --audio-dir audio --beats audio/beats.json --out audio/sync-sheet.json; add --whisper-model or --words-dir only when the model or words files are already on disk."
         check: "audio/sync-sheet.json exists with timing set to estimated or measured"
         needs: [write-beat-grid]
-        source: {file: SKILL.md, section: 3b. Sync sheet}
+        source: {file: references/sync-sfx-music.md, section: 3b. Sync sheet}
   - id: sfx
     type: ACT
     goal: "Render the effects and place each by its measured sync point."
@@ -199,7 +199,7 @@ scenes:
         do: "Run check_audio.py --measure-sfx audio/sfx, write audio/sfx-cues.json with sync and start_sec = time_sec minus the sync point, then build audio/sfx-bus.wav with 1 adelay per cue and amix normalize=0."
         check: "each cue in audio/sfx-cues.json has all 6 fields (time_sec, kind, scene_id, gain_db, sync, start_sec) and its start_sec plus its sync point is within 40 ms of time_sec"
         needs: [render-sfx, write-sync-sheet]
-        source: {file: SKILL.md, section: 4. SFX}
+        source: {file: references/sync-sfx-music.md, section: 4. SFX}
   - id: music-bed
     type: ACT
     goal: "Build the final continuous music bed after picture lock."
@@ -213,7 +213,7 @@ scenes:
         needs: [write-beat-grid]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 4b. Music edit}
+        source: {file: references/sync-sfx-music.md, section: 4b. Music edit}
       - id: write-series-grid
         when: "a series reuses a song and has no grid for it yet"
         do: "Run scripts/check_music.py path/to/song.wav --write-grid <series root>/music/grids/<song id>.json; never copy a tempo or bar length by hand."
@@ -227,7 +227,7 @@ scenes:
         needs: [write-edit-plan]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 4b. Music edit}
+        source: {file: references/sync-sfx-music.md, section: 4b. Music edit}
   - id: master
     type: ACT
     goal: "Duck the music, mix the buses and master to the loudness target."

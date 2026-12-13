@@ -271,7 +271,7 @@ scenes:
         check: "all 4 commands exit 0"
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Self-test}
+        source: {file: references/self-test-and-gotchas.md, section: Self-test}
       - id: hand-off-to-qa
         when: "the self-notes gate passes"
         do: "Hand render/master.mp4, the publish pack, raster-sizes.json and the warnings to video-qa."

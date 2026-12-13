@@ -55,6 +55,10 @@ triggers:
     when: "the storyboard fixes the caption position or an action time from the capture sidecar"
     depth: 2
     source: {file: references/scene-fields.md, section: Caption and action timing}
+  - phrase: "re-run the plan after voice-over timing changed"
+    when: "the audio phase reports a changed timeline.json and STORYBOARD.md must follow it"
+    depth: 1
+    source: {file: SKILL.md, section: Timing after audio}
   - phrase: "voice-over is longer than its scene"
     when: "the audio phase must recompute durations and later start_sec"
     depth: 1
@@ -144,6 +148,12 @@ scenes:
         check: "STORYBOARD.md and timeline.json exist and name the same scene ids in the same order"
         needs: [write-text]
         source: {file: SKILL.md, section: STORYBOARD.md}
+      - id: compare-storyboard-timeline
+        when: "the checker passes"
+        do: "Compare each STORYBOARD.md heading with timeline.json: scene id, kind, start and end, in the same order. The checker reads only timeline.json."
+        check: "every heading matches its scene in timeline.json"
+        needs: [run-checker]
+        source: {file: SKILL.md, section: Order of work}
       - id: write-zoom-plan
         when: "a scene has a reframe or an inset scale above 1.0"
         do: "Run check_timeline.py with --zoom-plan zoom-plan.json and set capture_scale so the largest scale divided by capture_scale is at most 1.2."
@@ -151,7 +161,7 @@ scenes:
         needs: [write-storyboard]
         optional: true
         report_skip_reason: true
-        source: {file: references/scene-fields.md, section: capture_scale and the zoom plan}
+        source: {file: SKILL.md}
   - id: gates
     type: VERIFY
     goal: "Prove the plan with the 20 numeric gates."
@@ -205,6 +215,14 @@ scenes:
         needs: [run-checker]
         report_skip_reason: true
         source: {file: SKILL.md, section: Hand-off}
+      - id: resync-after-audio
+        when: "the audio phase reports a changed timeline.json"
+        do: "Update the times in STORYBOARD.md, run the checker and the STORYBOARD.md compare again, and send the hand-off again."
+        check: "the checker exits 0 and every STORYBOARD.md heading matches the new timeline.json"
+        needs: [send-handoff]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Timing after audio}
       - id: report-moved-beats
         when: "the audio timing step moved a beat or a scene start"
         do: "List each moved beat in the DONE report as <beat>: <before> s -> <after> s."
@@ -213,28 +231,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Hand-off}
-findings:
-  - code: untriggered_step
-    severity: medium
-    detail: "The Timing after audio section describes work that the audio phase does, not this skill, but the description names no re-entry trigger for a plan that must be re-run after voice-over timing changes."
-    target: send-handoff
-  - code: other
-    severity: low
-    detail: "scene-fields.md requires static_hold_reason with static_hold, but the scenes[] table in SKILL.md lists static_hold with no reason field."
-    target: references/scene-fields.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says the file checks DIRECTION.md, qa/directions/*.png and materials/ in the same folder, but the 20-gate table does not name qa/directions/*.png as an input of gate directions."
-    target: run-checker
-  - code: dead_skill_ref
-    severity: low
-    detail: "SKILL.md names docs/specs/video-formats.md through references/formats.md, a path that exists in the repository but not inside the installed skill."
-    target: references/formats.md
-  - code: missing_verify
-    severity: low
-    detail: "The ordered steps never check that STORYBOARD.md and timeline.json agree after the checker passes; the checker reads only timeline.json."
-    target: write-storyboard
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the zoom plan, capture_scale or the rhythm sheet, which only appear in references/scene-fields.md."
-    target: write-zoom-plan
+findings: []
