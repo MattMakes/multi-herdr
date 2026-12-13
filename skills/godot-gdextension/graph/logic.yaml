@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-gdextension
-source_digest: "sha256:13bd0519efb65402a6048917e5096b249ae9b0045e7ef09583d6607d884cd02f"
+source_digest: "sha256:67f1ac75e64446508fd15e111468a4d333a36a8ae2111e1a40706476df87da82"
 kind: reference
 intent: >-
   Reference for native Godot extensions: when GDExtension is worth it over
@@ -185,32 +185,4 @@ topics:
     triggers: ["-fsanitize=address", "-fsanitize=undefined", "use-after-free"]
     summary: "Build the extension, and ideally Godot, with address or undefined sanitizers and run the game under it to catch memory and UB bugs."
     source: {file: references/debugging-native.md, section: Sanitizer builds}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md sets compatibility_minimum = \"4.3\" and says an extension that targets an older engine fails to load, while references/rust-gdext.md sets compatibility_minimum = 4.2 unquoted and the .gdextension samples quote it differently."
-    target: compatibility
-  - code: other
-    severity: medium
-    detail: "SKILL.md gives no build or verify step for C++; only rust-gdext.md has a headless load check, so a C++ extension has no way to prove the entry_symbol and library paths work."
-    target: references/rust-gdext.md
-  - code: missing_verify
-    severity: medium
-    detail: "The Implementation Checklist has no check that the extension loads in Godot and that its classes register; the load check exists only in references/rust-gdext.md."
-    target: implementation-checklist
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names godot-cpp and gdext but omits the deep branches: per-target Rust builds, lipo universal macOS libraries, headless smoke tests, native debugger attach and sanitizer builds."
-    target: references/rust-gdext.md
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md section 2 says the SConstruct is a download from the C++ tutorial and gives no URL or command, so the scons build cannot run from the skill alone."
-    target: project-setup
-  - code: other
-    severity: low
-    detail: "references/rust-gdext.md names godot-build-verify for godot-check.sh but SKILL.md Related skills does not list godot-build-verify."
-    target: godot-build-verify
-  - code: other
-    severity: low
-    detail: "references/debugging-native.md says the Godot tutorial has no GDB or LLDB walkthrough and calls the attach path implied, so the steps are unverified."
-    target: native-debugger
+findings: []

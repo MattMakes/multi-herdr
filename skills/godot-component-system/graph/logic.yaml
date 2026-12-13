@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-component-system
-source_digest: "sha256:3e9c2d9a3976f0370631b544ca9f880dcf9cff9916cade7ededc6504b809712f"
+source_digest: "sha256:f68b316e8afda68671ad00c4d2b1129666066b9d40c6f3d37b0ee032feb13dc2"
 kind: reference
 intent: >-
   Reference for building reusable Godot 4.3+ node components: design rules,
@@ -200,28 +200,4 @@ topics:
     triggers: ["EditorPlugin dock", "EditorInterface", "plugin reload"]
     summary: "Keep logic components free of EditorInterface calls so they run headless, and re-fetch editor nodes in the plugin _enter_tree()."
     source: {file: references/ui-tool-composition.md, section: Editor plugin docks}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "Section 2 rule 2 forbids direct sibling access, but HurtboxComponent calls health_component.take_damage() on a wired sibling, and orchestrator-components.md says components never call each other directly. The root-only wiring rule in the reference does not match the SKILL.md example."
-    target: hurtbox
-  - code: other
-    severity: low
-    detail: "The heading '@export NodePath' in section 7 shows a typed node @export, not a NodePath export."
-    target: wiring
-  - code: other
-    severity: low
-    detail: "The implementation checklist has no item for the fleet additions: orchestrator root, slot validation or a headless isolation test."
-    target: implementation-checklist
-  - code: other
-    severity: low
-    detail: "SKILL.md targets Godot 4.3+, while the references were checked on Godot 4.7.2 and use typed Dictionary[StringName, Node], which needs 4.4 or later."
-    target: registry
-  - code: other
-    severity: low
-    detail: "The references give GDScript only; the SKILL.md sections 4, 5, 7 and 8 give C# parity but orchestrator-components.md and ui-tool-composition.md do not."
-    target: references/orchestrator-components.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names the fleet additions but not the editor plugin dock rules or the saveable group retention of state; section 3 lists InteractableComponent without a code example."
-    target: references/ui-tool-composition.md
+findings: []

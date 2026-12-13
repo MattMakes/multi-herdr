@@ -5,7 +5,7 @@ Reference for `skills/godot-camera-system/SKILL.md` — Area2D-based room camera
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 4. Camera Zones / Rooms
+## Camera Zones / Rooms
 
 For Metroidvania or Zelda-style games, `Area2D` regions define camera bounds per room. When the player enters a zone, the camera limits tween smoothly to the new room boundaries.
 

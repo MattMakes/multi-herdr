@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-csharp-signals
-source_digest: "sha256:9fc5f633c679abdd7da2ee3e98d47a3144ef488b4538fcf393960ff675a12ca5"
+source_digest: "sha256:e65bad99f7e8f6c87b80e63514e0091b2c5d1179489d2791fc94c54c9a1bb858"
 kind: reference
 intent: >-
   Reference for signals in C# on Godot 4.x: [Signal] delegates that end in
@@ -59,7 +59,7 @@ triggers:
   - phrase: "C# listener for a signal declared in GDScript"
     when: "a GDScript node or autoload emits and a C# node subscribes"
     depth: 2
-    source: {file: references/connecting-gdscript-signals.md, section: 7. Connecting GDScript Signals from C#}
+    source: {file: references/connecting-gdscript-signals.md, section: Connecting GDScript Signals from C#}
 skill_links:
   - type: depends_on
     target: godot-csharp-godot
@@ -95,12 +95,12 @@ topics:
     title: "Disconnecting signals"
     triggers: ["-= in _ExitTree", "SafeDisconnect", "IsInstanceValid"]
     summary: "C# delegates are not cleaned up on free; mirror every += with -= in _ExitTree and guard with IsInstanceValid when the source may be gone."
-    source: {file: references/disconnecting.md, section: 4. Disconnecting Signals}
+    source: {file: references/disconnecting.md, section: Disconnecting Signals}
   - id: awaiting
     title: "Awaiting signals"
     triggers: ["await ToSignal", "SignalAwaiter", "Task.WhenAny timeout", "CancellationTokenSource"]
     summary: "await ToSignal(node, SignalName.X) returns the signal args; race it against a SceneTreeTimer or Task.Delay to avoid a permanent hang."
-    source: {file: references/awaiting-signals.md, section: 5. Awaiting Signals}
+    source: {file: references/awaiting-signals.md, section: Awaiting Signals}
   - id: custom-payload
     title: "Typed event args"
     triggers: ["RefCounted payload", "GodotObject payload class"]
@@ -120,7 +120,7 @@ topics:
     title: "Connecting GDScript signals"
     triggers: ["Connect with Callable.From", "snake_case signal name"]
     summary: "Call node.Connect with the snake_case name string and Callable.From<T>; the generic types must match the signal parameters, and no SignalName constant exists."
-    source: {file: references/connecting-gdscript-signals.md, section: 7. Connecting GDScript Signals from C#}
+    source: {file: references/connecting-gdscript-signals.md, section: Connecting GDScript Signals from C#}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["signal not found", "double connect", "await in _Ready"]
@@ -131,28 +131,4 @@ topics:
     triggers: ["C# signal review", "signal code done"]
     summary: "11 checks covering the suffix, SignalName constants, argument match, _Ready connections, paired -=, IsInstanceValid, stored lambdas, deferred awaits, GDScript connects and payload types."
     source: {file: SKILL.md, section: 9. Checklist}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 5 says ToSignal returns Variant[]; references/awaiting-signals.md says SignalAwaiter resolves to a Godot.Collections.Array in the prose and Variant[] in the helper code."
-    target: awaiting
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 7 promises string-name and MethodName variants with new Callable(this, MethodName.Handler); references/connecting-gdscript-signals.md shows only Callable.From and does not show the MethodName variant."
-    target: gdscript-signals
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/: disconnect rules, await timeouts, payload classes, the static event bus, ConnectOnce and GDScript signal connections."
-    target: references/custom-signal-patterns.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section 8 says to check if a handler is already connected, but no section shows how to test for an existing connection."
-    target: common-mistakes
-  - code: other
-    severity: low
-    detail: "The ConnectOnce helper in references/custom-signal-patterns.md disconnects with a new Callable.From(wrapper) and does not show that this equals the connected Callable."
-    target: connect-once
-  - code: other
-    severity: low
-    detail: "The reference files repeat section numbers 4 to 7 inside separate files, so a deep link names the number but not the file."
-    target: references/disconnecting.md
+findings: []

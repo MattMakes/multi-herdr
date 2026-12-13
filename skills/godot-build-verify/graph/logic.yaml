@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-build-verify
-source_digest: "sha256:c2b5ea96986715a522a7b334973911f144f43b70b526c1baf5029d14a42e896c"
+source_digest: "sha256:61a1591e3daaba0e18a76a3d52cb4713d9f44dac9b66d651d398bc071ae4f4a7"
 kind: procedure
 intent: >-
   The loop a Godot implementer runs before DONE: check for an open editor,
@@ -230,24 +230,4 @@ scenes:
         check: "the line holds the version, each result and the log paths"
         needs: [grep-logs]
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md step 2 and references/commands.md both describe the engine lookup; scripts/godot-run.sh find_engine, references/commands.md 'Find the engine' and the SKILL.md prose repeat it in 3 places and can drift."
-    target: references/commands.md
-  - code: untriggered_step
-    severity: low
-    detail: "scripts/godot-check.sh is named in 'Do this first' as the land check but no numbered workflow step says when to run it instead of the manual steps 4 to 7."
-    target: scripts/godot-check.sh
-  - code: other
-    severity: low
-    detail: "scripts/godot-check.sh runs GUT but never gdUnit4, and passes --skip=addons to the parse check; the SKILL.md workflow does not say either difference."
-    target: scripts/godot-check.sh
-  - code: dead_skill_ref
-    severity: low
-    detail: "SKILL.md names godot-tech-lead and godot-project-context to run when the context file is missing; godot-tech-lead is a teammate, not a bundled skill."
-    target: godot-tech-lead
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches: the Codex sandbox override.cfg and exit 3, the C#-only .NET engine and the gdUnit4 exit-code table."
-    target: references/commands.md
+findings: []

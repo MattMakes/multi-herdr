@@ -55,16 +55,14 @@ parse all exit 0. Read the output, not only the exit code.
 2. **Find the engine and check its version.** Run every Godot command, in this
    skill and in every other Godot skill, through `scripts/godot-run.sh` next to
    this file: `bash <skill dir>/scripts/godot-run.sh <godot arguments>`, from
-   the project root. It finds the engine in this order:
-   `GODOT_PATH`, then `godot` on `PATH`, then
-   `/Applications/Godot.app/Contents/MacOS/Godot`, and exits 2 when none runs.
-   In a C# project (step 6) it uses only the .NET engine: `GODOT_MONO_PATH`,
-   then `/Applications/Godot_mono.app/Contents/MacOS/Godot`; exit 2 when
-   neither runs. Read the version in `config/features` of `project.godot`
+   the project root. It finds the engine and exits 2 when none runs. In a C#
+   project (step 6) it uses only the .NET engine. The lookup order is written
+   in 1 place only: `find_engine` in `scripts/godot-run.sh`; its exit-2
+   message names each place it tried. Read the version in `config/features` of `project.godot`
    (for example `"4.7"`). If the project version is newer than the engine (`--version`),
    stop and report `BLOCKED:` with both versions. Do not open a newer project
    with an older engine. Script: `references/commands.md`, "Find the engine".
-   Check: you can write the engine path and both versions in one line.
+   Check: you can write the engine version and the project version in one line.
 
 3. **Use a private HOME for every Godot call.** On macOS, Godot ignores
    `XDG_DATA_HOME` and `XDG_CONFIG_HOME`. It writes
@@ -89,6 +87,10 @@ parse all exit 0. Read the output, not only the exit code.
    (a `SANDBOX: <n> line(s)` line) means Godot met the sandbox even when
    it exited 0: report `BLOCKED:` with the log path. Proof:
    `docs/live-checks/godot-codex.md`.
+
+**Steps 4 to 7 in 1 call.** In a GUT project, run `scripts/godot-check.sh`
+instead, before `DONE:` and after each fix; then steps 8 and 9. It skips
+gdUnit4 and `addons/`: `references/commands.md`, "Land check".
 
 4. **Import when `.godot/` is missing or files were added.**
    `--headless --path . --import` exits 0 and writes a `.uid` sidecar next to

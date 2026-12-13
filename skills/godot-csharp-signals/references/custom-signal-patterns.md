@@ -5,7 +5,7 @@ Reference for `skills/godot-csharp-signals/SKILL.md` — typed event args via wr
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Custom Signal Patterns
+## Custom Signal Patterns
 
 ### Typed event args via wrapper class
 
@@ -152,19 +152,15 @@ public static class SignalExtensions
     /// </summary>
     public static void ConnectOnce(this GodotObject source, StringName signal, Action handler)
     {
-        Action wrapper = null;
-        wrapper = () =>
-        {
-            handler();
-            source.Disconnect(signal, Callable.From(wrapper));
-        };
-        source.Connect(signal, Callable.From(wrapper));
+        source.Connect(signal, Callable.From(handler), (uint)GodotObject.ConnectFlags.OneShot);
     }
 }
 
 // Usage
 _player.ConnectOnce(Player.SignalName.Died, () => GD.Print("Player died (once)."));
 ```
+
+`ConnectFlags.OneShot` makes the engine remove the connection after the first emission. The helper never builds a second `Callable` to disconnect, so it does not depend on 2 `Callable.From()` results being equal.
 
 ---
 

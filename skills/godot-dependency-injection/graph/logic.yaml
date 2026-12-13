@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dependency-injection
-source_digest: "sha256:3f19e58d09292fbf60bb874b1bc4c993af4073f8985ce49b7d315936db65d66d"
+source_digest: "sha256:36a2e799fc37c4b5ff095adab6c97d9d2badf65552925dea21b3827fe99d876e"
 kind: reference
 intent: >-
   Reference for wiring dependencies between Godot 4.3+ systems: when to use an
@@ -170,32 +170,4 @@ topics:
     triggers: ["--headless --script", "REQUIRED autoloads", "await process_frame"]
     summary: "A SceneTree script awaits one frame, checks each required autoload under root and exits 1 when any is missing."
     source: {file: references/autoload-lifecycle.md, section: A headless health check}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md section 5 says consumers call ServiceLocator.get(name), but the reference defines get_service and get_typed. The name get also clashes with Object.get."
-    target: SKILL.md
-  - code: conflict
-    severity: medium
-    detail: "export-injection.md types the export as AudioManager, but autoloads.md defines audio_manager.gd with no class_name, so the type does not resolve in GDScript. The test reference also injects StubAudio, a Node, into that AudioManager-typed export."
-    target: references/export-injection.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section 5 says services register themselves in _ready, but autoload-lifecycle.md says an autoload must not use another autoload's _ready state. The SKILL.md text gives no start-up order caveat for a locator that registers in _ready."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md body only lists autoload-lifecycle.md in the Fleet additions line, not in section 3 where a reader of the autoload advice looks; the section 3 start-up order warning has no link."
-    target: references/autoload-lifecycle.md
-  - code: other
-    severity: low
-    detail: "SKILL.md Related skills names godot-testing, godot-event-bus and godot-project-setup but not godot-scene-organization, which owns scene ownership that scene injection depends on."
-    target: godot-scene-organization
-  - code: other
-    severity: low
-    detail: "copied.json lists no references/autoload-lifecycle.md in copied_files, so the digest-pinned upstream copy list omits the fleet-written file."
-    target: references/autoload-lifecycle.md
-  - code: other
-    severity: low
-    detail: "testing-with-di.md test_no_sfx_when_audio_is_null asserts nothing: it ends with pass, so it cannot fail."
-    target: references/testing-with-di.md
+findings: []

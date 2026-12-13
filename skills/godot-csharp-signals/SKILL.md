@@ -189,7 +189,7 @@ Three patterns: **typed event args** (wrap signal payload in a Resource subclass
 
 When the signal is declared in a GDScript node and the listener is C#, use `node.Connect("signal_name", new Callable(this, MethodName.Handler))`. The `MethodName` generated symbol still works for C# methods.
 
-> See [references/connecting-gdscript-signals.md](references/connecting-gdscript-signals.md) for the full pattern with both string-name and `MethodName` variants.
+> See [references/connecting-gdscript-signals.md](references/connecting-gdscript-signals.md) for the full pattern: the string signal name with the `MethodName` callable variant (use it when you disconnect) and the `Callable.From()` variant.
 
 ---
 
@@ -203,8 +203,16 @@ When the signal is declared in a GDScript node and the listener is C#, use `node
 | Not disconnecting in `_ExitTree()` | Memory leak; crash on next signal emission after node is freed | Add `_ExitTree()` override with matching `-=` for every `+=` |
 | Passing wrong argument count to `EmitSignal` | Debug-build error: "Expected N arguments, got M" | Count signal delegate parameters and match exactly |
 | Using static C# events for cross-language signals | GDScript cannot observe the event; no error, just silent non-delivery | Use Godot `[Signal]` for any signal GDScript must receive |
-| Double-connecting the same handler | Handler fires twice per emission; subtle logic bugs | Check if already connected, or use `ConnectFlags.OneShot`; never call `+=` twice for the same method |
+| Double-connecting the same handler | Handler fires twice per emission; subtle logic bugs | Check if already connected (code below), or use `ConnectFlags.OneShot`; never call `+=` twice for the same method |
 | Awaiting a signal in `_Ready()` before the tree is ready | `NullReferenceException` or signal never resolves because the source node is not yet in the tree | Defer with `await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame)` first, or move the await to a method called after `_Ready()` |
+
+Test for an existing connection with `IsConnected` and a method callable. Connect with the same kind of callable, so that `IsConnected` compares equal values:
+
+```csharp
+var callable = new Callable(this, MethodName.OnHealthChanged);
+if (!_player.IsConnected(Player.SignalName.HealthChanged, callable))
+    _player.Connect(Player.SignalName.HealthChanged, callable);
+```
 
 ---
 

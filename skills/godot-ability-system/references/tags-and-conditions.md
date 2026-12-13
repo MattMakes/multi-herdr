@@ -275,6 +275,10 @@ func apply_effect(effect: Effect) -> void:
             effect_blocked.emit(effect, "immune")
             return
 
+    if _active.has(effect):
+        _active[effect][0] = 0.0  # refresh, as in SKILL.md Section 3
+        effect_applied.emit(effect)
+        return
     effect.on_apply(get_parent())
     effect_applied.emit(effect)
     if effect.duration <= 0.0:
@@ -354,6 +358,12 @@ public partial class EffectHolder : Node
             }
         }
 
+        if (_active.TryGetValue(effect, out var running))
+        {
+            _active[effect] = (0f, running.TickAccum); // refresh, as in SKILL.md Section 3
+            EmitSignal(SignalName.EffectApplied, effect);
+            return;
+        }
         effect.OnApply(GetParent());
         EmitSignal(SignalName.EffectApplied, effect);
         if (effect.Duration <= 0f)

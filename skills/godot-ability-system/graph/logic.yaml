@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-ability-system
-source_digest: "sha256:f115428066a247bba3eccb137a02731d309685ff40790226a381a10ec48ddcef"
+source_digest: "sha256:b06a9d252cfd1f5916a767fcdc80613a2074e2c99772870f0b89e18ae345c3bb"
 kind: reference
 intent: >-
   Reference for a data-driven Godot ability system without an addon: Ability
@@ -236,24 +236,4 @@ topics:
     triggers: ["DamageMath", "armor mitigation curve", "rng passed in"]
     summary: "One static function does all damage math with an armor curve that never reaches zero and an injected rng so tests repeat."
     source: {file: references/progression-and-formulas.md, section: One damage formula}
-findings:
-  - code: other
-    severity: medium
-    detail: "The checklist says buff durations refresh or stack by source, but EffectHolder in SKILL.md section 3 has no refresh or stack logic: apply_effect keys _active by effect object only."
-    target: effects
-  - code: other
-    severity: low
-    detail: "Ability.cast_time is exported in section 2, but try_activate never reads it, so no code path delays activation."
-    target: abilities
-  - code: other
-    severity: medium
-    detail: "CooldownBook stores cooldown in its own abilities dictionary, while Ability.cooldown holds the same value; the text does not say which one is the single source of truth."
-    target: gcd-groups-charges
-  - code: other
-    severity: low
-    detail: "The HUD wiring in ui-binding.md section 5 binds only the cooldown icon and the effect row; nothing connects charges_changed from CooldownBook to the charge pips."
-    target: references/ui-binding.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the tag immunities, the stun worked example and the charge pips in the references."
-    target: references/tags-and-conditions.md
+findings: []

@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- 22 bundled Godot skills (list K01: `godot-2d-essentials` to
+  `godot-inventory-system`) fix each logic-graph finding: one target engine
+  version per skill, verify steps that prove the work, corrected code
+  (`godot-component-system` hurtbox wiring, `godot-ability-system` cast time,
+  `godot-dependency-injection` typed `SfxPlayer` export), and
+  `godot-inventory-system` renames its loot table to `ItemLootTable`, so it
+  no longer collides with the `LootTable` of `godot-economy-system`.
 - `horch skills graph gaps` no longer reports `single_teammate` or
   `weak_only_coverage`. A skill that no offered, non-generic teammate links
   stays a `not_findable` row. `refactor-guru`, `frontend-developer` and

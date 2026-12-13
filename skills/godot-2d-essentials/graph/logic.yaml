@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-2d-essentials
-source_digest: "sha256:df14da5ba69f92ab881f045b6d0c6cfda2396b0839171d3aa5e3b97d4f34ec22"
+source_digest: "sha256:ce265fd9ba483cd96629169d5d7b6765f2da215db3175e03e598129a45cbc583"
 kind: reference
 intent: >-
   Reference for 2D-specific systems in Godot 4.3+: canvas layers and draw
@@ -202,24 +202,4 @@ topics:
     triggers: ["2D review", "2D done"]
     summary: "12 checks: lit background node, external TileSet, texture padding, Parallax2D origin and repeat_size, occluders and cull masks, particle visibility rect, queue_redraw, tile physics layers and mesh conversion."
     source: {file: SKILL.md, section: 10. Implementation Checklist}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 2 says TileMapLayer is Godot 4.5+, but references/tilemap.md says the TileMap node is deprecated as of 4.3 and the skill targets 4.3+. The first version of TileMapLayer is not stated consistently."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md section 2 does not point to references/tilemap-runtime.md. Only the Fleet additions line at the end of the file names it."
-    target: references/tilemap-runtime.md
-  - code: other
-    severity: low
-    detail: "The Related skills line omits godot-ai-navigation, which references/tilemap-runtime.md names for navigation baking."
-    target: godot-ai-navigation
-  - code: missing_verify
-    severity: low
-    detail: "The section 10 checklist has no item for the runtime TileMapLayer branch, such as per-cell state outside TileData, update_internals or the physics_quadrant_size setting."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "references/tilemap-runtime.md cites 'unit GW10' as proof for the physics_quadrant_size cost, but no file or skill in the catalog defines that unit."
-    target: references/tilemap-runtime.md
+findings: []

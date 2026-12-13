@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-gdscript-advanced
-source_digest: "sha256:418b695b609ea3e936bba14b53c06905ec2c6d0b23ba5fe7c0386e133e9ce053"
+source_digest: "sha256:928da5f0d58e3a2897b91f4f2de398ed3b39351e9819a18f4720f9600315bec5"
 kind: reference
 intent: >-
   Reference for production-grade GDScript on Godot 4.x: performance idioms
@@ -184,28 +184,4 @@ topics:
     triggers: ["CircleVisualizer", "bake_button", "editor freeze on reload", "DebugDraw"]
     summary: "Rebuild a procedural mesh in setters under is_editor_hint, bake at pre-save, and avoid self-triggering setters, early get_tree calls and @onready tool state."
     source: {file: references/tool-script-recipes.md, section: 4. Common @tool bugs}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 8 says static vars persist for the engine lifetime and never reset on scene reload, but typing-and-warnings.md says @static_unload lets Godot unload the script and reset its statics."
-    target: common-pitfalls
-  - code: other
-    severity: low
-    detail: "Section 2 gives '30-40% faster' for integer vectors and '~1µs per call' for is_instance_valid with no measurement or Godot version, unlike the references that mark 4.7.2 measurements."
-    target: performance-idioms
-  - code: other
-    severity: low
-    detail: "metaprogramming-recipes.md section 4 says other.queue_free() is not safe inside a collision callback and the fix is queue_free.call_deferred(); the example frees self instead of other, so the fix does not match the unsafe line."
-    target: references/metaprogramming-recipes.md
-  - code: other
-    severity: low
-    detail: "tool-script-recipes.md says @onready does not fire reliably in the editor, which SKILL.md never states; the claim has no source or version."
-    target: references/tool-script-recipes.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in metaprogramming-recipes.md, profiler-recipes.md and tool-script-recipes.md, and the Godot 4.7 packed-array setter change."
-    target: references/
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md has no cue that sends the reader from the 4.7 packed-array note to CONFUSABLE_TEMPORARY_MODIFICATION handling in godot-version-migration."
-    target: godot-version-migration
+findings: []

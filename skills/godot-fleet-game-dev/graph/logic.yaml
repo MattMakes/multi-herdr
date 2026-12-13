@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-fleet-game-dev
-source_digest: "sha256:144f954b2907aa85c3758b001026d39505be13645c287c9bc54af8f9f0be26cf"
+source_digest: "sha256:89c81aca80cfc691474e6ebd1a875760df927fb30c2d315d591b08879b5c5345"
 kind: workflow
 intent: >-
   Fleet method for a Godot 4.7 game built by many agent sessions: 1 worktree
@@ -339,28 +339,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: references/merges-edits-and-claims.md, section: Orchestration CLI drift}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description names a fresh worktree, a merge and a land, but not the lead, steward and orchestrator duties in references/fleet-roles.md: wave plans, GO protocol, land protocol, push policy and two fleets in 1 repo."
-    target: references/fleet-roles.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the sandboxed-worker, macOS shell, compaction handoff and gameplay-change branches."
-    target: references/shared-machine.md
-  - code: dead_skill_ref
-    severity: low
-    detail: "The skill text names the godot-test-loop skill for the test loop and gate; check that godot-test-loop is installed with the fleet, because step 9 depends on it."
-    target: godot-test-loop
-  - code: dead_command_ref
-    severity: low
-    detail: "Orchestration CLI drift tells the worker to use done --unlanded and worktree land when present; SKILL.md names neither command and gives no horch ledger form."
-    target: references/merges-edits-and-claims.md
-  - code: other
-    severity: low
-    detail: "Step 13 says to ask which rule applies when the plan says never merge and the fleet rules say land, but gives no fallback when no answer arrives."
-    target: report-and-land
-  - code: other
-    severity: low
-    detail: "The skill is written for a plain orchestrator and a steward; in a horch ledger run it does not map its words (READY, DONE, COMPACT-READY) to horch ledger finish and horch done."
-    target: report-and-land
+findings: []

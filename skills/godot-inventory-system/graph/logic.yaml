@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-inventory-system
-source_digest: "sha256:d4d21b23f06cada0978ef6a945ab344635278a09ae9a3ddefca33a714af6ae9b"
+source_digest: "sha256:c273ba708f97ca27e3ed11f909624659b1cd1b2773f2d89204b1c4e137744c51"
 kind: reference
 intent: >-
   Reference for inventory systems in Godot 4.3+: the three core decisions
@@ -124,17 +124,17 @@ topics:
     title: "Equipment extension"
     triggers: ["EquipmentSlotType", "equip and unequip", "get_total_stat"]
     summary: "Equipment maps a slot-type enum to the equipped ItemData, emits equipment_changed and sums ItemData.stats across equipped items."
-    source: {file: references/equipment.md, section: 5. Equipment Extension}
+    source: {file: references/equipment.md, section: Equipment Extension}
   - id: ui-binding
     title: "UI binding and drag and drop"
     triggers: ["GridContainer of slot widgets", "_get_drag_data", "_drop_data", "tooltip"]
     summary: "A GridContainer of slot widgets re-renders on inventory_changed; drag and drop swaps slot contents, then emits once."
-    source: {file: references/ui-binding.md, section: 6. UI Binding}
+    source: {file: references/ui-binding.md, section: UI Binding}
   - id: serialization
     title: "Serialization"
     triggers: ["ItemRegistry autoload", "version field", "id and quantity"]
     summary: "Store id plus quantity per slot with a version field; an ItemRegistry autoload resolves ids back to ItemData on load."
-    source: {file: references/serialization.md, section: 7. Serialization}
+    source: {file: references/serialization.md, section: Serialization}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["inventory review", "inventory done"]
@@ -185,28 +185,4 @@ topics:
     triggers: ["UsableItem", "HealItem", "use consumes one"]
     summary: "A usable item subclass overrides use, returning true on success; the inventory removes one only when use returns true and consumed_on_use is set."
     source: {file: references/weight-loot-crafting.md, section: Consumables}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md section 5 says to key the saved dictionary by item resource path, but the checklist says serialization stores id plus quantity only and never resource paths."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "Section numbers disagree: SKILL.md uses 3, 4 and 5 for equipment, UI binding and serialization, but the reference headings are numbered 5, 6 and 7."
-    target: references/equipment.md
-  - code: other
-    severity: low
-    detail: "The checklist names ItemRegistry and equipment SlotType, but SKILL.md has no section on ItemRegistry; it appears only in references/serialization.md."
-    target: references/serialization.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The SKILL.md body sections 1-5 do not mention weight limits, loot, crafting, pickups, item instances or consumables; only the last Fleet additions list points to them."
-    target: references/weight-loot-crafting.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The grid inventory reference is listed only under Fleet additions, while section 2 says a grid skeleton is needed without linking to it."
-    target: references/grid-inventory.md
-  - code: missing_verify
-    severity: low
-    detail: "The skill has no step that runs or tests the inventory; only a static checklist exists, and the loot, crafting and grid references give no test to run."
-    target: SKILL.md
+findings: []

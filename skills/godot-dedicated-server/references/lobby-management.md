@@ -4,6 +4,8 @@ Reference for `skills/godot-dedicated-server/SKILL.md` — full lobby system: pe
 
 > ← Back to [SKILL.md](../SKILL.md)
 
+The full-lobby kick uses the `Kicker` autoload from [host-security.md](host-security.md) section 6: a reliable RPC with the reason, then `disconnect_peer()` on the server after a short delay. Add that autoload on server and client.
+
 ---
 ## 3. Lobby System
 
@@ -35,8 +37,9 @@ func _ready() -> void:
 
 func _on_peer_connected(peer_id: int) -> void:
     if player_list.size() >= max_players:
-        # Reject: lobby is full.
-        _kick_peer.rpc_id(peer_id, "Lobby is full")
+        # Reject: lobby is full. Kicker (host-security.md section 6) sends the
+        # reason, then the server drops the peer after a short delay.
+        Kicker.kick(peer_id, "Lobby is full")
         return
 
     player_list[peer_id] = {"username": "Player%d" % peer_id, "ready": false}
@@ -106,12 +109,6 @@ func _notify_ready_changed(peer_id: int, is_ready: bool) -> void:
     print("[Lobby] Peer %d ready: %s" % [peer_id, str(is_ready)])
 
 
-@rpc("authority", "reliable")
-func _kick_peer(reason: String) -> void:
-    push_error("[Lobby] Kicked: %s" % reason)
-    multiplayer.multiplayer_peer.close()
-
-
 @rpc("authority", "reliable", "call_local")
 func _start_game() -> void:
     # Transition to gameplay scene on all peers.
@@ -151,7 +148,7 @@ public partial class LobbyManager : Node
     {
         if (_playerList.Count >= MaxPlayers)
         {
-            RpcId(peerId, MethodName.KickPeer, "Lobby is full");
+            GetNode("/root/Kicker").Call("kick", peerId, "Lobby is full");
             return;
         }
 
@@ -215,14 +212,6 @@ public partial class LobbyManager : Node
          TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     private void NotifyReadyChanged(long peerId, bool isReady)
         => GD.Print($"[Lobby] Peer {peerId} ready: {isReady}");
-
-    [Rpc(MultiplayerApi.RpcMode.Authority,
-         TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void KickPeer(string reason)
-    {
-        GD.PushError($"[Lobby] Kicked: {reason}");
-        Multiplayer.MultiplayerPeer.Close();
-    }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true,
          TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]

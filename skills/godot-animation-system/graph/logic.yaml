@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-animation-system
-source_digest: "sha256:a33f69077687546d70a809459648b0b9111f2df563b38740b0888ca4b6283c88"
+source_digest: "sha256:5415f009c814ea04d1891300ebd6a4baf58fccc6bc69c8636523ccf1c2c3627e"
 kind: reference
 intent: >-
   Reference for Godot animation (4.3+, with 4.4 to 4.7 notes): AnimationPlayer
@@ -281,28 +281,4 @@ topics:
     triggers: ["frame_changed", "set_frame_and_progress", "AnimatedTexture deprecated"]
     summary: "Keep frame events in data and connect frame_changed; copy frame and frame_progress when swapping animations; AnimatedTexture is deprecated."
     source: {file: references/2d-cutout-and-frame-events.md, section: "Frame-exact events on AnimatedSprite2D"}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "Root motion, one-shot overlays, bone filters, nested machines, RESET, libraries, update modes and 2D cutout rigs appear only in the Fleet additions bullets, not in any numbered section or in the Implementation Checklist."
-    target: references/tree-layering-and-root-motion.md
-  - code: conflict
-    severity: medium
-    detail: "ik-recipes.md titles the two-bone arm recipe with CCDIK3D, but SKILL.md section 7 and ik-solver-comparison.md say to use TwoBoneIK3D for an exactly-two-bone limb."
-    target: references/ik-recipes.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section 7 says IKModifier3D has eight subclasses, but ik-solver-comparison.md names 4 and lists the other 4 only as see the 4.6 release notes."
-    target: references/ik-solver-comparison.md
-  - code: missing_verify
-    severity: low
-    detail: "The Implementation Checklist has no check for RESET, update modes, physics-tick playback, root motion or a tree that also has play() called on its player."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says all examples target Godot 4.3+ with no deprecated APIs, but sections 4 and 5 add 4.7-only APIs (LoopMode, named blend points, sync_mode) without a matching version guard in the examples."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The RESET section in player-tracks-and-libraries.md says to add a track for every animated property but does not say how to keep it current when a new animation adds a property."
-    target: references/player-tracks-and-libraries.md
+findings: []

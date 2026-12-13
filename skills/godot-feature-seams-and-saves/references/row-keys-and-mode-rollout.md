@@ -50,7 +50,10 @@ identity proof (hash or `cmp` compares, paired runs) that Stage 2 step 3 calls f
 6. If upstream changes a file the proto edits, take the upstream file. Rebuild the proto
    variant with a generator script that applies the proto edits to any upstream copy.
 7. Write the design doc: the assumption map, the measured cost, the stages and real captures.
-   Send the options or measures to the decision maker and wait for the pick.
+   Send the options or measures to the decision maker and wait for the pick. Do not start
+   Stage 2 without a pick. While you wait, do only work that every option needs (the
+   assumption map, tests of the old assumptions). If no pick arrives, report the open
+   decision as blocked, with the options, the measures and the work you held back.
 
 **Stage 2: build behind a flag.**
 

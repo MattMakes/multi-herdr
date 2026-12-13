@@ -7,36 +7,26 @@ Quote paths: project paths often contain spaces.
 ## Find the engine
 
 ```bash
-RUN="<skill dir>/scripts/godot-run.sh"   # see "Common setup"
-if grep -q '^config/features=.*"C#"' project.godot || compgen -G '*.csproj' > /dev/null; then
-  GODOT="${GODOT_MONO_PATH:-}"   # C# project: the .NET engine only
-  if [ -z "$GODOT" ] && [ -x /Applications/Godot_mono.app/Contents/MacOS/Godot ]; then
-    GODOT=/Applications/Godot_mono.app/Contents/MacOS/Godot
-  fi
-else
-  GODOT="${GODOT_PATH:-}"
-  if [ -z "$GODOT" ]; then GODOT="$(command -v godot || true)"; fi
-  if [ -z "$GODOT" ] && [ -x /Applications/Godot.app/Contents/MacOS/Godot ]; then
-    GODOT=/Applications/Godot.app/Contents/MacOS/Godot
-  fi
-fi
-[ -n "$GODOT" ] && [ -x "$GODOT" ] || { echo "NO_ENGINE: ${GODOT:-not found}"; exit 2; }
-have="$(bash "$RUN" --version | tail -1 | cut -d. -f1-2)"
+RUN="<skill dir>/scripts/godot-run.sh"   # finds the engine; see "Common setup"
+set -o pipefail
+have="$(bash "$RUN" --version | tail -1 | cut -d. -f1-2)" || { echo "NO_ENGINE"; exit 2; }
 want="$(grep '^config/features=' project.godot | grep -oE '"[0-9]+\.[0-9]+"' | head -1 | tr -d '"')"
-echo "engine=$GODOT have=$have want=${want:-none}"
+echo "have=$have want=${want:-none}"
 if [ -n "$want" ] && [ "$(printf '%s\n%s\n' "$want" "$have" | sort -t. -k1,1n -k2,2n | tail -1)" != "$have" ]; then
   echo "REFUSE: project wants Godot $want, engine is $have"; exit 3
 fi
 ```
 
-- Exit 2: no engine. Send `QUESTION:` with what you found. Do not search the disk.
+- The engine lookup is `find_engine` in `scripts/godot-run.sh`, and nowhere
+  else. Do not copy it into a script of your own.
+- Exit 2: no engine. `godot-run.sh` prints each place it tried. Send
+  `QUESTION:` with that line. Do not search the disk.
 - Exit 3: the project is newer than the engine. Report `BLOCKED:`.
 - `--version` prints `4.7.2.stable.official.ed1daf0bf`; the script compares
   major.minor only.
-- A C# project needs the .NET build to run C#: `GODOT_MONO_PATH`, then on
-  macOS `/Applications/Godot_mono.app/Contents/MacOS/Godot` (proof:
-  headless-run, `docs/live-checks/godot-csharp.md`). `godot-run.sh` uses only
-  that engine in a C# project, and exits 2 without it. Measured: the standard
+- A C# project needs the .NET build to run C# (proof: headless-run,
+  `docs/live-checks/godot-csharp.md`). `godot-run.sh` uses only that engine in
+  a C# project, and exits 2 without it. Measured: the standard
   build prints `No loader found for resource: res://Player.cs` for a scene
   with a C# script, and exits 0.
 
@@ -224,6 +214,32 @@ as a failure to fix (free the node, or `auto_free()` it), not as a pass.
 `-rd`, gdUnit4 writes `reports/` into the project root: never commit that.
 Give `-rd` a `res://` path. Measured: an absolute path such as `/Users/me/x`
 is joined to the project root and creates `Users/me/x` inside the project.
+
+## Land check
+
+```bash
+bash "<skill dir>/scripts/godot-check.sh"   # from the project root; --gut forces GUT
+```
+
+It runs SKILL.md steps 4 to 7 in 1 call: the import, `dotnet build` (C#
+only), the parse check and GUT (when `.gutconfig.json` or `addons/gut`
+exists), and greps their output for `SCRIPT ERROR`, `Parse Error`,
+`Failed to load script` and `Nothing was run`. Run it before `DONE:` and
+after each fix, then run steps 8 and 9.
+
+It differs from the manual steps in 2 ways:
+
+- It never runs gdUnit4. In a gdUnit4 project, run step 7 by hand.
+- Its parse check passes `--skip=addons`, so a broken script under
+  `addons/` is not reported. When you edited an addon, run step 5 by hand
+  without `--skip`.
+
+| exit | meaning |
+|---|---|
+| 0 | every step passed |
+| 2 | setup error (no `project.godot`, unknown argument, no engine) |
+| 3 | a script error, or no test ran |
+| other | the exit code of the first failed step |
 
 ## Smoke run
 

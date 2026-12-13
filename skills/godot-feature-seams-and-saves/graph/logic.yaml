@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-feature-seams-and-saves
-source_digest: "sha256:65b0a4946f0c021e8ad4b4df768fc165f466e9cd5c8e9e2582e3b98c6627c042"
+source_digest: "sha256:cad2e62848c942321844a57dd36bb21d55d99a6c90166c8ae2e5c230dafc844a"
 kind: procedure
 intent: >-
   Add content, variants and whole modes to a Godot game through tested data
@@ -45,6 +45,10 @@ triggers:
     source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
   - phrase: "harden saves against corruption or edits"
     when: "a save must survive a crash, a bad file or an edit"
+    depth: 1
+    source: {file: references/save-integrity-and-migration.md, section: Save integrity}
+  - phrase: "prune old stamped reset copies of a save"
+    when: "the game keeps time-stamped reset copies of a save and deletes the oldest ones"
     depth: 1
     source: {file: references/save-integrity-and-migration.md, section: Save integrity}
   - phrase: "bump the save version or rename a settings key"
@@ -412,24 +416,4 @@ scenes:
         needs: [run-save-tests]
         optional: true
         source: {file: references/save-integrity-and-migration.md, section: Save integrity}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "Save integrity steps 2 and 3 name tests per failure case, but the section has no final check that the full suite passes after the store is wired into the game; only the migration section ends with a suite run."
-    target: references/save-integrity-and-migration.md
-  - code: untriggered_step
-    severity: low
-    detail: "Flagged mode rollout Stage 1 step 7 says to wait for the decision maker's pick but gives no rule for what to do if no pick arrives."
-    target: references/row-keys-and-mode-rollout.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branch for keeping stamped reset copies and testing the prune with same-second copies (save-integrity step 11)."
-    target: references/save-integrity-and-migration.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says the Pitfalls section holds the 8 most important rows of 31; the SKILL.md table shows 8 rows that match the full table, but SKILL.md does not say how the 8 were chosen."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "When not to use says 'Use the balance skills (see Related skills)' but Related skills lists godot-bot-balance-loop and godot-balance-model-data without saying which owns a pure number tweak."
-    target: SKILL.md
+findings: []

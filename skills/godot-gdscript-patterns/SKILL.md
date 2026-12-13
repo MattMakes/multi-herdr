@@ -3,9 +3,9 @@ name: godot-gdscript-patterns
 description: Use when writing GDScript — static typing, await/coroutines, lambdas, match patterns, export annotations, inner classes, and common idioms
 ---
 
-# GDScript Patterns in Godot 4.3+
+# GDScript Patterns in Godot
 
-All examples target Godot 4.3+ with no deprecated APIs.
+Target engine: **Godot 4.7**, for this file and every reference. Examples use no deprecated APIs. A version in a heading or a comment (4.4+, 4.5+, 4.7+) is the release that added that feature: typed dictionaries (4.4), `@export_file_path`, variadic functions and `@abstract` (4.5), and the typed-return override rule (4.7).
 
 > **Related skills:** **godot-gdscript-advanced** for production-grade depth (performance idioms, metaprogramming, @tool lifecycle, profiler-driven idioms), **godot-code-review** for style rules and anti-patterns, **godot-csharp-godot** for GDScript-to-C# translation, **godot-state-machine** for state patterns, **godot-event-bus** for signal architecture.
 
@@ -434,7 +434,7 @@ The recurring small patterns: ternary expressions (`value if cond else other`), 
 
 ---
 
-## 12. Variadic Functions (Godot 4.5+)
+## 11. Variadic Functions (Godot 4.5+)
 
 Godot 4.5 added trailing-argument arrays via `...args`. The args are collected into an `Array`. Useful for printf-style helpers and flexible APIs without overloads.
 
@@ -442,7 +442,7 @@ Godot 4.5 added trailing-argument arrays via `...args`. The args are collected i
 
 ---
 
-## 13. Abstract Classes and Methods (Godot 4.5+)
+## 12. Abstract Classes and Methods (Godot 4.5+)
 
 The `@abstract` annotation prevents direct instantiation of a class and forces subclasses to implement any `@abstract`-annotated method (similar to C#'s `abstract` keyword).
 
@@ -450,7 +450,7 @@ The `@abstract` annotation prevents direct instantiation of a class and forces s
 
 ---
 
-## 11. Implementation Checklist
+## 13. Implementation Checklist
 
 - [ ] All variables, parameters, and return types have explicit type hints
 - [ ] Typed arrays (`Array[Type]`) are used instead of untyped `Array` where possible
@@ -465,3 +465,11 @@ The `@abstract` annotation prevents direct instantiation of a class and forces s
 - [ ] Overridden virtual methods call `super()` when extending non-built-in base classes
 - [ ] Variadic functions (`...args`) used when the number of trailing arguments is open-ended (Godot 4.5+)
 - [ ] Base classes that must not be instantiated use `@abstract`; required methods use `@abstract func` (Godot 4.5+)
+
+## 14. Verify
+
+The checklist is read by a person; these runs prove it. **godot-build-verify** has the exact commands.
+
+1. Run the headless import and the parse check on every changed script. A typed-return override without `return` (4.7), an `.new()` on an `@abstract` class, and a warning set to error all fail to load there. Check: `failed=0`.
+2. Run the tests that cover the changed scripts, including one that frees a node during an `await` and checks that the coroutine does not touch it afterwards. Check: the counts, and no `SCRIPT ERROR` in the log.
+3. Grep the logs for `WARNING:` in the changed files. Each typing or unused-variable warning there is fixed, not silenced.

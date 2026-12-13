@@ -6,6 +6,10 @@ focus owned by the root, and saveable state through a group. Read it when
 you build a settings screen, a form, a dashboard or an `EditorPlugin` dock.
 For gameplay entities, use `orchestrator-components.md`.
 
+The code is GDScript only. In C#, write the same classes with `[Signal]`
+delegates, `[Export]` properties and PascalCase members, as in SKILL.md
+sections 4, 5, 7 and 8.
+
 ## The same rule as for entities
 
 The screen's root script wires. Components do the work. A form component

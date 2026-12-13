@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-balance-model-data
-source_digest: "sha256:2e8b4ad798619c9833463d9ed042fb5c4b026c9f85cf376b5c7a2a7f2bb3df8d"
+source_digest: "sha256:3ee728c3c8b5f44614987d082593b2207622bc2cdb9c261dbabf50023935a731"
 kind: procedure
 intent: >-
   Change game numbers through a scripted balance model that owns every number,
@@ -187,8 +187,8 @@ scenes:
         source: {file: SKILL.md, section: Method}
       - id: export-and-diff
         when: "the source row is edited"
-        do: "Run the exporter, read git diff --stat and git diff -U0 on the exports, and compare the model-folder and game-folder copies with cmp."
-        check: "every changed line traces to the edit"
+        do: "Run the exporter, read git diff --stat and git diff -U0 on the exports, and compare the model-folder and game-folder copies with cmp. When the diff removes or renames a row id, run the save-compatibility check."
+        check: "every changed line traces to the edit, and the save-compatibility check passes when a row id moved"
         needs: [edit-source-row]
         source: {file: SKILL.md, section: Method}
       - id: export-twice
@@ -257,33 +257,9 @@ scenes:
     steps:
       - id: commit-with-full-suite
         when: "verification passed"
-        do: "Commit the source and every exported copy together. Run a headless Godot import, the tests that grep for the changed keys and one full test suite."
-        check: "the full suite exits 0 and the commit holds the source plus every exported copy"
+        do: "Run a headless Godot import, the tests that grep for the changed keys and one full test suite. Commit the source and every exported copy together only after all of them pass."
+        check: "the full suite passed on the exact tree that is committed, and git status is clean after the commit"
         needs: [regenerate-parity, restore-generated-files]
         report_skip_reason: true
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: dead_skill_ref
-    severity: medium
-    detail: "SKILL.md When not to use names the skill bot-balance-loop; the catalog id is godot-bot-balance-loop."
-    target: bot-balance-loop
-  - code: other
-    severity: medium
-    detail: "SKILL.md Method step 13 ends mid-sentence ('telemetry that does not subscribe to a'); the rest of the reason is missing."
-    target: commit-with-full-suite
-  - code: missing_verify
-    severity: low
-    detail: "Method steps 12 and 13 sit inside 1 numbered list with no check for the order between step 13 commit and the full suite; the commit comes before the suite run in the text."
-    target: commit-with-full-suite
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/pitfalls.md and references/script-fail_keys.md, and the localization source-of-truth branch in references/design-docs-match-data.md."
-    target: references/design-docs-match-data.md
-  - code: untriggered_step
-    severity: low
-    detail: "The artifacts list names a save-compatibility check (every old row id exists or maps to a new id), but no Method step or reference tells when to run it."
-    target: godot-feature-seams-and-saves
-  - code: other
-    severity: low
-    detail: "what-if-and-lever-search.md step 8 refers to 'the main Method of SKILL.md from step 5'; the text does not say whether steps 1 to 4 must be repeated for a new baseline."
-    target: references/what-if-and-lever-search.md
+findings: []

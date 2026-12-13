@@ -96,9 +96,24 @@ func _find(item_id: StringName) -> ShopEntry:
 ```
 
 The order in `try_buy` matters: the spend runs first and the stock changes
-only after it succeeds. The inventory grant goes after `try_buy` returns
-`true`. If the inventory is full, check that before the spend, or refund
-with `wallet.grant(..., &"refund")`.
+only after it succeeds. A full inventory must not take the money. Put the
+item in the inventory first, then buy, and take the item out again when the
+buy fails. No refund is then needed:
+
+```gdscript
+func buy_into(shop: Shop, wallet: Wallet, inventory: Inventory, item: ItemData) -> bool:
+	if inventory.add_item(item, 1) > 0:
+		return false
+	if not shop.try_buy(wallet, StringName(item.id)):
+		inventory.remove_item(item, 1)
+		return false
+	return true
+```
+
+`Inventory.add_item()` returns the count that did not fit, and
+`remove_item()` takes items out (`godot-inventory-system`,
+`references/core-classes.md`). A failed buy emits `inventory_changed` twice;
+a UI that animates each change should wait for the result.
 
 Notes:
 
@@ -120,9 +135,10 @@ checks (`godot-inventory-system`); the trade is data: two
 
 ## Loot tables
 
-`godot-inventory-system` (`references/weight-loot-crafting.md`) has a
-`LootTable` with several rolls and a count per item. Both scripts declare
-`class_name LootTable`, so a project keeps one of them (or renames one).
+`godot-inventory-system` (`references/weight-loot-crafting.md`) has an
+`ItemLootTable` with several rolls and a count per item. The 2 class names
+differ, so both can exist in one project: use this `LootTable` for a single
+pick with a "no drop" weight, and `ItemLootTable` for item drops with counts.
 
 ```gdscript
 class_name LootTable
@@ -170,6 +186,7 @@ is not income. Pickups follow the "commit, then show, then free" rule in
 
 - `try_buy` with too little money: balance and stock unchanged.
 - Stock 1: the second `try_buy` returns `false`.
+- `buy_into` with a full inventory: returns `false`, balance, stock and inventory unchanged.
 - For every entry and `price_multiplier` in 0.1 to 2.0: `sell_price < buy_price`.
 - `LootTable.roll` 10,000 times with weights 1, 3 and `nothing_weight` 0:
   about 25% and 75%.

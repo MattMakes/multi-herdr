@@ -2,8 +2,6 @@
 
 Adds a ray-based occlusion rig for 3D cameras, a guard for `look_at()` when the target is straight above or below, first-person head bob and weapon sway, and a minimap `SubViewport` that does not render every frame. Read it when a `SpringArm3D` does not fit the rig, when the camera flips, when a first-person view needs motion, or when you add a minimap.
 
-All code targets Godot 4.7.
-
 ## Occlusion with a ray
 
 A `SpringArm3D` (see `references/camera3d-patterns.md`) is the first choice: set its `collision_mask` to the world layers, or it passes through walls. When the rig is not a straight arm, for example a camera on a rail or a fixed cinematic offset, cast a ray from the target to the ideal camera position. If it hits, put the camera just in front of the hit.

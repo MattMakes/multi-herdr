@@ -3,9 +3,9 @@ name: godot-animation-system
 description: Use when implementing animations — AnimationPlayer, AnimationTree, blend trees, state machines, sprite animation, and code-driven animation. Also covers the 4.2+ AnimationMixer names (callback_mode_process, callback_mode_method, active, root_node) and the deprecated ANIMATION_PROCESS_* constants, the RESET animation, shared animation libraries, building animations and audio tracks in code, value-track update modes, physics-tick and manual stepping, seek with update, off-screen culling, one-shot overlays, bone-filtered upper-body blends, TimeScale and Transition nodes, nested state machine conditions, root motion on CharacterBody3D, 2D cutout rigs with Skeleton2D and Polygon2D weights, and AnimatedSprite2D frame events.
 ---
 
-# Animation System in Godot 4.3+
+# Animation System in Godot
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+Target engine: **Godot 4.7**. Examples use no deprecated APIs. A version in a heading or a note (4.3+, 4.4+, 4.6+, 4.7+) is the release that added that API. GDScript is shown first, then C#.
 
 > **Related skills:** **godot-state-machine** for gameplay state management, **godot-player-controller** for movement that drives animation, **godot-component-system** for reusable animation components, **godot-2d-essentials** for TileMaps, parallax scrolling, 2D lights, and canvas layer organization, **godot-3d-essentials** for AnimationTree and 3D animation blending, **godot-shader-basics** for shader-driven hit flash and dissolve effects, **godot-tween-animation** for code-driven motion alongside keyframe animation.
 
@@ -125,6 +125,8 @@ _animPlayer.SpeedScale = 2.0f;
 _animPlayer.Seek(0.5);
 ```
 
+> See [references/player-tracks-and-libraries.md](references/player-tracks-and-libraries.md) for the 4.2+ `AnimationMixer` names, the RESET animation, shared libraries, animations and audio tracks built in code, value-track update modes, physics-tick and manual stepping, `seek()` with update, loops and off-screen culling.
+
 ---
 
 ## 3. Animation Signals
@@ -179,6 +181,8 @@ Two approaches for 2D character animation: `AnimatedSprite2D` (quick, frames-onl
 
 > See [references/sprite-animation.md](references/sprite-animation.md) for the full GDScript and C# example (a CharacterBody2D walking with `AnimatedSprite2D` driven by `Input.get_vector` and `flip_h`).
 
+> See [references/2d-cutout-and-frame-events.md](references/2d-cutout-and-frame-events.md) for 2D cutout rigs with `Skeleton2D` and weighted `Polygon2D`, frame-exact events on `AnimatedSprite2D`, and animation swaps at the same frame.
+
 ### Ping-Pong Playback (Godot 4.7+)
 
 `SpriteFrames` gains a `LoopMode` enum — `LOOP_NONE = 0`, `LOOP_LINEAR = 1`, `LOOP_PINGPONG = 2` — set per animation with `set_animation_loop_mode(anim, loop_mode)` and read back with `get_animation_loop_mode(anim)`. The old bool `set_animation_loop()` / `get_animation_loop()` are deprecated. Ping-pong alternates direction each time the animation reaches the end or start, and works with both `AnimatedSprite2D` and `AnimatedSprite3D`.
@@ -196,6 +200,8 @@ frames.SetAnimationLoopMode("sway", SpriteFrames.LoopMode.Pingpong);
 ---
 
 ## 5. AnimationTree — Canonical State Machine
+
+> See [references/tree-layering-and-root-motion.md](references/tree-layering-and-root-motion.md) for the rule that the tree owns its player, one-shot overlays, bone-filtered upper-body blends, TimeScale and Transition nodes, nested state machine conditions, and root motion on `CharacterBody3D`.
 
 ### Scene Structure
 
@@ -289,13 +295,13 @@ Godot 4.3 retargets animations from one skeleton to another during `.glb`/`.gltf
 
 ## 7. IKModifier3D — Solver Comparison (Godot 4.6+)
 
-Godot 4.6 adds `IKModifier3D`, a base class for skeletal IK solvers, with eight subclasses covering the most common algorithms. These are `SkeletonModifier3D` children of `Skeleton3D` and work alongside other modifiers (e.g., `LookAtModifier3D`).
+Godot 4.6 adds `IKModifier3D`, a base class for skeletal IK solvers, with five concrete solvers: `TwoBoneIK3D`, `SplineIK3D`, and the iterative `CCDIK3D`, `FABRIK3D` and `JacobianIK3D` (abstract bases `ChainIK3D` and `IterateIK3D`). These are `SkeletonModifier3D` children of `Skeleton3D` and work alongside other modifiers (e.g., `LookAtModifier3D`).
 
 Pick the cheapest solver that fits the chain: `TwoBoneIK3D` for exactly-two-bone limbs (the common humanoid case), `CCDIK3D` for short non-2-bone chains, `FABRIK3D` for longer or variable-length chains, and `JacobianIK3D` only when rig accuracy matters more than CPU cost.
 
 > See [references/ik-solver-comparison.md](references/ik-solver-comparison.md) for the full solver comparison table and selection guidance.
 
-> See [references/ik-recipes.md](references/ik-recipes.md) for the full GDScript and C# recipes — two-bone arm reach with influence blending (CCDIK3D), foot placement on uneven terrain (FABRIK3D + raycast), and basic FABRIK arm IK setup.
+> See [references/ik-recipes.md](references/ik-recipes.md) for the full GDScript and C# recipes — three-bone shoulder-to-hand reach with influence blending (CCDIK3D), foot placement on uneven terrain (FABRIK3D + raycast), and basic FABRIK arm IK setup.
 
 ---
 
@@ -331,6 +337,11 @@ Quick symptom → cause → fix table covering animation snapping instead of ble
 - [ ] Shared animation libraries use retargeting with `SkeletonProfileHumanoid` (Godot 4.3+)
 - [ ] Bone-to-bone aim/copy constraints use `AimModifier3D` / `CopyTransformModifier3D` instead of manual bone transform code (Godot 4.5+)
 - [ ] Arm/leg IK uses `IKModifier3D` subclasses (`TwoBoneIK3D` for two-bone limbs, `FABRIK3D` for longer chains) rather than custom IK scripts (Godot 4.6+)
+- [ ] A `RESET` animation has a track for every property that any other animation on the player animates
+- [ ] Bool and enum value tracks use `UPDATE_DISCRETE`
+- [ ] A player or tree that moves a physics body (a moving platform, root motion) uses `callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS`
+- [ ] Root motion: `root_motion_track` is set, and the body moves by `get_root_motion_position()` through `move_and_slide()`, not by writing `global_position`
+- [ ] No code calls `play()` on an `AnimationPlayer` that an active `AnimationTree` drives
 
 ## Fleet additions
 

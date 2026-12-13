@@ -107,7 +107,7 @@ func _tile_data_runtime_update(_coords: Vector2i, tile_data: TileData) -> void:
 ## Collision and navigation after edits
 
 - **Collision.** The layer rebuilds collision quadrants at the end of the frame after a change. Code that needs the new collision in the same frame (a raycast right after digging) calls `update_internals()` first.
-- **Which cell was hit.** `get_coords_for_body_rid(rid)` maps a collision body RID back to a cell (for example from a `KinematicCollision2D.get_collider_rid()`). Since 4.5, colliders merge per physics quadrant (`physics_quadrant_size`, default 16), so the result can be any cell of that quadrant. Set `physics_quadrant_size = 1` on a layer where the exact cell matters (destructible walls); it costs one body per tile (verified by unit GW10).
+- **Which cell was hit.** `get_coords_for_body_rid(rid)` maps a collision body RID back to a cell (for example from a `KinematicCollision2D.get_collider_rid()`). Since 4.5, colliders merge per physics quadrant (`physics_quadrant_size`, default 16), so the result can be any cell of that quadrant. Set `physics_quadrant_size = 1` on a layer where the exact cell matters (destructible walls); it costs one physics body per tile.
 - **Moving tiles.** `use_kinematic_bodies = true` makes tile bodies kinematic, for a layer that moves (an elevator platform made of tiles), so bodies on it are carried along.
 - **Navigation.** A layer with navigation polygons in its TileSet rebuilds its navigation after edits. With many edits per second (a digging game), turn `navigation_enabled` off on the edited layer, and bake one `NavigationRegion2D` from the map in batches instead. See `godot-ai-navigation`.
 

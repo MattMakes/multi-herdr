@@ -53,9 +53,17 @@ The orchestrator side (treat DONE as a claim, liveness evidence) is in
 
 The prompt can name flags that the installed fleet CLI does not have.
 
+The current `horch` forms are:
+
+| Need | Outside a ledger run | In a `horch ledger` run |
+| --- | --- | --- |
+| Land the branch | `horch worktree land --check "<check command>"` | `horch ledger finish` (its land step) |
+| End with an unlanded branch | `horch done --unlanded "<reason>" "<summary>"` | `horch ledger worktree drop <name> --reason "<why>" --keep-branch` |
+| Report done | `horch done "<summary>"` | `horch ledger done "<summary>"` |
+
 1. When the CLI rejects a flag, read its usage line and run the plain form. Do not block.
-2. When `done --unlanded` or `done --handoff` is rejected, run plain `done` with the reason
-   in the summary.
-3. If `worktree land` is unknown, report that the branch is committed and not landed.
+2. When `horch done --unlanded` is rejected, run plain `horch done` with the reason in the
+   summary.
+3. If `horch worktree land` is unknown, report that the branch is committed and not landed.
 4. If `done` fails twice on a registry file, do not edit that file. Note it and tell the
    orchestrator.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-game-audio
-source_digest: "sha256:cb761f0d862901c252068f78544998a42de989f3e938eaafb62b7ce39f389039"
+source_digest: "sha256:9faeec993cbe41be7c81e264bbcb5b70c77e0db082643dd2dc685846246bd254"
 kind: procedure
 intent: >-
   Make, wire and measure a Godot 4.7 game's audio by numbers: seeded sound
@@ -66,6 +66,14 @@ triggers:
     source: {file: references/music-sets.md, section: Music sets}
   - phrase: "ship a second music set beside the old set"
     when: "a settings choice must switch between 2 music sets"
+    depth: 2
+    source: {file: references/music-sets.md, section: Music sets}
+  - phrase: "CAPTCHA or paid step on a music web service"
+    when: "the music web service shows a CAPTCHA or asks for a payment"
+    depth: 2
+    source: {file: references/music-sets.md, section: Music sets}
+  - phrase: "listen pass for new music tracks"
+    when: "new tracks are in the game and a person must listen to them in place"
     depth: 2
     source: {file: references/music-sets.md, section: Music sets}
   - phrase: "copy the wav_report script"
@@ -341,28 +349,4 @@ scenes:
         needs: [run-audio-suites]
         report_skip_reason: true
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: other
-    severity: low
-    detail: "SKILL.md says the Pitfalls table has 27 rows; references/pitfalls.md has 27 rows, but the short table in SKILL.md shows 8 of them and no row says which 8."
-    target: references/pitfalls.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names music sets and AI music web services, but not the stop rules for CAPTCHA and paid steps that are in references/music-sets.md."
-    target: web-service-rules
-  - code: untriggered_step
-    severity: low
-    detail: "Step 13 of the Method (leave the listen pass open) has no trigger for a task that only measures the mix or only adds a music set; the music-sets reference has no listen step."
-    target: listen-checklist
-  - code: missing_verify
-    severity: low
-    detail: "references/music-sets.md step 6 (tune in small steps) names no check that the tuned stem meets a target before step 7 renders all tracks."
-    target: tune-small
-  - code: other
-    severity: low
-    detail: "references/loop-seam.md says the edge_step_ratio limit is set in the audio contract, but only gives 1.5 as an example and does not say who approves it."
-    target: measure-seam
-  - code: other
-    severity: low
-    detail: "The Related skills line names godot-audio-system, but SKILL.md does not say which skill wins when both describe pool or bus rules (the autoload in step 8)."
-    target: wire-autoload
+findings: []

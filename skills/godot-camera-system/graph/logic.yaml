@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-camera-system
-source_digest: "sha256:d0007d2470ce240d37831b9564204d7b9a7a2692a924d1e265e1c0a958fde8d3"
+source_digest: "sha256:308f5816cbd8c771be3b110d0fb665a6a22782f30250e1540f557e264ab72057"
 kind: reference
 intent: >-
   Reference for Godot cameras in 2D and 3D: Camera2D limits and drag, manual
@@ -23,19 +23,19 @@ triggers:
   - phrase: "room-to-room camera in a metroidvania"
     when: "the camera must change limits when the player enters a room"
     depth: 1
-    source: {file: references/camera-zones.md, section: 4. Camera Zones / Rooms}
+    source: {file: references/camera-zones.md, section: Camera Zones / Rooms}
   - phrase: "third-person or orbit camera"
     when: "a 3D camera needs wall collision or mouse-drag orbit"
     depth: 1
-    source: {file: references/camera3d-patterns.md, section: 5. Camera3D Patterns}
+    source: {file: references/camera3d-patterns.md, section: Camera3D Patterns}
   - phrase: "blend from one camera to another"
     when: "a cutscene or area change needs a smooth switch between cameras"
     depth: 1
-    source: {file: references/transitions.md, section: 6. Camera Transitions}
+    source: {file: references/transitions.md, section: Camera Transitions}
   - phrase: "local multiplayer split screen"
     when: "two or more players need separate viewports"
     depth: 1
-    source: {file: references/split-screen.md, section: 7. Split Screen (Local Multiplayer)}
+    source: {file: references/split-screen.md, section: Split Screen (Local Multiplayer)}
   - phrase: "camera feels different at 30 and 144 fps"
     when: "lerp follow or zoom speed changes with the frame rate"
     depth: 2
@@ -121,22 +121,22 @@ topics:
     title: "Camera zones and rooms"
     triggers: ["CameraZone Area2D", "body_entered limit tween", "room bounds"]
     summary: "An Area2D per room tweens the active Camera2D limits to the room bounds on body_entered; set collision layers so only the player triggers it."
-    source: {file: references/camera-zones.md, section: 4. Camera Zones / Rooms}
+    source: {file: references/camera-zones.md, section: Camera Zones / Rooms}
   - id: camera3d-patterns
     title: "Third-person, orbit and first-person cameras"
     triggers: ["SpringArm3D", "orbit camera", "pitch clamp"]
     summary: "SpringArm3D handles wall collision for third-person; orbit uses mouse drag with clamped pitch; first-person setup is in godot-player-controller."
-    source: {file: references/camera3d-patterns.md, section: 5. Camera3D Patterns}
+    source: {file: references/camera3d-patterns.md, section: Camera3D Patterns}
   - id: transitions
     title: "Camera transitions"
     triggers: ["CameraTransitionManager", "make_current", "await ToSignal"]
     summary: "Tween the next camera from the current camera's position and zoom or FOV, await the tween, then call make_current(); works in 2D and 3D."
-    source: {file: references/transitions.md, section: 6. Camera Transitions}
+    source: {file: references/transitions.md, section: Camera Transitions}
   - id: split-screen
     title: "Split screen"
     triggers: ["SubViewportContainer", "per-player camera", "audio_listener_enable"]
     summary: "One SubViewport per player in a box or grid container; resize on size_changed and enable the audio listener on only one viewport."
-    source: {file: references/split-screen.md, section: 7. Split Screen (Local Multiplayer)}
+    source: {file: references/split-screen.md, section: Split Screen (Local Multiplayer)}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["camera review", "camera done"]
@@ -182,20 +182,4 @@ topics:
     triggers: ["minimap", "SubViewport update mode", "render_target_update_mode"]
     summary: "Share the main world, set render_target_update_mode to UPDATE_DISABLED and re-render at updates_per_second instead of every frame; use cull layers to hide minimap icons from the main view."
     source: {file: references/occlusion-bob-and-minimap.md, section: Minimap with a SubViewport}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md says all examples target Godot 4.3+, but follow-rigs-and-framing.md and occlusion-bob-and-minimap.md say all code targets Godot 4.7."
-    target: references/follow-rigs-and-framing.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section 2 smooth follow uses lerp with follow_speed * delta, which is frame-rate dependent. follow-rigs-and-framing.md shows the fix, but SKILL.md does not point to it from section 2."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The Fleet additions list names exponential smoothing, rigs, director, occlusion, bob and minimap, but the checklist in section 8 has no checks for them."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The reference files camera-zones.md, camera3d-patterns.md, split-screen.md and transitions.md keep SKILL.md section numbers in their headings, while the 2 fleet references use unnumbered headings."
-    target: references/camera-zones.md
+findings: []

@@ -5,7 +5,7 @@ Reference for `skills/godot-camera-system/SKILL.md` — async camera transitions
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Camera Transitions
+## Camera Transitions
 
 To cut or blend between two cameras (e.g. entering a cutscene, switching player perspective), tween the active camera's position and zoom/FOV toward the second camera's values, then make the switch.
 

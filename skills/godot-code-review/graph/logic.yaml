@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-code-review
-source_digest: "sha256:a201b2563327ed2232d6ae885b960141a26dda0257e8d06e503eb315ff37727e"
+source_digest: "sha256:ac5248b3e77ef4a44762ef9b8290885907fd7f592587c52b8a5535ebcb314faa"
 kind: workflow
 intent: >-
   Review GDScript or C# Godot 4.3+ code against an 8-section checklist (scene
@@ -222,28 +222,4 @@ scenes:
         needs: [score-areas]
         optional: true
         source: {file: references/project-health-scoring.md, section: "Step 3: report"}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "No step checks that the review is complete: nothing says to confirm that every checklist section was judged or that every Critical item cites a line before the review is delivered."
-    target: write-review
-  - code: untriggered_step
-    severity: low
-    detail: "Section 9 defines Critical and Improvements groups but gives no rule for which findings belong in Critical and which in Improvements beyond one sentence each; never-list findings have no stated group."
-    target: apply-never-list
-  - code: unannounced_branch
-    severity: low
-    detail: "The SKILL.md body (sections 1 to 9) never says when to open references/never-lists.md or project-health-scoring.md; the pointers appear only in the last Fleet additions list."
-    target: references/never-lists.md
-  - code: conflict
-    severity: low
-    detail: "SKILL.md says it targets Godot 4.3+ and ends every review with 'Reviewed against: Godot 4.3+', but never-lists.md needs Godot 4.4 for typed dictionaries and its evidence was tested on Godot 4.7.2."
-    target: references/never-lists.md
-  - code: near_duplicate
-    severity: low
-    detail: "Section 6 signal naming and the Signals and lifetimes never-list overlap with the signal skills; section 1 and the Paths and exports never-list both flag fragile and absolute node paths without cross-referencing."
-    target: references/never-lists.md
-  - code: other
-    severity: low
-    detail: "The Tests and Runtime hygiene areas of the health score are not measured by the audit script and the SKILL.md sections do not say how to score them without godot-testing runs."
-    target: score-areas
+findings: []

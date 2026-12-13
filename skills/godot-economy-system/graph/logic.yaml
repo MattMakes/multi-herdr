@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-economy-system
-source_digest: "sha256:894b0da220925982f8bee31fbe86e78876481a1e97aed7d02d5ce866f5cbde15"
+source_digest: "sha256:53ae796f5dbe40f28e2bed2c5d90b39362374cf791685d78df45733bf45f5d15"
 kind: reference
 intent: >-
   Reference for a Godot 4.7 GDScript game economy: integer money in the
@@ -211,20 +211,4 @@ topics:
     triggers: ["economy test", "headless wallet test", "gameplay_scenarios"]
     summary: "A headless SceneTree script checks that a short multi-currency spend changes nothing, a grant clamps, sell stays below buy at every modifier, and a JSON save keeps int balances; godot-build-verify runs it."
     source: {file: SKILL.md, section: Prove it}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md and shops-and-loot.md both declare class_name LootTable, and godot-inventory-system references/weight-loot-crafting.md declares another; a project must keep 1 or rename 1, but SKILL.md gives no rule for which."
-    target: loot-table
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the barter, pity counter, restock by Unix time and price-curve branches in the references."
-    target: references/shops-and-loot.md
-  - code: other
-    severity: low
-    detail: "The Prove it section names a gate script, scripts/godot/gameplay_scenarios.py, that is not in the skill folder; a project without the repo scripts cannot run it."
-    target: prove-it
-  - code: other
-    severity: low
-    detail: "try_buy has no inventory-full check; the text tells the reader to check before the spend or refund, but gives no code for either."
-    target: shop
+findings: []

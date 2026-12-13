@@ -143,9 +143,20 @@ Score = Σ (area points × weight) on a 0 to 10 scale.
 | 4.5 to 6.4 | Fragile. Fix coupling and typing before new features. |
 | Below 4.5 | Plan a cleanup unit before more work lands. |
 
-The runtime hygiene row needs a run: the smoke run from
-**godot-testing** (`references/deterministic-tests.md`) and the orphan
-check (`references/budgets-leaks-and-network-tests.md`).
+The audit script does not measure Tests or Runtime hygiene. Score them from
+commands that you run and name in the report:
+
+- **Tests:** find the framework (`addons/gut` or `addons/gdUnit4`) and run
+  its full suite headless (**godot-build-verify** step 7). Check the CI
+  config for the same command. No suite: 0 points.
+- **Runtime hygiene:** the smoke run from **godot-testing**
+  (`references/deterministic-tests.md`) and the orphan check
+  (`references/budgets-leaks-and-network-tests.md`).
+
+When you cannot run one of them, list the area under "Not measured" and
+leave it out of the score: Score = Σ (points × weight) ÷ Σ (weights of the
+measured areas). Write that the score covers only the measured weight, for
+example "7.1 / 10 over 85 %".
 
 ## Step 3: report
 

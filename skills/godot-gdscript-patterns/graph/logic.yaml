@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-gdscript-patterns
-source_digest: "sha256:f552c1789595b32ad98fcc2d666e9807633f513e3112ca3079304e318d9e9a98"
+source_digest: "sha256:6345cd784e6ae42b90d969d6acc9fb625e128c3668440445cb797b7a5c739cfe"
 kind: reference
 intent: >-
   Reference for writing GDScript on Godot 4.3+: static typing and typed
@@ -58,15 +58,15 @@ triggers:
   - phrase: "variadic function with ...args"
     when: "a function takes an open-ended list of trailing arguments (Godot 4.5+)"
     depth: 2
-    source: {file: references/variadic-functions.md, section: 12. Variadic Functions (Godot 4.5+)}
+    source: {file: references/variadic-functions.md, section: Variadic Functions (Godot 4.5+)}
   - phrase: "abstract base class with @abstract"
     when: "a base class must not be instantiated or subclasses must implement a method (Godot 4.5+)"
     depth: 2
-    source: {file: references/abstract-classes.md, section: 13. Abstract Classes and Methods (Godot 4.5+)}
+    source: {file: references/abstract-classes.md, section: Abstract Classes and Methods (Godot 4.5+)}
   - phrase: "ternary, string format, dictionary get or setget"
     when: "the task needs one of the small recurring GDScript idioms"
     depth: 2
-    source: {file: references/common-idioms.md, section: 8. Common Idioms}
+    source: {file: references/common-idioms.md, section: Common GDScript Idioms}
   - phrase: "C# base.Method equivalent of super()"
     when: "a C# override must call the parent method like GDScript super()"
     depth: 2
@@ -125,7 +125,7 @@ topics:
     title: "Export annotation catalog"
     triggers: ["basic exports", "range and hints", "export groups", "Array[Marker2D] export"]
     summary: "Full examples of basic exports, range, file, dir, enum and color hints, group, subgroup and category headings, and node and Resource arrays."
-    source: {file: references/export-annotations.md, section: 5. Export Annotations}
+    source: {file: references/export-annotations.md, section: Export Annotations}
   - id: export-file-uid
     title: "uid:// paths for export_file"
     triggers: ["@export_file uid", "ResourceUID.ensure_path", "@export_file_path"]
@@ -140,12 +140,12 @@ topics:
     title: "super() in virtual methods"
     triggers: ["super()", "_ready override", "base class init did not run"]
     summary: "Overridden virtual methods do not call the parent; call super() first when extending your own or third-party classes, but not for built-in engine classes."
-    source: {file: references/super-in-virtual-methods.md, section: 7. super() in Virtual Methods}
+    source: {file: references/super-in-virtual-methods.md, section: super() in Virtual Methods}
   - id: common-idioms
     title: "Common idioms"
     triggers: ["ternary", "% formatting", "dictionary get default", "setget"]
     summary: "Small recurring patterns: ternary expressions, printf-style formatting, null and empty checks, dictionary access and merge, array operations, and property setters."
-    source: {file: references/common-idioms.md, section: 8. Common Idioms}
+    source: {file: references/common-idioms.md, section: Common GDScript Idioms}
   - id: annotations-reference
     title: "Annotations reference"
     triggers: ["@onready", "@tool", "@icon", "@warning_ignore", "@static_unload"]
@@ -160,35 +160,15 @@ topics:
     title: "Variadic functions (Godot 4.5+)"
     triggers: ["...args", "variadic parameter", "trailing arguments"]
     summary: "Put ...name last to collect trailing arguments into a plain Array; a function has at most one variadic parameter."
-    source: {file: references/variadic-functions.md, section: 12. Variadic Functions (Godot 4.5+)}
+    source: {file: references/variadic-functions.md, section: Variadic Functions (Godot 4.5+)}
   - id: abstract-classes
     title: "Abstract classes and methods (Godot 4.5+)"
     triggers: ["@abstract", "abstract base class", "BaseEnemy"]
     summary: "@abstract on a class blocks direct instantiation and @abstract on a method forces subclasses to implement it."
-    source: {file: references/abstract-classes.md, section: 13. Abstract Classes and Methods (Godot 4.5+)}
+    source: {file: references/abstract-classes.md, section: Abstract Classes and Methods (Godot 4.5+)}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["GDScript review", "GDScript done"]
     summary: "13 checks: explicit types, typed arrays, is_instance_valid after await, simple lambdas, match default, export hints and groups, class_name use, is before as, setters, super(), variadics and @abstract."
-    source: {file: SKILL.md, section: 11. Implementation Checklist}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description omits deep branches in references: uid:// paths for @export_file, @export_file_path, variadic ...args, @abstract classes and the 4.7 typed-return rule."
-    target: references/fleet-additions.md
-  - code: other
-    severity: low
-    detail: "Section numbers run 1 to 10, then 12, 13, then 11. The checklist is numbered 11 but sits last, and the pitfalls row says 'see Section 7'."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The skill says all examples target Godot 4.3+ with no deprecated APIs, but it teaches Dictionary[K, V] (4.4), @export_file_path (4.5), variadics and @abstract (4.5) and a 4.7 override rule."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The reference files repeat the SKILL.md section numbers and the C# Note, so the reference files and the SKILL.md headings duplicate each other."
-    target: references/abstract-classes.md
-  - code: missing_verify
-    severity: low
-    detail: "The skill has no step that runs the script or the editor parser to confirm the typing warnings, await safety or abstract rules; only a manual checklist exists."
-    target: SKILL.md
+    source: {file: SKILL.md, section: 13. Implementation Checklist}
+findings: []

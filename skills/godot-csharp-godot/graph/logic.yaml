@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-csharp-godot
-source_digest: "sha256:c40f0095901d596bdd23c468d2c4369a0a565734af5b0888c98cbbc27c5199b3"
+source_digest: "sha256:a4f2343da6d54ae9606565e710abf653b0f7c33702a4e5d2a7359327aa8cf1eb"
 kind: reference
 intent: >-
   Reference for C# in Godot 4.3+: GDScript-to-C# syntax mapping, csproj and
@@ -138,21 +138,5 @@ topics:
     title: "Checklist"
     triggers: ["C# Godot review", "C# Godot done"]
     summary: "12 checks: partial classes, PascalCase names, signal delegates, ToSignal, Godot collections at boundaries, IsInstanceValid, cached StringName, no Godot calls in Task.Run."
-    source: {file: SKILL.md, section: 10. Checklist}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "The text targets Godot 4.3+ and the sample csproj pins Godot.NET.Sdk/4.3.0, but the 4.7 sections tell the reader to use 4.7 bindings and fix 4.7 breaks without saying which SDK version to pin."
-    target: project-setup
-  - code: other
-    severity: low
-    detail: "The Related skills line names godot-csharp-signals, godot-project-setup, godot-testing, godot-gdextension and godot-multithreading, but no section tells the reader when to load each one except section 5."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The 4.7 compatibility note is a single 1,000-character paragraph inside the Common Gotchas section instead of its own section, so it is hard to find from the headings."
-    target: godot-4-7-breaks
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the Godot 4.7 preview bindings, the 4.7 compatibility breaks and the async and performance sections."
-    target: SKILL.md
+    source: {file: SKILL.md, section: 11. Checklist}
+findings: []
