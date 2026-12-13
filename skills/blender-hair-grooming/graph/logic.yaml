@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-hair-grooming
-source_digest: "sha256:a0a397a9a662e744be786e7344131fbfd4ac3acf81d7cd4fd29c60a8a942e7bd"
+source_digest: "sha256:aae293466379a92167c3c43f4f9a8650f7ac4c07770519e7a1dcab9962baea6c"
 kind: workflow
 intent: >-
   Groom hair, fur, beards, eyebrows and grass tufts in Blender 5.2 with

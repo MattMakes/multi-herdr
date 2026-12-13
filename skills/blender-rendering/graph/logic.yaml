@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-rendering
-source_digest: "sha256:8bf03acbbf72d96548531b03e36410432a6bc91af6d35076a37459dd3003822b"
+source_digest: "sha256:51061df6ecc9490ccd0bc8fcf6c1d9226a861d2c67bd730a601f68883cdeec65"
 kind: procedure
 intent: >-
   Render a Blender 5.2 scene to stills, animations, turntables or multi-camera
