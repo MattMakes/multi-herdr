@@ -90,7 +90,6 @@ def _copy(src, name, col):
 
 
 def _bake_modifiers(src, lod, name):
-    # apply existing modifiers into the copy, then decimate
     dg = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(src.evaluated_get(dg))
     old_me, lod.data = lod.data, me

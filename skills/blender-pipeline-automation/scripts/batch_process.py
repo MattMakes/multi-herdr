@@ -237,7 +237,7 @@ def _attempt(f, job):
 
 def _file(f, job):
     rec = _attempt(f, job)
-    if job.args.stream:  # CLI: one JSON line per file as it finishes
+    if job.args.stream:
         bx.emit(rec)
     return rec
 

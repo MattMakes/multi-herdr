@@ -107,7 +107,7 @@ def _track_from(sc, args, frame, backwards):
 
 
 def _detect(sc, args, frames):
-    for frame, backwards in ((frames[0], False), (frames[1], True)):  # features entering late get tracked too
+    for frame, backwards in ((frames[0], False), (frames[1], True)):
         _track_from(sc, args, frame, backwards)
     bpy.ops.clip.select_all(action="SELECT")
     bpy.ops.clip.clean_tracks(frames=args.min_frames, error=0.0, action="DELETE_TRACK")
@@ -128,7 +128,7 @@ def _refine(ctx, mc, max_error):
 
 def _solve_twice(ctx, mc, max_error):
     ok, err = _solve(ctx, mc)
-    if ok and err > max_error * 0.5:  # second pass without the worst tracks
+    if ok and err > max_error * 0.5:
         return _refine(ctx, mc, max_error)
     return ok, err, 0
 

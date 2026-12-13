@@ -191,7 +191,7 @@ def build(spec):
     nt, nodes = _tree(spec)
     for a, b in spec.get("pairs", []):
         nodes[a].pair_with_output(nodes[b])
-    _defaults(nodes, spec)  # defaults after pairing (zone sockets exist now)
+    _defaults(nodes, spec)
     for a, b in spec.get("links", []):
         _link(nt, nodes, a, b)
     _layout(nt)

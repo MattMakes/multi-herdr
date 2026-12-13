@@ -186,7 +186,7 @@ def _crossfade(sed, i, prev, clip, xf):
 def _place_clip(sed, args, track, i, c):
     clip = _add_clip(sed, c, 1 + i % 2, track.start, args.fps, args.still_seconds)
     xf = _overlap(args.crossfade, track.prev, clip[0])
-    if xf > 0:  # slide the new clip back to overlap, then fade across the overlap
+    if xf > 0:
         _crossfade(sed, i, track.prev, clip, xf)
     track.add(clip[0], xf)
 
@@ -207,7 +207,7 @@ def _timeline(sc, sed):
 def _title(sed, args):
     t = sed.strips.new_effect("Title", "TEXT", 4, 1, length=max(1, round(args.title_seconds * args.fps)))
     t.text, t.font_size = args.title, max(24, args.resolution[1] * 0.07)
-    t.location, t.alignment_x, t.anchor_x = (0.5, 0.15), "CENTER", "CENTER"  # lower third
+    t.location, t.alignment_x, t.anchor_x = (0.5, 0.15), "CENTER", "CENTER"
     t.use_shadow = True
     t.blend_type = "ALPHA_OVER"
 

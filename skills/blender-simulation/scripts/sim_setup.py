@@ -299,7 +299,6 @@ def _keyed(a, out):
 
 def _bake(sc, a, out):
     keyed = _keyed(a, out)
-    # step through frames in order: works for point caches AND GN simulation zones headless
     mats = _step(sc, keyed)
     # rigidbody.bake_to_keyframes needs a UI context; do it by hand
     baked = {"baked_to_keyframes": _bake_keys(mats)} if keyed else {}

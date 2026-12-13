@@ -176,7 +176,7 @@ def _pivot(st):
 
 
 def _fov(sensor_width, lens, sc):
-    fov = 2 * math.atan(sensor_width / (2 * lens))  # horizontal (sensor_fit AUTO, landscape)
+    fov = 2 * math.atan(sensor_width / (2 * lens))
     aspect = sc.render.resolution_x / sc.render.resolution_y
     return min(fov, 2 * math.atan(math.tan(fov / 2) / aspect)) if aspect >= 1 else fov * aspect
 
@@ -190,7 +190,7 @@ def _place_camera(cam, st, elevation):
 def _camera_data(st, lens):
     cam_d = bpy.data.cameras.new(PREFIX + "Cam")
     cam_d.lens = lens
-    st.dist = st.radius / math.sin(_fov(cam_d.sensor_width, lens, st.sc) / 2) * 1.1  # fits the bounding sphere on the narrower axis
+    st.dist = st.radius / math.sin(_fov(cam_d.sensor_width, lens, st.sc) / 2) * 1.1
     cam_d.clip_start, cam_d.clip_end = st.dist / 100, st.dist * 20
     return cam_d
 
@@ -264,7 +264,7 @@ def _attach(o, pivot):
 def _attach_all(st, args):
     st.rigged += [_backdrop(st.lo, st.hi, st.col)] if args.backdrop else []
     bpy.context.view_layer.update()  # pivot matrix must be evaluated before parenting
-    for o in st.rigged:  # camera, lights and backdrop orbit together; the asset stays untouched
+    for o in st.rigged:
         _attach(o, st.pivot)
 
 
@@ -272,7 +272,7 @@ def _animate(sc, pivot, frames):
     sc.frame_start, sc.frame_end = 1, frames
     pivot.rotation_euler = (0, 0, 0)
     pivot.keyframe_insert("rotation_euler", index=2, frame=1)
-    pivot.rotation_euler = (0, 0, 2 * math.pi)  # full turn lands on frame N+1
+    pivot.rotation_euler = (0, 0, 2 * math.pi)
     pivot.keyframe_insert("rotation_euler", index=2, frame=frames + 1)
     keys = [kp for fc in _fcurves(pivot) for kp in fc.keyframe_points]
     for kp in keys:

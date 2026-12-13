@@ -29,7 +29,7 @@ def _lin(c):
 def _image_texture(nt, bsdf, image):
     tex = bx.node(nt, "TEX_IMAGE") or nt.nodes.new("ShaderNodeTexImage")
     tex.image = image
-    tex.extension = "CLIP"  # no smeared border pixels
+    tex.extension = "CLIP"
     tex.location = bsdf.location.x - 320, bsdf.location.y
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
