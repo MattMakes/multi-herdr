@@ -16,8 +16,10 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-skills: [landing-page, ui-taste, art-direction, web-platform-guides]
-available_skills: [motion-gsap]
+skills: [landing-page, ui-taste, art-direction]
+available_skills: [motion-gsap, web-platform-guides]
+# web-platform-guides loads at launch only in a project with HTML at its root.
+skills_when: {"*.html": [web-platform-guides]}
 inherit_plugins: false
 
 # Playwright drives the page and takes the screenshots; chrome-devtools reads

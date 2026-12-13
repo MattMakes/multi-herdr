@@ -555,12 +555,12 @@ fn unlinked_zeta(problems: &[String]) -> bool {
         .any(|p| p.contains("'zeta'") && p.contains("no teammate link"))
 }
 
-fn assert_weak_only(gaps: &crate::skill_graph::GapReport) {
-    let weak = gaps
+fn assert_linked(gaps: &crate::skill_graph::GapReport) {
+    let unlinked = gaps
         .entries
         .iter()
-        .any(|e| e.kind == crate::skill_graph::GapKind::WeakOnlyCoverage && e.node == "skill:zeta");
-    assert!(weak, "{gaps:#?}");
+        .any(|e| e.kind == crate::skill_graph::GapKind::UnlinkedSkill && e.node == "skill:zeta");
+    assert!(!unlinked, "{gaps:#?}");
 }
 
 #[test]
@@ -577,22 +577,22 @@ fn check_does_not_count_a_disabled_skill_as_a_link() {
 }
 
 #[test]
-fn check_accepts_a_skill_offered_only_and_the_gap_report_names_it() {
+fn check_accepts_a_skill_offered_only_and_the_gap_report_counts_it_as_linked() {
     let coverage = Coverage::new()
         .with_teammate("available_skills: [zeta]\nskill_links:\n  zeta:\n    when: [always]\n");
     let problems = coverage.roster().check();
     assert!(problems.is_empty(), "{problems:#?}");
-    assert_weak_only(&coverage.gaps());
+    assert_linked(&coverage.gaps());
 }
 
 #[test]
-fn check_accepts_a_skill_named_only_in_the_body_and_the_gap_report_names_it() {
+fn check_accepts_a_skill_named_only_in_the_body_and_the_gap_report_counts_it_as_linked() {
     let coverage = Coverage::new().with_teammate(
         "skill_links:\n  zeta:\n    when: [always]\n    body_source: persona_body\n",
     );
     let problems = coverage.roster().check();
     assert!(problems.is_empty(), "{problems:#?}");
-    assert_weak_only(&coverage.gaps());
+    assert_linked(&coverage.gaps());
 }
 
 #[test]

@@ -515,6 +515,12 @@ scenes:
         source: {file: SKILL.md, section: Alpha}
 ";
 
+const ALPHA_FINDING: &str = "findings:
+  - code: other
+    severity: low
+    detail: a test finding
+";
+
 struct GraphFixture {
     world: World,
     skills: PathBuf,
@@ -668,11 +674,12 @@ fn skills_graph_check_requires_named_and_all_graphs() {
 #[test]
 fn skills_graph_gaps_prints_text_and_json() {
     let f = GraphFixture::new();
+    f.write_logic(&format!("{GRAPH_LOGIC}{ALPHA_FINDING}"));
     let out = f.run(&["gaps"]);
     assert!(out.status.success(), "{}", text(&out));
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(
-        stdout.contains("single_teammate") && stdout.contains("skill:alpha origin=user"),
+        stdout.contains("other") && stdout.contains("skill:alpha origin=user"),
         "{stdout}"
     );
     assert_eq!(stdout, String::from_utf8_lossy(&f.run(&["gaps"]).stdout));
@@ -681,7 +688,7 @@ fn skills_graph_gaps_prints_text_and_json() {
     assert!(json.status.success(), "{}", text(&json));
     let v: Value = serde_json::from_slice(&json.stdout).unwrap();
     let entry = &v["entries"][0];
-    assert_eq!(entry["kind"], "single_teammate");
+    assert_eq!(entry["kind"], "other");
     assert_eq!(entry["severity"], "low");
     assert_eq!(entry["node"], "skill:alpha");
     assert_eq!(entry["origin"], "user");
@@ -744,6 +751,7 @@ fn skills_graph_check_prints_each_findability_query_rank_and_verdict() {
 #[test]
 fn skills_graph_gaps_takes_a_skill_filter_and_shows_a_not_findable_row() {
     let f = GraphFixture::with_unlinked_beta();
+    f.write_logic(&format!("{GRAPH_LOGIC}{ALPHA_FINDING}"));
     let out = f.run(&["gaps", "--skill", "beta"]);
     assert!(out.status.success(), "{}", text(&out));
     let stdout = stdout_of(&out);

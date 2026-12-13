@@ -556,7 +556,7 @@ skill of each part when the part starts: `change-impact-map` (every use case
 and effect), `characterization-tests` (pin what the code does now, with
 `seams-and-dependency-breaking` when a test cannot be written), then
 `safe-swap` (change or replace the code with every pin green). It also
-expects `tdd` and `mutation-testing`. A ticket that says "map" or "pin" stops
+may load `tdd` and `mutation-testing`. A ticket that says "map" or "pin" stops
 after that part. A ticket that says "refactor" or "replace" does all 3 parts.
 It leaves an impact map, a coverage table and a debt list.
 

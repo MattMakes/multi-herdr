@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 
-use super::graph::{GraphState, LinkType, Origin, SkillGraph, SkillNode, Strength};
+use super::graph::{GraphState, LinkType, Origin, SkillGraph, SkillNode};
 use super::schema::{part_node, skill_node, teammate_node, FindingCode, LogicGraph, Severity};
 use super::search::findability::{ItemKind, Verdict};
 use super::validate::{FindabilityCheck, FindabilityOutcome};
@@ -15,8 +15,6 @@ pub enum GapKind {
     UnlinkedSkill,
     StaleGraph,
     MissingGraph,
-    WeakOnlyCoverage,
-    SingleTeammate,
     OverloadedExpected,
     UnknownSkill,
     NotFindable,
@@ -29,8 +27,6 @@ impl GapKind {
             GapKind::UnlinkedSkill => "unlinked_skill",
             GapKind::StaleGraph => "stale_graph",
             GapKind::MissingGraph => "missing_graph",
-            GapKind::WeakOnlyCoverage => "weak_only_coverage",
-            GapKind::SingleTeammate => "single_teammate",
             GapKind::OverloadedExpected => "overloaded_expected",
             GapKind::UnknownSkill => "unknown_skill",
             GapKind::NotFindable => "not_findable",
@@ -65,11 +61,6 @@ pub struct TelemetrySummary {
     pub skill_loads: BTreeMap<String, u64>,
 }
 
-struct Coverage {
-    teammates: BTreeSet<String>,
-    strong: bool,
-}
-
 pub fn build_gap_report(graph: &SkillGraph, telemetry: Option<&TelemetrySummary>) -> GapReport {
     let coverage = coverage(graph);
     let mut entries = Vec::new();
@@ -79,7 +70,7 @@ pub fn build_gap_report(graph: &SkillGraph, telemetry: Option<&TelemetrySummary>
             .and_then(|t| t.skill_loads.get(&node.id))
             .copied()
             .unwrap_or(0);
-        let linkers = covered.map_or(0, |c| c.teammates.len());
+        let linkers = covered.map_or(0, BTreeSet::len);
         let impact = linkers as u64 + loads;
         entries.extend(skill_gaps(node, covered, impact));
         if let Some(logic) = &node.logic {
@@ -162,27 +153,22 @@ fn kind_weight(kind: GapKind) -> u8 {
         | GapKind::UnlinkedSkill
         | GapKind::StaleGraph
         | GapKind::MissingGraph
-        | GapKind::WeakOnlyCoverage
-        | GapKind::SingleTeammate
         | GapKind::OverloadedExpected
         | GapKind::UnknownSkill
         | GapKind::NotFindable => 1,
     }
 }
 
-fn coverage(graph: &SkillGraph) -> BTreeMap<&str, Coverage> {
-    let mut out: BTreeMap<&str, Coverage> = BTreeMap::new();
+fn coverage(graph: &SkillGraph) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut out: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for link in graph
         .links
         .iter()
         .filter(|l| l.link_type != LinkType::Blocks)
     {
-        let c = out.entry(link.skill.as_str()).or_insert_with(|| Coverage {
-            teammates: BTreeSet::new(),
-            strong: false,
-        });
-        c.teammates.insert(link.teammate.clone());
-        c.strong |= link.link_type.strength() == Strength::Strong;
+        out.entry(link.skill.as_str())
+            .or_default()
+            .insert(link.teammate.as_str());
     }
     out
 }
@@ -200,34 +186,17 @@ fn gap(severity: Severity, kind: GapKind, at: At, impact: u64, detail: String) -
 
 type At = (String, Origin);
 
-fn skill_gaps(node: &SkillNode, covered: Option<&Coverage>, impact: u64) -> Vec<GapEntry> {
+fn skill_gaps(node: &SkillNode, covered: Option<&BTreeSet<&str>>, impact: u64) -> Vec<GapEntry> {
     let id = node.id.as_str();
     let at = || (skill_node(id), node.origin);
     let mut out = Vec::new();
-    match covered {
-        None => out.push(gap(
+    if covered.is_none() {
+        out.push(gap(
             Severity::High,
             GapKind::UnlinkedSkill,
             at(),
             impact,
             format!("no teammate links skill '{id}'"),
-        )),
-        Some(c) if !c.strong => out.push(gap(
-            Severity::Low,
-            GapKind::WeakOnlyCoverage,
-            at(),
-            impact,
-            format!("skill '{id}' has only may_use or body_ref links"),
-        )),
-        Some(_) => {}
-    }
-    if covered.is_some_and(|c| c.teammates.len() == 1) {
-        out.push(gap(
-            Severity::Low,
-            GapKind::SingleTeammate,
-            at(),
-            impact,
-            format!("only 1 teammate links skill '{id}'"),
         ));
     }
     let state = match node.state {

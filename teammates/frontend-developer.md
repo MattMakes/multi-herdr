@@ -18,8 +18,10 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, ui-taste, design-system, web-platform-guides]
-available_skills: [codebase-design, ui-prop-tester]
+skills: [tdd, ui-taste, web-platform-guides]
+available_skills: [codebase-design, ui-prop-tester, design-system]
+# design-system loads at launch only in a project with a design system in code.
+skills_when: {"tailwind.config.*": [design-system], "components.json": [design-system], "DESIGN.md": [design-system]}
 
 # Playwright drives the page; chrome-devtools inspects what the page actually
 # did - DOM, network, console, performance traces. context7 pulls current

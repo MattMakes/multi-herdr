@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+- `horch skills graph gaps` no longer reports `single_teammate` or
+  `weak_only_coverage`. A skill that no offered, non-generic teammate links
+  stays a `not_findable` row. `refactor-guru`, `frontend-developer` and
+  `landing-page-builder` now expect 3 skills each: `refactor-guru` offers
+  `seams-and-dependency-breaking`, `tdd` and `mutation-testing`;
+  `frontend-developer` loads `design-system` only in a project with
+  `tailwind.config.*`, `components.json` or `DESIGN.md`;
+  `landing-page-builder` loads `web-platform-guides` only in a project with
+  an `*.html` file at its root. The graph recipe defines each finding code.
 - `horch skills graph check` exempts a skill from the orchestrator side of
   findability when each teammate that links it has `offered: false`. Every
   bundled skill and built-in teammate is now findable: new triggers for

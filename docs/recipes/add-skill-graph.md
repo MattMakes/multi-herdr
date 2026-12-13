@@ -48,7 +48,8 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
      topic has `id`, `title`, `triggers`, `summary` and `source`. The step map
      prints both.
    - `findings`: what you found wrong. Each has `code`, `severity` and
-     `detail`. Record a finding. Do not fix the skill text.
+     `detail`. Record a finding. Do not fix the skill text. The codes and the
+     severity rule are in [Finding codes](#finding-codes).
 4. Point each `source` at a file of the skill and a heading that exists in it.
    `source.file` never names `graph/`. `section` is 1 heading or a list of
    headings, for example `section: [Setup, Gotchas]`. Cite every section that
@@ -62,6 +63,40 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
    - A required step that needs a conditional step that is not `optional`.
      The rule finds only a `when` that holds 1 of these whole words: `if`,
      `only`, `unless`, `except`, `whenever`, `optionally`.
+
+## Finding codes
+
+Use the 1 code that fits. Use `other` only when no other code fits.
+
+- `missing_verify`: a step changes something and no step checks the result.
+  Example: the skill builds the app and never runs the tests.
+- `missing_finalize`: the skill ends with no step that reports, cleans up or
+  hands over. Example: a capture skill leaves its temp folder and names no
+  output path.
+- `untriggered_step`: the text has a step that no `when`, trigger or other
+  step leads to. Example: line 82 says to run `raster-sizes.json`, and no
+  step names it.
+- `dead_skill_ref`: the text names a skill that is not in the catalog.
+  Example: `bot-balance-loop` where the skill is `godot-bot-balance-loop`. A
+  teammate name is not a `dead_skill_ref`: asking for a teammate is correct.
+- `dead_command_ref`: the text names a command, script or path that the
+  skill does not ship. Example: `run_in_blender.py` of the upstream
+  repository.
+- `near_duplicate`: another skill has the same purpose and neither says when
+  to use the other. Example: `blender-baking` and `blender-texture-baking`.
+- `unannounced_branch`: a branch of the skill that no description cue and no
+  `logic.yaml` trigger reaches. Example: `app-intents` covers Focus Filters,
+  and nothing routes to it. A branch that SKILL.md links and a trigger
+  reaches is not a finding.
+- `conflict`: 2 statements, or a statement and a shipped file, disagree.
+  Example: a reference says Godot 4.3 or later and SKILL.md says 4.7.
+- `other`: a true defect that no code above names. Example: a duplicate
+  `## 7. Checklist` heading.
+
+Severity: `medium` when a worker who follows the text gets a wrong result,
+else `low`. Example: a script name that does not exist is `medium`, and a
+duplicate heading is `low`. `high` is for the gap rows that the report
+computes itself (`unlinked_skill`, `unknown_skill`), not for a finding.
 
 ## Steps: the skill_links of a teammate
 

@@ -16,8 +16,11 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-# tdd and mutation-testing: write the new behavior test first, prove a pin can fail.
-skills: [change-impact-map, characterization-tests, seams-and-dependency-breaking, safe-swap, tdd, mutation-testing]
+# The 3 parts load at launch. A part step loads the others when it needs them:
+# seams when a pin cannot be written, tdd for a decided behavior change,
+# mutation-testing to prove a pin can fail.
+skills: [change-impact-map, characterization-tests, safe-swap]
+available_skills: [seams-and-dependency-breaking, tdd, mutation-testing]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]

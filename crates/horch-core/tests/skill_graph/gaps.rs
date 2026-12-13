@@ -63,6 +63,62 @@ fn mut_46_a_skill_whose_only_link_is_blocks_is_an_unlinked_skill() {
     );
 }
 
+fn kettle_with(linker_front: &str) -> Fixture {
+    let f = Fixture::new();
+    f.described(
+        "kettle",
+        "Boil water.",
+        Some(&Logic {
+            triggers: &[("copper kettle", "a ticket names the kettle", 0)],
+            step_when: Some("the ticket starts"),
+            ..logic("kettle", "Boil the water.")
+        }),
+    );
+    f.briefed_teammate("pot-dev", "Copper kettle work.", linker_front);
+    f
+}
+
+fn kettle_rows(f: &Fixture) -> Vec<(Severity, String, String)> {
+    let targets = Targets {
+        skills: vec!["kettle".to_owned()],
+        ..Targets::default()
+    };
+    let findability = f.check_with(&targets).findability;
+    build_gap_report(&assemble(&f.inputs()), None)
+        .with_not_findable(&findability)
+        .for_skill("kettle")
+        .entries
+        .into_iter()
+        .map(|g| (g.severity, g.kind.as_str().to_owned(), g.detail))
+        .collect()
+}
+
+#[test]
+fn a_may_use_link_from_an_offered_teammate_that_search_returns_is_no_coverage_gap() {
+    let f = kettle_with("available_skills: [kettle]\n");
+    assert_eq!(kettle_rows(&f), []);
+}
+
+#[test]
+fn a_skill_that_no_offered_teammate_links_has_1_not_findable_row_and_no_other_coverage_row() {
+    let f = kettle_with("generic: true\navailable_skills: [kettle]\n");
+    assert_eq!(
+        kettle_rows(&f),
+        [(
+            Severity::Medium,
+            "not_findable".to_owned(),
+            "search does not find skill 'kettle' by its own cues: no link from an offered teammate"
+                .to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_skill_that_only_1_specialist_teammate_links_has_no_gap_row() {
+    let f = kettle_with("skills: [kettle]\n");
+    assert_eq!(kettle_rows(&f), []);
+}
+
 #[test]
 fn mut_60_a_teammate_with_3_expects_is_not_overloaded_and_1_with_4_is() {
     let f = gaps_fixture();
@@ -155,8 +211,6 @@ fn mut_60_the_gap_report_ranks_every_category_deterministically() {
     };
     assert!(has(GapKind::StaleGraph, "skill:alpha"));
     assert!(has(GapKind::MissingGraph, "skill:c1"));
-    assert!(has(GapKind::WeakOnlyCoverage, "skill:beta"));
-    assert!(has(GapKind::SingleTeammate, "skill:alpha"));
     assert!(has(GapKind::OverloadedExpected, "teammate:busy"));
     let finding = report
         .entries
@@ -187,17 +241,7 @@ fn at_equal_severity_and_impact_conflict_ranks_first_and_unannounced_branch_last
         .filter(|g| g.severity == Severity::Low && g.impact == 1)
         .map(|g| g.kind.as_str())
         .collect();
-    assert_eq!(
-        low,
-        [
-            "conflict",
-            "single_teammate",
-            "single_teammate",
-            "weak_only_coverage",
-            "unannounced_branch"
-        ],
-        "{report:#?}"
-    );
+    assert_eq!(low, ["conflict", "unannounced_branch"], "{report:#?}");
 }
 
 #[test]
@@ -245,7 +289,6 @@ fn mut_60_the_report_of_1_skill_keeps_its_rows_and_its_step_rows_and_no_others()
         [
             (Severity::Medium, "missing_verify", "skill:alpha#write-test"),
             (Severity::Medium, "stale_graph", "skill:alpha"),
-            (Severity::Low, "single_teammate", "skill:alpha"),
         ]
     );
     assert_eq!(

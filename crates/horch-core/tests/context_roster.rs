@@ -896,7 +896,7 @@ fn with_links_cleared(t: &Teammate) -> Teammate {
 #[test]
 fn skill_links_leave_every_skills_when_teammate_unchanged() {
     let shipped = skills_when_teammates();
-    assert_eq!(shipped.len(), 21);
+    assert_eq!(shipped.len(), 23);
     let files: Vec<(String, String)> = shipped
         .iter()
         .map(|t| {
