@@ -56,7 +56,7 @@ triggers:
   - phrase: "garment.py --subdiv, --max-influences or --save options"
     when: "invoking scripts/garment.py headlessly or via MCP garment.run() with subdivision, weight caps or .blend output"
     depth: 2
-    source: {file: scripts/garment.py, section: run}
+    source: {file: SKILL.md, section: One call each}
   - phrase: "ray-cast penetration check covered_verts, poke_verts and poke_max_m"
     when: "measuring body-to-garment poke-through at 0.5 mm tolerance and 0.1 m reach in an evaluated pose"
     depth: 2
@@ -146,14 +146,14 @@ scenes:
         source: {file: scripts/garment.py, section: run}
       - id: build-layered-garment
         when: "adding an outer garment layer (vest, jacket or armor) over an inner garment"
-        do: "Extract and offset the outer layer from the layer below (`--body <InnerLayer>`), then transfer and clean skin weights from the base body mesh rather than the inner layer so all layers move together without interpenetration."
+        do: "Run `scripts/garment.py -- --body <InnerLayer> --weights-from <Body> ...` so the shell is offset from the layer below and the weights and Armature come from the base body, and all layers move together without interpenetration."
         check: "outer layer clears the inner layer and its vertex weights match the base body"
         needs: [run-garment-script]
         optional: true
         source: {file: SKILL.md, section: Layered clothing}
       - id: retopo-and-bake-sim
         when: "the garment came from high-res cloth simulation or flat sewn patterns"
-        do: "Retopologize the simulated garment to clean, even quads with 3 edge loops at elbows, knees and shoulders, UV unwrap it, bake folds into normal maps with blender-texture-baking and blend smoother weights with extra bones on loose skirts or coats."
+        do: "Retopologize the simulated garment to clean, even quads with 3 edge loops at elbows, knees and shoulders, UV unwrap it with blender-retopology-uv, bake folds into normal maps with blender-texture-baking and blend smoother weights with extra bones on loose skirts or coats."
         check: "low-poly game garment has quad joint loops, clean UVs, baked fold normal map and cleaned skin weights"
         needs: [run-garment-script]
         optional: true
@@ -185,6 +185,19 @@ scenes:
         needs: [check-poke-in-stress-poses]
         report_skip_reason: true
         source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the garments and export them for the engine."
+    entry_conditions: ["the verify checks pass"]
+    exit_conditions: ["the .blend is saved and each export re-imports with its weights, Armature and shape keys"]
+    steps:
+      - id: save-and-export-garments
+        when: "the verify checks pass"
+        do: "Save with --save on the last garment.py run or save_mainfile, export the body copy with covered faces deleted and each garment with blender-export-pipelines, then report the saved path, poke_verts and poke_max_m per stress pose, the hidden groups and the exported files."
+        check: "the saved .blend exists and each re-imported garment has the same vertex groups, the Armature and the --morphs shape keys"
+        needs: [run-qa-and-budget]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Finish}
   - id: recover
     type: RECOVER
     goal: "Eliminate body poke-through or interpenetration found during pose checks."

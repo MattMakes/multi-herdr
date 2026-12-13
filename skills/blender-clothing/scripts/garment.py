@@ -7,10 +7,12 @@ Region: a body vertex group (--group) or a world Z band (--zmin/--zmax). Weights
 body's Armature modifier. --hide-body adds a Mask modifier that hides covered body faces (delete them
 on export for games). --check measures penetration: body verts in front of the garment's inner
 surface, evaluated in the current pose (pose the rig, then check).
+Layered clothing: --body is the layer below (shell, drape, mask, check); --weights-from names the object
+whose weights and Armature the garment copies (default: --body).
 Usage:
   blender -b f.blend -P garment.py -- --body Body (--group Torso | --zmin 1.0 --zmax 1.5) [--name Shirt]
       [--offset 0.008] [--thickness 0.003] [--subdiv 0] [--max-influences 4] [--hide-body]
-      [--drape 0] [--morphs] [--save out.blend]
+      [--drape 0] [--morphs] [--weights-from Body] [--save out.blend]
   blender -b f.blend -P garment.py -- --check Shirt --body Body
   MCP: import garment; print(garment.run(body="Body", zmin=1.0, zmax=1.5, name="Shirt", hide_body=True))
 """
@@ -199,21 +201,23 @@ def penetration(garment, body, tol=0.0005, reach=0.1):
 
 
 def run(body=None, group=None, zmin=None, zmax=None, name="Garment", offset=0.008, thickness=0.003, subdiv=0,
-        max_influences=4, hide_body=False, drape=0, morphs=False, check=None, **_):
+        max_influences=4, hide_body=False, drape=0, morphs=False, check=None, weights_from=None, **_):
     bx.object_mode()
     if not body:
         raise ValueError("--body is required")
     bod = bpy.data.objects[body]
     if check:
         return {"ok": True, "garment": check, **penetration(bpy.data.objects[check], bod)}
+    skin = bpy.data.objects[weights_from] if weights_from else bod
     verts = _region(bod, group, zmin, zmax)
     if not verts:
         raise ValueError("region is empty")
     g = _shell(bod, verts, name, offset)
-    res = {"ok": True, "garment": g.name, "region_verts": len(verts), "offset_m": offset, "thickness_m": thickness}
-    arm = next((m.object for m in bod.modifiers if m.type == "ARMATURE" and m.object), None)
-    if bod.vertex_groups:
-        _transfer_weights(g, bod, max_influences)
+    res = {"ok": True, "garment": g.name, "region_verts": len(verts), "offset_m": offset, "thickness_m": thickness,
+           "weights_from": skin.name}
+    arm = next((m.object for m in skin.modifiers if m.type == "ARMATURE" and m.object), None)
+    if skin.vertex_groups:
+        _transfer_weights(g, skin, max_influences)
         res["vertex_groups"] = len(g.vertex_groups)
     if subdiv:
         sd = g.modifiers.new("Subdiv", "SUBSURF")
@@ -256,5 +260,6 @@ if __name__ == "__main__":
     p.add_argument("--drape", type=int, default=0, help="cloth-sim frames to settle folds (0 = off)")
     p.add_argument("--morphs", action="store_true", help="copy body shape keys as garment shape keys")
     p.add_argument("--check", default=None, help="garment to measure against --body")
+    p.add_argument("--weights-from", default=None, help="object to copy weights and the rig from (default --body)")
     p.add_argument("--save", default=None)
     bx.cli(run, p)

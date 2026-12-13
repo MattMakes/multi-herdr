@@ -18,10 +18,11 @@ scripts/garment.py -- --body Body --zmin 0.45 --zmax 1.05 --name Pants --offset 
 scripts/garment.py -- --body Body --group Torso --name Armor --offset 0.02 --thickness 0.008
 scripts/garment.py -- --check Shirt --body Body          # pose the rig first: checks the current pose
 ```
+Other flags: `--subdiv N` adds a Subdivision modifier to the shell, `--max-influences` (4) limits the weights, and `--save out.blend` saves the file after the run.
 
 ## How pros build game clothing
 1. **Shape**: start from the body (extract + offset) for fitted clothes, or from flat patterns sewn by cloth sim (Marvelous Designer or Blender cloth with sewing springs) for loose ones. Simulate on the body in its **rest pose** (A/T).
-2. **Game mesh**: retopo the high/sim result to clean, even quads with loops at the joints (elbows, knees, shoulders get 3 loops), then UV it. Bake folds into normal maps (`blender-texture-baking`) so the low mesh stays light.
+2. **Game mesh**: retopo the high/sim result to clean, even quads with loops at the joints (elbows, knees, shoulders get 3 loops), then UV it (`blender-retopology-uv`). Bake folds into normal maps (`blender-texture-baking`) so the low mesh stays light.
 3. **Skin**: copy weights from the body (same bones, same influences), clean them (limit 4, normalize, drop < 0.001), then blend toward smoother weights only on loose parts (skirts, coats) and add extra bones for those.
 4. **Hide what's covered**: delete body faces under the garment (save tris, stop poke-through) or mask them per outfit. Keep one ring of skin under cuffs and collars.
 5. **Verify in motion**: stress poses (`blender-character-rigging` `stress_poses.py`), then `--check` in each. Fix by easing (offset), smoothing the body there, weight tweaks, or hiding.
@@ -35,7 +36,7 @@ scripts/garment.py -- --check Shirt --body Body          # pose the rig first: c
 - **Poke check** (also run at the end of every build): casts along each body vertex normal. If the garment is hit inward before outward (or sits < 0.5 mm away), it's poke-through. Verts that hit no garment within 0.1 m aren't covered and are ignored. It reports `covered_verts`, `poke_verts` and `poke_max_m`, uses the **evaluated** pose, and respects the body masks.
 
 ## Layered clothing
-- Order from the skin out: underwear/base → shirt → vest → jacket → armor. Each layer offsets from the one below (run `garment.py --body Shirt` for a vest over the shirt) and copies weights from the body, not from the layer below.
+- Order from the skin out: underwear/base → shirt → vest → jacket → armor. Each layer offsets from the one below and copies weights from the body, not from the layer below: `garment.py -- --body Shirt --weights-from Body --zmin 0.9 --zmax 1.4 --name Vest`. `--body` gives the shell, drape, mask and poke check; `--weights-from` gives the weights and the Armature.
 - Interpenetration between layers in motion usually comes from mismatched weights. Copying all layers from the same body keeps them moving together.
 - Roblox layered clothing needs `<Name>_InnerCage` + `<Name>_OuterCage` built from Roblox's template cages (same vert order/UVs). Other engines (UE Mutable/Unity) blend shape keys or use body-hiding masks. Same principle.
 
@@ -45,3 +46,6 @@ scripts/garment.py -- --check Shirt --body Body          # pose the rig first: c
 - Apply the body's scale before building. Offsets and thickness are in meters.
 - Cloth sims need the body's collision mesh at a modest resolution. Decimate a proxy for the collision if the body is > 50k verts.
 - Run `blender-asset-qa` on the final garment (z-fighting with the body, floating parts, normals) and check its tris against `blender-game-optimization` budgets.
+
+## Finish
+Save with `--save out.blend` on the last `garment.py` run (or `save_mainfile`). For an engine, export the body copy (covered faces deleted) and each garment with `blender-export-pipelines`, and check its re-import: same vertex groups, the Armature, and the shape keys from `--morphs`. Report the saved path, each garment with `poke_verts` and `poke_max_m` per stress pose, the hidden groups and the exported files.
