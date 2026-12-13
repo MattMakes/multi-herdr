@@ -146,16 +146,18 @@ scenes:
     exit_conditions: ["the debt row exists and the test point is handed back"]
     steps:
       - id: record-debt
-        when: "the break is verified"
+        when: "the break is verified, only if no existing seam fit in step 4"
         do: "Add a debt row with commit, technique, where, debt, exit move and a guard that stops production from using test-only setters or constructors."
         check: "the debt row exists with a guard"
         needs: [verify-break]
+        optional: true
+        report_skip_reason: true
         source: {file: references/debt-and-exit.md}
       - id: return-and-pay-debt
-        when: "the debt is recorded"
+        when: "the break is verified and its debt is recorded or no debt exists"
         do: "Return to characterization-tests; after the tests pass, pay each debt row with the exit checklist in its own structure commit."
         check: "each remaining debt row has a reason to stay"
-        needs: [record-debt]
+        needs: [verify-break]
         source: {file: references/debt-and-exit.md}
   - id: escalate
     type: RECOVER
@@ -170,8 +172,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Stop rule}
-findings:
-  - code: other
-    severity: low
-    detail: "Step 4 says to skip steps 5 and 7 when an existing seam fits, so edit-with-disciplines and record-debt are optional in that branch; the graph marks only the edit optional."
-    target: record-debt
+findings: []

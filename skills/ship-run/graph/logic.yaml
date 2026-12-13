@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ship-run
-source_digest: "sha256:2d58787211052aa92ce0d3e75d98848a9aadce2a8147c27acce878406c49a778"
+source_digest: "sha256:cc63019cd5532a4219f0758777143870411a15544a78b77ae5a3044b7ef7ef6b"
 kind: procedure
 intent: >-
   End a fleet run: confirm that the run is settled, gate the run-branch tip,
@@ -47,6 +47,14 @@ triggers:
     when: "a part is empty or the parts file holds a path under /Users/ or /home/"
     depth: 2
     source: {file: scripts/pr_body.sh}
+  - phrase: "show me the deliverable, open the result file"
+    when: "the operator asks to see an HTML, PNG or MP4 deliverable of the run"
+    depth: 1
+    source: {file: SKILL.md, section: Steps}
+  - phrase: "git push rejected, git lfs push refused or gh pr create failed"
+    when: "a push or a PR command of the ship steps fails"
+    depth: 1
+    source: {file: SKILL.md, section: When a push or a PR command fails}
   - phrase: "the operator merged the PR"
     when: "the operator tells you that the PR is merged or declined"
     depth: 1
@@ -105,6 +113,13 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
+      - id: recover-failed-push
+        when: "only if git push, git lfs push, gh pr create or gh pr edit fails"
+        do: "For a non-fast-forward reject, fetch and list the commits only the remote has; for auth or network, run git ls-remote once; for a refused LFS push, do not push the branch; for a failed gh command, run gh auth status. Stop and report the outputs; never force."
+        check: "the report holds the failed command, its output and the diagnostic output"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: When a push or a PR command fails}
   - id: pr
     type: ACT
     goal: "Have an open PR on the correct base."
@@ -161,7 +176,7 @@ scenes:
     steps:
       - id: print-results
         when: "the PR is updated, the run has no remote, or the operator asked where the result is"
-        do: "Print PR, Run it, Files and Questions in the given form, with none for an empty list and a path in a checkout that exists. Print the PR line from run.pr_url, and report that the run has no remote when run.remote is null. Never report a push, a gate or a PR without the output of its check, and report a failed command as failed."
+        do: "Print PR, Run it, Files and Questions in the given form, with none for an empty list and a path in a checkout that exists. Print the PR line from run.pr_url; when run.remote is null, print PR: none (the run has no remote; branch <branch> holds the result). Never report a push, a gate or a PR without the output of its check, and report a failed command as failed."
         check: "ls -d exits 0 for each listed path and the run command names a file or target that exists"
         report_skip_reason: true
         source: {file: SKILL.md, section: Steps}
@@ -179,20 +194,4 @@ scenes:
         needs: [print-results]
         optional: true
         source: {file: SKILL.md, section: After the merge}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names no run close step after the merge, no run without a remote, and no PR in state MERGED or CLOSED."
-    target: close-run
-  - code: untriggered_step
-    severity: low
-    detail: "The open-deliverable step runs only when the operator asks to see a file; no description phrase announces it."
-    target: open-deliverable
-  - code: other
-    severity: low
-    detail: "The skill gives no recovery for a failed git push, a failed gh pr create or a git lfs push that the host refuses; the Rules say only to report the command as failed."
-    target: push-branch
-  - code: other
-    severity: low
-    detail: "The run-without-remote path says to do only steps 1, 2, 7 and 8 but step 7 needs a PR URL; the skill does not say what to print for the PR line."
-    target: print-results
+findings: []

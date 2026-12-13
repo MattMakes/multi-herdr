@@ -1,6 +1,6 @@
 schema_version: 1
 skill: tdd
-source_digest: "sha256:e2c286b4d06ec8e7dc4893cf3e7cf35a9cdd71a65491f2fd08fa0c29712b4737"
+source_digest: "sha256:3a71c8f4b50d29b17bcd00d11c5a3fbc7c9363cc51a267468802cfd913269d25"
 kind: procedure
 intent: >-
   Prove a test detects 1 required behavior (red), then implement the smallest
@@ -107,6 +107,13 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Tdd}
+      - id: structural-validation-exemption
+        when: "only if the edit is prose or configuration that no code path reads at runtime, or whose only effect is a value the existing tests pin"
+        do: "Run the structural validator that reads the file (parser, schema check, linter or build) instead of a new test, and report no new test with the reason."
+        check: "the validator is named, exits 0, and the report says no new test: <reason>"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Tdd}
   - id: verify
     type: VERIFY
     goal: "Run the related regression suite after substantive changes."
@@ -133,11 +140,4 @@ scenes:
         needs: [run-regression-suite]
         report_skip_reason: true
         source: {file: SKILL.md, section: Tdd}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names only new or changed behavior; the branch for an implementation that already exists is not in the description."
-    target: regression-after-fact
-  - code: other
-    severity: low
-    detail: "Low-impact prose or configuration edits may use structural validation instead of a test; the body gives no check for that exemption."
+findings: []

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-platform-guides
-source_digest: "sha256:50cc02f0b5b978993f2a530a26a1e3ebfda59a504d951066113d83ce24d98d2a"
+source_digest: "sha256:0748bc59ad5450d2ef47078081a9ba2bd0b4627f3657c13ed09d1860ce5d5ceb"
 kind: reference
 intent: >-
   Pick and apply a native HTML, CSS or browser API guide before a library or
@@ -108,8 +108,12 @@ triggers:
     source: {file: references/privacy.md, section: privacy/overview}
   - phrase: "check that index.md matches the guides"
     when: "a guide was added or changed"
-    depth: 2
-    source: {file: references/index.md, section: Guide index}
+    depth: 1
+    source: {file: SKILL.md, section: Edit a guide}
+  - phrase: "guide support data older than 6 months"
+    when: "today is more than 6 months after the 2026-11 date of the Support data"
+    depth: 1
+    source: {file: SKILL.md, section: Apply a guide}
 skill_links:
   - type: composes_with
     target: ui-taste
@@ -318,24 +322,4 @@ topics:
     triggers: ["Wasm module", "C++ on the web"]
     summary: "1 guide, wasm/cpp-on-the-web, on running C++ as WebAssembly."
     source: {file: references/wasm.md, section: wasm/cpp-on-the-web}
-findings:
-  - code: dead_skill_ref
-    severity: low
-    detail: "SKILL.md says 'use ui-taste if available' and names GSAP; the catalog has ui-taste and motion-gsap, but SKILL.md does not name motion-gsap."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md never names scripts/check_index.py; only references/index.md step 10 does. A guide edit can leave index.md stale without a prompt in SKILL.md."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description lists dialogs, forms, layout, scroll, accessibility, performance, security, PWA and WebAssembly; it omits on-device AI and WebMCP, which have their own reference files."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says the support data is dated 2026-11 but gives no rule for when that date is too old to trust."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md excludes look and visual taste (ui-taste) but ships visual-design.md with 22 guides on color, type and effects; the boundary between those guides and ui-taste is unstated."
-    target: SKILL.md
+findings: []

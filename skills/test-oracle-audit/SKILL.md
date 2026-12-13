@@ -16,7 +16,7 @@ The audit asks one question of each test: **which fault in the production code w
 - Before a refactor that will lean on the suite.
 - A mutation tool shows several survivors in one function.
 
-This skill judges tests that exist. To write a new test with a proof, use `mutation-testing`.
+This skill judges tests that exist. Its strengthen decision edits 1 existing test and proves it with 1 mutation by hand. Use `mutation-testing` instead when the fix needs a new test for a behaviour that no test reaches, or a mutation tool run over a whole module.
 
 ## Workflow
 
@@ -31,6 +31,7 @@ This skill judges tests that exist. To write a new test with a proof, use `mutat
    - a shape check: "is some", "is ok", "not empty"
    - only calls on a test double are checked, not an outcome
    - the expected value was copied from the current output
+   The reference adds 4 more: an assertion that is never reached, an input that nothing depends on, a kill only by a crash, and a gap in exhaustiveness.
    Check: each test is marked sound, suspect, or vacuous, with the kind.
 
 3. **Delete the body.** For each function in scope, replace its body with the simplest value of its return type: nothing, zero, empty, false, then true. Run the tests that reach it.
@@ -42,14 +43,15 @@ This skill judges tests that exist. To write a new test with a proof, use `mutat
 
 4. **Separate crashes from kills.** For each failure in step 3 and each suspect test in step 2, read why the test failed. A panic, an unwrap of nothing, an index out of range or a timeout shows only that the code ran. Count the test as checking the function only when an assertion about the function's result failed. Check: each "checked" verdict names the assertion.
 
-5. **Look for covered lines with no kills.** Where a tool gives both coverage and mutation results, a file with high coverage and many survivors is missing assertions. Where it does not, pick the 3 longest functions in scope and apply "delete this block" to each block by hand.
+5. **Look for covered lines with no kills.** Where a tool gives both coverage and mutation results, a file with high coverage and many survivors is missing assertions. Where it does not, pick the 3 longest functions in scope and apply "delete this block" to each block by hand, then revert. Check: each block that no test fails on is listed as a missing assertion, and the diff of the production files is empty.
 
 6. **Decide for each vacuous or suspect test.**
    - **Strengthen** when the behaviour matters: take the expected value from the specification, assert the exact result at the boundary, and prove it with a mutation.
    - **Replace** a test that mirrors the implementation with one that states the behaviour.
    - **Retire** a test whose behaviour is covered by a stronger test, or that checks nothing anyone depends on. Do not delete tests inside an audit unless the task says so. List them with the reason.
    - **Leave and record** a function that is not worth checking: generated code, log and message builders, a function that only passes its arguments on.
-   Check: every vacuous test has a decision.
+   To prove a strengthened test: apply the step 3 variant or the mutation that the reference names for its kind, run the test, see it fail at its new assertion, and revert.
+   Check: every vacuous test has a decision, each strengthened test failed at an assertion on its mutation, and the diff of the production files is empty.
 
 7. **Report.** One row per finding:
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: safe-swap
-source_digest: "sha256:5c81353f0c3d64368f7641e177f96e6ff53e18f873208c6804fef1f826dcb31b"
+source_digest: "sha256:1715f464f0010bc8ef8eac51a1c70a23b172c5ac6356d7fc29d0ce19bd00bb7a"
 kind: procedure
 intent: >-
   Make the change itself in legacy code while the characterization tests stay
@@ -97,7 +97,7 @@ scenes:
         source: {file: SKILL.md, section: Procedure}
       - id: add-next-to-old
         when: "the mode is a"
-        do: "Sprout or wrap a method or class from the sprout-and-wrap table, write the new code with tdd, and close the call-site gap."
+        do: "Sprout or wrap a method or class from the sprout-and-wrap table, write the new unit test first with tdd (tdd does not cover the call line in untested code), and close the call-site gap."
         check: "a deliberate break of the call line fails a test, or the call site is recorded as untested with a reason"
         needs: [choose-mode]
         optional: true
@@ -177,8 +177,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Stop rule}
-findings:
-  - code: other
-    severity: low
-    detail: "Step 4 links tdd for new code, and step 1 allows sprout or wrap when the area cannot go under test; the skill does not say how tdd applies to the untested call site."
-    target: add-next-to-old
+findings: []

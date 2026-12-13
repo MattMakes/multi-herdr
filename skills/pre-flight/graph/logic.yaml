@@ -1,6 +1,6 @@
 schema_version: 1
 skill: pre-flight
-source_digest: "sha256:43f4ff68b9533b9ddaff84057f4fa6aa66573701c8f8c9593ca22cf4a516cf35"
+source_digest: "sha256:a833c971df6e1925b2b01887ab08f3815c9a9b552aeb5bd7e68784d48ab9b40e"
 kind: procedure
 intent: >-
   Check an implementation plan against the real repository before dependent
@@ -34,6 +34,10 @@ triggers:
     source: {file: SKILL.md, section: Pre Flight}
   - phrase: "credential source, rotation or proxy requirement in the plan"
     when: "the plan touches credentials, certificates or proxy settings"
+    depth: 1
+    source: {file: SKILL.md, section: Pre Flight}
+  - phrase: "defaults, thresholds, cache TTLs or retry counts change in the plan"
+    when: "the plan touches a domain value that the original implementation sets"
     depth: 1
     source: {file: SKILL.md, section: Pre Flight}
   - phrase: "external access is missing during the review"
@@ -110,10 +114,18 @@ scenes:
         check: "the report file exists and holds 1 verdict per category"
         needs: [map-requirements-to-checks]
         source: {file: SKILL.md, section: Pre Flight}
+      - id: correct-and-recheck
+        when: "the report names a routine plan gap inside the assigned ownership and existing authorization"
+        do: "Correct the routine plan gap, repeat steps 2 to 4 for each changed plan section, and update its verdict in the report."
+        check: "each corrected plan section has a second-pass verdict in the report"
+        needs: [write-report]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Pre Flight}
       - id: conclude
         when: "the report is written"
-        do: "Conclude CLEAR or HOLD for the affected tasks; correct routine plan gaps inside the assigned ownership and existing authorization."
-        check: "the report ends with CLEAR or HOLD for each affected task"
+        do: "Conclude CLEAR when no category is FAIL after the second pass, else HOLD for the affected tasks."
+        check: "the report ends with CLEAR or HOLD for each affected task, and CLEAR has no FAIL verdict"
         needs: [write-report]
         source: {file: SKILL.md, section: Pre Flight}
   - id: escalate
@@ -129,15 +141,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Worker coordination}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "No step re-checks the plan after a routine plan gap is corrected; the body concludes CLEAR or HOLD without a second pass."
-    target: conclude
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names wiring, contracts, preservation, configuration and prerequisites; domain values, credentials and the worker-coordination branch are not in the description."
-    target: review-categories
-  - code: other
-    severity: low
-    detail: "The body says to load only the relevant skill content but names no content to load; the skill has no references or scripts."
+findings: []

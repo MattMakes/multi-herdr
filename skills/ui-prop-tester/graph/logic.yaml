@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ui-prop-tester
-source_digest: "sha256:7b06f189dd484291d67aeab26d2b2e735a2784119cd015e9064e1829905362c5"
+source_digest: "sha256:81c7b5163003afc0e67c0c7c275907060cbf99fd846f9365a78543bd818ebaee"
 kind: procedure
 intent: >-
   Walk a web page or a terminal program with seeded random actions and check
@@ -81,8 +81,16 @@ triggers:
     when: "the task asks for many runs with varied action bias and a campaign time limit"
     depth: 1
     source: {file: references/traces.md, section: Fuzz campaigns}
+  - phrase: "look at a browser trace in the inspect viewer"
+    when: "a browser trace holds a failure and the screens around it must be seen"
+    depth: 1
+    source: {file: references/browser.md, section: Looking at a failure}
+  - phrase: "no Chrome, Chromium or Edge for a browser run"
+    when: "a browser run is next and no browser executable is known"
+    depth: 1
+    source: {file: SKILL.md, section: Run it}
   - phrase: "launcher exits 3 with no binary"
-    when: "scripts/ui-prop-tester prints that no ui-prop-tester binary was found"
+    when: "scripts/ui-prop-tester prints that no ui-prop-tester binary was found, or that no cargo can build one"
     depth: 1
     source: {file: scripts/ui-prop-tester}
 skill_links:
@@ -109,8 +117,8 @@ scenes:
     steps:
       - id: check-launcher
         when: "no run was started in this task"
-        do: "Run scripts/ui-prop-tester with the command for the target; if the launcher exits 3, show the cargo install command to the user."
-        check: "the launcher exit code is not 3, or the install command is in the report"
+        do: "Run scripts/ui-prop-tester with the command for the target; if the launcher exits 3, show the cargo install command to the user, and install Rust first when it reports no cargo. Before a browser run, confirm a browser with ls -d on the macOS app paths or command -v on the Linux names, or pass --chrome."
+        check: "the launcher exit code is not 3, or the install command is in the report; for a browser run, a browser path is printed or --chrome is set"
         report_skip_reason: true
         source: {file: SKILL.md, section: Run it}
       - id: choose-command
@@ -251,20 +259,4 @@ scenes:
         needs: [classify-exit]
         report_skip_reason: true
         source: {file: references/traces.md, section: What to put in a report}
-findings:
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md says an export name is the name in reports and in --property, but only the shrink command documents --property; test and fuzz list no such flag."
-    target: "--property"
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the branches for a running Chromium or Electron app, custom actions with defineAction, resource-growth leak checks, or the browser inspect viewer; they are in references/browser.md only."
-    target: references/browser.md
-  - code: missing_verify
-    severity: low
-    detail: "No step checks that Chrome, Chromium or Edge exists before a browser run; the body states the need but gives no command to confirm it."
-    target: check-launcher
-  - code: other
-    severity: low
-    detail: "The launcher exits 3 both with no binary and with no cargo to build one; SKILL.md lists only the no-binary case in the exit code table."
-    target: scripts/ui-prop-tester
+findings: []

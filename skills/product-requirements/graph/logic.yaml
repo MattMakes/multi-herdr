@@ -1,6 +1,6 @@
 schema_version: 1
 skill: product-requirements
-source_digest: "sha256:9f882baea3e08816a4a64e3c3c336c0350d6239e68087bad30aea45f7d424ca0"
+source_digest: "sha256:3ea99050b14359b218c479c626d08c4e943e727b5bee0d2a4afda7bca2515ee5"
 kind: procedure
 intent: >-
   Turn a goal, feature request or idea into a scoped requirement set that a
@@ -116,11 +116,21 @@ scenes:
       - id: write-criteria
         when: "the scope lists exist"
         do: "Write 1 criterion per behaviour with an ID in Given/when/then form; the then names something a tester can check from outside, covers failure paths and states numbers or writes [number needed]."
-        check: "each must-have has at least 1 criterion and a tester can write a test for each criterion without a question"
+        check: "each must-have has at least 1 criterion or a [criterion needed] mark with an open decision, and a tester can write a test for each criterion without a question"
         needs: [write-scope]
         source: {file: SKILL.md, section: Workflow}
+      - id: check-plan-or-build
+        when: "only if a plan or a build exists and the task is to check it against user needs"
+        do: "Mark each criterion met, missing or contradicted by the plan or build, with the place that shows it, and report the list."
+        check: "each criterion has 1 mark and 1 place"
+        needs: [write-criteria]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: When to use}
       - id: cut-first-slice
-        when: "the criteria exist"
+        when: "the criteria exist, unless the change is a small fix"
+        optional: true
+        report_skip_reason: true
         do: "Find the smallest end-to-end subset of the must-haves that a real user can use alone; name what it leaves out and list the next slices in order."
         check: "the first slice ships something a user would notice if it were removed"
         needs: [write-criteria]
@@ -134,16 +144,18 @@ scenes:
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
       - id: define-success-signals
-        when: "the first slice is cut"
+        when: "the first slice is cut, unless the change is a small fix"
+        optional: true
+        report_skip_reason: true
         do: "Write 1 to 3 signals that show the problem got smaller and say where each number comes from today; if nothing measures it, say so."
         check: "each signal can go up or down because of this change"
         needs: [cut-first-slice]
         source: {file: SKILL.md, section: Workflow}
       - id: list-decisions-risks
-        when: "the signals are defined"
+        when: "the criteria exist and the signals are defined or skipped for a small fix"
         do: "List each open decision with an owner and a recommended answer, and each risk with its effect on the user."
         check: "every open decision has an owner and a recommendation"
-        needs: [define-success-signals]
+        needs: [write-criteria]
         source: {file: SKILL.md, section: Workflow}
   - id: verify
     type: VERIFY
@@ -171,23 +183,9 @@ scenes:
         source: {file: SKILL.md, section: Output template}
       - id: report-done
         when: "the file is written"
-        do: "Send DONE: with the path, the number of must-haves and criteria, the first slice in 1 line and the open decisions that block planning."
-        check: "the report holds all 4 items"
+        do: "Send DONE: with the path, the number of must-haves and criteria, the first slice in 1 line, the open decisions that block planning, and the next owner: the create-plan planner, or the design teammates first for a new screen or visual surface."
+        check: "the report holds all 5 items"
         needs: [write-file]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not say that the skill also checks an existing plan or build against user needs; only the When to use section names this branch."
-    target: restate-request
-  - code: untriggered_step
-    severity: low
-    detail: "The Pushing back rule 'a small fix needs a problem line, 2 or 3 criteria and no slicing' skips the first slice and signal steps, but no step marks them optional."
-    target: cut-first-slice
-  - code: other
-    severity: low
-    detail: "No step says what to do when a must-have has no criterion or a criterion has no scope item beyond the checklist; the checklist only detects it."
-  - code: other
-    severity: low
-    detail: "The skill names the design teammates and the create-plan skill but gives no step that hands the finished file to them."
+findings: []

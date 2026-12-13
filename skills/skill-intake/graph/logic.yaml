@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-intake
-source_digest: "sha256:47a97d8a297339566a3f4248dcb1fd5f0b5cdd04acf80be76f8697d06e54b30b"
+source_digest: "sha256:cf4b2ec8384cacc01ff59befd3716bc5d73845acf6c9ab055a4d7c18b009ae9a"
 kind: workflow
 intent: >-
   Take a third-party skill source (GitHub repo, local folder, .zip or .skill
@@ -25,6 +25,18 @@ triggers:
     when: "triage finds a malicious finding, restrictive licence or a finding with no possible disposition"
     depth: 1
     source: {file: SKILL.md, section: Gates}
+  - phrase: "intake aborts: acquire exit 3, discover exit 6, GATE 2 exit 5, report and install nothing"
+    when: "a stage aborts the run and the controller must report without an install"
+    depth: 1
+    source: {file: references/process.md, section: Abort handling}
+  - phrase: "write the mapping file for --mapping"
+    when: "the mapping answer arrived and the repo install needs it as JSON"
+    depth: 1
+    source: {file: SKILL.md, section: The mapping question (multi-herdr mode)}
+  - phrase: "bless frozen oracles after a repo install to existing teammates"
+    when: "mapping option 2 or 3 adds the skills to existing teammates"
+    depth: 2
+    source: {file: references/install.md, section: Steps}
   - phrase: "a role stopped without DONE"
     when: "the orchestrator relays that a role worker stopped without a DONE line"
     depth: 1
@@ -117,7 +129,7 @@ scenes:
         source: {file: SKILL.md, section: Pipeline}
       - id: ask-mapping
         when: "the checkout is multi-herdr and GATE 1 passed"
-        do: "Run intake candidates --task T --repo R and ask the 3-option mapping question with a recommendation; do not wait."
+        do: "Run intake candidates --task T --repo R and ask the 3-option mapping question with a recommendation; do not wait. Write the answer as the JSON file for --mapping with the keys option, teammate, brief_description, existing, offer_when, requires and field."
         check: "the question was sent (horch tell in fleet, AskUserQuestion in plain)"
         needs: [triage-gate-1]
         optional: true
@@ -213,10 +225,17 @@ scenes:
     steps:
       - id: install-skills
         when: "GATE 2 passed"
-        do: "Run intake install --task T --target repo [--mapping FILE] on a branch, or standalone; resolve collisions per the rules; never push."
-        check: "install exits 0 (not 2, 7 or 15)"
+        do: "Read references/install.md first, then run intake install --task T --target repo [--mapping FILE] on a branch, or standalone; resolve collisions per the rules; never push. For a repo install with option 2 or 3, bless the oracles with HORCH_BLESS=1, confirm with git status that only the edited teammates' oracle files changed, and run both tests again without it; then run the repo gate."
+        check: "install exits 0 (not 2, 7 or 15), and for a repo install the gate is green"
         needs: [verify-gate-2]
         source: {file: references/install.md, section: Steps}
+      - id: abort-and-report
+        when: "only if acquire exits 3, discover exits 6, triage exits 4, a brief is lost twice (exit 8) or verify exits 5 after the feedback loop"
+        do: "Run intake report --task T, install nothing and commit nothing, and send the report path and the summary."
+        check: "C/report.md exists, nothing was installed, and the final message holds the report path"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/process.md, section: Abort handling}
       - id: report-run
         when: "the run ended, passed or aborted"
         do: "Run intake report --task T [--gate-result R] and put its summary in horch done or the chat reply."
@@ -224,16 +243,4 @@ scenes:
         needs: [install-skills]
         report_skip_reason: true
         source: {file: SKILL.md, section: Report}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names import and install only; the abort-and-report path (GATE 1 or GATE 2 abort, acquire exit 3, discover exit 6) that installs nothing is not in the description."
-    target: report-run
-  - code: untriggered_step
-    severity: low
-    detail: "The repo-install oracle bless and gate steps in references/install.md are reached only after install; SKILL.md does not tell the controller to read them before options 2 and 3."
-    target: install-skills
-  - code: other
-    severity: low
-    detail: "SKILL.md step 12 links install.md, but the mapping-file JSON shape lives only in references/install.md; a controller that skips the reference cannot write --mapping FILE."
-    target: ask-mapping
+findings: []

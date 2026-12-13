@@ -40,7 +40,7 @@ Use a browser tool if one is available: it renders client-side pages and gives b
 - no stylesheet, no `<style>`, and no inline styles;
 - under 1 KB of HTML.
 
-A half-blind diagnosis is worse than asking for a screenshot. If color, type, and structure cannot all be extracted, ask for one.
+A half-blind diagnosis is worse than asking for a screenshot. If color, type, and structure cannot all be extracted, ask for one: `horch tell orchestrator "[<role>] QUESTION: The fetch of <URL> is unusable (<reason>). Please send a full-page screenshot of it. I continue the audit without the reference meanwhile."` Outside a fleet, ask the user in chat. Do not wait: continue steps 1 to 4 and 6 of the workflow, and run the passes when the screenshot arrives.
 
 ## 3. The five passes
 

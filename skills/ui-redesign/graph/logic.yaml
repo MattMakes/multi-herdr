@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ui-redesign
-source_digest: "sha256:ba31579b26f171f38e27e93adef852062f9fdd9486a15e63703f3eba9b8b268e"
+source_digest: "sha256:a0fce962ee674f0005e49f467792c95e0a54fd0713def061b66e615b267cfc4d"
 kind: workflow
 intent: >-
   Upgrade an existing website or app UI in small reversible increments while
@@ -131,7 +131,7 @@ scenes:
       - id: extract-direction
         when: "a reference URL or screenshot passed the safety checks"
         do: "Pick the mode, run the five passes, fill the fields and write the diagnosis; never copy pixels, copy or images."
-        check: "the diagnosis is written and the adopted parts are named"
+        check: "the diagnosis is written, the adopted parts are named, and the diff holds no source image and 0 matches for 3 distinctive phrases of the source text"
         needs: [check-reference-safety, audit]
         optional: true
         report_skip_reason: true
@@ -174,7 +174,8 @@ scenes:
     exit_conditions: ["every claim has a before/after pair or a measurement and no axis dropped"]
     steps:
       - id: capture-after
-        when: "all increments passed"
+        when: "all increments passed, unless the task is a read-only audit"
+        optional: true
         do: "Take the after/ set at the same widths and states, re-run the audit, record the new score, and compare each width with the do-not-change list."
         check: "every claimed improvement has a pair or measurement and the score did not drop on any axis"
         needs: [apply-increment]
@@ -193,20 +194,4 @@ scenes:
         needs: [audit]
         report_skip_reason: true
         source: {file: references/evidence.md, section: "Report template"}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not announce the read-only audit that stops after step 4 or 5, nor the reference-refusal branch; both appear only in the body."
-    target: write-report
-  - code: near_duplicate
-    severity: low
-    detail: "references/audit-checklist.md duplicates the ui-taste rubric and anti-pattern lists; the body keeps both paths."
-    target: audit
-  - code: missing_verify
-    severity: low
-    detail: "The extraction step has no verify beyond the written diagnosis; nothing checks that no pixels, copy or images were copied."
-    target: extract-direction
-  - code: other
-    severity: low
-    detail: "The extraction file mentions asking for a screenshot when the fetch is unusable, but gives no horch tell command for that request."
-    target: extract-direction
+findings: []

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: security-review
-source_digest: "sha256:d9e5e489f6a8d6bf3eb9e8a44dffb865530aec2c05c461449c4a7657d8c06072"
+source_digest: "sha256:8d5717ea1893af3f5a05334b7ee913635e58835c553757e0fd86875d946a893b"
 kind: procedure
 intent: >-
   Audit an assigned repository or diff for security flaws and validate each
@@ -125,8 +125,8 @@ scenes:
         source: {file: SKILL.md, section: Security Review}
       - id: assign-status
         when: "reachability is traced"
-        do: "Assign CONFIRMED, DISMISSED or UNVERIFIED with evidence, and state impact and likelihood separately from confidence."
-        check: "each finding has 1 status and 3 separate ratings"
+        do: "Assign CONFIRMED, DISMISSED or UNVERIFIED with evidence, and state impact and likelihood separately from confidence, with severity on the critical, high, medium, low scale and confidence on the high, medium, low scale."
+        check: "each finding has 1 status, 1 severity and 1 confidence from the defined scales"
         needs: [trace-reachability]
         source: {file: SKILL.md, section: Security Review}
   - id: prove
@@ -176,26 +176,17 @@ scenes:
         check: "the file exists and holds all 9 parts"
         needs: [assign-status]
         source: {file: SKILL.md, section: Security Review}
-      - id: report-material
+      - id: read-back-artifact
         when: "the artifact is written"
-        do: "Report material findings to the orchestrator; do not remediate, rotate credentials, file external issues or exploit production."
-        check: "the worker result or horch done summary names each material finding and points to the artifact"
+        do: "Read the artifact back once; check that each CONFIRMED or UNVERIFIED finding has a location, severity, confidence, evidence and remediation, each DISMISSED finding has its reason, and no secret value appears."
+        check: "no finding lacks one of its parts and no secret value is in the file"
         needs: [write-artifact]
+        source: {file: SKILL.md, section: Security Review}
+      - id: report-material
+        when: "the artifact is read back"
+        do: "Report each material finding (CONFIRMED or UNVERIFIED with severity critical or high) with horch tell orchestrator, and list all of them in the worker result; when horch tell fails 2 times or is absent, the worker result carries them; do not remediate, rotate credentials, file external issues or exploit production."
+        check: "the worker result or horch done summary names each material finding and points to the artifact"
+        needs: [read-back-artifact]
         report_skip_reason: true
         source: {file: SKILL.md, section: Security Review}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "No step re-reads the artifact to check that it keeps the evidence and meaning of each finding; the body only says to preserve detailed evidence."
-    target: write-artifact
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not mention the agent integration branch (prompt injection, tool authority, untrusted skill content)."
-    target: inspect-agent-surface
-  - code: untriggered_step
-    severity: low
-    detail: "Worker coordination gives no trigger for when messaging is unavailable beyond a note in the worker result; the severity threshold for a material finding is not defined."
-    target: report-material
-  - code: other
-    severity: low
-    detail: "The body does not define the severity scale or the confidence scale that the report must use."
+findings: []

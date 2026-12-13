@@ -15,7 +15,7 @@ Prove that a test detects the required behavior before relying on it to validate
 
 Use boundary cases and failure paths that protect the contract, not one test per private method. For asynchronous behavior, wait on observable conditions/events with bounded timeouts instead of arbitrary sleeps. Keep fixtures isolated and verify cleanup where resources or shared state are involved.
 
-If implementation already exists, do not delete another worker's changes to manufacture test-first history. Add a meaningful regression test and, where safe in an isolated copy, show it catches the pre-fix behavior. Report the actual sequence honestly. Low-impact prose or configuration edits may need structural validation instead of new tests; follow the task's acceptance requirements.
+If implementation already exists, do not delete another worker's changes to manufacture test-first history. Add a meaningful regression test and, where safe in an isolated copy, show it catches the pre-fix behavior. Report the actual sequence honestly. Low-impact prose or configuration edits may need structural validation instead of new tests; follow the task's acceptance requirements. An edit qualifies only when no code path reads it at runtime, or when the only effect is a value that the existing tests already pin. Check: name the structural validator you ran (the parser, schema check, linter or build that reads the file), show that it exits 0, and report "no new test: <reason>" in place of the red result.
 
 Return the test command, intended red failure, green result, and coverage limits. Escalate missing contract decisions without blocking unrelated work.
 

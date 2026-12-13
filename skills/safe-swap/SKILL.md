@@ -54,7 +54,7 @@ Do not use it:
    - Sprout method or class when the new work runs in the middle of the old logic.
    - Wrap method or class when it runs fully before or after.
    - A method-level form when the type compiles in a harness, a class-level form when it does not.
-   Write the new code test first with `tdd`. Then close the call-site gap: a test through the source function, a test of the wrapper order, or a differential run. Check: a deliberate break of the call line fails a test, or the call site is recorded as untested with the reason.
+   Write the new code test first with `tdd`: `tdd` covers only the sprouted or wrapped unit, which runs in a harness on its own. It does not cover the call line in untested code. Then close the call-site gap: a test through the source function, a test of the wrapper order, or a differential run. Check: a deliberate break of the call line fails a test, or the call site is recorded as untested with the reason.
 
 5. **Mode b.** Extract with a trusted tool first. Without a tool, use tests; without tests, use the no-test techniques of `references/long-method.md` (extract small, low-coupling pieces, sensing variables). Extract to the current type first and move later. Extract small pieces and be ready to redo one. Find responsibilities with the read-only heuristics of `references/large-class.md` before you extract a class. Check: after each extraction, the 3-error checklist of `references/long-method.md` passes and all tests pass.
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: retro
-source_digest: "sha256:fa468c736a60ed204f13077854245f4d145cee592894426e0a7d5a82aff16df6"
+source_digest: "sha256:f5f15da308af74e8213e59954d0789431c2f3cfc016018744c38d52ab51b7a57"
 kind: procedure
 intent: >-
   Look back over 1 fleet run and propose changes to the environment the agents
@@ -57,6 +57,14 @@ scenes:
         do: "Run horch ledger status, events and show with --run <slug>; note extra attempts, requeues, handoffs, held tasks, failed checks, review findings and replaced workers."
         check: "the notes list each task with its attempts and state"
         source: {file: SKILL.md, section: 1. Collect the evidence}
+      - id: unknown-or-empty-run
+        when: "only if the ledger knows no run with the slug, or the run has no task and no event"
+        do: "For an unknown slug, compare it with horch ledger run list, write no file, report the slug and the runs found, and stop; for an empty run, write the file with only the header and Not enough evidence."
+        check: "the report names the slug and the runs found, or the file says the run has no recorded evidence"
+        needs: [read-ledger]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Collect the evidence}
       - id: read-reported
         when: "the ledger evidence is read"
         do: "Read FRICTION notes, DONE: summaries, ai_docs/plans/<slug>/decisions.md and review-*.md, ai_docs/reports/<slug>/ and ai_docs/handoffs/; say which files are not found."
@@ -77,7 +85,7 @@ scenes:
         source: {file: SKILL.md, section: 2. Find the causes}
       - id: search-friction-issues
         when: "a group is durable friction and the project has a readable issue tracker"
-        do: "Run gh issue list --label friction; when an issue matches, propose a comment on it with the new evidence."
+        do: "Run gh issue list --label friction, read-only; when an issue matches, propose a comment on it with the new evidence and post nothing."
         check: "the group names the matching issue or says no issue matches"
         needs: [group-by-cause]
         optional: true
@@ -125,12 +133,4 @@ scenes:
         check: "the report holds the path and all counts"
         needs: [read-back]
         source: {file: SKILL.md, section: 5. Report}
-findings:
-  - code: other
-    severity: low
-    detail: "The body says you write 1 file and open no issue, but the proposal kind friction issue and the step to search open issues use gh; the body does not say that gh is read-only here."
-    target: search-friction-issues
-  - code: other
-    severity: low
-    detail: "The body gives no step for a run slug that the ledger does not know or for a run with no recorded evidence; the finding rules only cover absent plan files."
-    target: read-ledger
+findings: []

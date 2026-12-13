@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ui-taste
-source_digest: "sha256:eb3096ffad142653f99214ec029ffb9b01129e59abe9eac7cc82d49310581a5f"
+source_digest: "sha256:0da678fbf7aa0009ce533bee367e516b43a58f1627b11fde4569d2eae6c9e07a"
 kind: workflow
 intent: >-
   Build or review a web interface so it does not look generic or AI-generated.
@@ -69,6 +69,10 @@ triggers:
     when: "the task writes button labels, headings, errors or empty states"
     depth: 1
     source: {file: references/copy.md, section: Rules}
+  - phrase: "critique screenshots only and edit no file"
+    when: "the review input is screenshots with no code and no browser, or the task forbids edits"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
   - phrase: "banned phrases and em dashes in copy"
     when: "visible text may hold filler verbs or dash punctuation"
     depth: 2
@@ -127,7 +131,7 @@ scenes:
     steps:
       - id: scan-project
         when: "build or review mode starts"
-        do: "Record the font stack, palette tokens, spacing scale, icon set, motion library and framework, each with a file:line."
+        do: "Record the font stack, palette tokens, spacing scale, icon set, motion library and framework, each with a file:line, and the direction contract that art-direction wrote, if the project has one. For a review of screenshots only, record what the screenshots show, marked from screenshot."
         check: "the notes list what to preserve and what to introduce"
         source: {file: SKILL.md, section: Workflow}
       - id: write-design-read
@@ -188,7 +192,7 @@ scenes:
     steps:
       - id: render-widths
         when: "the critique is done"
-        do: "Render at 320, 375, 414, 768, 1280 x 800 and 1440 px wide with a browser tool; if none exists, say which checks did not run."
+        do: "Render at 320, 375, 414, 768, 1280 x 800 and 1440 px wide with a browser tool; if none exists, say which checks did not run. For a review of screenshots only, judge only the widths the screenshots show and list each other width and each gate that needs code or a render as not checked."
         check: "no horizontal scroll, no wrapped button or nav label, and the hero headline and primary action are visible at 1280 x 800"
         needs: [run-gates-and-score]
         report_skip_reason: true
@@ -205,20 +209,12 @@ scenes:
         check: "the report lists verdict, score out of 30, findings by severity and the top 3 fixes"
         needs: [run-gates-and-score, render-widths]
         source: {file: references/rubric.md, section: 4. Report format}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "Build mode ends at step 6 with no step that reports the design read, the gate results and the unchecked items; only review mode has a report format. The Review checklist in SKILL.md gives the closest list."
-    target: render-widths
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names building and a scored critique; it does not say that review mode edits no file and uses steps 1, 5 and 6 only."
-    target: output-review-report
-  - code: other
-    severity: low
-    detail: "SKILL.md Precedence names 'the direction contract' as a source that wins on look; no file in this skill or its references defines it."
-    target: scan-project
-  - code: other
-    severity: low
-    detail: "Review mode uses steps 1, 5 and 6, but step 1 asks for a design-system scan and step 6 says to verify in a browser; a review of screenshots only has no browser to render."
-    target: render-widths
+      - id: build-report
+        when: "only if the mode is build"
+        do: "Report the design read, each hard gate with pass or fail and its evidence, the six-axis score, the widths rendered, the anti-pattern hits fixed or justified, and each check not run."
+        check: "the report covers every item of the Review checklist"
+        needs: [render-widths]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: [Workflow, Review checklist]}
+findings: []

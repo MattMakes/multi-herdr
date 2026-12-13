@@ -1,6 +1,6 @@
 schema_version: 1
 skill: test-oracle-audit
-source_digest: "sha256:376ff6eed33c5f83207cac50236af3120ecef1a4e0c2b89ba809aec18fa19af0"
+source_digest: "sha256:3e460fb00aa5d223b9c423152bf64d438fbb70d3477dde5ce8a2759c48015582"
 kind: procedure
 intent: >-
   Audit existing tests for a weak oracle: ask which fault in the production
@@ -53,6 +53,14 @@ triggers:
     when: "a test uses a _ => arm or a list of fields to cover every variant"
     depth: 2
     source: {file: references/taxonomy.md, section: "12. A gap in exhaustiveness"}
+  - phrase: "fixture sets a field that no assertion reads"
+    when: "a test sets input values and no assertion would change if one had another value"
+    depth: 2
+    source: {file: references/taxonomy.md, section: "9. An input that nothing depends on"}
+  - phrase: "audit Python, JavaScript, TypeScript, Java or Go tests for vacuous assertions"
+    when: "the tests under audit are not Rust and need language-specific find and mutation hints"
+    depth: 2
+    source: {file: references/taxonomy.md, section: "Other languages"}
 skill_links:
   - type: similar_to
     target: mutation-testing
@@ -89,7 +97,7 @@ scenes:
     steps:
       - id: read-against-kinds
         when: "the scope table exists"
-        do: "Read each test against the kinds of vacuous test in references/taxonomy.md; ask which fault in the production code would make it fail."
+        do: "Read each test against the 12 kinds of vacuous test: the 8 common ones in SKILL.md and the 4 more in references/taxonomy.md (assertion never reached, input nothing depends on, kill only by a crash, gap in exhaustiveness); ask which fault in the production code would make it fail."
         check: "each test is marked sound, suspect or vacuous, with the kind"
         needs: [scope]
         source: {file: SKILL.md, section: Workflow}
@@ -107,8 +115,8 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: covered-no-kills
         when: "a tool gives coverage and mutation results, or the 3 longest functions in scope can be probed by hand"
-        do: "Find files with high coverage and many survivors; where no tool gives both, apply delete this block to each block of the 3 longest functions in scope."
-        check: "each file or function with covered lines and no kills is listed"
+        do: "Find files with high coverage and many survivors; where no tool gives both, apply delete this block to each block of the 3 longest functions in scope, then revert."
+        check: "each block that no test fails on is listed as a missing assertion, and the diff of the production files is empty"
         needs: [delete-body]
         optional: true
         report_skip_reason: true
@@ -141,8 +149,8 @@ scenes:
     steps:
       - id: choose-decision
         when: "a test is vacuous or suspect"
-        do: "Strengthen with an expected value from the specification and prove it with a mutation, replace a mirroring test, retire a duplicated test, or leave and record a function not worth checking; delete no test unless the task says so."
-        check: "every vacuous test has a decision"
+        do: "Strengthen with an expected value from the specification and prove it: apply the step 3 variant or the mutation the reference names for its kind, see the test fail at its new assertion, and revert; replace a mirroring test, retire a duplicated test, or leave and record a function not worth checking; delete no test unless the task says so."
+        check: "every vacuous test has a decision, each strengthened test failed at an assertion on its mutation, and the diff of the production files is empty"
         needs: [separate-crashes]
         source: {file: SKILL.md, section: Workflow}
   - id: report
@@ -158,24 +166,4 @@ scenes:
         needs: [choose-decision]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "Step 2 lists 8 common kinds, but references/taxonomy.md holds 12; kinds 8 (assertion never reached), 9 (input nothing depends on), 10 (killed only by a crash) and 12 (gap in exhaustiveness) appear only in the reference."
-    target: read-against-kinds
-  - code: untriggered_step
-    severity: low
-    detail: "Step 5 (covered lines with no kills) has no Check line, unlike the other steps, so a worker cannot tell when it is done."
-    target: covered-no-kills
-  - code: missing_verify
-    severity: low
-    detail: "Step 6 strengthen says to prove the stronger test with a mutation but gives no Check line for that proof and does not say how to run it."
-    target: choose-decision
-  - code: near_duplicate
-    severity: low
-    detail: "The skill says to use mutation-testing to write a new test with a proof, but both skills cover mutation proof of a test, and the boundary between strengthening in step 6 and writing in mutation-testing is not stated."
-    target: mutation-testing
-  - code: other
-    severity: low
-    detail: "The examples in references/taxonomy.md are Rust only; the text says no kind is specific to a language but gives no non-Rust find or mutation hints."
-    target: references/taxonomy.md
+findings: []

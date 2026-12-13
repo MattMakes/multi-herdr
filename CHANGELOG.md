@@ -36,6 +36,11 @@
   added verify and report steps, fixed wrong cross-references and stale
   examples, and removed findings that the graph already covered.
 - 20 bundled Unreal skills (`ue-actor-component-architecture` to `ue-serialization-savegames`) close their logic-graph gaps: Verify sections, one copy of each repeated fact, reasons for each related skill, and the `ue-project-context` skill named where its file is read.
+- 16 more bundled skills (pixel-vfx-library, pre-flight, product-requirements,
+  retro, safe-swap, seams-and-dependency-breaking, security-review, ship-run,
+  skill-intake, tdd, test-oracle-audit, ui-prop-tester, ui-redesign, ui-taste,
+  web-platform-guides, writing-for-interfaces) fix the gaps their logic graphs
+  found: done conditions, recovery steps, defined scales and missing checks.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: writing-for-interfaces
-source_digest: "sha256:734016d7d3125abe4e4da27600113b2c5678d40e80fb5caafcdd838b04838d32"
+source_digest: "sha256:b2f02b44394e817c1ff44ff8d7b0acb131497029e640f58ecb71d6cb4001227f"
 kind: procedure
 intent: >-
   Write, rewrite or review text shown inside software. First fix the voice
@@ -102,8 +102,8 @@ scenes:
         source: {file: SKILL.md, section: "Step 1: Establish voice and personality"}
       - id: ask-for-voice
         when: "the existing copy is inconsistent or too thin to infer a voice"
-        do: "Send the orchestrator what you found and 3 questions: what the product does and for whom, why and where people use it, and 3 to 4 personality traits; continue with plain neutral copy marked provisional."
-        check: "the question is sent and the copy is marked provisional"
+        do: "Send the orchestrator what you found and 3 questions: what the product does and for whom, why and where people use it, and 3 to 4 personality traits; continue with plain neutral copy marked provisional and do not stop for the answer. When it arrives, rewrite each provisional string in the given voice and remove the mark; if the task ends first, list each provisional string in the result."
+        check: "the question is sent, and each provisional string is rewritten or listed as still provisional in the result"
         needs: [infer-voice]
         optional: true
         report_skip_reason: true
@@ -162,6 +162,12 @@ scenes:
         check: "the copy sounds like a friend explaining it and every dynamic output reads naturally"
         needs: [deliver-changes]
         source: {file: SKILL.md, section: The simplest test}
+      - id: check-strings-in-product
+        when: "the read-aloud test passes"
+        do: "Run the string catalog or localization build and any copy or spelling lint, then render each changed label, button and message at the narrowest supported width or with the longest substituted value; name each check that could not run."
+        check: "each build or lint exits 0, no string is cut off, wraps a button label or overflows, and the result names each check not run"
+        needs: [read-aloud]
+        source: {file: SKILL.md, section: The simplest test}
   - id: finalize
     type: FINALIZE
     goal: "Hand over the voice and the terminology."
@@ -182,16 +188,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 4: Deliver changes"}
-findings:
-  - code: missing_verify
-    severity: low
-    detail: "The only verify check is the read-aloud test in the body; no step runs an automated check, a string-catalog build or a layout check on the changed copy."
-    target: read-aloud
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the Settings and preferences pattern or dynamic-string and word-list work, which are in the body and references/patterns.md."
-    target: suggest-word-list
-  - code: other
-    severity: low
-    detail: "Step 1 tells the worker to message the orchestrator when voice cannot be inferred; the text names no wait rule or timeout, and the copy stays provisional with no later step to remove the mark."
-    target: ask-for-voice
+findings: []

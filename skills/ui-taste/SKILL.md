@@ -40,8 +40,10 @@ If a design-system file (`design.md`, `DESIGN.md`, a token file) exists, it is t
    Done when: all hard gates pass and no axis is below 3.
 6. **Verify in a browser.** Render at 320, 375, 414, 768, 1280 x 800, and 1440 px wide. Use a browser tool if one is available. If none is available, say which checks you did not run.
    Done when: no horizontal scroll, no wrapped button or nav label, and the hero's headline and primary action are visible at 1280 x 800.
+7. **Report.** Give the design read, each hard gate with pass or fail and its evidence, the six-axis score, the widths rendered, the anti-pattern hits fixed or justified, and each check you did not run.
+   Done when: the report covers every item of the Review checklist below.
 
-**Review mode** uses steps 1, 5, and 6 only. Do not edit files. Output the report format in `references/rubric.md`.
+**Review mode** uses steps 1, 5, and 6 only. Do not edit files. Output the report format in `references/rubric.md`. A review of screenshots only has no code and no browser: in step 1, record the fonts, colors and spacing you can see, marked `from screenshot`; in step 6, judge only the widths the screenshots show. List each width and each gate that needs code or a render as `not checked`.
 
 ## Rules
 
@@ -60,7 +62,7 @@ These apply every time. The references give the detail and the checks.
 
 ## Precedence
 
-Modern platform guidance wins on platform API use and browser support. `ui-taste` and the direction contract win on look. For a scroll effect, native CSS (`animation-timeline`) comes before GSAP. The platform guides are the skill `web-platform-guides`: before you write a dialog, menu, tooltip, form, scroll effect or layout helper, find its guide in `skills/web-platform-guides/references/index.md`.
+Modern platform guidance wins on platform API use and browser support. `ui-taste` and the direction contract win on look. The direction contract is the file that the `art-direction` skill writes from its `references/direction-contract-template.md`; when the project has none, `ui-taste` alone wins on look. For a scroll effect, native CSS (`animation-timeline`) comes before GSAP. The platform guides are the skill `web-platform-guides`: before you write a dialog, menu, tooltip, form, scroll effect or layout helper, find its guide in `skills/web-platform-guides/references/index.md`.
 
 ## Review checklist
 

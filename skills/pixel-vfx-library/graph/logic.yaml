@@ -1,6 +1,6 @@
 schema_version: 1
 skill: pixel-vfx-library
-source_digest: "sha256:3a5614a41c2ae9d04483c8aa79d0eb5d590ce7a436e903c78f86c10e51df2e4b"
+source_digest: "sha256:20d5218da5d81fca82fd11b75e98160a377a0164289a3348b1c39b211aafd101"
 kind: reference
 intent: >-
   Library of 44 original pixel-art effects as code pages, 1 page per
@@ -44,6 +44,18 @@ triggers:
     when: "a move uses only the floor impact of the hammer"
     depth: 2
     source: {file: SKILL.md, section: Options the writers added}
+  - phrase: "move timing from exported constants SWING HIT IX RELEASE"
+    when: "a move or a game times its cues from the hit or release frame of a library effect"
+    depth: 2
+    source: {file: SKILL.md, section: Options the writers added}
+  - phrase: "ice-shatter block size, iris centre or dissolve cell size"
+    when: "an ice-shatter, iris or pixel-dissolve effect needs another size, centre or sweep"
+    depth: 2
+    source: {file: SKILL.md, section: Options the writers added}
+  - phrase: "check, act and render the effect before you ship it"
+    when: "a got, recoloured, resized or own effect is about to be called done"
+    depth: 1
+    source: {file: SKILL.md, section: Done when}
   - phrase: "pop a custom number or text on screen"
     when: "a damage number or level-up shows a custom string"
     depth: 2
@@ -73,13 +85,23 @@ topics:
   - id: effect-options
     title: "Per-effect options"
     triggers: ["sword-slash arc", "hammer-smash smear", "ice-shatter w h", "iris cx cy", "pixel-dissolve cell sweep", "damage-number text"]
-    summary: "Effects add options beyond palette and seed; hit-spark and crit-hit place the burst h px above the floor; sword-slash exports SWING and HIT, hammer-smash exports HIT and IX, spell-charge exports RELEASE."
+    summary: "Effects add options beyond palette and seed, and every option of the catalog's options column is listed; hit-spark and crit-hit place the burst h px above the floor; sword-slash exports SWING and HIT, hammer-smash exports HIT and IX, spell-charge exports RELEASE."
     source: {file: SKILL.md, section: Options the writers added}
   - id: technique-reference
     title: "Technique reference and quality benchmark"
     triggers: ["read the closest effect", "compare fx", "library is the bar"]
     summary: "Read the closest effect before drafting; run compare against the best effect of the same category, and the draft is not done while the library effect has more detail, light or life."
     source: {file: SKILL.md, section: Technique reference and quality benchmark}
+  - id: done-when
+    title: "Done condition for a shipped effect"
+    triggers: ["check exits 0", "act exits 0", "render --gif", "compare with the best"]
+    summary: "check prints no FAIL line, act exits 0 for a +act effect, render writes the sheet and GIF with the shipped options, and compare shows no gap for an own or edited effect; report paths, options, check output and compare result."
+    source: {file: SKILL.md, section: Done when}
+  - id: related-skills
+    title: "Related skills"
+    triggers: ["pixel-vfx tool", "effect-contract.md"]
+    summary: "pixel-vfx holds the tool, workflow and quality bar; read its references/effect-contract.md before an edit to meta or draw code."
+    source: {file: SKILL.md, section: Related skills}
   - id: categories
     title: "Categories and effect ids"
     triggers: ["arcane", "fire", "ice", "lightning", "melee", "status", "transitions", "weather"]
@@ -105,24 +127,4 @@ topics:
     triggers: ["damage-number", "level-up", "text option"]
     summary: "Damage-number and level-up draw text with the tool's pixel fonts; the text option accepts digits, A-Z and + - ! ? . , : / % x."
     source: {file: references/ui.md, section: ui/damage-number}
-findings:
-  - code: dead_skill_ref
-    severity: low
-    detail: "SKILL.md names the pixel-vfx skill's tool and its references/script-pxfx.md and script-pxact.md blocks but has no Related skills section and gives no pointer to pixel-vfx/references/effect-contract.md for the effect contract."
-    target: SKILL.md
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md names no verify step before reuse: after get, the only check command is check and act on the extracted file, with no pass condition stated for a recoloured or resized effect."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the per-effect options (sword-slash arc, hammer-smash smear, ice-shatter size, iris and pixel-dissolve, damage-number text) and the exported constants SWING, HIT, IX and RELEASE that moves use."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md lists options for 8 effects only; catalog.md lists more (fire/torch wood, metal and smoke; critters/bat eye; holy/heal gold; lightning/lightning-strike scorch; lightning/zap-hit arc; weather/rain wind, far and near; spawn/poof smoke; nature/earth-spike dust) that the Options section does not mention."
-    target: references/catalog.md
-  - code: missing_verify
-    severity: low
-    detail: "SKILL.md ends with the Categories list and gives no done condition: the compare step says the effect is not done if the library one is better, but the skill names no final render, check or act pass for the user's finished effect."
-    target: SKILL.md
+findings: []

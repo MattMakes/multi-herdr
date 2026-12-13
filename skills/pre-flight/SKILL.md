@@ -19,8 +19,8 @@ Verify the plan against the actual repository before dependent implementation be
 4. Verify every requirement maps to an executable check with an expected result. Flag checks that only assert a file exists when runtime wiring is what matters.
 5. Write the assigned report or `ai_docs/reports/YYYY-MM-DD-pre-flight-report.md` with PASS/WARN/FAIL per category, precise source/plan references, and the correction needed for each gap.
 
-Conclude CLEAR or HOLD for the affected tasks. Correct routine plan gaps within your assigned ownership and existing authorization. Send unresolved contract decisions to the orchestrator and continue independent work; do not impose an interactive human approval step.
+Correct routine plan gaps within your assigned ownership and existing authorization. After a correction, repeat steps 2 to 4 for each changed plan section and update its verdict in the report. Conclude CLEAR only when no category is FAIL after that second pass, else HOLD for the affected tasks. Send unresolved contract decisions to the orchestrator and continue independent work; do not impose an interactive human approval step.
 
 ## Worker coordination
 
-Follow the assigned brief and repository instructions. Load only the skill content relevant to the current task. For a material ambiguity or missing prerequisite, use `horch tell orchestrator` with a concise question, evidence, and the affected task. Continue independent work and block only the dependent action. If messaging is unavailable, record the blocker in the worker result. Do not wait on an interactive human prompt or add routine approval checkpoints when the work is already authorized.
+Follow the assigned brief and repository instructions. For a material ambiguity or missing prerequisite, use `horch tell orchestrator` with a concise question, evidence, and the affected task. Continue independent work and block only the dependent action. If messaging is unavailable, record the blocker in the worker result. Do not wait on an interactive human prompt or add routine approval checkpoints when the work is already authorized.
