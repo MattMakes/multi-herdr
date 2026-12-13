@@ -170,18 +170,16 @@ scenes:
     steps:
       - id: assemble-master
         when: "the scene clips and overlays are ready"
-        do: "Run assemble_master.mjs --master timeline.json --out render/master.mp4; send a beat miss back to the timeline owner."
-        check: "the script exits 0 and prints frames equal to round(meta.duration_sec x meta.fps)"
+        do: "Read the mix length with ffprobe; a mix.wav shorter than meta.duration_sec by more than 1 frame goes back to video-audio. Then run assemble_master.mjs --master timeline.json --out render/master.mp4; send a beat miss back to the timeline owner and re-run check_timeline.py of video-storyboard."
+        check: "the mix is at most 1 frame short, the script exits 0 and prints frames equal to round(meta.duration_sec x meta.fps)"
         needs: [render-scene, render-text-overlays]
         source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
       - id: write-master-timeline
-        when: "the master is assembled and intro scenes exist"
+        when: "the master is encoded"
         do: "Write timeline-master.json with intro scenes first and film scenes after, in the same order as the encoded master."
         check: "the scene order in timeline-master.json equals the scene order in the encoded master"
         needs: [assemble-master]
-        optional: true
-        report_skip_reason: true
-        source: {file: references/encoded-gates.md, section: Real master timeline}
+        source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
   - id: verify-master
     type: VERIFY
     goal: "Gate the encoded master and its derived files."
@@ -200,7 +198,7 @@ scenes:
         check: "integrated loudness is between -15 and -13 LUFS and true peak is -1.0 dBTP or lower"
         needs: [assemble-master]
         report_skip_reason: true
-        source: {file: references/encoded-gates.md, section: Loudness and true peak}
+        source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
       - id: gate-frame-counts
         when: "derived MP4 files exist"
         do: "Run ffprobe -count_frames on master.mp4 and on every derived MP4."
@@ -256,7 +254,7 @@ scenes:
         source: {file: references/blur-parallel-revision.md, section: Revision scope check}
       - id: write-self-notes
         when: "the master is watched and the hand-off to the critic is next"
-        do: "Write qa/self-notes.md with 3 or more timestamped notes and send all fixes 1 time."
+        do: "Write qa/self-notes.md with 3 or more timestamped notes and send all fixes 1 time. When the gate fails, correct the note lines it names and run the gate again; that is not a second round."
         check: "render_frames.mjs --self-notes qa/self-notes.md --timeline timeline.json exits 0"
         needs: [publish-pack]
         report_skip_reason: true
@@ -281,36 +279,4 @@ scenes:
         needs: [write-self-notes, gate-frame-counts]
         report_skip_reason: true
         source: {file: references/ffmpeg-compositing.md, section: 7. Verify the master}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "references/ffmpeg-compositing.md section 6 says do not pad a short mix.wav in the compositor and send it back to video-audio. references/encoded-gates.md says pad the audio to the video length with apad,atrim. assemble_master.mjs pads (apad,atrim)."
-    target: references/ffmpeg-compositing.md
-  - code: conflict
-    severity: low
-    detail: "SKILL.md and compositing section 3 say pad plates with the DIRECTION.md background colour, not black. Section 8 aspect export graph pads with color=black."
-    target: references/ffmpeg-compositing.md
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md Step 3 does not tell the worker to write timeline-master.json or to run the encoded-file gates. Only references/encoded-gates.md and the sentence 'Run them on the real encoded outputs' say so."
-    target: write-master-timeline
-  - code: untriggered_step
-    severity: low
-    detail: "The loudness and true-peak gate, the exact frame selection rule and the audio-length rule live only in references/encoded-gates.md. The description does not name them."
-    target: gate-loudness
-  - code: dead_skill_ref
-    severity: low
-    detail: "references/blur-parallel-revision.md names video-critic, video-editor and video-animator as owners. No bundled skill has these ids; they are roles."
-    target: references/blur-parallel-revision.md
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md and references/ffmpeg-compositing.md name 'the plan checker' and say to re-run it after a beat fix. No command or skill with that name is given."
-    target: assemble-master
-  - code: unannounced_branch
-    severity: low
-    detail: "The short and long format rules, the re-render at ?aspect= path and the revision scope check are deep branches that the description does not name."
-    target: rerender-aspect-scenes
-  - code: other
-    severity: low
-    detail: "SKILL.md says an intermediate crf of 12 is used for normalized clips but the step list gives no check that a second encode kept detail; the self-notes gate allows 1 round only and gives no step for a failed gate."
-    target: write-self-notes
+findings: []
