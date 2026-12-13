@@ -71,6 +71,15 @@
   Dialogue Manager CSV re-import, `--quit-after` units) and a stale section
   citation in godot-cutscenes.
 - 18 Godot skills (list K02) fix the gaps their logic graphs found. Wrong engine facts are corrected against Godot 4.7.2 and the pinned addons: Popochiu item use, the 4.7.2 `.csproj`, runtime stretch changes, pixel-art integer scaling, safe-area units, gdUnit4 6.2.1 exit codes, OpenXR action names and XR grabbing.
+- 25 bundled Blender skills fix the gaps their logic graphs found. Script
+  fixes: `export_asset.py --preset roblox` no longer bakes animation unless
+  asked, `batch_process.py` needs `--out` to convert and exits 1 when a file
+  fails, `gn_builder.py` refuses unknown arguments, `garment.py` takes
+  `--weights-from` for layered clothing, `vse_edit.py` decodes its output,
+  `sim_setup.py` refuses `--to-keys` without `--bake`, `mesh_stats.py`
+  checks Roblox MeshParts one by one, and `make_lods.py --cleanup-only`
+  cleans without making LODs. The skills also gain missing checks, finish
+  steps, "use instead" lines and the names of the skills that own each tool.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an
