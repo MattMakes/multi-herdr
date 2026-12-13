@@ -39,6 +39,8 @@ leaks and gaps that a person does not see by eye.
 - You inject input in unit tests only. Use `godot-test-loop`.
 - You need a window capture review of a UI screen. Use `godot-visual-verification`.
 - You make the music or sound for the trailer. Use `godot-game-audio`.
+- You set up worktrees, merges or shared Godot runs for a fleet of workers. Use
+  `godot-fleet-game-dev`.
 
 ## Method: export builds and editions
 
@@ -55,7 +57,10 @@ leaks and gaps that a person does not see by eye.
    - Set the Web preset to the Compatibility renderer with thread support off. Most web hosts
      do not send the cross-origin isolation headers that threads need.
    - For a universal macOS build, turn on the ETC2/ASTC texture import setting in the project.
-     This is a project setting, so ask its owner if you do not own the project file.
+     This is a project setting (`rendering/textures/vram_compression/import_etc2_astc`). If you
+     do not own `project.godot`, send its owner 1 question that names this setting. Until the
+     answer comes, set the macOS preset `binary_format/architecture` to the host architecture
+     (`arm64` or `x86_64`) and do not ship a universal build.
    - Use the platform name that your engine binary reports. Names change between versions.
    Check: `godot --headless --export-release "<preset>" <out>` passes for each preset.
 5. Add every non-JSON data file type to the include filter of every preset.
@@ -104,6 +109,9 @@ leaks and gaps that a person does not see by eye.
 14. Wrap play, test, export and dist in task-runner recipes, with an optional edition
     argument.
     Move old archives to an old folder, so an upload never takes a stale zip.
+    Check: after a dist run, every archive in the upload folder has the current version and
+    commit in its name, and its time is later than the start of the run. The dist recipe
+    fails on any other archive.
 
 ## Demo cut by export plugin
 
@@ -119,6 +127,8 @@ are in `references/gamepad-and-handheld.md`.
 
 The Movie Maker clips, contact sheets, assembly, encodes, stills, screenshots and store art are in
 `references/trailers-and-store-media.md`.
+Movie Maker needs a real window. A sandboxed worker cannot open one, so give each recording to
+a worker that can (`godot-fleet-game-dev`).
 
 ## Store launch research
 

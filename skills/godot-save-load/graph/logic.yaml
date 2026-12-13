@@ -160,16 +160,16 @@ scenes:
     steps:
       - id: run-checklist
         when: "the save code is done"
-        do: "Walk the 10 implementation checklist items and fix each failure."
-        check: "each of the 10 items is confirmed or a fix is made"
+        do: "Walk the 14 implementation checklist items and fix each failure."
+        check: "each of the 14 items is confirmed or a fix is made"
         needs: [add-version-field, set-save-path]
         report_skip_reason: true
-        source: {file: SKILL.md, section: 7. Implementation Checklist}
+        source: {file: SKILL.md, section: 9. Implementation Checklist}
 topics:
   - id: strategy-comparison
     title: "Strategy comparison"
     triggers: ["ConfigFile vs JSON vs Resource", "tres security warning"]
-    summary: "ConfigFile for settings, JSON for saves, Resource only for trusted editor data because .tres and .res can run embedded GDScript."
+    summary: "ConfigFile for settings, JSON for saves, Resource only for trusted editor data because .tres and .res can run embedded GDScript; player state in a Resource is saved as a Dictionary of plain values."
     source: {file: SKILL.md, section: 1. Strategy Comparison}
   - id: configfile
     title: "ConfigFile settings"
@@ -199,8 +199,8 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["save system review", "save system done"]
-    summary: "10 checks: format choice, version field, user:// path, directory creation, vector components, return codes, migration, no Resource saves, slot helpers, stable ids."
-    source: {file: SKILL.md, section: 7. Implementation Checklist}
+    summary: "14 checks: format choice, version field, user:// path, directory creation, vector components, return codes, migration, no Resource saves, slot helpers, stable ids, temp-and-rename writes, backup fallback, objects off, save timing."
+    source: {file: SKILL.md, section: 9. Implementation Checklist}
   - id: json-number-trap
     title: "JSON number and type loss"
     triggers: ["float instead of int", "Vector3 from JSON"]
@@ -251,20 +251,4 @@ topics:
     triggers: ["get_instance_id", "stable id"]
     summary: "Instance ids change each run; use an exported StringName or seed plus index."
     source: {file: references/safe-writes.md, section: Identity across sessions}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md body does not link or name the deep references binary-saves.md and safe-writes.md outside the Fleet additions list at the end; the checklist omits crash-safe writes and allow_objects."
-    target: references/safe-writes.md
-  - code: missing_verify
-    severity: low
-    detail: "The SKILL.md checklist has no item for crash-safe writes, backup fallback, the allow_objects false rule or save timing."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says 'ConfigFile, JSON, Resource serialization' but never says how to save Resources safely, and the checklist forbids Resource saves for player data."
-    target: SKILL.md
-  - code: near_duplicate
-    severity: low
-    detail: "Encryption, tamper limits and key handling overlap with godot-save-security, and SKILL.md does not point to that skill."
-    target: godot-save-security
+findings: []

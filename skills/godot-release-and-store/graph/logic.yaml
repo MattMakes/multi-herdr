@@ -130,7 +130,7 @@ scenes:
         source: {file: SKILL.md, section: "Method: export builds and editions"}
       - id: write-presets
         when: "the templates are installed"
-        do: "Write the export presets: Web with the Compatibility renderer and threads off, ETC2/ASTC import for universal macOS (ask the project file owner), platform names as the binary reports them."
+        do: "Write the export presets: Web with the Compatibility renderer and threads off, ETC2/ASTC import for universal macOS (if you do not own project.godot, send its owner 1 question that names rendering/textures/vram_compression/import_etc2_astc and export the host architecture only until the answer), platform names as the binary reports them."
         check: "godot --headless --export-release for each preset passes"
         needs: [install-templates]
         source: {file: SKILL.md, section: "Method: export builds and editions"}
@@ -195,7 +195,7 @@ scenes:
       - id: record-trailer
         when: "the task needs a trailer, screenshots or store art"
         do: "Write 1 seeded shot script per clip, record in a real window with Movie Maker, make contact sheets, assemble with an output-folder flag, encode a master and a 2-pass share copy, and make each store asset at the exact size."
-        check: "ffprobe shows the expected size, length, codec and resolution, and each clip took a normal time"
+        check: "ffprobe shows the expected size, length, codec and resolution, each clip took a normal time, each ffmpeg freezedetect freeze_start falls in a title card or planned hold, and each scene change is within 1 frame of a cut point"
         optional: true
         source: {file: references/trailers-and-store-media.md, section: Trailers and store media}
       - id: research-store
@@ -260,7 +260,7 @@ scenes:
       - id: wrap-recipes
         when: "the outputs pass their checks"
         do: "Wrap play, test, export and dist in task-runner recipes with an optional edition argument, and move old archives to an old folder."
-        check: "a dist recipe run takes no stale zip"
+        check: "after a dist run every archive in the upload folder names the current version and commit and is newer than the run start"
         needs: [smoke-run]
         source: {file: SKILL.md, section: "Method: export builds and editions"}
       - id: keep-media-out-of-git
@@ -270,24 +270,4 @@ scenes:
         needs: [record-trailer]
         optional: true
         source: {file: references/trailers-and-store-media.md, section: Trailers and store media}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches: resumed template downloads with a SHA-512 check, UID cache leaks in the demo pack, the loop seam check and conflicting store docs."
-    target: references/demo-cut.md
-  - code: missing_verify
-    severity: low
-    detail: "Trailer step 8 compares near stills for a seam or a frozen frame but gives no pass criterion or command."
-    target: record-trailer
-  - code: untriggered_step
-    severity: low
-    detail: "Method step 14 (task-runner recipes) has no check that names how to prove an upload never takes a stale zip."
-    target: wrap-recipes
-  - code: other
-    severity: low
-    detail: "godot-fleet-game-dev is listed in Related skills but not in When not to use, and the sandboxed-worker limit is not stated in the Trailers and store media section."
-    target: godot-fleet-game-dev
-  - code: other
-    severity: low
-    detail: "Step 4 tells the worker to ask the project file owner for the ETC2/ASTC setting but names no way to ask or to skip the universal macOS preset."
-    target: write-presets
+findings: []

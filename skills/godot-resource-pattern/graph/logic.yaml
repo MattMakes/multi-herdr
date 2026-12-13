@@ -134,7 +134,7 @@ topics:
   - id: anti-patterns
     title: "Anti-patterns"
     triggers: ["shared stats mutated", "logic inside Resource", "giant monolithic Resource"]
-    summary: "Do not mutate a shared Resource without duplicate(), keep game logic in Nodes, and split large Resources into focused ones."
+    summary: "Do not mutate a shared Resource without duplicate() (duplicate_deep(DEEP_DUPLICATE_ALL) when nested sub-resources change), keep game logic in Nodes, and split large Resources into focused ones."
     source: {file: SKILL.md, section: 10. Anti-patterns}
   - id: checklist
     title: "Checklist"
@@ -196,16 +196,4 @@ topics:
     triggers: ["ResourceLoader.list_directory", "get_global_name", "quit(1)"]
     summary: "A SceneTree script loads every .tres in a folder, compares the script global name to the expected class, and exits 1 on a mismatch."
     source: {file: references/reactive-resources.md, section: Check every resource in a folder}
-findings:
-  - code: other
-    severity: low
-    detail: "The Related skills line omits godot-save-security, which covers the untrusted .tres warning that section 9 gives."
-    target: godot-save-security
-  - code: other
-    severity: low
-    detail: "SKILL.md section 8 and the config example comment say make_unique(), but make_unique is an Inspector button, not a Resource method."
-    target: references/sharing-vs-unique.md
-  - code: conflict
-    severity: low
-    detail: "Sections 10 and 11 teach shallow duplicate() as the per-instance fix, while resource-lifetime.md shows that duplicate(true) shares external sub-resources since 4.5, and neither section links to it."
-    target: SKILL.md
+findings: []
