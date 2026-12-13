@@ -5,7 +5,7 @@ description: Use when implementing tweens — property animation, method tweenin
 
 # Tweens in Godot 4.3+
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+The examples in this file target Godot 4.3+ with no deprecated APIs, except `has_tweeners()` (4.7+, section 7). `references/tween-composition.md` was checked on Godot 4.7, and its section 1 (`tween_subtween()`) needs 4.4+. GDScript is shown first, then C#.
 
 > **Related skills:** **godot-animation-system** for AnimationPlayer/AnimationTree (keyframe-based), **godot-ui** for UI transitions, **godot-shader-basics** for tweening shader parameters, **godot-camera-system** for camera shake and transitions, **godot-math-essentials** for easing curves and interpolation math, **godot-particles-vfx** for code-driven VFX timing and sequencing.
 
@@ -269,7 +269,7 @@ Each `tween_property()` call returns a `PropertyTweener` you can chain modifiers
 
 ## 7. Tween Lifecycle
 
-Tweens are owned by their host SceneTree. Kill running tweens with `tween.kill()` before starting a new one to avoid stacking. Use `set_pause_mode`, `set_speed_scale`, `set_ignore_time_scale` for runtime control.
+Tweens are owned by their host SceneTree. Kill running tweens with `tween.kill()` before starting a new one to avoid stacking. Use `set_pause_mode`, `set_speed_scale`, `set_ignore_time_scale` for runtime control. `node.create_tween()` binds the tween to that node. `get_tree().create_tween()` binds it to no node: call `bind_node(node)` so the tween follows that node's pause and process mode and is killed with it (`references/tween-composition.md`, section 6).
 
 > See [references/lifecycle.md](references/lifecycle.md) for kill/replace patterns, pause modes, speed scale, ignore-time-scale.
 
@@ -306,7 +306,7 @@ The patterns most projects need: fade in/out, UI panel slide in/out, button pres
 | Symptom                             | Cause                                            | Fix                                                                |
 |-------------------------------------|---------------------------------------------------|--------------------------------------------------------------------|
 | Tween jumps or jitters              | Multiple tweens competing on the same property    | Kill the old tween before creating a new one                       |
-| Tween does nothing                  | Node was freed before tween finished              | Check `is_valid()` or use `tween_callback` instead of `await`      |
+| Tween stops, and code after `await tween.finished` never runs | The node that owns the tween was freed. That kills the tween, and `finished` never fires (measured on 4.7.2) | Put follow-up work in a `tween_callback()` on the same tween, which runs before the free, or keep the owner alive until the tween ends |
 | Tween runs during pause             | Default pause mode doesn't match expectation      | Set `set_pause_mode(TWEEN_PAUSE_PROCESS)` for pause-immune tweens  |
 | `from()` value ignored              | Called after `set_parallel()` changed ordering    | Call `from()` directly on the PropertyTweener, not on the Tween    |
 | Tween doesn't loop smoothly         | End value doesn't match start for seamless loop   | Use `as_relative()` for rotation, or match start/end values        |
@@ -329,6 +329,9 @@ The patterns most projects need: fade in/out, UI panel slide in/out, button pres
 - [ ] Looping tweens use `set_loops()` — not manual recreation
 - [ ] Tweens that must run during pause use `set_pause_mode(TWEEN_PAUSE_PROCESS)`
 - [ ] `tween_callback(queue_free)` is used at the end of fire-and-forget sequences (damage numbers, particles)
+- [ ] Every `get_tree().create_tween()` calls `bind_node()` on the node it animates
+- [ ] A tween that moves a physics body uses `set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)` ([references/tween-composition.md](references/tween-composition.md), section 4)
+- [ ] `tween_subtween()` is used only on Godot 4.4+, and a `Curve` easing goes through `set_custom_interpolator()` (tween-composition.md, sections 1 and 2)
 
 ## Fleet additions
 

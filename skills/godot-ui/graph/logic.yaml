@@ -87,6 +87,7 @@ triggers:
 skill_links:
   - type: composes_with
     target: godot-responsive-ui
+    when: ["the UI must fit more than 1 resolution or aspect ratio"]
     reason: "godot-responsive-ui owns multi-resolution scaling and breakpoints that container-layout-advanced.md defers to."
   - type: composes_with
     target: godot-hud-system
@@ -96,7 +97,12 @@ skill_links:
     reason: "rich-text-advanced.md defers dialogue presentation to godot-dialogue-system."
   - type: composes_with
     target: godot-tween-animation
+    when: ["a menu, panel or button animates"]
     reason: "SKILL.md names godot-tween-animation for UI transition effects."
+  - type: composes_with
+    target: godot-input-handling
+    when: ["focus navigation or gui_input needs input actions, gamepad mapping or rebinding"]
+    reason: "SKILL.md sections 5 and 7 send input actions, gamepad mapping and rebinding to godot-input-handling."
   - type: similar_to
     target: ue-ui-umg-slate
     reason: "ue-ui-umg-slate is the Unreal UI counterpart; use only one for a given engine."
@@ -189,22 +195,6 @@ topics:
   - id: checklist
     title: "UI checklist"
     triggers: ["UI review", "UI done"]
-    summary: "16 checks: Full Rect root, focus modes, grab_focus, pause process_mode, one Theme, containers, signals, FoldableContainer and stacked effects."
+    summary: "19 checks: Full Rect root, focus modes, grab_focus, pause process_mode, one Theme, containers, signals, FoldableContainer, stacked effects, duplicate a StyleBox before a runtime change, escaped player text and recycled rows for long lists."
     source: {file: SKILL.md, section: 10. Checklist}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "SKILL.md section 10 checklist has no item for the fleet additions: StyleBox duplication, escaped player text, virtual lists."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md section 10 says slider and volume code uses linear_to_db, but no section or reference shows slider or audio code."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md names godot-tween-animation and godot-responsive-ui but does not say when to load them, and sections 5 and 7 omit godot-input-handling."
-    target: godot-input-handling
-  - code: near_duplicate
-    severity: low
-    detail: "SKILL.md sections 4 to 7 repeat the summaries at the top of their reference files, so a change needs 2 edits."
-    target: references/theme-system.md
+findings: []

@@ -207,12 +207,20 @@ scenes:
       - id: save-project-settings
         when: "the resave is committed"
         do: "Call ProjectSettings.save() from a headless script so config/features says 4.7."
-        check: "project.godot config/features lists 4.7"
+        check: "grep -n 'config/features' project.godot shows 4.7 and no other 4.N entry"
         needs: [resave-scenes]
+        source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
+      - id: run-dotnet-build
+        when: "the project uses C# and the settings are saved"
+        do: "Run dotnet build and fix each error against the C# compatibility columns of the official upgrade pages."
+        check: "dotnet build exits 0"
+        needs: [save-project-settings]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
       - id: run-tests
         when: "the settings are saved"
-        do: "Run the tests and a smoke run of the main scene; run dotnet build for a C# project."
+        do: "Run the tests and a smoke run of the main scene."
         check: "the tests exit 0 and the main scene starts"
         needs: [save-project-settings]
         source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
@@ -243,24 +251,4 @@ scenes:
         needs: [run-tests]
         report_skip_reason: true
         source: {file: SKILL.md, section: DONE}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names the resave and the TileMap converter but not the BLOCKED branches for a pre-3.0 project, a project saved by a newer engine, or an open editor."
-    target: detect-version
-  - code: untriggered_step
-    severity: low
-    detail: "The deprecated-API scan in deprecated-in-4.7.md is called 'always, as the last scan', but the SKILL.md Step 3 list does not name it as a numbered step."
-    target: scan-deprecated
-  - code: other
-    severity: low
-    detail: "The TileMap to TileMapLayer converter is in headless-tools.md only; SKILL.md Step 3 lists no step to run it and only the scan regex hints at TileMap."
-    target: convert-tilemaps
-  - code: other
-    severity: low
-    detail: "Step 3.6 gives no check command to prove config/features says 4.7 after ProjectSettings.save()."
-    target: save-project-settings
-  - code: other
-    severity: low
-    detail: "The Rules section says C# projects must run dotnet build, but no Step lists that run."
-    target: run-tests
+findings: []

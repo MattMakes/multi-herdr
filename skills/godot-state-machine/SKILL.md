@@ -5,7 +5,7 @@ description: Use when implementing state machines in Godot — enum-based, node-
 
 # State Machines in Godot 4.3+
 
-Choose the right FSM pattern for your complexity level. All examples target Godot 4.3+ with no deprecated APIs.
+Choose the right FSM pattern for your complexity level. The examples in this file and in `references/hierarchical-and-parallel.md` target Godot 4.3+ with no deprecated APIs. The 2 fleet references (`pushdown-and-transitions.md`, `observers-debug-and-utility.md`) were checked on Godot 4.7 only.
 
 > **Related skills:** **godot-player-controller** for movement state integration, **godot-ai-navigation** for AI state patterns, **godot-resource-pattern** for resource-based state configuration, **godot-animation-system** for AnimationTree states driven by FSM, **godot-dialogue-system** for dialogue flow as a state machine, **godot-ability-system** for caster state gating (casting/stunned), **godot-limboai** for the LimboAI addon's HSM (`BTState`) if you need a behavior tree alongside your FSM, **godot-beehave** for a GDScript-only BT alternative.
 

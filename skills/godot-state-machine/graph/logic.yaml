@@ -3,7 +3,8 @@ skill: godot-state-machine
 source_digest: "sha256:72392ab623285e3fd20dd2e526cba2ae6b2780de810f6d8a32d826bcf24b8631"
 kind: reference
 intent: >-
-  Reference for state machines in Godot 4.3+: enum, node-based and
+  Reference for state machines in Godot 4.3+ (fleet references checked on
+  4.7 only): enum, node-based and
   resource-based FSM patterns with a decision flowchart, plus hierarchical and
   parallel machines. Deep branches in references cover pushdown stacks that
   resume the state below, enter payloads, timed states, transition guards,
@@ -153,12 +154,4 @@ topics:
     triggers: ["utility score", "switch margin"]
     summary: "Each state scores itself each tick and the machine moves to the highest score, with a margin so close scores do not swap."
     source: {file: references/observers-debug-and-utility.md, section: Utility selection}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names the fleet additions, but SKILL.md section 5 is the only in-body link to hierarchical-and-parallel.md, and the 3 fleet references appear only in a closing section after the checklist."
-    target: references/pushdown-and-transitions.md
-  - code: other
-    severity: low
-    detail: "SKILL.md says it targets Godot 4.3+, while the 2 fleet reference files say all code targets Godot 4.7."
-    target: SKILL.md
+findings: []

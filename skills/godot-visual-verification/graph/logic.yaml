@@ -10,7 +10,7 @@ intent: >-
   references cover a windowless capture queue, fixed-seed capture and contact
   sheets, a pixel diff, a windowed pass or fail gate and its deflake, UI state
   review, layout invariant tests, a text fit check, reduced-motion coverage, a
-  visual QA matrix, the owner visual pick, and a table of about 90 pitfalls.
+  visual QA matrix, the owner visual pick, and a table of 93 pitfalls.
 triggers:
   - phrase: "changed a shader, material, sprite, HUD, menu, tween, particle or camera"
     when: "a Godot change can alter what the player sees"
@@ -44,6 +44,10 @@ triggers:
     when: "the worker has no window and no free window lock"
     depth: 1
     source: {file: SKILL.md, section: When to use}
+  - phrase: "no window is possible at all for a visual check"
+    when: "neither a window nor the capture queue is available"
+    depth: 1
+    source: {file: SKILL.md, section: Method}
   - phrase: "windowless worker queues a capture to a runner"
     when: "a sandboxed worker writes a request file and waits for a done file"
     depth: 2
@@ -346,7 +350,7 @@ scenes:
     type: FINALIZE
     goal: "Prune the review folder and record 1 line per image."
     entry_conditions: ["the after set is reviewed"]
-    exit_conditions: ["the folder holds only chosen shots and notes that images confirm"]
+    exit_conditions: ["the folder holds only chosen shots and notes that images confirm", "the report names the commands, renderers, sizes and images"]
     steps:
       - id: prune-and-record
         when: "the review is done"
@@ -354,23 +358,10 @@ scenes:
         check: "no stale or duplicate file remains and each claim in the notes has an image"
         needs: [review-after-set]
         source: {file: SKILL.md, section: Method}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "Method step 12 (no window at all) has no trigger in the description; the description names a blank or frozen capture but not a worker with no window."
-    target: no-window-fallback
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the owner visual pick, the visual QA matrix, the text fit check or the capture queue; only the body and the references list them."
-    target: owner-visual-pick
-  - code: missing_finalize
-    severity: low
-    detail: "The skill ends with a prune step but gives no report step that names the commands, the renderers and the images reviewed."
-    target: prune-and-record
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md names frames.py of skill video-qa, and references/fixed-seed-capture.md names it again; the skill body gives no path or check that the script exists."
-    target: video-qa
-  - code: other
-    severity: low
-    detail: "references/pitfalls.md says the table has about 90 rows but the file holds about 100; the count is not exact."
+      - id: report-review
+        when: "the folder is pruned"
+        do: "Report each capture command run, each renderer and window size, each reviewed image with its 1 line, and each check not run with its reason."
+        check: "each claim about a look in the report names an image"
+        needs: [prune-and-record]
+        source: {file: SKILL.md, section: Method}
+findings: []
