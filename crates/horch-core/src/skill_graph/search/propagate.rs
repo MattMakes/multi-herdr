@@ -6,13 +6,19 @@ use super::params::{DAMPING, REVERSE_DEPENDS_ON};
 use super::{ScoreBreakdown, Scored, SkillHit};
 
 pub(super) struct Arc {
-    from: String,
-    to: String,
+    from: usize,
+    to: usize,
     weight: f64,
     label: String,
 }
 
 pub(super) fn arcs_of(graph: &SkillGraph) -> Vec<Arc> {
+    let at: BTreeMap<&str, usize> = graph
+        .skills
+        .keys()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
     let mut keyed: BTreeMap<(String, String, String), f64> = BTreeMap::new();
     for (id, node) in &graph.skills {
         let Some(logic) = &node.logic else { continue };
@@ -33,8 +39,8 @@ pub(super) fn arcs_of(graph: &SkillGraph) -> Vec<Arc> {
         .into_iter()
         .map(|((from, to, label), weight)| Arc {
             weight: weight / degree[&from] as f64,
-            from,
-            to,
+            from: at[from.as_str()],
+            to: at[to.as_str()],
             label,
         })
         .collect()
@@ -75,55 +81,48 @@ fn both_ways<'a>(
 }
 
 pub(super) struct Inflow {
-    amount: f64,
     pub(super) label: String,
 }
 
-fn hop(
-    arcs: &[Arc],
-    mass: &BTreeMap<String, f64>,
-    factor: f64,
-    inflow: &mut BTreeMap<String, Inflow>,
-) -> BTreeMap<String, f64> {
-    let mut next: BTreeMap<String, f64> = BTreeMap::new();
-    for arc in arcs {
-        let source = mass.get(&arc.from).copied().unwrap_or(0.0).max(0.0);
+struct Strongest {
+    amount: f64,
+    arc: usize,
+}
+
+fn hop(arcs: &[Arc], mass: &[f64], factor: f64, inflow: &mut [Option<Strongest>]) -> Vec<f64> {
+    let mut next = vec![0.0; mass.len()];
+    for (at, arc) in arcs.iter().enumerate() {
+        let source = mass[arc.from].max(0.0);
         if source == 0.0 {
             continue;
         }
         let amount = source * arc.weight;
-        *next.entry(arc.to.clone()).or_insert(0.0) += amount;
-        let stronger = inflow
-            .get(&arc.to)
+        next[arc.to] += amount;
+        let stronger = inflow[arc.to]
+            .as_ref()
             .is_none_or(|i| (amount * factor).abs() > i.amount.abs());
         if stronger {
-            let label = arc.label.clone();
-            inflow.insert(
-                arc.to.clone(),
-                Inflow {
-                    amount: amount * factor,
-                    label,
-                },
-            );
+            inflow[arc.to] = Some(Strongest {
+                amount: amount * factor,
+                arc: at,
+            });
         }
     }
     next
 }
 
 pub(super) fn propagate(arcs: &[Arc], scored: &mut BTreeMap<String, Scored>) {
-    let seed: BTreeMap<String, f64> = scored
-        .iter()
-        .map(|(id, s)| (id.clone(), s.components.seed()))
-        .collect();
-    let mut inflow = BTreeMap::new();
+    let seed: Vec<f64> = scored.values().map(|s| s.components.seed()).collect();
+    let mut inflow: Vec<Option<Strongest>> = seed.iter().map(|_| None).collect();
     let first = hop(arcs, &seed, DAMPING, &mut inflow);
     let second = hop(arcs, &first, DAMPING * DAMPING, &mut inflow);
-    for (id, s) in scored.iter_mut() {
-        let one = first.get(id).copied().unwrap_or(0.0);
-        let two = second.get(id).copied().unwrap_or(0.0);
+    for (at, s) in scored.values_mut().enumerate() {
         let cap = s.components.seed().max(0.0);
-        s.components.graph = (DAMPING * one + DAMPING * DAMPING * two).clamp(-cap, cap);
-        s.graph = inflow.remove(id);
+        s.components.graph =
+            (DAMPING * first[at] + DAMPING * DAMPING * second[at]).clamp(-cap, cap);
+        s.graph = inflow[at].take().map(|i| Inflow {
+            label: arcs[i.arc].label.clone(),
+        });
     }
 }
 
@@ -147,12 +146,18 @@ fn prerequisites<'g>(graph: &'g SkillGraph, id: &str) -> Vec<&'g str> {
 pub(super) fn add_prerequisites(graph: &SkillGraph, hits: &mut Vec<SkillHit>, limit: usize) {
     let mut at = 0;
     while at < hits.len() && hits.len() < limit {
-        let parent = hits[at].clone();
-        let needed = prerequisites(graph, &parent.id);
-        let share = DAMPING * parent.score / needed.len().max(1) as f64;
+        let Some((parent, needed)) = graph
+            .skills
+            .get_key_value(&hits[at].id)
+            .map(|(id, _)| (id.as_str(), prerequisites(graph, id)))
+        else {
+            at += 1;
+            continue;
+        };
+        let share = DAMPING * hits[at].score / needed.len().max(1) as f64;
         for target in needed {
             if hits.len() < limit && hits.iter().all(|h| h.id != target) {
-                hits.push(prerequisite_hit(target, &parent.id, share));
+                hits.push(prerequisite_hit(target, parent, share));
             }
         }
         at += 1;

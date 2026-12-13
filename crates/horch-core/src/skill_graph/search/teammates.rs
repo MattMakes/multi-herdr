@@ -8,10 +8,10 @@ use super::params::{
     START_TOGETHER_IDENTITY_WORDS, START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS,
     TEAMMATE_TEXT_WEIGHT, WHEN_MATCHED, WHEN_UNMATCHED,
 };
-use super::score::text_match;
+use super::score::{text_match, TextMatch};
 use super::tokenize::Query;
 use super::{
-    by_score, is_candidate, LeftOut, LeftOutReason, ScoreBreakdown, Scored, SearchRequest,
+    by_score, is_candidate, Detail, LeftOut, LeftOutReason, ScoreBreakdown, Scored, SearchRequest,
     TeammateClass, TeammateHit,
 };
 use crate::roster::teammate::LinkWhenPredicate;
@@ -28,20 +28,57 @@ fn link_type_name(link_type: LinkType) -> &'static str {
     }
 }
 
-fn strongest_links<'g>(
-    graph: &'g SkillGraph,
-    teammate: &'g str,
-) -> BTreeMap<&'g str, &'g TeammateLink> {
-    let mut best: BTreeMap<&str, &TeammateLink> = BTreeMap::new();
-    for link in graph.links_of(teammate) {
+fn strongest_link_ids<'g>(graph: &'g SkillGraph, teammate: &str) -> BTreeMap<&'g str, usize> {
+    let mut best: BTreeMap<&str, usize> = BTreeMap::new();
+    for (at, link) in graph.links.iter().enumerate() {
+        if link.teammate != teammate {
+            continue;
+        }
         let keep = best
             .get(link.skill.as_str())
-            .is_some_and(|b| link_weight(b.link_type) >= link_weight(link.link_type));
+            .is_some_and(|&b| link_weight(graph.links[b].link_type) >= link_weight(link.link_type));
         if !keep {
-            best.insert(&link.skill, link);
+            best.insert(&link.skill, at);
         }
     }
     best
+}
+
+fn strongest_links<'g>(
+    graph: &'g SkillGraph,
+    teammate: &str,
+) -> BTreeMap<&'g str, &'g TeammateLink> {
+    strongest_link_ids(graph, teammate)
+        .into_iter()
+        .map(|(skill, at)| (skill, &graph.links[at]))
+        .collect()
+}
+
+pub(super) struct StrongLink {
+    skill: usize,
+    link: usize,
+}
+
+pub(super) fn strong_links(graph: &SkillGraph) -> Vec<Vec<StrongLink>> {
+    let skill_at: BTreeMap<&str, usize> = graph
+        .skills
+        .keys()
+        .enumerate()
+        .map(|(at, id)| (id.as_str(), at))
+        .collect();
+    graph
+        .teammates
+        .keys()
+        .map(|name| {
+            strongest_link_ids(graph, name)
+                .into_iter()
+                .filter_map(|(skill, link)| {
+                    let skill = *skill_at.get(skill)?;
+                    Some(StrongLink { skill, link })
+                })
+                .collect()
+        })
+        .collect()
 }
 
 pub(super) fn persona_link_names(graph: &SkillGraph, persona: &str) -> BTreeMap<String, String> {
@@ -68,17 +105,19 @@ pub(super) fn seeds(
     corpus: &Corpus,
     query: &Query,
     request: &SearchRequest,
+    detail: Detail,
 ) -> BTreeMap<String, Scored> {
     let persona = request
         .persona
         .as_deref()
         .map(|name| (name, strongest_links(graph, name)));
+    let touched = corpus.touched(query);
     let mut out = BTreeMap::new();
-    for (id, doc) in &corpus.docs {
-        let mut s = Scored {
-            text: text_match(corpus, doc, query),
-            ..Scored::default()
-        };
+    for ((id, doc), touched) in corpus.docs.iter().zip(touched) {
+        let mut s = Scored::default();
+        if touched {
+            s.text = text_match(corpus, doc, query, detail);
+        }
         s.components.lexical = s.text.words;
         s.components.specificity = s.text.phrases;
         if let Some((name, link)) = persona
@@ -174,10 +213,12 @@ fn link_label(skill: &str, link_type: LinkType, state: &WhenState) -> String {
 struct Ranking<'a> {
     graph: &'a SkillGraph,
     corpus: &'a Corpus,
-    scored: &'a BTreeMap<String, Scored>,
+    strong: &'a [Vec<StrongLink>],
+    by_skill: Vec<&'a Scored>,
     query: &'a Query,
     project: Option<&'a ProjectFacts>,
     eligibility: bool,
+    detail: Detail,
 }
 
 struct LinkUse {
@@ -187,12 +228,15 @@ struct LinkUse {
     eligible: bool,
 }
 
-fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
+fn link_uses(r: &Ranking, teammate: usize) -> Vec<LinkUse> {
     let mut used = Vec::new();
-    for (skill, link) in strongest_links(r.graph, name) {
-        let Some(s) = r.scored.get(skill).filter(|s| is_candidate(s)) else {
+    for strong in &r.strong[teammate] {
+        let s = r.by_skill[strong.skill];
+        if !is_candidate(s) {
             continue;
-        };
+        }
+        let link = &r.graph.links[strong.link];
+        let skill = link.skill.as_str();
         let relevance = ScoreBreakdown {
             persona: 0.0,
             ..s.components
@@ -218,11 +262,14 @@ fn link_uses(r: &Ranking, name: &str) -> Vec<LinkUse> {
 
 fn identity_words(doc: &Doc, query: &Query) -> usize {
     query
+        .ids
         .words
         .iter()
-        .filter(|w| {
-            doc.cues_holding(std::slice::from_ref(*w))
-                .any(|c| c.field == Field::TeammateName || c.field == Field::BriefDescription)
+        .filter(|&&id| {
+            doc.posting(id).is_some_and(|p| {
+                doc.word_cues(p)
+                    .any(|c| c.field == Field::TeammateName || c.field == Field::BriefDescription)
+            })
         })
         .count()
 }
@@ -235,33 +282,49 @@ fn class_of(eligible_link: bool, identity_words: usize) -> TeammateClass {
     }
 }
 
-fn teammate_hit(r: &Ranking, name: &str, doc: &Doc) -> Option<TeammateHit> {
-    let mut used = link_uses(r, name);
-    let eligible_link = used.iter().any(|u| u.eligible);
-    used.truncate(TEAMMATE_LINKS);
-    let mut components = ScoreBreakdown::default();
-    for u in &used {
-        components.add_scaled(&u.components, 1.0);
-    }
-    let text = text_match(r.corpus, doc, r.query);
-    components.lexical += TEAMMATE_TEXT_WEIGHT * text.words;
-    components.specificity += TEAMMATE_TEXT_WEIGHT * text.phrases;
-    let score = components.total();
-    if score <= 0.0 {
-        return None;
-    }
+fn teammate_reason(used: &[LinkUse], text: &TextMatch) -> String {
     let mut reason: Vec<String> = Vec::new();
     if !used.is_empty() {
         let named: Vec<&str> = used.iter().map(|u| u.label.as_str()).collect();
         reason.push(format!("links {}", named.join(", ")));
     }
     reason.extend(text.reasons());
+    reason.join("; ")
+}
+
+struct Candidate<'d> {
+    at: usize,
+    name: &'d str,
+    doc: &'d Doc,
+    touched: bool,
+}
+
+fn teammate_hit(r: &Ranking, c: &Candidate) -> Option<TeammateHit> {
+    let (name, doc) = (c.name, c.doc);
+    let mut used = link_uses(r, c.at);
+    let eligible_link = used.iter().any(|u| u.eligible);
+    used.truncate(TEAMMATE_LINKS);
+    let mut components = ScoreBreakdown::default();
+    for u in &used {
+        components.add_scaled(&u.components, 1.0);
+    }
+    let text = if c.touched {
+        text_match(r.corpus, doc, r.query, r.detail)
+    } else {
+        TextMatch::default()
+    };
+    components.lexical += TEAMMATE_TEXT_WEIGHT * text.words;
+    components.specificity += TEAMMATE_TEXT_WEIGHT * text.phrases;
+    let score = components.total();
+    if score <= 0.0 {
+        return None;
+    }
     Some(TeammateHit {
         node: teammate_node(name),
         name: name.to_owned(),
         score,
         components,
-        reason: reason.join("; "),
+        reason: r.detail.reason(|| teammate_reason(&used, &text)),
         class: r
             .eligibility
             .then(|| class_of(eligible_link, identity_words(doc, r.query))),
@@ -344,17 +407,21 @@ fn start_together(r: &Ranking, ranked: &[TeammateHit]) -> Vec<String> {
 pub(super) fn teammate_hits(
     graph: &SkillGraph,
     corpus: &Corpus,
+    strong: &[Vec<StrongLink>],
     scored: &BTreeMap<String, Scored>,
     query: &Query,
     request: &SearchRequest,
+    detail: Detail,
 ) -> Ranked {
     let r = Ranking {
         graph,
         corpus,
-        scored,
+        strong,
+        by_skill: scored.values().collect(),
         query,
         project: request.project.as_ref(),
         eligibility: request.eligibility,
+        detail,
     };
     let mut ranked = Ranked {
         teammates: Vec::new(),
@@ -363,13 +430,20 @@ pub(super) fn teammate_hits(
         start_together: Vec::new(),
     };
     let mut left_out = 0;
-    for (name, doc) in &corpus.docs {
+    let touched = corpus.touched(query);
+    for (at, ((name, doc), touched)) in corpus.docs.iter().zip(touched).enumerate() {
         let place = place(request, &graph.teammates[name]);
         if let Place::LeftOut = place {
             left_out += 1;
             continue;
         }
-        let Some(mut hit) = teammate_hit(&r, name, doc) else {
+        let candidate = Candidate {
+            at,
+            name,
+            doc,
+            touched,
+        };
+        let Some(mut hit) = teammate_hit(&r, &candidate) else {
             continue;
         };
         match place {

@@ -5,7 +5,8 @@ use serde::Serialize;
 use super::index::{Corpus, Cue, Doc};
 use super::params::{K1, SYNONYM_DISCOUNT};
 use super::synonyms::Unit;
-use super::tokenize::Query;
+use super::tokenize::{Query, UnitIds};
+use super::Detail;
 
 const REASON_CUES: usize = 2;
 
@@ -69,21 +70,27 @@ fn saturate(tf: f64) -> f64 {
     tf * (K1 + 1.0) / (tf + K1)
 }
 
-fn word_score(corpus: &Corpus, doc: &Doc, word: &str) -> f64 {
-    let tf = doc.term_frequency(word) / corpus.length_norm(doc);
-    corpus.word_rarity(word) * saturate(tf)
+fn score_with_tf(corpus: &Corpus, doc: &Doc, id: Option<usize>, tf: f64) -> f64 {
+    corpus.word_rarity(id) * saturate(tf / corpus.length_norm(doc))
+}
+
+fn word_score(corpus: &Corpus, doc: &Doc, id: Option<usize>) -> f64 {
+    score_with_tf(corpus, doc, id, doc.term_frequency(id))
 }
 
 fn phrase_bonus(corpus: &Corpus, cue: &Cue) -> f64 {
     cue.field.weight() * corpus.phrase_rarity(&cue.phrase)
 }
 
-fn best_cue<'d>(doc: &'d Doc, term: &[String]) -> Option<&'d Cue> {
-    doc.cues_holding(term)
-        .fold(None, |best: Option<&Cue>, c| match best {
-            Some(b) if b.field.weight() >= c.field.weight() => Some(b),
-            _ => Some(c),
-        })
+fn heaviest<'d>(cues: impl Iterator<Item = &'d Cue>) -> Option<&'d Cue> {
+    cues.fold(None, |best: Option<&Cue>, c| match best {
+        Some(b) if b.field.weight() >= c.field.weight() => Some(b),
+        _ => Some(c),
+    })
+}
+
+fn first_id(ids: &[Option<usize>]) -> Option<usize> {
+    ids.first().copied().flatten()
 }
 
 struct UnitHit<'d> {
@@ -94,72 +101,92 @@ struct UnitHit<'d> {
     words: usize,
 }
 
-fn exact_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Vec<UnitHit<'d>> {
+fn exact_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit, ids: &UnitIds) -> Vec<UnitHit<'d>> {
     unit.words
         .iter()
-        .filter_map(|word| {
-            let term = std::slice::from_ref(word);
+        .zip(&ids.words)
+        .filter_map(|(word, &id)| {
+            let posting = doc.posting(id)?;
             Some(UnitHit {
-                cue: best_cue(doc, term)?,
-                score: word_score(corpus, doc, word),
+                cue: heaviest(doc.word_cues(posting))?,
+                score: score_with_tf(corpus, doc, id, posting.tf),
                 text: word.clone(),
-                key: doc.cues_holding(term).any(|c| c.field.is_key()),
+                key: doc.word_cues(posting).any(|c| c.field.is_key()),
                 words: 1,
             })
         })
         .collect()
 }
 
-fn synonym_hit<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Option<UnitHit<'d>> {
+fn synonym_hit<'d>(
+    corpus: &Corpus,
+    doc: &'d Doc,
+    unit: &Unit,
+    ids: &UnitIds,
+) -> Option<UnitHit<'d>> {
     unit.alternatives
         .iter()
-        .filter_map(|term| {
-            let score: f64 = term.iter().map(|w| word_score(corpus, doc, w)).sum();
+        .zip(&ids.alternatives)
+        .filter_map(|(term, term_ids)| {
+            let score: f64 = term_ids.iter().map(|&id| word_score(corpus, doc, id)).sum();
+            let first = first_id(term_ids);
             Some(UnitHit {
-                cue: best_cue(doc, term)?,
+                cue: heaviest(doc.cues_holding(first, term))?,
                 score: SYNONYM_DISCOUNT * score,
                 text: format!("{} as {}", unit.label, term.join(" ")),
-                key: doc.cues_holding(term).any(|c| c.field.is_key()),
+                key: doc.cues_holding(first, term).any(|c| c.field.is_key()),
                 words: unit.words.len(),
             })
         })
         .max_by(|a, b| a.score.total_cmp(&b.score).then(b.text.cmp(&a.text)))
 }
 
-fn unit_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit) -> Vec<UnitHit<'d>> {
-    let exact = exact_hits(corpus, doc, unit);
+fn unit_hits<'d>(corpus: &Corpus, doc: &'d Doc, unit: &Unit, ids: &UnitIds) -> Vec<UnitHit<'d>> {
+    let exact = exact_hits(corpus, doc, unit, ids);
     let exact_score: f64 = exact.iter().map(|h| h.score).sum();
-    match synonym_hit(corpus, doc, unit) {
+    match synonym_hit(corpus, doc, unit, ids) {
         Some(synonym) if synonym.score > exact_score => vec![synonym],
         Some(_) | None => exact,
     }
 }
 
-pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query) -> TextMatch {
+fn record<'d>(
+    matches: &mut Option<BTreeMap<&'d str, CueMatch>>,
+    cue: &'d Cue,
+    score: f64,
+    text: impl FnOnce() -> String,
+) {
+    if let Some(matches) = matches {
+        let m = matches.entry(cue.label.as_str()).or_default();
+        m.score += score;
+        m.words.push(text());
+    }
+}
+
+pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query, detail: Detail) -> TextMatch {
     let mut out = TextMatch::default();
-    let mut matches: BTreeMap<&str, CueMatch> = BTreeMap::new();
-    for unit in &query.units {
-        for hit in unit_hits(corpus, doc, unit) {
+    let mut matches = (detail == Detail::Reasons).then(BTreeMap::new);
+    for (unit, ids) in query.units.iter().zip(&query.ids.units) {
+        for hit in unit_hits(corpus, doc, unit, ids) {
             out.matched += hit.words;
             out.words += hit.score;
             out.key_match |= hit.key;
             out.key_matched += if hit.key { hit.words } else { 0 };
-            let m = matches.entry(hit.cue.label.as_str()).or_default();
-            m.score += hit.score;
-            m.words.push(hit.text);
+            record(&mut matches, hit.cue, hit.score, || hit.text);
         }
     }
     for cue in doc
-        .cues_touching(&query.sequence)
+        .cues_touching(&query.ids.sequence)
         .filter(|c| c.has_phrase() && query.holds_phrase(&c.phrase))
     {
         let bonus = phrase_bonus(corpus, cue);
         out.phrases += bonus;
-        let m = matches.entry(cue.label.as_str()).or_default();
-        m.score += bonus;
-        m.words.push(format!("\"{}\"", cue.phrase.join(" ")));
+        record(&mut matches, cue, bonus, || {
+            format!("\"{}\"", cue.phrase.join(" "))
+        });
     }
     out.reason = matches
+        .unwrap_or_default()
         .into_iter()
         .map(|(label, m)| (label.to_owned(), m))
         .collect();

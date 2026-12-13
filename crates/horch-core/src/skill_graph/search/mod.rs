@@ -7,12 +7,12 @@ use super::loader::Inputs;
 use super::schema::skill_node;
 use super::validate::ValidationProblem;
 use crate::roster::ProjectFacts;
-use index::{skill_docs, teammate_docs, vocabulary, Corpus};
+use index::{condition_words, skill_docs, teammate_docs, vocabulary, Corpus};
 use load_first::{resolve_load_first_skills, LoadFirstError};
 use propagate::{add_prerequisites, arcs_of, propagate, Arc};
 use score::TextMatch;
 use synonyms::Synonyms;
-use teammates::{persona_link_names, seeds, teammate_hits};
+use teammates::{persona_link_names, seeds, strong_links, teammate_hits, StrongLink};
 use tokenize::{Folder, Language, Query};
 
 pub mod findability;
@@ -179,28 +179,48 @@ fn by_score<T>(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Detail {
+    Reasons,
+    RanksOnly,
+}
+
+impl Detail {
+    fn reason(self, build: impl FnOnce() -> String) -> String {
+        match self {
+            Detail::Reasons => build(),
+            Detail::RanksOnly => String::new(),
+        }
+    }
+}
+
 fn skill_hits(
     graph: &SkillGraph,
     scored: &BTreeMap<String, Scored>,
     limit: usize,
+    detail: Detail,
 ) -> Vec<SkillHit> {
-    let mut hits: Vec<SkillHit> = scored
+    let mut ranked: Vec<(&String, &Scored, f64)> = scored
         .iter()
         .filter(|(_, s)| is_candidate(s))
-        .map(|(id, s)| SkillHit {
+        .map(|(id, s)| (id, s, s.components.total()))
+        .collect();
+    ranked.sort_by(by_score(|h: &(&String, &Scored, f64)| h.2, |h| h.0));
+    ranked.truncate(limit);
+    let mut hits: Vec<SkillHit> = ranked
+        .into_iter()
+        .map(|(id, s, score)| SkillHit {
             node: skill_node(id),
             id: id.clone(),
-            score: s.components.total(),
+            score,
             components: s.components,
-            reason: skill_reason(s),
+            reason: detail.reason(|| skill_reason(s)),
             matched: s.text.matched,
             key_match: s.text.key_match,
             key_matched: s.text.key_matched,
             link: None,
         })
         .collect();
-    hits.sort_by(by_score(|h: &SkillHit| h.score, |h| &h.id));
-    hits.truncate(limit);
     add_prerequisites(graph, &mut hits, limit);
     hits
 }
@@ -218,6 +238,7 @@ pub struct Searcher {
     skills: Corpus,
     teammates: Corpus,
     arcs: Vec<Arc>,
+    strong: Vec<Vec<StrongLink>>,
     language: std::sync::Arc<Language>,
 }
 
@@ -237,8 +258,10 @@ impl Searcher {
             skills: Corpus::new(skill_cues, &folder),
             teammates: Corpus::new(teammate_cues, &folder),
             arcs: arcs_of(&graph),
+            strong: strong_links(&graph),
             language: std::sync::Arc::new(Language {
                 synonyms: Synonyms::new(&loaded.lists, &folder),
+                conditions: condition_words(&graph, &folder),
                 folder,
             }),
             graph,
@@ -251,7 +274,8 @@ impl Searcher {
 
     fn holds_term(&self, term: &str) -> bool {
         let words = self.language.folder.words(term);
-        self.skills.holds_term(&words) || self.teammates.holds_term(&words)
+        let first = words.first().and_then(|w| self.language.folder.word_id(w));
+        self.skills.holds_term(first, &words) || self.teammates.holds_term(first, &words)
     }
 
     pub fn search(&self, request: &SearchRequest) -> Result<SearchResponse, SearchError> {
@@ -260,18 +284,26 @@ impl Searcher {
                 return Err(SearchError::UnknownPersona(name.clone()));
             }
         }
-        Ok(self.ranked(request))
+        Ok(self.ranked(request, Detail::Reasons))
     }
 
-    fn ranked(&self, request: &SearchRequest) -> SearchResponse {
+    fn ranked(&self, request: &SearchRequest, detail: Detail) -> SearchResponse {
         let query = Query::new(&request.query, &self.language);
-        let mut scored = seeds(&self.graph, &self.skills, &query, request);
+        let mut scored = seeds(&self.graph, &self.skills, &query, request, detail);
         propagate(&self.arcs, &mut scored);
-        let mut skills = skill_hits(&self.graph, &scored, request.skill_limit);
+        let mut skills = skill_hits(&self.graph, &scored, request.skill_limit, detail);
         if let Some(persona) = &request.persona {
             name_persona_links(&self.graph, persona, &mut skills);
         }
-        let ranked = teammate_hits(&self.graph, &self.teammates, &scored, &query, request);
+        let ranked = teammate_hits(
+            &self.graph,
+            &self.teammates,
+            &self.strong,
+            &scored,
+            &query,
+            request,
+            detail,
+        );
         SearchResponse {
             skills,
             teammates: ranked.teammates,

@@ -30,6 +30,8 @@
   `godot-dependency-injection` typed `SfxPlayer` export), and
   `godot-inventory-system` renames its loot table to `ItemLootTable`, so it
   no longer collides with the `LootTable` of `godot-economy-system`.
+- `horch skills graph check --require-all` uses 1.1 s of CPU instead of
+  2.9 s, and `horch skills search` is faster. The results do not change.
 - `horch skills graph gaps` no longer reports `single_teammate` or
   `weak_only_coverage`. A skill that no offered, non-generic teammate links
   stays a `not_findable` row. `refactor-guru`, `frontend-developer` and

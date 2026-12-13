@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::super::graph::{LinkType, Origin, SkillNode, Strength, TeammateNode};
 use super::super::schema::LinkClass;
-use super::{SearchRequest, SearchResponse, Searcher, TeammateClass};
+use super::{Detail, SearchRequest, SearchResponse, Searcher, TeammateClass};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RankLimit {
@@ -164,7 +164,7 @@ impl<'s> Finder<'s> {
                 teammate_limit: graph.teammates.len(),
                 ..SearchRequest::new(query)
             };
-            searcher.ranked(&request)
+            searcher.ranked(&request, Detail::RanksOnly)
         })
     }
 

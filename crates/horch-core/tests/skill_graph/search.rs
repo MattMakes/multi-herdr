@@ -1,4 +1,5 @@
 use super::*;
+use horch_core::skill_graph::search::findability::{Finder, Probe, Side};
 
 fn hit<'a>(response: &'a SearchResponse, id: &str) -> &'a SkillHit {
     response
@@ -1024,4 +1025,61 @@ fn a_phrase_synonym_matches_only_a_skill_that_writes_its_words_together_and_in_o
         .search(&SearchRequest::new("sfx"))
         .unwrap();
     assert_eq!(ids(&got), ["aa-mixer"]);
+}
+
+fn full_request(searcher: &Searcher, query: &str) -> SearchRequest {
+    let graph = searcher.graph();
+    SearchRequest {
+        eligibility: true,
+        skill_limit: graph.skills.len(),
+        teammate_limit: graph.teammates.len(),
+        ..SearchRequest::new(query)
+    }
+}
+
+fn searched_rank(searcher: &Searcher, probe: &Probe) -> Option<usize> {
+    let response = searcher
+        .search(&full_request(searcher, &probe.query))
+        .unwrap();
+    let at = match probe.side {
+        Side::Worker => response.skills.iter().position(|h| h.id == probe.wanted),
+        _ => response
+            .teammates
+            .iter()
+            .position(|h| h.name == probe.wanted),
+    };
+    at.map(|at| at + 1)
+}
+
+fn ranked_probes(searcher: &Searcher) -> Vec<Probe> {
+    let graph = searcher.graph();
+    let mut finder = Finder::new(searcher);
+    let mut items: Vec<_> = graph
+        .skills
+        .keys()
+        .step_by(9)
+        .filter_map(|id| finder.skill(id))
+        .collect();
+    items.extend(
+        graph
+            .teammates
+            .keys()
+            .step_by(9)
+            .filter_map(|n| finder.teammate(n)),
+    );
+    items
+        .into_iter()
+        .flat_map(|item| item.probes)
+        .filter(|p| p.rank.is_some() && p.side != Side::Orchestrator)
+        .collect()
+}
+
+#[test]
+fn the_findability_check_ranks_each_probe_as_a_search_does() {
+    let searcher = bundled_searcher();
+    let probes = ranked_probes(searcher);
+    assert!(probes.len() >= 20, "{}", probes.len());
+    for probe in &probes {
+        assert_eq!(probe.rank, searched_rank(searcher, probe), "{probe:?}");
+    }
 }
