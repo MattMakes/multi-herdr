@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-procedural-generation
-source_digest: "sha256:73103535e6e19823bb5b683c21a873cf56924a88084b8d7d5914eb135fdf9a1c"
+source_digest: "sha256:a7f4039ed84eaab65b43976ac659dc0c2e1f64e164e657e789092705e7096f2b"
 kind: reference
 intent: >-
   Reference for procedural content in Unreal Engine 5.8: the PCG framework
@@ -90,6 +90,10 @@ triggers:
     when: "scatter points need a minimum spacing"
     depth: 2
     source: {file: references/procedural-mesh-patterns.md, section: Poisson disc sampling}
+  - phrase: "L-system vegetation with a turtle interpreter"
+    when: "the task grows trees or plants from axiom and rewrite rules into HISM instances"
+    depth: 2
+    source: {file: references/procedural-mesh-patterns.md, section: L-system vegetation}
 skill_links:
   - type: composes_with
     target: ue-physics-collision
@@ -119,7 +123,8 @@ skill_links:
     reason: "data assets and data tables hold the generation parameters."
   - type: similar_to
     target: ue-niagara-effects
-    reason: "both generate many visual elements; ue-niagara-effects owns particle systems, not world content."
+    when: ["the generated elements are short-lived particles with no collision and no saved placement"]
+    reason: "Related Skills sends short-lived particles such as sparks or falling leaves to ue-niagara-effects instead of this skill."
 topics:
   - id: pcg-setup
     title: "PCG setup"
@@ -266,16 +271,4 @@ topics:
     triggers: ["minimum spacing scatter", "blue noise"]
     summary: "Samples points with a minimum distance between them."
     source: {file: references/procedural-mesh-patterns.md, section: Poisson disc sampling}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the deep branches in references/procedural-mesh-patterns.md: BSP dungeons, wave function collapse, L-systems and Poisson disc sampling. It names only marching cubes."
-    target: references/procedural-mesh-patterns.md
-  - code: other
-    severity: low
-    detail: "The Related Skills line lists ue-niagara-effects, but the body and the description have no Niagara content and no step or topic uses it."
-    target: ue-niagara-effects
-  - code: other
-    severity: low
-    detail: "The description names ue-physics-collision, ue-materials-rendering and ue-async-threading, but not ue-actor-component-architecture, ue-world-level-streaming, ue-mass-entity or ue-data-assets-tables, which appear only in Related Skills."
-    target: ue-world-level-streaming
+findings: []
