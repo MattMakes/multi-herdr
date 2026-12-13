@@ -1,6 +1,6 @@
 schema_version: 1
 skill: rust-cargo-workspace
-source_digest: "sha256:faaec04acd75e09de810053c69d7008cd7b2735465666dc7ee0ac52589827074"
+source_digest: "sha256:c6a977132e3b4b9503849659f263645c3ae839f17e9a6ab6cfb184694c7ea91b"
 kind: procedure
 intent: >-
   Make each Cargo change on purpose, keep it small, and check the whole
@@ -50,6 +50,10 @@ triggers:
     when: "cargo clippy -D warnings reports a warning in untouched code"
     depth: 1
     source: {file: SKILL.md, section: Clippy gate}
+  - phrase: "path dependency outside the workspace root"
+    when: "a crate depends on a path outside the workspace, which cargo test --workspace does not test"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
   - phrase: "patch.crates-io in a member crate or a new build.rs"
     when: "the task adds a [patch] section or a build script that calls an external tool"
     depth: 1
@@ -100,7 +104,7 @@ scenes:
     steps:
       - id: check-features
         when: "the change touches features or optional dependencies"
-        do: "Run cargo check -p <crate> --no-default-features and --all-features for each changed crate, or cargo hack check --each-feature when the repository uses it."
+        do: "Run cargo check -p <crate> --no-default-features and --all-features for each changed crate, or cargo hack check --each-feature when the repository uses it. When cargo hack --version fails, the 2 cargo check commands are the check; do not install cargo hack."
         check: "both builds pass for each crate that you changed"
         needs: [make-change]
         optional: true
@@ -108,8 +112,8 @@ scenes:
         source: {file: SKILL.md, section: Additive features}
       - id: check-msrv
         when: "the workspace sets rust-version"
-        do: "Run cargo +<rust-version> check --workspace --all-targets; when the toolchain is not installed, do not install it without permission."
-        check: "the MSRV build passes, or the rust-version bump is a stated part of the task, or the report says the build did not run"
+        do: "Run cargo +<rust-version> check --workspace --all-targets. When the toolchain is not installed, ask the person or orchestrator who gave the task whether to run rustup toolchain install <rust-version>, and do not install it before they say yes."
+        check: "the MSRV build passes, or the rust-version bump is a stated part of the task, or the report says the build did not run and why"
         needs: [make-change]
         optional: true
         report_skip_reason: true
@@ -147,32 +151,22 @@ scenes:
         source: {file: SKILL.md, section: Clippy gate}
   - id: finalize
     type: FINALIZE
-    goal: "Give the reviewer the reason for each new dependency."
+    goal: "Give the reviewer the reason for each new dependency and the check results."
     entry_conditions: ["the lockfile review passed"]
-    exit_conditions: ["the PR text states why each new dependency is needed"]
+    exit_conditions: ["the PR text states why each new dependency is needed and the report names each check result"]
     steps:
       - id: justify-new-dependency
         when: "the change adds a new dependency"
-        do: "State in the PR what the dependency does that the workspace cannot do now, its maintenance state, its licence and its transitive size from cargo tree -p <crate> --depth 1."
+        do: "State in the PR what the dependency does that the workspace cannot do now, its maintenance state, its licence (cargo deny, or the license field in cargo metadata --format-version 1) and its transitive size from cargo tree -p <crate> --depth 1."
         check: "the PR text holds all 4 items for each new dependency"
         needs: [review-lockfile-diff]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Lockfile discipline}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The Workflow ends at the lockfile diff review. The new-dependency PR reasons sit only in the Lockfile discipline section and no workflow step asks for them."
-    target: justify-new-dependency
-  - code: untriggered_step
-    severity: low
-    detail: "Step 4 builds with the rust-version toolchain, but when the toolchain is missing the workflow gives no path other than a report line; the check does not say who decides to install it."
-    target: check-msrv
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits edition, rust-toolchain.toml, [workspace.lints], Cargo.lock merge conflicts and the Gotchas section (patch.crates-io, build.rs, path dependencies outside the workspace)."
-    target: SKILL.md
-  - code: dead_command_ref
-    severity: low
-    detail: "The text names cargo hack, cargo msrv, cargo deny and cargo +<rust-version> as tools the repository may have; none is installed by the skill and no step says what to do when cargo hack is absent."
-    target: check-features
+        source: {file: SKILL.md, section: [Workflow, Lockfile discipline]}
+      - id: report-checks
+        when: "the lockfile review passed"
+        do: "Give each command of steps 2 to 6 with its result, and name each check that did not run with its reason."
+        check: "the report names each command with its result or its reason"
+        needs: [review-lockfile-diff]
+        source: {file: SKILL.md, section: Workflow}
+findings: []

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: rust-testing
-source_digest: "sha256:bf86bf144348453765ddca5679599958b370c6aa7f33ac6749a3d777dc919472"
+source_digest: "sha256:7253304c64439cc75b4dca855bb766b4abb37dbe54dff223a4f78f2316f54248"
 kind: procedure
 intent: >-
   Write, fix or review Rust tests so each test fails for 1 reason, runs the
@@ -32,6 +32,10 @@ triggers:
     source: {file: SKILL.md, section: "Checklist: assertions"}
   - phrase: "test a binary crate from an integration test"
     when: "the logic lives in main.rs and tests/ cannot call it"
+    depth: 1
+    source: {file: SKILL.md, section: Where each test goes}
+  - phrase: "doc test that must compile but cannot run: no_run or ignore"
+    when: "a doc example cannot run inside a test, or a doc test is marked ignore"
     depth: 1
     source: {file: SKILL.md, section: Where each test goes}
   - phrase: "cargo nextest does not run doc tests"
@@ -95,7 +99,7 @@ scenes:
     steps:
       - id: read-existing-tests
         when: "a Rust test is written or reviewed"
-        do: "Read 2 or 3 tests near the code you change and note their helpers, fixtures and naming."
+        do: "Read 2 or 3 tests near the code you change and note their helpers, fixtures and naming. Before you call a test crate new to this task, check its API for the version in Cargo.lock with a docs tool, the locked source under ~/.cargo/registry/src/, or cargo doc -p <crate> --no-deps."
         check: "you can name where the new test goes and which helpers it reuses"
         source: {file: SKILL.md, section: Workflow}
       - id: choose-test-kind
@@ -179,21 +183,9 @@ scenes:
     steps:
       - id: report-suite-output
         when: "the full suite is green"
-        do: "Report the commands you ran and the suite output."
-        check: "the report names each command and its result"
+        do: "Report each command you ran with its result line. For a command that cannot run, install nothing without permission and name the command and the reason."
+        check: "the report names each command with its result or its reason"
         needs: [run-cargo-test]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The workflow ends with the suite run and gives no step that reports the evidence or says what to do when a command cannot run."
-    target: report-suite-output
-  - code: untriggered_step
-    severity: low
-    detail: "The checklists name tempfile, insta, rstest and assert_cmd, but the description names none of them and no step says when to load a docs tool for their versions."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits doc tests with no_run and ignore, binary-crate testing with CARGO_BIN_EXE, and the nextest doc-test gap."
-    target: SKILL.md
+findings: []

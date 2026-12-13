@@ -37,6 +37,8 @@ Use the layout and the conventions that the repository already has. Check Cargo 
 
 6. **Review the lockfile diff.** Run `git diff --stat Cargo.lock` and read the changed package names. Check: every changed package traces to your change.
 
+7. **Report.** For each new dependency, write the reasons that the lockfile section asks for in the PR. Give each command of steps 2 to 6 with its result, and name each check that did not run with its reason. Check: the PR holds the 4 reasons for each new dependency, and the report names each command with its result or its reason.
+
 ## Workspace dependency inheritance
 
 - Put each third-party dependency that 2 or more crates use in `[workspace.dependencies]` in the root `Cargo.toml`, with its version and default features. In each member, write `name = { workspace = true }`. A member can add `features = [...]` and `optional = true` on top; it cannot remove features that the workspace entry enables.
@@ -57,7 +59,7 @@ Use the layout and the conventions that the repository already has. Check Cargo 
   cargo check -p <crate> --no-default-features
   cargo check -p <crate> --all-features
   ```
-  When the repository uses `cargo hack`, run `cargo hack check -p <crate> --each-feature` instead.
+  When the repository uses `cargo hack`, run `cargo hack check -p <crate> --each-feature` instead. When `cargo hack --version` fails, the 2 commands above are the check. Do not install `cargo hack` inside the task.
 - Resolver 2 (the edition 2021 default) and resolver 3 (the edition 2024 default) keep dev-dependency and build-dependency features apart from normal ones. A virtual workspace has no edition: set `resolver` in `[workspace]`, or Cargo uses resolver 1. A crate that builds in tests but not alone often depends on a feature that only a dev-dependency enables. The `--no-default-features` build finds this.
 
 ## MSRV
@@ -68,7 +70,7 @@ Use the layout and the conventions that the repository already has. Check Cargo 
   rustup toolchain list
   cargo +<rust-version> check --workspace --all-targets
   ```
-  When that toolchain is not installed, do not install it without permission. Say in the report that the MSRV build did not run. When the repository uses `cargo msrv` or a CI job for MSRV, use the same command.
+  When that toolchain is not installed, do not install it yourself. Ask the person or orchestrator who gave you the task whether to run `rustup toolchain install <rust-version>`. Until they say yes, say in the report that the MSRV build did not run and why. When the repository uses `cargo msrv` (and `cargo msrv --version` works) or a CI job for MSRV, use the same command.
 - When a dependency raises its own MSRV above the workspace value, pin a lower compatible version or raise `rust-version` as a stated decision. Do not raise it silently.
 - When `rust-toolchain.toml` pins a toolchain, every `cargo` command in this directory uses it. Run `rustup show active-toolchain` to see which one runs.
 
@@ -79,7 +81,7 @@ Use the layout and the conventions that the repository already has. Check Cargo 
 - Never edit `Cargo.lock` by hand. Never resolve a lockfile merge conflict by hand: take one side, then run `cargo check` to let Cargo repair it.
 - Use `--locked` in CI-style checks (`cargo test --workspace --locked`) to prove that the committed lockfile matches the manifests.
 - When the lockfile diff adds a crate you did not expect, run `cargo tree -i <crate>` to find which dependency pulled it.
-- New dependencies need a reason in the PR: what it does that the workspace cannot do now, its maintenance state, its licence (check with the repository's licence tool, such as `cargo deny`, if it has one), and its transitive size from `cargo tree -p <crate> --depth 1`.
+- New dependencies need a reason in the PR: what it does that the workspace cannot do now, its maintenance state, its licence (check with the repository's licence tool, such as `cargo deny`, if it has one, else read the `license` field of the package in `cargo metadata --format-version 1`), and its transitive size from `cargo tree -p <crate> --depth 1`.
 
 ## Clippy gate
 

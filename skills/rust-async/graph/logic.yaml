@@ -1,6 +1,6 @@
 schema_version: 1
 skill: rust-async
-source_digest: "sha256:7fdc68a398147600bede7e1278100b8879dda868c741882407a3853c6089b1d5"
+source_digest: "sha256:cc15f1a95af89053b3db03cf7675614eb18cd2b2f5481605776cd2b731ef94fb"
 kind: procedure
 intent: >-
   Write, change or review async Rust so that every .await is safe when the
@@ -51,6 +51,10 @@ triggers:
     when: "tokio::time::sleep runs in a hot loop for periodic work"
     depth: 2
     source: {file: SKILL.md, section: Gotchas}
+  - phrase: "async block captures by reference without async move"
+    when: "a spawned task or async closure borrows from its parent instead of owning its inputs"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
   - phrase: "async time tests with paused time"
     when: "a test of time-based async logic uses real time and is slow or flaky"
     depth: 2
@@ -87,7 +91,7 @@ scenes:
     steps:
       - id: find-runtime-model
         when: "the task touches async code"
-        do: "Read Cargo.toml features and the main or test attributes; note worker thread count, whether tasks must be Send, and how the program shuts down. Check library behavior in the docs for the versions in Cargo.lock."
+        do: "Read Cargo.toml features and the main or test attributes; note worker thread count, whether tasks must be Send, and how the program shuts down. Check library behavior for the versions in Cargo.lock with a docs tool, the locked source under ~/.cargo/registry/src/, or cargo doc -p <crate> --no-deps."
         check: "you can say which threads run the code you change"
         source: {file: SKILL.md, section: Workflow}
   - id: reason
@@ -111,15 +115,17 @@ scenes:
       - id: fix-ownership
         when: "an .await holds a guard, Rc, RefCell borrow or borrowed data, or the compiler reports a non-Send future"
         do: "Drop the guard before the .await, use Arc with a Send lock or a LocalSet, move owned data into spawned tasks with async move, and fix the scope of the value the compiler names. Do not add unsafe impl Send."
-        check: "the crate builds with no new Send errors and no new clippy::await_holding_lock warnings"
+        check: "the crate builds with no new Send errors, and cargo clippy -p <crate> -- -W clippy::await_holding_lock shows no warning beyond the baseline taken before the change"
         needs: [mark-awaits]
+        optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Ownership across .await}
+        source: {file: SKILL.md, section: [Workflow, Ownership across .await]}
       - id: make-cancellation-safe
         when: "a select!, timeout, abort or shutdown can drop a future at an .await"
         do: "Create the future once and pin it, or move the work into a spawned task, or keep partial state outside the future; put cleanup in a Drop guard; pass a cancellation signal for shutdown; keep the JoinHandle or use a JoinSet; use biased; when branch order matters."
         check: "for each select! branch you can say what happens to partial work when another branch wins"
         needs: [mark-awaits]
+        optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Cancellation safety}
       - id: move-blocking-off-executor
@@ -127,6 +133,7 @@ scenes:
         do: "Use the async API (tokio::fs, tokio::process, tokio::time::sleep) or spawn_blocking or a dedicated thread, return results through a oneshot channel, give looping spawn_blocking tasks a stop flag, and never call block_on or Runtime::new inside an async context."
         check: "no sync file, network, process or CPU-heavy loop runs inside an async task without spawn_blocking or a dedicated thread"
         needs: [mark-awaits]
+        optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Blocking calls on an executor}
       - id: bound-queues-and-waits
@@ -134,6 +141,7 @@ scenes:
         do: "Use bounded channels sized from the expected burst, choose and state what a full channel means, handle RecvError::Lagged, drop every sender at shutdown, limit fan-out with a Semaphore or buffer_unordered(n), and put a timeout on each external call."
         check: "every channel has a capacity and every external call has a timeout or caller-owned cancellation"
         needs: [mark-awaits]
+        optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Bounded channels and backpressure}
   - id: verify
@@ -149,20 +157,16 @@ scenes:
         needs: [fix-ownership, make-cancellation-safe, move-blocking-off-executor, bound-queues-and-waits]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "The workflow ends at the 20-run test loop and names no report step for the .await answers, the select! cancel decisions or the channel capacity reasons."
-    target: test-concurrency-paths
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the Gotchas section: biased select!, JoinHandle panics, async move capture, interval with MissedTickBehavior and paused time."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The workflow has no step that checks the whole crate for the clippy await_holding_lock lint before step 3; step 3 only checks for new warnings."
-    target: fix-ownership
-  - code: untriggered_step
-    severity: low
-    detail: "Steps 3 to 6 each run unconditionally in the numbered list, but their sections apply only when the code has the matching construct; the workflow gives no skip rule."
-    target: fix-ownership
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the async decisions and the test evidence."
+    entry_conditions: ["the new tests pass 20 runs in a row"]
+    exit_conditions: ["the report names the runtime model, the .await answers, the cancel decisions, the channel capacities, the skipped steps and the test result"]
+    steps:
+      - id: report-async-review
+        when: "the 20-run loop passes"
+        do: "Report the runtime model, the answers for each .await that needed a fix, the cancel decision for each select! branch, each channel capacity with its reason, each skipped step with its reason, and the 20-run result."
+        check: "the report holds each item"
+        needs: [test-concurrency-paths]
+        source: {file: SKILL.md, section: Workflow}
+findings: []
