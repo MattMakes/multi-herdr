@@ -12,12 +12,12 @@
     {
       "description": "Use when answering how an existing codebase works or locating its components and relationships.",
       "name": "research-codebase",
-      "skill_file_bytes": 2399
+      "skill_file_bytes": 2848
     },
     {
       "description": "Use when tracing an endpoint, function, event, job, or comparing behavior across old and new implementations.",
       "name": "trace",
-      "skill_file_bytes": 2642
+      "skill_file_bytes": 3085
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",

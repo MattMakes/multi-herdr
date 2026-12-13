@@ -7,7 +7,7 @@
     {
       "description": "Load before your first edit for a plan or ticket with numbered steps, and when you resume PRIOR WORK or half-done tasks. Skip it and you build on an unverified checkmark or miss a step.",
       "name": "execute",
-      "skill_file_bytes": 2848
+      "skill_file_bytes": 3156
     },
     {
       "description": "Use when adding or changing behavior that needs a regression test, before implementing the change.",
@@ -22,7 +22,7 @@
     {
       "description": "Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review.",
       "name": "check",
-      "skill_file_bytes": 2712
+      "skill_file_bytes": 2949
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",

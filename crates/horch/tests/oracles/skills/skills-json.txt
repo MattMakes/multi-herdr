@@ -12,7 +12,7 @@
     {
       "description": "Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review.",
       "name": "check",
-      "skill_file_bytes": 2712
+      "skill_file_bytes": 2949
     },
     {
       "description": "Use when complexity-sweep or `horch ledger complexity` names a function, an analyzer reports a threshold violation, or a brief asks you to assess complexity. Load before you refactor. Skip it and the next sweep fails on the same function.",
@@ -37,12 +37,12 @@
     {
       "description": "Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail.",
       "name": "document",
-      "skill_file_bytes": 2715
+      "skill_file_bytes": 2989
     },
     {
       "description": "Load before your first edit for a plan or ticket with numbered steps, and when you resume PRIOR WORK or half-done tasks. Skip it and you build on an unverified checkmark or miss a step.",
       "name": "execute",
-      "skill_file_bytes": 2848
+      "skill_file_bytes": 3156
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",
@@ -52,7 +52,7 @@
     {
       "description": "Use when directing a herdr fleet: decomposing work, writing plan files, choosing teammates, verifying DONE reports, and wrapping up.",
       "name": "orchestrate",
-      "skill_file_bytes": 12274
+      "skill_file_bytes": 12282
     },
     {
       "description": "Use before executing a plan to verify wiring, contracts, preservation, configuration, and prerequisites against source.",
@@ -62,7 +62,7 @@
     {
       "description": "Use when answering how an existing codebase works or locating its components and relationships.",
       "name": "research-codebase",
-      "skill_file_bytes": 2399
+      "skill_file_bytes": 2848
     },
     {
       "description": "Use for an authorized security audit or focused review of trust boundaries, credentials, parsing, and dependencies.",
@@ -72,7 +72,7 @@
     {
       "description": "Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy.",
       "name": "skill-creator",
-      "skill_file_bytes": 33168
+      "skill_file_bytes": 34366
     },
     {
       "description": "Use when adding or changing behavior that needs a regression test, before implementing the change.",
@@ -82,7 +82,7 @@
     {
       "description": "Use when tracing an endpoint, function, event, job, or comparing behavior across old and new implementations.",
       "name": "trace",
-      "skill_file_bytes": 2642
+      "skill_file_bytes": 3085
     }
   ]
 }
