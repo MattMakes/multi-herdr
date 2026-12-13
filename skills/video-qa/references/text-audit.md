@@ -86,7 +86,7 @@ Inspect the phone sheet to verify the scrim, clear placement, and 2 comfortable 
 `failed_rules` and `findings`. Each finding has `rule`, `text`, `time_sec`,
 `detail` and `owner`. The owner is always `video-animator`.
 
-Put each finding in the critique report as 1 fix line. Add the scene
+Put each finding in the critique report as 1 `BLOCKER` fix line. Add the scene
 `start_sec` to `time_sec` to get the time in the master.
 
 ## Limits

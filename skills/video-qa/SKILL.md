@@ -1,6 +1,6 @@
 ---
 name: video-qa
-description: "Use when a rendered video (render/master.mp4) must pass the final quality gate, or you need frames, a contact sheet or a crop from any video or capture - runs scripts/qa_video.py for 21 numeric render checks, draws phone inspection sheets, then scores the video blind on 8 axes and writes qa/critique-round-<N>.md with ranked fixes."
+description: "Use when a rendered video (render/master.mp4) must pass the final quality gate, or you need frames, a contact sheet or a crop from any video or capture - runs scripts/qa_video.py for 21 numeric render checks, draws phone inspection sheets and --phone-frames key frames, runs scripts/text_audit.mjs on each HTML scene, then scores the video blind on 8 axes and writes qa/critique-round-<N>.md with ranked fixes. Also ranks 2 masters blind into qa/ab-rank.md for an A/B test."
 ---
 
 # Video QA: numeric gate and blind critic
@@ -22,6 +22,8 @@ Read 1 sheet before single frames. `frames.py` works with any video. The gate ne
 Part 1 is numeric: a failed check is a failed video. Part 2 is a blind visual review on 8 axes.
 The video passes only when both parts pass.
 
+Read `meta.format` in `timeline.json` first. It decides the chapter sampling of step 3, the axis 1 and axis 2 rules of step 4, and check 17 (`short` only).
+
 ## Blind review rules
 
 - Read only these inputs: `BRIEF.md`, `DIRECTION.md`, `STORYBOARD.md`,
@@ -39,7 +41,7 @@ The video passes only when both parts pass.
 python3 "<skill-dir>/scripts/qa_video.py" --video render/master.mp4 --timeline timeline.json
 ```
 
-`--help` prints the optional flags. The probe folders are in
+`--help` prints the optional flags. Add `--phone-frames qa/phone-frames` to write the hero frame and each scene's key-action frames at 360 px high, for the phone-size self-review of `references/rubric.md`. The probe folders are in
 `<skill-dir>/references/render-checks.md`.
 
 Each check has a `state`: `pass`, `fail` or `skip`. A skip means the check
@@ -61,6 +63,8 @@ Self-test (35 s, temp folder): `qa_video.py --self-test`.
 node "<skill-dir>/scripts/text_audit.mjs" \
   --scene scenes/<id>/index.html --out qa/text-audit-<id>.json
 ```
+
+Run it for every scene folder that holds an `index.html`, in both formats. A plate or capture scene without HTML has no text audit.
 
 It steps the scene every `0.1 s` in headless Chrome and fails text that is
 too small at 360 px phone width, shown too short, overlapping, off the frame,
@@ -135,7 +139,7 @@ template in `references/rubric.md`. Rank fixes by impact. Each line has this for
 - `MM:SS.mmm` is the start of the defect. Use the tile label, the
   `timestamp` from `render-check.json`, or the frame that you extracted.
 - The ordered-list number is the impact rank. Rank `1` has the highest impact.
-- A failed numeric check and a false or unverified caption claim are `BLOCKER`.
+- A failed numeric check, a text-audit finding (exit 1 of `text_audit.mjs`) and a false or unverified caption claim are `BLOCKER`.
 - A music gap or dip at a cut is high impact. Rank it before visual polish.
 - `<issue>` names what is wrong, with a number when there is one.
 - `<file>` names the exact file that must change. Do not name a worker or seat.
@@ -144,3 +148,7 @@ template in `references/rubric.md`. Rank fixes by impact. Each line has this for
 
 Send the verdict line and the report path to the orchestrator. Stop after the
 report. Do not fix the defects.
+
+## A/B rank: qa/ab-rank.md
+
+When the plan gives 2 masters, `render/ab/A.mp4` and `render/ab/B.mp4`, and asks for a rank, follow `references/rubric.md`, section "Ranking mode". Do not find out which direction made which master. Write `qa/ab-rank.md` with a `PREFERENCE:` line, and do not write a critique round.

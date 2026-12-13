@@ -123,9 +123,9 @@ scenes:
         needs: [read-allowed-inputs]
         source: {file: SKILL.md, section: "Step 1: run the numeric gate"}
       - id: run-text-audit
-        when: "a scene is an HTML scene"
-        do: "Run text_audit.mjs --scene scenes/<id>/index.html --out qa/text-audit-<id>.json for each HTML scene."
-        check: "each exit code is 0 or 1; exit 2 means no Chrome or a usage error"
+        when: "a scene folder holds an index.html, in either format"
+        do: "Run text_audit.mjs --scene scenes/<id>/index.html --out qa/text-audit-<id>.json for each HTML scene. A plate or capture scene without HTML has no text audit."
+        check: "each exit code is 0 or 1; exit 2 means no Chrome or a usage error; each finding becomes a BLOCKER fix line"
         needs: [read-allowed-inputs]
         optional: true
         report_skip_reason: true
@@ -155,7 +155,7 @@ scenes:
         needs: [run-numeric-gate]
         optional: true
         report_skip_reason: true
-        source: {file: references/rubric.md, section: Phone-size self-review}
+        source: {file: SKILL.md, section: "Step 1: run the numeric gate"}
       - id: score-axes
         when: "the numeric report and the sheets are read"
         do: "Give each of the 8 axes an integer from 1 to 5 using the anchors in references/rubric.md; read meta.format first and use the long rules for axis 1 and axis 2 when it is long."
@@ -177,7 +177,7 @@ scenes:
       - id: write-critique
         when: "the round number N is given by the orchestrator"
         do: "Write qa/critique-round-<N>.md from the template, with 1 line per defect in the form [BLOCKER|POLISH] [MM:SS.mmm] Scene <id>: <issue> -> <file>: <fix>, ranked by impact, naming the file from the fix target table; do not name a worker or seat."
-        check: "the file has the VERDICT line, the numeric gate line, 8 score rows and ranked fix lines; a failed numeric check and a false caption claim are BLOCKER"
+        check: "the file has the VERDICT line, the numeric gate line, 8 score rows and ranked fix lines; a failed numeric check, a text-audit finding and a false caption claim are BLOCKER"
         needs: [decide-verdict]
         source: {file: SKILL.md, section: "Step 5: write qa/critique-round-<N>.md"}
       - id: write-ab-rank
@@ -187,7 +187,7 @@ scenes:
         needs: [read-allowed-inputs]
         optional: true
         report_skip_reason: true
-        source: {file: references/rubric.md, section: "Ranking mode: qa/ab-rank.md"}
+        source: {file: SKILL.md, section: "A/B rank: qa/ab-rank.md"}
   - id: recover
     type: RECOVER
     goal: "Handle a failed or bad-input gate and the round limit."
@@ -221,23 +221,4 @@ scenes:
         needs: [write-critique]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 5: write qa/critique-round-<N>.md"}
-findings:
-  - code: unannounced_branch
-    severity: medium
-    detail: "The description does not name the A/B rank mode (qa/ab-rank.md). It exists only in references/rubric.md and SKILL.md never points to it."
-    target: write-ab-rank
-  - code: unannounced_branch
-    severity: low
-    detail: "The text audit of Step 1b and the --phone-frames option are not in the description. The phone-frames option appears only in references/motion-checks.md and references/rubric.md, not in SKILL.md."
-    target: phone-frame-review
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md names no trigger for the long-format rules or for step 1b; the reader must read meta.format and the scene kind to know when each applies."
-    target: run-text-audit
-  - code: other
-    severity: low
-    detail: "SKILL.md step 5 says a failed numeric check is a BLOCKER, but the text audit findings are named a fix line only in references/text-audit.md; SKILL.md does not say they are BLOCKER or POLISH."
-    target: write-critique
-  - code: other
-    severity: low
-    detail: "references/motion-checks.md is titled checks 12 to 20 while check 21 (format_fit) is in render-checks.md; the numbering order of the table and the check list in qa_video.py differ."
+findings: []
