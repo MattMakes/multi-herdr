@@ -38,11 +38,12 @@ Neither hat edits a file beyond the scope, at any step.
 ## 2. Hand the pruning pass to a second agent
 
 This skill starts no subagent of its own. Send the orchestrator a message
-that asks for 1 separate teammate to do the pruning pass. The message holds
-only:
+with `horch tell orchestrator "<message>"` that asks for 1 separate teammate
+to do the pruning pass. The message holds only:
 
 - the scope (file list or diff range),
-- a pointer to `references/pruning-pass.md` of this skill,
+- the command that prints the rules from any worktree:
+  `horch skills read comment-pruning references/pruning-pass.md`,
 - the size you suggest for that teammate.
 
 Do not restate the pruning rules in the message. The reference file is the
@@ -58,8 +59,18 @@ the pruning pass yourself as a closed phase: read `references/pruning-pass.md`,
 follow it to the letter, write its report, and only then switch to the
 auditor hat. Audit your own pass just as strictly.
 
-Note the commit or stash state before the pass starts, so that you can undo
-the pass cleanly.
+Record the undo point before the pass starts:
+
+- `git rev-parse HEAD` gives the commit id.
+- When scope files have uncommitted changes, `git stash create` prints the id
+  of a commit that holds them. It changes no file and no stash entry. Empty
+  output means there are no changes.
+- `git stash create` leaves out untracked files. Copy each untracked scope
+  file to a scratch folder.
+
+To undo the pass, run `git restore --source=<id> -- <scope files>` with the
+stash id when there is one, else the HEAD id, and copy the untracked files
+back.
 
 ## 3. What the pruning pass does (summary)
 
@@ -143,6 +154,9 @@ Details: `references/audit-and-fixes.md`.
 - No approval is asked for these code fixes. They are listed in the report.
 - After the fixes, run the linter and the type checker of the project on
   the scope when they exist. A failure that remains is open work in the report.
+- Then read the final diff of the scope against the undo point. Each hunk
+  must be a comment deletion of the accepted pass, a fix that the report
+  lists, or an approved enforcement. Undo any other hunk.
 
 ## 6. Constraint comments written by people
 
@@ -152,8 +166,8 @@ that a named person is asked before a change.
 - It is about an external fact that the project has no power over: leave it.
 - Otherwise: work out the cheapest mechanical enforcement that fits in the
   scope. Candidates are a test, a type, a lint rule wired into CI, or a
-  runtime assertion. Send the offer to the orchestrator as a message and wait
-  for the answer. There is no direct prompt to a human in this skill.
+  runtime assertion. Send the offer with `horch tell orchestrator "<offer>"`
+  and wait for the answer. There is no direct prompt to a human in this skill.
 - Approved: add the enforcement first. Delete the comment after it is in.
 - Declined, or no approval: add nothing. Delete the comment, list the
   constraint as unenforced and open, and sketch the work beyond the scope

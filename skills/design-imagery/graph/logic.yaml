@@ -49,7 +49,7 @@ triggers:
     depth: 2
     source: {file: references/web-prompts.md, section: 2. Read the brief into a direction}
   - phrase: "variety gate rejects the section set"
-    when: "the same anchor repeats in more than 2 sections in a row or no section is calm"
+    when: "the same anchor appears in 2 adjacent sections or no section is calm"
     depth: 2
     source: {file: references/web-prompts.md, section: 4. Per-section choices}
   - phrase: "logo exploration with 4 to 6 directions"
@@ -176,7 +176,7 @@ scenes:
     steps:
       - id: analyze-images
         when: "reference images exist"
-        do: "Load image-to-spec.md and record layout grid, type scale, colors, spacing, components, exact text, assets and unknowns for each image, marking each value measured or estimated."
+        do: "For operator-supplied images use reference-only mode with 1 spec per supplied image. Load image-to-spec.md and record layout grid, type scale, colors, spacing, components, exact text, assets and unknowns for each image, marking each value measured or estimated."
         check: "1 spec file exists for each image and each unknowns item has a decision or a question"
         needs: [generate-and-review]
         source: {file: references/image-to-spec.md, section: 3. Spec template}
@@ -235,7 +235,7 @@ scenes:
     steps:
       - id: check-logo-directions
         when: "the mode is logo exploration"
-        do: "Generate 4 to 6 symbol directions without text, record pass or fail for each of the 4 logo checks, and generate variations only after the operator picks 1 direction."
+        do: "Generate 4 to 6 symbol directions without text, record pass or fail for each of the 4 logo checks, send the directions as a QUESTION operator choice, generate variations only after the operator picks 1 direction, then skip steps 5 to 7 unless the task asks for a spec or code and go to the report."
         check: "each direction has a pass or fail for the 16 x 16 px, 1-color, small-size and strategy checks"
         optional: true
         source: {file: references/brand-board-prompts.md, section: 3. Logo exploration prompt}

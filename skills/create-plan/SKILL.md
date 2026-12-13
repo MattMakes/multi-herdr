@@ -13,9 +13,9 @@ Translate the accepted design into a plan another worker can execute without rec
 4. Include meaningful regression tests before behavior changes, wiring checks for new integrations, and parity checks for migrations. Keep independent work separable and order shared contract changes before their consumers.
 5. For services, include local startup and a minimal representative smoke check. Inventory external dependencies, configuration, credential-loading sources, and required certificates/proxies without secret values. Distinguish checks possible locally from checks needing an unavailable service; block only tasks that actually depend on them.
 6. Give every acceptance requirement an identifier and a reproducible check plus expected observation. Connect each task to its acceptance requirements so omissions are visible. Include documentation and cleanup needed for the complete result.
-7. Save to the assigned path or `ai_docs/plans/YYYY-MM-DD-topic-plan.md`. Finish with verification coverage, dependencies, open decisions, and explicit completion criteria.
+7. Save to the path that the brief assigns. Use `ai_docs/plans/YYYY-MM-DD-topic-plan.md` only when the brief assigns no path. Finish with verification coverage, dependencies, open decisions, and explicit completion criteria.
 
-Review the plan against the source before implementation. Continue into authorized execution without inserting a new human approval checkpoint; escalate only consequential unresolved scope or contract decisions.
+Review the plan against the source before implementation. Check that each path in the plan exists (`git ls-files <path>`) or is marked as new, and that each verification command names a recipe, script, or test target that the repository defines (search the `justfile`, `Makefile`, `package.json`, `Cargo.toml`, or CI file). Fix each miss in the plan. Continue into authorized execution without inserting a new human approval checkpoint; escalate only consequential unresolved scope or contract decisions.
 
 ## Worker coordination
 

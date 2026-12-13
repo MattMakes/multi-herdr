@@ -46,6 +46,14 @@ triggers:
     when: "20 hits land at once and shake, hit-stop and sounds need caps"
     depth: 1
     source: {file: SKILL.md, section: 4. Balance the juice}
+  - phrase: "juice tier hierarchy, frequency budget and accessibility options"
+    when: "the proposals need tiers, a frequency budget, readability or comfort and accessibility rules"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Balance the juice}
+  - phrase: "juice report path and its 6 sections"
+    when: "the report needs its default path ai_docs/juice/<YYYY-MM-DD>-<slug>.md or its section order"
+    depth: 1
+    source: {file: SKILL.md, section: Output}
 skill_links:
   - type: composes_with
     target: godot-tween-animation
@@ -78,8 +86,8 @@ scenes:
     steps:
       - id: identify-input
         when: "the task names a codebase, a design document, captures or a build"
-        do: "Classify the input. For a codebase find the engine, the tick rate and where input, hits, pickups, jumps and deaths resolve. For a design document mark every ungrounded value as an assumption. For captures or a build watch the impact frame and the 10 frames after it."
-        check: "the notes name the input type and the tick rate, or state that the tick rate is unknown"
+        do: "Classify the input. For a codebase find the engine, the tick rate and where input, hits, pickups, jumps and deaths resolve. For a design document mark every ungrounded value as an assumption. For captures or a build watch the impact frame and the 10 frames after it. With no known tick rate, give each value at 60 FPS with its milliseconds and write 'tick rate assumed 60 FPS'."
+        check: "the notes name the input type and the tick rate, or 'tick rate assumed 60 FPS'"
         source: {file: SKILL.md, section: 1. Find out what you were given}
       - id: read-tone
         when: "the input type is known"
@@ -137,10 +145,10 @@ scenes:
     steps:
       - id: check-rules
         when: "the report is written"
-        do: "Confirm that the report is the only file written and that every assumed or unchecked value is marked as such. Where a starting value differs from the numbers in the skill, say which and why."
-        check: "git status shows only the report path as new or changed, and each assumed value carries a mark"
+        do: "Read the report back: the 6 sections exist in order and each idea has the 7 fields of step 5. Confirm that the report is the only file written and that every assumed or unchecked value is marked as such. Where a starting value differs from the numbers in the skill, say which and why."
+        check: "the report has the 6 sections in order and 7 fields per idea, git status shows only the report path as new or changed, and each assumed value carries a mark"
         needs: [write-report]
-        source: {file: SKILL.md, section: Rules}
+        source: {file: SKILL.md, section: [Output, Rules]}
   - id: finalize
     type: FINALIZE
     goal: "Hand back the report path."

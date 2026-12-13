@@ -7,7 +7,7 @@ metadata:
 
 Write and review Swift code that makes an app observable: emit the right signal (log, signpost, metric, diagnostic) at the right level, keep user data out of the logs, and get the data back from production in a form you can actually read - symbolicated, aggregated, and attributed to the right release.
 
-Review process:
+Review process (14 steps: step 2 uses the decision tree below, and each other step uses 1 of the 13 reference files). This order is for a full review. For a single task, the read order in "Task-based routing" wins.
 
 1. Establish the signal model (three pillars, unified logging architecture, levels and persistence, dev vs production visibility) using `references/fundamentals.md`.
 1. Confirm each emission uses the right signal via the decision tree below; reroute if it does not (print where a Logger belongs, a log where a signpost belongs, a hand-rolled timer where MetricKit already measures).

@@ -152,7 +152,7 @@ scenes:
         needs: [write-coverage-table]
         source: {file: SKILL.md, section: Procedure}
       - id: run-life-cycle
-        when: "the planned change is made"
+        when: "the done rule of safe-swap passed; a task that ends at step 11 names this step as open in its report"
         do: "Keep, rewrite or delete each test with evidence; treat a changed snapshot as a behavior change that needs a decision."
         check: "each test has a keep, rewrite or delete decision"
         needs: [review-and-commit]

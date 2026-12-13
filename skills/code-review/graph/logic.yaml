@@ -43,7 +43,7 @@ skill_links:
   - type: composes_with
     target: security-review
     when: ["the diff touches authentication, secrets, input handling or other trust boundaries"]
-    reason: "security-review gives the depth on security defects that code-review only assesses in proportion."
+    reason: "security-review gives the depth on security defects; code-review reports the defects it finds and asks the orchestrator for a security-review pass, as step 3 of SKILL.md says."
   - type: composes_with
     target: test-oracle-audit
     when: ["the diff adds or changes tests that may not detect the behavior"]
@@ -64,7 +64,7 @@ scenes:
     steps:
       - id: establish-scope
         when: "the review starts"
-        do: "Establish the requested base and head, staged diff or working-tree scope. Inspect repository status and the actual diff. Use a verified default branch or merge base when needed."
+        do: "Establish the requested base and head, staged diff or working-tree scope. Inspect repository status and the actual diff. When the brief names no base, verify the default branch with git symbolic-ref refs/remotes/origin/HEAD or gh repo view --json defaultBranchRef, review from git merge-base HEAD <default>, and record the base."
         check: "the notes name the base, the head or the scope and the diff was read"
         source: {file: SKILL.md, section: "Code Review"}
   - id: gather
@@ -112,7 +112,7 @@ scenes:
     steps:
       - id: present-findings
         when: "the checks are done"
-        do: "Present findings by severity, each with a concise title, current file:line, trigger, impact and suggested correction. Separate confirmed findings from questions and from checks that could not run. Add strengths or grades only if useful or requested."
+        do: "Present findings by severity, Critical first, on the scale Critical (wrong result, data loss or a reachable security hole), Important (a defect with a plausible trigger or a missing test for changed behavior) and Minor (maintainability, no wrong result); give each a concise title, current file:line, trigger, impact and suggested correction. Separate confirmed findings from questions and from checks that could not run. Add strengths or grades only if useful or requested."
         check: "every finding has the 5 fields and the confirmed findings are separate from the questions"
         needs: [reproduce-suspects]
         source: {file: SKILL.md, section: "Code Review"}

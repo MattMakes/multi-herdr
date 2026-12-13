@@ -27,30 +27,34 @@ triggers:
     when: "the page kind is pricing or waitlist"
     depth: 1
     source: {file: SKILL.md, section: When to use}
+  - phrase: "dashboard, app screen, multi-step form or docs site"
+    when: "the page is not a landing page and only steps 1, 2, 4, 6, 8 and 9 apply"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
   - phrase: "page pattern and section order"
     when: "the page needs a pattern and a job for each section"
     depth: 1
-    source: {file: references/sections.md, section: Page patterns}
+    source: {file: references/sections.md, section: 2. Page patterns}
   - phrase: "headline and CTA formula"
     when: "the visible strings are written or audited before styling"
     depth: 1
-    source: {file: references/copy.md, section: Headline formulas}
+    source: {file: references/copy.md, section: 2. Headline formulas}
   - phrase: "banner sizes for social or ad canvases"
     when: "the task needs a banner at a fixed canvas size"
     depth: 2
-    source: {file: references/hero.md, section: Banners}
+    source: {file: references/hero.md, section: 5. Banners}
   - phrase: "LCP, CLS and page weight budget"
     when: "the page adds images, fonts, video or scripts, or a performance gap is reported"
     depth: 1
-    source: {file: references/performance-budget.md, section: Targets}
+    source: {file: references/performance-budget.md, section: 1. Targets}
   - phrase: "screenshots at 390, 768 and 1440 px with a scored rubric"
     when: "the page needs a generate-then-review loop with evidence"
     depth: 1
-    source: {file: references/review-loop.md, section: One review round}
+    source: {file: references/review-loop.md, section: 2. One review round}
   - phrase: "request a separate critic worker"
     when: "the page is high stakes, 2 rounds did not pass, or the brief asks for an independent review"
     depth: 2
-    source: {file: references/review-loop.md, section: Asking for a separate critic}
+    source: {file: references/review-loop.md, section: 6. Asking for a separate critic}
 skill_links:
   - type: composes_with
     target: ui-taste
@@ -108,13 +112,13 @@ scenes:
         do: "Load references/sections.md, pick 1 page pattern and map each section to 1 job."
         check: "every section has a job, no 2 sections share a job, and the page has at least 4 layout families"
         needs: [message-hierarchy]
-        source: {file: references/sections.md, section: Page patterns}
+        source: {file: references/sections.md, section: 2. Page patterns}
       - id: direction-note
         when: "the first draft is about to start"
         do: "Write the 3-paragraph direction note: vision and atmosphere, type motion and narrative arc, reference qualities."
         check: "the direction note exists in the notes"
         needs: [brief-read]
-        source: {file: references/review-loop.md, section: Before the first draft}
+        source: {file: references/review-loop.md, section: "1. Before the first draft: the direction note"}
   - id: acquire
     type: ACQUIRE
     goal: "Collect the facts the page may use."
@@ -140,13 +144,13 @@ scenes:
         do: "Load references/copy.md and write every visible string before styling."
         check: "the copy self-audit in copy.md passes and zero invented numbers, names or logos remain without a TODO marker"
         needs: [page-pattern]
-        source: {file: references/copy.md, section: Copy self-audit}
+        source: {file: references/copy.md, section: 8. Copy self-audit (do this before styling and again before handoff)}
       - id: direct-hero
         when: "the copy is written"
         do: "Load references/hero.md, pick a hero paradigm and a real visual (supplied asset, generated image, real product UI or a labeled placeholder slot with the exact aspect ratio)."
         check: "the hero fits the first viewport at 390 px and 1440 px with the CTA visible"
         needs: [write-copy]
-        source: {file: references/hero.md, section: Hero hard rules}
+        source: {file: references/hero.md, section: 1. Hero hard rules (checkable)}
       - id: direct-banner
         when: "the task includes a website, social or ad banner"
         do: "Follow the banner workflow, rules and canvas sizes in references/hero.md."
@@ -154,7 +158,7 @@ scenes:
         needs: [direct-hero]
         optional: true
         report_skip_reason: true
-        source: {file: references/hero.md, section: Banners}
+        source: {file: references/hero.md, section: 5. Banners}
   - id: build
     type: ACT
     goal: "Build the page mobile first within the budgets."
@@ -164,9 +168,9 @@ scenes:
       - id: build-mobile-first
         when: "the copy and hero direction exist"
         do: "Build in the project stack (or 1 self-contained index.html), set design tokens once, declare the below-768 px layout of every multi-column section, and load references/performance-budget.md before adding images, fonts, video or scripts."
-        check: "the page renders with no console errors and no horizontal scroll at 320 px"
+        check: "the page renders with no console errors and no horizontal scroll at 320 px; for 1 self-contained index.html, its gzip size plus its assets is measured against the first-load budget"
         needs: [direct-hero]
-        source: {file: references/performance-budget.md, section: Responsive rules}
+        source: {file: references/performance-budget.md, section: 2. Responsive rules}
       - id: add-motion
         when: "1 orchestrated entrance or 1 scroll device adds value"
         do: "Add motion last, native CSS first; use transform and opacity only and stop all motion under prefers-reduced-motion: reduce."
@@ -186,20 +190,20 @@ scenes:
         do: "Load references/review-loop.md and capture screenshots at 390, 768 and 1440 px, plus a reduced-motion pass, with the harness browser tool or the Playwright setup of the project."
         check: "3 screenshots exist, 1 per width"
         needs: [build-mobile-first]
-        source: {file: references/review-loop.md, section: One review round}
+        source: {file: references/review-loop.md, section: 2. One review round}
       - id: score-and-fix
         when: "the screenshots exist"
         do: "Critique the screenshots against the direction note, score the rubric, fix the cause of each failure and repeat for at most 3 rounds."
         check: "the final screenshots and the scored rubric exist, and no item fails or the remaining items are listed"
         needs: [capture-screenshots, direction-note]
         report_skip_reason: true
-        source: {file: references/review-loop.md, section: Rubric}
+        source: {file: references/review-loop.md, section: 3. Rubric}
       - id: measure-budgets
         when: "the rubric is scored"
         do: "Measure LCP, CLS and page weight with the snippets in review-loop.md and compare them with the budgets."
         check: "each budget is met or the gap is recorded"
         needs: [capture-screenshots]
-        source: {file: references/performance-budget.md, section: How to measure}
+        source: {file: references/performance-budget.md, section: 7. How to measure}
   - id: recover
     type: RECOVER
     goal: "Get an independent critique when self-review did not converge."
@@ -213,7 +217,7 @@ scenes:
         needs: [score-and-fix]
         optional: true
         report_skip_reason: true
-        source: {file: references/review-loop.md, section: Asking for a separate critic}
+        source: {file: references/review-loop.md, section: 6. Asking for a separate critic}
   - id: finalize
     type: FINALIZE
     goal: "Report the result and what the owner must supply."

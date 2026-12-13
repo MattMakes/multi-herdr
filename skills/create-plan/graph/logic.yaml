@@ -122,7 +122,7 @@ scenes:
     steps:
       - id: review-against-source
         when: "the plan is written and before implementation starts"
-        do: "Review the plan against the source: paths exist, commands run and interfaces match."
+        do: "Review the plan against the source: check each path with git ls-files or mark it new, and find each verification command as a recipe, script or test target in the justfile, Makefile, package.json, Cargo.toml or CI file; fix each miss."
         check: "each path in the plan exists and each verification command is valid for the repository"
         needs: [map-acceptance]
         report_skip_reason: true
@@ -148,7 +148,7 @@ scenes:
     steps:
       - id: save-plan
         when: "the plan is reviewed"
-        do: "Save the plan to the assigned path or ai_docs/plans/YYYY-MM-DD-topic-plan.md and end it with verification coverage, dependencies, open decisions and explicit completion criteria."
+        do: "Save the plan to the path that the brief assigns, or to ai_docs/plans/YYYY-MM-DD-topic-plan.md only when the brief assigns no path, and end it with verification coverage, dependencies, open decisions and explicit completion criteria."
         check: "the plan file exists at the path and holds the 4 closing sections"
         needs: [review-against-source]
         source: {file: SKILL.md, section: Create Plan}

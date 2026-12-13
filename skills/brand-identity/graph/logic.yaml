@@ -165,9 +165,9 @@ scenes:
     exit_conditions: ["a findings table exists, most severe first"]
     steps:
       - id: audit-consistency
-        when: "the task asks to review a surface against the guidelines"
-        do: "Check each surface with the consistency checklist (visual, verbal, channels) in references/guidelines-template.md."
-        check: "a findings table with surface, rule, issue, fix and severity, most severe first"
+        when: "only when the brief asks for a review or for approval of an asset; skip it otherwise"
+        do: "Check each surface with the consistency checklist (visual, verbal, channels) in references/guidelines-template.md; for an asset about to ship, also run the approval readiness checklist (purpose, accessibility, technical, legal)."
+        check: "a findings table with surface, rule, issue, fix and severity, most severe first, and an approval line for each asset that ships"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
@@ -198,11 +198,11 @@ scenes:
     steps:
       - id: report-output
         when: "the requested output is done"
-        do: "Report the guidelines path or the findings table, the open TODO(owner) placeholders and every assumption to the orchestrator; sign-off by people happens outside the session."
-        check: "the report names the file path or findings table, the placeholders and the assumptions"
+        do: "Report the guidelines path or the findings table, the open TODO(owner) placeholders, every assumption and the open work (including work of an absent design-imagery, design-system or art-direction skill) to the orchestrator; sign-off by people happens outside the session."
+        check: "the report names the file path or findings table, the placeholders, the assumptions and the open work, or says none"
         needs: [review-checklist]
         report_skip_reason: true
-        source: {file: references/guidelines-template.md, section: Approval readiness (before an asset ships)}
+        source: {file: SKILL.md, section: Workflow}
 findings:
   - code: unannounced_branch
     severity: low

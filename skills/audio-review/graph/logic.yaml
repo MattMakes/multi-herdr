@@ -146,6 +146,18 @@ scenes:
         needs: [write-review]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 5: write the review file"}
+  - id: report
+    type: FINALIZE
+    goal: "Report the review path and the verdict."
+    entry_conditions: ["the review file is read back"]
+    exit_conditions: ["the requester holds the path, the VERDICT line and the BLOCKER count"]
+    steps:
+      - id: report-verdict
+        when: "the review file is read back"
+        do: "Report the review file path, the VERDICT line and the count of BLOCKER lines: in a fleet run with horch done, in a plain session in the reply."
+        check: "the horch done message or the reply holds the path, the VERDICT line and the BLOCKER count"
+        needs: [read-back]
+        source: {file: SKILL.md, section: "Step 6: report"}
 findings:
   - code: missing_finalize
     severity: low

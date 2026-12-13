@@ -41,7 +41,7 @@ triggers:
 skill_links:
   - type: composes_with
     target: complexity-sweep
-    reason: "complexity-sweep produces the findings that code-analysis interprets and the refactor that follows."
+    reason: "complexity-sweep names the code shape that clears each metric and the forbidden moves; code-analysis measures the scope, finds the cause of each flagged function and reports or plans the refactor. SKILL.md states this boundary."
   - type: composes_with
     target: tdd
     when: ["a refactor is authorized and the flagged function lacks a test"]
@@ -146,8 +146,8 @@ scenes:
     steps:
       - id: write-report
         when: "the analysis is complete"
-        do: "Report file:line, function, measured value and threshold, concrete cause, behavioral constraints and a targeted refactoring recommendation, and save the report at the assigned path or ai_docs/reviews/code-analysis.md."
-        check: "the report file exists and each finding has all 6 fields"
+        do: "Report file:line, function, measured value and threshold, concrete cause, behavioral constraints and a targeted refactoring recommendation, and save the report at the assigned path or ai_docs/reviews/code-analysis.md; read the saved file back."
+        check: "the report file exists, each finding has all 6 fields, and each diagnostic has a finding or a line that says why it was dropped"
         needs: [group-and-read]
         source: {file: SKILL.md, section: Code Analysis}
       - id: escalate-blocker

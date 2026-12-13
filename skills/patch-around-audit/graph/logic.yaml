@@ -147,7 +147,7 @@ scenes:
     steps:
       - id: write-report
         when: "the verdicts are known"
-        do: "Write the report to the path the task names or ai_docs/reviews/patch-around-audit.md, or give it as the reply when files cannot be written; put the counts and the Decisions needed on top, then sites worst first, checked and left alone, and method."
+        do: "Write the report to the path the task names or ai_docs/reviews/patch-around-audit.md (create the folder when it is missing), or give it as the reply when files cannot be written or the instruction files forbid that folder; put the counts and the Decisions needed on top, then sites worst first, checked and left alone, and method."
         check: "the report follows the template and each site carries evidence a reader can open"
         needs: [give-verdict]
         source: {file: SKILL.md, section: 4. Write the report}
@@ -167,7 +167,7 @@ scenes:
     steps:
       - id: write-contract
         when: "fix mode is chosen and the site has verdict stale comment or patched-around core, or the operator answered a superseded or unknown site"
-        do: "Write the contract in 1 to 3 sentences with its source."
+        do: "Write the contract in 1 to 3 sentences with its source; for a superseded or unknown site, quote the operator answer from its horch message as the source."
         check: "the contract text and its source are in the notes"
         needs: [give-verdict]
         optional: true
@@ -216,7 +216,7 @@ scenes:
         source: {file: SKILL.md, section: Fix a site}
       - id: run-checklist
         when: "the report or the fix is ready"
-        do: "Check that each site has a quoted anchor, claim and patches with commits, that each true-now is marked checked or inferred, and that audit mode edited no code."
+        do: "Check that each site has a quoted anchor, claim and patches with commits, that grep -nF finds each quoted anchor at its path:line, that each true-now is marked checked or inferred, and that audit mode edited no code."
         check: "each box of the Checklist is true"
         needs: [write-report]
         source: {file: SKILL.md, section: Checklist}

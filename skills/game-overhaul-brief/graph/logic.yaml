@@ -153,7 +153,7 @@ scenes:
     steps:
       - id: queue-3-reviews
         when: "the brief is written"
-        do: "Queue the 3 reviews at once with addictive-game-design-reviewer or opus, godot-tech-lead and researcher; the reviews edit no game file."
+        do: "Queue the 3 reviews at once with addictive-game-design-reviewer or opus, godot-tech-lead (ue-tech-lead for Unreal, opus for another engine) and researcher; the reviews edit no game file."
         check: "test -s passes for review/gameplay.md, review/gaps.md and review/fun.md"
         needs: [copy-brief-template]
         source: {file: SKILL.md, section: "Stage 1: review of the built game"}
@@ -165,7 +165,7 @@ scenes:
     steps:
       - id: queue-design-files
         when: "the 3 reviews exist"
-        do: "Queue juice, look (when Q1 changes it) and sound (when the brief names it) at once with the 3 reviews as inputs."
+        do: "Queue juice, look (when the brief's look line is yes) and sound (when the brief's sound line is yes) at once with the 3 reviews as inputs."
         check: "test -s passes for design/juice.md and each other design file the brief requires"
         needs: [queue-3-reviews]
         source: {file: SKILL.md, section: "Stage 2: design"}
@@ -177,7 +177,7 @@ scenes:
         source: {file: SKILL.md, section: "Stage 2: design"}
       - id: send-to-council
         when: "a problem has no settled direction"
-        do: "Send the problem to the creative council (orchestrate section 10)."
+        do: "Send the problem to the creative council (orchestrate section 10, Creative work)."
         check: "the council result is in the spec or in decisions.md"
         needs: [queue-design-files]
         optional: true

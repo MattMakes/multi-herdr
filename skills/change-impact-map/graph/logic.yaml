@@ -101,7 +101,7 @@ scenes:
         do: "Write 1 line per arrow as source -> target [channel], ending each chain at an exit or a test point."
         check: "each change point is the source of a line and each chain ends"
         needs: [find-effects]
-        source: {file: references/effect-analysis.md, section: "4"}
+        source: {file: references/effect-analysis.md, section: "4. The effect sketch as text (WELC ch 11)"}
   - id: plan-tests
     type: REASON
     goal: "Choose test points and rank the effects."

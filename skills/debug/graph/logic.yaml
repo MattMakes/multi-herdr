@@ -27,7 +27,7 @@ triggers:
     depth: 0
     source: {file: SKILL.md}
   - phrase: "repeated unsuccessful fixes"
-    when: "2 or more fixes failed and patches stack up"
+    when: "3 fixes did not remove the failure and patches stack up"
     depth: 1
     source: {file: SKILL.md, section: Debug}
   - phrase: "timing or flaky failure that sleeps seem to fix"
@@ -137,7 +137,7 @@ scenes:
     exit_conditions: ["the orchestrator holds the evidence and the needed decision, or the limits of the knowledge are stated"]
     steps:
       - id: reassess-and-escalate
-        when: "repeated fixes failed or a material ambiguity blocks the work"
+        when: "3 fixes did not remove the failure, or a material ambiguity blocks the work"
         do: "Stop patching; reassess the hypothesis, shared state and architecture; send horch tell orchestrator with the evidence, failed attempts and the decision or access required, and continue work that does not depend on the answer; if messaging fails, record the blocker in the worker result."
         check: "the orchestrator message or worker result names the evidence, the failed attempts and the decision needed"
         optional: true
@@ -162,16 +162,4 @@ scenes:
         needs: [rerun-reproduction]
         report_skip_reason: true
         source: {file: SKILL.md, section: Debug}
-findings:
-  - code: untriggered_step
-    severity: low
-    detail: "The skill gives no threshold for repeated unsuccessful fixes; the stuck scene starts at an unstated count."
-    target: reassess-and-escalate
-  - code: missing_finalize
-    severity: low
-    detail: "The final report is described only in the external-cause paragraph; the numbered steps end at the rerun and do not name the report."
-    target: report-root-cause
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the escalation to the orchestrator after repeated failed fixes."
-    target: reassess-and-escalate
+findings: []

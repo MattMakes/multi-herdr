@@ -45,7 +45,7 @@ triggers:
 skill_links:
   - type: similar_to
     target: brainstorm
-    reason: "both explore approaches before building; brainstorm shapes a design with the requester, decision-options returns a tagged menu and changes nothing."
+    reason: "both explore approaches before building; brainstorm writes a design once the direction is chosen, decision-options returns a tagged menu so the requester can choose, and changes nothing. SKILL.md says when to use each."
   - type: composes_with
     target: grill
     reason: "grill stress-tests the plan after the requester picks an option."
@@ -113,7 +113,7 @@ scenes:
         do: "Read the draft against references/checklist.md and fix each item that is no."
         check: "all 15 checklist items are yes"
         needs: [state-most-correct]
-        source: {file: references/checklist.md}
+        source: {file: SKILL.md, section: 5. Stop}
   - id: stop
     type: FINALIZE
     goal: "Hand the choice back and wait."
@@ -122,7 +122,7 @@ scenes:
     steps:
       - id: ask-and-wait
         when: "the checklist passes"
-        do: "End the reply with 'Which option do you want?' In a fleet, send the reply to the orchestrator and wait. Start no building, even after advance permission."
+        do: "End the reply with 'Which option do you want?' In a fleet, send the reply with horch tell orchestrator and end the turn; the answer arrives as a message. Start no building, even after advance permission."
         check: "the reply closes with the question and no file, branch, commit or issue was changed"
         needs: [run-checklist]
         source: {file: SKILL.md, section: 5. Stop}

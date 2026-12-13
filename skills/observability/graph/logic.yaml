@@ -132,7 +132,7 @@ topics:
   - id: review-order
     title: "Review process"
     triggers: ["review observability code", "load only the relevant reference files", "signal model"]
-    summary: "14 ordered checks from the signal model through Logger, log retrieval, signposts, MetricKit, crashes, symbolication, pipeline, network and SDKs."
+    summary: "14 ordered checks for a full review: step 2 uses the decision tree and each other step uses 1 of the 13 reference files, from the signal model through Logger, log retrieval, signposts, MetricKit, crashes, symbolication, pipeline, network, SDKs and anti-patterns. For a single task the task-based routing order wins."
     source: {file: SKILL.md}
   - id: task-routing
     title: "Task-based routing"

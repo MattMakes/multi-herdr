@@ -51,8 +51,8 @@ that the matter is external to the project.
 
 ## Rejecting
 
-1. Undo the whole pass: restore the files of the scope to the state you
-   noted before the pass.
+1. Undo the whole pass: restore the files of the scope to the undo point
+   that section 2 of the skill records (`git restore --source=<id>`).
 2. Ask for the pass again, 1 time, and state the failure in a sentence
    (for example: "the last pass renamed a function; change comments only").
 3. Audit the second result with the same checklist.

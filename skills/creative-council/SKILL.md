@@ -16,6 +16,13 @@ do not. Every rule below protects that.
 Your plan file says which job you have: **diverge** (you have a letter: A, B
 or C) or **combine**.
 
+- A diverge plan with no letter: send 1 `QUESTION:` that asks for the letter,
+  write to `design-X.md`, and name that path in `horch done`. The
+  orchestrator renames the file.
+- A combine plan with only 1 design: send 1 `QUESTION:` that says so, then
+  write `combined.md` from that design. The Map has 1 row, "Where they agree"
+  says "only 1 design", and every part has that design's letter.
+
 ## Rules for every seat
 
 - **Independence.** Never open another seat's design (a `design-*.md` that
@@ -56,8 +63,9 @@ or C) or **combine**.
 6. **Attack** it. Name the cheapest test that would kill it (a prototype, a
    measurement, a question to a user) and the result that would kill it.
    List the risks, and your confidence (low, medium or high) with 1 reason.
-7. **Write** the file below. Then run `horch done` with the path and 3
-   lines: the direction you chose, the boldest idea, the kill test.
+7. **Write** the file below. Check it: the 9 headings of the template, in
+   order, and fewer than 300 lines (`wc -l`). Then run `horch done` with the
+   path and 3 lines: the direction you chose, the boldest idea, the kill test.
 
 ### The design file: `ai_docs/designs/<slug>/design-<letter>.md`
 
@@ -98,8 +106,9 @@ wrote which; do not try to find out.
 6. **Build** 1 combined design from the strongest parts. Every part names
    its source: `[A]`, `[B+C]`, or `[new]` for what you add to join them.
    The parts must fit together; a list of good parts is not a design.
-7. **Write** the file below. Then run `horch done` with the path, the
-   answer in 3 lines, and the operator choices.
+7. **Write** the file below. Check that it has the 9 headings of the
+   template, in order. Then run `horch done` with the path, the answer in 3
+   lines, and the operator choices.
 
 ### The combined file: `ai_docs/designs/<slug>/combined.md`
 

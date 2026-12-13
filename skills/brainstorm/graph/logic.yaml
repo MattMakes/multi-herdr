@@ -101,7 +101,7 @@ scenes:
     exit_conditions: ["preservation items are recorded and each material unknown is resolved or reported"]
     steps:
       - id: record-preservation
-        when: "the design changes existing code"
+        when: "the path is a refactor, rewrite or migration, or the feature changes existing code; skip and say so for a feature that changes no existing code"
         do: "Record validation and errors, public contracts, domain defaults, concurrency and locking, retries, events, serialization and cache behavior; map abstractions to implementations and registration sites; record credential sources and rotation needs without secret values."
         check: "the preservation table has a row for each listed topic or says it does not apply"
         needs: [compare-approaches]
@@ -135,8 +135,8 @@ scenes:
     steps:
       - id: check-plannable
         when: "the design file is written"
-        do: "Read the design as the implementation planner and confirm that no contract, default or acceptance result needs a guess."
-        check: "each contract and acceptance check in the design states an observable result"
+        do: "Read the written file back; confirm it exists at the path and holds each part of step 6; read it as the implementation planner and fix each contract, default or acceptance result that needs a guess."
+        check: "the file exists, holds all 7 parts, and each contract and acceptance check states an observable result"
         needs: [write-design-file]
         report_skip_reason: true
         source: {file: SKILL.md, section: Brainstorm}

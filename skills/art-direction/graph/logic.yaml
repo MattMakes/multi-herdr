@@ -119,7 +119,7 @@ scenes:
     steps:
       - id: choose-direction
         when: "the shell-ban list exists"
-        do: "Shortlist 2 or 3 catalog entries, answer the 3 questions for each, pick 1, and load only its file from references/directions/; break a tie by a stable hash of the project name."
+        do: "Shortlist 2 or 3 catalog entries, answer the 3 questions for each, pick 1, and load only its file from references/directions/; break a tie by sorting the tied file names and taking index (first number of printf '%s' '<project name>' | cksum) mod (count of tied entries), from 0."
         check: "the choice is stated in 1 sentence that names a concrete visual quality"
         needs: [audit-prior-work]
         source: {file: SKILL.md, section: Workflow}
@@ -156,7 +156,7 @@ scenes:
         needs: [storyboard-pages]
         source: {file: SKILL.md, section: Workflow}
       - id: build-pencil-mockups
-        when: "a Pencil tool is available and the brief asks for mockups"
+        when: "a Pencil tool is in the tool list and the brief asks for mockups; with no tool, or when get_editor_state fails, write the reason in the contract and the report and skip"
         do: "Open the .pen file, load the contract tokens as variables, and build screens at 1440 and 390 width with a screenshot after each major step."
         check: "get_variables returns every contract token and a screenshot of each screen matches its storyboard shot"
         needs: [write-contract]
@@ -170,7 +170,7 @@ scenes:
     exit_conditions: ["each finding names the contract rule it breaks with evidence"]
     steps:
       - id: review-against-contract
-        when: "a build is ready"
+        when: "the orchestrator or the builder sends a horch tell message that names a ready page and its URL or path"
         do: "Run the review checklist and the contract checks on the build; record each approved deviation in the change log and reject unrecorded ones."
         check: "each finding names the broken contract rule with a screenshot, a measurement or a search result"
         needs: [write-contract]
@@ -197,6 +197,13 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: references/direction-contract-template.md, section: Filling rules}
+      - id: rerun-failed-check
+        when: "a token, storyboard or contract check fails"
+        do: "Go back to the step that owns the check, change the token, the storyboard or the contract, and run the same check again before the next step starts."
+        check: "the failed check passes on its rerun"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
   - id: finalize
     type: FINALIZE
     goal: "Hand the contract to the orchestrator."

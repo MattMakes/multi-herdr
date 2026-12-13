@@ -97,7 +97,7 @@ scenes:
     steps:
       - id: gather-inputs
         when: "an architecture review starts"
-        do: "Identify the change (`git diff <base>...HEAD`, PR or design file), any governing plan, and surrounding modules, callers, tests, architecture docs, ADRs, layout rules and architecture tests."
+        do: "Identify the change (`git diff <base>...HEAD`, PR or design file), any governing plan, and surrounding modules, callers, tests, architecture docs (docs/, ADRs, AGENTS.md, CLAUDE.md), layout rules and architecture tests; when a named base ref, design file or plan is missing, send horch tell orchestrator a QUESTION, review what exists, and mark plan conformance not checked."
         check: "the change scope, optional plan path and surrounding architecture docs or tests are listed before reading the diff"
         source: {file: SKILL.md, section: Inputs}
       - id: learn-intended-structure
@@ -176,7 +176,7 @@ scenes:
     steps:
       - id: draft-report
         when: "findings are ranked"
-        do: "Format each finding with severity, Where, What, Permits, Instead (direction only, not a patch) and Evidence (`checked`/`inferred`), populate the report template, route out-of-scope style/bug/metric/security items in 1 line each, or state a 1-sentence `sound` verdict when empty."
+        do: "Format each finding with severity, Where, What, Permits, Instead (direction only, not a patch) and Evidence (`checked`/`inferred`), populate the report template, route out-of-scope style/bug/metric/security items in 1 line each, or, when empty, give a 1-sentence `sound` Verdict, keep Intended structure and Dependency changes, and write none under Findings."
         check: "the report uses the template sections, gives directional `Instead` guidance rather than patches, and includes no style or formatting findings unless a name lies about a contract"
         needs: [rank-findings]
         source: {file: SKILL.md, section: Report template}
@@ -201,8 +201,8 @@ scenes:
     steps:
       - id: deliver-report
         when: "the review checklist passes"
-        do: "Write the report to the path named in the task, or return it directly in `DONE:` if it is short; make no code edits."
-        check: "the task-named report file exists with the complete report, or the short report is returned in `DONE:`"
+        do: "Write the report to the path named in the task; with no path, return a report of 40 lines or fewer in `DONE:` and write a longer one to ai_docs/reviews/architecture-review.md; make no code edits."
+        check: "the report file exists at the task path or at ai_docs/reviews/architecture-review.md, or a report of 40 lines or fewer is returned in `DONE:`"
         needs: [verify-review-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}

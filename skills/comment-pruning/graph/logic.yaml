@@ -119,8 +119,8 @@ scenes:
         source: {file: SKILL.md, section: 1. Settle the scope}
       - id: note-undo-point
         when: "the scope is not empty"
-        do: "Note the commit or stash state before the pass starts."
-        check: "the notes name the commit or stash that restores the scope"
+        do: "Record git rev-parse HEAD; when scope files have uncommitted changes, record the id that git stash create prints; copy each untracked scope file to a scratch folder."
+        check: "the notes name the HEAD id, the stash id or 'no uncommitted changes', and the scratch copies of untracked scope files"
         needs: [settle-scope]
         source: {file: SKILL.md, section: 2. Hand the pruning pass to a second agent}
   - id: delegate
@@ -131,8 +131,8 @@ scenes:
     steps:
       - id: ask-for-pruner
         when: "an orchestrator exists"
-        do: "Send the orchestrator a message with the scope, the pointer to references/pruning-pass.md and a suggested size; do not restate the rules."
-        check: "the message holds the scope, the pointer and the size and no copy of the pruning rules"
+        do: "Run horch tell orchestrator with the scope, the command horch skills read comment-pruning references/pruning-pass.md and a suggested size; do not restate the rules."
+        check: "the message holds the scope, the horch skills read command and the size and no copy of the pruning rules"
         needs: [note-undo-point]
         optional: true
         report_skip_reason: true
@@ -187,7 +187,7 @@ scenes:
     steps:
       - id: undo-and-rerun
         when: "the first pass is rejected"
-        do: "Restore the scope to the noted state, ask for the pass once more and name the failure in 1 sentence, then audit the new result."
+        do: "Run git restore --source=<id> -- <scope files> with the recorded stash or HEAD id and copy the untracked files back, ask for the pass once more and name the failure in 1 sentence, then audit the new result."
         check: "git diff on the scope is empty before the rerun and the rerun count is 1"
         needs: [compare-report-and-diff]
         optional: true
@@ -223,7 +223,7 @@ scenes:
         source: {file: SKILL.md, section: 5. Fix what the accepted flags name}
       - id: offer-enforcement
         when: "a comment by a person forbids a change and is not about an external fact"
-        do: "Send the orchestrator 1 enforcement offer with the cheapest check, and wait for approve or decline; without an up-front approval treat it as declined."
+        do: "Send 1 enforcement offer with horch tell orchestrator, with the cheapest check, and wait for approve or decline; without an up-front approval treat it as declined."
         check: "each offer holds the comment, the constraint, the proposed check, the cost and the reply line"
         needs: [compare-report-and-diff]
         optional: true
@@ -252,9 +252,9 @@ scenes:
     exit_conditions: ["the linter and type checker ran on the scope"]
     steps:
       - id: run-linter-and-types
-        when: "the project has a linter or type checker"
-        do: "Run the linter and the type checker of the project on the scope; record each remaining failure as open work."
-        check: "each tool exits 0, or the report lists each failure under other open work"
+        when: "the flag fixes are done"
+        do: "When the project has a linter or type checker, run the linter and the type checker of the project on the scope; record each remaining failure as open work. Then read the final diff of the scope against the undo point and undo each hunk that is not a comment deletion of the accepted pass, a listed fix or an approved enforcement."
+        check: "each tool exits 0 or the report lists each failure under other open work, and every hunk of the final diff is a pass deletion, a listed fix or an approved enforcement"
         needs: [fix-flags]
         report_skip_reason: true
         source: {file: SKILL.md, section: 5. Fix what the accepted flags name}

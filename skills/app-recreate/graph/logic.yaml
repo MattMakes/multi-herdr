@@ -37,6 +37,10 @@ triggers:
     when: "a unit has an http test seam without replay none"
     depth: 1
     source: {file: SKILL.md, section: Observation}
+  - phrase: "observer runs of the outside app"
+    when: "the recreation needs behaviour evidence from runs of the outside app that an observer plans and the operator runs"
+    depth: 1
+    source: {file: SKILL.md, section: Observation}
   - phrase: "role-result exit 12 or a domain incident"
     when: "a role result does not pass its check"
     depth: 1

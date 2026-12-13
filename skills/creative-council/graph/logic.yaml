@@ -59,7 +59,7 @@ scenes:
     steps:
       - id: read-job
         when: "the seat starts"
-        do: "Read the plan file and name the job (diverge with letter A, B or C, or combine), the slug and the single output file."
+        do: "Read the plan file and name the job (diverge with letter A, B or C, or combine), the slug and the single output file; with no letter send 1 QUESTION and write design-X.md; with only 1 design to combine send 1 QUESTION and combine that design alone."
         check: "the job and the output path are stated in the notes"
         source: {file: SKILL.md, section: Creative Council}
       - id: keep-independence
@@ -137,7 +137,7 @@ scenes:
         do: "Write ai_docs/designs/<slug>/design-<letter>.md with the 9 sections of the template, under 300 lines; use .worktrees/_scratch/<slug>-<letter>/ for any experiment."
         check: "the file exists, has all 9 headings and is under 300 lines"
         needs: [attack]
-        source: {file: SKILL.md, section: The design file}
+        source: {file: SKILL.md, section: "The design file: `ai_docs/designs/<slug>/design-<letter>.md`"}
   - id: combine-read
     type: ACQUIRE
     goal: "Read every design in full before judging."
@@ -173,6 +173,7 @@ scenes:
         do: "Decide keep, adapt or drop for each, with a reason; do not average a bold idea into a safe one; keep it as an operator choice if you cannot decide."
         check: "each unique idea has a decision and a reason"
         needs: [map]
+        optional: true
         source: {file: SKILL.md, section: Combine}
       - id: conflicts
         when: "2 designs contradict"
@@ -199,7 +200,7 @@ scenes:
         do: "Write ai_docs/designs/<slug>/combined.md with the 9 sections of the template, with the answer in 5 lines."
         check: "the file exists and has all 9 headings"
         needs: [build-combined]
-        source: {file: SKILL.md, section: The combined file}
+        source: {file: SKILL.md, section: "The combined file: `ai_docs/designs/<slug>/combined.md`"}
   - id: finalize
     type: FINALIZE
     goal: "Report the result to the orchestrator."

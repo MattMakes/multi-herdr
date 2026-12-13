@@ -92,7 +92,7 @@ scenes:
       - id: use-scan-tools
         when: "the incremental-game-design skill is in the skill list and the game is a Godot project"
         do: "Run scripts/scan_godot.py of incremental-game-design and its timing scripts for the numbers of the map and the timeline."
-        check: "the scan output exists, or the notes mark each time as estimated"
+        check: "the scan output exists; for another engine or without the skill, the notes mark each hand-computed time as estimated"
         needs: [scope-input]
         optional: true
         report_skip_reason: true
@@ -178,7 +178,7 @@ scenes:
         check: "git status shows no change outside the report file, and no claim lacks a file and a line or an assumption note"
         needs: [write-report]
         report_skip_reason: true
-        source: {file: references/report-template.md, section: Rules of the report}
+        source: {file: SKILL.md, section: 7. Write the report}
   - id: finalize
     type: FINALIZE
     goal: "Reply with the result."

@@ -22,6 +22,10 @@ triggers:
     when: "the task asks for a handoff but names no output path"
     depth: 1
     source: {file: SKILL.md, section: Handoff}
+  - phrase: "resume from a handoff file"
+    when: "a successor starts from a handoff file and must check that the recorded state still holds before its first edit"
+    depth: 1
+    source: {file: SKILL.md, section: Handoff}
   - phrase: "concurrent work by another owner"
     when: "another worker owns or edits part of the work that the successor continues"
     depth: 1
@@ -100,8 +104,8 @@ scenes:
     steps:
       - id: write-file
         when: "the notes are complete"
-        do: "Write the assigned handoff path; with no assigned path write ai_docs/handoffs/<role>-whats-next.md, where role is $HORCH_ROLE, or orchestrator in the orchestrator pane."
-        check: "the file exists at the expected path"
+        do: "Write the assigned handoff path; with no assigned path write ai_docs/handoffs/<role>-whats-next.md, where role is $HORCH_ROLE, or orchestrator in the orchestrator pane. Use the 8 headings of step 7 in order, from First action to Checks before the first edit, and name under the last one the commands that show whether the recorded state still holds."
+        check: "the file exists at the expected path and holds the 8 headings in order"
         needs: [record-environment, preserve-failures]
         source: {file: SKILL.md, section: Handoff}
       - id: ask-orchestrator
@@ -120,7 +124,7 @@ scenes:
       - id: reread-against-workspace
         when: "the file is written"
         do: "Re-read the file against the actual workspace; make sure it states what to do first, what evidence to trust and what stays uncertain."
-        check: "the file names the first action, the trusted evidence and the open uncertainty, and each path exists"
+        check: "the file names the first action, the trusted evidence, the open uncertainty and the checks a successor runs before its first edit, and each path exists"
         needs: [write-file]
         source: {file: SKILL.md, section: Handoff}
   - id: recover-messaging
