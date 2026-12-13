@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ddd-understand
-source_digest: "sha256:f9042f18f0738251ead5502d3031134a4e8f24691b537f4fdb8913953c1575a6"
+source_digest: "sha256:425f31ad57204e615ee33cdd6a577318e12ee1cd8bd745d79bd0c77b0e3d667b"
 kind: workflow
 intent: >-
   Step 01 of the DDD chain. Create the ddd/ workspace and manifest with ddd
@@ -106,7 +106,7 @@ scenes:
         source: {file: SKILL.md, section: 2. Draft everything before showing anything}
       - id: record-auto-review
         when: "the draft is marked"
-        do: "Put each overturnable inference in assumptions[], each question in open_questions[], each disputable call in an open decisions[] entry, and keep conservative defaults."
+        do: "Put each overturnable inference in assumptions[], each question in open_questions[], each disputable call in an open decisions[] entry, keep conservative defaults, and keep the three checkpoint lines for the closing summary."
         check: "no question is sent to the operator and blocking is true only when the chain cannot proceed"
         needs: [mark-draft]
         source: {file: SKILL.md, section: 3. Review the draft}
@@ -158,8 +158,4 @@ scenes:
         check: "the summary names ddd-discover as the next step"
         needs: [mark-done]
         source: {file: SKILL.md, section: "4. Write, check, close"}
-findings:
-  - code: other
-    severity: low
-    detail: "The skill says auto mode always, yet keeps checkpoint wording for an interactive mode; a reader can expect checkpoint messages that auto mode folds into the summary."
-    target: record-auto-review
+findings: []

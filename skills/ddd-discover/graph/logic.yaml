@@ -87,6 +87,14 @@ scenes:
         check: "inputs[] names each file read"
         needs: [resolve-workspace]
         source: {file: SKILL.md, section: 1. Gather inputs before drafting}
+      - id: read-method-guide-depth
+        when: "depth is standard or deep, or something in the inputs feels off"
+        do: "Read method-guide sections 7 to 12 in addition to sections 1 to 6."
+        check: "the hotspot, scenario, read-model and auto-mode rules of sections 7 to 12 are known before the draft"
+        needs: [gather-inputs]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Requirements}
   - id: storm
     type: REASON
     goal: "Draft the storm with the 7 moves."
@@ -189,8 +197,4 @@ scenes:
         check: "the summary names ddd-decompose"
         needs: [mark-done]
         source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
-findings:
-  - code: other
-    severity: low
-    detail: "The skill references method-guide sections 7 to 12 only for standard or deep depth; the step graph cannot express a depth-conditional read."
-    target: harvest-events
+findings: []

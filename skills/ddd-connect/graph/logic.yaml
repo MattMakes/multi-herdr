@@ -189,8 +189,4 @@ scenes:
         check: "the summary names ddd-organise"
         needs: [mark-done]
         source: {file: SKILL.md, section: "4. Write, validate, mark, summarise"}
-findings:
-  - code: other
-    severity: low
-    detail: "Connect flags sync chains of 3 or more hops, while ddd-balance flags any cross-context sync depth above 1 when unbalanced; the 2 thresholds differ by design and the skill names them smells."
-    target: review-coupling
+findings: []

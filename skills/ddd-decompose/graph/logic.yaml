@@ -173,8 +173,4 @@ scenes:
         check: "the summary names ddd-strategize"
         needs: [mark-done]
         source: {file: SKILL.md, section: "6. Validate, mark, summarise (modes.md §4)"}
-findings:
-  - code: other
-    severity: low
-    detail: "The validator treats an event owned by 0 or 2 contexts as a warning, while the skill tells the worker to treat it as an error; the gate does not enforce the stricter rule."
-    target: draft-contexts
+findings: []

@@ -62,7 +62,7 @@ Write `<ddd-dir>/01-understand/understand.json` as soon as the draft exists (eve
 
 ### 3. Review the draft
 
-**Auto** (modes.md §3, with one override): no questions at all, and do **not** print the three checkpoints as separate messages — nobody reads them mid-run. Fold them into the closing summary as three lines (inputs read; mode/depth/scale/lifecycle and why; assumptions and questions recorded), optionally also as a `## 11. Run log` at the end of `understand.md`. Every inference a domain expert could overturn → `assumptions[]` with a confidence; every question you would have asked → `open_questions[]`. Mark a question `blocking: true` only when the chain literally cannot proceed without the answer (you cannot tell what the system is or who it is for); a choice between two plausible readings is a non-blocking question plus a conservative assumption. Conservative means: capabilities in the lower half of the depth's aim band (Method → Depth); the smaller scale target; `product`/`commodity` over `custom` for anything that is not the differentiator; `custom` over `genesis` when unsure.
+The mode is always auto (modes.md §3, with one override): no questions at all, and do **not** print the three checkpoints as separate messages — nobody reads them mid-run. Fold them into the closing summary as three lines (inputs read; mode/depth/scale/lifecycle and why; assumptions and questions recorded), optionally also as a `## 11. Run log` at the end of `understand.md`. Every inference a domain expert could overturn → `assumptions[]` with a confidence; every question you would have asked → `open_questions[]`. Mark a question `blocking: true` only when the chain literally cannot proceed without the answer (you cannot tell what the system is or who it is for); a choice between two plausible readings is a non-blocking question plus a conservative assumption. Conservative means: capabilities in the lower half of the depth's aim band (Method → Depth); the smaller scale target; `product`/`commodity` over `custom` for anything that is not the differentiator; `custom` over `genesis` when unsure.
 
 ### 4. Write, check, close
 
@@ -87,7 +87,7 @@ Write `<ddd-dir>/01-understand/understand.json` as soon as the draft exists (eve
    ddd mark --dir <ddd-dir> understand done --mode <mode>
    ```
 
-6. Closing summary (modes.md §4) — a reader who sees only this message can act on it: absolute paths written; in auto mode the three checkpoint lines from §3; 3–6 findings (headline goal with its number, primary actor and its impact, the capabilities and which are product/commodity, how many alternatives and which capability they contest hardest, lifecycle, scale target); the open questions (blocking ones quoted); the notes passed downstream (count, then one line each `N1 → discover, decompose (language): …`, or "none"); lint and validate result; and the next step: `ddd-discover` (the orchestrator queues it).
+6. Closing summary (modes.md §4) — a reader who sees only this message can act on it: absolute paths written; the three checkpoint lines from §3; 3–6 findings (headline goal with its number, primary actor and its impact, the capabilities and which are product/commodity, how many alternatives and which capability they contest hardest, lifecycle, scale target); the open questions (blocking ones quoted); the notes passed downstream (count, then one line each `N1 → discover, decompose (language): …`, or "none"); lint and validate result; and the next step: `ddd-discover` (the orchestrator queues it).
 
 ## Method
 

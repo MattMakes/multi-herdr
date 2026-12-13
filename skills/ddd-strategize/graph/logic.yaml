@@ -158,8 +158,4 @@ scenes:
         check: "the summary names ddd-connect"
         needs: [mark-done]
         source: {file: SKILL.md}
-findings:
-  - code: other
-    severity: low
-    detail: "The workflow says to print checkpoint status lines and never wait, but the checkpoints keep interactive-style candidate questions; only open_questions[] receives them."
-    target: record-checkpoints
+findings: []

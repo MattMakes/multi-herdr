@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ddd-balance
-source_digest: "sha256:12c9ad0cd6251ca91b25c973b5193e91243b1627db7fc71c7f433cabb54f9241"
+source_digest: "sha256:3b953ebfa85daed2a64dc5687c90a79c00ebc0b5a21e7342ee8240d069e30ce0"
 kind: workflow
 intent: >-
   Step 07 of the DDD chain. Rate every cross-context integration on strength,
@@ -99,7 +99,7 @@ scenes:
         source: {file: SKILL.md, section: "Run 1: design pass"}
       - id: recompute-followups
         when: "an entry changed"
-        do: "Recompute scores, distance_high, verdict and score, then add or remove the remedy, note N<n> and decision D<n> to match the verdict."
+        do: "Recompute scores, distance_high, verdict and score, take the verdict from the verdict rules and never from score, then add or remove the remedy, note N<n> and decision D<n> to match the verdict."
         check: "each unbalanced or volatile low-cohesion entry has a remedy, owner note and open decision"
         needs: [confirm-integrations-run1]
         source: {file: SKILL.md, section: "Run 1: design pass"}
@@ -165,8 +165,4 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Run 2: final pass"}
-findings:
-  - code: other
-    severity: low
-    detail: "The score formula strength x distance x volatility is a repository heuristic; the skill says to use it only for ordering, but the check command computes verdicts from thresholds, so a reader can confuse the two."
-    target: recompute-followups
+findings: []
