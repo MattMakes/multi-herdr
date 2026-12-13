@@ -73,10 +73,6 @@ skill_links:
     target: godot-save-load
     reason: "SKILL.md names it for the SaveManager autoload pattern that this skill only registers."
   - type: composes_with
-    target: godot-audio-system
-    when: ["the game plays music or sound and needs an AudioManager autoload"]
-    reason: "SKILL.md names it for the AudioManager autoload code that this skill only registers."
-  - type: composes_with
     target: godot-csharp-godot
     when: ["the project uses C#"]
     reason: "godot-csharp-godot owns C# patterns beyond the csproj, partial class and signal rules here."

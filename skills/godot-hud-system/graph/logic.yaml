@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-hud-system
-source_digest: "sha256:6376fedaeeaf0b732fd7a4ebd8190cbda3ae02e3152088c60ce681ad4b3ac842"
+source_digest: "sha256:72516a31d243337a3b2edd8e4b138918f6809ca49be7ef92ac03a4a00f44b774"
 kind: reference
 intent: >-
   Reference for in-game HUDs in Godot 4.3+ with GDScript and C#: CanvasLayer

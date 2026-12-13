@@ -99,9 +99,8 @@ skill_links:
     target: godot-testing
     when: ["the map contract test is added"]
     reason: "godot-testing runs the contract test of the sound map."
-  - type: composes_with
+  - type: similar_to
     target: godot-game-audio
-    when: ["the project already has the godot-game-audio generator and file report", "the played mix or music sets must be measured"]
     reason: "godot-game-audio owns the project audio pipeline (seeded generator, file report, played-mix measure, music sets); this skill owns the feedback rules and checks that pipeline's output against rules 2, 6, 7 and 11."
   - type: similar_to
     target: audio-review
