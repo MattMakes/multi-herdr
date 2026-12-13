@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-character-rigging
-source_digest: "sha256:1f9178d56ddc458ccbb202701ae4f87b6467ba3d804a6c86fa39943de0c0dd55"
+source_digest: "sha256:787d5eae9e8d8f630c3923a5553f5c80e48ef600ed3ba7fbdb3b2afca1ed3eec"
 kind: workflow
 intent: >-
   Prepare, rig, skin and validate Blender characters, including manual joint
@@ -151,10 +151,3 @@ scenes:
         check: "The saved artifact and target export contain the intended rig and animation."
         needs: [check-rig]
         source: {file: scripts/stress_poses.py}
-findings:
-  - code: other
-    severity: low
-    detail: "The skill says automatic heat switches to proxy when heat fails, but the script switches only when more than 2% of vertices remain unweighted."
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name envelope and empty binding methods or the stress action clear operation."

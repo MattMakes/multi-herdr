@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-asset-qa
-source_digest: "sha256:68c44ca9847a496d93dc68c1252e04015e0b9776fb3a462aec4a72fc46711ea1"
+source_digest: "sha256:d990e008e96c1f29f37ec8c27a1d8b6caf41726744c9e74d835465720b8071df"
 kind: procedure
 intent: >-
   Run the mandatory automated and visual QA gate on any created or edited
@@ -201,24 +201,3 @@ scenes:
         needs: [manual-visual-checks]
         report_skip_reason: true
         source: {file: SKILL.md, section: Procedure}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md describes the roblox profile as 'watertight', but PROFILES['roblox'] in scripts/qa_check.py sets bd='w' and nm='w' (warnings, not errors), so non-watertight meshes still return pass: true."
-    target: scripts/qa_check.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The front-matter description omits the 4 profiles (game, render, print, roblox 20k tri limit), tuning flags (--eps, --tol, --no-modifiers, --max-tris 300k skip fallback), back_to_back/enclosed/ground_z checks, live MCP look vs headless review_shots.py modes, and the manual visual/deformation checklist."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "scripts/qa_check.py supports --no-uv and enforces 0-1 UV bounds (uv_oob_pct > 0) exclusively on the roblox profile, neither of which is mentioned in SKILL.md or the script's Usage docstring."
-    target: scripts/qa_check.py
-  - code: other
-    severity: low
-    detail: "Unlike sibling blender-* skills, SKILL.md invokes scripts/qa_check.py and scripts/review_shots.py without naming blender-core or its run_in_blender.py / blender -b -P wrapper."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "In scripts/review_shots.py --mode wire, each mesh object's o.color is overwritten to (0.8, 0.8, 0.8, 1) and not saved or restored in the finally cleanup block."
-    target: scripts/review_shots.py

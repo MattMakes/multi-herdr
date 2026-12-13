@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-hardsurface-modeling
-source_digest: "sha256:ead5f6e64bb22a012fedb4abc7f44f739e4cd4b73155df2205b19290aa2ba36e"
+source_digest: "sha256:2a704912e1f4529dd1a83e1af62bdeda7a8b13c213df628d0b8f2b19c27adb6f"
 kind: procedure
 intent: >-
   Model hard-surface props in Blender 5.2: pick the mid-poly, high-to-low or
@@ -228,28 +228,3 @@ scenes:
         check: "the export result is ok and its re-import check passes"
         needs: [apply-on-copy]
         source: {file: SKILL.md, section: Procedure}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md orders the stack as Mirror, Booleans, Bevel, Weighted Normal, but scripts/apply_stack.py never adds a Mirror modifier; the script cannot build the first modifier of the documented order."
-    target: build-stack
-  - code: unannounced_branch
-    severity: low
-    detail: "The description and body never name the apply_stack presets subd and render; only the script docstring lists them."
-    target: scripts/apply_stack.py
-  - code: dead_command_ref
-    severity: low
-    detail: "Step 5 says to view with a matcap or `look` in solid shading, but no `look` command or skill exists in this skill."
-    target: check-shading
-  - code: untriggered_step
-    severity: low
-    detail: "Step 4 (UV the base mesh) names no UV skill; the UV link to blender-retopology-uv appears only in the Gotchas line about trim sheets."
-    target: uv-base-mesh
-  - code: missing_finalize
-    severity: low
-    detail: "The procedure ends with QA and an export copy but gives no export step or check that the exported file loads; export belongs to other skills and none is linked."
-    target: apply-on-copy
-  - code: other
-    severity: low
-    detail: "scripts/_bpyx.py states that copies in skills/*/scripts/ are synced by tools/sync_shared.py and must not be edited; that tool is not in this repository."
-    target: scripts/_bpyx.py

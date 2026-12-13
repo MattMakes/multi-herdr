@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-addon-development
-source_digest: "sha256:898168aa80844302bbb57983a35751976292b598c6d1ffc50a6190a582b355b8"
+source_digest: "sha256:9fa006ad7b6244ed894ca5996a2081ad8d1a66f3ac1f7539ce66ff7e14fbc12c"
 kind: procedure
 intent: >-
   Build a Blender 5.x add-on as an extension: copy the template, fill the
@@ -189,28 +189,3 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Publishing (extensions.blender.org)"}
-findings:
-  - code: dead_command_ref
-    severity: medium
-    detail: "Procedure step 4 points to tests/test_addon.py in this repo, which is not in the skill folder, so the headless test example is not available."
-    target: headless-test
-  - code: other
-    severity: low
-    detail: "The body says the template is validated, built and registered in CI, but the skill bundles no CI file or run command, so a reader cannot repeat that check."
-    target: copy-template
-  - code: conflict
-    severity: low
-    detail: "The description says Blender 5.2 add-ons, but the template manifest sets blender_version_min = 4.2.0 and the 5.0 property rules do not apply to 4.2 to 4.5 hosts."
-    target: assets/addon_template/blender_manifest.toml
-  - code: other
-    severity: low
-    detail: "The template operators.py defines distance and axis on both the PropertyGroup and the operator, and invoke copies them; the body does not explain this duplication."
-    target: assets/addon_template/operators.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the 5.0 to 5.2 API gotchas (private modules, user site-packages, active_asset_library offset, removed template_palette color) in the Gotchas section."
-    target: fix-gotchas
-  - code: untriggered_step
-    severity: low
-    detail: "The manifest comment says wheels need platforms only for platform-specific wheels, but the body gives no step to choose the platform list."
-    target: declare-deps-permissions

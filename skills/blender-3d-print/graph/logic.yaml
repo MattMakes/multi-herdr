@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-3d-print
-source_digest: "sha256:a5862368c54d9f028b6c37d8964ccca423e134f6a8d18d88cb157b51e743fae5"
+source_digest: "sha256:b50868a1bb020c13bbb8b111fde3f17ca20848512ea3ea798ec8dd24374d051e"
 kind: workflow
 intent: >-
   Check and repair any mesh for FDM or resin 3D printing using headless Blender
@@ -213,24 +213,3 @@ scenes:
         needs: [recheck-export]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "references/checks-and-fixes.md Units table lists .3mf alongside .stl, .obj and .ply with 'these formats hold no unit', contradicting SKILL.md Export ('3MF holds the unit, so it has no scale ambiguity') and scripts/threemf.py (which reads the 3MF unit attribute and scales to mm)."
-    target: references/checks-and-fixes.md
-  - code: conflict
-    severity: low
-    detail: "SKILL.md Run states that a WARN line names a change that loses detail and references/checks-and-fixes.md marks decimate as losing detail, but scripts/print_fix.py logs decimate without warn=True (printing FIX instead of WARN)."
-    target: scripts/print_fix.py
-  - code: other
-    severity: low
-    detail: "Fix-level WARN flags (union-shells, drain-holes, thicken, voxel-remesh, hollow) print only to stdout; print_fix.py omits the warn flag from JSON fixes entries and Markdown report bullets."
-    target: scripts/print_fix.py
-  - code: other
-    severity: low
-    detail: "When --hollow-mm and --orient are both given, print_fix.py cuts bottom drain holes in hollow() before orient() rotates the mesh, which can rotate the drain holes away from the lowest Z."
-    target: scripts/print_fix.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches: open-sheet solidification (--solidify-mm), single-shell self-intersection voxel-remesh fallback, concave resin remesh-before-hollow, acute-rim wall_thickness acceptance, and the QA re-check workflow."
-    target: references/checks-and-fixes.md

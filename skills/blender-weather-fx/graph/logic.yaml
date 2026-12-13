@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-weather-fx
-source_digest: "sha256:4207536e81d5239fa297de48c7b37d5af59a9c72aceec1ac7e1aee472d76d6f0"
+source_digest: "sha256:6a1e8f20c4caf4493c5757bc1c7cb98836f080206291e98a7e71f16ce4025d0c"
 kind: workflow
 intent: >-
   Add weather to a Blender 5.2 scene with 3 one-call scripts: looping
@@ -255,23 +255,3 @@ scenes:
         needs: [add-snow-depth]
         optional: true
         source: {file: references/realtime-engines.md, section: What to export from Blender}
-findings:
-  - code: untriggered_step
-    severity: medium
-    detail: "SKILL.md gives no trigger for the engine export branch in the description; only references/realtime-engines.md explains the mask export, and the description says engine-ready weather masks without naming --vertex-mask."
-    target: export-vertex-mask
-  - code: missing_verify
-    severity: low
-    detail: "The body gives no command or check for the exact restore after --remove, and no check that the rain loop closes on frame 1."
-    target: remove-surface-weather
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names weather scenes only; the real-time engine branch (Unreal, Unity, Godot, Roblox) is in references/realtime-engines.md and is not in the description."
-    target: export-vertex-mask
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md calls scene_mood.py with no path; it lives in blender-time-of-day, not in this skill's scripts folder."
-    target: run-scene-mood
-  - code: other
-    severity: low
-    detail: "scripts/_bpyx.py states that copies in skills/*/scripts/ are synced by tools/sync_shared.py and never edited; this skill is verbatim, so the file is not changed here."

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-time-of-day
-source_digest: "sha256:cc82c16095d102b4dc0b4017144a8841d3b16ba7fa4512cbf9d21fb6d1f3183a"
+source_digest: "sha256:fc075790916c49220d6be2c5e0717c157e18cdabec82c84e0e466fff6abe1299"
 kind: procedure
 intent: >-
   Set time of day and atmosphere in a Blender 5.2 scene with 1 call of
@@ -232,24 +232,3 @@ scenes:
         needs: [render-preview]
         report_skip_reason: true
         source: {file: SKILL.md, section: One call}
-findings:
-  - code: other
-    severity: medium
-    detail: "SKILL.md gives the night moon at 35 degrees, but night-and-moods.md tells the reader to use a moon at a high sun lamp angle of about 0.5 degrees; the second text means the lamp angular size and does not say so."
-    target: night-and-moods
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references: the mist-pass and fog-card fallbacks, the Mie and Rayleigh phase functions, caustics and heat-shimmer finishing, and the practical lamp wattage table."
-    target: references/fog-volumetrics.md
-  - code: missing_verify
-    severity: low
-    detail: "The body requires a render check for every mood, but gives no pass criteria for the render beyond the rule that fog, stars and bloom show only in a render."
-    target: render-preview
-  - code: untriggered_step
-    severity: low
-    detail: "The mood finishing steps for wet streets, caustics and heat shimmer have no flag in scene_mood.py and no trigger in SKILL.md; only night-and-moods.md describes them."
-    target: finish-mood
-  - code: other
-    severity: low
-    detail: "SKILL.md says the script reports a foreign compositor tree but does not say how to proceed; the recover step is inferred from the --no-grade flag."
-    target: resolve-grade-conflict

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-pipeline-automation
-source_digest: "sha256:332a8f639188874144c6c0f27ee9b438a08d7b3e8abb8d7da9609335ab30bdc1"
+source_digest: "sha256:d79deac9c9f1f1bd248156cff1a5dc44c062e2ac005066451156528a00b2c1d5"
 kind: reference
 intent: >-
   Automate Blender 5.2 at scale via headless CLI flags, sharded batch jobs
@@ -152,32 +152,3 @@ topics:
     triggers: ["_bpyx.py", "@@JSON@@", "bx.cli", "bx.emit", "bx.argv"]
     summary: "scripts/_bpyx.py implements the blender-agent-skills script contract: parse arguments after --, invoke run(**kwargs), optionally save via --save, emit compact @@JSON@@ lines, and catch exceptions into an ok:false JSON line with exit code 1 in background mode."
     source: {file: scripts/_bpyx.py, section: cli}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md Robustness rules say never write into the source folder by default, but scripts/batch_process.py defaults --out to an empty string and falls back to os.path.dirname(f) during --op convert, writing outputs into the source directory (and overwriting source .blend files when --to blend)."
-    target: scripts/batch_process.py
-  - code: other
-    severity: medium
-    detail: "batch_process.py catches per-file exceptions and returns ok:false with a failed list without raising, so _bpyx.cli exits 0 even when files fail; CI jobs relying on --python-exit-code 1 will not fail unless they parse the JSON summary."
-    target: scripts/batch_process.py
-  - code: other
-    severity: medium
-    detail: "Both --op convert (--out) and --op script (--save-to) flatten outputs by basename, so recursive globs with duplicate filenames in different subdirectories silently overwrite earlier outputs; additionally --save-to resolves bpy.path.abspath inside the loop after open_mainfile while --out resolves once before the loop."
-    target: scripts/batch_process.py
-  - code: dead_command_ref
-    severity: low
-    detail: "CI recipe cites 'this repo's .github/workflows/ci.yml' and 'tests/run_all.py', which belong to the upstream blender-agent-skills repository and do not exist in this bundled skill."
-    target: SKILL.md
-  - code: dead_command_ref
-    severity: low
-    detail: "scripts/_bpyx.py references shared/_bpyx.py, tools/sync_shared.py and run_in_blender.py; none ships inside blender-pipeline-automation (run_in_blender.py lives in blender-core)."
-    target: scripts/_bpyx.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The SKILL.md description and body omit batch_process.py support for .gltf, .stl, .ply, .abc (Alembic), .usda/.usdc/.usdz, --set key=value exporter overrides, fbx add_leaf_bones=False default, and direct Python/MCP invocation via batch_process.run()."
-    target: scripts/batch_process.py
-  - code: other
-    severity: low
-    detail: "batch_process.py docstring uses repo-relative '--script skills/blender-asset-qa/scripts/qa_check.py' while SKILL.md uses skill-relative '../blender-asset-qa/scripts/qa_check.py', and --op script does not check that --script was provided before calling _module(None)."
-    target: scripts/batch_process.py

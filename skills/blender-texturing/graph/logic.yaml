@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-texturing
-source_digest: "sha256:6e42101c1ced2d2b0e5e4eb07d4fe1b0d77c23a5a680596f49285eb2e1e8e081"
+source_digest: "sha256:02a1a35f83a9750e3042e5593acd539d548f3b505d2a558058aaed18a11f2841"
 kind: procedure
 intent: >-
   Author the surface story of a Blender 5.2 asset on top of a clean PBR base:
@@ -230,28 +230,3 @@ scenes:
         needs: [bake-to-textures]
         optional: true
         source: {file: SKILL.md, section: To game engines}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "The trim sheet, tiling blend and painting branches in references/trims-tiling-painting.md give no check that the result is correct; only the smart-material and decal scripts report results."
-    target: references/trims-tiling-painting.md
-  - code: conflict
-    severity: low
-    detail: "smart_material.py takes colors as sRGB 0-1, but decal.py --color is documented as linear RGB; the same word color has 2 spaces."
-    target: scripts/decal.py
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md says check with a lit `look`, but no look command or script is defined in this skill or named with an owner."
-    target: SKILL.md
-  - code: untriggered_step
-    severity: low
-    detail: "Merging decals that share an atlas, engine projectors and baking decals into the base texture appear as a games bullet with no trigger or script."
-    target: place-decal
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches for headless pixel writes with the imbuf module and projection painting from a photo."
-    target: references/trims-tiling-painting.md
-  - code: near_duplicate
-    severity: low
-    detail: "blender-baking and blender-texture-baking both cover baking; SKILL.md names only blender-texture-baking."
-    target: blender-baking

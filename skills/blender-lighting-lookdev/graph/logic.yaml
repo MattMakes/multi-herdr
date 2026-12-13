@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-lighting-lookdev
-source_digest: "sha256:03bd39978de36fbedf01047ea243278271f8fab9a0513fc78c0765935dccc447"
+source_digest: "sha256:080170205c71d9dd8616aef6f3ba3dc31aae22340f6a54ab5c7c7d7076212655"
 kind: procedure
 intent: >-
   Set up Blender 5.2 studio, product, exterior, interior and portrait lighting,
@@ -210,28 +210,3 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Look-dev procedure (material approval)"}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md's 4-step Look-dev procedure ends after checking materials under 2-3 HDRIs and omits a finalize step for saving the .blend (despite turntable.py supporting --save) and reporting rig parameters and approval results."
-    target: save-and-report-lookdev
-  - code: other
-    severity: medium
-    detail: "In scripts/turntable.py, passing --rig hdri without --hdri falls into the else branch, disconnects any existing world texture, sets a flat dark grey (0.05, 0.05, 0.05) background and returns ok true with lights 0 instead of raising an error."
-    target: scripts/turntable.py
-  - code: other
-    severity: low
-    detail: "SKILL.md step 3 writes 'render_batch.py --preset preview --format MP4' without naming blender-rendering/scripts/render_batch.py or the '--' separator required before script flags in Blender CLI."
-    target: render-turntable-preview
-  - code: other
-    severity: low
-    detail: "SKILL.md says everything lives in the LD_Lookdev collection and re-running replaces it, but scripts/turntable.py _clear() deletes every object whose name starts with LD_ regardless of collection and leaves orphan LD_Backdrop materials behind."
-    target: scripts/turntable.py
-  - code: other
-    severity: low
-    detail: "scripts/_bpyx.py states that run_in_blender.py parses its @@JSON@@ output line, but that runner lives in blender-core and SKILL.md does not name the command to invoke it."
-    target: scripts/_bpyx.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits deep branches in SKILL.md and scripts/turntable.py: calibration charts (18% grey sphere, chrome sphere, Macbeth chart), multi-HDRI material approval, interior window portals (light.cycles.is_portal), EEVEE raytracing and light probes, Blender 5.x sky_type migration, and turntable.py's --elevation, --save, static-shot (frames <= 1) and Python/MCP run() API."
-    target: SKILL.md

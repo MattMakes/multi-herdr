@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-environment-kits
-source_digest: "sha256:f6431c0208620078a3c1dddd5b47ead893cc49276ae61a0f4ee4c6f08d85ef15"
+source_digest: "sha256:12ecf6b47f201bb446e56cf872716155e0309a91d778ffef420dddde3b779f2d"
 kind: reference
 intent: >-
   Build game environments in Blender with terrain, biome scatter and modular
@@ -107,16 +107,3 @@ topics:
     triggers: ["kit check", "texel density", "fix pivot", "linked duplicates"]
     summary: "Report per-piece errors, warnings, triangle counts and UV texel density, warning above 25 percent from the median. Fix applies rotation and scale and moves the origin without moving geometry; fix shared meshes once."
     source: {file: scripts/kit_check.py, section: run}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "terrain.py recommends 2^n + 1 grids for both engines, while SKILL.md gives Unreal-specific recommended sizes such as 1009."
-    target: scripts/terrain.py
-  - code: other
-    severity: low
-    detail: "SKILL.md says scatter checks every instance, but scatter.py samples at most approximately 500 for slope and height diagnostics."
-    target: scripts/scatter.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits scatter point JSON export and the shared CLI save and marked-error behavior."
-    target: SKILL.md

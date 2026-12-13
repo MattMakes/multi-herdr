@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-baking
-source_digest: "sha256:ff8a312e4bff0f1f640a4171aec2fc9e7ca7d2878e76c291ff23e997a3079791"
+source_digest: "sha256:c424b3b662fbeb754ee88f0ee0c72ba0eb45be7a8fdc7610991eec3d9ac7f634"
 kind: workflow
 intent: >-
   Bake texture maps in Blender with Cycles for a game asset and save them so
@@ -239,24 +239,3 @@ scenes:
         needs: [run-review-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: near_duplicate
-    severity: medium
-    detail: "blender-texture-baking is in the same catalog with the same purpose; the body does not say which skill to pick."
-    target: blender-texture-baking
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the metallic route (Emission copy and EMIT bake), the explicit cage object or the explode-the-asset branch."
-    target: bake-material-maps
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md tells the reader to confirm calls with get_python_api_docs; the skill does not say which tool or server provides it."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "SKILL.md points to docs/live-checks/blender.md, a repository path that is not inside the skill folder and may not exist in an installed copy."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "The body gives no step to remove the BakeTarget node from the exported material; only references/bake-helpers.md Notes mention it."
-    target: hand-over

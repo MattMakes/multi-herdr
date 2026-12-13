@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-sculpting
-source_digest: "sha256:22e8414a3f04967b5649449127d9dd85c7f7fdb6f947bc8a336dcffd818a2f55"
+source_digest: "sha256:b814d44cd337b026609aea20bc2d127173a963f85968aea565b2bf4f69f6017d"
 kind: workflow
 intent: >-
   Sculpt organic models, characters, creatures and rocks in Blender 5.2 from
@@ -225,28 +225,3 @@ scenes:
         needs: [view-result]
         report_skip_reason: true
         source: {file: SKILL.md, section: Professional workflow}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "The headless path has no stated check after sculpt_ops.py runs; the body names only the look tool and the result JSON fields, with no pass or fail rule."
-    target: view-result
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md names the look tool and scripts/_bpyx.py names run_in_blender.py, but neither is in the skill folder or its references."
-    target: scripts/_bpyx.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the deep branches in references/forms-and-bake-sources.md: human proportions, hard-surface sculpting, multires rebuild and reshape, and bake-source rules."
-    target: references/forms-and-bake-sources.md
-  - code: other
-    severity: low
-    detail: "scripts/sculpt_ops.py symmetrize raises a bare KeyError for an axis outside +X,-X,+Y,-Y,+Z,-Z, while the docstring promises ValueError only for an unknown op."
-    target: scripts/sculpt_ops.py
-  - code: other
-    severity: low
-    detail: "The trim, mask extract, mesh_filter and expand operators in the reference need a UI session, but the reference does not say they crash or fail headless like the other sculpt operators."
-    target: hard-surface-parts
-  - code: other
-    severity: low
-    detail: "SKILL.md names blender-asset-qa, blender-hardsurface-modeling and blender-export-pipelines in prose only, and the file has no Related skills line."
-    target: SKILL.md

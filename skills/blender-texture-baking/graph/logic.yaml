@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-texture-baking
-source_digest: "sha256:66887864e71c2a92db4287387ccc2c82f847106a8dc88f87cd4be3487d3b3c6e"
+source_digest: "sha256:625e3a1eaa304c33a42bb57a3bc9ee146840995886f7f476c2253f3f6aa5c84d"
 kind: procedure
 intent: >-
   Bake texture maps in Blender 5.2 Cycles with scripts/bake_maps.py: high-to-low
@@ -168,16 +168,3 @@ scenes:
         check: "the image files exist on disk and are not only packed or internal"
         needs: [check-output-files]
         source: {file: SKILL.md, section: Gotchas}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "The body gives no step to inspect the saved maps; the artifact table is the only quality guide. The check-output-files step is derived."
-    target: check-output-files
-  - code: untriggered_step
-    severity: low
-    detail: "The description names the artifact fixes, but vertex color, lightmap and multires baking are not in the description."
-    target: bake-non-pbr
-  - code: near_duplicate
-    severity: medium
-    detail: "blender-baking covers the same high-to-low normal, AO, base color, roughness and ORM bakes in Cycles."
-    target: blender-baking

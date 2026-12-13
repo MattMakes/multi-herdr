@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-ue-pipeline
-source_digest: "sha256:ee8c2ab1fdfaf2f1cf312cbeb76a513fc564034132630e46c4af8051d75deb48"
+source_digest: "sha256:76c67cd88425845d25ae5808050bd5af69475997a74abf17eea24d37055c78f1"
 kind: procedure
 intent: >-
   Make a Blender asset that Unreal imports right the first time: real-size
@@ -205,24 +205,3 @@ scenes:
         check: "the DONE report names all 7 items"
         needs: [write-handoff]
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names conventions and the hand-off; the Git LFS lock branch, the glTF branch and the live-Blender safety limits are not in the description."
-    target: lock-assigned-files
-  - code: untriggered_step
-    severity: low
-    detail: "The Review checklist item 'No .uasset, .umap or .blend1 is in my change' has no workflow step that checks it."
-    target: release-locks
-  - code: other
-    severity: medium
-    detail: "references/export-settings.md says it is unverified whether Unreal's glTF importer reads UCX_ collision children; SKILL.md step 6 still allows glTF for a static prop without a collision caveat."
-    target: references/export-settings.md
-  - code: other
-    severity: low
-    detail: "Several rules rest on community sources or on the Unreal left-handed frame, not on Epic or Blender docs (root bone x100, Armature object name, the +X and -Y facing, texture descriptors); only the first-import check by the UE teammate backs them."
-    target: references/export-settings.md
-  - code: other
-    severity: low
-    detail: "The skill has no recover path for a failed verification or a failed import report; the worker must loop back from step 7 to step 5 on its own."
-    target: verify-new-process

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-simulation
-source_digest: "sha256:9263f6d568167883ff9aded79f6faa3793fe872b3202abf16102eaa2bf9845dc"
+source_digest: "sha256:e4d44f0e9568d3bd23d2fc86c9a00a0d07134d7cb78e80324a773f6c60305318"
 kind: workflow
 intent: >-
   Set up, bake and verify physics simulations in Blender 5.2: Bullet rigid
@@ -250,28 +250,3 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Finish}
-findings:
-  - code: other
-    severity: medium
-    detail: "In scripts/sim_setup.py, passing --rigid --active <names> without --passive passes [] to _bpyx.objects([]), which falls back to all selected or visible meshes and turns every visible mesh (including the active objects) into PASSIVE; omitting --active similarly marks all visible meshes ACTIVE."
-    target: scripts/sim_setup.py
-  - code: other
-    severity: medium
-    detail: "In scripts/sim_setup.py, --to-keys is evaluated only inside `if bake:`; passing --rigid --to-keys without --bake silently skips keyframe baking without raising an error or warning."
-    target: scripts/sim_setup.py
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md Rules tells the agent to verify with look(mode=\"frames\"), which is an external MCP tool from blender-core, and gives no headless visual verification command for background runs."
-    target: verify-contact-and-frames
-  - code: unannounced_branch
-    severity: low
-    detail: "The description and One call section omit sim_setup.py flags --friction, --bounce, --save, extra collision shapes (CYLINDER, CONE, COMPOUND), @attr attribute binding in --set, the Python run(**kwargs) API, and the soft-jiggle game-bone alternative."
-    target: scripts/sim_setup.py
-  - code: missing_verify
-    severity: low
-    detail: "SKILL.md provides numeric min_z contact checks for sim_setup.py --bake runs, but defines no verification check for Mantaflow fluid bakes or Hair Dynamics runs, neither of which sim_setup.py automates."
-    target: setup-mantaflow-fluid
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md has no finalize checklist for saving the .blend (--save is omitted from all One call examples) or verifying exported Alembic caches, shape keys and baked actions."
-    target: save-or-export-result

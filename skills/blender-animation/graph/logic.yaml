@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-animation
-source_digest: "sha256:3b68ee8125d50a791b2477bf8333f5215be8274537f5e80accf52e87a3e44a85"
+source_digest: "sha256:0a0355465c413ad4fb79480f48c0d6221d6e6e5baed61c906ccde8f179deb093"
 kind: reference
 intent: >-
   Animate in Blender 5.2 with slotted actions, studio keyframing, game clips,
@@ -114,16 +114,3 @@ topics:
     triggers: ["MCP run", "Blender background CLI", "@@JSON@@", "save blend"]
     summary: "Scripts expose run(**kwargs) for Python and parse arguments after -- for CLI; the helper emits marked JSON, optionally saves the blend and reports errors with a background failure exit."
     source: {file: scripts/_bpyx.py, section: cli}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits action listing, restoring live rig following, self-bake and the shared CLI result and save contract."
-    target: scripts/bake_action.py
-  - code: other
-    severity: low
-    detail: "Loop repair copies endpoint curve values but does not repair speed hitches; the script reports a separate tangent or adjacent-pose remedy."
-    target: scripts/loop_check.py
-  - code: other
-    severity: low
-    detail: "Root-motion extraction is skipped when the target has no distinct root and hips child; the result records the skip."
-    target: scripts/bake_action.py

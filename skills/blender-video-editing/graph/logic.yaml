@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-video-editing
-source_digest: "sha256:2309836e23969cd710a32c0700741bfa5e7f5c5757af7387e59115638a0a7d65"
+source_digest: "sha256:8f096e80e50a3d17988319337c56a4a70eb7bde73e2d06e828e644a2853c0105"
 kind: workflow
 intent: >-
   Cut rendered shots and footage into a video in Blender 5.2 with
@@ -213,20 +213,3 @@ scenes:
         needs: [check-output]
         report_skip_reason: true
         source: {file: SKILL.md, section: vse_edit.py}
-findings:
-  - code: missing_verify
-    severity: medium
-    detail: "SKILL.md says the test decodes the output back for frame count and size, but the skill ships no decode step. vse_edit.py reports only the file size."
-    target: check-output
-  - code: other
-    severity: low
-    detail: "track_camera.py warns 'give --focal/--sensor', but track_camera has no CLI and takes focal and sensor as keyword arguments."
-    target: recover-solve
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names proxies, color management, plane tracking and stabilization, but vse_edit.py and track_camera.py implement none of them; SKILL.md gives only prose."
-    target: other-track-jobs
-  - code: untriggered_step
-    severity: low
-    detail: "The orient-scene call set_plane, set_origin and set_scale needs a Clip Editor context, but SKILL.md names no script that builds that context."
-    target: orient-scene

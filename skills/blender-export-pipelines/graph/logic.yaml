@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-export-pipelines
-source_digest: "sha256:af993135516e93e3c4cf607aa023dcc44eaaf898dfa01342844e7546c490e758"
+source_digest: "sha256:fc7f989466503e40aad0fd19ede1356a9f2fc518679c2ed63ad5e5a819f34c0a"
 kind: procedure
 intent: >-
   Export meshes, characters, animations and scenes from Blender 5.2 using
@@ -324,28 +324,3 @@ topics:
     triggers: ["export_asset.py", "--preset --collection --batch", "--no-anim --draco --set", "glb_summary", "@@JSON@@"]
     summary: "CLI and MCP run() contract across 10 presets; gathers children and parent armatures, warns on unapplied scale and FBX n-gon tangents, moves batch roots to origin during export and parses .glb JSON chunks without re-importing."
     source: {file: scripts/export_asset.py}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "references/roblox.md states 'Bake Animation off unless exporting a clip. That's preset roblox', but PRESETS['roblox'] in scripts/export_asset.py inherits bake_anim=True from FBX_BASE unless --no-anim is passed."
-    target: scripts/export_asset.py
-  - code: conflict
-    severity: medium
-    detail: "references/unreal.md and scripts/export_asset.py prescribe apply_scale_options='FBX_SCALE_UNITS' (FBX Units Scale) for Unreal FBX export, while catalog neighbor blender-ue-pipeline prescribes Apply Scalings = FBX All."
-    target: blender-ue-pipeline
-  - code: near_duplicate
-    severity: medium
-    detail: "references/unreal.md and the unreal/unreal_skeletal presets overlap substantially with blender-ue-pipeline on Unreal Engine 5 FBX settings, units, axes, UCX/UBX/USP/UCP collision, SOCKET_ empties, LODs, smoothing, triangulation and skeleton root rules; neither skill cross-references the other."
-    target: blender-ue-pipeline
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md ends at post-export verification and gotchas with no finalize step defining what export paths, preset, summary counts or warnings to report at handoff."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The 1,024-byte description omits deep branches: Blender 4.2+ collection exporters, OBJ/STL/Alembic formats, Godot import name suffixes (-col/-colonly/-convcolonly/-rigid/-loop), Unreal SOCKET_ empties and DirectX/ORM packing, Unity URP/HDRP channel packing and Hero@Clip naming, and web KTX2/gltfpack post-optimization."
-    target: SKILL.md
-  - code: other
-    severity: low
-    detail: "references/unity.md cites uv_pack.py --lightmap without naming its owning skill (blender-retopology-uv), and references/unreal.md cites --directx baking without naming blender-texture-baking."
-    target: references/unity.md

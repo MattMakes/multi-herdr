@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-clothing
-source_digest: "sha256:359867fbc639cb49f4142fafc7dbbaf404bb695b2c79ad2dd9a863fdd649a739"
+source_digest: "sha256:372c7c7496573ba80b40960f0eaf612ca91aedf6f7574981c57f16b8c8c28d44"
 kind: procedure
 intent: >-
   Build game-ready garments on a Blender 5.2 body mesh with scripts/garment.py
@@ -212,19 +212,3 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: How pros build game clothing}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md 'Layered clothing' says to run `garment.py --body Shirt` for a vest over a shirt while copying weights from the body instead of the layer below, but scripts/garment.py accepts only one --body argument and uses it for both shell extraction and weight transfer."
-    target: scripts/garment.py
-  - code: missing_finalize
-    severity: low
-    detail: "SKILL.md ends at blender-asset-qa and blender-game-optimization checks and defines no save or export close-out step; scripts/garment.py's --save flag is never mentioned in SKILL.md."
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits Roblox inner/outer cages, UE Mutable/Unity masks, the >50k-vert collision proxy rule, Python shape_key_add() defaulting to value 1.0, and scripts/garment.py's --subdiv and --save flags."
-    target: author-engine-morphs-or-cages
-  - code: other
-    severity: low
-    detail: "SKILL.md step 2 instructs retopologizing and UV-unwrapping simulated garments before baking with blender-texture-baking, but does not reference the sibling blender-retopology-uv skill."
-    target: blender-retopology-uv

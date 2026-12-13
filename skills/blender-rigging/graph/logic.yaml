@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-rigging
-source_digest: "sha256:92606cd40bb791557602d2f27a7a086e74d1d3c65047de1a82de60fcad19bcfc"
+source_digest: "sha256:efafd7ff1e975c2bb203cd8011ded05743a6156f400f4ee51bc4d758d4724a8a"
 kind: workflow
 intent: >-
   Build a game-ready skeletal mesh in Blender for Unreal: prepare transforms and
@@ -253,32 +253,3 @@ scenes:
         needs: [run-review-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
-findings:
-  - code: near_duplicate
-    severity: medium
-    detail: "blender-character-rigging and blender-animation exist in the same catalog with overlapping rigging, weight-cleaning, pose-testing and per-clip export workflows; SKILL.md does not name them or state when to pick each."
-    target: blender-character-rigging
-  - code: other
-    severity: medium
-    detail: "In references/rig-helpers.md, weight_problems filters vertex weights to deform bones only before checking for weights on root, while build_armature sets root.use_deform = False; weights_on_root therefore always reports 0 when root is non-deform, even if vertices carry weights in a root vertex group."
-    target: references/rig-helpers.md
-  - code: dead_command_ref
-    severity: low
-    detail: "SKILL.md tells the reader to confirm calls with get_python_api_docs, which is not a horch command or catalog skill and has no stated MCP server or fallback."
-    target: SKILL.md
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits key deep branches: matching an existing UE skeleton through the UE teammate, heat-weighting recovery via blender-modeling step 3, bmesh.ops.triangulate with use_mesh_modifiers=False for shape keys, loop duplicate-frame exclusion, root motion on root, and rig-helpers.md Notes on try/finally pose restore, world-space checks and 1-frame FBX re-import shifts."
-    target: author-shape-keys
-  - code: conflict
-    severity: low
-    detail: "Step 6 requires removing the Triangulate modifier and exporting with use_mesh_modifiers=False for meshes with shape keys, overriding blender-ue-pipeline rule 7's Triangulate modifier with use_mesh_modifiers=True without a cross-note in blender-ue-pipeline."
-    target: author-shape-keys
-  - code: other
-    severity: low
-    detail: "In references/rig-helpers.md, actions_for_export(arm) ignores its arm argument and lists every action in bpy.data.actions globally."
-    target: references/rig-helpers.md
-  - code: other
-    severity: low
-    detail: "SKILL.md references docs/live-checks/blender.md (a repository path outside the skill folder) and cites blender-modeling step 3 by step number, which breaks silently if renumbered."
-    target: SKILL.md

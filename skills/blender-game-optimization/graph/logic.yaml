@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-game-optimization
-source_digest: "sha256:a95b23fbd1f7eb5daa4ba323b518911b04dfc359f5f13b80799bfadc82c8a312"
+source_digest: "sha256:d75dd403d57852d70e47c189e40efa509541baa2acf8e506e7a59f78851c2f6f"
 kind: procedure
 intent: >-
   Measure, clean, reduce, and validate Blender assets against real-time engine
@@ -253,28 +253,3 @@ scenes:
         needs: [run-asset-qa]
         report_skip_reason: true
         source: {file: SKILL.md, section: Procedure}
-findings:
-  - code: conflict
-    severity: medium
-    detail: "SKILL.md Procedure step 2 instructs running make_lods.py --cleanup as a cleanup step before reduction, material merging, and step 5 LOD creation, but scripts/make_lods.py has no cleanup-only mode and always generates _LOD1.._LOD3 (even empty --ratios falls back to [0.5, 0.25, 0.125]). Its docstring also says 'Also cleans the mesh first' even though do_cleanup defaults to False."
-    target: scripts/make_lods.py
-  - code: conflict
-    severity: low
-    detail: "SKILL.md budgets Roblox at <=20k tris per MeshPart, <=10,742 per body, and <=4k per accessory/clothing, but scripts/mesh_stats.py checks summed total_tris across all passed objects and classifies character vs prop solely by whether an ARMATURE modifier exists, so unrigged characters or accessories are checked against prop_tris (20000)."
-    target: scripts/mesh_stats.py
-  - code: unannounced_branch
-    severity: low
-    detail: "The description names bone budgets but omits the Rig and animation cost section (4-influence vertex_group_limit_total, use_armature_deform_only, baking constraints/drivers, and shape-key / glTF sparse accessor cost)."
-    target: optimize-rig-and-animation
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits UV-tear recovery on LOD decimation, engine-specific LOD bypasses (UE5 Nanite, Roblox RenderFidelity=Automatic, Godot auto mesh LOD), Ctrl+J UV-map name loss, and Weld modifier CONNECTED mode."
-    target: fix-torn-lod-uvs
-  - code: other
-    severity: low
-    detail: "scripts/make_lods.py hides generated LOD objects (hide_set(True), hide_render = True), hardcodes COLLAPSE decimation without UNSUBDIV, planar DISSOLVE, or vertex-group protection options described in SKILL.md, and hardcodes screen_size_hint for LOD1..LOD3 regardless of custom --ratios."
-    target: scripts/make_lods.py
-  - code: other
-    severity: low
-    detail: "SKILL.md Procedure omits --save on make_lods.py and does not explicitly state saving the .blend or reporting before/after metrics, relying on scripts/_bpyx.py and blender-core."
-    target: save-and-export-handoff

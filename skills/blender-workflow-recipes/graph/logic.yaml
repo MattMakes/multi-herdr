@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-workflow-recipes
-source_digest: "sha256:2b9119df2aaa4d94fa4d01b474246baba749bd4c58fae3194006bac6e7221a66"
+source_digest: "sha256:25dbe3b00904062e9aa8920441c1e8cc5a312c5da9126ab1dcfb81a31e054fdf"
 kind: workflow
 intent: >-
   Run a complete multi-stage Blender 5.2 asset job as 1 of 9 recipes that chain
@@ -419,32 +419,3 @@ scenes:
         needs: [scene-gate]
         optional: true
         source: {file: SKILL.md, section: "8. Product shot / turntable"}
-findings:
-  - code: missing_finalize
-    severity: low
-    detail: "Recipe 6 (procedural environment) ends at a mesh_stats and look gate and has no export or render step."
-    target: build-environment
-  - code: missing_verify
-    severity: low
-    detail: "Recipe 4 (Roblox) names no gate for the MeshPart prop or the rigid accessory beyond the QA profile, and no export-check step."
-    target: roblox-prop-or-accessory
-  - code: dead_skill_ref
-    severity: medium
-    detail: "Recipe 2 step 6 cites blender-texturing for the self-bake while the catalog also has blender-baking and blender-texture-baking."
-    target: blender-texturing
-  - code: near_duplicate
-    severity: low
-    detail: "blender-baking and blender-texture-baking both exist; the recipes name neither and use bake_maps.py without saying which skill owns it."
-    target: blender-baking
-  - code: untriggered_step
-    severity: low
-    detail: "Recipe 9 uses scene_mood.py, precipitation.py, surface_weather.py and lightning.py but names no skill for them, so the weather and time-of-day skills are not linked from the recipe."
-    target: weather-layers
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the clothes and hair branch, the Roblox layered-clothing cages and the USDZ branch, which are 2 to 3 links deep."
-    target: clothes-and-hair
-  - code: other
-    severity: low
-    detail: "Recipe 2 step 7 says to run steps 6-7 of recipe 1 after its own gate, and recipe 3 numbers a step 6b; the step numbering is not uniform."
-    target: SKILL.md
