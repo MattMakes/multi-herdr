@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-asset-qa
-source_digest: "sha256:d990e008e96c1f29f37ec8c27a1d8b6caf41726744c9e74d835465720b8071df"
+source_digest: "sha256:5a5c588f239093c7d8d20be961acd5ee4d66536f653c1ac11ce3200d79093bde"
 kind: procedure
 intent: >-
   Run the mandatory automated and visual QA gate on any created or edited
