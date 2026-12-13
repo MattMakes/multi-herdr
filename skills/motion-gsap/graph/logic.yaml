@@ -1,6 +1,6 @@
 schema_version: 1
 skill: motion-gsap
-source_digest: "sha256:2aee84510465e5312cd2ca5092e15ea0dab87df33ca642ce7df48424c8ee3c87"
+source_digest: "sha256:8aa943c841ef0db92ab766867b4dd49a9c4ce1462c3b494090419d7a4a79281f"
 kind: procedure
 intent: >-
   Add web motion with GSAP that serves the content, runs at the display frame

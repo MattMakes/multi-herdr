@@ -1,6 +1,6 @@
 schema_version: 1
 skill: game-highlight-reel
-source_digest: "sha256:95b8eda997b7dd999c4565b87a368a9eb2acbd8e691c8e6be08ce9bf7ba5f0db"
+source_digest: "sha256:fda7d7b3cb3b738d1a4624da0a3b7f628dbadcafad751fa9beb89d6428f0d4c2"
 kind: workflow
 intent: >-
   Make 1 highlight reel of a Godot game in 3 cuts (external, steam,

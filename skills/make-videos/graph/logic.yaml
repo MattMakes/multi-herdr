@@ -1,6 +1,6 @@
 schema_version: 1
 skill: make-videos
-source_digest: "sha256:c4fbfce46b1dd524bd266aebe2293f842aebb15a9968720e5752f1f8ff6d14d4"
+source_digest: "sha256:72f87c9579ad8d56c96fa002e938dda056dde22478317a6773be7904cb415ebd"
 kind: workflow
 intent: >-
   Turn a game's git history into a series of short promotional videos for

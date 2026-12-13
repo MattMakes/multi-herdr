@@ -1,6 +1,6 @@
 schema_version: 1
 skill: sound-sourcing
-source_digest: "sha256:2254cada465d815ac66ae0dbe79c80bcc1aa154e69582094663a35f5e76bb364"
+source_digest: "sha256:5ed78a8a3fb78c6c4c79120027861208dae45dd95104f798ef7fd5e9a781639a"
 kind: workflow
 intent: >-
   Build a soundtrack for a code-rendered film from real recordings only: write

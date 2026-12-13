@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-audio
-source_digest: "sha256:a03d39d9ba61a6eae63352070c67c873b0701663c788bb11c0b82d25755553cd"
+source_digest: "sha256:79fc0f4ed53147226adf38a5e261892fc79cab10d92347775910c865cb28d50e"
 kind: workflow
 intent: >-
   Phase 3 of the video pipeline. Turn timeline.json, DIRECTION.md and the

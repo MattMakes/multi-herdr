@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion-styles
-source_digest: "sha256:c3730d8b090fd0ea73f2b620d3dcfa66703944e44113529ac001a1ffc7e2e6ad"
+source_digest: "sha256:10ef72b6eecd46cb1153d96578a9801f33e419c68504620607bd77342d1409e7"
 kind: workflow
 intent: >-
   Pick a named motion-graphics style for each direction of a video and turn it

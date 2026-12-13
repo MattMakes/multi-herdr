@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-storyboard
-source_digest: "sha256:d4fe5f3fc049a85813877ddc26605e30828944883ba51ce7d0d9772bd17456a4"
+source_digest: "sha256:2545080aa105de5ac478190696bbeb51858e78c099f97f98088d30836db7c1f5"
 kind: workflow
 intent: >-
   Turn BRIEF.md and DIRECTION.md of a video project into a beat-timed plan:

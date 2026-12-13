@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-manim
-source_digest: "sha256:f20d72e47a7f8dd87058c2c5e6f77a03a11f0a1c9fe19e248f8827880a254fdf"
+source_digest: "sha256:b81acca644422848a0d29ee6310f679df82e8f66f87a03eb4c616ee2e6286fe6"
 kind: procedure
 intent: >-
   Animate a mathematics, algorithm, formula, graph or geometry scene with

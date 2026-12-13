@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion-craft
-source_digest: "sha256:93a41875180971e996279359c3733f57efc5a1b8a69be39b59d91853c50421c2"
+source_digest: "sha256:2dd9d94df709da192078639d64f7ae0f758b42da71f6144ff09cee490f13a657"
 kind: workflow
 intent: >-
   Make the motion of a video scene look designed by a trained animator. Write

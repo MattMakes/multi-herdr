@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-webgl
-source_digest: "sha256:1a56b34a10903e2a83ddd52f4e3945d4150472b434060b086177a91b2e292859"
+source_digest: "sha256:e42af0cb80a2a73337734bcd22579edcb80207c7c5fe43e92837ac06997e32a2"
 kind: procedure
 intent: >-
   Build a browser WebGL video scene (three.js, three.quarks particles, a

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-render
-source_digest: "sha256:7a9595a6c6560f28a7013e82473296a948dc73ed45a258778817f258ae2fa33a"
+source_digest: "sha256:f8109a4edf22f5f7c955e616dce492ed1ede85397042f158674652d29ab2f9de"
 kind: workflow
 intent: >-
   Turn a video project pack (timeline.json, scene pages, capture plates and

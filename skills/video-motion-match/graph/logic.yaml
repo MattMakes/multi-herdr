@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion-match
-source_digest: "sha256:89fb485749b152f89af6d5afa12b6a61a8eaf51c75483719b18cb9522ca8a1ac"
+source_digest: "sha256:bd29c0fea045aa7eeb7a860865c8877a4f58d7b49c136db6317078beab1dce75"
 kind: workflow
 intent: >-
   Rebuild the movement of a reference clip, GIF or frame folder as a

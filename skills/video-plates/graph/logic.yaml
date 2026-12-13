@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-plates
-source_digest: "sha256:20e8c01931a7e88bbe998dff3f42d9834afbbdad78875ec05de84034677e74ea"
+source_digest: "sha256:dfec4eaf830ed5b448df2caae4ad81f494314f5625adc0ffa43f8073e07d5ca5"
 kind: procedure
 intent: >-
   Make a frame-exact plate for a video scene that a renderer other than the

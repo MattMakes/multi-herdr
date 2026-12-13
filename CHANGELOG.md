@@ -85,6 +85,10 @@
   checks Roblox MeshParts one by one, and `make_lods.py --cleanup-only`
   cleans without making LODs. The skills also gain missing checks, finish
   steps, "use instead" lines and the names of the skills that own each tool.
+- 21 bundled video and media skills (game-highlight-reel, hark, make-videos,
+  motion-gsap, sound-sourcing and the 16 `video-*` skills) fix the gaps their
+  logic graphs found: conflicting numbers, missing checks and exits, unnamed
+  owners and commands, and stale section citations.
 - `horch skills graph check` counts a weak (`available_skills`) link on the
   orchestrator side of findability when search returns its offered,
   non-generic teammate as eligible. The miss reason "no strong link from an

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-art-motion
-source_digest: "sha256:0cb15db3ae772904221e416b7f5b42254a191d05a1cb09368ee22f98dec77a9a"
+source_digest: "sha256:9a197573f74988a5a7465de924cae5d184ad58c70e889b53f1c538c4c5015374"
 kind: workflow
 intent: >-
   Build a video scene that looks painted or hand-drawn and moves, as Canvas 2D
