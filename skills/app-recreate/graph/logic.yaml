@@ -1,6 +1,6 @@
 schema_version: 1
 skill: app-recreate
-source_digest: "sha256:cfead12c53a699c8bd4c03e2d18c06dc0892983e5f46a37541bd542f2315ff0a"
+source_digest: "sha256:f8fe35eda5aa3f63b2670de8f8d49dfc1bc938f946011453a944d012787626e6"
 kind: workflow
 intent: >-
   The controller recreates an outside application clean-room with the
