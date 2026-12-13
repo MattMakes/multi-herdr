@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-project-context
-source_digest: "sha256:0406508a0211097934a9556b0b5efaa06d66c663eecbdd3d21a85c83fdff2fcc"
+source_digest: "sha256:8cafd5b396052486b39688bc9f18f7164c05026c2869cc97f8a23c04de616b71"
 kind: workflow
 intent: >-
   Create, refresh or repair .agents/ue-project-context.md, the file that every
@@ -88,6 +88,42 @@ skill_links:
   - type: composes_with
     target: ue-testing-debugging
     reason: "ue-testing-debugging reads the log categories and assertion policy from the context file."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    reason: "ue-gameplay-tags-messaging reads the tag source and messaging stack from the context file."
+  - type: composes_with
+    target: ue-ui-umg-slate
+    reason: "ue-ui-umg-slate reads the CommonUI and ModelViewViewModel status and base widget classes from the context file."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    reason: "ue-blueprint-cpp-interop reads the API macro style and the Blueprint-facing systems from the context file."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "ue-actor-component-architecture reads the subsystem list and component conventions from the context file."
+  - type: composes_with
+    target: ue-character-movement
+    reason: "ue-character-movement reads the character class and movement stack from the context file."
+  - type: composes_with
+    target: ue-mover
+    reason: "ue-mover reads whether the Experimental Mover plugin is enabled from the context file."
+  - type: composes_with
+    target: ue-gameplay-cameras
+    reason: "ue-gameplay-cameras reads whether the Experimental GameplayCameras plugin is enabled from the context file."
+  - type: composes_with
+    target: ue-ai-navigation
+    reason: "ue-ai-navigation reads the AI stack, navigation setup and SmartObjects status from the context file."
+  - type: composes_with
+    target: ue-state-trees
+    reason: "ue-state-trees reads the StateTree and GameplayStateTree plugin status from the context file."
+  - type: composes_with
+    target: ue-world-level-streaming
+    reason: "ue-world-level-streaming reads the World Partition or sub-level model and Data Layer use from the context file."
+  - type: composes_with
+    target: ue-serialization-savegames
+    reason: "ue-serialization-savegames reads the SaveGame classes, slot naming and versioning from the context file."
+  - type: composes_with
+    target: ue-editor-tools
+    reason: "ue-editor-tools reads the Editor module names and editor plugin list from the context file."
 topics: []
 scenes:
   - id: prepare
@@ -160,7 +196,7 @@ scenes:
         source: {file: SKILL.md, section: Document template}
       - id: ask-one-question
         when: "the draft holds [unknown] fields"
-        do: "Send 1 QUESTION: to the orchestrator with horch tell orchestrator and do not wait for the answer before the draft is complete."
+        do: "Send 1 QUESTION: to the orchestrator with horch tell orchestrator, do not hold the turn for the answer, and report with the [unknown] fields; merge a later answer as a refresh."
         check: "exactly 1 QUESTION: message was sent"
         needs: [write-draft]
         optional: true
@@ -185,7 +221,7 @@ scenes:
         check: "no fabricated team size, convention or networking model appears in the file"
         needs: [write-draft]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Common Mistakes}
+        source: {file: SKILL.md, section: ["Step 3: Save and confirm", Common Mistakes]}
   - id: finalize
     type: FINALIZE
     goal: "Tell the orchestrator that the file is ready."
@@ -199,20 +235,4 @@ scenes:
         needs: [check-no-guesses]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 3: Save and confirm"}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description omits the no-source-tree fallback, the Git LFS and lock detection, and the plugin maturity checklist."
-    target: fallback-no-source
-  - code: other
-    severity: low
-    detail: "The body says to ask 1 QUESTION: but gives no step for a fleet pane where the orchestrator never answers; it says only that [unknown] is a valid final answer."
-    target: ask-one-question
-  - code: other
-    severity: low
-    detail: "Related Skills lists 19 skills as readers of the file; this graph links 8 of them as composes_with and leaves 11 unlinked to keep the graph small."
-    target: ue-actor-component-architecture
-  - code: missing_verify
-    severity: low
-    detail: "The body has no verification step; the Common Mistakes section is the only check and it does not say to run it before the report."
-    target: check-no-guesses
+findings: []
