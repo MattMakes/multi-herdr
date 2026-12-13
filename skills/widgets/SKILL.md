@@ -7,7 +7,7 @@ metadata:
 
 Write and review SwiftUI WidgetKit code, choosing the right configuration, timeline policy, and surface so the widget renders correctly in every mode, updates within its budget, and behaves correctly across the extension/app process boundary.
 
-Review process:
+## Review process
 
 1. Establish the widget execution model (the extension process, app groups, the timeline lifecycle, the reload budget) using `references/fundamentals.md`.
 1. Validate the timeline provider (`placeholder`/`snapshot`/`timeline`, reload policy, `WidgetCenter` reloads, entry relevance) using `references/timeline-provider.md`.
@@ -27,6 +27,8 @@ Review process:
 1. Validate previews and the testing/debugging workflow (`#Preview(as:)`, WidgetKit developer mode, the reload budget) using `references/previews-and-testing.md`.
 1. Validate platform-specific surfaces (visionOS spatial widgets, CarPlay, macOS menu bar, the availability map) using `references/platforms.md`.
 1. Catch common mistakes using `references/anti-patterns.md`.
+
+When a reviewed widget lacks a piece that a complete widget has (deep links, tinting support, an entry animation, a preview), compare it with `references/worked-example.md`, which builds each piece end to end.
 
 If doing partial work, load only the relevant reference files.
 

@@ -1,11 +1,11 @@
 schema_version: 1
 skill: widgets
-source_digest: "sha256:784c56634f2e5b4349701d47977311d39ccf9294e350ae9ef0c41167977339a4"
+source_digest: "sha256:b481fa96495cd3023e24ed714ee01f0bf06ea53a82597a63d4807030f04dd87c"
 kind: reference
 intent: >-
   Write and review SwiftUI WidgetKit code for Home Screen, Lock Screen,
   StandBy, watch, Control Center, Live Activity and Dynamic Island surfaces.
-  SKILL.md holds a 17-step review order, task routing, 5 decision trees and
+  SKILL.md holds an 18-step review order, task routing, 5 decision trees and
   the core never-rules; 19 reference files hold the deep branches: the
   extension process boundary, reload budget, accent-group tinting and the
   luminance-to-alpha trick, intent execution targets in the 27 releases,
@@ -128,8 +128,8 @@ skill_links:
 topics:
   - id: review-order
     title: "Review process"
-    triggers: ["review a widget", "17 review steps", "load only the relevant reference files"]
-    summary: "17 ordered review steps, each tied to 1 reference file, from the execution model to anti-patterns."
+    triggers: ["review a widget", "18 review steps", "load only the relevant reference files", "compare an incomplete widget with the worked example"]
+    summary: "18 ordered review steps, each tied to 1 reference file, from the execution model to anti-patterns, and the worked example for a widget that lacks a piece."
     source: {file: SKILL.md, section: Review process}
   - id: task-routing
     title: "Task-based routing"
@@ -246,16 +246,4 @@ topics:
     triggers: ["controlWidgetStatusText", "ContainerBackgroundPlacement", "pushToStartToken", "iOS 19", "struct vs enum rendering mode"]
     summary: "Smell-to-fix checklist grouped by process model, interactivity, reloads, rendering, configuration, controls, Live Activities, data, migration and availability."
     source: {file: references/anti-patterns.md, section: Quick API-name corrections}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the Live Activity APNs wire format, the landscape Dynamic Island, the luminance-to-alpha trick or the 27-releases write-intent rule; each sits only in a reference file."
-    target: core-rules
-  - code: untriggered_step
-    severity: low
-    detail: "SKILL.md routes worked-example.md only from the first-widget task and not from the 17 review steps, so a review never loads it."
-    target: worked-example
-  - code: other
-    severity: low
-    detail: "The anti-patterns reference holds the time-bound entry 'Assuming controls are on macOS/watchOS in 2024'; the date makes the entry stale for later reviews."
-    target: anti-patterns
+findings: []
