@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ddd-orchestrate
-source_digest: "sha256:e25d537a23a444c128df098a1ce822768466747030f3eeb0d32cb987203fe8e1"
+source_digest: "sha256:9e4a065b61ebfcddae3aa685e9867c20bbb36b6af8e7422a79049f226b31630a"
 kind: workflow
 intent: >-
   The orchestrator's procedure for a DDD run: resolve the bundled ddd CLI and
@@ -131,8 +131,8 @@ scenes:
         source: {file: SKILL.md, section: Step tickets}
       - id: queue-fanout-own-paths
         when: "steps 08 to 10 are planned"
-        do: "Queue 1 context task per bounded context with its Own paths and 1 merge task blocked by them, keeping 08, 09, 10 order as blockers."
-        check: "each context task has --own paths and each merge task is blocked by its context tasks"
+        do: "Queue 1 context task per bounded context with the --own flags that ddd plan prints for it (own in --json), and 1 merge task blocked by them, keeping 08, 09, 10 order as blockers."
+        check: "each context task has the --own paths of its ddd plan row and each merge task is blocked by its context tasks"
         needs: [write-step-tickets]
         optional: true
         report_skip_reason: true
@@ -201,8 +201,4 @@ scenes:
         check: "every count in the summary comes from a step JSON and blocking questions are quoted"
         needs: [resolve-workspace]
         source: {file: SKILL.md, section: Coverage summary}
-findings:
-  - code: other
-    severity: low
-    detail: "ddd plan assigns no Own paths for fan-out tasks, so the orchestrator must add them by hand from the skill text; a missed path lets 2 context workers collide."
-    target: queue-fanout-own-paths
+findings: []

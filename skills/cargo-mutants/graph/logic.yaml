@@ -1,6 +1,6 @@
 schema_version: 1
 skill: cargo-mutants
-source_digest: "sha256:3306c37d7110beb932dd8297e4c021612a75c53d0018c0cb37d9b10f0e469523"
+source_digest: "sha256:193765049eb99190b52849bec0c0b4b22c60ac651ff21143e8b1009b8809cafb"
 kind: workflow
 intent: >-
   Run cargo-mutants on a Rust crate or workspace: list the mutants, scope the
@@ -128,8 +128,14 @@ scenes:
         when: "the scope and the test scope are chosen"
         do: "Run cargo mutants with -j 2 or -j 3; ask the machine limit on a shared machine; do not raise a timeout to hide a slow test."
         check: "the command ended with exit code 0, 2 or 3 and mutants.out/ exists"
-        needs: [scope-run]
+        needs: [check-safe-environment]
         source: {file: SKILL.md, section: Workflow}
+      - id: check-safe-environment
+        when: "the scope is chosen and the run has not started"
+        do: "Check that the tests in scope write only under their own temp directories, and that env | cut -d= -f1 | grep -iE 'token|secret|password|credential|api_key' lists no real credential."
+        check: "no test in scope writes outside a temp directory and no real credential is in the environment"
+        needs: [scope-run]
+        source: {file: SKILL.md, section: [Workflow, Cautions]}
       - id: skip-function
         when: "one function must be excluded from mutation"
         do: "Put #[mutants::skip] on it after the project accepts the mutants crate as a normal dependency, or use exclude_re for a class."
@@ -150,7 +156,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: iterate-then-confirm
         when: "tests were added after the first run"
-        do: "Use --iterate while adding tests, then run once more without it over the same scope."
+        do: "Use --iterate while adding tests, then run once more without it over the same scope. Use the whole file, crate or workspace scope, not a diff, to report the strength of that scope or after a change to shared test helpers or fixtures."
         check: "the final numbers come from a full run of the scope"
         needs: [read-outcomes]
         optional: true
@@ -195,16 +201,4 @@ scenes:
         check: "git status shows no mutants.out file as untracked"
         needs: [run-mutants]
         source: {file: SKILL.md, section: Cautions}
-findings:
-  - code: unannounced_branch
-    severity: low
-    detail: "The description does not name the CI branch (--shard, --in-diff in CI, mutants.out as artifact), the exit codes or the other Rust tools, which only the reference holds."
-    target: report-run
-  - code: untriggered_step
-    severity: low
-    detail: "The caution that the tests run mutated code and can overwrite files has no step; the safe-environment check has no step id."
-    target: run-mutants
-  - code: other
-    severity: low
-    detail: "A diff run is said not to replace a full run, but no step says when a full run is required; the reference says only that a missed mutant on a change is a review comment."
-    target: iterate-then-confirm
+findings: []
