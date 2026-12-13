@@ -5,9 +5,9 @@ description: Use when importing and managing assets — image compression, 3D sc
 
 # Assets Pipeline in Godot 4.3+
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+Examples without a version label run on Godot 4.3 and later with no deprecated APIs. A section or note labelled **Godot 4.7+** or **Changed in Godot 4.7** uses APIs or defaults that exist only in 4.7: on 4.3 to 4.6, skip it and keep the unlabelled path. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-audio-system** for audio playback and bus architecture, **godot-3d-essentials** for 3D materials and lighting, **godot-2d-essentials** for 2D rendering and sprites, **godot-animation-system** for imported animations, **godot-optimization** for asset-related performance, **godot-multithreading** for threaded resource loading.
+> **Related skills:** **godot-audio-system** for audio playback and bus architecture, **godot-3d-essentials** for 3D materials and lighting, **godot-2d-essentials** for 2D rendering and sprites, **godot-animation-system** for imported animations, **godot-optimization** for asset-related performance, **godot-multithreading** for threaded resource loading. Use **godot-resource-pattern** instead of this skill to design a custom `Resource` class (exports, copy rules, `resource_local_to_scene`, the changed signal); this skill covers only the file format and the save and load calls of section 6.
 
 ---
 

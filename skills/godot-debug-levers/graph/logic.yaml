@@ -41,8 +41,24 @@ triggers:
     source: {file: references/DebugLevers.gd}
   - phrase: "DEBUG_BOOT ERROR or boot refuses to run"
     when: "the boot exits 1, prints an unknown-flag error or the game does not open a scene"
+    depth: 1
+    source: {file: SKILL.md, section: Read a boot error}
+  - phrase: "prove that the export pack holds no lever file"
+    when: "the lever folder must be shown absent from an exported pack"
+    depth: 1
+    source: {file: SKILL.md, section: Build the levers}
+  - phrase: "levers refused in a debug export build"
+    when: "a debug export must not run the levers, since OS.is_debug_build() is true there"
+    depth: 1
+    source: {file: SKILL.md, section: The 4 rules}
+  - phrase: "windowed lever run writes the real user:// folder"
+    when: "a windowed run needs a private HOME or XDG_DATA_HOME"
+    depth: 1
+    source: {file: SKILL.md, section: How a lever is passed}
+  - phrase: "group route waits for a node to join the group"
+    when: "a lever targets group:<name> and the node joins after the boot starts"
     depth: 2
-    source: {file: references/DebugBoot.gd}
+    source: {file: references/DebugLevers.gd}
 skill_links:
   - type: depends_on
     target: godot-build-verify
@@ -141,9 +157,15 @@ scenes:
         source: {file: SKILL.md, section: How a lever is passed}
       - id: parse-check
         when: "the lever runs pass"
-        do: "Parse-check the scripts with the checker of godot-build-verify step 5 and do not gate on --check-only alone."
-        check: "the checker prints failed=0"
+        do: "Parse-check the scripts with the checker of godot-build-verify step 5, written from its references/parse-check.md to .godot/horch-home/parse_check.gd, and do not gate on --check-only alone."
+        check: "the checker prints PARSE_CHECK checked=<n> failed=0"
         needs: [run-each-lever]
+        source: {file: SKILL.md, section: Build the levers}
+      - id: commit-and-report
+        when: "the parse check passes"
+        do: "Commit tools/debug/ and export_presets.cfg in 1 commit; report the levers added with their game functions, the levers left out, and each QUESTION: for a missing game function."
+        check: "git status --short tools/debug export_presets.cfg prints nothing and the report lists every lever"
+        needs: [parse-check]
         source: {file: SKILL.md, section: Build the levers}
       - id: refuse-in-export
         when: "the project has a debug export build"
@@ -181,11 +203,11 @@ scenes:
     steps:
       - id: read-boot-error
         when: "a run prints DEBUG_BOOT ERROR"
-        do: "Read the reason: a bad or unknown flag, a save slot without the debug prefix, a route that fails, or a game that opened no scene within 600 frames."
-        check: "the worker names the reason and the flag or route that caused it"
+        do: "Look up the reason in the table of Read a boot error: an export binary, a bad or unknown flag, a save slot without the debug prefix, a missing route, a missing method or a group that no node joined in 600 frames, a refused value, or a game that opened no scene in 600 frames; fix the cause and run the same flags again."
+        check: "the worker names the reason and the flag or route that caused it, and the next run prints DEBUG_BOOT ready"
         optional: true
         report_skip_reason: true
-        source: {file: references/DebugBoot.gd}
+        source: {file: SKILL.md, section: Read a boot error}
 findings:
   - code: untriggered_step
     severity: low

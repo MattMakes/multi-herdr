@@ -193,6 +193,11 @@ topics:
     triggers: ["async region update", "AStar disabled start"]
     summary: "4.5 updates regions asynchronously; 4.6 AStar returns an empty path from a disabled or solid start point."
     source: {file: references/server-crowds-and-queries.md, section: "Version notes: async region updates and AStar start points"}
+  - id: verify-path
+    title: "Verify that a path exists"
+    triggers: ["is_target_reachable", "empty navigation path", "agent never finishes"]
+    summary: "Set target_position, wait 1 physics frame, check is_target_reachable() and a non-empty get_current_navigation_path() before the agent moves."
+    source: {file: SKILL.md, section: Verify that a path exists before the agent moves}
 findings:
   - code: other
     severity: low

@@ -162,6 +162,8 @@ func after_run(actor: Node, blackboard: Blackboard) -> void:
 - `after_run(actor, blackboard)` — called when the child finishes (`SUCCESS`/`FAILURE`) or is interrupted.
 - `interrupt(actor, blackboard)` — called when the tree interrupts a running node.
 
+**Movement leaves:** a move action returns `RUNNING` until the actor arrives and stops the actor in `interrupt()`. [references/custom-nodes.md](references/custom-nodes.md) shows `MoveToTargetAction`, which moves straight toward a Blackboard position. When walls are in the way, give the actor a `NavigationAgent2D`/`NavigationAgent3D`: the leaf sets the agent's `target_position` once per run in `before_run()`, moves toward `get_next_path_position()` in each `tick()`, and returns `SUCCESS` when `is_navigation_finished()` is true. Load **godot-ai-navigation** for the agent setup and its reachability check.
+
 ---
 
 ## 5. Blackboard
@@ -207,7 +209,16 @@ Beehave ships an `EditorDebuggerPlugin` that adds a **🐝 Beehave** tab to the 
 
 To track per-tree CPU cost in the **Performance** panel, set `custom_monitor = true` on the `BeehaveTree` node. This registers `beehave [microseconds]/process_time_<actor_name>-<id>` as a Performance monitor.
 
-For a walkthrough of writing custom decorators and conditions, see [references/custom-nodes.md](references/custom-nodes.md).
+### Verify a MANUAL tree and interrupt cleanup
+
+The debugger shows the tick flow, but 2 behaviors need a direct check:
+
+1. **MANUAL tree:** with `process_thread = MANUAL`, call `bt.tick()` from a test scene or a headless script and assert the returned code (`BeehaveNode.SUCCESS`, `FAILURE` or `RUNNING`). Assert also that a frame with no `bt.tick()` call changes no Blackboard key: a MANUAL tree must not run on its own.
+2. **Interrupt cleanup:** put the action under a `SequenceReactiveComposite` or `SelectorReactiveComposite`, tick until the action returns `RUNNING`, then make the earlier condition change its result and tick again. Assert that each Blackboard key the action wrote is gone (`blackboard.has_value(key)` is `false`) and that the actor stopped.
+
+### Custom nodes and advanced patterns
+
+[references/custom-nodes.md](references/custom-nodes.md) covers custom decorators (and the internal `_safe_tick` call they use), custom conditions, action cleanup on interrupt, MANUAL ticking for turn-based AI, one Blackboard shared by several trees, weighted random composites, built-in expression leaves and the v2.9.2 `get_class_name` bug.
 
 ---
 
@@ -223,3 +234,4 @@ For a walkthrough of writing custom decorators and conditions, see [references/c
 - [ ] `after_run` or `interrupt` cleans up any Blackboard keys the action wrote
 - [ ] External `Blackboard` node exported and shared when multiple `BeehaveTree` nodes need the same data
 - [ ] Visual debugger checked at runtime to verify tick flow before shipping AI logic
+- [ ] A MANUAL tree and each action with interrupt cleanup pass the checks of section 6, "Verify a MANUAL tree and interrupt cleanup"

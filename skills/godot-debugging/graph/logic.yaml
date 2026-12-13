@@ -135,16 +135,16 @@ topics:
     title: "Scene tree debugging"
     triggers: ["print_tree_pretty", "node groups for debugging", "_get_configuration_warnings"]
     summary: "Dump the tree with print_tree_pretty, use the Remote tab, tag nodes with groups for batch inspection and surface @tool errors with _get_configuration_warnings."
-    source: {file: references/scene-tree-debugging.md, section: 6. Scene Tree Debugging}
+    source: {file: references/scene-tree-debugging.md, section: Inspect the Tree}
   - id: systematic-method
     title: "7-step systematic method"
     triggers: ["reproduce isolate hypothesis", "binary search the bug", "minimal repro"]
     summary: "Reproduce, isolate, hypothesize, trace, fix, verify, then add a named test; each step gates the next and verification can run GUT or gdUnit4 headless."
-    source: {file: references/systematic-method.md, section: 7. Systematic Debugging Checklist}
+    source: {file: references/systematic-method.md, section: The 7 Steps}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["debugging review", "debug done"]
-    summary: "10 checks: print_debug for verbose output, push_error for invalid state, breakpoints over prints, signal connection checks, Remote tree, Profiler first, Monitors for leaks, is_instance_valid after await, the 7-step order and a regression test."
+    summary: "14 checks: print_debug for verbose output, push_error for invalid state, breakpoints over prints, signal connection checks, Remote tree, Profiler first, Monitors for leaks, is_instance_valid after await, the 7-step order, a regression test, its headless GUT or gdUnit4 run, a repeat-and-compare leak check, a custom Logger for captured errors and a headless check that fails on error lines."
     source: {file: SKILL.md, section: 8. Implementation Checklist}
   - id: leak-measure
     title: "Measure leaks and orphans"

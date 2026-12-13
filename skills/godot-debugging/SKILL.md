@@ -5,9 +5,9 @@ description: Use when debugging Godot projects — remote debugger, print techni
 
 # Godot Debugging
 
-This skill covers systematic debugging for Godot 4.3+ projects in both GDScript and C#. It covers print techniques, breakpoints, signal tracing, the built-in profiler, scene tree inspection, common error patterns, and a step-by-step debugging checklist.
+This skill covers systematic debugging in both GDScript and C#: print techniques, breakpoints, signal tracing, the built-in profiler, scene tree inspection, common error patterns, and a step-by-step debugging checklist. Sections 1 to 8 work on Godot 4.3 and later. The 3 fleet references at the end target Godot 4.7 and were measured on 4.7.2; on an older engine, the custom `Logger` and `ScriptBacktrace` need 4.5 or later.
 
-> **Related skills:** **godot-optimization** for performance profiling, **godot-testing** for regression tests after fixes, **godot-csharp-signals** for C# signal debugging patterns.
+> **Related skills:** **godot-optimization** for performance profiling, **godot-testing** for regression tests after fixes, **godot-csharp-signals** for C# signal debugging patterns, **godot-build-verify** for the `gd` wrapper and the full headless verify loop, **godot-multithreading** for thread-safe logging beyond the checks here, **godot-addon-development** for the plugin structure of a custom debugger tab.
 
 ---
 
@@ -237,6 +237,10 @@ When prints, breakpoints, and remote inspection don't immediately reveal the bug
 - [ ] Use `is_instance_valid()` to guard any code that runs after an `await` in case the node was freed during the wait
 - [ ] Follow the Reproduce → Isolate → Hypothesize → Trace → Fix → Verify → Test order; do not skip ahead to a fix
 - [ ] Write a named regression test after fixing a bug so the same failure cannot silently recur
+- [ ] Run the test headless and see it pass after the fix and fail without it: `gd --script res://addons/gut/gut_cmdln.gd -gdir=res://tests -gexit` (GUT) or `gd -s res://addons/gdUnit4/bin/GdUnit4CmdTool.gd` (gdUnit4); `gd` is the wrapper of **godot-build-verify** ([references/systematic-method.md](references/systematic-method.md), Step 6)
+- [ ] A suspected leak is checked by repeating the action and comparing node and orphan counts before and after ([references/leaks-and-orphans.md](references/leaks-and-orphans.md))
+- [ ] Errors that must reach a file, a console or a crash report go through a custom `Logger` (4.5+), and logs from several threads use the thread-safe pattern ([references/logging-and-crash-context.md](references/logging-and-crash-context.md))
+- [ ] A headless check fails on any error line, not only on its exit code: `push_error` alone exits 0 on 4.7.2 ([references/headless-and-in-game-diagnostics.md](references/headless-and-in-game-diagnostics.md))
 
 ## Fleet additions
 

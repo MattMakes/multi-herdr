@@ -130,7 +130,7 @@ topics:
   - id: threaded-loading
     title: "Threaded resource loading"
     triggers: ["load_threaded_request", "load_threaded_get_status", "loading bar"]
-    summary: "Request the load once, poll load_threaded_get_status in _process for progress, then call load_threaded_get on LOADED and push_error on FAILED."
+    summary: "Store the requested path, poll load_threaded_get_status in _process for progress, call load_threaded_get on LOADED, push_error on FAILED or INVALID_RESOURCE, and clear the stored path when the request ends."
     source: {file: references/runtime-resource-loading.md, section: Threaded Resource Loading}
   - id: pitfalls
     title: "Common pitfalls"

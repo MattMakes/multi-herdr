@@ -47,6 +47,18 @@ triggers:
     when: "the design needs the 4-part entry format or an example of one"
     depth: 2
     source: {file: references/example-chest.md, section: Design Output Format}
+  - phrase: "settle open design decisions with godot-grill before the design"
+    when: "scope, dimension, authority or data home of the feature is still open"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1: Settle the decisions"}
+  - phrase: "ask every open design item in 1 QUESTION"
+    when: "the written design still has choices that the code, the decision record and the plan do not settle"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 3: Write the whole design, then ask once"}
+  - phrase: "annotate each plan task with its godot-* skills"
+    when: "the design is done and an implementation plan must tell workers which skills to load"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 4: Prepare for implementation"}
 skill_links:
   - type: depends_on
     target: godot-grill
@@ -111,20 +123,20 @@ scenes:
         source: {file: SKILL.md, section: 2. Scene Tree Planning}
       - id: write-design-entry
         when: "the scene tree is planned"
-        do: "Write 4 parts without asking approval between sections: scene tree ASCII diagram, node responsibilities table, signal map and data flow; consult the section 5 decision table for global state, shared data and events."
-        check: "all 4 parts exist, each signal lists name, source, consumer and payload, and each value has 1 owner"
+        do: "Write 4 parts into DESIGN.md next to the root scene, or the place the project names, without asking approval between sections: scene tree ASCII diagram, node responsibilities table, signal map and data flow; consult the section 5 decision table; end the file with the open items and a recommended answer each."
+        check: "the design file exists with all 4 parts and an open-items list, each signal lists name, source, consumer and payload, and each value has 1 owner"
         needs: [plan-scene-tree]
-        source: {file: SKILL.md, section: "Step 3: Write the whole design, then ask once"}
+        source: {file: SKILL.md, section: ["Step 3: Write the whole design, then ask once", 6. Design Output Format]}
   - id: ask
     type: ACT
     goal: "Ask all open items once."
     entry_conditions: ["the design is written"]
-    exit_conditions: ["1 QUESTION: is sent or no open item remains"]
+    exit_conditions: ["1 QUESTION: or 1 message is sent, each item is marked assumed, or no open item remains"]
     steps:
       - id: send-open-items
         when: "the design has choices that code, the decision record and the plan do not settle"
-        do: "Send 1 QUESTION: to the orchestrator that lists every open item with a recommended answer, and work on the settled parts while waiting."
-        check: "exactly 1 QUESTION: message exists and each item has a recommended answer"
+        do: "Ask once: 1 QUESTION: to the orchestrator, or 1 message to the person in a session with no orchestrator; in an unattended run mark each recommended answer assumed in the design file. Work on the settled parts while waiting, then update the design file with the answers."
+        check: "exactly 1 question message exists, or each open item is marked assumed, and each item has a recommended answer"
         needs: [write-design-entry]
         optional: true
         report_skip_reason: true

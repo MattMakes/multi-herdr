@@ -86,7 +86,7 @@ topics:
   - id: runtime-api
     title: "Runtime API and manual traversal"
     triggers: ["show_dialogue_balloon", "get_next_dialogue_line", "create_resource_from_text", "mutation_behaviour"]
-    summary: "Open a balloon or loop over awaited get_next_dialogue_line calls until it returns null; MutationBehaviour lives on DMConstants and stays Wait."
+    summary: "Open a balloon or loop over awaited get_next_dialogue_line calls until it returns null; MutationBehaviour lives on DMConstants: Wait for normal play, DoNotWait for a custom balloon that shows the next line during a long do, Skip for a side-effect-free text walk."
     source: {file: SKILL.md, section: 4. Runtime API & example balloon}
   - id: csharp-runtime
     title: "C# runtime API"
@@ -106,7 +106,7 @@ topics:
   - id: translations
     title: "Translations"
     triggers: ["translation_source", "[ID:KEY]", "CSV or PO export", "TRANSLATORS note"]
-    summary: "Text runs through tr(); TranslationSource is Guess by default; static IDs give stable translation_key values for CSV and PO round-trips."
+    summary: "Text runs through tr(); TranslationSource is Guess by default; static IDs give stable translation_key values; the CSV re-import from the Translations menu matches by static key only, and Godot imports the locale columns as .translation files to add in Localization settings."
     source: {file: SKILL.md, section: 6. Translations}
   - id: implementation-checklist
     title: "Implementation checklist"

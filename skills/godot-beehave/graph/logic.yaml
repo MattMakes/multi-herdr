@@ -104,12 +104,22 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["Beehave review", "Beehave done"]
-    summary: "9 checks: plugin enabled, tree under the actor, process_thread and tick_rate set, tick returns a status, no RUNNING from conditions, state in the Blackboard, cleanup, shared Blackboard, debugger check."
+    summary: "11 checks: plugin enabled, tree under the actor, process_thread and tick_rate set, tick returns a status, no RUNNING from conditions, state in the Blackboard, cleanup, shared Blackboard, debugger check, MANUAL and interrupt checks."
     source: {file: SKILL.md, section: Implementation checklist}
+  - id: verify-manual-and-interrupt
+    title: "Verify a MANUAL tree and interrupt cleanup"
+    triggers: ["test MANUAL Beehave tree", "assert interrupt cleanup", "Blackboard key left after interrupt"]
+    summary: "Call bt.tick() from a test and assert the code and that no tick runs on its own; force a reactive composite to interrupt a RUNNING action and assert its Blackboard keys are gone."
+    source: {file: SKILL.md, section: Verify a MANUAL tree and interrupt cleanup}
+  - id: movement-leaves
+    title: "Movement leaves"
+    triggers: ["Beehave move action", "NavigationAgent in a leaf"]
+    summary: "A move leaf returns RUNNING until arrival and stops the actor in interrupt(); with walls it sets a NavigationAgent target in before_run and follows get_next_path_position() per tick."
+    source: {file: SKILL.md, section: 4. The leaf contract}
   - id: custom-decorator
     title: "Custom decorator and condition"
     triggers: ["extends Decorator", "_safe_tick", "HasAmmoCondition"]
-    summary: "A Decorator needs exactly 1 BeehaveNode child and calls its _safe_tick; a custom ConditionLeaf can read actor properties without the Blackboard."
+    summary: "A Decorator needs exactly 1 BeehaveNode child; follow InverterDecorator: before_run on a new run, after_run at the end, running_child while RUNNING. _safe_tick is internal in v2.9.2; fall back to tick() if an update removes it."
     source: {file: references/custom-nodes.md, section: Custom decorator}
   - id: interrupt-cleanup
     title: "Interrupt cleanup"

@@ -69,6 +69,10 @@ triggers:
     when: "a turn has a pool of points and ordered phases"
     depth: 2
     source: {file: references/turn-based.md, section: Action points and phases}
+  - phrase: "hitbox lands where it should not; show collision shapes"
+    when: "a hit or a miss is wrong and the hitbox and hurtbox shapes must be seen at run time"
+    depth: 2
+    source: {file: references/real-time.md, section: Debug}
   - phrase: "take back the move"
     when: "a turn-based game needs undo for a move"
     depth: 2
@@ -159,7 +163,7 @@ topics:
   - id: prove-it
     title: "Prove it"
     triggers: ["headless combat test", "gameplay_scenarios.py", "feel not checked"]
-    summary: "Test combat math headless in a SceneTree script with fixed stats and a seeded RNG; list hit-stop and knockback feel as not checked."
+    summary: "In a multi-herdr checkout, run python3 scripts/godot/gameplay_scenarios.py godot-combat-system alone; skipped: no Godot is not a pass. In a game project, test combat math headless in a SceneTree script with fixed stats and a seeded RNG; list hit-stop and knockback feel as not checked."
     source: {file: SKILL.md, section: Prove it}
   - id: hit-and-resolver
     title: "The hit and the resolver"

@@ -60,6 +60,14 @@ triggers:
     when: "a function must wait for the next emit of a bus signal"
     depth: 2
     source: {file: references/connection-lifetime.md, section: Wait for a bus event with `await`}
+  - phrase: "emitter frees itself right after it emits"
+    when: "a node emits a bus signal such as died and then frees itself in the same frame"
+    depth: 2
+    source: {file: references/connection-lifetime.md, section: "Emit, then free"}
+  - phrase: "send per-frame positions of many objects through signals"
+    when: "a design streams per-frame data of many objects through the bus"
+    depth: 2
+    source: {file: references/connection-lifetime.md, section: Do not stream data through signals}
   - phrase: "handler does not run or runs twice"
     when: "a bus handler is missing, late or doubled and the connections must be listed"
     depth: 2

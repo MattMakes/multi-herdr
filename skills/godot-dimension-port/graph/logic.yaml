@@ -248,7 +248,7 @@ scenes:
         check: "the QUESTION: names the scenes or the bake plan"
         optional: true
         report_skip_reason: true
-        source: {file: references/3d-to-2d.md, section: "7. Baking 3D models into sprites"}
+        source: {file: SKILL.md, section: ["Step 4: port in this order", Headless limits]}
   - id: finalize
     type: FINALIZE
     goal: "Report the port."

@@ -65,6 +65,14 @@ triggers:
     when: "a whole-game bot run stops at a wall or ends a chapter"
     depth: 2
     source: {file: references/full-playthrough.md}
+  - phrase: "findings file labelled GAMEPLAY, BALANCE, PERF, BUG or POLISH"
+    when: "a bot run must report its findings with evidence, 2 or 3 options and a recommendation"
+    depth: 2
+    source: {file: references/artifacts.md}
+  - phrase: "build the shared skill draw, tool generator or row setter"
+    when: "a fight tool needs seeded misses, peer tools need one shared patch, or a probe edits 1 data row"
+    depth: 2
+    source: {file: references/artifacts.md, section: [Build the shared skill draw, Build the tool generator, Build the row setter]}
 skill_links:
   - type: composes_with
     target: godot-upgrade-tree-design

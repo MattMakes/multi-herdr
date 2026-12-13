@@ -89,7 +89,7 @@ triggers:
   - phrase: "painterly parallax, line boil or stroke draw-on"
     when: "a stylized 2D look must scrub with the clock"
     depth: 2
-    source: {file: references/stylized-techniques.md, section: Painterly parallax}
+    source: {file: references/stylized-techniques.md, section: ["Painterly parallax: a painting that moves", "Line boil: hand-drawn life", Stroke draw-on]}
   - phrase: "particles that scrub with request_particles_process"
     when: "particles must follow a seek or a held frame"
     depth: 2
@@ -166,6 +166,14 @@ skill_links:
     target: video-audio
     when: ["cuts must snap to a beat grid from audio/beats.json"]
     reason: "the video-audio skill produces the beat grid that audio-and-subtitles.md turns into markers."
+  - type: composes_with
+    target: video-plates
+    when: ["a recording of the game goes into a trailer or a devblog film"]
+    reason: "the Hand-offs section sends the game plate to video-plates, which takes a game-engine recording into a video timeline."
+  - type: composes_with
+    target: video-produce
+    when: ["the film of the game is a full video production"]
+    reason: "the Hand-offs section names video-produce as the skill that runs the production around the film."
   - type: similar_to
     target: godot-dialogue-manager
     when: ["the project uses a dialogue addon for its lines"]
@@ -264,12 +272,12 @@ scenes:
     type: VERIFY
     goal: "Prove skip, lock release, method keys, subtitles and play-once in headless tests."
     entry_conditions: ["the finish path is written"]
-    exit_conditions: ["the 5 state tests pass or each gap is reported"]
+    exit_conditions: ["the 6 state tests pass or each gap is reported"]
     steps:
       - id: run-state-tests
         when: "the finish path is written"
-        do: "Write and run the 5 headless tests of references/verification.md: skip at 5 times equals a full play, the lock is released, every method key has a target, subtitles hold and play-once holds."
-        check: "all 5 tests pass, or each test that could not run is listed with its reason"
+        do: "Write and run the 6 headless tests of references/verification.md: skip at 5 times equals a full play, the lock is released, every method key has a target, subtitles hold, play-once holds, and reduced motion keeps shake and zoom values at rest while cuts stay."
+        check: "all 6 tests pass, or each test that could not run is listed with its reason"
         needs: [write-end-state-and-lock, add-subtitles]
         report_skip_reason: true
         source: {file: references/verification.md, section: Headless tests for state}
@@ -286,6 +294,13 @@ scenes:
         needs: [run-state-tests]
         report_skip_reason: true
         source: {file: references/verification.md, section: Real frames for the look}
+      - id: count-flashes
+        when: "a capture of the whole scene exists"
+        do: "Compute the mean relative luminance per captured frame, count each pair of opposite changes of 0.1 or more with the darker frame below 0.8 as a flash, and slide a 1 s window over the frames."
+        check: "no 1 s window holds more than 3 flashes"
+        needs: [capture-frames]
+        report_skip_reason: true
+        source: {file: references/verification.md, section: 7. Flashes}
       - id: review-motion
         when: "the contact sheet exists"
         do: "Play at half speed (Engine.time_scale 0.5) and with no sound, and check blocks, linear moves, competing motion and hit feel against references/timing-and-feel.md."

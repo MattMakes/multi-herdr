@@ -88,7 +88,7 @@ skill_links:
     reason: "Events fired from lines start or advance quests."
   - type: similar_to
     target: godot-dialogue-manager
-    reason: "godot-dialogue-manager is the full-featured addon alternative to this hand-built system."
+    reason: "godot-dialogue-manager is the addon alternative: use it for many script-authored conversations, and this skill for owned Resource data with no addon; one project uses one format."
   - type: similar_to
     target: godot-popochiu
     reason: "godot-popochiu is an adventure game framework with its own dialogue support."
@@ -136,7 +136,7 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["dialogue review", "dialogue done"]
-    summary: "14 checks: GlobalClass Resources, Autoload manager, null and pending-choice guards, filtered choices, stable condition names, typewriter and ui_accept behavior, queue_free of old buttons, one interpolation helper."
+    summary: "18 checks: GlobalClass Resources, Autoload manager, null and pending-choice guards, filtered choices, stable condition names, typewriter and ui_accept behavior, queue_free of old buttons, one interpolation helper, translation keys per locale, a graph validator run, seen lines and flags in the save state, and a Mutex in a choice Logger."
     source: {file: SKILL.md, section: 9. Implementation Checklist}
   - id: translation-keys
     title: "Translation keys and plurals"

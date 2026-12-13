@@ -5,7 +5,7 @@ Reference for `skills/godot-debugging/SKILL.md` — Profiler reading, Monitors t
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. Performance Debugging
+## Profiler, Monitors and Draw Calls
 
 ### Profiler
 

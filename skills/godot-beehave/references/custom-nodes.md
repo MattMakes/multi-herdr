@@ -6,7 +6,7 @@ Reference for writing custom decorators and conditions, advanced Blackboard patt
 
 ## Custom decorator
 
-Subclass `Decorator` and override `tick(actor, blackboard)`. A decorator must have **exactly one** BeehaveNode child. Access it via `get_children()[0]` (or call `_safe_tick` on the child directly as Beehave's internal nodes do).
+Subclass `Decorator` and override `tick(actor, blackboard)`. A decorator must have **exactly one** BeehaveNode child. Get it with `get_child(0)`. Follow the pattern of the built-in `InverterDecorator`: call `before_run` when the child starts a new run, call `after_run` when it ends, and keep `running_child` while it returns `RUNNING`, so that `Decorator.interrupt()` can reach it.
 
 ```gdscript
 # DebugDecorator.gd — prints the child result each tick (useful during development)
@@ -16,12 +16,20 @@ extends Decorator
 @export var label: String = "debug"
 
 func tick(actor: Node, blackboard: Blackboard) -> int:
-    var child := get_children()[0] as BeehaveNode
-    var result := child._safe_tick(actor, blackboard)
-    var result_name := ["SUCCESS", "FAILURE", "RUNNING"][result]
+    var child: BeehaveNode = get_child(0)
+    if child != running_child:
+        child.before_run(actor, blackboard)
+    var result: int = child._safe_tick(actor, blackboard)
+    var result_name: String = ["SUCCESS", "FAILURE", "RUNNING"][result]
     print("[%s] %s → %s" % [label, child.name, result_name])
+    if result == RUNNING:
+        running_child = child
+    else:
+        child.after_run(actor, blackboard)
     return result
 ```
+
+> **`_safe_tick` is an internal method.** In v2.9.2 it is defined in `addons/beehave/nodes/beehave_node.gd`: it calls `tick()` and returns `FAILURE` with an error when `tick()` does not return an int. The leading underscore means it is not public API and can change in another addon version. After an addon update, check that `beehave_node.gd` still defines it. If it does not, call `child.tick(actor, blackboard)` instead.
 
 ---
 
