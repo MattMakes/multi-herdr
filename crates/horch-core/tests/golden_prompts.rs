@@ -2365,6 +2365,11 @@ const ROUTE_LINE: &str = "Use horch route <teammate> to see the decision before 
 const START_TOGETHER_RULES: &str = "Run horch teammates search on the text of the work, not only \
     on 1 ticket title. Example: horch teammates search \"Add a save system to the Godot game\" \
     --file <plan>.
+Put the kind of work and the technology in the query, such as \"Rust feature\", \"Godot scene\", \
+    \"code review\" or \"test repair\". A title that names only the thing that changes finds fewer \
+    teammates that fit.
+Example: search \"Frontend bug fix: Fix the telemetry page that can stay blank on the first \
+    load\", not \"Fix the telemetry page that can stay blank on the first load\".
 The candidates are a short list to select from. Read the brief_description of each one. About \
     half of them fit.
 For each candidate, name the part of the work that it does. Start each candidate that has a part. \
@@ -2389,7 +2394,7 @@ fn mut_79_the_orchestrator_briefing_holds_the_start_together_rules() {
         let p = prompts::agent_prompt(&r, r.require(name).unwrap(), "orchestrator").unwrap();
         let block = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
         assert_eq!(p.matches(&block).count(), 1, "{name}");
-        assert_eq!(START_TOGETHER_RULES.lines().count(), 7);
+        assert_eq!(START_TOGETHER_RULES.lines().count(), 9);
         assert!(
             p.contains("For each candidate, name the part of the work that it does."),
             "{name}"

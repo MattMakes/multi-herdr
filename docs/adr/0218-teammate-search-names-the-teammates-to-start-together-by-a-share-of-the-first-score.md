@@ -121,6 +121,9 @@ all 45 rows. The last one stops a later change that trades fit for precision.
   On the `added` rows, from real ticket titles, about 1 candidate in 4 fits. The orchestrator reads the `brief_description` of each candidate
   and names the part of the work that it does. It starts each candidate that
   has a part and no candidate without one.
+- **The orchestrator briefing tells the orchestrator to put the kind of work
+  and the technology in the query,** because a title that names only the thing
+  that changes finds fewer teammates that fit.
 - **The orchestrator writes 1 ticket for each part,** each with its own `Own`
   list, starts them at the same time, and never gives 2 teammates the same
   ticket.

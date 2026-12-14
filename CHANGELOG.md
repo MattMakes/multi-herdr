@@ -9,6 +9,8 @@
   higher, skills of a domain that the query does not name rank lower, a `phase`
   condition of a link no longer reads a query word, and 11 bundled skills have
   new trigger cues.
+- The orchestrator briefing tells the orchestrator to put the kind of work and
+  the technology in a `horch teammates search` query.
 - 24 bundled skills (list K13: `addictive-game-design-review` to
   `patch-around-audit`) fix each logic-graph finding and graph warning:
   steps that had no check or no trigger, references to files that are not

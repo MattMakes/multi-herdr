@@ -424,6 +424,8 @@ Run horch quota before you spawn a batch of workers. It shows each pool: claude,
 Treat NOTE:, SUBSTITUTED: and REFUSED: lines from horch spawn as facts. Adjust the plan to them.
 Use horch route <teammate> to see the decision before you spawn.
 Run horch teammates search on the text of the work, not only on 1 ticket title. Example: horch teammates search "Add a save system to the Godot game" --file <plan>.
+Put the kind of work and the technology in the query, such as "Rust feature", "Godot scene", "code review" or "test repair". A title that names only the thing that changes finds fewer teammates that fit.
+Example: search "Frontend bug fix: Fix the telemetry page that can stay blank on the first load", not "Fix the telemetry page that can stay blank on the first load".
 The candidates are a short list to select from. Read the brief_description of each one. About half of them fit.
 For each candidate, name the part of the work that it does. Start each candidate that has a part. Do not start a candidate with no part.
 When 2 or more candidates have a part, write 1 ticket for each part, with its own Own list, and start them at the same time. Do not do the parts in sequence with 1 teammate when 2 teammates fit.
