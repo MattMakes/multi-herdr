@@ -109,10 +109,14 @@ has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `
   `cmd/spawn.rs` is limited to the functions of section 3 (`caller`, `runs_as_worker`,
   `roster_entry`, `sandboxed`, `spawn_only_check`), because the 192 mutants of the whole file take
   well over 45 minutes. It is not part of `just gate` or CI.
-- The `horch-core` lines of the recipe pass `-- --lib --test all -- --skip
-  grs_44_hfr_hunt_is_registered_exempt_and_executable`. That test reads the git state of the
-  repository, and the copy of the tree that `cargo mutants` makes has no `.git`, so it fails on the
-  unmutated code and the baseline run stops.
+- The `horch-core` lines of the recipe pass `-- --lib --test all` and skip no test.
+  `grs_44_hfr_hunt_is_registered_exempt_and_executable` reads the comments of `hfr_bench.py` with
+  `comment_lint.scan` on the file path and not with `git ls-files`, so it passes in the copy of the
+  tree that `cargo mutants` makes, which has no `.git`.
+- A filtered run (`-- skill_graph`) is quick, but a test that is unrelated to the mutant can fail
+  under the load of the run (for example `taskledger::watchdog::tests::in_03_idle_for_9_min_59_s_is_not_nudged`).
+  Such a failure is not a kill. Read the failing test in the log of each mutant that the full suite
+  catches, and write a test for the mutant when only an unrelated test caught it.
 - The PR that adds the tests reports the caught and missed counts of 1 run per file, and either
   kills each missed mutant in the functions of section 3 or says why it is equivalent.
 
@@ -264,9 +268,10 @@ Each subsection holds the rows of 1 change. The rules of section 2 apply to ever
 
 The runs used the test filter `skill_graph` (`telemetry/query/skill_graph.rs` and `telemetry/skill_loads.rs`
 add `telemetry_query_events`, and `skill_loads.rs` also its unit tests). Each mutant that the filtered run
-missed was confirmed against the full suite, except the misses that the list after the table names.
-Mutants of the 3 files with the 2nd run are the sum of the caught, missed and unviable columns. That run
-does not record timeouts.
+missed was confirmed against the full suite (`-- --lib --test all`). The 2nd table is the run after the
+change of the term lookup in `search/index.rs`. The 3rd table is the last run, on the final code. Mutants
+of the files with the 2nd and 3rd run are the sum of the caught, missed and unviable columns. Those runs
+do not record timeouts.
 
 | File | Mutants | Caught | Missed in the first run | Unviable | Timeout |
 | --- | --- | --- | --- | --- | --- |
@@ -294,20 +299,77 @@ A 2nd run followed a change of the term lookup in `search/index.rs`. It had the 
 | `skill_graph/search/score.rs` | 105 | 99 | 2 | 4 | not recorded |
 | `skill_graph/search/teammates.rs` | 86 | 70 | 7 | 9 | not recorded |
 
-Misses of the 2nd run that are not equivalent and that no full suite run confirmed (missed in the filtered
-run only): `score.rs:38` (2 mutants) and `teammates.rs` lines 39, 61, 88 (2 mutants), 248, 312 and 326.
-`teammates.rs:61`, `:88` and `:250` were killed by the full suite in the first run.
+The last run covered the 7 files of `search/` that tickets 54 and 56 changed. It used the form `env -u
+HORCH_TEAMMATES_DIR cargo mutants --no-config --cargo-arg=--locked -j 4 -o <dir> -f <file> -- --lib --test
+all -- skill_graph`, then `--iterate` with `-- --lib --test all` on the misses. `score.rs` and `index.rs`
+changed no more after their run, and only tests were added after it, so a later test can only turn a miss
+into a catch. The sources of `params.rs`, `load_first.rs` and `findability.rs` did not change.
+
+| File | Mutants | Caught, filtered run | Missed, filtered run | Caught by the full suite | Missed after the full suite | Unviable |
+| --- | --- | --- | --- | --- | --- | --- |
+| `skill_graph/search/params.rs` | 3 | 3 | 0 | 0 | 0 | 0 |
+| `skill_graph/search/tokenize.rs` | 60 | 60 | 0 | 0 | 0 | 0 |
+| `skill_graph/search/index.rs` | 140 | 120 | 9 | 1 | 8 | 11 |
+| `skill_graph/search/score.rs` | 117 | 111 | 2 | 2 | 0 | 4 |
+| `skill_graph/search/teammates.rs` | 115 | 103 | 2 | 1 | 1 | 10 |
+| `skill_graph/search/load_first.rs` | 39 | 38 | 0 | 0 | 0 | 1 |
+| `skill_graph/search/findability.rs` | 69 | 62 | 0 | 0 | 0 | 7 |
+
+The 9 mutants that the 2nd run missed in the filtered run and that no full suite run had checked (line
+numbers of the 2nd run), and what happened to each:
+
+| Mutant | Result |
+| --- | --- |
+| `score.rs:38` `+=` to `-=` on the persona line of `ScoreBreakdown::add_scaled` | Code deleted. Both callers pass persona `0.0`, so the line cannot change an output. |
+| `score.rs:38` `+=` to `*=`, same line | Code deleted, as above. |
+| `teammates.rs:39` `>=` to `<` in `strongest_link_ids` | New test `mut_83_the_persona_link_of_a_skill_that_it_names_twice_is_the_stronger_one`. |
+| `teammates.rs:61` guard of `project_glob` to `true` | New test `mut_86_a_file_glob_link_gives_no_project_score_when_no_project_file_matches_it`. The full suite caught it only through a watchdog test that failed under load, which is no kill. |
+| `teammates.rs:88` `*` to `/` in the persona score of `seeds` | New test `mut_82_a_persona_link_gives_the_link_strength_times_half_to_the_skill`. |
+| `teammates.rs:88` `*` to `+`, same expression | Same test. |
+| `teammates.rs:248` `+=` to `-=` for the specificity of `teammate_hit` | New test `mut_84_a_query_that_holds_the_phrase_of_a_teammate_name_adds_its_phrase_score`. |
+| `teammates.rs:312` `names_the_work` | The function no longer exists. Commit `375d2e42e` replaced it with `identity_share`. Its `/` to `*` mutant is equivalent (below). |
+| `teammates.rs:326` `*` in `floor` | The code no longer exists. Commit `375d2e42e` replaced it with `fits` and `floor` in `start_together`. The mutants of those lines are caught: `fit > 0.0` to `>=` is killed by the 3 `start_together_rank::start_together_meets_the_floor_*` tests, and no other mutant of the function is missed. |
+
+Mutants that the last run found beyond the 9, and what happened to each:
+
+| Mutant | Result |
+| --- | --- |
+| `score.rs` `text_match`, `*` to `/` and `/` to `*` in `held += rarity * hit.words / unit.words.len()` (2 mutants) | New test `mut_81_a_phrase_synonym_that_the_skill_holds_whole_scores_half_of_the_word_itself`. |
+| `score.rs` `text_match`, guard `asked > 0.0` | Code deleted. `text_match` runs only for a touched skill, which has 1 unit with a rarity above 0, so `asked` is above 0. |
+| `teammates.rs` `link_uses`, delete the field `persona: 0.0` | Code deleted. `add_scaled` no longer reads persona, so the zeroing cannot change an output. |
+| `teammates.rs` `seeds`, `link_weight * PERSONA_SCALE` mutants | New test `mut_82_…`, above. |
+| `teammates.rs` `teammate_hit`, specificity `+=` | New test `mut_84_…`, above. |
+| `teammates.rs` `start_together`, `fit > 0.0` to `>=` | Caught by the 3 `start_together_rank::start_together_meets_the_floor_*` tests. |
+| `index.rs` `Cue::holds`, `==` to `!=` | New test `mut_80_a_synonym_finds_a_skill_whose_only_cue_for_it_is_its_1_word_id`. |
+| `index.rs` `Cue::holds_term`, delete the `[word]` arm | New test `mut_80_a_synonym_with_a_hyphen_finds_the_skill_whose_id_is_that_word`. |
+| `index.rs` `Corpus::rarity`, `+` to `*` | Caught by `start_together_rank` and `skill_search_rank` rank tests. |
+| `tokenize.rs` `Query::holds_all` (4 mutants) and `Language::words_of` (6 mutants) | New tests `mut_85_a_ticket_keyword_link_that_the_query_holds_ranks_above_an_unconditional_link`, `mut_85_an_event_link_that_the_query_holds_ranks_above_an_unconditional_link` and `mut_85_a_ticket_keyword_link_that_the_query_does_not_hold_ranks_below_an_unconditional_link`. The earlier full suite run caught some of these only through `messaging::channel::tests::arc_30_concurrent_senders_each_produce_one_whole_line` and `taskledger::watchdog::tests::in_03_idle_for_9_min_59_s_is_not_nudged`, which fail under load. |
+| `index.rs` `Cue::holds` replaced by `true` | Equivalent (below). |
+| `index.rs` `condition_words`, 7 return values | Equivalent (below). |
+| `teammates.rs` `identity_share`, `/` to `*` | Equivalent (below). |
 
 Not run: `skill_graph/gaps.rs`, `graph.rs`, `loader.rs` and `mod.rs`.
 
 Equivalent mutants:
 
 - `graph.rs`, `policy_type` (MUT-44d): the `Available` arm returns `None`. A type there is equivalent, because `plan.activated` never holds `Available`.
-- `search/score.rs:38:22`, `+=` to `-=`: persona is `0.0` for both callers, and `0.0 - 0.0` is `0.0`.
-- `search/score.rs:38:22`, `+=` to `*=`: persona is `0.0` for both callers, and `0.0 * 0.0` is `0.0`.
 - `search/propagate.rs:149:41`, `<` to `<=` in `add_prerequisites`: the guard at line 154 still blocks every push.
-- `search/index.rs:79`, `Cue::holds` replaced by `true`: the words of a phrase are always in the terms, so each cue that the lookup returns holds the word.
+- `search/index.rs:88`, `Cue::holds` replaced by `true`: the only caller is the `[word]` arm of `Cue::holds_term`, which `Doc::cues_holding` calls on the cues of `Doc::holders(first)`. `cue_lookup` builds those postings from `term_ids` and `phrase_ids`, so each cue that `holders` returns for a word has that word in its terms. The words of a phrase are always in the terms. `holds` is never called for a word that its cue lacks.
+- `search/index.rs:148`, `condition_words`, all 7 return values (empty map, and maps with the key `""` or `xyzzy`): the map is a cache for `Language::words_of`, and the real map holds `folder.words(text)` for each condition text. `words_of` uses the map only for a text that is a key, and falls back to `folder.words(text)` for any other text. A condition text is a non-empty ticket keyword or event name of a link, and no link has the text `xyzzy`, so each replaced map misses on every lookup and the fallback returns what the real cache holds. The output is the same and only the work done per query changes.
+- `search/teammates.rs:284`, `identity_share`, `/` to `*`: the divisor `query.ids.words.len().max(1)` has the same value for every teammate of a query. The change multiplies every share by `L * L` where `L` is that value, so every fit of `start_together` (`score * share^0.7`) is multiplied by the same positive constant `(L * L)^0.7`. The sort of the fits, the filter `fit > 0.0` and the test `fit >= 0.6 * first` have the same result for every positive constant factor, in exact arithmetic. `identity_share` has no other caller.
 
 Timeout: `search/propagate.rs:158:12`, `at += 1` to `at *= 1`: the loop never ends.
 
-Runs: 2026-12-11 to 2026-12-12, `cargo-mutants 27.1.0`.
+Runs: 2026-12-11 to 2026-12-13, `cargo-mutants 27.1.0`.
+
+### 7.11 Search mutants that the filtered runs missed
+
+| ID | Requirement | Mutation | Notes |
+| --- | --- | --- | --- |
+| MUT-80 | A synonym finds a skill whose id is a member of the synonym group, for a 1 word id and for a hyphenated id. | In `Cue::holds` (`horch-core/src/skill_graph/search/index.rs`), replace `==` with `!=`. Then delete the `[word]` arm of `Cue::holds_term`. | `mut_80_a_synonym_finds_a_skill_whose_only_cue_for_it_is_its_1_word_id` kills the first run. `mut_80_a_synonym_with_a_hyphen_finds_the_skill_whose_id_is_that_word` kills the second run. |
+| MUT-81 | A phrase synonym that a skill holds whole scores half of the word that it stands for. | In `text_match` (`search/score.rs`), replace `*` with `/` in `held += rarity * hit.words / unit.words.len()`. Then replace `/` with `*`. | `mut_81_a_phrase_synonym_that_the_skill_holds_whole_scores_half_of_the_word_itself` kills both. |
+| MUT-82 | A persona link gives the skill the link strength times `PERSONA_SCALE` (0.5, ADR 0211). | In `seeds` (`search/teammates.rs`), replace `*` in `link_weight * PERSONA_SCALE` with `/`. Then with `+`. | `mut_82_a_persona_link_gives_the_link_strength_times_half_to_the_skill` kills both. It reads the persona score of 3 skills with 3 link strengths. |
+| MUT-83 | When a teammate names a skill twice, the persona link is the stronger link. | In `strongest_link_ids`, replace `>=` with `<`. | `mut_83_the_persona_link_of_a_skill_that_it_names_twice_is_the_stronger_one` kills it. |
+| MUT-84 | A query that holds the phrase of a teammate name adds the phrase score to the specificity of that teammate. | In `teammate_hit`, replace `+=` with `-=` in `components.specificity += TEAMMATE_TEXT_WEIGHT * text.phrases`. | `mut_84_a_query_that_holds_the_phrase_of_a_teammate_name_adds_its_phrase_score` kills it. |
+| MUT-85 | A teammate link with a ticket keyword or event condition that the query holds ranks above an unconditional link, and below it when the query does not hold the condition. | In `Query::holds_all` (`search/tokenize.rs`), return `false`. Then return `true`, replace `&&` with `\|\|` and delete the `!`. Then replace the return value of `Language::words_of` with an empty or a wrong word list. | The 3 `mut_85_…` tests in `tests/skill_graph/mutant_misses.rs` kill all 10 runs. |
+| MUT-86 | A file glob link gives no project score when no project file matches the glob. | In `project_glob` (`search/teammates.rs`), replace the guard `facts.has_match(glob)` with `true`. | `mut_86_a_file_glob_link_gives_no_project_score_when_no_project_file_matches_it` kills it. |
