@@ -9,6 +9,12 @@ stored twice. `crates/horch-core/tests/nfr.rs` checks the bound.
 
 ## Consequences
 
+- No test bounds elapsed time, because a wall-time bound fails on a slow or
+  loaded machine and passes on a fast one when the batch rule is gone. The
+  ignored perf test `nfr_02_tick_budget` bounds counts: a cold tick holds at
+  most 1 batch and stores more than 1 batch, and a steady tick stores no new
+  event. It prints the times.
+
 - The peak RSS check reads `ru_maxrss` from `getrusage`, which reports
   bytes on macOS and KiB on Linux. The conversion divides by a per-OS
   factor.
