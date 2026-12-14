@@ -36,7 +36,6 @@ impl ScoreBreakdown {
         self.lexical += other.lexical * factor;
         self.specificity += other.specificity * factor;
         self.graph += other.graph * factor;
-        self.persona += other.persona * factor;
         self.project += other.project * factor;
     }
 }
@@ -180,9 +179,7 @@ pub(super) fn text_match(corpus: &Corpus, doc: &Doc, query: &Query, detail: Deta
             record(&mut matches, hit.cue, hit.score, || hit.text);
         }
     }
-    if asked > 0.0 {
-        out.query_share = held / asked;
-    }
+    out.query_share = held / asked;
     for cue in doc
         .cues_touching(&query.ids.sequence)
         .filter(|c| c.has_phrase() && query.holds_phrase(&c.phrase))

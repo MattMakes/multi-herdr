@@ -398,6 +398,7 @@ mod gaps;
 mod golden;
 mod load_first;
 mod logic;
+mod mutant_misses;
 mod render;
 mod search;
 mod teammates;
