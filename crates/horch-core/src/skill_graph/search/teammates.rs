@@ -246,14 +246,10 @@ fn link_uses(r: &Ranking, teammate: usize) -> Vec<LinkUse> {
         }
         let link = &r.graph.links[strong.link];
         let skill = link.skill.as_str();
-        let relevance = ScoreBreakdown {
-            persona: 0.0,
-            ..s.components
-        };
         let state = when_state(link, r.query, r.project);
         let factor = link_weight(link.link_type) * when_factor(&state);
         let mut components = ScoreBreakdown::default();
-        components.add_scaled(&relevance, factor);
+        components.add_scaled(&s.components, factor);
         used.push(LinkUse {
             total: components.total(),
             components,

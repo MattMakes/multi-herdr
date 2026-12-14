@@ -96,8 +96,66 @@ fn mut_84_a_query_that_holds_the_phrase_of_a_teammate_name_adds_its_phrase_score
         .find(|t| t.name == "quince-press")
         .unwrap();
     assert!(hit.components.specificity > 0.0, "{hit:?}");
+    assert!((hit.score - hit.components.total()).abs() < 1e-9, "{hit:?}");
+}
+
+fn marmalade_teammates(when: &str) -> Vec<String> {
+    let f = Fixture::new();
+    f.described("marmalade", "Plain jar text.", None);
+    for n in 0..4 {
+        f.described(&format!("filler-{n:02}"), "Plain filler text.", None);
+    }
+    f.teammate(
+        "cond-dev",
+        &format!("skills: [marmalade]\nskill_links:\n  marmalade:\n    when: [{when}]\n"),
+    );
+    f.teammate("free-dev", "skills: [marmalade]\n");
+    f.query("marmalade")
+        .teammates
+        .iter()
+        .map(|t| t.name.clone())
+        .collect()
+}
+
+#[test]
+fn mut_85_a_ticket_keyword_link_that_the_query_holds_ranks_above_an_unconditional_link() {
+    assert_eq!(
+        marmalade_teammates("{ticket_keyword: marmalade}"),
+        ["cond-dev", "free-dev"]
+    );
+}
+
+#[test]
+fn mut_85_an_event_link_that_the_query_holds_ranks_above_an_unconditional_link() {
+    assert_eq!(
+        marmalade_teammates("{event: marmalade}"),
+        ["cond-dev", "free-dev"]
+    );
+}
+
+#[test]
+fn mut_85_a_ticket_keyword_link_that_the_query_does_not_hold_ranks_below_an_unconditional_link() {
+    assert_eq!(
+        marmalade_teammates("{ticket_keyword: quokka}"),
+        ["free-dev", "cond-dev"]
+    );
+}
+
+#[test]
+fn mut_86_a_file_glob_link_gives_no_project_score_when_no_project_file_matches_it() {
+    let f = Fixture::corpus();
+    let mut request = SearchRequest::new("build the project");
+    request.project = Some(ProjectFacts::from_names(["main.rs", "src"]));
+    let response = f.search(&request);
+    let godot = response
+        .skills
+        .iter()
+        .find(|s| s.id == "godot-build")
+        .unwrap();
+    assert_eq!(godot.components.project, 0.0, "{godot:?}");
     assert!(
-        (hit.score - hit.components.total()).abs() < 1e-9,
-        "{hit:?}"
+        !godot.reason.contains("project matches"),
+        "{}",
+        godot.reason
     );
 }
