@@ -1610,29 +1610,14 @@ mod tests {
         pane("working", seq, "› \n")
     }
 
-    fn rewind(s: &Store, w: &str, secs: i64) {
-        for table in ["checks", "events"] {
-            s.conn()
-                .execute(
-                    &format!("UPDATE {table} SET at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-{secs} seconds') WHERE worker_id = ?1"),
-                    [w],
-                )
-                .unwrap();
-        }
-    }
-
-    fn checks_after(
-        s: &mut Store,
-        run: &Run,
-        w: &str,
-        steps: Vec<(i64, Observation)>,
-    ) -> Vec<bool> {
+    fn checks_after(s: &mut Store, run: &Run, steps: Vec<(i64, Observation)>) -> Vec<bool> {
+        let mut now = crate::clock::now();
         steps
             .into_iter()
             .map(|(gap, o)| {
-                rewind(s, w, gap);
+                now += chrono::Duration::seconds(gap);
                 let obs = Script(RefCell::new(vec![o]));
-                check_run_at(s, run, &obs, true, util::now()).unwrap()[0].nudge
+                check_run_at(s, run, &obs, true, crate::clock::stamp(now)).unwrap()[0].nudge
             })
             .collect()
     }
@@ -1656,7 +1641,7 @@ mod tests {
     #[test]
     fn in_03_idle_for_9_min_59_s_is_not_nudged() {
         let (_d, mut s, run, w) = setup();
-        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (599, idle(1))]);
+        let sent = checks_after(&mut s, &run, vec![(0, idle(1)), (599, idle(1))]);
         assert_eq!(sent, [false, false]);
         assert!(nudge_events(&s, &w).is_empty());
     }
@@ -1664,7 +1649,7 @@ mod tests {
     #[test]
     fn in_01_idle_for_10_min_is_nudged_once_with_the_exact_text() {
         let (_d, mut s, run, w) = setup();
-        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(1))]);
+        let sent = checks_after(&mut s, &run, vec![(0, idle(1)), (600, idle(1))]);
         assert_eq!(sent, [false, true]);
         assert_eq!(nudge_events(&s, &w), [NUDGE_EVENT]);
         assert_eq!(
@@ -1678,7 +1663,7 @@ mod tests {
         let (_d, mut s, run, w) = setup();
         let run = patient(run);
         let steps = vec![(0, idle(1)), (600, idle(1)), (600, idle(1)), (300, idle(1))];
-        let sent = checks_after(&mut s, &run, &w, steps);
+        let sent = checks_after(&mut s, &run, steps);
         assert_eq!(sent, [false, true, false, false]);
         assert_eq!(nudge_events(&s, &w).len(), 1);
     }
@@ -1694,15 +1679,15 @@ mod tests {
             (600, idle(3)),
             (600, idle(3)),
         ];
-        let sent = checks_after(&mut s, &run, &w, steps);
+        let sent = checks_after(&mut s, &run, steps);
         assert_eq!(sent, [false, true, false, false, true]);
         assert_eq!(nudge_events(&s, &w).len(), 2);
     }
 
     #[test]
     fn in_04_a_state_change_between_2_idle_checks_starts_a_new_stretch() {
-        let (_d, mut s, run, w) = setup();
-        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(4))]);
+        let (_d, mut s, run, _w) = setup();
+        let sent = checks_after(&mut s, &run, vec![(0, idle(1)), (600, idle(4))]);
         assert_eq!(sent, [false, false]);
     }
 
@@ -1710,7 +1695,7 @@ mod tests {
     fn in_05_a_worker_with_an_open_question_is_not_nudged() {
         let (_d, mut s, run, w) = setup();
         workers::set_wait(s.conn(), &w, "question", "which file", &[], 3600).unwrap();
-        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(1))]);
+        let sent = checks_after(&mut s, &run, vec![(0, idle(1)), (600, idle(1))]);
         assert_eq!(sent, [false, false]);
         assert!(nudge_events(&s, &w).is_empty());
     }
@@ -1720,7 +1705,7 @@ mod tests {
         let (_d, mut s, mut run, w) = setup();
         runs::set_orchestrator(s.conn(), &run.run_id, &w).unwrap();
         run.orchestrator_worker_id = Some(w.clone());
-        let sent = checks_after(&mut s, &run, &w, vec![(0, idle(1)), (600, idle(1))]);
+        let sent = checks_after(&mut s, &run, vec![(0, idle(1)), (600, idle(1))]);
         assert_eq!(sent, [false, false]);
         assert!(nudge_events(&s, &w).is_empty());
     }
@@ -1730,29 +1715,29 @@ mod tests {
         let (_d, mut s, run, w) = setup();
         let limit = "⎿  You've hit your limit · resets 3pm (Europe/Berlin)\n› \n";
         let steps = vec![(0, pane("idle", 1, limit)), (600, pane("idle", 1, limit))];
-        let sent = checks_after(&mut s, &run, &w, steps);
+        let sent = checks_after(&mut s, &run, steps);
         assert_eq!(sent, [false, false]);
         assert!(nudge_events(&s, &w).is_empty());
     }
 
     #[test]
     fn in_05_a_normal_line_with_the_word_limit_does_not_block_the_nudge() {
-        let (_d, mut s, run, w) = setup();
+        let (_d, mut s, run, _w) = setup();
         let normal = "● I set the retry limit to 3 in src/net.rs.\n› \n";
         let steps = vec![(0, pane("idle", 1, normal)), (600, pane("idle", 1, normal))];
-        let sent = checks_after(&mut s, &run, &w, steps);
+        let sent = checks_after(&mut s, &run, steps);
         assert_eq!(sent, [false, true]);
     }
 
     #[test]
     fn in_05_a_limit_line_above_the_last_10_lines_does_not_block_the_nudge() {
-        let (_d, mut s, run, w) = setup();
+        let (_d, mut s, run, _w) = setup();
         let old = format!(
             "⎿  You've hit your limit · resets 3pm\n{}› \n",
             "● ok\n".repeat(10)
         );
         let steps = vec![(0, pane("idle", 1, &old)), (600, pane("idle", 1, &old))];
-        let sent = checks_after(&mut s, &run, &w, steps);
+        let sent = checks_after(&mut s, &run, steps);
         assert_eq!(sent, [false, true]);
     }
 }

@@ -138,6 +138,7 @@
 - Search prints a warning for a teammate file that does not parse, instead of
   skipping it without a word.
 - `horch tell` from a worker no longer types a report into the orchestrator pane when the channel relay answers with an error and then misses a ping on a busy machine. The courier redelivers the report through the relay.
+- On macOS, the channel relay waits for a sender that is slow to write on a busy machine. Before, it dropped the connection at once, so `horch tell` failed with `Broken pipe` or `error: timeout`, and a live relay could look dead.
 - `horch skills search` ranks by the text of the query. A skill with no text match is not listed, links between skills only reorder near ties, and the claim names a skill in `LOAD FIRST` only when it leads the next match by a clear margin.
 - `hark critique --fast` no longer downloads the CLAP model. A critique
   that does not measure realness no longer loads the realness model.

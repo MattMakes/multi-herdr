@@ -535,7 +535,8 @@ fn clear_stale_socket(socket: &Path) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn set_timeouts(stream: &UnixStream, timeout: Duration) -> std::io::Result<()> {
+fn block_with_timeout(stream: &UnixStream, timeout: Duration) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))
 }
@@ -550,7 +551,7 @@ fn accept_loop<W: Write + Send + 'static>(
 ) {
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
-            Ok((stream, _)) => match set_timeouts(&stream, connection_timeout) {
+            Ok((stream, _)) => match block_with_timeout(&stream, connection_timeout) {
                 Ok(()) => {
                     let delivery = Arc::clone(delivery);
                     let output = Arc::clone(output);
@@ -1181,10 +1182,26 @@ mod tests {
     }
 
     #[test]
+    fn an_accepted_connection_waits_for_a_client_that_writes_late() {
+        use std::os::unix::io::AsRawFd;
+        let (accepted, _client) = UnixStream::pair().expect("socket pair");
+        accepted
+            .set_nonblocking(true)
+            .expect("inherit the mode of the listener");
+        block_with_timeout(&accepted, CONNECTION_TIMEOUT).expect("prepare the connection");
+        // SAFETY: plain syscall on the socket that `accepted` owns.
+        let flags = unsafe { libc::fcntl(accepted.as_raw_fd(), libc::F_GETFL) };
+        assert!(flags >= 0, "{}", std::io::Error::last_os_error());
+        assert_eq!(flags & libc::O_NONBLOCK, 0, "a read returns at once");
+    }
+
+    #[test]
     fn arc_30_silent_client_is_dropped_after_the_timeout() {
+        let timeout = Duration::from_millis(200);
         let (socket, mut input, _output, server) =
-            start_server_with_timeout(Output::ClaudeNotification, Duration::from_millis(200));
+            start_server_with_timeout(Output::ClaudeNotification, timeout);
         initialize(&mut input, &socket);
+        let connected = Instant::now();
         let stream = UnixStream::connect(&socket).expect("connect silent client");
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
@@ -1194,6 +1211,8 @@ mod tests {
             .read_line(&mut answer)
             .expect("read timeout answer");
         assert_eq!(answer, "error: timeout\n");
+        let waited = connected.elapsed();
+        assert!(waited >= timeout / 2, "dropped after {waited:?}");
         drop(input);
         server
             .join()
