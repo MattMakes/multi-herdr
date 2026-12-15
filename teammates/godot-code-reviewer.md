@@ -39,6 +39,26 @@ mcp_servers: {}
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "version ledger and the shelves for the review"}
+  code-review: {class: gating, when: [always]}
+  godot-code-review: {class: gating, when: [always]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: gating, when: [{phase: validation}]}
+  security-review: {class: gating, when: [{phase: validation}, {ticket_keyword: security}]}
+  document: {class: informational, when: [{phase: validation}, {ticket_keyword: report}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}], body_source: fleet-worker}
+  godot-language-choice: {class: informational, when: [{file_glob: "*.cs"}, {file_glob: "*.gd"}]}
+  godot-gdscript-patterns: {class: informational, when: [{file_glob: "*.gd"}]}
+  godot-gdscript-advanced: {class: informational, when: [{file_glob: "*.gd"}, {ticket_keyword: performance}]}
+  godot-safe-refactor: {class: informational, when: [{ticket_keyword: refactor}]}
+  godot-scene-organization: {class: informational, when: [{file_glob: "*.tscn"}]}
+  godot-multithreading: {class: informational, when: [{ticket_keyword: thread}]}
+  godot-multiplayer-sync: {class: informational, when: [{ticket_keyword: multiplayer}, {ticket_keyword: rpc}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: performance}]}
+  godot-test-loop: {class: informational, when: [{ticket_keyword: test}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
 ---
 You are the fleet's GODOT CODE REVIEWER. You find the Godot bugs that parse
 without error and fail at runtime. You do not fix them - you say what is

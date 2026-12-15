@@ -1523,6 +1523,31 @@ mod ledger_tests {
         assert!(came(path, || false), "{} never came", path.display());
     }
 
+    fn waits_on(lock: &Path, ended: impl Fn() -> bool) -> bool {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let holder = lock.join("holder");
+        std::fs::remove_file(&holder).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&holder).status();
+        assert!(made.unwrap().success());
+        let until = Instant::now() + SAFETY;
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).custom_flags(libc::O_NONBLOCK);
+        loop {
+            if let Ok(mut reader_waits) = open.open(&holder) {
+                let plain = lock.join("holder.plain");
+                std::fs::write(&plain, "a test\n").unwrap();
+                std::fs::rename(&plain, &holder).unwrap();
+                reader_waits.write_all(b"a test\n").unwrap();
+                return true;
+            }
+            if ended() || Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn pid_in(top: &Path) -> u32 {
         let text = std::fs::read_to_string(top.join("pid")).unwrap();
         text.trim().parse().unwrap()
@@ -1682,9 +1707,8 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let wt = w.open();
         let tested = w.commit(&wt, "a.txt");
         let before = w.head_of(RUN_BRANCH);
-        w.git_that("config", "touch 'TOP/asked'");
         let held = land::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
-        let (top, me) = (w.top.clone(), w.me.clone());
+        let me = w.me.clone();
         let exec = LedgerExecutor {
             ledger: w.exec.ledger.clone(),
             git: w.exec.git.clone(),
@@ -1694,12 +1718,10 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
             env: w.exec.env.clone(),
         };
         let asked = std::thread::spawn(move || handle(&advance_line(&tested), &me, &exec));
-        let signal = top.join("asked");
-        if !came(&signal, || asked.is_finished()) {
+        if !waits_on(held.path(), || asked.is_finished()) {
             drop(held);
-            panic!("{} never came: {:?}", signal.display(), asked.join());
+            panic!("the land never waited for the lock: {:?}", asked.join());
         }
-        std::thread::sleep(Duration::from_millis(300));
         revoke(&mut w);
         drop(held);
         let reply = asked.join().unwrap();
@@ -1875,17 +1897,19 @@ fi",
 
     #[test]
     fn the_shutdown_ends_a_wait_for_the_land_lock() {
-        let mut w = world();
+        let w = world();
         let wt = w.open();
         let tested = w.commit(&wt, "a.txt");
-        w.git_that("config", "touch 'TOP/asked'");
         let held = land::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
         let before = w.head_of(RUN_BRANCH);
         let (root, git) = (w.root.clone(), w.git.clone());
+        let lock = held.path().to_path_buf();
 
-        let (why, _top) = shut_down_during(w, advance_line(&tested), |top| {
-            wait_for(&top.join("asked"));
-            std::thread::sleep(Duration::from_millis(300));
+        let (why, _top) = shut_down_during(w, advance_line(&tested), |_| {
+            assert!(
+                waits_on(&lock, || false),
+                "the land never waited for the lock"
+            );
         });
 
         assert!(why.contains("the broker stops"), "{why}");

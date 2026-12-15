@@ -157,8 +157,6 @@ function run(file, args, timeout, done) {
           killedAt = Date.now();
           try { child.kill(); } catch { }
         } else if (killedAt && Date.now() - killedAt > 3000) {
-          // Chrome ignored SIGTERM; the exit callback will still fire on
-          // the execFile timeout, but do not make the caller wait for it.
           try { child.kill('SIGKILL'); } catch { }
           finish({ error: null, stderr: '' });
         }

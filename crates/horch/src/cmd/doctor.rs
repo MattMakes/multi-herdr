@@ -1759,16 +1759,56 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn fake_engine(version: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let script = format!("#!/bin/sh\necho '{version}'\n");
+        assert!(
+            crate::test_support::write_warmed(&dir.path().join("Godot"), &script, &[])
+                .status
+                .success()
+        );
+        dir
+    }
+
+    #[cfg(unix)]
+    fn find_the_engine_block() -> String {
+        let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/godot-build-verify");
+        let doc = build_verify_file("references/commands.md");
+        let (_, section) = doc
+            .split_once("## Find the engine\n\n```bash\n")
+            .expect("no 'Find the engine' block in commands.md");
+        let (block, _) = section.split_once("\n```\n").expect("no end of the block");
+        assert!(block.contains("<skill dir>"), "{block}");
+        block.replace("<skill dir>", &skill.to_string_lossy())
+    }
+
+    #[cfg(unix)]
     #[test]
     fn commands_reference_detects_csharp_like_doctor() {
-        let doc = build_verify_file("references/commands.md");
-        let condition = doc
-            .lines()
-            .find_map(|l| l.strip_prefix("if grep -q '^config/features="))
-            .and_then(|rest| rest.strip_suffix("; then"))
-            .expect("no C# test line in commands.md");
-        let program = format!("grep -q '^config/features={condition}");
-        assert_shell_agrees("commands.md", &program);
+        let program = find_the_engine_block();
+        let standard = fake_engine("9.1.stable.official.x");
+        let mono = fake_engine("9.2.stable.mono.official.x");
+        for project in csharp_detection_fixtures() {
+            let out = Command::new("bash")
+                .args(["-c", &program])
+                .current_dir(project.path())
+                .env("GODOT_PATH", standard.path().join("Godot"))
+                .env("GODOT_MONO_PATH", mono.path().join("Godot"))
+                .env_remove("CODEX_SANDBOX")
+                .output()
+                .unwrap();
+            let have = if csharp_project(project.path()) {
+                "have=9.2 "
+            } else {
+                "have=9.1 "
+            };
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.starts_with(have),
+                "want {have}in {out:?} for {}",
+                std::fs::read_to_string(project.path().join("project.godot")).unwrap()
+            );
+        }
     }
 
     #[test]

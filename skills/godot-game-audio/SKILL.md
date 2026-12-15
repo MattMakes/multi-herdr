@@ -92,7 +92,10 @@ that proves it.
 12. **Run the whole audio test folder, then the full suite.** A focused file test can pass while
     a rule in another audio test fails (for example onset or last-sample rules).
 13. **Leave the listen pass open.** Write a listen checklist: each new cue, what to listen for,
-    and where it plays. Report the human listen pass as open, not as done.
+    and where it plays. Report the human listen pass as open, not as done. Every audio task
+    ends with a listen checklist: a task that only measures or tunes the mix lists each bus,
+    duck or limiter change and the scene to hear it in; a music set uses step 12 of
+    `references/music-sets.md`.
 
 ## Measure the played mix
 
@@ -108,12 +111,16 @@ are in `references/loop-seam.md`.
 ## Music sets
 
 A music set is a group of tracks for areas, fights and menus, made by script, from edited album
-tracks or by an AI music web service. The 11 steps and the web service rules are in
-`references/music-sets.md`.
+tracks or by an AI music web service. The 12 steps and the web service rules are in
+`references/music-sets.md`. The web service rules stop the work at each CAPTCHA and at any
+paid step until the user answers.
 
 ## Pitfalls
 
-The full table of 27 rows is in `references/pitfalls.md`.
+The full table of 27 rows is in `references/pitfalls.md`. The 8 rows below cover each check of
+the method once: the report's sample rate and leading silence (step 7), the loop seam, the
+encoded seam (`references/loop-seam.md`), the loop end (step 10), the import (step 9), and the
+mix recording and reward loudness (`references/played-mix.md`).
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
@@ -159,7 +166,10 @@ The full table of 27 rows is in `references/pitfalls.md`.
   music-bed seam check calls "Measure a loop seam" in this skill.
 - `godot-fleet-game-dev`: shared-file waits, shell pitfalls and when to ask before a paid step.
 - `godot-sound-design`: what a feedback cue is, and its loudness, length and latency rules.
-- `godot-audio-system`: the engine side: players, the bus API, pools and music.
+- `godot-audio-system`: the engine side: players, the bus API, pools and music. Where both
+  skills describe pools or buses, step 8 of this skill wins for the game's audio autoload (one
+  owner of players, a bounded pool, 0 players headless); use `godot-audio-system` for the
+  engine API inside that autoload.
 
 ## References
 

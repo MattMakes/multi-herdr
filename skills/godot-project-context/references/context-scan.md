@@ -21,7 +21,10 @@ gd -s "$PWD/.godot/horch-home/context_scan.gd"
 ```
 
 The wrapper keeps Godot's user files out of the operator's directory.
-Exit 1 with `SCAN_ERROR:` when `project.godot` cannot be read.
+Exit 1 with `SCAN_ERROR:` when `project.godot` cannot be read. On that exit,
+check that `project.godot` is in the folder you ran from. If it is there, read
+the files by hand with the "What to scan" table in SKILL.md. If it is not,
+report that to the orchestrator and write no context file.
 
 Example output (the scratch project with an autoload, an addon and Jolt):
 

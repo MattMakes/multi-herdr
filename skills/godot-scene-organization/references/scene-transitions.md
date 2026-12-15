@@ -58,21 +58,25 @@ func fade_in() -> void:
 	faded_in.emit()
 ```
 
-The caller is another autoload (or the loader), never the level that is
-replaced:
+Register it as the autoload `Fader`. The caller is another autoload (or the
+loader), never the level that is replaced. An autoload has no scene, so an
+`@export` field on it stays empty. Call the fader by its autoload name. The
+block needs that autoload, so the skill's GDScript check skips it:
 
+<!-- gdscript-check: skip -->
 ```gdscript
 extends Node
 
-@export var fader: CanvasLayer
-
 
 func go_to(path: String) -> void:
-	await fader.fade_out()
+	await Fader.fade_out()
 	get_tree().change_scene_to_file(path)
 	await get_tree().scene_changed
-	await fader.fade_in()
+	await Fader.fade_in()
 ```
+
+Checked on 4.7.2: with the autoloads `Fader` and `SceneSwitcher`, `go_to()`
+fades out, changes the scene and fades in.
 
 `SceneTree.scene_changed` fires when the new scene is in the tree. The
 rectangle blocks the mouse while the screen is dark, so a click cannot reach

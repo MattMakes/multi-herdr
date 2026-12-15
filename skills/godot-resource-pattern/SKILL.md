@@ -7,7 +7,7 @@ description: "Use when creating data containers in Godot — custom Resources fo
 
 Resources are Godot's built-in data containers. Use them for configuration, item definitions, character stats, and any data that lives outside the scene tree. All examples target Godot 4.3+ with no deprecated APIs.
 
-> **Related skills:** **godot-inventory-system** for Resource-based item definitions, **godot-save-load** for Resource serialization, **godot-component-system** for data-driven component configuration, **godot-ability-system** for Resource-based ability definitions built on this pattern.
+> **Related skills:** **godot-inventory-system** for Resource-based item definitions, **godot-save-load** for Resource serialization, **godot-component-system** for data-driven component configuration, **godot-ability-system** for Resource-based ability definitions built on this pattern, **godot-save-security** for safe loads of save data from untrusted sources (section 9).
 
 ---
 
@@ -21,7 +21,7 @@ A `Resource` is a reference-counted data object that:
 - Can be nested inside other Resources and PackedScenes
 - Survives scene changes (unlike Node state, which is discarded on scene reload)
 
-Because Resources are shared by default, they are ideal for read-only data (item definitions, audio settings, ability blueprints). For per-instance mutable state, call `make_unique()` or `duplicate()` — see section 8.
+Because Resources are shared by default, they are ideal for read-only data (item definitions, audio settings, ability blueprints). For per-instance mutable state, call `duplicate()` in code, or click **Make Unique** on the slot in the Inspector — see section 8.
 
 ---
 
@@ -176,6 +176,8 @@ func take_damage(amount: int) -> void:
 func _ready() -> void:
     stats = stats.duplicate()  # now safe to mutate
 ```
+
+A shallow `duplicate()` is safe only when the instance changes plain properties. If it changes a nested Resource (for example `stats.resistances.fire`), the copy still shares that nested Resource. `duplicate(true)` does not fix it for a sub-resource saved in its own file, since Godot 4.5. Use `duplicate_deep(Resource.DEEP_DUPLICATE_ALL)` then. See [references/resource-lifetime.md](references/resource-lifetime.md).
 
 ### Game logic inside Resources
 
@@ -333,7 +335,7 @@ public partial class EnemyConfig : Resource
 - [ ] All Inspector-editable fields use `@export` / `[Export]`
 - [ ] `@export_range` used on numeric fields with designer-tunable bounds
 - [ ] `@export_group` and `@export_category` used to organize Inspector layout for Resources with many fields
-- [ ] Per-instance mutable Resources are `duplicate()`-d in `_ready()`
+- [ ] Per-instance mutable Resources are `duplicate()`-d in `_ready()`; a Resource whose nested sub-resources change per instance uses `duplicate_deep(Resource.DEEP_DUPLICATE_ALL)` ([references/resource-lifetime.md](references/resource-lifetime.md))
 - [ ] Read-only shared Resources (definitions, blueprints) are **not** duplicated
 - [ ] Game logic (per-frame updates, scene queries) lives in Nodes, not Resources
 - [ ] Large data sets split into focused single-responsibility Resources

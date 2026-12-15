@@ -1,11 +1,11 @@
 ---
 name: godot-hfr-hunt
 description: >-
-  Find and remove what keeps a Godot 4.7 game from 200 to 300 fps. A 5-step workflow: uncap the
+  Find and remove what keeps a Godot 4.7 game from 200 to 300 fps. A 6-step workflow: uncap the
   frame rate, run the hfr_bench.py harness on 1 fixed scenario, read p50/p95/p99/worst/1% low
   against the 5.00, 4.17 and 3.33 ms budgets, classify the hot spot as script CPU, render thread,
-  GPU, physics or spikes by its signature, and apply the matching technique, proven by a paired
-  compare. Use it when a game must run at high refresh rates (144, 165, 240 or 360 Hz displays),
+  GPU, physics or spikes by its signature, apply the matching technique, proven by a paired
+  compare, and report before and after. Use it when a game must run at high refresh rates (144, 165, 240 or 360 Hz displays),
   when frame times sit above 3.33 to 5 ms, when the 1% low is poor, or when a change must not
   make a 240 fps game slower, even if nobody says "HFR".
 ---
@@ -13,7 +13,7 @@ description: >-
 # Godot High Frame Rate Hunt
 
 This skill finds the cost that keeps a Godot 4.7 game from 200 to 300 fps. It
-works on frame time in milliseconds, never on average FPS. Follow the 5 steps in
+works on frame time in milliseconds, never on average FPS. Follow the 6 steps in
 order. Each step names the reference file that holds the detail.
 
 | Target | Frame budget | 5% triage threshold |
@@ -41,8 +41,10 @@ change is already 6% of the frame.
    Reject a run whose frame times cluster at the display period or at 6.9 ms:
    a cap is still active. Do not time an editor-hosted run. Do not time a
    `--headless` run for rendering: `--headless` uses the dummy renderer. A
-   headless run is valid only for pure simulation or script micro-benchmarks.
-   Find every cap in the project with the cap search in
+   headless run is valid only for pure simulation or script micro-benchmarks:
+   for those, use the headless logic companion benchmark, technique 14 in
+   [references/measure-harness.md](references/measure-harness.md), and never
+   compare its numbers with a windowed take. Find every cap in the project with the cap search in
    [references/detection.md](references/detection.md).
 
 2. **Run the harness.** Copy the GDScript recorder from
@@ -63,6 +65,13 @@ change is already 6% of the frame.
    --hfr-out=<path>` and writes 1 JSON take file with the raw frames. Keep laptop
    takes on external power and at a stable temperature. Never compare a cold
    baseline with a hot candidate.
+
+   Check the recorder copy before the first compare. Run 1 take: the export
+   must quit with `0` and write the take file, and
+   `python3 scripts/hfr_bench.py summarize <take file>` must exit 0 and print
+   p50, p95 and p99. Then run 1 take without `--disable-vsync`: the recorder
+   must quit with `2`. If either check fails, copy the recorder again from the
+   Recorder section of the reference.
 
 3. **Read the percentiles.** Read p50, p95, p99, the worst frame and the
    1% low (`1000 / frame_ms_p99`) of the take against the 5.00 ms (200 fps),
@@ -110,8 +119,16 @@ change is already 6% of the frame.
    - `INFRASTRUCTURE_INVALID` (exit 2): fewer than 3 valid pairs. It is never a
      pass. Fix the machine, not the code.
 
-   Then go back to step 3 with the new take. Stop when p99 is inside the
-   target budget on the target hardware.
+   Loop check after each `PASS`: read the median candidate p99 from the
+   compare output. If it is at or below the target budget (5.00, 4.17 or
+   3.33 ms) on the target hardware, go to step 6. If it is above, go back to
+   step 3 with the new take and pick the next hot spot.
+
+6. **Report.** Write 1 table with the p50, p95, p99, worst frame and 1% low
+   of the first baseline and of the last accepted candidate, the target
+   budget, each technique applied with its compare verdict, and the final
+   verdict. Name the take folder. When the loop stops above the budget, say
+   so and name the hot spot that is left.
 
 ## Rules
 

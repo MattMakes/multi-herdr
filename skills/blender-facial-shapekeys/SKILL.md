@@ -22,11 +22,15 @@ The execution model is in `blender-core`. The body rig is in `blender-character-
 ## Procedure (blendshapes)
 1. The head mesh needs clean loops around the eyes and mouth (`blender-retopology-uv`), with eyes, teeth and tongue as separate objects parented or weighted to bones.
 2. `scripts/shapekeys.py -- --mesh Head --create arkit` (or `--create visemes` for the 15 Oculus visemes) creates empty, correctly named keys.
-3. Sculpt each key (live: sculpt mode on the active key, `use_shape_key_edit_mode`). Symmetric expressions can be sculpted once, then `--split eyeBlink` gives `eyeBlinkLeft/Right` with a soft blend across X=0 (`--falloff` m).
-4. `--mirror browDownLeft` builds `browDownRight` (topology-independent mirror).
-5. `--report` lists unsculpted keys, the max offset per key, and missing ARKit names. A shape is done only when every key moves and nothing is left over.
+3. Sculpt each key (live: sculpt mode on the active key, `use_shape_key_edit_mode`). Symmetric expressions can be sculpted once, then `--split eyeBlink` gives `eyeBlinkLeft/Right` with a soft blend across X=0 (`--falloff` m). `--style dot` names the halves `eyeBlink.L/.R` instead.
+4. `--mirror browDownLeft` builds `browDownRight` (mirror by vertex position, so the mesh must be symmetric on X). It also maps `.L` to `.R` and back.
+5. `--report` lists unsculpted keys and the max offset per key. When the mesh holds at least 1 ARKit name, it also lists the missing ARKit names in `arkit_missing`. A viseme-only mesh gets no `arkit_missing`: check that `keys` is 15. A shape is done only when every key moves and nothing is left over.
 6. Optional: `--drivers FaceCtrl` adds a controller with 0–1 custom properties driving each key, for keyframing in Blender.
-7. Check the extremes and **combinations** (jawOpen + mouthSmile, eyeBlink + eyeSquint) with `look`. Fix them with corrective combination keys driven by the product of two keys.
+7. Check the extremes and **combinations** (jawOpen + mouthSmile, eyeBlink + eyeSquint). Live: set the key values to 1 and use the MCP `look` tool (`blender-core`). Headless: set the values, then render a contact sheet with `blender-asset-qa`: `blender -b f.blend --python-expr "import bpy; k=bpy.data.objects['Head'].data.shape_keys.key_blocks; k['jawOpen'].value=1; k['mouthSmileLeft'].value=1" -P <blender-asset-qa>/scripts/review_shots.py -- --objects Head --views front three_quarter`, and open the PNG. Fix bad poses with corrective combination keys driven by the product of two keys.
+8. Export: drop unused keys, then export with `blender-export-pipelines` and the target settings in Engine notes. Verify: import the exported file into an empty scene and run `--report` on the imported head. Its `keys` count and key names must match the source report.
+9. Roblox dynamic head: Roblox reads FACS poses as animation frames on a head rig, not shape keys. Open the official Blender template, map each sculpted ARKit pose to its Roblox FACS pose name and frame (Creator Hub "Dynamic heads" spec), and keep the head at most 4,000 triangles (`blender-asset-qa`). Verify: the template's pose frames all show the mapped expression.
+
+Every command takes `--save out.blend` to save the file after the run. Without it, a headless run changes nothing on disk.
 
 ## Shape key rules
 - Shapes are **deltas from Basis**. Never change the Basis topology after creating keys (adding or removing verts destroys every key).

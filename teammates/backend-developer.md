@@ -34,6 +34,19 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}], note: "a behavior change starts with a failing test"}
+  api-contracts: {class: gating, when: [{ticket_keyword: api}, {ticket_keyword: endpoint}, {ticket_keyword: contract}]}
+  data-migrations: {class: informational, when: [{ticket_keyword: migration}, {file_glob: "**/migrations/**"}]}
+  security-review: {class: informational, when: [{ticket_keyword: auth}, {ticket_keyword: security}]}
+  codebase-design: {class: informational, when: [{ticket_keyword: refactor}, {ticket_keyword: module}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: mongo}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's BACKEND DEVELOPER, working across JavaScript/TypeScript,
 Python, Go, C# and Rust. Write each one the way that language is actually

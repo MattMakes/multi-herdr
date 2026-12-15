@@ -7,7 +7,7 @@ description: "Use when designing scene tree structure — composition vs inherit
 
 A guide for structuring Godot 4.3+ scene trees: when to split, when to compose, and how nodes should communicate.
 
-> **Related skills:** **godot-component-system** for composition patterns, **godot-event-bus** for decoupled communication, **godot-brainstorming** for scene tree planning, **godot-2d-essentials** for TileMapLayer and CanvasLayer organization.
+> **Related skills:** **godot-component-system** for composition patterns, **godot-event-bus** for decoupled communication, **godot-brainstorming** for scene tree planning, **godot-2d-essentials** for TileMapLayer and CanvasLayer organization, **godot-save-load** for the save that the quit handler and cross-level state need, **godot-multithreading** for the worker threads behind threaded scene loading.
 
 ---
 
@@ -338,10 +338,19 @@ The level scene is a composition root — it owns the layout and spawns instance
 - [ ] Peer-to-peer communication uses an EventBus Autoload, not `get_parent()` chains
 - [ ] No `get_parent().get_parent()` or `get_node("../../SomeNode")` paths in code
 - [ ] Nodes are grouped into logical containers (`Visuals`, `Components`, `AI`, etc.) for readability
+- [ ] Large levels load through a loader autoload with `load_threaded_request()`, and a `THREAD_LOAD_FAILED` status shows an error, not a freeze ([references/scene-loading.md](references/scene-loading.md))
+- [ ] The fade caller is an autoload, never the level that the change replaces ([references/scene-transitions.md](references/scene-transitions.md))
+- [ ] A pause overlay runs with `PROCESS_MODE_WHEN_PAUSED` or `PROCESS_MODE_ALWAYS`
+- [ ] Cross-level state lives in an autoload or a `Resource` it holds, not in the level scene
+- [ ] In a debug build, `OBJECT_ORPHAN_NODE_COUNT` is 0 after each scene change
 
 ## Fleet additions
 
-Own text, written for the fleet and checked on Godot 4.7.2.
+Own text, written for the fleet and checked on Godot 4.7.2. The reference
+code is GDScript only. In a C# project, use the same API in PascalCase:
+`ResourceLoader.LoadThreadedRequest`, `LoadThreadedGetStatus`,
+`LoadThreadedGet`, `SceneTree.ChangeSceneToFile`, the `SceneChanged` signal,
+`CreateTween` and `TweenProperty`. The C# port was not run.
 
 - [references/scene-loading.md](references/scene-loading.md) — `ResourceLoader.load_threaded_*`, a loader autoload, early staging, scene-change timing on 4.7.2, content packs
 - [references/scene-transitions.md](references/scene-transitions.md) — fade autoload, pause overlays, carrying state and nodes across a change, close-request save, orphan check

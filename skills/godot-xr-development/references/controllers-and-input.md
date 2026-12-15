@@ -74,35 +74,41 @@ public partial class XRControllerHandler : XRController3D
 
 ### Common Controller Buttons (OpenXR)
 
-| Signal Name | Physical Button |
-|-------------|----------------|
-| `trigger_click` | Index finger trigger (digital) |
-| `trigger` | Index finger trigger (analog float) |
-| `grip_click` | Side grip |
-| `grip` | Side grip (analog float) |
-| `ax_button` | A (right) or X (left) |
-| `by_button` | B (right) or Y (left) |
-| `primary` | Thumbstick click |
-| `primary_x/y` | Thumbstick axes (-1 to 1) |
+These are the action names of Godot's default OpenXR action map (Godot 4.7.2). A project that edits the action map can rename them.
+
+| Action name | Type | Physical input |
+|-------------|------|----------------|
+| `trigger_click` | bool | Index finger trigger (digital) |
+| `trigger` | float | Index finger trigger (analog) |
+| `grip_click` | bool | Side grip |
+| `grip` | float | Side grip (analog) |
+| `ax_button` | bool | A (right) or X (left) |
+| `by_button` | bool | B (right) or Y (left) |
+| `primary` | Vector2 | Thumbstick or trackpad axes (-1 to 1); read with `get_vector2("primary")` |
+| `primary_click` | bool | Thumbstick or trackpad click |
+| `menu_button` | bool | Menu button |
 
 ### Thumbstick Locomotion
+
+Snap turn and the comfort options are in [comfort-and-locomotion.md](comfort-and-locomotion.md).
 
 ```gdscript
 extends XROrigin3D
 
 @export var move_speed: float = 2.0
-@export var turn_speed: float = 2.0
-@export var snap_turn_degrees: float = 30.0
 
 @onready var left_controller: XRController3D = $LeftController
 @onready var camera: XRCamera3D = $XRCamera3D
 
 func _physics_process(delta: float) -> void:
+    # Hand-tracking fallback: with no tracked controller (hands only, or the
+    # controller is off) there is no stick. Hand users need another way to
+    # move, such as a teleport started by the pinch in hand-tracking.md.
+    if not left_controller.get_is_active():
+        return
+
     # Smooth locomotion from left thumbstick
-    var input := Vector2(
-        left_controller.get_float("primary_x"),
-        left_controller.get_float("primary_y")
-    )
+    var input: Vector2 = left_controller.get_vector2("primary")
 
     if input.length() > 0.1:
         # Move in camera's forward direction (ignore vertical)

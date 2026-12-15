@@ -36,6 +36,27 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  blender-core: {class: gating, when: [always], note: "every shot starts from blender-core"}
+  blender-lighting-lookdev: {class: gating, when: [{ticket_keyword: light}, {ticket_keyword: look}, {event: light and look-dev on the stills}]}
+  blender-rendering: {class: gating, when: [{ticket_keyword: render}, {event: render the frames}]}
+  blender-scene-setup: {class: informational, when: [{file_glob: "*.blend"}, {event: stage the scene}]}
+  blender-animation: {class: informational, when: [{ticket_keyword: camera}, {event: animate the camera}]}
+  video-plates: {class: informational, when: [{file_glob: "timeline.json"}, {event: deliver the plate}]}
+  blender-simulation: {class: informational, when: [{ticket_keyword: simulation}]}
+  blender-pbr-materials: {class: informational, when: [{ticket_keyword: material}]}
+  video-motion-craft: {class: informational, when: [{file_glob: "MOTION.md"}, {ticket_keyword: motion}]}
+  blender-geometry-nodes: {class: informational, when: [{ticket_keyword: geometry nodes}]}
+  blender-pipeline-automation: {class: informational, when: [{ticket_keyword: batch}, {event: script the render order}]}
+  blender-stylized-npr: {class: informational, when: [{ticket_keyword: stylized}, {ticket_keyword: toon}]}
+  blender-time-of-day: {class: informational, when: [{ticket_keyword: sky}, {ticket_keyword: sunset}]}
+  blender-video-editing: {class: informational, when: [{ticket_keyword: edit}]}
+  blender-weather-fx: {class: informational, when: [{ticket_keyword: weather}, {ticket_keyword: rain}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a render or script fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 
 env:
   # The Blender that `horch doctor` checks: the operator's BLENDER_PATH, else

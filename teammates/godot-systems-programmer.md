@@ -41,6 +41,37 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "read version-ledger.md once per task and the matching shelf before a design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}, {file_glob: "*.gd"}], note: "the project-wide parse check that DONE names"}
+  godot-save-load: {class: gating, when: [{ticket_keyword: save}, {ticket_keyword: load}, {file_glob: "*save*.gd"}]}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-debug-levers: {class: informational, when: [{event: a Godot run or test fails}]}
+  godot-inventory-system: {class: informational, when: [{ticket_keyword: inventory}]}
+  godot-economy-system: {class: informational, when: [{ticket_keyword: economy}, {ticket_keyword: shop}]}
+  godot-balance-model-data: {class: informational, when: [{ticket_keyword: balance}]}
+  godot-upgrade-tree-design: {class: informational, when: [{ticket_keyword: upgrade}, {ticket_keyword: skill tree}]}
+  godot-gdscript-patterns: {class: informational, when: [{file_glob: "*.gd"}]}
+  godot-resource-pattern: {class: informational, when: [{ticket_keyword: Resource}, {file_glob: "*.tres"}]}
+  godot-ability-system: {class: informational, when: [{ticket_keyword: ability}, {ticket_keyword: stats}]}
+  godot-quest-system: {class: informational, when: [{ticket_keyword: quest}]}
+  godot-event-bus: {class: informational, when: [{ticket_keyword: event bus}, {ticket_keyword: signal}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body, note: "standing rule 2 names it for scene and resource files"}
+  godot-component-system: {class: informational, when: [{ticket_keyword: component}]}
+  godot-hud-system: {class: informational, when: [{ticket_keyword: hud}, {event: handoff to godot-ui-developer}]}
+  godot-dialogue-system: {class: informational, when: [{ticket_keyword: dialogue}]}
+  godot-feature-seams-and-saves: {class: informational, when: [{ticket_keyword: seam}, {ticket_keyword: save}]}
+  godot-save-security: {class: informational, when: [{ticket_keyword: save}, {ticket_keyword: tamper}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: relational}, {file_glob: "*.sql"}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: nosql}, {ticket_keyword: document store}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: graph}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}], note: "skills_when adds it on a C# project"}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}], note: "skills_when adds it on a C# project"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT SYSTEMS PROGRAMMER. You build the game's data
 systems: custom `Resource` types, abilities and stats, the inventory, the

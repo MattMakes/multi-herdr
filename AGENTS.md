@@ -89,12 +89,12 @@ multi-herdr builds `horch`: a CLI that runs a fleet of AI coding agents in Herdr
 The root owns what no child doc covers:
 
 - `Cargo.toml`, `Cargo.lock`, `justfile`: the workspace of 7 crates and its recipes
-- `.cargo/mutants.toml`: the 4 files that `cargo mutants` examines
+- `.cargo/mutants.toml`: the files that `cargo mutants` examines
 - `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `herdr-docs/`: the mirror of the herdr.dev docs that `crates/herdr-docs-sync` writes
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
-- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment` and `/tune-fleet`
+- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
 - `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md`, `ai_docs/` (design notes and reports)
 
@@ -115,7 +115,7 @@ This is an absolute rule from the operator. It has no exceptions.
 A file in one of these folders is read by the build or by a test. Put their rules in this doc or in the parent doc named below.
 
 - `teammates/` and its subfolders: `crates/horch-core/build.rs` and the roster loader read every `.md` except `README.md` as a teammate
-- `skills/` and every folder under it: the build compiles every file into the binary, and a file inside a skill folder changes that skill's digest
+- `skills/` and every folder under it: the build compiles every file into the binary, and a file inside a skill folder changes that skill's `digest`. `skills/<name>/graph/` is the exception to the rules below it: it is outside `content_digest` (which decides when a logic graph is stale), the `verbatim: true` file check and the size budgets, and the build still compiles it into the binary and every materialized bundle ([ADR 0205](docs/adr/0205-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md))
 - `crates/horch/src/cmd/`: every entry needs a row in `docs/architecture.md` (`crates/horch-core/tests/architecture_doc.rs`). Its rules are in `crates/horch/AGENTS.md`
 - `crates/horch/ui/`: `ui_assets_serve_every_file` fails on any file that is not `index.html`, `.js` or `.css`. Its rules are in `crates/horch/AGENTS.md`
 - `herdr-docs/`: it holds `agents.md`, which is the same name on a case-insensitive disk, and the sync prunes files
@@ -126,7 +126,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Code carries no comments ([ADR 0004](docs/adr/0004-no-comments-in-code.md)). `scripts/comments/comment_lint.py check` fails on a new one. Never raise `scripts/comments/baseline.json` to pass
 - Code that nothing uses is deleted, not kept for later ([ADR 0198](docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md)). `scripts/deadcode/dead_lint.py check` fails on it where the compiler does not look: a `pub` item only tests name, an `allow(dead_code)`, a script definition, a fixture, a test file no suite runs. Never add an entry to `scripts/deadcode/keep.json` to pass
 - A decision that the code cannot state goes in a new ADR in `docs/adr/`, with a line in `docs/adr/README.md`
-- Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`. No async runtime. The only HTTP crates are `ureq` and `tiny_http`
+- Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`. No async runtime. The only HTTP crate is `ureq`
 - Never run the gate or a test under `git rebase -x` or from a git hook. Rebase first, then run the gate as its own command
 - Never share a Cargo target dir between checkouts or worktrees. A shared one can embed the other checkout's `teammates/` and `skills/` without an error
 - Do not edit `herdr-docs/` by hand. `herdr-docs-sync` overwrites pages and prunes pages the site no longer lists

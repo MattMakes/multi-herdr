@@ -15,3 +15,13 @@ seed, the same every run, without blocked paths or load hitches.
    view; a synchronous load costs a full frame or more. Reuse existing collision for simple shapes.
 8. Run a perf probe with 3 trials, before and after.
 9. Find a site near the start with a scratch script. Capture it and one scene per biome or region.
+
+## Checks
+
+- Step 1: 1 file owns the placement data, and its checks run in the suite.
+- Step 2: the live collider count stays under the cap in a test.
+- Steps 3 to 5: each test fails when you change the seed, the rate or 1 exclusion rule.
+- Step 6: a capture across a chunk border shows no seam.
+- Step 7: no frame over the hitch threshold occurs when a chunk enters the active window.
+- Step 8: the notes hold 3 trials before and 3 after.
+- Step 9: each biome or region has 1 capture.

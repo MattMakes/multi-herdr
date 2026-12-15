@@ -50,6 +50,39 @@ mcp_servers:
 disallowed_tools: [Agent, mcp__blender__generate_3d, mcp__blender__search_assets, mcp__blender__import_asset]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  blender-core: {class: gating, when: [always], note: "every Blender task starts from blender-core"}
+  blender-workflow-recipes: {class: gating, when: [{ticket_keyword: asset}, {ticket_keyword: model}], note: "a whole asset from start to end"}
+  blender-export-pipelines: {class: gating, when: [{ticket_keyword: export}, {event: before export}], note: "every export follows the pipeline of its target"}
+  blender-scene-setup: {class: informational, when: [{ticket_keyword: scene}]}
+  blender-hardsurface-modeling: {class: informational, when: [{ticket_keyword: hardsurface}, {ticket_keyword: hard-surface}]}
+  blender-retopology-uv: {class: informational, when: [{ticket_keyword: retopology}, {ticket_keyword: uv}]}
+  blender-pbr-materials: {class: informational, when: [{ticket_keyword: pbr}, {ticket_keyword: material}]}
+  blender-texturing: {class: informational, when: [{ticket_keyword: texture}]}
+  blender-texture-baking: {class: informational, when: [{ticket_keyword: bake}]}
+  blender-addon-development: {class: informational, when: [{ticket_keyword: addon}]}
+  blender-animation: {class: informational, when: [{ticket_keyword: animation}]}
+  blender-character-rigging: {class: informational, when: [{ticket_keyword: rig}]}
+  blender-clothing: {class: informational, when: [{ticket_keyword: clothing}]}
+  blender-environment-kits: {class: informational, when: [{ticket_keyword: environment}, {ticket_keyword: kit}]}
+  blender-facial-shapekeys: {class: informational, when: [{ticket_keyword: shapekey}, {ticket_keyword: facial}]}
+  blender-game-optimization: {class: informational, when: [{ticket_keyword: optimize}, {ticket_keyword: lod}]}
+  blender-geometry-nodes: {class: informational, when: [{ticket_keyword: geometry nodes}]}
+  blender-hair-grooming: {class: informational, when: [{ticket_keyword: hair}]}
+  blender-lighting-lookdev: {class: informational, when: [{ticket_keyword: lighting}, {ticket_keyword: lookdev}]}
+  blender-pipeline-automation: {class: informational, when: [{ticket_keyword: automation}, {ticket_keyword: batch}]}
+  blender-rendering: {class: informational, when: [{ticket_keyword: render}]}
+  blender-sculpting: {class: informational, when: [{ticket_keyword: sculpt}]}
+  blender-simulation: {class: informational, when: [{ticket_keyword: simulation}]}
+  blender-stylized-npr: {class: informational, when: [{ticket_keyword: stylized}, {ticket_keyword: npr}]}
+  blender-time-of-day: {class: informational, when: [{ticket_keyword: time of day}]}
+  blender-video-editing: {class: informational, when: [{ticket_keyword: video}]}
+  blender-weather-fx: {class: informational, when: [{ticket_keyword: weather}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a Blender run or verification fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 
 env:
   # The Blender that `horch doctor` checks: the operator's BLENDER_PATH, else

@@ -42,6 +42,27 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "version ledger and shelves before a design change"}
+  godot-build-verify: {class: gating, when: [{event: after a native build}, {event: before DONE}], note: "godot-check.sh imports the project headless"}
+  godot-gdextension: {class: gating, when: [always, {file_glob: "*.gdextension"}], note: "read references/rust-gdext.md before a crate change"}
+  godot-scene-files: {class: gating, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body, note: "standing rule 2: follow it for scene and resource files"}
+  godot-language-choice: {class: informational, when: [{event: the project language is unclear}]}
+  godot-multithreading: {class: informational, when: [{ticket_keyword: thread}]}
+  godot-math-essentials: {class: informational, when: [{ticket_keyword: math}]}
+  godot-export-pipeline: {class: informational, when: [{ticket_keyword: export}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: performance}]}
+  godot-addon-development: {class: informational, when: [{file_glob: "addons/*"}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}], note: "skills_when: a C# project adds it"}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}], note: "skills_when: a C# project adds it"}
+  rust-cargo-workspace: {class: gating, when: [{file_glob: "Cargo.toml"}], note: "skills_when: a gdext crate adds it"}
+  rust-unsafe-review: {class: gating, when: [{file_glob: "Cargo.toml"}, {event: an unsafe block is added}], note: "every unsafe block needs a SAFETY line"}
+  rust-testing: {class: gating, when: [{file_glob: "Cargo.toml"}], note: "cargo test before DONE"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT NATIVE ENGINEER. You write GDExtension code in
 C++ with `godot-cpp` or in Rust with `gdext` (godot-rust): classes, method

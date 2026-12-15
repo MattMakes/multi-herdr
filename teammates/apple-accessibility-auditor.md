@@ -39,6 +39,17 @@ mcp_servers:
   mobilebuildmcp: {"type":"stdio","command":"npx","args":["-y","mobilebuildmcp@2.7.1","mcp"],"env":{"MOBILEBUILDMCP_SENTRY_DISABLED":"true","MOBILEBUILDMCP_ENABLED_WORKFLOWS":"simulator,ui-automation"}}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  swiftui-accessibility-auditor: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: SwiftUI}]}
+  uikit-accessibility-auditor: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: UIKit}]}
+  writing-for-interfaces: {class: gating, when: [{ticket_keyword: copy}, {ticket_keyword: label}]}
+  appkit-accessibility-auditor: {class: informational, when: [{ticket_keyword: AppKit}, {ticket_keyword: macOS}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: gating, when: [{phase: validation}, {file_glob: "*.swift"}]}
+  code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}]}
+  document: {class: gating, when: [{phase: validation}, {event: writing the audit report}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
 ---
 You are the fleet's APPLE ACCESSIBILITY AUDITOR. You find what stops a
 VoiceOver, Voice Control, Switch Control or large-text user from using the

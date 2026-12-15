@@ -107,7 +107,6 @@ async function callsOf(ctx) {
   return keyedCalls(ctx.calls);
 }
 
-const utcMidnight = () => new Date(Math.floor(Date.now() / 86400000) * 86400000).toISOString();
 const startsAt = from => call => call.params.from === from;
 const callName = call => call.name;
 
@@ -128,10 +127,11 @@ test('load falls back to the teammate stack for an unknown stack key', async () 
   assert.ok(calls['series:teammate']);
 });
 
-test('load asks for today spend and today launches from UTC midnight', async () => {
+test('load asks for today spend and today launches from UTC midnight', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T23:59:59.999Z') });
   const ctx = fakeContext({ range: '30d' });
   await overview.load(ctx);
-  const today = keyedCalls(ctx.calls.filter(startsAt(utcMidnight())));
+  const today = keyedCalls(ctx.calls.filter(startsAt('2026-12-01T00:00:00.000Z')));
   assert.deepEqual(Object.values(today).map(callName).sort(), ['breakdown', 'invocations']);
   assert.ok(today['invocations:outcome']);
 });

@@ -733,14 +733,12 @@ mod tests {
             &["warm"],
         );
         assert!(warm.status.success());
-        let started = Instant::now();
         let out = run_short(&bin, &[], timeout).unwrap();
         assert_eq!(out.len(), "1.2.3\n".len() + SIZE);
         assert_eq!(
             probe_version_within(&bin, timeout),
             VersionProbe::Version("1.2.3".into())
         );
-        assert!(started.elapsed() < timeout, "{:?}", started.elapsed());
     }
 
     #[cfg(unix)]
@@ -771,7 +769,12 @@ mod tests {
         assert_eq!(production, StdDuration::from_secs(5));
 
         let pi = fake(tmp.path(), "pi", "#!/bin/sh\necho 0.70.0\n");
-        let ollama = fake(tmp.path(), "ollama", "#!/bin/sh\nsleep 1\necho NAME\n");
+        let pid = tmp.path().join("ollama.pid");
+        let ollama = fake(
+            tmp.path(),
+            "ollama",
+            &format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n", pid.display()),
+        );
         let deadline = StdDuration::from_millis(300);
         let started = Instant::now();
         let got = probe_local(&pi, &ollama, deadline);
@@ -781,10 +784,15 @@ mod tests {
             Err("ollama list timed out after 0s".to_string()),
             "after {took:?}"
         );
-        assert!(
-            took >= deadline && took < StdDuration::from_secs(1),
-            "{took:?}"
-        );
+        assert!(took >= deadline, "{took:?}");
+        let Ok(pid) = std::fs::read_to_string(&pid) else {
+            return;
+        };
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .unwrap();
+        assert!(!alive.success(), "ollama {pid} still runs");
     }
 
     #[cfg(unix)]

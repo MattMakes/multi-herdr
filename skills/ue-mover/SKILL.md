@@ -34,6 +34,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Backends, rollback, resimulation, what must replicate | [Backends and Networking](#backends-and-networking) |
 | Reading velocity/mode, binding delegates, gameplay tags | [Reading State and Events](#reading-state-and-events) |
 | Motion matching, trajectory, AI pathfollowing, Mass | [Integration Points](#integration-points) |
+| Proving a finished Mover change builds and works | [Verify](#verify) |
 
 Full templates live in [mover-recipes.md](references/mover-recipes.md); the default movement set catalogue, data-model detail, utility libraries and debugging live in [mover-reference.md](references/mover-reference.md).
 
@@ -66,6 +67,8 @@ PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engi
 // Add "ChaosMover" only for physics-driven Mover actors.
 // Add "MoverMassIntegration" only when driving Mover pawns from Mass.
 ```
+
+Mover is Experimental, so its API can differ between engine builds. Before you call a Mover type or function for the first time in a project, open its header under `Plugins/Experimental/Mover/Source/Mover/Public` in the installed engine and confirm the signature. If the header differs from this skill, follow the header and name the difference in your report.
 
 Project Settings → Plugins → Network Prediction (`UNetworkPredictionSettingsObject`, `config=NetworkPrediction`), recommended starting point from the plugin README:
 
@@ -396,8 +399,18 @@ static void MyStartFlyingJump(UMoverComponent& MoverComp)
 
 **Trusting the blackboard:** `UMoverBlackboard` entries are invalidated on rollback and on mode changes. Always handle `TryGet` returning false, and never read a value as a different type than it was stored with.
 
+## Verify
+
+1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
+2. For a networked change, run Play In Editor with Net Mode "Play As Client" and 2 players, then enter `Mover.LocalPlayer.ShowCorrections 1`. Check: the move you changed draws no correction while it runs.
+3. When the change needs a new automation test, write it with `ue-testing-debugging`.
+
 ## Related Skills
 
+- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads
+- `ue-build-verify` — builds the target and runs the automation tests in Verify
+- `ue-testing-debugging` — automation test patterns for a Mover regression test
+- `ue-gameplay-tags-messaging` — native gameplay tags behind the `Mover_` tags and `HasGameplayTag` in Reading State and Events
 - `ue-character-movement` — `UCharacterMovementComponent`, `ACharacter`, `FSavedMove_Character`; the system Mover is intended to succeed
 - `ue-networking-replication` — net roles, RPCs, `DOREPLIFETIME`, push model, relevancy; the replication layer under the Mover backends
 - `ue-animation-system` — montages, anim graph, root motion and motion matching fed by Mover trajectories

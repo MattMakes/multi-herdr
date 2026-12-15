@@ -36,6 +36,13 @@ inherit_plugins: false
 # sets no window). horch writes it into this pane's own agent dir as a
 # models.json contextWindow override; ~/.prime/agent is never written.
 compact_window: 200000
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
 ---
 Your tier: PRIME - a persistent Python kernel is your only tool, and your
 harness state is yours to modify. Use that for work that benefits from it:

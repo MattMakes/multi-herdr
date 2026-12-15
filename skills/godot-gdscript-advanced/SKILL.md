@@ -41,7 +41,7 @@ static func get_score() -> int:
 
 Avoid singletons-as-autoloads when a static method on a class would do.
 
-**Vector2i vs Vector2 / Vector3i vs Vector3** — integer vectors are 30-40% faster on hot paths (tile coords, grid math). Convert to float only at the rendering boundary:
+**Vector2i vs Vector2 / Vector3i vs Vector3** — integer vectors fit tile coords and grid math: exact values, no float rounding, and integer keys for dictionaries. Measure any speed gain in the profiler (section 7) before you rely on it. Convert to float only at the rendering boundary:
 
 ```gdscript
 var grid_pos: Vector2i = Vector2i(8, 12)              # cheap
@@ -66,7 +66,7 @@ stats["hp"] = 100  # no boxing
 
 **`is_instance_valid` vs `null` check** — `is_instance_valid()` does an engine-side lookup; `!= null` is a pointer compare. Prefer `!= null` after `@onready` assignment; reserve `is_instance_valid()` for nodes that may be `queue_free`'d while a reference is held.
 
-> Common pitfall: `_process` doing `if is_instance_valid(target)` once per frame burns ~1µs per call — tiny per-call but multiplies fast.
+> Common pitfall: `_process` doing `if is_instance_valid(target)` on many nodes every frame. Each call is an engine-side lookup — small alone, but it multiplies with node count. Measure it in the profiler (section 7) before you change it.
 
 ## 3. Metaprogramming
 
@@ -248,7 +248,7 @@ var bump := func() -> int:
 - Don't reference parent state in a child's `_ready` unless you're sure the parent is initialized
 - For cross-node setup, prefer the parent calling `child.setup_with(self)` from its own `_ready`
 
-**Static var lifecycle across scene reload** — static vars on a class persist for the lifetime of the *engine*, not the scene. Reloading a scene does NOT reset them. If you need a per-scene singleton, use an autoload, not a static var.
+**Static var lifecycle across scene reload** — static vars on a class persist for the lifetime of the *engine*, not the scene. Reloading a scene does NOT reset them. The exception is a script with `@static_unload`: Godot may unload it, and reset its statics, once nothing references it ([references/typing-and-warnings.md](references/typing-and-warnings.md)). Do not rely on that unload for a reset either. If you need a per-scene singleton, use an autoload, not a static var.
 
 **Resource sharing surprises** — `@export var item: ItemData` with the same Resource asset in two scenes shares state by reference. Mutating one mutates the other. Use `item.duplicate()` when each instance needs its own state.
 
@@ -269,7 +269,7 @@ func move_point() -> void:
     points = updated           # ...then reassign — the setter fires
 ```
 
-> **Godot 4.7+:** the new `CONFUSABLE_TEMPORARY_MODIFICATION` warning flags modifying a temporary (discarded) value — e.g. a built-in `Packed*Array` property changed through a complex assignment chain or a non-`const` method call, where only a temporary copy changes and the property keeps its old value. Controlled by `debug/gdscript/warnings/confusable_temporary_modification` (default `1`, warn).
+> **Godot 4.7+:** the new `CONFUSABLE_TEMPORARY_MODIFICATION` warning flags modifying a temporary (discarded) value — e.g. a built-in `Packed*Array` property changed through a complex assignment chain or a non-`const` method call, where only a temporary copy changes and the property keeps its old value. Controlled by `debug/gdscript/warnings/confusable_temporary_modification` (default `1`, warn). When it fires, fix it with the copy-and-reassign pattern above: change a local copy, then assign the whole array back to the property. Do not lower the warning level. For the rest of a 4.6 → 4.7 upgrade, see **godot-version-migration** (`references/upgrade-4x-to-4.7.md`).
 
 ## Implementation Checklist
 

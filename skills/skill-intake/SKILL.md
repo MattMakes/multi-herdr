@@ -77,7 +77,10 @@ run (acquire, discover, scan, triage) -> auditor -> triage = GATE 1
 11. `intake verify --task T --target repo|standalone`. Exit 0 is GATE 2
     pass. On exit 5, use the feedback loop. If the loop is spent, report the
     abort and install nothing.
-12. `intake install` (see [install](references/install.md)), then
+12. Read [install](references/install.md) before you run `intake install`.
+    For `--target repo` it adds steps after the install: for options 2 and
+    3, an oracle bless with `HORCH_BLESS=1` and a `git status` check, and for
+    every option the repo gate. Then run
     `intake report --task T [--gate-result <result>]`.
 
 The paths: `C` = `<base>/contaminated/<task>` (= `T`), `D` =
@@ -194,6 +197,12 @@ demand), not `skills`. Recommend the option from `intake candidates`.
 - Fleet: `horch tell orchestrator "[<your role>] QUESTION: ..."` with the
   recommendation. Do not wait. Go on with the clean-room stages.
 - Plain: AskUserQuestion, with the recommended option first.
+
+Write the answer to a JSON file and pass it as `--mapping FILE`. Its keys are
+`option` (1, 2 or 3), `teammate` and `brief_description` (options 1 and 2),
+`existing` (options 2 and 3), and the optional `offer_when`, `requires` and
+`field`. The rules for each key and an example are in
+[install, Mapping answer](references/install.md#mapping-answer).
 
 If you reach install with no answer: run `intake install --target repo`
 without `--mapping` (it writes only the answer-independent set), commit those

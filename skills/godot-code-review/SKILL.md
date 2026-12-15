@@ -5,7 +5,12 @@ description: "Use when reviewing GDScript or C# Godot code — checklist of best
 
 # Godot Code Review
 
-A structured review guide for Godot 4.3+ projects covering GDScript and C#. Work through each checklist section, then produce a review summary using the output template at the end.
+A structured review guide for Godot projects covering GDScript and C#. Target engine: **Godot 4.7** (typed dictionaries in the never-lists need 4.4 or newer). Work through each checklist section, then produce a review summary using the output template at the end.
+
+Open the references when the review needs them:
+
+- The change touches security, signals and lifetimes, typing settings, rendering cost, paths and exports, threads, networking, saves or physics: also read [references/never-lists.md](references/never-lists.md), only the sections the change touches.
+- The request is a whole-project health review or a before-and-after quality score: follow [references/project-health-scoring.md](references/project-health-scoring.md) instead of the per-file checklist.
 
 > **Related skills:** **godot-testing** for TDD and test coverage, **godot-scene-organization** for scene tree best practices, **godot-optimization** for performance review.
 
@@ -18,6 +23,8 @@ A structured review guide for Godot 4.3+ projects covering GDScript and C#. Work
 - [ ] Autoloads (singletons) are used sparingly; only truly global state belongs there
 - [ ] Node references traverse only to direct children — no `get_parent()` chains
 - [ ] `@onready` (GDScript) or `GetNode<T>()` (C#) targets direct children or named paths within the same scene
+
+> Absolute node paths, `res://` letter case and untyped exported nodes are in [references/never-lists.md](references/never-lists.md), "Paths and exports".
 
 ### Anti-pattern — `get_parent()` chain
 
@@ -341,6 +348,8 @@ public override void _UnhandledInput(InputEvent @event)
 - [ ] There are no circular signal dependencies between nodes
 - [ ] Signal names use **past tense** to describe what happened
 
+> Lambda and `await` lifetime flags are in [references/never-lists.md](references/never-lists.md), "Signals and lifetimes". C# signal rules are in **godot-csharp-signals**; a global signal bus is **godot-event-bus**.
+
 ```gdscript
 # Good signal names
 signal health_changed(new_health: int)   # past tense
@@ -474,8 +483,17 @@ What the code does well — reinforce good patterns.
 - <observation>
 
 ---
-Reviewed against: Godot 4.3+ best practices
+Reviewed against: Godot 4.7 best practices
 ```
+
+**Critical or Improvements.** A finding is **Critical** when it can cause a crash, a wrong result, data loss, a security hole, a leak or a frame-time cost the player feels: for example an `await` on a freed node, a write to `res://` at runtime, an `any_peer` RPC without a sender check, an uncached lookup in `_process()`. Every other finding (style, naming, typing, structure) is an **Improvement**. A never-list finding is Critical when its "Why" column names one of those failures, and an Improvement otherwise. When unsure, write the failure it causes; if you cannot name one, it is an Improvement.
+
+**Before you deliver.** Check each item, and fix the review until every item is true:
+
+- [ ] Every checklist section 1 to 8 is judged: it has findings, or the review says "no findings" for it, or it says why the section does not apply (for example section 3 in a GDScript-only change).
+- [ ] Each never-list section that the change touches is judged in the same way.
+- [ ] Every Critical item cites a file and a line and quotes the code.
+- [ ] Every finding has a suggested fix.
 
 ### Example
 
@@ -484,9 +502,9 @@ Reviewed against: Godot 4.3+ best practices
 
 ### Critical
 - [ ] _process() line 42 — `get_node("HUD/HealthBar")` called every frame — **Suggested fix:** Cache with `@onready var _health_bar: ProgressBar = $HUD/HealthBar`
-- [ ] take_damage() line 67 — no type hints on parameter or return — **Suggested fix:** `func take_damage(amount: int) -> void:`
 
 ### Improvements
+- [ ] take_damage() line 67 — no type hints on parameter or return — **Suggested fix:** `func take_damage(amount: int) -> void:`
 - [ ] Line 12 — signal `updateHealth` should be past tense — **Suggested fix:** Rename to `health_changed`
 - [ ] Line 8 — `var speed = 200` missing type hint — **Suggested fix:** `var speed: float = 200.0`
 
@@ -496,7 +514,7 @@ Reviewed against: Godot 4.3+ best practices
 - `queue_free()` used correctly for cleanup
 
 ---
-Reviewed against: Godot 4.3+ best practices
+Reviewed against: Godot 4.7 best practices
 ```
 
 ## Fleet additions

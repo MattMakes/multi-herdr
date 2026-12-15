@@ -58,7 +58,7 @@ Use it when one of these is true:
 
 9. **Name the non-goals and the deferred work.** What this design deliberately does not do, and what a later change will need. This stops scope from growing during the build.
 
-10. **Write the design and report.** Write it to the path in your task, or to `ai_docs/designs/YYYY-MM-DD-<topic>.md`, with the template below. Hand it to `create-plan` (yourself or the planner the orchestrator names). Send `DONE:` with the path, the chosen option in one line, and the open decisions.
+10. **Review, write the design and report.** Go through the review checklist below and fix each gap in the design. Write it to the path in your task, or to `ai_docs/designs/YYYY-MM-DD-<topic>.md`, with the template below. When your task names a planner, hand the design to that planner. Otherwise turn it into a plan yourself with `create-plan`. Send `DONE:` with the path, the chosen option in one line, and the open decisions: in a horch fleet with `horch tell orchestrator "DONE: ..."`, and outside a fleet as your final reply. Send each `QUESTION:` by the same channel. Check: every checklist item holds, and the design file exists at the path in the `DONE:` message.
 
 ## Output template
 

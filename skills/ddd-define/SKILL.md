@@ -42,7 +42,7 @@ The task ticket names the mode. Other bounded-context workers can run at the sam
 1. `ddd define merge <ddd-dir>` assembles `08-define/contexts/*.json` deterministically into `08-define/define.json`. It fails on a missing or extra partial, a partial that fails `check-context`, two contexts that claim the same canvas, or an envelope id with 2 different contents. Fix the partial that causes it (a merge fix may edit any partial), then run it again.
 2. Reconcile across contexts: every outbound message row of one canvas has the matching inbound row on the collaborator's canvas (same message id, same kind, same relationship pattern); one meaning per term per context, and a term two contexts define differently stays separate (a boundary); the `system` quality attributes are not duplicated.
 3. Write `system_context_c4_mermaid` in `define.json` (the prefill draft has the block), then `ddd define render <ddd-dir>` renders the canvases, `08-define/system-context.md` and the glossary sections, and removes `.prefill/`. Fix `define.json` and re-run until the lint passes.
-4. `ddd stamp <ddd-dir>/08-define/define.json`, then `ddd mark --dir <ddd-dir> define done --mode auto` (`draft` when a blocking question remains), then `ddd validate <ddd-dir> --step define` must show 0 errors.
+4. `ddd stamp <ddd-dir>/08-define/define.json`, then `ddd validate <ddd-dir> --step define` must show 0 errors, then `ddd mark --dir <ddd-dir> define done --mode auto` (`draft` when a blocking question remains). This is the order of single mode.
 
 ### `single` — 1 bounded context, or a sequential run
 

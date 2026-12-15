@@ -57,6 +57,7 @@ open first.
 | `roster` | `teammates/` files: parsing, layering, `--check` rules, effort and permission mapping | `crates/horch-core/src/roster/repository.rs`, `crates/horch-core/src/roster/validation.rs` |
 | `prompts` | rendering briefings from `teammates/` | `crates/horch-core/src/prompts.rs` |
 | `skills` | skill catalogs, phase selection, activation plans, launch bundles | `crates/horch-core/src/skills/selection.rs`, `crates/horch-core/src/skills/catalog.rs` |
+| `skill_graph` | the skill graph: the `graph/logic.yaml` schema of a skill, teammate-to-skill links from the activation plan and `skill_links`, the validator (`horch skills graph check`), the ranked gap report (`horch skills graph gaps`) and search (`horch skills search`, `horch teammates search`). `search/` holds 1 unit per rule: tokenizing and word folding, the BM25 index, scoring, graph propagation, teammates and eligibility, the `LOAD FIRST` confident match, the findability check (`horch skills graph check`, `not_findable` gaps) and the synonym file `synonyms.yaml`; `params.rs` names every weight | `crates/horch-core/src/skill_graph/mod.rs`, `crates/horch-core/src/skill_graph/validate.rs`, `crates/horch-core/src/skill_graph/search/mod.rs`, `crates/horch-core/src/skill_graph/search/params.rs` |
 | `harness` | 1 adapter per agent CLI (claude, codex, OpenCode, pi, Prime, Antigravity), capabilities, the launch flow, the `agent-list` inventory | `crates/horch-core/src/harness/mod.rs`, `crates/horch-core/src/harness/launch.rs` |
 | `routing` | quota-aware routing: policy, quota pools, the spawn decision, manual overrides and their merge (`merge_overrides`), the quota history | `crates/horch-core/src/routing/decision.rs`, `crates/horch-core/src/routing/quota.rs`, `crates/horch-core/src/routing/quota_override.rs`, `crates/horch-core/src/routing/snapshot.rs` |
 | `execution` | executions: model, the session record (`horch sessions`) and its store in the `session_records` table, spawn plan, the spawn service, lifecycle (`done`) | `crates/horch-core/src/execution/service.rs`, `crates/horch-core/src/execution/store.rs` |
@@ -119,7 +120,7 @@ in `harness/capabilities.rs`.
 | `taskledger_wake.rs` | the wake lines the task ledger sends the orchestrator |
 | `taskledger_watch.rs` | `horch ledger watch` (the watchdog) and its restart when it goes quiet |
 | `teammatescmd.rs` | `horch teammates` |
-| `telemetry/` | `horch telemetry`, `ensure`, `url`, `open`, `collect`; `collector.rs` runs the ticks and the shared state, `server.rs` and `server/` the `tiny_http` server on `127.0.0.1` (routes, security checks, SSE, writes, embedded assets) |
+| `telemetry/` | `horch telemetry`, `ensure`, `url`, `open`, `collect`; `collector.rs` runs the ticks and the shared state, `server.rs` and `server/` the HTTP/1.1 server on `127.0.0.1` (`server/http.rs` the request parser and 1 thread per connection; routes, security checks, SSE, writes, embedded assets) |
 | `tilecmd.rs` | `horch tile` |
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |

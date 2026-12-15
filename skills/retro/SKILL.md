@@ -10,7 +10,9 @@ better. You propose changes to the environment the agents work in: checks,
 standards, briefings, skills and teammate files. You do not propose changes to
 the product code of the run.
 
-You write 1 file. You change nothing else and you open no issue.
+You write 1 file. You change nothing else and you open no issue. You use `gh`
+only to read: `gh issue list` and `gh issue view`, never a command that
+creates, edits or comments.
 
 ## 1. Collect the evidence
 
@@ -26,6 +28,12 @@ kind does not depend on what an agent remembered.
 Look for: a task with more than 1 attempt, a requeue, a handoff, a held or
 parked task and its reason, a failed check, a review finding `F<n>` and how
 it was answered or waived, a worker that was replaced.
+
+When `horch ledger status --run <slug>` reports no such run, check the slug
+against `horch ledger run list` (every run of the project). If no run matches, write no file:
+report the slug and the runs you found, and stop. When the run exists but has
+no task and no event, write the file with only the header and `Not enough
+evidence`, and report that the run has no recorded evidence.
 
 **Reported by agents.** Read what exists. Each of these can be absent:
 

@@ -84,12 +84,13 @@ Send **one** `QUESTION:` to the orchestrator (`horch tell orchestrator "[<role>]
 4. **Save system, streaming model, AI stack** — only the parts the files did not already prove.
 5. **Team and source control** — the asset-lock policy, and, for a Git project with no LFS rules, whether the team wants the recommended `.gitattributes`. Skip team size and roles for a solo developer; still record the Git LFS state from the files.
 
-If the orchestrator answers, fill those fields and keep the rest. If it does not answer, `[unknown]` and "not yet established" are valid final answers. A field the team has not decided is more useful written down as undecided than filled with a plausible invention. Never guess.
+If the orchestrator answers, fill those fields and keep the rest. If it does not answer, `[unknown]` and "not yet established" are valid final answers. In a fleet pane, do not hold your turn for the answer: complete Step 3 with the `[unknown]` fields and report. When an `[orchestrator re #<id>]` line arrives later, merge its answers into the file as a refresh. A field the team has not decided is more useful written down as undecided than filled with a plausible invention. Never guess.
 
 ## Step 3: Save and confirm
 
 - Write the file to `.agents/ue-project-context.md`, creating `.agents/` if needed. Update it when the orchestrator answers.
 - Stamp the engine version and the date at the top.
+- Before you report, read the saved file against each entry of [Common Mistakes](#common-mistakes). Check: every unproven field reads `[unknown]`, plugin names are `.uplugin` names with their maturity label, and each module keeps both dependency lists. Fix each miss before the report.
 - Report to the orchestrator that the other UE skills now read this file automatically, and that re-running this skill refreshes it as the project changes.
 - On a refresh, keep the sections the scan and the orchestrator did not revisit and update the date.
 

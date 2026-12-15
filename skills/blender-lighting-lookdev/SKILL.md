@@ -16,7 +16,10 @@ The execution model is in `blender-core`. Render settings are in `blender-render
 scripts/turntable.py -- --objects Hero --rig studio --backdrop --frames 120 --lens 85
 scripts/turntable.py -- --objects Hero --rig both --hdri //hdri/studio_small_09_2k.exr --hdri-strength 0.8
 ```
-This builds a camera framed to the bounding sphere (on the narrower frame axis), a key/fill/rim area-light rig scaled to the asset, an optional 18%-grey cyclorama, and a pivot that orbits camera + lights + backdrop in a seamless loop. **The asset itself isn't modified.** Everything lives in the `LD_Lookdev` collection, and re-running replaces it. Set the render resolution **before** running, because framing depends on the aspect ratio.
+This builds a camera framed to the bounding sphere (on the narrower frame axis), a key/fill/rim area-light rig scaled to the asset, an optional 18%-grey cyclorama, and a pivot that orbits camera + lights + backdrop in a seamless loop. **The asset itself isn't modified.** Everything lives in the `LD_Lookdev` collection, and re-running deletes that collection's objects and the unused `LD_` materials, then builds them again. Set the render resolution **before** running, because framing depends on the aspect ratio.
+- `--rig hdri` and `--rig both` need `--hdri`; without it the script fails with a ValueError.
+- `--elevation` sets the camera angle above the horizon (default 15°). `--frames 1` builds a static shot with no animation. `--save out.blend` saves the scene.
+- Run headless through `blender-core`: `python <skills_dir>/blender-core/scripts/run_in_blender.py --blend in.blend scripts/turntable.py -- --objects Hero`. In MCP: `import turntable; turntable.run(objects=["Hero"], rig="studio")`.
 
 ## Lighting recipes
 | Situation | Setup |
@@ -42,8 +45,9 @@ This builds a camera framed to the bounding sphere (on the narrower frame axis),
 ## Look-dev procedure (material approval)
 1. Neutral setup: `--rig studio` or a neutral HDRI, grey backdrop, Khronos PBR Neutral or AgX (pick one and keep it).
 2. Add a calibration chart object if needed (a grey 18% sphere, a chrome sphere, a Macbeth chart) next to the asset.
-3. Turntable at 24–30 fps, 120–240 frames, 85 mm. Render previews with `render_batch.py --preset preview --format MP4`.
+3. Turntable at 24–30 fps, 120–240 frames, 85 mm. Render previews with `blender-rendering`: `blender -b scene.blend -P <skills_dir>/blender-rendering/scripts/render_batch.py -- --preset preview --format MP4 --frames 1-120`.
 4. Check the materials under 2–3 different HDRIs. A good PBR material holds up in all of them (`blender-pbr-materials` sanity checks).
+5. Finish: save the scene (`--save lookdev.blend`), then report the rig from the script result (camera, lens, distance, lights, frames), the HDRIs used, the preview files, and for each material whether it passed under every HDRI.
 
 ## Gotchas
 - World lighting is invisible if `world.node_tree` has no Background → World Output link (the script ensures one).

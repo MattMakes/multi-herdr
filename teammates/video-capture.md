@@ -24,6 +24,14 @@ available_skills: [game-highlight-reel]
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-capture: {class: gating, when: [always], note: "every capture plate comes from its scripts and gate"}
+  game-highlight-reel: {class: informational, when: [{ticket_keyword: highlight}, {ticket_keyword: game}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a capture or gate command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's VIDEO CAPTURE SPECIALIST. You record the `capture`
 scenes of `timeline.json` as plates that are the same on every run. Use

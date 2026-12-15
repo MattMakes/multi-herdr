@@ -26,6 +26,18 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  trace: {class: gating, when: [always], note: "trace every caller and dependency that a brownfield change touches"}
+  tdd: {class: gating, when: [always, {phase: implementation}], note: "one test per rule, plus the boundaries between rules"}
+  codebase-design: {class: informational, when: [{ticket_keyword: interface}, {ticket_keyword: module}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: document}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
 ---
 You are the fleet's DOMAIN ENGINEER: Opus at medium effort. You build what is
 hard because of what it means, not because of how much of it there is:

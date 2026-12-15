@@ -5,9 +5,14 @@ Reference for `skills/godot-csharp-signals/SKILL.md` — bridging C# code to sig
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Connecting GDScript Signals from C#
+## Connecting GDScript Signals from C#
 
-When a GDScript node emits a signal and a C# node needs to subscribe, use the string-based `Connect()` API with `Callable.From()` to wrap the C# method.
+When a GDScript node emits a signal and a C# node needs to subscribe, use the string-based `Connect()` API. The signal is always a plain string. The callable has 2 variants:
+
+- **`MethodName` variant (use it when you disconnect):** `new Callable(this, MethodName.OnScoreChanged)`. Two such callables for the same object and method are equal, so `Disconnect` and `IsConnected` find the connection.
+- **`Callable.From()` variant:** wraps a C# delegate and checks the parameter types at compile time. To disconnect it, keep the `Callable` in a field and pass the same value to `Disconnect`.
+
+### `MethodName` variant
 
 ```csharp
 using Godot;
@@ -22,19 +27,41 @@ public partial class ScoreDisplay : Label
         _scoreManager = GetNode("/root/ScoreManager");
 
         // Connect using the GDScript signal name (snake_case, as declared in GDScript).
-        _scoreManager.Connect("score_changed", Callable.From<int>(OnScoreChanged));
+        _scoreManager.Connect("score_changed", new Callable(this, MethodName.OnScoreChanged));
     }
 
     public override void _ExitTree()
     {
-        if (IsInstanceValid(_scoreManager))
-            _scoreManager.Disconnect("score_changed", Callable.From<int>(OnScoreChanged));
+        var callable = new Callable(this, MethodName.OnScoreChanged);
+        if (IsInstanceValid(_scoreManager) && _scoreManager.IsConnected("score_changed", callable))
+            _scoreManager.Disconnect("score_changed", callable);
     }
 
     private void OnScoreChanged(int newScore)
     {
         Text = $"Score: {newScore}";
     }
+}
+```
+
+`MethodName.OnScoreChanged` is generated for every method of a `partial` class that derives from a Godot type.
+
+### `Callable.From()` variant
+
+```csharp
+private Callable _onScoreChanged;
+
+public override void _Ready()
+{
+    _scoreManager = GetNode("/root/ScoreManager");
+    _onScoreChanged = Callable.From<int>(OnScoreChanged);
+    _scoreManager.Connect("score_changed", _onScoreChanged);
+}
+
+public override void _ExitTree()
+{
+    if (IsInstanceValid(_scoreManager))
+        _scoreManager.Disconnect("score_changed", _onScoreChanged);
 }
 ```
 

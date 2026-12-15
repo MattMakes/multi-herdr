@@ -54,12 +54,14 @@ Each can be right once, when the brand's own shapes ask for it. As a default, ea
 
 ## Checks that a script can make
 
-- Count the distinct pairs of duration and ease in the scene code.
-- Count overshooting eases.
-- Find every `opacity` tween from 0 whose element has no transform tween in the same 100 ms.
-- Find runs of more than 3 frames with no pixel change in the contact frames.
-- Measure the end hold and the share of the last shot.
-- Search the scene text for counters such as `01 /`, tracked capital labels and timecodes.
+No script of its own exists for these checks. Use the tween table of gates 2 and 3 of SKILL.md for the first 3, and the commands below for the rest. Paste each output into `qa/motion-craft.md`.
+
+- Count the distinct pairs of duration and ease: from the tween table.
+- Count overshooting eases: from the tween table, plus `grep -nE "back\.|elastic\.|cubic-bezier\([^)]*, *1\.[0-9]" scenes/<scene-id>/index.html`.
+- Find every `opacity` tween from 0 whose element has no transform tween in the same 100 ms: from the tween table, sorted by start time.
+- Find runs of more than 3 frames with no pixel change: `ffmpeg -i <render>.mp4 -vf freezedetect=n=0.001:d=<4 frames in s> -f null - 2>&1 | grep freeze_` (at 60 fps, `d=0.067`). Each run that is not a planned hold fails.
+- Measure the end hold and the share of the last shot: the last `freeze_start` of the same command up to the end of the file is the end hold; the last cut time from the timeline gives the share of the last shot.
+- Search the scene text for counters, timecodes and tracked capital labels: `grep -nE "[0-9]{2} ?/ ?[0-9]{2}|[0-9]{2}:[0-9]{2}(:[0-9]{2})?|letter-spacing" scenes/<scene-id>/index.html`, then read each hit.
 
 ## The order of fixes
 

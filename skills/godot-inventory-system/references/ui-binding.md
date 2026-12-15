@@ -5,7 +5,7 @@ Reference for `skills/godot-inventory-system/SKILL.md` — full drag-and-drop in
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. UI Binding
+## UI Binding
 
 ### Scene Structure
 

@@ -4,6 +4,185 @@
 
 ## Unreleased
 
+- `horch skills search`, `horch teammates search` and `LOAD FIRST` find the
+  right skill more often: a skill that explains more of the query ranks
+  higher, skills of a domain that the query does not name rank lower, a `phase`
+  condition of a link no longer reads a query word, and 11 bundled skills have
+  new trigger cues.
+- The orchestrator briefing tells the orchestrator to put the kind of work and
+  the technology in a `horch teammates search` query.
+- 24 bundled skills (list K13: `addictive-game-design-review` to
+  `patch-around-audit`) fix each logic-graph finding and graph warning:
+  steps that had no check or no trigger, references to files that are not
+  in the skill, full section names in every graph citation, and fresh
+  source digests.
+- 8 bundled Blender skills (blender-facial-shapekeys, blender-hair-grooming,
+  blender-modeling, blender-pbr-materials, blender-rendering,
+  blender-retopology-uv, blender-scene-setup, blender-stylized-npr) fix
+  their skill graph findings: export round-trip checks, headless commands
+  tested on Blender 5.2, a render-pass setup step, and a Verify section.
+  `build_pbr_material.py` no longer maps a 1-letter name part such as
+  `crate_a_preview.png` to a texture slot unless it is the last part.
+- 22 bundled Godot skills (list K04: `godot-math-essentials` to
+  `godot-visual-verification`) fix each logic-graph finding: checks for
+  steps that had none, corrected code checked on Godot 4.7.2 (a fade
+  autoload that calls `Fader` by name, a screen shake with a new offset per
+  step, no `make_unique()` call), a measured tween pitfall (freeing the owner
+  kills the tween, so `finished` never fires), and full section names in
+  every graph citation.
+- 22 bundled Godot skills (list K01: `godot-2d-essentials` to
+  `godot-inventory-system`) fix each logic-graph finding: one target engine
+  version per skill, verify steps that prove the work, corrected code
+  (`godot-component-system` hurtbox wiring, `godot-ability-system` cast time,
+  `godot-dependency-injection` typed `SfxPlayer` export), and
+  `godot-inventory-system` renames its loot table to `ItemLootTable`, so it
+  no longer collides with the `LootTable` of `godot-economy-system`.
+- `horch skills graph check --require-all` uses 1.1 s of CPU instead of
+  2.9 s, and `horch skills search` is faster. The results do not change.
+- `horch skills graph gaps` no longer reports `single_teammate` or
+  `weak_only_coverage`. A skill that no offered, non-generic teammate links
+  stays a `not_findable` row. `refactor-guru`, `frontend-developer` and
+  `landing-page-builder` now expect 3 skills each: `refactor-guru` offers
+  `seams-and-dependency-breaking`, `tdd` and `mutation-testing`;
+  `frontend-developer` loads `design-system` only in a project with
+  `tailwind.config.*`, `components.json` or `DESIGN.md`;
+  `landing-page-builder` loads `web-platform-guides` only in a project with
+  an `*.html` file at its root. The graph recipe defines each finding code.
+- 13 bundled Unreal skills (ue-mass-entity, ue-materials-rendering, ue-mover,
+  ue-networking-replication, ue-niagara-effects, ue-physics-collision,
+  ue-procedural-generation, ue-project-context, ue-sequencer-cinematics,
+  ue-state-trees, ue-testing-debugging, ue-ui-umg-slate,
+  ue-world-level-streaming) fix their skill graph findings: new Verify steps
+  that send the build to `ue-build-verify`, handoff lines for each Related
+  Skill, missing routing rows, and triggers for deep reference sections.
+- 21 bundled skills (the Rust, ddd, schema-design and other fleet
+  engineering skills) fix the gaps their logic graphs found, and
+  `ddd plan` now prints the `--own` paths of each per-context task.
+- `horch skills graph check` exempts a skill from the orchestrator side of
+  findability when each teammate that links it has `offered: false`. Every
+  bundled skill and built-in teammate is now findable: new triggers for
+  `make-videos` and `ship-run`, and new `brief_description` lines for
+  `audio-reviewer`, `codex-reviewer` and `codex-reviewer-light`.
+- 17 bundled skills (check, codebase-design, complexity-sweep, ddd-code,
+  ddd-define, design-system, document, execute, grill,
+  improve-codebase-architecture, mutation-testing, one-page-design,
+  orchestrate, pixel-vfx, research-codebase, skill-creator, trace) fix the
+  gaps their logic graphs found: missing checks, unclear commands and
+  stale section citations.
+- The 26 bundled Apple skills (App Store Connect, accessibility auditors,
+  Swift, SwiftUI, SwiftData and WidgetKit) close their logic-graph gaps:
+  added verify and report steps, fixed wrong cross-references and stale
+  examples, and removed findings that the graph already covered.
+- 20 bundled Unreal skills (`ue-actor-component-architecture` to `ue-serialization-savegames`) close their logic-graph gaps: Verify sections, one copy of each repeated fact, reasons for each related skill, and the `ue-project-context` skill named where its file is read.
+- 16 more bundled skills (pixel-vfx-library, pre-flight, product-requirements,
+  retro, safe-swap, seams-and-dependency-breaking, security-review, ship-run,
+  skill-intake, tdd, test-oracle-audit, ui-prop-tester, ui-redesign, ui-taste,
+  web-platform-guides, writing-for-interfaces) fix the gaps their logic graphs
+  found: done conditions, recovery steps, defined scales and missing checks.
+- 22 bundled Godot skills (godot-3d-essentials to godot-library in list
+  K03) fix the gaps their logic graphs found: missing checks and final
+  report steps, unnamed owners, wrong facts (navigation agent radius,
+  Dialogue Manager CSV re-import, `--quit-after` units) and a stale section
+  citation in godot-cutscenes.
+- 18 Godot skills (list K02) fix the gaps their logic graphs found. Wrong engine facts are corrected against Godot 4.7.2 and the pinned addons: Popochiu item use, the 4.7.2 `.csproj`, runtime stretch changes, pixel-art integer scaling, safe-area units, gdUnit4 6.2.1 exit codes, OpenXR action names and XR grabbing.
+- 25 bundled Blender skills fix the gaps their logic graphs found. Script
+  fixes: `export_asset.py --preset roblox` no longer bakes animation unless
+  asked, `batch_process.py` needs `--out` to convert and exits 1 when a file
+  fails, `gn_builder.py` refuses unknown arguments, `garment.py` takes
+  `--weights-from` for layered clothing, `vse_edit.py` decodes its output,
+  `sim_setup.py` refuses `--to-keys` without `--bake`, `mesh_stats.py`
+  checks Roblox MeshParts one by one, and `make_lods.py --cleanup-only`
+  cleans without making LODs. The skills also gain missing checks, finish
+  steps, "use instead" lines and the names of the skills that own each tool.
+- 21 bundled video and media skills (game-highlight-reel, hark, make-videos,
+  motion-gsap, sound-sourcing and the 16 `video-*` skills) fix the gaps their
+  logic graphs found: conflicting numbers, missing checks and exits, unnamed
+  owners and commands, and stale section citations.
+- `horch skills graph check` counts a weak (`available_skills`) link on the
+  orchestrator side of findability when search returns its offered,
+  non-generic teammate as eligible. The miss reason "no strong link from an
+  offered teammate" is now "no link from an offered teammate" (JSON
+  `no_link`).
+- `horch teammates search` names the candidates to start together: the
+  eligible teammates that score 0.6 or more of the first and whose name or
+  `brief_description` holds a word of the query, at most 4, and only 1 of 2
+  with the same skill links. It also names the confident skill hits to
+  put in the tickets. `--json` adds `start_together`. The orchestrator
+  briefing tells the orchestrator to select from the candidates: it starts
+  each candidate for which it can name a part of the work, in parallel when
+  2 or more have a part.
+- New command: `horch teammates search "<ticket title>"` ranks the teammates
+  that can take a ticket. Each row is `eligible` or `related`, generic
+  teammates are listed as fallbacks, 1 line counts the teammates that are not
+  offered in the project, and the skill hits of the same text follow.
+  `--file <ticket>` adds a ticket's text, `--limit` sets the number of
+  teammates and `--json` prints JSON. It says nothing about quota: use
+  `horch route` for that. The orchestrator briefing names it, and the Codex
+  orchestrator may run it.
+- `horch skills search` ranks with BM25: a short skill that matches exactly
+  ranks above a long skill that holds the word by chance. A plural or an
+  "-ing" or "-ed" form finds its base word, and the synonyms in
+  `synonyms.yaml` (such as `sfx` and `sound effect`) match at half weight.
+  The reason names a synonym match.
+- `horch skills search --persona <name>` shows the link of that teammate to
+  each skill hit (`link`), or `none`.
+- The `specificity` part of a search hit now holds the phrase bonus. The JSON
+  key keeps its name, and the value is never negative.
+- `LOAD FIRST` on `horch ledger claim` names a confident match by its lead
+  over the next hit, not by a fixed score, so extra operator skills no longer
+  silence it. A failed search prints its reason instead of an empty list.
+- `horch skills graph check` also checks that search finds each skill by its
+  own triggers and each teammate by its `brief_description`. It prints each
+  query and its rank. A built-in miss fails; a miss on your own teammate or
+  skill is a warning and a `not_findable` row in the gap report.
+  `horch teammates --new` prints this check for the new name.
+- `horch skills graph gaps --skill <id>` shows the gaps of 1 skill.
+- Search prints a warning for a teammate file that does not parse, instead of
+  skipping it without a word.
+- `horch tell` from a worker no longer types a report into the orchestrator pane when the channel relay answers with an error and then misses a ping on a busy machine. The courier redelivers the report through the relay.
+- On macOS, the channel relay waits for a sender that is slow to write on a busy machine. Before, it dropped the connection at once, so `horch tell` failed with `Broken pipe` or `error: timeout`, and a live relay could look dead.
+- `horch skills search` ranks by the text of the query. A skill with no text match is not listed, links between skills only reorder near ties, and the claim names a skill in `LOAD FIRST` only when it leads the next match by a clear margin.
+- `hark critique --fast` no longer downloads the CLAP model. A critique
+  that does not measure realness no longer loads the realness model.
+- The telemetry page no longer stays blank on its first load. The telemetry
+  web server now serves each connection on its own thread, so a page module
+  no longer waits until the browser closes another connection. The server no
+  longer uses `tiny_http`.
+- The skill graph: every skill has a logic graph in `graph/logic.yaml`, and a
+  teammate can state its link conditions in a `skill_links` property. The
+  graph is outside the `verbatim` rule, the size budgets and the content
+  digest, and still ships in each skill bundle.
+- New commands: `horch skills graph check` validates the graphs (a stale
+  digest is a warning), `horch skills graph gaps` prints the ranked gap
+  report, `horch skills search "<task>"` ranks skills and teammates with the
+  reason for each match, and `horch ledger step <skill> <step-id>` records a
+  step as `done`, `skipped` or `blocked`. `horch ledger show` lists the
+  reports. `horch ledger finish` does not wait for them.
+- The skill graph covers your own teammates in `~/.config/horch` and your
+  operator skills. Each gap row shows its origin, `builtin` or `user`. A
+  teammate that names a skill that does not exist is an `unknown_skill` gap.
+  A skill without `graph/` is a `missing` node, not an error.
+- `horch ledger claim` adds skills that match the ticket to `LOAD FIRST`
+  (3 at most) and prints a trigger list of at most 12 lines and 1,600 bytes
+  for the persona.
+- The trigger list of `horch ledger claim` lists the shallowest triggers
+  first. Each expected skill of the persona gets its entry trigger before a
+  skill gets a 3rd line.
+- `horch skills read <id>` prints the step map after `SKILL.md`, and
+  `--raw` prints `SKILL.md` alone. Each read counts as 1 skill load in
+  telemetry.
+- The step map shows the steps of a `reference` skill too, and for each step
+  whether it is optional, whether a skip needs a reason, and its source
+  section. `horch skills graph check` warns on a `source.section` that
+  matches no heading (a section can be a list) and on a required step that
+  needs a conditional step. `horch skills graph gaps` ranks `conflict` first
+  and `unannounced_branch` last at equal severity and impact.
+- `horch teammates --check` fails on a bundled skill that no built-in
+  teammate links. `sound-engineer` now offers `audio-review`, and
+  `sonnet-sweep` offers `complexity-sweep`.
+- The telemetry page has a Skill Graph view with a teammate view, a skill
+  view and the gap report, with measured load and step report rates.
+
 ## v0.7.8 - 2026-12-12
 
 - The telemetry page has a new Agents view (`g a`). It lists every live pane

@@ -296,7 +296,7 @@ void SetAnimationMode(EAnimationMode::Type InAnimationMode,
 
 `PlayAnimation` puts the component in single-node mode; `SetAnimInstanceClass` puts it in Animation Blueprint mode. Mixing both on one component silently drops one of them.
 
-Multiplayer: with GAS, drive montages through `UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy` (`GameplayAbilities/Public/Abilities/Tasks/AbilityTask_PlayMontageAndWait.h:66`) — see `ue-gameplay-abilities`. Without GAS, replicate the montage choice yourself and call `Montage_Play` from the replication callback; never call it independently per net role.
+Multiplayer: with GAS, drive montages through `UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy` (`GameplayAbilities/Public/Abilities/Tasks/AbilityTask_PlayMontageAndWait.h:66`) — see `ue-gameplay-abilities`. Without GAS, replicate the montage choice yourself (a replicated property with an `OnRep_` function, or a multicast RPC; see `ue-networking-replication`) and call `Montage_Play` from the replication callback; never call it independently per net role.
 
 ## Anim Notifies
 
@@ -379,6 +379,8 @@ See [references/locomotion-setup.md](references/locomotion-setup.md) for a full 
 
 Source: `Animation/AnimNode_LinkedAnimGraph.h`, `Animation/AnimNode_LinkedAnimLayer.h`.
 
+This section owns the linked-layer API. The step-by-step setup of per-mode layers (interface, layer classes, blending the swap) is owned by [references/locomotion-setup.md section 5](references/locomotion-setup.md#5-modular-locomotion-with-linked-anim-layers).
+
 ```cpp
 // UAnimInstance (AnimInstance.h:850-910)
 virtual void LinkAnimClassLayers(TSubclassOf<UAnimInstance> InClass);
@@ -399,6 +401,8 @@ AnimInst->RequestSlotGroupInertialization(FName("DefaultGroup"), 0.2f);
 ```
 
 ## Root Motion
+
+This section owns the root motion API. The setup steps for a locomotion AnimInstance are owned by [references/locomotion-setup.md section 6](references/locomotion-setup.md#6-root-motion). The movement component that applies the root motion is owned by `ue-character-movement`; a project on the Mover plugin uses `ue-mover` instead.
 
 `ERootMotionMode::Type` (`Animation/AnimEnums.h:27-42`): `NoRootMotionExtraction`, `IgnoreRootMotion`, `RootMotionFromEverything`, `RootMotionFromMontagesOnly`. The header marks `RootMotionFromEverything` as unsuitable for networked multiplayer and `RootMotionFromMontagesOnly` as the networked choice.
 
@@ -479,5 +483,6 @@ Each is disabled by default in the .uproject unless noted; add the module to Bui
 - `ue-mass-entity` — crowd-scale animation through Mass representation instead of per-actor AnimInstances.
 - `ue-cpp-foundations` — delegate binding, `UPROPERTY`/`UFUNCTION` specifiers, `TObjectPtr`.
 - `ue-niagara-effects` — Niagara systems spawned from notifies and skeletal mesh data interfaces.
-- `ue-audio-system` — UAudioComponent, MetaSounds, submixes, attenuation and concurrency
-- `ue-mover` — the Mover plugin: movement modes, layered moves and rollback networking
+- `ue-audio-system` — footstep and impact sounds that notifies play (`UAnimNotify_PlaySound`, Pattern 1 of the notify reference); attenuation and concurrency of those sounds.
+- `ue-mover` — the Mover plugin, which replaces `UCharacterMovementComponent` as the component that applies root motion in projects that use it.
+- `ue-networking-replication` — replicated properties and multicast RPCs that carry a montage choice to clients when the project does not use GAS.

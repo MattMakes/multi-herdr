@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_next_verify_audit as gate2_case
-from base import RecreateTestCase, bind
+from base import RecreateTestCase, bind, shared_state
 from intakelib.recreate import authority, cmd_obligations, obligations, state
 from test_parallel_roles import CART, STOCK
 
@@ -347,6 +347,10 @@ class LimitTest(LedgerCase):
 class OwnerCase(EvidenceTask, gate2_case.Gate2NextCase):
     def setUp(self) -> None:
         super().setUp()
+        self.owner_ready()
+
+    @shared_state
+    def owner_ready(self) -> None:
         self.scaffold_passed()
         self.write_unit(CART)
         self.review_unit(CART, "pass")

@@ -61,7 +61,7 @@ Three choices shape every inventory. Make them explicitly and state which you pi
 | Slot container: `Resource` vs. `RefCounted` | **`RefCounted`** | Slots are runtime state, not authored assets. A `Resource` invites saving slots to disk and reloading stale item copies |
 | `add_item` return: `bool` vs. leftover count | **leftover `int`** | Partial adds are the common case (stack caps, full bag). A `bool` forces the caller to re-query what actually fit |
 
-If your game needs something else — a weight-based bag with no slots, a grid inventory with shaped items, an infinite stack list — say so before building. The fixed slot array this skill describes is the wrong skeleton for all three.
+If your game needs something else — a weight-based bag with no slots, a grid inventory with shaped items, an infinite stack list — say so before building. The fixed slot array this skill describes is the wrong skeleton for all three. For a grid inventory with shaped items (footprints, rotation, first-fit placement), use [references/grid-inventory.md](references/grid-inventory.md) as the skeleton. For a weight limit on top of slots, see [references/weight-loot-crafting.md](references/weight-loot-crafting.md).
 
 ### Non-obvious specifics
 
@@ -106,11 +106,31 @@ Slot-grid UI: a `GridContainer` of `Panel` slot widgets, each rendering one `Inv
 
 ## 5. Serialization
 
-Persist Inventory + Equipment as a Dictionary keyed by item resource path (since ItemData lives at `res://items/<name>.tres`). Reload by `load(path)` and reconstructing the slot list. Version field gates migration on load.
+Persist each slot as `{"id": item.id, "qty": quantity}`: the stable `ItemData.id`, never a resource path (a moved or renamed `.tres` would break old saves). An `ItemRegistry` autoload maps every id to its `ItemData` at startup, and all deserialization goes through it; an unknown id is reported with `push_error` and skipped. Put a `version` field in the save file so a later format can migrate old saves (**godot-save-load**).
 
-> See [references/serialization.md](references/serialization.md) for the GDScript and C# save/load implementation with `version` field and ConfigFile / JSON variants.
+> See [references/serialization.md](references/serialization.md) for the GDScript and C# `ItemRegistry` with `serialize_inventory` / `deserialize_inventory`.
 
 ---
+
+## 6. Weight, Loot, Crafting, Pickups and Item State
+
+- Weight limits on top of slots, seeded weighted loot (`ItemLootTable`), atomic crafting recipes, world pickups that keep the leftover, per-instance item state such as durability, and consumable items: [references/weight-loot-crafting.md](references/weight-loot-crafting.md).
+- Shaped items on a grid: [references/grid-inventory.md](references/grid-inventory.md).
+
+---
+
+## 7. Verify
+
+Run these as headless tests (GUT or gdUnit4, **godot-testing**; **godot-build-verify** runs them) before you call the inventory done:
+
+1. `add_item` of 25 items with `max_stack_size = 10` into 2 empty slots returns `5`, and the slots hold 10 and 10.
+2. `add_item` into a slot that already holds 4 of that item fills it before it opens an empty slot.
+3. One `add_item` emits `inventory_changed` exactly 1 time.
+4. `remove_item` down to 0 sets the slot's `item` to `null`, and `is_empty()` is `true`.
+5. Save, then load through `ItemRegistry`: every slot has the same id and quantity. An unknown id in the save is skipped with an error.
+6. Loot: `ItemLootTable.roll()` with the same seed gives the same result 2 times.
+7. Crafting: a recipe with one ingredient missing changes nothing.
+8. Grid: an item that does not fit returns `false` from `can_place`, and the grid is unchanged.
 
 ---
 

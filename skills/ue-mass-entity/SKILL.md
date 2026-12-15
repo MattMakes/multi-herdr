@@ -33,6 +33,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Traits, config assets, `AMassSpawner` | [Traits, Config Assets and Spawning](#traits-config-assets-and-spawning) |
 | ISM rendering, LOD, actor promotion | [Representation and LOD](#representation-and-lod) |
 | Crowds, lanes, entity AI | [Crowd, Navigation and Behavior](#crowd-navigation-and-behavior) |
+| Proving a processor or spawner change works | [Verify](#verify) |
 
 Longer templates live in [mass-entity-patterns.md](references/mass-entity-patterns.md); built-in types and fields in [mass-fragment-reference.md](references/mass-fragment-reference.md).
 
@@ -56,6 +57,8 @@ PublicDependencyModuleNames.AddRange(new string[] {
 ```
 
 Include paths that moved into `MassCore` are namespaced under `Mass/`: `Mass/EntityElementTypes.h`, `Mass/EntityFragments.h`, `Mass/EntityHandle.h`, `Mass/ExternalSubsystemTraits.h`, `Mass/ArchetypeGroup.h`. `MassEntityTypes.h` still pulls the element bases in transitively; prefer the explicit `Mass/` path.
+
+For `USTRUCT` and `UCLASS` reflection rules and module layout, use `ue-cpp-foundations`.
 
 ## Fragments, Tags and Archetypes
 
@@ -405,7 +408,7 @@ protected:
 
 `FMassEntityTemplateBuildContext` (declared in `MassEntityTemplateRegistry.h`) offers `AddFragment<T>()`, `AddFragment_GetRef<T>()`, `AddTag<T>()`, `AddChunkFragment<T>()`, `AddSharedFragment(const FSharedStruct&)`, `AddConstSharedFragment(const FConstSharedStruct&)` and `AddTranslator<T>()`.
 
-`UMassAssortedFragmentsTrait` (`MassAssortedFragmentsTrait.h`) adds an editor-authored list of fragments and tags without any C++. `AMassSpawner` references config assets through `EntityTypes` and drives `Count`, `DoSpawning()` and `DoDespawning()`.
+`UMassAssortedFragmentsTrait` (`MassAssortedFragmentsTrait.h`) adds an editor-authored list of fragments and tags without any C++. `AMassSpawner` references config assets through `EntityTypes` and drives `Count`, `DoSpawning()` and `DoDespawning()`. When a PCG graph or ISM authoring places the spawn points, build that side with `ue-procedural-generation`.
 
 ## Representation and LOD
 
@@ -419,7 +422,7 @@ protected:
 | `StaticMeshInstance` | ISM, the bulk of the crowd |
 | `None` | Not rendered |
 
-`EMassLOD::Type` is `High`, `Medium`, `Low`, `Off`, `Max`, stored as `TEnumAsByte<EMassLOD::Type>`; visibility is `EMassVisibility` (`CanBeSeen`, `CulledByFrustum`, `CulledByDistance`, `Max`). `UMassMovableVisualizationTrait` and `UMassStationaryVisualizationTrait` configure meshes, actor classes and LOD distances.
+`EMassLOD::Type` is `High`, `Medium`, `Low`, `Off`, `Max`, stored as `TEnumAsByte<EMassLOD::Type>`; visibility is `EMassVisibility` (`CanBeSeen`, `CulledByFrustum`, `CulledByDistance`, `Max`). `UMassMovableVisualizationTrait` and `UMassStationaryVisualizationTrait` configure meshes, actor classes and LOD distances. Animation of promoted actors and skinned instances belongs to `ue-animation-system`. The actor and component side of `UMassAgentComponent` belongs to `ue-actor-component-architecture`.
 
 Thread-safety for anything a query touches is declared through traits in `Mass/ExternalSubsystemTraits.h`. `TMassExternalSubsystemTraits` defaults `GameThreadOnly = true`; `TMassSharedFragmentTraits` defaults `GameThreadOnly = false`. `TMassFragmentTraits` has no threading flag — only `AuthorAcceptsItsNotTriviallyCopyable = false` (`Mass/ExternalSubsystemTraits.h:57-66`). Specialise only when the default is wrong:
 
@@ -442,6 +445,8 @@ struct TMassExternalSubsystemTraits<UMyMassSubsystem> final
 Movement targets live in `FMassMoveTargetFragment` (`MassNavigationFragments.h`, module `MassNavigation`). ZoneGraph itself and Smart Objects are covered by `ue-ai-navigation`.
 
 Entity behavior runs on State Trees: `UMassStateTreeTrait` attaches the asset, `UMassStateTreeProcessor` derives from `UMassSignalProcessorBase` and ticks only signalled entities, and `FMassStateTreeSharedFragment` is a const shared fragment. Signal an entity with `UMassSignalSubsystem::SignalEntity(FName SignalName, FMassEntityHandle Entity)` — signal name first. Task and evaluator authoring belongs to `ue-state-trees`.
+
+To drive full Mover pawns from entities, use the `MoverIntegrations` traits described in `ue-mover` (Integration Points).
 
 ## Deprecated — do not use
 
@@ -485,7 +490,16 @@ Entity behavior runs on State Trees: `UMassStateTreeTrait` attaches the asset, `
 
 **Touching `UObject`s from a parallel processor:** set `bRequiresGameThreadExecution = true`, or declare the subsystem through `AddSubsystemRequirement` and give it a `TMassExternalSubsystemTraits` specialisation that states the truth.
 
+## Verify
+
+1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
+2. For a new processor or observer, write an automation test with `ue-testing-debugging` that creates entities through `FMassEntityManager`, runs the processor, and asserts on the fragment values. Check: the test fails before the change and passes after it.
+3. Run Play In Editor with the spawner or config asset that the change uses. Check: the entity count equals `AMassSpawner` `Count`, and the Output Log has no ensure or error from a Mass module.
+
 ## Related Skills
+
+- `ue-build-verify` — builds the target and runs the automation tests in Verify
+- `ue-testing-debugging` — automation test patterns for a processor regression test
 
 - `ue-state-trees` — State Tree assets, tasks, evaluators and the Mass State Tree schema
 - `ue-ai-navigation` — ZoneGraph, Smart Objects, NavMesh and perception

@@ -1,13 +1,13 @@
 ---
 name: godot-shader-basics
-description: Use when implementing shaders — Godot shader language, visual shaders, common visual recipes, and post-processing effects. Fleet additions cover instance uniforms and global uniforms instead of per-object materials, texture arrays, vertex-to-fragment varyings, alpha scissor and alpha hash cutouts for foliage and 3D dissolve, world position from the depth buffer, full-screen spatial quads under reversed-Z, triplanar mapping, fog volume shaders and pipeline warm-up
+description: Use when implementing shaders — Godot shader language, visual shaders, common visual recipes, post-processing effects, stencil buffer effects, SMAA antialiasing and the export-time Shader Baker. Fleet additions cover instance uniforms and global uniforms instead of per-object materials, texture arrays, vertex-to-fragment varyings, alpha scissor and alpha hash cutouts for foliage and 3D dissolve, world position from the depth buffer, full-screen spatial quads under reversed-Z, triplanar mapping, fog volume shaders and pipeline warm-up
 ---
 
 # Shaders in Godot 4.3+
 
 All examples target Godot 4.3+ with no deprecated APIs.
 
-> **Related skills:** **godot-animation-system** for shader-driven effects like hit flash, **godot-optimization** for shader performance considerations, **godot-camera-system** for post-processing camera effects, **godot-2d-essentials** for 2D lighting, pixel-art shaders, and CanvasTexture normal maps, **godot-3d-essentials** for spatial shaders and environment materials, **godot-particles-vfx** for custom particle shaders, **godot-tween-animation** for animating shader parameters at runtime.
+> **Related skills:** **godot-animation-system** for shader-driven effects like hit flash, **godot-optimization** for shader performance considerations, **godot-camera-system** for post-processing camera effects, **godot-2d-essentials** for 2D lighting, pixel-art shaders, and CanvasTexture normal maps, **godot-3d-essentials** for spatial shaders and environment materials, **godot-particles-vfx** for custom particle shaders, **godot-tween-animation** for animating shader parameters at runtime, **godot-export-pipeline** for the export preset that enables the Shader Baker.
 
 ---
 
@@ -322,6 +322,7 @@ The Shader Baker pre-compiles all project shaders for the target platform at exp
 - [ ] Stencil effects use two-pass materials (write pass first, read pass second) with correct render priority (Godot 4.5+)
 - [ ] SMAA is preferred over FXAA for desktop builds (sharper edges, similar cost) — set in Project Settings → Rendering → Anti Aliasing (Godot 4.5+)
 - [ ] Shader Baker is enabled in all release export presets to eliminate first-use compilation stutters (Godot 4.5+)
+- [ ] Each changed shader compiles: run a scene that uses it with a window, for example `godot --path . res://scene.tscn --quit-after 120`, and confirm the output has no `SHADER ERROR` line. Do not use `--headless` for this check: headless Godot uses a dummy renderer and compiles no shader
 
 ## Fleet additions
 

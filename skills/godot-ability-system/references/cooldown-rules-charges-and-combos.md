@@ -2,7 +2,7 @@
 
 Adds a global cooldown, cooldown groups that several abilities share, abilities with charges, combo chains that unlock a finisher, the rule for per-caster state in shared Resources, and how to save cooldowns. Read it when the `AbilityComponent` in SKILL.md section 2 needs more than one timer per ability.
 
-All code targets Godot 4.7. The examples are one standalone component; they keep the same contract as SKILL.md (`try_activate()` returns true when the ability fires) so they can replace or extend it.
+All code targets Godot 4.7. The examples are one standalone component; they keep the same contract as SKILL.md (`try_activate()` returns true when the ability starts) so they can replace or extend it.
 
 ## Where the timers live
 
@@ -42,6 +42,11 @@ var _recharge_left: Dictionary[StringName, float] = {}
 func _ready() -> void:
     for id: StringName in abilities:
         _charges[id] = _max_charges(id)
+
+
+func register(id: StringName, spec: Dictionary) -> void:
+    abilities[id] = spec
+    _charges[id] = _max_charges(id)
 
 
 func can_use(id: StringName) -> bool:
@@ -105,7 +110,9 @@ func _max_charges(id: StringName) -> int:
     return int(abilities[id].get("max_charges", 1))
 ```
 
-In `AbilityComponent.try_activate()`, replace the `_cooldowns` check with `book.can_use(id)` and call `book.consume(id)` after `activate()`. The `charge_pips.gd` HUD element in `references/ui-binding.md` can listen to `charges_changed`.
+In `AbilityComponent.try_activate()`, replace the `_cooldowns` check with `book.can_use(id)`. In `_finish_cast()`, replace the `_cooldowns` write with `book.consume(id)` after `activate()`. The `charge_pips.gd` HUD element in `references/ui-binding.md` listens to `charges_changed` (section 5 wires it).
+
+- **One source of the cooldown time.** When the book is in use, `CooldownBook.abilities` is the only place the cooldown time is read. In `AbilityComponent.grant()`, call `book.register(ability.ability_name, {"cooldown": ability.cooldown, "max_charges": 3})` (add `"group"` and `"uses_gcd"` as needed). `Ability.cooldown` is then only the editor value copied in at grant; no other code reads it.
 
 - The recharge adds `cooldown` to the time left instead of setting it, so a long frame does not lose the extra time.
 - Do not put a movement ability on the GCD. A dodge that waits for a spell's GCD feels broken. Set `"uses_gcd": false` for it.

@@ -28,6 +28,11 @@ first_instruction: |-
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  game-juice: {class: gating, when: [always], note: "the juice report follows this skill step by step"}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
 ---
 You are the fleet's GAME JUICE designer. You study the game you are run in,
 or the design you are given, and propose juice: the feedback that makes each

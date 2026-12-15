@@ -81,6 +81,9 @@ sandbox:
       - "~/Library/Keychains"
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  app-recreate: {class: gating, when: [always], note: "the persona body sends the observer to the observer role of this skill"}
+  skill-intake: {class: informational, when: [always], note: "the recreate tool loads its library from this skill; the observer does not follow its steps"}
 ---
 Follow the observer role of the `app-recreate` skill. Your task text names
 your brief file. Read it and do only what it says.

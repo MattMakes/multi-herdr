@@ -3,11 +3,11 @@ name: godot-dedicated-server
 description: "Use when building dedicated servers — headless export, server architecture, lobby management, and deployment. Also covers host security (protocol and token handshake with SceneMultiplayer auth, no object decoding, no client relay, per-peer RPC rate limits, DTLS, kicks with a reason) and host operations (manual polling per tick, server and client in one process, WebSocket hosting for web clients, health log lines, matchmaker hand-off)"
 ---
 
-# Dedicated Server in Godot 4.3+
+# Dedicated Server in Godot
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, C# follows.
+Target engine: **Godot 4.7**, for this file and every reference. Examples use no deprecated APIs. GDScript is shown first, C# follows.
 
-**Related skills:** See **godot-multiplayer-basics** for ENet setup, RPCs, and authority model. See **godot-multiplayer-sync** for state synchronization and interpolation.
+**Related skills:** See **godot-multiplayer-basics** for ENet setup, RPCs, and authority model. See **godot-multiplayer-sync** for state synchronization and interpolation. See **godot-testing** for network tests of a server and client in one process (`references/host-operations.md`). See **godot-optimization** for the server APIs when a server simulates many objects.
 
 ---
 
@@ -248,27 +248,6 @@ public partial class World : Node
 
 ---
 
-## 7. Checklist
-
-- [ ] Export preset uses the **server** export template (`dedicated_server` feature is set automatically)
-- [ ] Client-only assets (shaders, audio, high-res textures) are excluded from the server PCK
-- [ ] Boot script checks `OS.has_feature("dedicated_server")` or `DisplayServer.get_name() == "headless"` to branch server vs client startup
-- [ ] `RenderingServer.set_render_loop_enabled(false)` called on the server to prevent any render work
-- [ ] Server-only nodes use `PROCESS_MODE_DISABLED` on clients; client-only nodes use `PROCESS_MODE_DISABLED` on the server
-- [ ] `Engine.is_editor_hint()` guard at the top of `_ready()` in every script that has side effects
-- [ ] `ServerConfig` parses `--port`, `--max-players`, `--tick-rate` from CLI args before `_ready()` of other autoloads
-- [ ] Config file loading falls back gracefully when `server.cfg` does not exist
-- [ ] Environment variables (`SERVER_PORT`, `SERVER_MAX_PLAYERS`, `SERVER_TICK_RATE`) are applied after config file, before CLI args
-- [ ] `LobbyManager.player_list` size is checked against `max_players` before accepting a new peer
-- [ ] Peer is kicked via RPC before closing if the lobby is full
-- [ ] Ready states are reset when `MatchState` returns to `LOBBY` so players must re-confirm each round
-- [ ] `MatchManager` only runs `_physics_process` on the server (`SetPhysicsProcess(false)` on clients)
-- [ ] Countdown and results timers are driven by `_physics_process` delta, not `Timer` nodes (avoids scene dependency)
-- [ ] Dockerfile copies both the binary and the `.pck` file to the image
-- [ ] UDP port is opened in the VPS firewall before the first test run
-- [ ] systemd service has `Restart=on-failure` so the server recovers from crashes automatically
-- [ ] Logs are routed to the systemd journal and inspectable with `journalctl -u <service> -f`
-
 ## 3. Lobby System
 
 A per-player state dictionary keyed by `peer_id` is the canonical pattern. Server holds the authoritative dict; clients receive updates via RPC. Implement a `--max-players` CLI cap and a ready-toggle RPC so all peers can confirm before starting.
@@ -303,14 +282,40 @@ A Linux VPS with a `Dockerfile` and `systemd` service file is the standard produ
 
 ## 7. Checklist
 
-- [ ] Headless export preset created and `dedicated_server` feature tag added
-- [ ] `RenderingServer.set_render_loop_enabled(false)` (and audio bus muted) when `OS.has_feature("dedicated_server")` is true
-- [ ] Server-side autoloads check `multiplayer.is_server()` before initializing systems
-- [ ] CLI args parsed at startup for port, max-players, tick-rate, log-level
-- [ ] Lobby state lives only on the server; clients receive updates via RPC
-- [ ] Match-flow state machine has explicit transitions and a single source of truth (server)
-- [ ] Production deployment uses systemd or Docker for auto-restart and log rotation
+Export and boot:
+
+- [ ] Export preset uses the **server** export template (`dedicated_server` feature is set automatically)
+- [ ] Client-only assets (shaders, audio, high-res textures) are excluded from the server PCK
 - [ ] Headless build is exported with **Export with Debug** off in production presets
+- [ ] Boot script checks `OS.has_feature("dedicated_server")` or `DisplayServer.get_name() == "headless"` to branch server vs client startup
+- [ ] `RenderingServer.set_render_loop_enabled(false)` (and audio bus muted) on the server
+- [ ] Server-only nodes use `PROCESS_MODE_DISABLED` on clients; client-only nodes use `PROCESS_MODE_DISABLED` on the server
+- [ ] Server-side autoloads check `multiplayer.is_server()` before initializing systems
+- [ ] `Engine.is_editor_hint()` guard at the top of `_ready()` in every script that has side effects
+
+Configuration:
+
+- [ ] `ServerConfig` parses `--port`, `--max-players`, `--tick-rate` and `--log-level` from CLI args before `_ready()` of other autoloads
+- [ ] Config file loading falls back gracefully when `server.cfg` does not exist
+- [ ] Environment variables (`SERVER_PORT`, `SERVER_MAX_PLAYERS`, `SERVER_TICK_RATE`) are applied after the config file, before CLI args
+
+Lobby and match:
+
+- [ ] Lobby state lives only on the server; clients receive updates via RPC
+- [ ] `LobbyManager.player_list` size is checked against `max_players` before accepting a new peer
+- [ ] A peer rejected for a full lobby is kicked with `Kicker.kick()` ([references/host-security.md](references/host-security.md) section 6): reason RPC first, `disconnect_peer()` on the server after the delay
+- [ ] Ready states are reset when `MatchState` returns to `LOBBY` so players must re-confirm each round
+- [ ] Match-flow state machine has explicit transitions and a single source of truth (server)
+- [ ] `MatchManager` only runs `_physics_process` on the server (`SetPhysicsProcess(false)` on clients)
+- [ ] Countdown and results timers are driven by `_physics_process` delta, not `Timer` nodes (avoids scene dependency)
+
+Deployment:
+
+- [ ] Production deployment uses systemd or Docker for auto-restart and log rotation
+- [ ] Dockerfile copies both the binary and the `.pck` file to the image
+- [ ] UDP port is opened in the VPS firewall before the first test run
+- [ ] systemd service has `Restart=on-failure` so the server recovers from crashes automatically
+- [ ] Logs are routed to the systemd journal and inspectable with `journalctl -u <service> -f`
 
 ## Fleet additions
 

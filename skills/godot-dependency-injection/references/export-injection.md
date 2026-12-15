@@ -11,14 +11,25 @@ The most Godot-idiomatic DI pattern. Declare a dependency as `@export` and wire 
 
 This is preferred over `get_node("../../SomeNode")` hard-coded paths, which break silently when the scene tree is reorganised.
 
+The export is typed with a narrow base class, `SfxPlayer`, not with the autoload's script. The `AudioManager` autoload ([autoloads.md](autoloads.md)) and the test stub ([testing-with-di.md](testing-with-di.md)) both extend it, so either one fits the slot. Do not give the autoload script `class_name AudioManager`: a class name equal to an autoload name hides the autoload singleton and is an error.
+
 ### GDScript
+
+```gdscript
+# sfx_player.gd — the narrow type that consumers depend on
+class_name SfxPlayer
+extends Node
+
+func play_sfx(_key: String) -> void:
+    pass
+```
 
 ```gdscript
 # health_component.gd — receives its audio dependency via @export
 class_name HealthComponent
 extends Node
 
-@export var audio: AudioManager          ## Set in the Inspector or by parent
+@export var audio: SfxPlayer             ## Set in the Inspector or by parent
 @export var max_health: int = 100
 
 var current_health: int
@@ -54,13 +65,26 @@ extends CharacterBody2D
 ```csharp
 using Godot;
 
+/// <summary>The narrow type that consumers depend on.</summary>
+[GlobalClass]
+public partial class SfxPlayer : Node
+{
+    public virtual void PlaySfx(string key) { }
+}
+```
+
+```csharp
+using Godot;
+
 /// <summary>
 /// Reusable health component. Wire dependencies via the Inspector.
 /// </summary>
 public partial class HealthComponent : Node
 {
-    [Export] public AudioManager Audio { get; set; }   // Set in Inspector or by parent
+    [Export] public SfxPlayer Audio { get; set; }   // Set in Inspector or by parent
     [Export] public int MaxHealth { get; set; } = 100;
+
+    public int CurrentHealth => _currentHealth;
 
     [Signal] public delegate void HealthChangedEventHandler(int current, int maximum);
     [Signal] public delegate void DiedEventHandler();

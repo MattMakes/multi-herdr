@@ -16,3 +16,11 @@ Use this when a new effect, cue or system must stay under a budget per frame (fo
 For a draw-call budget on new models, record the draw-call and CPU delta per model against the
 base scene. Merge static meshes into one batch when a model goes over, then take a second
 measure. Write a before-and-after table.
+
+## Checks
+
+- Step 1: the budget in ms per frame is in the ticket or the notes before the first code commit.
+- Steps 2 to 4: the test fails when you plant a busy loop in the timed part, and passes without it.
+- Step 5: the timed part reports its cost per sub-part, and the final cost is under the budget.
+- Step 6: the test waits on a timer or a signal, with no frame-count wait.
+- Step 7 and the draw-call table: each row has the base value, the new value and the delta.

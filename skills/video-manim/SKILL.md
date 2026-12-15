@@ -16,6 +16,22 @@ Your knowledge of the Manim API may be older or newer than the installed version
 
 Do not use it for product interface, brand type or character scenes. Those are HTML scenes.
 
+Use `video-motion` instead when the diagram is boxes, arrows, labels or a step-by-step reveal that HTML, CSS or SVG draws without typeset formulas or computed curves. Use `video-webgl` instead when the scene needs real-time 3D, particles or a shader look. This skill owns typeset mathematics, plotted functions, exact geometry and algorithm steps.
+
+## Inputs
+
+Each input belongs to another video skill. The fields this skill reads:
+
+| File | Owner | Fields used here |
+|---|---|---|
+| `timeline.json` | `video-storyboard` | `meta.fps`, `meta.width`, `meta.height`; the scene row: `id`, `kind`, `start_sec`, `duration_sec` (project time, seconds) |
+| `audio/sync-sheet.json` | `video-audio` | `vo_segments[].words[]`, each `{word, start_sec, end_sec}` in project time; `timing` is `estimated` or `measured` |
+| `MOTION.md` | `video-motion` | the motion feel and any duration and ease tokens |
+| `DIRECTION.md` | `video-direction` | the palette with roles (the background colour), the font families, the colour per quantity |
+| `plates/<clip>.json` (written here) | `video-plates` | the sidecar: `clip`, `fps`, `frame_count`, `seed`, `build`, `key_actions_sec`, `pixel_facts`, `max_frozen_sec`, `render_scale`, `timers_forced` |
+
+`key_actions_sec` is a map of a beat name to its time in seconds from frame 0 of the clip, for example `{"claim": 0.50, "result": 4.40}`. Write each `BEATS` entry there. For any other sidecar field, see the `video-plates` skill.
+
 ## Preflight
 
 - `manim --version` (missing: `pip install manim` in a virtual environment; it needs Python 3.9 or later, `ffmpeg`, and the Cairo and Pango libraries)
@@ -104,8 +120,18 @@ manim render --format png --fps 60 --resolution 1920,1080 \
   --disable_caching --seed 7 --media_dir media scene.py S04Identity
 ```
 
-- A PNG sequence is the lossless intermediate. Encode it with the `ffmpeg` command of the plate contract, so the film has 1 encoder and 1 set of colour tags.
-- For a plate that sits over another layer, add the transparent option and keep the PNG frames.
+- A PNG sequence is the lossless intermediate. Encode it with the `ffmpeg` command of the plate contract, so the film has 1 encoder and 1 set of colour tags. After you move the frames to `plates/<clip>/f%05d.png` (see below), encode the opaque plate:
+
+```sh
+ffmpeg -y -framerate 60 -i plates/<clip>/f%05d.png \
+  -vf "scale=1920:1080:flags=lanczos,format=yuv420p" \
+  -c:v libx264 -preset slow -crf 14 -profile:v high -r 60 -fps_mode cfr \
+  -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
+  -movflags +faststart -an plates/<clip>.mp4
+```
+
+  This is the command of the `video-plates` contract at the time of writing; when the two differ, the `video-plates` command wins.
+- For a plate that sits over another layer, add `-t` (`--transparent`, "Render scenes with alpha channel" in the Manim Community CLI) to the PNG render, keep the PNG frames with straight alpha as the plate, and skip the `yuv420p` encode: it drops the alpha.
 - A draft at a low quality preset is for timing only. Never upscale a draft into the plate.
 - Find where the installed version wrote the frames from its own output lines; the folder layout differs by version. Move them to `plates/<clip>/`.
 

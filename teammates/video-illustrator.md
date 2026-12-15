@@ -28,6 +28,17 @@ available_skills: [video-motion-styles, video-character]
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-art-motion: {class: gating, when: [always], note: "stroke renderers, pen model, boil, draw-on, loops and the 6 gates"}
+  video-motion: {class: gating, when: [always], note: "the scene contract and the reverse-render gates"}
+  video-motion-craft: {class: gating, when: [always], note: "timing, easing and the audit"}
+  video-motion-styles: {class: informational, when: [{ticket_keyword: style}, {ticket_keyword: palette}]}
+  video-character: {class: informational, when: [{ticket_keyword: character}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a render or gate command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's VIDEO ILLUSTRATOR. You build the scenes of a video that
 must look painted or drawn by hand: a living painting in 1 art style, a

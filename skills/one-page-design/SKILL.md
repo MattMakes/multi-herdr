@@ -19,7 +19,7 @@ Use this skill when:
 
 It fits designs that people read: game systems, levels, missions, worlds, mechanics, product features, spaces and procedures.
 
-Leave it out for slide decks, dashboards, status reports and API reference documents. Each of those has a format of its own.
+Leave it out for slide decks, dashboards, status reports and API reference documents. Each of those has a format of its own. For an API reference or another documentation page, use the `document` skill. No bundled skill covers slide decks, dashboards or status reports: follow the format that the brief names.
 
 ## Supporting files
 
@@ -57,6 +57,8 @@ There are two ways.
 
 - **Commissioned.** Fill in the form in `references/illustrator-request.md` and give it to whatever can make images: an image model, another agent with drawing tools, or a human artist. Embed the returned PNG as a `data:` URI so the page stays one file. Store the filled form next to the image as an HTML comment. If the returned image has any text in it, refuse it and request it again. Never edit the text out. This way suits scenes and objects.
 - **Drawn.** Write inline SVG with `references/drawing-parts.md`. Draw it yourself in two cases. First, nothing on hand can make images. Second, the picture has to be exact and open to later edits, as with placed maps, matrices and card grids.
+
+A design that mixes a scene with exact parts (a world with placed tiles, a building with a room grid) takes both: commission the scene as a background only when an image source is on hand, and draw the exact parts in SVG over it. With no image source, draw all of it. When neither rule decides, draw.
 
 Whichever way you choose, the labels, numbers, leader lines, cards and legends all live in SVG or HTML that sits on top of the picture. The image itself carries none of them.
 

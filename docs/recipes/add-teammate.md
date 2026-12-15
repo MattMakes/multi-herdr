@@ -101,6 +101,12 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
 - Editing `skills/orchestrate/SKILL.md` changes `skill_file_bytes` in
   `crates/horch/tests/oracles/skills/skills-json.txt`.
 
+## Verification
+
+Type `/validate-teammate <name>` in an operator session. It runs the horch
+checks and searches for the teammate and ends with a short report of what to
+fix (`.claude/skills/validate-teammate/SKILL.md`).
+
 ## Skill fields
 
 A teammate gets skills from 4 fields. The page
@@ -153,6 +159,22 @@ the worker's briefing.
   - The ledger record (`horch spawn`) lists the operator skills that the
     launch copied, with their `operator+<digest12>` version.
 - A fallback launch keeps all 4 fields of the original teammate.
+
+### `skill_links`
+
+`skill_links` is a 5th field. It changes no launch: it states, for the skill
+graph, when this teammate uses each skill that it names. Each key is a skill
+id. Each entry has `class` (`gating` or `informational`), a non-empty `when`
+list, an optional `note`, and `body_source` (`persona_body` or a base name such
+as `fleet-worker`) for a skill that only the prose names. A teammate on a
+harness with no skill exposure needs `body_source` on every entry.
+
+- `horch teammates --check` fails on a key that is not a catalog skill, on an
+  empty `when`, and on a skill with no `body_source` that front matter does not
+  activate. It also fails when a bundled skill has no link from any built-in
+  teammate. A skill with only weak links (`available_skills` or a
+  `body_source` entry) passes and appears in the gap report.
+- Steps and examples: [add-skill-graph.md](add-skill-graph.md).
 
 ## Gotchas
 

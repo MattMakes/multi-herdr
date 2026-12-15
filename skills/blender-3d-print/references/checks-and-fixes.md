@@ -6,7 +6,8 @@ All numbers are in millimetres. Both scripts first join every visible mesh objec
 
 | input | 1 file unit is | why |
 | --- | --- | --- |
-| `.stl`, `.obj`, `.ply`, `.3mf` | 1 mm | these formats hold no unit, and slicers read mm |
+| `.stl`, `.obj`, `.ply` | 1 mm | these formats hold no unit, and slicers read mm |
+| `.3mf` | 1 mm | 3MF holds its unit; `threemf.py` reads the `unit` attribute and converts the numbers to mm, so there is no scale ambiguity |
 | `.gltf`, `.glb` | 1 m | the glTF specification uses metres |
 | `.blend` | `scene.unit_settings.scale_length` x 1000 mm | the scene unit; a file saved by `print_fix.py` uses 0.001, so 1 unit = 1 mm |
 

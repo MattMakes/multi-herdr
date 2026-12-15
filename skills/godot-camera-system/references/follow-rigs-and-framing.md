@@ -2,8 +2,6 @@
 
 Adds smoothing that behaves the same at any frame rate, exponential zoom, a camera rig that does not inherit the player's rotation or physics jitter, a camera that frames several targets, and a priority-based camera director. Read it when the camera feels different at 30 and 144 frames per second, when it spins or shakes with the player, or when it must keep two or more players in view.
 
-All code targets Godot 4.7.
-
 ## Smoothing that ignores the frame rate
 
 `position.lerp(target, speed * delta)` is common, and it is wrong in a small way. The fraction it moves each frame is a straight line in `delta`, but the result over many frames is not. The same `speed` follows faster at a low frame rate than at a high one, and at a very low frame rate `speed * delta` can pass 1 and overshoot.
@@ -25,7 +23,7 @@ func _process(delta: float) -> void:
     global_position = global_position.lerp(target.global_position, weight)
 ```
 
-The same fix applies to the look-ahead and follow code in SKILL.md section 2 and to the 3D follow in `references/camera3d-patterns.md`: replace each `speed * delta` weight with `1.0 - exp(-speed * delta)`.
+SKILL.md section 2 already uses this weight for its look-ahead and follow. The same fix applies to the 3D follow in `references/camera3d-patterns.md`: replace each `speed * delta` weight with `1.0 - exp(-speed * delta)`.
 
 `position_smoothing_enabled` on `Camera2D` is a built-in alternative. Use it when you do not need custom follow logic.
 

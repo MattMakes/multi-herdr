@@ -1,7 +1,4 @@
-"""_bpyx - tiny shared helpers for blender-agent-skills scripts (Blender 5.2+).
-
-Source of truth: shared/_bpyx.py. Copies in skills/*/scripts/ are synced by
-tools/sync_shared.py - never edit a copy.
+"""_bpyx - tiny shared helpers for the blender-* skill scripts (Blender 5.2+).
 
 Every skill script follows one contract:
   run(**kwargs) -> dict          # call from MCP / Python (import the module)
@@ -33,7 +30,7 @@ def _default(o):
 
 
 def emit(data):
-    """Print compact JSON on one marked line (parsed by run_in_blender.py)."""
+    """Print compact JSON on one marked line (parsed by blender-core/scripts/run_in_blender.py)."""
     print(MARK + json.dumps(data, separators=(",", ":"), default=_default), flush=True)
     return data
 

@@ -207,8 +207,14 @@ names are identical PascalCase: `ShowDialogueBalloonScene`, `ShowExampleDialogue
 
 `get_next_dialogue_line` takes a `mutation_behaviour` param — GDScript `DMConstants.MutationBehaviour`,
 C# `MutationBehaviour` (both: `Wait` default, `DoNotWait`, `Skip`). The enum lives on `DMConstants`, **not**
-on the `DialogueManager` autoload. Leave it `Wait` unless you know otherwise; the example balloon only
-supports `Wait`.
+on the `DialogueManager` autoload. The example balloon only supports `Wait`. In v3.10.4 the param acts
+only on mutation lines (`do`, `set`) that the traversal passes on the way to the next line:
+
+| Value | What it does with a mutation line | Use it when |
+|---|---|---|
+| `Wait` | Runs it and `await`s it before it returns the next line | Normal play: a `do` that animates or waits must finish before the next line shows |
+| `DoNotWait` | Runs it and returns the next line at once | A custom balloon shows the next line while a long `do` (a walk, a camera move) still runs |
+| `Skip` | Does not run it | A tool reads the text of a conversation with no side effects: a line-count or text-length check, a voice-script export, or a test that walks every branch and must not change game state |
 
 ---
 
@@ -289,8 +295,21 @@ property picks the backend — its enum type is GDScript `DMConstants.Translatio
 Static per-line IDs (`Nathan: Hi! I'm Nathan. [ID:HI_IM_NATHAN]`) give a stable `translation_key` for
 matching voiced lines and CSV/PO round-trips, instead of keying off the literal text. `.dialogue` files
 auto-register in the POT Generation list; a `##` comment line before a dialogue line becomes a
-`#. TRANSLATORS:` note in the exported PO/POT. Export/import CSV from the editor's **Translations** menu
-(Dialogue tab); re-import matches by static ID when present, otherwise by literal text.
+`#. TRANSLATORS:` note in the exported PO/POT.
+
+**CSV round trip** (the upstream `docs/Translations.md` of v3.10.4):
+
+1. Add `[ID:KEY]` to every line and response that a writer may edit in the CSV. The re-import matches
+   lines by static key only, so a line with no ID cannot take an edit from the CSV.
+2. In the Dialogue tab, open the **Translations** menu and export the lines as CSV. The key column holds
+   the static ID, or the line text when there is no ID. An existing CSV file is merged, not replaced.
+3. Translators fill one column per locale. A writer may also change the source text column.
+4. **Source text changed:** open the **Translations** menu again and import the CSV. Dialogue Manager
+   replaces the text of each line whose static key matches. Check: reopen the `.dialogue` file and read
+   the changed lines.
+5. **Locale columns:** Godot imports a `.csv` in `res://` as translations and writes 1 `.translation`
+   file per locale. Add those files in **Project Settings → Localization → Translations**. Check: switch
+   the locale with `TranslationServer.set_locale()` and show a line; it appears in that language.
 
 See the **godot-localization** skill for `TranslationServer`, locale switching, and RTL — Dialogue Manager
 only produces the translation keys and CSV/PO export; wiring locale changes into the running game is

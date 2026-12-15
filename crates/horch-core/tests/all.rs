@@ -80,8 +80,14 @@ mod r_telemetry_core_context;
 mod r_workspace_arrange;
 #[path = "routing.rs"]
 mod routing;
+#[path = "skill_graph/mod.rs"]
+mod skill_graph;
+#[path = "skill_search_rank.rs"]
+mod skill_search_rank;
 #[path = "skills_catalog.rs"]
 mod skills_catalog;
+#[path = "start_together_rank.rs"]
+mod start_together_rank;
 #[path = "status_parked_disk.rs"]
 mod status_parked_disk;
 #[path = "taskledger_queue.rs"]

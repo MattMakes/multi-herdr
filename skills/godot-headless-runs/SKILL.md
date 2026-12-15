@@ -77,7 +77,10 @@ because each rule closes 1 failure that the engine does not turn into an exit co
    exit 0 on a real parse error.
 8. Run the tool through `sh godot-run.sh <seconds> <log> godot --headless ...`. Copy the block in
    [references/script-godot-run.md](references/script-godot-run.md) into a file. It writes
-   the log, stops the run at the alarm, and fails on error lines.
+   the log, stops the run at the alarm, and fails on error lines. Before the first run, check
+   the copy: `test -f godot-run.sh`, `sh -n godot-run.sh`, and
+   `sh godot-run.sh 5 /tmp/run-smoke.log true` exits 0. Do the same for `godot-procs.sh`
+   with the check at the end of [references/script-godot-procs.md](references/script-godot-procs.md).
    Check: the exit code is 0 and the log holds the summary line you set in
    `GODOT_RUN_REQUIRE`. A sweep or calibration marks a run invalid on any `SCRIPT ERROR`.
    Why: a tool that failed to compile still exits 0 and prints plausible but empty results.
@@ -97,6 +100,11 @@ because each rule closes 1 failure that the engine does not turn into an exit co
       dictionary.
     - `PackedStringArray` has no `map()`. Use a loop.
     Check: the parse check passes and the tool prints non-empty values.
+12. End the run. List your own Godot processes with `sh godot-procs.sh <worktree path>` and
+    stop only the ones it marks as yours, by PID. Delete scratch save slots. Then report the
+    command, the exit code, the summary line and the log path.
+    Check: `godot-procs.sh` lists no process of yours, and the report names the log.
+    Why: a hung or background run keeps a slot, a lock and a CPU after the agent moves on.
 
 ## Import and parse hygiene
 
@@ -113,7 +121,13 @@ the slot from an environment variable, and the save-hash proof.
 ## Run hygiene
 
 Read [references/run-hygiene.md](references/run-hygiene.md) for the 13 rules on alarms, logs,
-exit codes, test filters, determinism flags, priority and process cleanup.
+exit codes, test filters, determinism flags, priority and process cleanup. Most missed:
+
+- Every run ends by itself: a frame limit, `quit()` or `--quit-after <frames>`.
+- Deterministic bot runs: `--fixed-fps 60 --delta-smoothing disable`.
+- 1 test filter per call; check that the test count is above 0.
+- `nice -n 10` for batch runs, never for timing runs.
+- zsh does not split a variable of flags. Use an array.
 
 ## A task runner for dev commands
 
@@ -138,23 +152,8 @@ The 8 most common rows are below. The full table of 57 rows is in
 
 ## Artifacts to build
 
-- A SceneTree tool template: root lookups, run-time `load()`, a quit watchdog, a done line.
-  [references/script-tool-template.md](references/script-tool-template.md) is a start.
-- A project parse check: loads every `.gd`, `.tscn` and `.tres`; prints
-  `checked=N failed=M`; exits 1 on a failure. [references/script-parse-check.md](references/script-parse-check.md) is a start.
-- A run wrapper: hard alarm, log file, error-line scan, a required summary line.
-  [references/script-godot-run.md](references/script-godot-run.md) is a start.
-- A process lister that marks your own Godot processes by path.
-  [references/script-godot-procs.md](references/script-godot-procs.md) is a start. Each
-  script reference ends with a check of the copy.
-- A run-mode helper in the game: script mode, test mode, worktree path, and the tool save and
-  settings paths from 1 environment variable.
-- A test path helper: a per-process scratch folder and save, deleted at exit.
-- A save-hash check: hash the player's save before and after a batch.
-- A list of invalid-run markers that every sweep shares (`SCRIPT ERROR`, `Parse Error`,
-  "Identifier not found").
-- A task runner file (`justfile` or `Makefile`) plus a preflight script.
-- A checklist for new worktrees: import, parse check, baseline tests, `.uid` files.
+[references/artifacts.md](references/artifacts.md) lists the 10 files for headless tool work,
+including the shared invalid-run markers (the same 6 as `godot-run.sh`).
 
 ## Related skills
 
@@ -189,3 +188,4 @@ Read each file when its case applies.
 - [references/script-godot-run.md](references/script-godot-run.md): any headless command.
 - [references/script-godot-procs.md](references/script-godot-procs.md): before you stop a
   process or report done.
+- [references/artifacts.md](references/artifacts.md): a project has none of the tool files yet.

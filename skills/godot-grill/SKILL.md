@@ -97,9 +97,16 @@ overwrite a record silently.
 
 The grill ends when the record has no open row without a `[proposed]` or settled answer and the
 orchestrator has had your one `QUESTION:`. Do not wait for a reply before you start work that
-depends only on settled or `[proposed]` rows. Then hand off:
+depends only on settled or `[proposed]` rows.
+
+When the frontier is empty, because the records or the request already settle every decision,
+write no new rows and send no `QUESTION:`. State in your report that no decision was open, and
+name the records and request lines that settle them. Then hand off.
+
+Hand off:
 
 - it needs a scene tree, signal map, or plan → `godot-brainstorming`, from Step 2
+- the entity model row needs composition vs. inheritance worked out in scenes → `godot-scene-organization`
 - it is a single known change → the matching domain skill
 
 ## 5. The decision record

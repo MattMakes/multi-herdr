@@ -5,7 +5,6 @@ Reference for `skills/godot-responsive-ui/SKILL.md` — anchor + container strat
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Adaptive Layouts
 
 ### Anchor + Container Strategy
 

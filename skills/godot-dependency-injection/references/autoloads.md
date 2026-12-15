@@ -22,8 +22,10 @@ Autoloads are appropriate for services that are **genuinely global** and have **
 
 ### GDScript (`autoloads/audio_manager.gd`)
 
+The script extends `SfxPlayer` (defined in [export-injection.md](export-injection.md)) and has no `class_name`, because the autoload name `AudioManager` is already global.
+
 ```gdscript
-extends Node
+extends SfxPlayer
 
 ## Plays a one-shot sound effect by key.
 func play_sfx(key: String) -> void:
@@ -64,7 +66,7 @@ using System.Collections.Generic;
 /// <summary>
 /// Global audio service. Register as autoload named "AudioManager".
 /// </summary>
-public partial class AudioManager : Node
+public partial class AudioManager : SfxPlayer
 {
     private readonly Dictionary<string, AudioStream> _sfxLibrary = new();
 
@@ -74,7 +76,7 @@ public partial class AudioManager : Node
     }
 
     /// <summary>Plays a one-shot sound effect by key.</summary>
-    public void PlaySfx(string key)
+    public override void PlaySfx(string key)
     {
         if (!_sfxLibrary.TryGetValue(key, out AudioStream stream))
         {

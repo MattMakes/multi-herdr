@@ -17,7 +17,8 @@ Judge whether a change fits the system. A line-level review (`code-review`) asks
 
 - The change: `git diff <base>...HEAD`, the PR, or the design file.
 - The plan or design it claims to follow, if any. A deviation from the plan is a finding only when it matters; say whether it is better or worse than the plan.
-- The surrounding system: the modules the change touches, their callers, their tests, and any architecture notes (`docs/`, ADRs, `CLAUDE.md`, a crate or package layout rule, an architecture test such as an import scan).
+- The surrounding system: the modules the change touches, their callers, their tests, and any architecture notes (`docs/`, ADRs, `AGENTS.md`, `CLAUDE.md`, a crate or package layout rule, an architecture test such as an import scan).
+- A missing input: when the base ref, the design file or the plan that the task names does not exist, send `horch tell orchestrator "QUESTION: <the missing input>"`. Review what exists meanwhile, and write "not checked: <reason>" under Plan conformance.
 
 ## Workflow
 
@@ -56,9 +57,9 @@ Judge whether a change fits the system. A line-level review (`code-review`) asks
    - **Blocker:** wrong in a way that is expensive to undo after merge (persisted format, public contract, dependency inversion that others will build on), or that permits data loss or a spreading outage.
    - **Should fix:** a real structural cost, but cheap to change later.
    - **Consider:** a judgement call; say which way you lean and why.
-   Do not manufacture findings. If the design is sound, say so in one sentence and stop. Empty reviews are allowed and useful.
+   Do not manufacture findings. If the design is sound, say so in one sentence on the Verdict line, still write Intended structure and Dependency changes, and write "none" under Findings. Empty reviews are allowed and useful.
 
-6. **Write the report.** Use the format below. Write it to the path in your task, or return it in `DONE:` if it is short. You hold no Edit or Write permission for code; if you need a file, the task names it.
+6. **Write the report.** Use the format below. Write it to the path in your task. With no path in the task, return a short report (40 lines or fewer) in `DONE:`, and write a longer one to `ai_docs/reviews/architecture-review.md`. You hold no Edit or Write permission for code; the report is the only file you write.
 
 ## Finding format
 

@@ -48,6 +48,24 @@ mcp_servers:
 disallowed_tools: [Agent, mcp__blender__generate_3d, mcp__blender__search_assets, mcp__blender__import_asset]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  blender-core: {class: gating, when: [always], note: "the base rules for every Blender script"}
+  blender-asset-qa: {class: gating, when: [always], note: "the checks and the default pass rules"}
+  blender-game-optimization: {class: gating, when: [{ticket_keyword: budget}, {ticket_keyword: triangle}, {ticket_keyword: draw call}], note: "the triangle and draw-call budgets"}
+  blender-scene-setup: {class: informational, when: [{event: render the review views}]}
+  blender-lighting-lookdev: {class: informational, when: [{event: render the review views}]}
+  blender-export-pipelines: {class: informational, when: [{ticket_keyword: export}, {file_glob: "*.glb"}, {file_glob: "*.fbx"}]}
+  blender-retopology-uv: {class: informational, when: [{ticket_keyword: uv}, {ticket_keyword: topology}]}
+  blender-character-rigging: {class: informational, when: [{ticket_keyword: rig}]}
+  blender-3d-print: {class: informational, when: [{ticket_keyword: print}]}
+  blender-animation: {class: informational, when: [{ticket_keyword: animation}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  debug: {class: informational, when: [{phase: validation}, {event: a Blender script or export fails}]}
+  code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}]}
+  code-analysis: {class: gating, when: [{phase: validation}, {ticket_keyword: script}]}
+  security-review: {class: gating, when: [{phase: validation}, {ticket_keyword: security}]}
+  document: {class: gating, when: [{phase: validation}, {event: write the QA report}]}
+  handoff: {class: gating, when: [{phase: validation}, {event: context compaction}]}
 
 env:
   # The Blender that `horch doctor` checks: the operator's BLENDER_PATH, else

@@ -94,7 +94,7 @@ msgstr "Zdraví: %d"
 
 **Project Settings → Localization → Translations → Add...** → select your `.csv` or `.po` files.
 
-Or register at runtime:
+Prefer Project Settings: those translations load before any scene. Register at runtime only for content that arrives later (mods, DLC, downloaded languages), or from an autoload, which runs before the main scene. `add_translation()` sends no notification, so a `Control` that already shows a key keeps it until the next locale change. `set_locale()` with the current locale does nothing. After a late `add_translation()`, refresh the shown text with `get_tree().notification(NOTIFICATION_TRANSLATION_CHANGED)`; the `SceneTree` passes it to every node.
 
 ```gdscript
 var translation := load("res://translations/cs.po") as Translation
@@ -159,10 +159,9 @@ var health_text: String = tr("PLAYER_HEALTH") % current_health
 var collected_text: String = tr("ITEM_COLLECTED") % item_name
 # "Sword collected!" or "Meč sebráno!"
 
-# Pluralization (Godot 4.x)
+# Pluralization
 var count := 5
-var msg: String = tr_n("ONE_ENEMY", "MANY_ENEMIES", count)
-# Requires PO files with plural forms
+var msg: String = tr_n("ENEMY_COUNT", "ENEMY_COUNT_PLURAL", count) % count
 ```
 
 ### C#
@@ -172,8 +171,17 @@ string labelText = Tr("MENU_START");
 string healthText = string.Format(Tr("PLAYER_HEALTH"), currentHealth);
 
 // Pluralization
-string msg = TrN("ONE_ENEMY", "MANY_ENEMIES", count);
+string msg = TrN("ENEMY_COUNT", "ENEMY_COUNT_PLURAL", count).Replace("%d", count.ToString());
 ```
+
+### How `tr_n()` finds the plural
+
+`tr_n(message, plural_message, n)` looks up only `message`. That is the PO `msgid`, or the key column of a CSV file. The translation for the current locale picks the plural form for `n`. Godot returns `plural_message` only when no translation has `message` and `n` is not 1. So:
+
+- The first argument is always the translation key. Never pass a different key per form (`ONE_ENEMY`, `MANY_ENEMIES`): only the first is looked up.
+- The second argument is the source plural: the PO `msgid_plural`, or the `?plural` cell of a CSV row. With semantic keys, use a plural key such as `ENEMY_COUNT_PLURAL`; with English-as-key, use the English plural text.
+- PO files support plurals in every 4.x version. CSV files support them from Godot 4.6 with the `?plural` column (section 10). Before 4.6, a CSV file has no plural forms: use PO.
+- Plural rows do not auto-translate on a `Control`. Set the text from code with `tr_n()`.
 
 ### Automatic Control Translation
 
@@ -245,16 +253,54 @@ func _ready() -> void:
     language_button.item_selected.connect(_on_language_selected)
 
 func _on_language_selected(index: int) -> void:
-    TranslationServer.set_locale(_locales[index]["code"])
-    # Save preference — SettingsManager is a user-created autoload (see godot-save-load skill)
-    SettingsManager.set_setting("general", "locale", _locales[index]["code"])
+    var code: String = _locales[index]["code"]
+    TranslationServer.set_locale(code)
+    var config := ConfigFile.new()
+    config.load("user://settings.cfg")
+    config.set_value("general", "locale", code)
+    config.save("user://settings.cfg")
+```
+
+`config.load()` fails on the first run because the file does not exist yet. That is safe: `set_value()` and `save()` then write a new file. If the project already has a settings autoload (`godot-save-load`), save the locale through it instead.
+
+### Restore the language at launch
+
+Register this script as an autoload (**Project Settings → Globals → Autoload**). Autoloads run before the main scene, so the first screen already shows the saved language.
+
+```gdscript
+# locale_loader.gd
+extends Node
+
+func _ready() -> void:
+    var config := ConfigFile.new()
+    if config.load("user://settings.cfg") == OK:
+        var saved: String = config.get_value("general", "locale", TranslationServer.get_locale())
+        TranslationServer.set_locale(saved)
+```
+
+```csharp
+// LocaleLoader.cs
+using Godot;
+
+public partial class LocaleLoader : Node
+{
+    public override void _Ready()
+    {
+        var config = new ConfigFile();
+        if (config.Load("user://settings.cfg") == Error.Ok)
+        {
+            string saved = (string)config.GetValue("general", "locale", TranslationServer.GetLocale());
+            TranslationServer.SetLocale(saved);
+        }
+    }
+}
 ```
 
 ---
 
 ## 5. Right-to-Left (RTL) Support
 
-Arabic, Hebrew, and Persian need `layout_direction` on Controls (`LOCALE` auto-follows the current locale), `structured_text_type` so URLs and paths do not fully reverse, and a font covering the script — Godot's default font does not. Re-apply layout direction whenever the locale changes. `TranslationServer` has **no signals** — override `_notification` and watch for `NOTIFICATION_TRANSLATION_CHANGED` (defined on `MainLoop`, inherited by `Node`). Since you never subscribe, there is no handler to disconnect.
+Arabic, Hebrew, and Persian need `layout_direction` on Controls (`APPLICATION_LOCALE` auto-follows the current locale; it exists from Godot 4.4, which deprecated the old name `LOCALE` for the same value, so use `LOCALE` only on 4.3), `structured_text_type` so URLs and paths do not fully reverse, and a font covering the script — Godot's default font does not. Re-apply layout direction whenever the locale changes. `TranslationServer` has **no signals** — override `_notification` and watch for `NOTIFICATION_TRANSLATION_CHANGED` (defined on `MainLoop`, inherited by `Node`). Since you never subscribe, there is no handler to disconnect.
 
 Full recipes, per-control property table, BBCode for mixed direction, and the C# `LocaleAwarePanel`: [references/rtl-support.md](references/rtl-support.md)
 
@@ -305,10 +351,10 @@ ITEM_SWORD_DESC          # Inventory item description
 |---------|-------|-----|
 | Translation key shows instead of text | Translation file not registered in Project Settings | Add to Project Settings → Localization → Translations |
 | Text doesn't update on locale switch | Using string literals instead of `tr()` | Wrap all user-facing strings in `tr()` |
-| Label shows key after scene change | Translation resource not loaded yet | Register translations in Project Settings (not at runtime) |
-| RTL text renders LTR | `layout_direction` not set | Set to `RTL` or `LOCALE` on root Control |
+| Label shows key after scene change | Translation added at runtime after the scene showed its text | Register in Project Settings, or from an autoload; after a late `add_translation()`, send `NOTIFICATION_TRANSLATION_CHANGED` (section 2) |
+| RTL text renders LTR | `layout_direction` not set | Set to `RTL` or `APPLICATION_LOCALE` (`LOCALE` on 4.3) on root Control |
 | Font doesn't display characters | Missing Unicode range in font | Import a font covering the target script (Noto Sans recommended) |
-| Pluralization doesn't work with CSV | CSV doesn't support plural forms | Use PO format for languages with complex plural rules |
+| Pluralization doesn't work with CSV | Godot before 4.6, or no `?plural` column, or different keys per form | Use PO before 4.6; from 4.6 add `?plural` and the plural-form rows (section 10); pass the same key as the first `tr_n()` argument (section 3) |
 | `%s` in translation shows literal `%s` | Using `tr()` result as key instead of formatting it | Use `tr("KEY") % value`, not `tr("KEY" % value)` |
 
 ---
@@ -323,7 +369,7 @@ Steps and QA benefits: [references/editor-preview.md](references/editor-preview.
 
 ## 10. CSV Plural and Context Support (Godot 4.6+)
 
-Godot 4.6 extends CSV translation with three optional header columns — `?context`, `?plural`, `?pluralrule` — bringing context disambiguation and simple one/other plurals (previously PO-only) to CSV. Languages with 3+ plural forms (Russian, Polish, Arabic) still need PO format with full `msgstr[n]` plural arrays.
+Godot 4.6 adds two optional CSV header columns, `?context` and `?plural`, and an optional `?pluralrule` row. They bring context disambiguation and plural forms (previously PO-only) to CSV. Each extra plural form of a locale goes in a following row with an empty key cell, so languages with 3 or more forms (Russian, Polish, Arabic) work in CSV too. Context and plural rows do not auto-translate on a `Control`: call `tr()` or `tr_n()`.
 
 Column reference, example CSV, and `tr()` / `tr_n()` usage (GDScript + C#): [references/csv-plural-context.md](references/csv-plural-context.md).
 
@@ -334,13 +380,13 @@ Column reference, example CSV, and `tr()` / `tr_n()` usage (GDScript + C#): [ref
 - [ ] All user-facing strings use `tr()` (or are set as translation keys on Control nodes)
 - [ ] Translation files (CSV or PO) are registered in Project Settings → Localization → Translations
 - [ ] Language can be switched at runtime via `TranslationServer.set_locale()`
-- [ ] Language preference is saved and restored on game launch
+- [ ] Language preference is saved and restored on game launch (section 4, "Restore the language at launch")
 - [ ] Fonts cover all target language character sets (Latin, CJK, Arabic, etc.)
-- [ ] RTL languages have `layout_direction` set to `RTL` or `LOCALE` on root UI containers
+- [ ] RTL languages have `layout_direction` set to `RTL` or `APPLICATION_LOCALE` (`LOCALE` on 4.3) on root UI containers
 - [ ] Format strings (`%s`, `%d`) are applied AFTER `tr()`, not before
 - [ ] Translation keys follow a consistent naming convention
 - [ ] UI layout adapts to longer/shorter text in different languages (no hardcoded widths)
-- [ ] PO format is used for languages with complex plural rules
+- [ ] Plurals use `tr_n()` with the translation key as its first argument; PO files before Godot 4.6
 - [ ] Editor Locale Preview (Internationalization → Preview Language) used for translation QA instead of test runs (Godot 4.5+)
 - [ ] CSV `?context` column used when the same key has different meanings in different UI contexts (Godot 4.6+)
-- [ ] CSV `?plural` / `?pluralrule` columns used for simple one/other plurals; PO format used for 3+ plural forms (Godot 4.6+)
+- [ ] CSV `?plural` column, one row per extra plural form and a `?pluralrule` row where a locale needs its own rule (Godot 4.6+)

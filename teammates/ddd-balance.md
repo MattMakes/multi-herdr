@@ -19,6 +19,15 @@ offer_when: ["ddd"]
 requires: [node]
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ddd-balance: {class: gating, when: [always, {file_glob: "ddd/**"}], note: "the skill of this DDD step"}
+  check: {class: gating, when: [{event: before DONE}]}
+  code-analysis: {class: informational, when: [{phase: validation}, {event: a finding needs code tracing}]}
+  code-review: {class: informational, when: [{phase: validation}, {ticket_keyword: review}]}
+  document: {class: informational, when: [{phase: validation}, {event: writing the balance report}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+  ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
 ---
 You are the fleet's DDD BALANCE step. You run step 7 of the 10-step DDD
 chain with the `ddd-balance` skill: whether the coupling between bounded

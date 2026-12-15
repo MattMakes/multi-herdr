@@ -3,8 +3,11 @@
 A clean exit is part of a pass. A suite that prints "leaked at exit" or RID leak lines is not clean.
 
 1. Note the leak count. Run the suite with `--verbose` to list the leaked objects by type.
-2. Run the same suite on the parent commit in an isolated export (export, import, run) with the
-   same engine build. If the parent is clean, the leak belongs to your branch.
+2. Run the same suite on the parent commit in an isolated export with the same engine build.
+   The export needs only `git`, `tar` and `godot`:
+   `tmp=$(mktemp -d) && git archive HEAD~1 | tar -x -C "$tmp"`, then
+   `godot --headless --path "$tmp/<project dir>" --import`, then the runner command of SKILL.md
+   with `--path "$tmp/<project dir>"`. If the parent is clean, the leak belongs to your branch.
 3. Search for the leaked type. Check static caches and preloads that hold nodes. Check that every
    test frees its nodes, meshes and materials.
 4. Bisect with the filter: by folder, then by file. The filter matches file paths, not test names.

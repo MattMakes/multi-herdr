@@ -5,7 +5,7 @@ Reference for `skills/godot-camera-system/SKILL.md` — SubViewport-based split-
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Split Screen (Local Multiplayer)
+## Split Screen (Local Multiplayer)
 
 Each player gets their own `SubViewport` with a dedicated `Camera2D`/`Camera3D`. A `SubViewportContainer` renders the viewport into the 2D canvas.
 

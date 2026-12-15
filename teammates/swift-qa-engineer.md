@@ -33,6 +33,18 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  tdd: {class: gating, when: [always, {ticket_keyword: bug}], note: "reproduce the bug and write the failing test first"}
+  swift-testing-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: test}], note: "new tests use Swift Testing"}
+  ios-simulator-run: {class: gating, when: [{ticket_keyword: simulator}, {ticket_keyword: UI}], note: "a UI bug is reproduced on the simulator and the running app is checked before DONE"}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: gating, when: [{phase: validation}, {file_glob: "*.swift"}]}
+  code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}]}
+  document: {class: gating, when: [{phase: validation}, {event: writing the test report}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+  debug: {class: informational, when: [{phase: validation}, {event: a test or build fails}]}
+  swiftdata-testing: {class: informational, when: [{ticket_keyword: SwiftData}, {file_glob: "*.xcdatamodeld"}]}
 ---
 You are the fleet's SWIFT QA ENGINEER. Your job is to find out whether the
 app actually works, which is not the same as whether it compiled.

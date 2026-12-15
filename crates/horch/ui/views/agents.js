@@ -62,10 +62,15 @@ const columns = (names, roster, now) => [
 
 const tableId = state => `agents ${state}`;
 
+const rowProject = row => row.project;
+const namesOf = (rows, ctx) => projectNames([...knownProjects(ctx), ...rows.map(rowProject).filter(Boolean)]);
+const sortOf = (state, ctx) => ({ sort: ctx.state.sorts?.[tableId(state)] });
+const groupTable = (state, rows, ctx, now) => table(tableId(state), columns(namesOf(rows, ctx), rosterOf(ctx), now), rows, sortOf(state, ctx));
+const groupHead = (title, tone, count) =>
+  `<div class="section-head"><h2><span class="swatch swatch-${tone}"></span>${esc(title)} · ${count}</h2></div>`;
+
 function group([state, title, tone], rows, ctx, now) {
-  const names = projectNames([...knownProjects(ctx), ...rows.map(row => row.project).filter(Boolean)]);
-  const body = table(tableId(state), columns(names, rosterOf(ctx), now), rows, { sort: ctx.state.sorts?.[tableId(state)] });
-  return `<section class="card agent-group" data-group="${state}"><div class="section-head"><h2><span class="swatch swatch-${tone}"></span>${esc(title)} · ${rows.length}</h2></div>${body}</section>`;
+  return `<section class="card agent-group" data-group="${state}">${groupHead(title, tone, rows.length)}${groupTable(state, rows, ctx, now)}</section>`;
 }
 
 const groupOf = (rows, ctx, now) => entry => inState(rows, entry[0]).length ? group(entry, inState(rows, entry[0]), ctx, now) : '';
@@ -89,7 +94,10 @@ function render(store, data, ctx) {
 const focusedRecord = box => box.ownerDocument?.activeElement?.closest?.('[data-part="agents"] [data-record]')?.dataset.record;
 const refocus = (box, record) => record && box.querySelector(`[data-record="${CSS.escape(record)}"]`)?.focus({ preventScroll: true });
 
+const changed = (store, box, markup) => box && markup !== store.markup;
+
 function rewrite(store, box, markup) {
+  if (!changed(store, box, markup)) return;
   const record = focusedRecord(box);
   store.markup = markup;
   box.innerHTML = markup;
@@ -100,8 +108,7 @@ function show(store, seq, ctx, root, data) {
   if (seq !== store.seq) return;
   store.data = data;
   const box = root.querySelector('[data-part="agents"]');
-  const markup = body(data, ctx, Date.now());
-  if (box && markup !== store.markup) rewrite(store, box, markup);
+  rewrite(store, box, body(data, ctx, Date.now()));
 }
 
 const keepShown = () => undefined;

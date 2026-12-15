@@ -286,6 +286,8 @@ enum ProjectCommand {
 
     /// Inspect, validate, or scaffold the roster in `teammates/`.
     Teammates {
+        #[command(subcommand)]
+        command: Option<cmd::teammatescmd::TeammatesCommand>,
         /// Machine-readable dump of every loaded teammate.
         #[arg(long)]
         json: bool,
@@ -1048,6 +1050,11 @@ impl ProjectCommand {
                 role.as_deref(),
             )),
             ProjectCommand::Teammates {
+                command: Some(command),
+                ..
+            } => done(cmd::teammatescmd::run(ctx, command)),
+            ProjectCommand::Teammates {
+                command: None,
                 json,
                 check,
                 matrix,

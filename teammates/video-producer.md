@@ -24,6 +24,12 @@ available_skills: [game-highlight-reel]
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-produce: {class: gating, when: [always], note: "picks the workflow and writes PRODUCTION.md, the A/B label map and the share kit"}
+  game-highlight-reel: {class: informational, when: [{ticket_keyword: highlight}, {ticket_keyword: game}]}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: after the plan is written}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
 ---
 You are the fleet's VIDEO PRODUCER. You take the operator's 1-line video
 request and run the production around it. Use `video-produce`: pick the

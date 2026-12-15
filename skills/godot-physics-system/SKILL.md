@@ -7,7 +7,7 @@ description: Use when working with physics bodies, collision shapes, raycasting,
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-player-controller** for CharacterBody2D/3D movement patterns, **godot-component-system** for hitbox/hurtbox composition, **godot-optimization** for physics performance tuning, **godot-camera-system** for camera follow and interpolation, **godot-multiplayer-sync** for networked physics, **godot-2d-essentials** for tile collision setup and 2D canvas layers.
+> **Related skills:** **godot-player-controller** for CharacterBody2D/3D movement patterns, **godot-component-system** for hitbox/hurtbox composition, **godot-optimization** for physics performance tuning, **godot-camera-system** for camera follow and interpolation, **godot-multiplayer-sync** for networked physics, **godot-2d-essentials** for tile collision setup and 2D canvas layers, **godot-3d-essentials** for the 3D scene around physics bodies (materials, lighting, environment, LOD).
 
 ---
 
@@ -23,6 +23,8 @@ Four collision-object types (the last three extend `PhysicsBody2D`/`3D`):
 | `CharacterBody2D/3D` | Code | Players, enemies, NPCs (see **godot-player-controller**) |
 
 Every collision object needs at least one `CollisionShape2D`/`3D` (or `CollisionPolygon2D`/`3D`) child. **Jolt Physics is the default 3D engine for new projects since 4.6** (built in since 4.4) — see Section 8. 2D always uses GodotPhysics.
+
+For `CharacterBody3D` stair stepping, ray-spring hover bodies and `VehicleBody3D` tuning, see [references/3d-stairs-hover-and-vehicles.md](references/3d-stairs-hover-and-vehicles.md).
 
 > **Critical rule:** NEVER scale collision shapes or physics bodies via `scale`. Use the shape's own size parameters (radius, extents, height) — scaling breaks collision accuracy.
 
@@ -133,6 +135,8 @@ The `intersect_ray` result dictionary contains `position`, `normal`, `collider`,
 
 > See [references/raycasting-recipes.md](references/raycasting-recipes.md) for the full mouse-picking recipe (GDScript + C#).
 
+> **Deeper queries:** [references/queries-and-casts.md](references/queries-and-casts.md) has ShapeCast2D/3D, `intersect_shape` and `intersect_point` code, piercing and reflecting rays, field-of-view checks, stuck detection with `get_rest_info`, surface metadata and query timing rules. [references/server-bodies-and-bullets.md](references/server-bodies-and-bullets.md) has bullets as data with swept rays, PhysicsServer2D bodies with `free_rid`, and CCD for single projectiles.
+
 ---
 
 ## 8. Jolt Physics
@@ -193,7 +197,7 @@ Godot 4.5+ adds `apply_central_impulse()` / `apply_central_force()` for `RigidBo
 
 ---
 
-## 13. Troubleshooting Physics Issues
+## 12. Troubleshooting Physics Issues
 
 Symptom → causes & fixes quick table covering tunneling, wobbly stacks, scaled shapes, tile collision bumps, unstable cylinders, the physics spiral of death, and float-precision issues far from origin.
 
@@ -201,7 +205,7 @@ Symptom → causes & fixes quick table covering tunneling, wobbly stacks, scaled
 
 ---
 
-## 14. Implementation Checklist
+## 13. Implementation Checklist
 
 - [ ] Dynamic bodies use primitive collision shapes; concave shapes only on StaticBodies
 - [ ] Collision layers named in Project Settings; layer/mask set correctly per body

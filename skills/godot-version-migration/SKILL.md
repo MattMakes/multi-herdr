@@ -82,17 +82,29 @@ rg -n -g '*.gd' -e '\bupdate\(\)' -e 'File\.new|Directory\.new' \
    -e 'type_exists\(' -e 'TileMap\b' -e 'duplicate\(true\)' -e 'device == 0' .
 ```
 
-4. Run the parse check from `godot-build-verify` on every script. Fix until it
+4. Run the deprecated-API scan in
+   [references/deprecated-in-4.7.md](references/deprecated-in-4.7.md)
+   ("Scan") and replace each hit with its 4.7 way from the tables there.
+5. If a scan hit or a scene holds a `TileMap` node, run the TileMap to
+   TileMapLayer converter in
+   [references/headless-tools.md](references/headless-tools.md) on each scene
+   that holds one. A `TileMap` with a script makes the converter quit 1:
+   convert that one by hand.
+6. Run the parse check from `godot-build-verify` on every script. Fix until it
    passes. Never trust the exit code of `--check-only`; it exits 0 on errors.
-5. Resave every scene and resource in the 4.7 format with the headless resave
+7. Resave every scene and resource in the 4.7 format with the headless resave
    script in [references/headless-tools.md](references/headless-tools.md).
    This is the headless form of the editor's **Project > Tools > Upgrade
    Project Files**, which has no command-line flag. Commit the resave alone,
    so its diff does not hide real changes.
-6. Save the project settings once so `config/features` says `4.7`
+8. Save the project settings once so `config/features` says `4.7`
    (`ProjectSettings.save()` from a headless script writes it; measured on
    4.7.2, a `"4.3"` entry became `"4.7"` and other features stayed).
-7. Run the tests and a smoke run of the main scene (`godot-build-verify`).
+   Check: `grep -n 'config/features' project.godot` shows `"4.7"` and no
+   other `4.N` entry.
+9. For a C# project, run `dotnet build` and fix each error (see "Rules that
+   stay true on 4.7"). It must exit 0.
+10. Run the tests and a smoke run of the main scene (`godot-build-verify`).
 
 ## Things a headless worker cannot do
 

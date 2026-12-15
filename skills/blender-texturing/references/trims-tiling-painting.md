@@ -12,11 +12,13 @@ a[sel, 1] = v0 + (a[sel, 1] - a[sel, 1].min()) / np.ptp(a[sel, 1]) * (v1 - v0)
 uv.foreach_set("vector", a.ravel())
 ```
 - Unique hero assets still get unique textures. Trims are for kits, architecture and vehicles' repeated parts.
+- Check: for each island, `a[sel, 1].min() >= v0` and `a[sel, 1].max() <= v1` (every V inside its strip), `texel_density.py` reports the kit's density within 10%, and a lit view shows no strip bleeding into its neighbour at the gutters.
 
 ## Tiling materials + vertex-color blends (large surfaces)
 - Tiling textures (concrete, brick, ground) + a **color attribute** that blends a second layer (moss, dirt, wet). This keeps resolution infinite and memory tiny. Paint the mask in Vertex Paint (5.2: spherical falloff draws a surface-aligned cursor), or compute it (`blender-weather-fx` `--vertex-mask`, slope/height masks in `blender-environment-kits`).
 - Height-blend instead of a linear fade: `t = clamp((hB − hA + (mask·2 − 1)) · contrast + 0.5)`. The second layer fills the cracks of the first first, which looks natural. The node is `ShaderNodeVertexColor` (`layer_name`).
 - Engines get the mask as COLOR_0 (glTF exports the active color attribute, `export_vertex_color`). Rebuild the blend in the engine shader.
+- Check: `me.color_attributes.active_color` is the mask attribute and its values are not all equal (`foreach_get("color", a)`, then `a.min() < a.max()`), the `ShaderNodeVertexColor` `layer_name` matches it, and a lit view shows the second layer only where the mask is high.
 
 ## Texture painting (live session with UI)
 ```python
@@ -32,6 +34,7 @@ ts = bpy.context.tool_settings.image_paint; ts.mode = "IMAGE"; ts.canvas = img  
 - Strokes from Python are fragile (`paint.image_paint(stroke=[...])` needs a 3D View region). Agents should set up the canvas and brushes and let the human paint, or write pixels directly.
 - **Save images explicitly** (`img.filepath_raw = ...; img.save()`). Painted images live only in memory. 5.2 autosave covers texture paint sessions, but don't rely on it.
 - Projection painting from a photo: `paint.project_image(image=...)` projects onto the mesh from the view (UI only). `ts.seam_bleed` (px) hides UV seams, and `ts.use_occlude` stops paint going through.
+- Check after a paint session: the image file exists on disk, reloading it gives the painted size, its pixels are not all the start color (`np.ptp` of the RGB channels above 0), and the image node that feeds the material points to that file.
 
 ## Headless pixel writes (masks, IDs, procedural stencils)
 ```python

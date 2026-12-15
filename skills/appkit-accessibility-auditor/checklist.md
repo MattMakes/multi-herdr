@@ -4,6 +4,8 @@ This checklist is derived from Apple's official accessibility guidance and is in
 
 Use VoiceOver and keyboard navigation as primary validation tools.
 
+SKILL.md holds the audit rules and the APIs; this file holds only the pass/fail checks that a tester runs after the fix. Each group checks 1 audit area of SKILL.md: VoiceOver Roles & Labels (A), Keyboard Navigation & Focus (B), Grouping & Reading Order (C), Tables & Outline Views (D), Custom Controls (E), Reading & Text Experiences (F), Text & Scaling (G), Announcements & Updates (H), Voice Control & Switch Control (I), Color & Contrast (J), WWDC26 / SDK 2027 Readiness (K). Copy the groups for the areas that the findings touch, plus Final validation.
+
 ---
 
 ## VoiceOver Roles & Labels

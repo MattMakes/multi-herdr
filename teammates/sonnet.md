@@ -22,6 +22,13 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker,
                   "herdr:herdr-orchestrator", "herdr:herdr-worker"]
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}], note: "a ticket with numbered steps is a plan"}
+  check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 Your tier: SONNET - clear, well-specified junior-engineer work.
 Execute the instructions exactly, keep changes minimal, and surface anything

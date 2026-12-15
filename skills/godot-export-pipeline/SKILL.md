@@ -25,7 +25,7 @@ Required one-time setup per platform:
 
 Godot writes `export_presets.cfg` to the project root. Commit this file — it is safe and contains no secrets. Secrets (codesigning passwords, keystore passwords) must **never** be committed; use environment variables instead.
 
-Example preset structure (Windows release):
+Example preset structure (Windows release, **Godot 4.3–4.6**; a 4.7 editor removes the `runnable=` line, see the note below):
 
 ```ini
 [preset.0]
@@ -132,6 +132,17 @@ Use `--export-pack` when you only want to ship updated game data alongside a fix
 gd --export-pack "Windows Desktop" build/windows/MyGame.pck
 ```
 
+### Export a Patch Pack (Godot 4.4+)
+
+Use `--export-patch` to ship only the files that changed since earlier packs. `--patches` lists every earlier pack, comma-separated:
+
+```bash
+gd --export-patch "Windows Desktop" build/patch_1.pck --patches build/base.pck
+gd --export-patch "Windows Desktop" build/patch_2.pck --patches build/base.pck,build/patch_1.pck
+```
+
+Mounting the pack at runtime with `load_resource_pack` is in [references/patch-packs-and-export-plugins.md](references/patch-packs-and-export-plugins.md).
+
 > **Godot 4.7+:** When exporting patch PCKs for Android, an APK or AAB can be provided as the base pack, extending PCK-patching workflows to Android builds. ([GH-116553](https://github.com/godotengine/godot/pull/116553))
 
 ### Packing In-Memory Data (Godot 4.7+)
@@ -162,9 +173,18 @@ packer.Flush();
 | `--export-release "Preset Name" path` | Export using release template |
 | `--export-debug "Preset Name" path` | Export using debug template |
 | `--export-pack "Preset Name" path` | Export .pck resource pack only |
-| `--quit-after N` | Quit after N milliseconds (rarely needed for export) |
+| `--export-patch "Preset Name" path --patches a.pck,b.pck` | Export only the files changed since the listed packs (4.4+) |
+| `--quit-after N` | Quit after N frames; used to smoke-run the exported build |
 
 > The preset name in the CLI flag must match `name=` in `export_presets.cfg` exactly, including capitalisation and spaces.
+
+### Check the Exported Build
+
+An export command can exit 0 and leave an old or empty file. After each export, before you package or report it:
+
+1. Run `touch build/.export-start` before the export. After it, check that the artifact is not empty and is newer than that file: `test -s build/linux/MyGame.x86_64 && test build/linux/MyGame.x86_64 -nt build/.export-start`.
+2. Smoke-run a desktop build headless: `build/linux/MyGame.x86_64 --headless --quit-after 120 > build/smoke.log 2>&1`. The exit code must be 0, and `build/smoke.log` must not contain `SCRIPT ERROR`, `Parse Error` or `Failed to load script`.
+3. A web, Android or iOS build cannot run headless here. Check that each expected file exists (for web: `.html`, `.js`, `.wasm`, `.pck`) and report the build as not run.
 
 ---
 
@@ -247,6 +267,8 @@ Use [Semantic Versioning](https://semver.org/) tags: `v1.2.3`. `git describe` th
 
 **Steam** requires three pieces: the Steamworks SDK (non-redistributable, keep out of public repos), the [GodotSteam](https://godotsteam.com/) addon for engine bindings, and depot configurations driven by `steamcmd +run_app_build app_build.vdf`. Steam integration is outside the export pipeline itself.
 
+**Who runs signing and upload:** the operator. A fleet worker builds and checks the artifacts, and does not run `codesign`, `xcrun notarytool`, `butler push` or `steamcmd`, because those commands publish or use the operator's credentials. The worker writes them in its `DONE:` report as a plan for the operator, as [references/patch-packs-and-export-plugins.md](references/patch-packs-and-export-plugins.md) shows.
+
 See [references/distribution-itch-steam.md](references/distribution-itch-steam.md) for full butler install instructions, channel naming table, the `deploy-itch` GitHub Actions job, and the Steam component breakdown.
 
 ---
@@ -315,6 +337,8 @@ Before Godot 4.5, modifying `.exe` metadata (version info, icon, copyright, comp
 - [ ] Each preset has a unique `name=` that matches the CLI `--export-release` argument exactly
 - [ ] Output directories created before the export command runs (`mkdir -p`)
 - [ ] Linux binary marked executable after export (`chmod +x`)
+- [ ] Each artifact is new and not empty, and each desktop build passed the headless smoke run (section 3, Check the Exported Build)
+- [ ] Signing, notarization and upload commands are in the `DONE:` report as an operator plan, not run by the worker
 - [ ] `application/config/version` in project.godot is populated at export time from a git tag
 - [ ] Web export: hosting server sends `COOP` + `COEP` headers if threads are enabled
 - [ ] Android release preset uses a signed keystore, not the debug keystore
@@ -328,9 +352,11 @@ Before Godot 4.5, modifying `.exe` metadata (version info, icon, copyright, comp
 
 ## Fleet additions
 
-- [references/feature-tags-and-build-size.md](references/feature-tags-and-build-size.md) — feature tags and build variants, debug stripping, export filters, texture compression, a size report
-- [references/patch-packs-and-export-plugins.md](references/patch-packs-and-export-plugins.md) — patch and DLC packs, `--export-patch`, `EditorExportPlugin` hooks, export every preset, signing and upload as an operator plan
-- [references/desktop-runtime.md](references/desktop-runtime.md) — window modes, settings file, safe quit, focus loss, low-processor mode, store SDK guards
-- [references/web-runtime.md](references/web-runtime.md) — web renderer and threads, hosting checklist, saves, tab visibility, user gestures, PWA updates
-- [references/console-targets.md](references/console-targets.md) — how consoles are reached, controller-first rules, disconnect pause, atomic saves, a hand-off checklist
-- [references/mobile-to-desktop-port.md](references/mobile-to-desktop-port.md) — porting a mobile game to PC: input parity, UI density, a graphics quality ladder
+Read a reference when its cue matches the task:
+
+- [references/feature-tags-and-build-size.md](references/feature-tags-and-build-size.md) — read when one codebase ships several build variants or an export is larger than expected: feature tags, debug stripping, export filters, texture compression, a size report
+- [references/patch-packs-and-export-plugins.md](references/patch-packs-and-export-plugins.md) — read when a build needs patches, DLC, post-export hooks or a scripted export of every preset: `--export-patch`, `load_resource_pack`, `EditorExportPlugin`, export every preset, signing and upload as an operator plan
+- [references/desktop-runtime.md](references/desktop-runtime.md) — read before you ship a Windows, macOS or Linux build: window modes, settings file, safe quit, focus loss, low-processor mode, store SDK guards
+- [references/web-runtime.md](references/web-runtime.md) — read before you ship or debug an HTML5 build: renderer and threads, hosting checklist, saves, tab visibility, user gestures, PWA updates
+- [references/console-targets.md](references/console-targets.md) — read when a console release is planned or a console-ready review is asked for: how consoles are reached, controller-first rules, disconnect pause, atomic saves, a hand-off checklist
+- [references/mobile-to-desktop-port.md](references/mobile-to-desktop-port.md) — read when a touch-first project gets a PC build: input parity, UI density, a graphics quality ladder

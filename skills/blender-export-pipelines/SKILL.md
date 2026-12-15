@@ -11,6 +11,8 @@ metadata:
 
 The execution model is in `blender-core`. Run `blender-asset-qa` (and `blender-game-optimization` for budgets) **before** exporting.
 
+Use `blender-ue-pipeline` instead when a UE teammate imports the asset into a shared Unreal project: it adds the Git LFS locks, the hand-off note and the UE import check. Its FBX rules agree with the `unreal` presets here.
+
 ## One call
 ```
 scripts/export_asset.py -- --preset unreal_skeletal --objects SK_Hero --out //export/SK_Hero.fbx
@@ -49,6 +51,9 @@ Presets: `roblox`, `roblox_gltf`, `unity`, `unity_skeletal`, `unreal`, `unreal_s
 - The script returns `ok`, the file size, and for `.glb` a parsed summary (meshes, materials, images, animations, skins, tris, extensions). Compare it with what you expected.
 - For FBX/USD: re-import into an empty scene (`import_scene.fbx` / `wm.usd_import`) and check `dimensions`, the armature scale (must be 1, not 100) and the action count.
 - In the engine: scale against a reference (UE mannequin 180 cm, Unity capsule 2 m, Roblox character 5 studs), normals/smoothing, the normal map's green channel, and animation root motion.
+
+## Finish (after Verify passes)
+Report for each export: the preset, the file path and size, the summary counts (meshes, materials, animations, tris) for `.glb` or the re-import check for FBX/USD, and every entry of `warnings`. Name each warning that you did not fix, and why.
 
 ## Collection exporters (re-export in one click, 4.2+)
 See `blender-scene-setup`: `collection.exporters` stores the format + settings per collection, and `bpy.ops.wm.collection_export_all()` re-exports everything.

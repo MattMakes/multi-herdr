@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
+from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision, shared_state
 from intakelib import index
 from intakelib.recreate import (app_domain, app_roles, app_scan, capture_import, cmd_apk, cmd_app_graph,
                                 cmd_apple_bundle, cmd_binary, cmd_compare_bundle, cmd_contracts, cmd_dotnet,
@@ -165,7 +165,11 @@ class ParallelRolesTest(RecreateTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.task = state.create(self.state / self.STATE_DIR)
+        self.make_task(self.STATE_DIR)
+
+    @shared_state
+    def make_task(self, state_dir: str) -> None:
+        self.task = state.create(self.state / state_dir)
         self.c, self.d, self.k = self.task.c, self.task.d, self.task.k
         self.horch_log = self.tmp / "horch.log"
         self.horch = self.tmp / "bin" / "horch"
@@ -280,6 +284,7 @@ class ParallelRolesTest(RecreateTestCase):
         r = self.cli("scan", "--task", self.c, self.draft_path(unit))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    @shared_state
     def run_analyst_and_sanitizer(self, unit: str) -> None:
         analyst = self.spawn("analyst", "--unit", unit)
         self.settle_ok(analyst, [self.write_draft(unit, "pending")])
@@ -287,6 +292,7 @@ class ParallelRolesTest(RecreateTestCase):
         sanitizer = self.spawn("sanitizer", "--unit", unit)
         self.settle_ok(sanitizer, [self.write_draft(unit, "approved")])
 
+    @shared_state
     def hand_off(self, *units: str) -> None:
         r = self.cli("handoff", "--task", self.c, *[self.draft_path(u) for u in units])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -299,12 +305,14 @@ class ParallelRolesTest(RecreateTestCase):
                                    "description": "Each unit has 1 command that prints JSON."}]
         return write(self.k / "contract.json", contract)
 
+    @shared_state
     def record_contract(self, units: list[str]) -> None:
         start = self.spawn("writer")
         self.settle_ok(start, [self.write_contract(units)])
         r = self.cli("contract", "--task", self.c)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    @shared_state
     def ready_for_writers(self) -> None:
         for unit in (CART, STOCK, RECEIPT):
             self.run_analyst_and_sanitizer(unit)
@@ -320,6 +328,7 @@ class ParallelRolesTest(RecreateTestCase):
                 for root, prefix in roots for p in sorted(root.rglob("*")) if p.is_file()]
         return sorted(rows, key=lambda r: r["path"])
 
+    @shared_state
     def record(self, unit: str, status: str, verified: str, fix_iterations: int = 0) -> Path:
         doc = {"unit_id": unit, "status": status, "files": self.file_rows(unit), "task_id": self.task.id,
                "verified": verified, "fix_iterations": fix_iterations, "max_fix_iterations": 3,
@@ -327,12 +336,14 @@ class ParallelRolesTest(RecreateTestCase):
         self.assertEqual(self.schema_errors(doc, "unit-verify"), [])
         return bind(self.c, self.c / "units" / unit / "verify.json", doc)
 
+    @shared_state
     def ready_for_units(self) -> None:
         self.ready_for_writers()
         self.write_scaffold()
         self.review_scaffold("pass")
         self.record(SCAFFOLD, "passed", VERIFIED)
 
+    @shared_state
     def pass_unit(self, unit: str) -> None:
         self.write_unit(unit)
         self.review_unit(unit, "pass")
@@ -357,10 +368,12 @@ class ParallelRolesTest(RecreateTestCase):
         name = "review.json" if role == "reviewer" else "report.json"
         return write(self.k / "units" / unit / name, doc)
 
+    @shared_state
     def write_unit(self, unit: str) -> None:
         start = self.spawn("writer", "--unit", unit)
         self.settle_ok(start, [self.out(unit), self.report(unit, "writer")])
 
+    @shared_state
     def review_unit(self, unit: str, verdict: str) -> None:
         start = self.spawn("reviewer", "--unit", unit)
         self.settle_ok(start, [self.report(unit, "reviewer", verdict)])
@@ -381,11 +394,13 @@ class ParallelRolesTest(RecreateTestCase):
             doc["verdicts"] = [{"item": SCAFFOLD, "result": verdict}]
         return write(self.k / "units" / SCAFFOLD / ("review.json" if role == "reviewer" else "report.json"), doc)
 
+    @shared_state
     def write_scaffold(self) -> dict:
         start = self.spawn("writer", "--unit", SCAFFOLD)
         self.settle_ok(start, [*self.scaffold_files(), self.scaffold_report("writer")])
         return start
 
+    @shared_state
     def review_scaffold(self, verdict: str) -> None:
         start = self.spawn("reviewer", "--unit", SCAFFOLD)
         self.settle_ok(start, [self.scaffold_report("reviewer", verdict, [])])

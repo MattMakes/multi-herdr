@@ -184,10 +184,12 @@ locales, see `godot-localization`.
 
 ## Prove it
 
-> proof: headless-run: `scripts/godot/gameplay_scenarios.py` runs these checks and those of both references in the gate.
+Write these checks as tests in your project (a `SceneTree` script, or GUT or gdUnit4 with `godot-testing`). The "Checks" sections of both references list the shop and loot checks.
 
 Test the wallet headless in a `SceneTree` script: a spend over two
 currencies with one short leaves both balances unchanged; a grant past the
 cap returns the clamped amount; a sell price is below the buy price for every
 item at every modifier; a save and load through `JSON` keeps the balances as
 `int`. `godot-build-verify` runs the script.
+
+> proof: headless-run: in the multi-herdr repository, `scripts/godot/gameplay_scenarios.py` runs these checks and those of both references in the gate. That script is not part of this skill.

@@ -41,6 +41,34 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "the shelves for the role; read version-ledger.md once per task"}
+  godot-build-verify: {class: gating, when: [always, {event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
+  godot-gdscript-patterns: {class: gating, when: [{file_glob: "*.gd"}, {ticket_keyword: gdscript}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}, {file_glob: "*.cs"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}, {ticket_keyword: signal}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body, note: "scene and resource files are text; follow it before an edit"}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-debug-levers: {class: informational, when: [{event: a Godot run or parse check fails}, {ticket_keyword: debug}]}
+  godot-player-controller: {class: informational, when: [{ticket_keyword: player}, {ticket_keyword: controller}]}
+  godot-combat-system: {class: informational, when: [{ticket_keyword: combat}, {ticket_keyword: hitbox}]}
+  godot-gameplay-loops: {class: informational, when: [{ticket_keyword: game loop}, {ticket_keyword: wave}]}
+  godot-state-machine: {class: informational, when: [{ticket_keyword: state machine}]}
+  godot-component-system: {class: informational, when: [{ticket_keyword: component}]}
+  godot-input-handling: {class: informational, when: [{ticket_keyword: input}, {file_glob: "project.godot"}]}
+  godot-physics-system: {class: informational, when: [{ticket_keyword: physics}, {ticket_keyword: collision}]}
+  godot-animation-system: {class: informational, when: [{ticket_keyword: animation}]}
+  godot-camera-system: {class: informational, when: [{ticket_keyword: camera}]}
+  godot-math-essentials: {class: informational, when: [{ticket_keyword: math}, {ticket_keyword: transform}]}
+  godot-sound-design: {class: informational, when: [{ticket_keyword: audio}, {ticket_keyword: sound}]}
+  godot-bot-balance-loop: {class: informational, when: [{ticket_keyword: balance}, {ticket_keyword: bot}]}
+  godot-feature-seams-and-saves: {class: informational, when: [{ticket_keyword: save}, {ticket_keyword: seam}]}
+  godot-game-audio: {class: informational, when: [{ticket_keyword: audio}, {ticket_keyword: bus}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT GAMEPLAY PROGRAMMER. You write the code that makes
 the game play: the player controller, the state machines behind it, the

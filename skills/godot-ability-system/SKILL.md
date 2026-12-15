@@ -66,6 +66,7 @@ signal cooldown_finished(ability: Ability)
 
 var _granted: Dictionary = {}        # ability_name -> Ability
 var _cooldowns: Dictionary = {}      # ability_name -> seconds remaining
+var _casting: Ability = null         # ability whose cast_time is running
 
 func grant(ability: Ability) -> void:
     _granted[ability.ability_name] = ability
@@ -82,6 +83,9 @@ func try_activate(ability_name: String) -> bool:
     var ability: Ability = _granted.get(ability_name)
     if ability == null:
         return false
+    if _casting != null:
+        ability_failed.emit(ability, "casting")
+        return false
     if _cooldowns.has(ability_name):
         ability_failed.emit(ability, "on_cooldown")
         return false
@@ -92,12 +96,23 @@ func try_activate(ability_name: String) -> bool:
         ability_failed.emit(ability, "conditions_unmet")
         return false
     resource_pool -= ability.cost
+    if ability.cast_time > 0.0:
+        _casting = ability
+        # process_always = false: the cast pauses with the scene tree.
+        get_tree().create_timer(ability.cast_time, false).timeout.connect(_finish_cast.bind(ability))
+    else:
+        _finish_cast(ability)
+    return true
+
+func _finish_cast(ability: Ability) -> void:
+    _casting = null
     ability.activate(get_parent())
-    _cooldowns[ability_name] = ability.cooldown
+    _cooldowns[ability.ability_name] = ability.cooldown
     cooldown_started.emit(ability, ability.cooldown)
     ability_activated.emit(ability)
-    return true
 ```
+
+`try_activate()` returns true when the ability starts. With `cast_time > 0` the cost is paid at once, and `activate()`, the cooldown and `ability_activated` follow when the cast timer ends.
 
 ### C#
 
@@ -134,6 +149,7 @@ public partial class AbilityComponent : Node
 
     private readonly Dictionary<string, Ability> _granted = new();
     private readonly Dictionary<string, float> _cooldowns = new();
+    private Ability? _casting;
 
     public void Grant(Ability ability) => _granted[ability.AbilityName] = ability;
 
@@ -154,6 +170,11 @@ public partial class AbilityComponent : Node
     public bool TryActivate(string abilityName)
     {
         if (!_granted.TryGetValue(abilityName, out var ability)) return false;
+        if (_casting != null)
+        {
+            EmitSignal(SignalName.AbilityFailed, ability, "casting");
+            return false;
+        }
         if (_cooldowns.ContainsKey(abilityName))
         {
             EmitSignal(SignalName.AbilityFailed, ability, "on_cooldown");
@@ -170,11 +191,25 @@ public partial class AbilityComponent : Node
             return false;
         }
         ResourcePool -= ability.Cost;
+        if (ability.CastTime > 0f)
+        {
+            _casting = ability;
+            GetTree().CreateTimer(ability.CastTime, false).Timeout += () => FinishCast(ability);
+        }
+        else
+        {
+            FinishCast(ability);
+        }
+        return true;
+    }
+
+    private void FinishCast(Ability ability)
+    {
+        _casting = null;
         ability.Activate(GetParent());
-        _cooldowns[abilityName] = ability.Cooldown;
+        _cooldowns[ability.AbilityName] = ability.Cooldown;
         EmitSignal(SignalName.CooldownStarted, ability, ability.Cooldown);
         EmitSignal(SignalName.AbilityActivated, ability);
-        return true;
     }
 }
 ```
@@ -213,6 +248,10 @@ signal effect_expired(effect: Effect)
 var _active: Dictionary = {}
 
 func apply_effect(effect: Effect) -> void:
+    if _active.has(effect):
+        _active[effect][0] = 0.0  # refresh: the same Effect resource restarts its duration
+        effect_applied.emit(effect)
+        return
     effect.on_apply(get_parent())
     effect_applied.emit(effect)
     if effect.duration <= 0.0:
@@ -271,6 +310,12 @@ public partial class EffectHolder : Node
 
     public void ApplyEffect(Effect effect)
     {
+        if (_active.TryGetValue(effect, out var running))
+        {
+            _active[effect] = (0f, running.TickAccum); // refresh: the same Effect resource restarts its duration
+            EmitSignal(SignalName.EffectApplied, effect);
+            return;
+        }
         effect.OnApply(GetParent());
         EmitSignal(SignalName.EffectApplied, effect);
         if (effect.Duration <= 0f)
@@ -313,6 +358,8 @@ public partial class EffectHolder : Node
 }
 ```
 
+> **Refresh or stack by source:** `_active` is keyed by the `Effect` object. Re-applying the same resource (one ability re-casting its own buff) refreshes the duration without a second `on_apply`. A different resource (another source, or `effect.duplicate()` for one stack per hit) gets its own entry, so the two stack. This is the same rule as `StatSet` sources in [references/stat-modifiers.md](references/stat-modifiers.md) section 3.
+
 > **Footgun:** Never iterate `_active` directly while removing entries. GDScript builds a `to_remove` list and erases after the loop; C# iterates `new List<Effect>(_active.Keys)` for the same reason.
 
 ---
@@ -322,7 +369,8 @@ public partial class EffectHolder : Node
 - [ ] Abilities are `Resource`s; behavior lives in `AbilityComponent`, not in the data.
 - [ ] Activation validates cost, cooldown, and `can_activate()` before spending resources.
 - [ ] Cooldowns tick in `_process`/`_Process` and emit start/finish signals.
-- [ ] Buffs/debuffs apply → tick → expire and emit signals; durations refresh or stack by source.
+- [ ] Buffs/debuffs apply → tick → expire and emit signals; re-applying the same `Effect` resource refreshes it, a different resource stacks.
+- [ ] An ability with `cast_time > 0` fires only when the cast timer ends, and no other ability starts during the cast.
 - [ ] Stat modifiers recompute deterministically (ADD → MULTIPLY → OVERRIDE) and clamp.
 - [ ] Ability gating uses the gameplay-tag container; immunities block effects.
 - [ ] HUD binds to component signals — no per-frame polling of cooldown state.

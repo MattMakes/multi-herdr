@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -8,8 +9,14 @@ use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::routing::snapshot::QuotaEnv;
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::{assemble, Inputs, SkillGraph, SkillsFrom, TeammatesFrom};
+use horch_core::skills::SkillCatalog;
+use horch_core::taskledger::model::SkillStepReport;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
 use horch_core::telemetry::lock::CollectorLock;
+use horch_core::telemetry::query::skill_graph::{
+    read_step_reports, LoadSource, SkillTelemetry, TranscriptLoads,
+};
 use horch_core::usage::Locations;
 
 use super::server::{self, Server};
@@ -32,6 +39,56 @@ pub struct Wake {
     changed: Condvar,
     waker: Mutex<Option<Sender<()>>>,
     quota_env: OnceLock<QuotaEnv>,
+    pub skill_graph: SkillGraphCache,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SkillUsage {
+    pub telemetry: SkillTelemetry,
+    pub steps: Vec<SkillStepReport>,
+}
+
+#[derive(Debug, Default)]
+pub struct SkillGraphCache {
+    graph: OnceLock<Result<Arc<SkillGraph>, String>>,
+    usage: RwLock<Arc<SkillUsage>>,
+}
+
+impl SkillGraphCache {
+    pub fn graph(&self, ctx: &RuntimeContext) -> Result<Arc<SkillGraph>, String> {
+        self.graph
+            .get_or_init(|| load_graph(ctx).map(Arc::new).map_err(|e| format!("{e:#}")))
+            .clone()
+    }
+
+    pub fn usage(&self) -> Arc<SkillUsage> {
+        Arc::clone(&self.usage.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub fn set_usage(&self, usage: SkillUsage) {
+        *self.usage.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(usage);
+    }
+}
+
+fn load_skill_graph_aside(ctx: &RuntimeContext, wake: &Arc<Wake>) {
+    let (ctx, wake) = (ctx.clone(), Arc::clone(wake));
+    let _ = std::thread::Builder::new()
+        .name("skill-graph".into())
+        .spawn(move || {
+            if let Err(e) = wake.skill_graph.graph(&ctx) {
+                eprintln!("horch: warning: could not load the skill graph: {e}");
+            }
+        });
+}
+
+fn load_graph(ctx: &RuntimeContext) -> anyhow::Result<SkillGraph> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = crate::cmd::load_roster_unwarned(ctx, None)?;
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )?;
+    Ok(assemble(&inputs))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +254,8 @@ pub struct Running {
     server: Option<Server>,
     pub collector: Collector,
     live: Live,
+    ledger_db: Option<PathBuf>,
+    transcripts: TranscriptLoads,
     _lock: CollectorLock,
 }
 
@@ -215,6 +274,8 @@ impl Running {
             clock::now(),
         )?;
         let mut running = Running::new(collector, lock);
+        running.ledger_db = Some(ctx.paths.ledger_db.clone());
+        load_skill_graph_aside(ctx, &running.live.wake);
         running.server = server::start(ctx, running.live.clone());
         Ok(running)
     }
@@ -229,6 +290,8 @@ impl Running {
             server: None,
             collector,
             live,
+            ledger_db: None,
+            transcripts: TranscriptLoads::default(),
             _lock: lock,
         }
     }
@@ -244,11 +307,34 @@ impl Running {
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
         let refreshes = self.live.wake.take_refreshes();
         let ticked = self.collector.tick_with_probe(now, !refreshes.is_empty());
+        self.refresh_skill_usage();
         self.live.wake.bump();
         if !refreshes.is_empty() {
             reply_to_refreshes(refreshes, &ticked);
         }
         ticked
+    }
+
+    fn refresh_skill_usage(&mut self) {
+        let cache = &self.live.wake.skill_graph;
+        let shared = self
+            .live
+            .shared
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let transcript = self
+            .transcripts
+            .refresh(&self.collector.loc, &shared.records);
+        let loads = self.collector.skill_loads().into_iter().chain(transcript);
+        let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
+        let telemetry = SkillTelemetry::new(&shared.records, loads, &sources);
+        drop(shared);
+        let steps = match self.ledger_db.as_deref().map(read_step_reports) {
+            None => Vec::new(),
+            Some(Ok(steps)) => steps,
+            Some(Err(_)) => cache.usage().steps.clone(),
+        };
+        cache.set_usage(SkillUsage { telemetry, steps });
     }
 }
 
@@ -313,5 +399,96 @@ mod tests {
         reply_to_refreshes(refreshes, &Err(anyhow::anyhow!("tick error")));
         assert_eq!(reply.try_recv(), Ok(Err("tick error".into())));
         assert!(wake.take_refreshes().is_empty());
+    }
+
+    const WORKER_RECORD: &str = "rec-joined";
+    const WORKER_ROLE: &str = "opus-1";
+
+    fn seed_worker(state: &std::path::Path, home: &std::path::Path) {
+        use horch_core::execution::legacy::Record;
+        use horch_core::execution::records::SessionLedger;
+        use horch_core::telemetry::skill_loads::{append, SkillLoadRecord};
+
+        let session = "77777777-7777-4777-8777-777777777777";
+        SessionLedger::for_project(state, "/work/alpha")
+            .insert(Record {
+                record_id: WORKER_RECORD.into(),
+                session_id: Some(session.into()),
+                agent: "claude".into(),
+                role: WORKER_ROLE.into(),
+                ..Record::default()
+            })
+            .unwrap();
+        append(
+            state,
+            &SkillLoadRecord {
+                ts: clock::stamp(clock::now() + chrono::Duration::minutes(5)),
+                skill: "horch:tdd".into(),
+                file: "SKILL.md".into(),
+                source: "skills_read".into(),
+                role: Some(WORKER_ROLE.into()),
+                ..SkillLoadRecord::default()
+            },
+        )
+        .unwrap();
+        let dir = home.join(".claude/projects/-alpha");
+        std::fs::create_dir_all(&dir).unwrap();
+        let call = serde_json::json!({
+            "type": "assistant", "timestamp": "2026-12-01T10:10:00Z",
+            "message": {
+                "id": "m1", "role": "assistant", "model": "claude-opus-5-5",
+                "content": [{"type": "tool_use", "id": "tu-m1", "name": "Skill",
+                             "input": {"skill": "horch:check"}}],
+                "usage": {"input_tokens": 2, "output_tokens": 3},
+            },
+        });
+        std::fs::write(dir.join(format!("{session}.jsonl")), format!("{call}\n")).unwrap();
+    }
+
+    fn running_over(state: &std::path::Path, home: &std::path::Path) -> Running {
+        use horch_core::runtime::MapEnv;
+        use horch_core::telemetry::lock;
+
+        let env = MapEnv::new("/").with("HORCH_STATE_DIR", &state.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let loc = Locations {
+            claude_projects: home.join(".claude/projects"),
+            codex_sessions: home.join(".codex/sessions"),
+            pi_sessions: home.join(".pi/agent/sessions"),
+            opencode_db: home.join("opencode.db"),
+            sqlite3: PathBuf::from("sqlite3"),
+            home: home.to_path_buf(),
+        };
+        let collector = Collector::open_at(state, loc, Probing::Never, clock::now()).unwrap();
+        let held = lock::acquire(state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
+            .unwrap()
+            .unwrap();
+        Running::new(collector, held)
+    }
+
+    #[test]
+    fn a_tick_joins_the_cli_and_transcript_loads_of_one_worker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        seed_worker(&state, &home);
+        let mut running = running_over(&state, &home);
+
+        running.tick(clock::now()).unwrap();
+
+        let usage = running.live().wake.skill_graph.usage();
+        let mut loads: Vec<_> = usage
+            .telemetry
+            .loads_of(WORKER_RECORD)
+            .map(|l| (l.skill.as_str(), l.source))
+            .collect();
+        loads.sort();
+        assert_eq!(
+            loads,
+            [
+                ("check", LoadSource::Transcript),
+                ("tdd", LoadSource::SkillsRead)
+            ]
+        );
+        assert_eq!(usage.telemetry.loads.len(), 2);
     }
 }

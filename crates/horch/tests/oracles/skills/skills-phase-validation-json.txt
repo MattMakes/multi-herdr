@@ -7,32 +7,32 @@
     {
       "description": "Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review.",
       "name": "check",
-      "skill_file_bytes": 2712
+      "skill_file_bytes": 2949
     },
     {
       "description": "Use when complexity-sweep or `horch ledger complexity` names a function, an analyzer reports a threshold violation, or a brief asks you to assess complexity. Load before you refactor. Skip it and the next sweep fails on the same function.",
       "name": "code-analysis",
-      "skill_file_bytes": 2986
+      "skill_file_bytes": 3424
     },
     {
       "description": "Use when reviewing a diff, branch, or completed feature for correctness, maintainability, and regression risk.",
       "name": "code-review",
-      "skill_file_bytes": 2559
+      "skill_file_bytes": 3193
     },
     {
       "description": "Use for an authorized security audit or focused review of trust boundaries, credentials, parsing, and dependencies.",
       "name": "security-review",
-      "skill_file_bytes": 3043
+      "skill_file_bytes": 4099
     },
     {
       "description": "Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail.",
       "name": "document",
-      "skill_file_bytes": 2715
+      "skill_file_bytes": 2989
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",
       "name": "handoff",
-      "skill_file_bytes": 2629
+      "skill_file_bytes": 3113
     }
   ]
 }

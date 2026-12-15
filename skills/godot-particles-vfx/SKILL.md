@@ -7,7 +7,7 @@ description: Use when implementing particle effects — GPUParticles2D/3D, Parti
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-shader-basics** for custom particle shaders, **godot-3d-essentials** for lighting and environment that affect particles, **godot-2d-essentials** for 2D rendering context, **godot-tween-animation** for code-driven VFX timing, **godot-optimization** for particle performance tuning.
+> **Related skills:** **godot-shader-basics** for custom particle shaders, **godot-3d-essentials** for lighting and environment that affect particles, **godot-2d-essentials** for 2D rendering context, **godot-tween-animation** for code-driven VFX timing, **godot-optimization** for particle performance tuning, **godot-visual-verification** for the screenshot or clip that proves an effect looks right, **godot-perf-measure** for measuring what an effect costs per frame.
 
 ---
 
@@ -76,7 +76,6 @@ $GPUParticles2D.one_shot = true
 $GPUParticles2D.emitting = false  # arm it
 # Later, trigger:
 $GPUParticles2D.restart()
-$GPUParticles2D.emitting = true
 ```
 
 ```csharp
@@ -90,8 +89,9 @@ particles.OneShot = true;
 particles.Emitting = false;
 // Trigger:
 particles.Restart();
-particles.Emitting = true;
 ```
+
+`restart()` clears old particles and sets `emitting` to `true` itself. Do not set `emitting = true` after it. With `one_shot = true` the node emits `finished` when the last particle dies: free or reuse the node from that signal, not from a `Timer` that guesses the length. Full lifecycle and pooling: [references/particle-lifecycle-and-pooling.md](references/particle-lifecycle-and-pooling.md).
 
 ### Local Billboard Alignment (Godot 4.7+)
 
@@ -185,7 +185,7 @@ Set `trail_enabled = true` on `GPUParticles2D/3D` and assign a `Mesh` (`RibbonTr
 
 ## 6. Subemitters
 
-A particle can spawn another particle scene at lifecycle events (birth, collision, death, manual). Configure via `ParticleProcessMaterial.SubEmitterMode` + `subemitter` property on the parent particles node.
+A particle can spawn particles of another system at fixed intervals (`SUB_EMITTER_CONSTANT`), at spawn (`SUB_EMITTER_AT_START`, Godot 4.4+), at death (`SUB_EMITTER_AT_END`) or on collision (`SUB_EMITTER_AT_COLLISION`). Set `ParticleProcessMaterial.sub_emitter_mode` and its amount property, and the `sub_emitter` NodePath on the parent particles node. For any other trigger, a particle process shader calls `emit_subparticle()` (see the fleet additions below).
 
 > See [references/subemitters.md](references/subemitters.md) for trigger modes, scene setup, GDScript and C# (v1.6.0 parity), and limitations.
 
@@ -205,6 +205,8 @@ A particle can spawn another particle scene at lifecycle events (birth, collisio
 
 Set `turbulence_enabled = true` on `ParticleProcessMaterial` and tune `turbulence_noise_strength` (0.5–2.0 typical), `turbulence_noise_scale` (lower = larger swirls), `turbulence_noise_speed` (animate the noise field). Cheap effect for "alive" smoke, fire, dust.
 
+> See [references/attractors-and-collision.md](references/attractors-and-collision.md), section 8, for the GDScript and C# setup.
+
 ---
 
 ## 9. Flipbook Animation (2D)
@@ -219,7 +221,7 @@ Sprite-sheet animated particles via `ParticleProcessMaterial.AnimSpeedMin/Max` +
 
 The biggest wins are the obvious ones: keep `amount` at the minimum that reads well, set `fixed_fps = 30` for ambient systems, always set `visibility_rect` on 2D particles, and expose `amount_ratio` as a quality slider. Godot 4.7+ adds `request_particles_process()` for seeking a paused timeline.
 
-Most "broken particles" reports are one of eleven known causes — invisible (no texture / no draw-pass mesh), vanishing (`lifetime` too short), one-shot not re-firing (needs `restart()` first), wrong direction (2D Y is inverted), or a base `color` silently overriding `color_ramp`.
+Most "broken particles" reports are one of twelve known causes — invisible (no texture / no draw-pass mesh), vanishing (`lifetime` too short), one-shot not re-firing (call `restart()`; it sets `emitting` itself), wrong direction (2D Y is inverted), or a dark base `color` that tints the whole `color_ramp` (the two multiply).
 
 Full performance table, the 4.7+ timeline-seek API, dynamic quality scaling (GDScript + C#), and the complete symptom/cause/fix table: [references/performance-and-pitfalls.md](references/performance-and-pitfalls.md)
 
@@ -230,15 +232,27 @@ Full performance table, the 4.7+ timeline-seek API, dynamic quality scaling (GDS
 - [ ] Particle `amount` is set to the minimum needed for the visual effect
 - [ ] `lifetime` matches the visual duration — not too short or too long
 - [ ] `one_shot` is enabled for burst effects (explosions, impacts)
-- [ ] `preprocess` is set for always-visible ambient effects (fire, smoke, dust)
+- [ ] `preprocess` is set near one `lifetime` for always-visible ambient effects (fire, smoke, dust); a higher value stalls the first frame
 - [ ] Emission shape matches the source geometry (sphere for explosions, box for area effects)
 - [ ] `color_ramp` fades alpha to 0 at the end so particles don't vanish abruptly
 - [ ] `scale_curve` shrinks particles over lifetime for natural fade
 - [ ] `local_coords` is set correctly — `true` for attached effects, `false` for world-space
-- [ ] One-shot particles are cleaned up with `queue_free` after `lifetime` + margin
+- [ ] One-shot particles are freed or returned to a pool from the `finished` signal, not from a `Timer`
 - [ ] `visibility_rect` (2D) is set to prevent particles from being culled prematurely
 - [ ] Dynamic quality scaling uses `amount_ratio` for player-accessible quality settings
 - [ ] Performance-heavy features (turbulence, trails) are disabled on low-end targets
+- [ ] The effect is proved visually (section 12), not only by a headless run
+
+## 12. Proving an Effect
+
+Headless Godot has no GPU renderer: it simulates no GPU particle and compiles no particle shader. A headless test or parse check proves only that the scripts load. To prove what an effect draws:
+
+1. Follow **godot-visual-verification**: run the scene with a renderer (Forward+, Mobile or Compatibility, the one the game ships with) and capture a screenshot at the moment the effect peaks, or a `--write-movie` clip for a one-shot or a trail.
+2. Look at the capture: particles visible, colors and fade as intended, nothing cut off at the edge of `visibility_rect` or the visibility AABB.
+3. For a one-shot, trigger it 2 times in the clip. The 2nd burst must play in full.
+4. If the cost matters, measure it with **godot-perf-measure**, not with an FPS counter.
+
+Name the renderer and the capture files in your report. If no renderer is available, write "proof: not run (needs a GPU renderer)", as the fleet references do.
 
 ## Fleet additions
 

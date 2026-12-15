@@ -7,47 +7,34 @@ description: Use when implementing dialogue — data structures for branching di
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-resource-pattern** for dialogue data as Resources, **godot-ui** for Control node layout, **godot-state-machine** for dialogue flow management, **godot-save-load** for dialogue state persistence, **godot-dialogue-manager** for a full-featured dialogue addon, **godot-popochiu** for adventure games.
+> **Related skills:** **godot-resource-pattern** for dialogue data as Resources, **godot-ui** for Control node layout, **godot-state-machine** for dialogue flow management, **godot-save-load** for dialogue state persistence, **godot-dialogue-manager** for a full-featured dialogue addon, **godot-popochiu** for adventure games, **godot-localization** for the translation server and locale switching behind section 10, **godot-audio-system** for the voice-over bus of section 10, **godot-quest-system** for quest steps that the line events of section 11 start.
+
+> **This skill or godot-dialogue-manager:** use this skill when the game needs dialogue data as typed `Resource` files that the project owns, with no addon, or when the dialogue graph is small. Use **godot-dialogue-manager** when writers author many branching conversations as script text (`.dialogue` files) and the project can depend on that addon. Do not mix both in one project: pick one dialogue format.
 
 ---
 
 ## 1. Architecture Overview
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                        UI Layer                         │
-│   DialogueUI (Control)                                  │
-│     ├─ Label (speaker_name)                             │
-│     ├─ TextureRect (portrait)                           │
-│     ├─ RichTextLabel (dialogue_text, typewriter effect) │
-│     └─ VBoxContainer (choice_container)                 │
-│           └─ Button × N (choice buttons)                │
-│                                                         │
-│   Connects to: line_displayed, choice_presented signals │
-└───────────────────────┬─────────────────────────────────┘
-                        │ drives UI via signals
-┌───────────────────────▼─────────────────────────────────┐
-│              DialogueManager (Autoload / Node)           │
-│   start_dialogue(dialogue_data)                         │
-│   advance()  → next line or end                         │
-│   choose(choice_index)                                  │
-│   current_line: DialogueLine (read-only)                │
-│                                                         │
-│   signals: dialogue_started                             │
-│             line_displayed(line)                        │
-│             choice_presented(choices)                   │
-│             dialogue_ended                              │
-└───────────────────────┬─────────────────────────────────┘
-                        │ reads
-┌───────────────────────▼─────────────────────────────────┐
-│                   Data Layer (Resources)                 │
-│   DialogueData (Resource)                               │
-│     lines: Dictionary  ← id → DialogueLine              │
-│     start_line_id: String                               │
-│                                                         │
-│   DialogueLine (Resource)                               │
-│     speaker, text, choices, next_line_id, condition     │
-└─────────────────────────────────────────────────────────┘
+```text
+UI layer: DialogueUI (Control)
+  Label (speaker_name)
+  TextureRect (portrait)
+  RichTextLabel (dialogue_text, typewriter effect)
+  VBoxContainer (choice_container)
+    Button x N (choice buttons)
+  connects to: line_displayed, choice_presented
+    ^ the manager drives the UI through signals
+DialogueManager (Autoload / Node)
+  start_dialogue(dialogue_data)
+  advance() -> next line or end
+  choose(choice_index)
+  current_line: DialogueLine (read-only)
+  signals: dialogue_started, line_displayed(line),
+           choice_presented(choices), dialogue_ended
+    v the manager reads the data
+Data layer (Resources)
+  DialogueData: lines (Dictionary, id -> DialogueLine), start_line_id (String)
+  DialogueLine: speaker, text, choices, next_line_id, condition
 ```
 
 ---
@@ -232,8 +219,19 @@ Dialogue text supports `{player_name}`-style placeholders. Resolve via a small t
 - [ ] Variable interpolation is centralised in one `_interpolate()` helper, not scattered across signal handlers
 - [ ] `next_line_id = ""` signals end-of-dialogue — no magic sentinel strings beyond the empty string
 - [ ] All `push_error()` messages include class name and method for easy log tracing
+- [ ] Lines store translation keys, not sentences, and every key resolves in each shipped locale (section 10)
+- [ ] The graph validator of section 11 returns no message for every dialogue file, and it runs in a test or a headless check
+- [ ] Seen lines and story flags live in one autoload state object that the save system writes, not in the UI node (section 11)
+- [ ] A custom `Logger` that stores choices guards its storage with a `Mutex`, because the engine can call it from any thread (section 11)
 
-## Fleet additions
+## 10. Localization, Voice and Portraits
 
-- [references/localization-voice-portraits.md](references/localization-voice-portraits.md) — translation keys and plurals, voice-over per line, text-to-speech, portraits by speaker and mood.
-- [references/events-validation-state.md](references/events-validation-state.md) — events fired from lines, graph validator, seen lines and flags in the save, choice analytics with a Logger.
+Store translation keys on each line, translate, then fill placeholders; play a voice file per line and locale; offer text-to-speech; pick portraits by speaker and mood.
+
+> See [references/localization-voice-portraits.md](references/localization-voice-portraits.md) for translation keys and plurals, voice-over per line, text-to-speech, portraits by speaker and mood.
+
+## 11. Events, Validation and Dialogue State
+
+Fire gameplay events from lines through one router, validate the graph before a player finds a broken link, keep seen lines and flags in the save, and log choices for analytics with a custom `Logger` (4.5+).
+
+> See [references/events-validation-state.md](references/events-validation-state.md) for events fired from lines, the graph validator, seen lines and flags in the save, and choice analytics with a Logger.

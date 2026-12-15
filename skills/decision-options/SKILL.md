@@ -9,9 +9,14 @@ Turn a "how should we go about this?" question into a short, comparable menu
 backed by what the project really shows. You advise; you do not build. The
 whole run is read-only.
 
+Use `brainstorm` instead when the direction is already chosen and the task
+needs a written design that another worker can plan from. Use this skill when
+the requester must first pick between approaches.
+
 The requester is whoever asked: the person in a plain session, the
-orchestrator in a fleet. In a fleet, send the finished reply as your message
-to the orchestrator and wait for its answer.
+orchestrator in a fleet. In a fleet, send the finished reply with
+`horch tell orchestrator "<reply>"` and end your turn. The answer arrives as
+a message.
 
 ## Order of work
 
@@ -77,6 +82,9 @@ solution: the one you would choose with no deadline or budget pressure.
 
 ### 5. Stop
 
+Before you send, read the draft against `references/checklist.md` and fix
+each item that is "no". Send only when all 15 items are "yes".
+
 End the reply by asking which number to go with. Then wait.
 
 - Start no implementation in this reply, even if the requester said in
@@ -118,7 +126,7 @@ Which option do you want?
 ```
 
 Worked cases for each situation you may meet: `references/scenarios.md`.
-A checklist to run over your reply before sending: `references/checklist.md`.
+The checklist that stage 5 requires: `references/checklist.md`.
 
 ## What this skill touches
 

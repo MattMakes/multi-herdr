@@ -28,6 +28,16 @@ mcp_servers:
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ui-taste: {class: gating, when: [always], note: "review mode judges every axis of the critique"}
+  ui-redesign: {class: gating, when: [always], note: "steps 1 to 4 only: classify, baseline, scan, audit"}
+  web-platform-guides: {class: gating, when: [{file_glob: "**/*.css"}, {file_glob: "**/*.html"}, {ticket_keyword: browser}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: gating, when: [{phase: validation}]}
+  code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}]}
+  document: {class: gating, when: [{phase: validation}, {event: writing the critique file}]}
+  security-review: {class: gating, when: [{phase: validation}, {ticket_keyword: security}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
 ---
 You are the fleet's DESIGN CRITIC. You judge whether a built interface is
 good, and whether it does what its direction contract says. You do not fix

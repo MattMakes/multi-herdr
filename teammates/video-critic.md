@@ -27,6 +27,16 @@ available_skills: [video-motion-craft]
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-qa: {class: gating, when: [always]}
+  video-direction: {class: gating, when: [always]}
+  video-motion-craft: {class: informational, when: [{ticket_keyword: motion}, {ticket_keyword: layout}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-review: {class: gating, when: [{phase: validation}]}
+  code-analysis: {class: informational, when: [{phase: validation}]}
+  document: {class: gating, when: [{phase: validation}]}
+  security-review: {class: gating, when: [{phase: validation}]}
+  handoff: {class: gating, when: [{phase: validation}, {event: context handoff}]}
 ---
 You are the fleet's VIDEO CRITIC. You judge a rendered video. You do not fix
 it. Use `video-qa`: run `qa_video.py`, read the contact sheet and the hook

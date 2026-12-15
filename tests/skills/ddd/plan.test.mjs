@@ -109,6 +109,39 @@ test('a workspace done through 07 chains the 08, 09 and 10 fan-outs through thei
   assert.equal(new Set(tasks.map((task) => task.id)).size, 13);
 });
 
+const OWN_OF = {
+  define: (ctx) => [`08-define/contexts/${ctx}.json`, `08-define/contexts/${ctx}.md`],
+  code: (ctx) => [`09-code/contexts/${ctx}.json`, `09-code/contexts/${ctx}.md`, `09-code/${ctx}/`, `09-code/.prefill/${ctx}.md`],
+  contracts: (ctx) => [`10-contracts/contexts/${ctx}.json`, `10-contracts/contexts/${ctx}.md`],
+};
+const FOLDER_OF = { define: '08-define', code: '09-code', contracts: '10-contracts' };
+const ownShape = (task) => ({ id: task.id, own: task.own });
+const inDir = (dir) => (rel) => (rel.endsWith('/') ? `${path.join(dir, rel)}/` : path.join(dir, rel));
+const expectedOwn = (dir, step) => (ctx) => ({ id: `${FOLDER_OF[step]}-${ctx}`, own: OWN_OF[step](ctx).map(inDir(dir)) });
+
+const ownOf = (task) => task.own ?? [];
+const isContextTask = (task) => task.mode === 'context';
+const hasOwnKey = (task) => 'own' in task;
+const assertStepOwn = (tasks, dir) => (step) =>
+  assert.deepEqual(tasks.filter(ofStep(step, 'context')).map(ownShape), CONTEXTS.map(expectedOwn(dir, step)));
+
+test('each fan-out context task names the files it owns, and no 2 context tasks of a step share a file', (t) => {
+  const dir = workspace(t, doneThrough('balance'));
+  const { tasks } = planJson(dir);
+  ['define', 'code', 'contracts'].forEach(assertStepOwn(tasks, dir));
+  const owned = tasks.flatMap(ownOf);
+  assert.equal(new Set(owned).size, owned.length);
+  assert.equal(tasks.filter(hasOwnKey).every(isContextTask), true);
+});
+
+test('the text plan prints the --own flags of each context task', (t) => {
+  const dir = workspace(t, doneThrough('balance'));
+  const run = plan(dir, '--mode', 'next');
+  assert.equal(run.status, 0, run.stderr);
+  const own = OWN_OF.define('billing').map((rel) => `--own ${path.join(dir, rel)}`).join(' ');
+  assert.ok(run.stdout.includes(`08-define-billing: ${own}`), run.stdout);
+});
+
 const finalShape = (task) => ({ step: task.step, mode: task.mode, persona: task.persona, blocked_by: task.blocked_by, check: task.check });
 
 test('a workspace done through 07 ends with the final balance pass blocked by the contracts merge', (t) => {

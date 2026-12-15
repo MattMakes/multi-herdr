@@ -33,7 +33,7 @@ This skill gives the director a catalogue to choose from and gives the animator 
 4. Give each style 1 key frame in `qa/directions/` as usual. A style is judged on a still before anyone animates it.
 5. After the pick, copy the chosen block into the top of `MOTION.md`, or ask the animator that owns `MOTION.md` to do so.
 
-The `Renderer` line tells the orchestrator which seat builds the scenes: `video-animator` for `html`, `video-3d-animator` for `webgl`, `blender-cinematographer` for `blender`, `video-math-animator` for `manim`, `video-illustrator` for the painterly and hand-drawn styles.
+The `Renderer` line tells the orchestrator which seat builds the scenes: `video-animator` for `html`, `video-3d-animator` for `webgl`, `blender-cinematographer` for `blender`, `video-math-animator` for `manim`, `video-illustrator` for the painterly and hand-drawn styles. These names are teammates of the horch roster, not skills: `horch teammates` lists them, and each one is a file in the `teammates/` folder of horch.
 
 ## How the animator uses it
 
@@ -44,16 +44,18 @@ The `Renderer` line tells the orchestrator which seat builds the scenes: `video-
 
 ## Rules that hold for every style
 
+The hook and hero numbers below are style targets inside the plan gates of `video-storyboard`, not a second copy of them. The gates `hook_window` (3.0 s) and `hero` (30 to 90 %) decide pass or fail. These targets are stricter.
+
 - A hook within 0.5 s. Never more than 0.3 s of empty or black at the start.
 - 1 escalation, and 1 hero moment at 60 to 75 % of the runtime.
-- The end frame holds 0.8 to 1.2 s with a small living motion.
+- The end frame holds 0.8 to 1.2 s with a small living motion. A launch, teaser or update film ends on an end card that holds 2 to 3 s instead (`references/launch-film.md`, section "The end"). No plan gate sets the end hold, so these 2 ranges are the limits. Text on the end frame must also pass the `read_hold` gate, and that gate wins over both ranges.
 - 1 cue sheet feeds picture and sound: `timeline.json` with `audio/beats.json` and `audio/sync-sheet.json`.
 - Final-frame checks: no fallback font, nothing clipped at an edge, no shimmer on thin lines, no banding in gradients (add 3 to 5 % noise), no black frame.
-- Assets are the brand's own, or free to use with their terms recorded. Invented brands only in a sample.
+- Assets are the brand's own, or free to use with their terms recorded in `CREDITS.md` at the project root: 1 line per asset with its source, licence and author. `sound-sourcing` writes the sound lines of the same file. Invented brands only in a sample.
 
 ## The launch-film form
 
-`references/launch-film.md` holds the form: the spine sentence, acts, type beats and product beats, the bar grid, the carried element with its handover kinds, the reading holds and the pacing limits. Use it for a launch film, a teaser, a feature update and a logo sting. The storyboard rules and plan gates of `video-storyboard` still apply; where a number here differs from a plan gate, the plan gate wins.
+`references/launch-film.md` holds the form: the spine sentence, acts, type beats and product beats, the bar grid, the carried element with its handover kinds, the reading holds and the pacing limits. Use it for a launch film, a teaser, a feature update and a logo sting. The storyboard rules and plan gates of `video-storyboard` still apply; where a number here differs from a plan gate, the plan gate wins. The gates that touch this form are `hook_window`, `scene_duration`, `read_hold`, `hero` and `format`.
 
 ## Scoring a style
 
@@ -64,3 +66,5 @@ The critic's rubric in `video-qa` owns the verdict. For a style, add these 3 que
 3. Is anything generic? A part that could sit in any film is a fault. Name it and replace it.
 
 A score scale for self-notes: 5 is student work, 7 is professional, 8 is agency work, 9 is award level. Aim for 8. Write every fix as timecode, what is seen, why it hurts, and how to change it in numbers.
+
+A self-score below 8 fails the self-check. Make the written fixes, render the stills again and score again. After 2 rounds still below 8, hand off with the score and each open fix written down. The critic of `video-qa` then gives the verdict.

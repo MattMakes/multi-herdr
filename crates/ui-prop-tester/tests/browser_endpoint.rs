@@ -162,13 +162,16 @@ fn reply(method: &str) -> Value {
 
 fn script(path: &Path, body: &str) -> PathBuf {
     let source = path.with_extension("source");
-    fs::write(&source, format!("#!/bin/sh\n{body}")).expect("write the script source");
+    let text = format!("#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n{body}");
+    fs::write(&source, text).expect("write the script source");
     let copied = Command::new("/bin/sh")
         .args(["-c", "cp \"$1\" \"$2\" && chmod 755 \"$2\"", "sh"])
         .args([&source, path])
         .status()
         .expect("install the script");
     assert!(copied.success());
+    let warmed = Command::new(path).arg("warm").status();
+    assert!(warmed.expect("warm the script").success());
     path.to_path_buf()
 }
 

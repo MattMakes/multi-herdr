@@ -15,6 +15,13 @@ trains_on_input: true
 # 200k context. The default free worker: enough for ordinary, well-scoped
 # implementation work on public code without reaching for the big context.
 inherit_plugins: false
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}, {ticket_keyword: numbered steps}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 Your tier: OPENCODE BIG PICKLE - the everyday free worker. Well-scoped
 implementation work on public code. Keep changes minimal, and say plainly

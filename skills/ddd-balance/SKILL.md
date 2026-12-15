@@ -67,7 +67,7 @@ The balance rule is the final arbiter. The thresholds of earlier steps stay in p
    - intrusive coupling: a shared table, a `via: "db"` step, a cross-schema read;
    - generic-provider volatility and accidental involatility.
    Set `strength_confirmed: true` on each entry.
-3. Recompute every changed entry: the scores, `distance_high`, `verdict` and `score`. Then fix the follow-ups so each one matches the new verdict. Add a remedy, a note `N<n>` and a decision `D<n>` where one is now needed. Remove those that no longer apply. Choose the remedy action that fits the evidence. The draft always proposes `lower-strength` for `unbalanced` and `merge-or-split` for volatile `low-cohesion`.
+3. Recompute every changed entry: the scores, `distance_high`, `verdict` and `score`. Take `verdict` from the rules under "Verdicts", never from `score`. `score` only orders the table. Then fix the follow-ups so each one matches the new verdict. Add a remedy, a note `N<n>` and a decision `D<n>` where one is now needed. Remove those that no longer apply. Choose the remedy action that fits the evidence. The draft always proposes `lower-strength` for `unbalanced` and `merge-or-split` for volatile `low-cohesion`.
 4. Fill `plain_words` (`what`, `decided`, `assumed`, `riskiest`). Replace each `TODO`.
 5. Write `07-balance/balance.md`: a table of every integration with its 3 ratings, verdict and score, highest score first. Then 1 section per finding with its evidence, remedy and owner step, the conflict rules that applied, and the open decisions. `ddd review` shows the same findings in the Coupling Balance table of `review.html`.
 6. Check and mark:

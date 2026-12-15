@@ -14,7 +14,7 @@ Build a distinctive, conversion-aware landing page end to end: brief, message, s
 - A hero section, a website banner, or a social or ad banner that belongs to the same campaign.
 - A review of someone else's landing page. Run steps 1, 8 and 9 only.
 
-Not for dashboards, app screens, multi-step forms or docs sites. Say so and apply only the parts that fit.
+Not for dashboards, app screens, multi-step forms or docs sites. Say so, run steps 1, 2, 4, 6, 8 and 9 only, and name the skipped steps in the report.
 
 ## Inputs
 
@@ -32,7 +32,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`. For p
 3. **Choose the page pattern and section order.** Load `references/sections.md`. Pick 1 page pattern; map each section to a job (hook, proof, explain, handle objection, convert). Check: every section has a job; no 2 sections have the same job; the page has at least 4 different layout families.
 4. **Write the copy.** Load `references/copy.md`. Write every visible string before you style anything. Check: the copy self-audit in `copy.md` passes; zero invented numbers, names or logos remain without a `TODO` marker.
 5. **Direct the hero and banners.** Load `references/hero.md`. Pick a hero paradigm and a real visual (supplied asset, generated image, real product UI, or a labeled placeholder slot with the exact aspect ratio). Check: the hero fits the first viewport at 390 px and 1440 px with the CTA visible.
-6. **Build mobile first.** Use the project's stack. Set design tokens once (color, type scale, spacing, radius). Declare the below-768 px layout for every multi-column section. Load `references/performance-budget.md` before you add images, fonts, video or scripts. Check: the page renders with no console errors and no horizontal scroll at 320 px.
+6. **Build mobile first.** Use the project's stack. Set design tokens once (color, type scale, spacing, radius). Declare the below-768 px layout for every multi-column section. Load `references/performance-budget.md` before you add images, fonts, video or scripts. Check: the page renders with no console errors and no horizontal scroll at 320 px. For one self-contained `index.html`, also measure its weight now: `gzip -c index.html | wc -c` plus each asset it loads, against the first-load budget in `performance-budget.md`.
 7. **Add motion last, if at all.** One orchestrated entrance or one scroll device beats many small effects. Native CSS is the first choice (guide `ui-behaviors/motion`); if the `motion-gsap` skill is available, use it for scroll work that CSS cannot do. Check: every animation has a one-sentence reason, uses only `transform` and `opacity` (exception: open and close to content size, guide `css/animate-to-intrinsic-sizes`), and stops under `prefers-reduced-motion: reduce`.
 8. **Run the review loop.** Load `references/review-loop.md`. Screenshot at 390, 768 and 1440 px, score against the rubric, fix, and repeat until no item fails (at most 3 rounds, then report what remains). Check: the final screenshots and the scored rubric exist.
 9. **Report.** Give the file paths, the screenshot paths, the rubric result, the measured budgets, and the list of placeholders and facts that the owner must supply.

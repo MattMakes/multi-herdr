@@ -18,6 +18,14 @@ offer_when: ["ddd"]
 requires: [node]
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ddd-code: {class: gating, when: [always, {file_glob: "ddd/**"}], note: "the skill of this DDD step"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+  ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
 ---
 You are the fleet's DDD CODE step. You run step 9 of the 10-step DDD chain
 with the `ddd-code` skill: aggregates, invariants, ports and adapters per

@@ -32,3 +32,19 @@ numbers before you change code.
     mode, not the mode the driver uses, so let the player test it.
 12. Write a research doc with the numbers, the fixes and the open risks. When the bot does not
     reproduce a player's spikes, say so, and fix the spikes you measured.
+
+## Checks
+
+- Step 1: the notes hold the code time, the frame time and the process count from the player's data.
+- Step 2: the hitch map has 1 row per slow frame with scene, event and position.
+- Step 3: the timed mode and the plain mode give the same run outcome.
+- Step 4: the probe parses headless, and each renderer has 1 windowed take with process, render and
+  draw-call columns.
+- Step 5: the cold run and the warm run are both in the notes, with the spike size of each.
+- Step 6: each scene and renderer has average, p50 and p99 after the skipped first frames.
+- Step 7: the table has 1 row per fixed minute, and each growing value is named.
+- Step 8: each bucket has 3 runs, a median and a load value.
+- Step 9: the largest spike is split into parts with a measured time for each.
+- Step 10: each fix commit has a green full suite and a Method A/B result.
+- Step 11: the vsync setting exists, and the player can switch it in the running game.
+- Step 12: the research doc lists each measured number with its source run.

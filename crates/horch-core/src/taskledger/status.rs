@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::exeid::{exe_identity, ExeIdentity};
 
-use super::model::{TaskStatus, WorktreeStatus};
+use super::model::{SkillStepReport, TaskStatus, WorktreeStatus};
 use super::runs::Run;
 use super::sql_words;
 use super::store::optional;
@@ -657,6 +657,33 @@ pub fn events(conn: &Connection, column: &str, id: &str) -> Result<Vec<EventLine
                 text,
             })
         })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub(crate) const SKILL_STEP_COLUMNS: &str =
+    "task_id, attempt, worker_id, persona, skill_id, step_id, status, note, recorded_at";
+
+pub(crate) fn skill_step_row(r: &Row<'_>) -> rusqlite::Result<SkillStepReport> {
+    Ok(SkillStepReport {
+        task_id: r.get("task_id")?,
+        attempt: r.get("attempt")?,
+        worker_id: r.get("worker_id")?,
+        persona: r.get("persona")?,
+        skill_id: r.get("skill_id")?,
+        step_id: r.get("step_id")?,
+        status: r.get("status")?,
+        note: r.get("note")?,
+        recorded_at: r.get("recorded_at")?,
+    })
+}
+
+pub fn list_skill_steps(conn: &Connection, task_id: &str) -> Result<Vec<SkillStepReport>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SKILL_STEP_COLUMNS} FROM skill_steps WHERE task_id = ?1 ORDER BY id"
+    ))?;
+    let rows = stmt
+        .query_map([task_id], skill_step_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }

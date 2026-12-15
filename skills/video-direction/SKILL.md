@@ -26,13 +26,21 @@ Apply the phone framing, proof, hero, and brand intro rules in
    token file, or brand colors in the product's CSS. Reuse them (see
    "Reuse existing tokens").
 4. Read `Format` from `PRODUCTION.md`: `short` or `long`. Write `BRIEF.md`.
+   When `PRODUCTION.md` is missing or has no `Format:` line, do not guess:
+   send `QUESTION:` to the orchestrator with the target length and your
+   recommended format, and stop before step 5. Steps 1 to 3 do not need it.
 5. Pick 1 archetype from `references/archetypes.md`. Its format label must
    match `Format`. Its duration range must contain the target duration.
 6. Write 3 directions and render 1 key frame for each (see "Three
-   directions"). Send them to the orchestrator and stop. The orchestrator
-   or the operator picks 1. Write the pick as a `chosen:` line.
+   directions"). Send them to the orchestrator with `horch tell
+   orchestrator` and end your turn. The orchestrator or the operator picks
+   1. The pick arrives as a message from the orchestrator; that message
+   resumes you at step 7. Until it arrives, do not pick, do not poll and do
+   not start step 7. Write the pick as a `chosen:` line.
 7. Write the rest of `DIRECTION.md` for the chosen direction.
-8. Check every number in the "Direction checklist" below. Fix a value
+8. Apply `references/phone-framing.md` to the planned shots and the brand
+   intro (see "Phone framing and brand intro").
+9. Check every number in the "Direction checklist" below. Fix a value
    that fails before you hand off.
 
 ## BRIEF.md
@@ -129,6 +137,8 @@ omit the first line, which lets 1 dedicated Chrome run at a time. Open each
 PNG and look at it before you send it. The sections below describe the
 chosen direction only.
 
+Write the Palette, Typography, Motion grammar and Audio mood sections of the chosen direction from `references/direction-tokens.md`. Each has hard numbers that the checklist below repeats.
+
 ### Archetype and beats
 
 Name the archetype and copy its beat list with times scaled to the
@@ -137,66 +147,23 @@ first 3 s in 1 sentence: what moves, and what headline text lands. For
 `long`: state the cold open and the first 30 s in 1 sentence each: what
 moves, and how the first 30 s prove the promise of the title.
 
-### Palette
+### Phone framing and brand intro
 
-- 5 colors or fewer, each as a hex value with a role: `background`,
-  `surface`, `text`, `accent`, `signal` (success or alert). Fewer is
-  better.
-- Every text-on-background pair the video uses must reach a WCAG AA
-  contrast ratio of 4.5:1 or more. Write the ratio next to each pair, for
-  example `text #F5F5F2 on background #111318 = 17.0:1`.
-- Compute the ratio with WCAG relative luminance:
-  `L = 0.2126 R + 0.7152 G + 0.0722 B` on linearized channels, and
-  `ratio = (L_light + 0.05) / (L_dark + 0.05)`.
-- Captions sit on a scrim (a dark band at 60% to 80% opacity) when the
-  plate behind them is busy. Give the scrim color and opacity.
-- A dark first frame looks like a broken video in a feed. Start on a lit
-  frame unless the archetype needs a dark open. Then the storyboard sets
-  `meta.allow_dark_intro: true`.
+Write a `## Phone framing` section in `DIRECTION.md` from
+`references/phone-framing.md`:
 
-### Typography
+- For each planned shot: the expected subject width at 1080p (100 px or
+  more), the smallest important label in a 360 px-high view (10 px or
+  more, or a planned `1.5` to `1.6` push-in), and the hero hold after the
+  payoff (2 s to 2.5 s).
+- The total menu and UI footage, scaled from 8 s per 80 s of film.
+- `Brand intro:` the path of the approved intro (5 s to 6 s), or `needed`.
+  When it is `needed`, name it as its own unit in the hand-off, so the
+  orchestrator iterates it with the operator before episode production.
+  A short opens on content: write `Brand intro: none (short)`.
 
-- 2 font families or fewer: 1 display family for headlines, 1 text family
-  for captions and labels. A monospace family for code counts as 1 of the
-  2 unless it is the product's own UI in a capture.
-- Sizes at `1080p` (the short side of the frame is 1080 px):
-  headline 64 px or more, body and captions 36 px or more, labels 36 px
-  or more. Scale linearly for other heights.
-- Give weight, line height and letter spacing for each level.
-- Fonts must be local files or system fonts. Give the file path or the
-  system name. No runtime font download.
-- All on-screen text (captions, labels, titles, cards) renders in Chrome
-  as HTML and is composited as frames. The local ffmpeg has no text
-  filter, so name fonts Chrome can load.
-
-### Motion grammar
-
-- 2 easing curves or fewer for the whole video. Name each with its
-  cubic-bezier values and its use, for example
-  `enter: cubic-bezier(0.16, 1, 0.3, 1)` for things that arrive and
-  `move: cubic-bezier(0.65, 0, 0.35, 1)` for things that travel.
-- Scene transitions last 250 ms to 450 ms. Pick 1 default and at most 2
-  other transition types.
-- Element entrances: 200 ms to 600 ms. Stagger related elements by 40 ms
-  to 80 ms.
-- Hold every text element long enough to read, after it settles: 1.0 s plus
-  0.3 s for each word, and never under 1.5 s. The plan gate checks it.
-- Cursor motion in captures follows the `move` curve. No teleporting
-  cursor.
-- State what never moves (logo position, caption band) so the eye has an
-  anchor.
-
-### Audio mood
-
-| Token | Rule |
-|---|---|
-| `bpm` | 1 tempo, for example `112`. Scene cuts snap to its beat grid. |
-| `key` | 1 musical key, for example `D minor`, for any generated bed or stingers. |
-| `voice_persona` | `short` only. `long` has no voice-over: write `none`. Age range, pace, tone and 1 sentence of what it is not ("not a radio announcer"). |
-| `voice_wpm` | `short` only. 130 to 160 WPM. The plan checker rejects more than 2.7 words/s. |
-| `lufs_target` | `-14` LUFS integrated for the final mix. Narration sits 8 dB to 12 dB above the music bed. |
-| `sfx` | The sound for clicks, key presses, reveals and transitions. Quiet, short, consistent. |
-| `sound_off` | What carries the story with no sound (captions, on-screen text). `short`: assume a feed plays muted. `long`: captions carry the story, and game or product audio and music play under them. |
+The storyboard gate, the capture sidecar gate and the critic measure these
+values later. This section is the plan they measure against.
 
 ## Reuse existing tokens
 
@@ -233,10 +200,13 @@ under "Checks".
 - [ ] `long`: the cold open and the first 30 s are described: what moves and how they prove the title's promise.
 - [ ] 3 directions, exactly 1 with depth, each with a key frame PNG and a palette source. 1 `chosen:` line.
 - [ ] `BRIEF.md` has a `Loaded notes:` line.
+- [ ] `## Phone framing` gives each shot's subject width (100 px or more at 1080p), smallest label (10 px or more at 360 px high, or a push-in), the menu and UI total, the hero hold of 2 s to 2.5 s, and a `Brand intro:` line.
 
 ## Hand-off
 
-Send the storyboard phase the paths of `BRIEF.md` and `DIRECTION.md`, the
-archetype name, and any open risk (a product feature that is not ready
-to capture, a missing brand file). Do not write `timeline.json`. That
+Send the hand-off to the orchestrator with `horch tell orchestrator`. The
+orchestrator holds the pick and queues the storyboard phase
+(`video-storyboard`). Send the paths of `BRIEF.md` and `DIRECTION.md`, the
+archetype name, a brand intro marked `needed`, and any open risk (a product
+feature that is not ready to capture, a missing brand file). Do not write `timeline.json`. That
 belongs to `video-storyboard`.

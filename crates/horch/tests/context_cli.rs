@@ -103,6 +103,10 @@ impl World {
         let out = self.horch(args, env);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "horch {args:?}: {stderr}");
+        let clock_notice = "horch: HORCH_NOW is set\n";
+        let fixed_clock = env.iter().any(|(key, _)| *key == "HORCH_NOW");
+        assert_eq!(stderr.contains(clock_notice), fixed_clock, "{stderr}");
+        let stderr = stderr.replacen(clock_notice, "", 1);
         assert!(
             stderr.is_empty()
                 || stderr
@@ -176,7 +180,8 @@ Write ai_docs/handoffs/sonnet-1-whats-next.md with the horch:handoff skill. \
 Then run: horch note \"handoff: ai_docs/handoffs/sonnet-1-whats-next.md\". \
 Then send: horch tell orchestrator \"[sonnet-1] NOTE: COMPACT-READY ai_docs/handoffs/sonnet-1-whats-next.md\". \
 Then end your turn. If DONE WHEN is met, run horch ledger finish, then horch ledger done (or horch done) instead.\n";
-    let me = [("HORCH_RECORD_ID", "rec-s1")];
+    let now = ("HORCH_NOW", "2026-12-01T10:00:00Z");
+    let me = [("HORCH_RECORD_ID", "rec-s1"), now];
     assert_eq!(w.stdout(&["note", "step 1 done"], &me), warning);
     let handoff = "handoff: ai_docs/handoffs/sonnet-1-whats-next.md";
     let handoff_out = w.horch(&["note", handoff], &me);
@@ -184,7 +189,7 @@ Then end your turn. If DONE WHEN is met, run horch ledger finish, then horch led
     assert_eq!(handoff_out.stdout, b"", "1 warning per cycle");
     assert_eq!(
         String::from_utf8(handoff_out.stderr).unwrap(),
-        "horch note: context follow-up: not inside a herdr pane or a Herdr app terminal (HERDR_PANE_ID and HC_TERMINAL_ID are unset) and HORCH_WORKSPACE_ID is not set\n"
+        "horch: HORCH_NOW is set\nhorch note: context follow-up: not inside a herdr pane or a Herdr app terminal (HERDR_PANE_ID and HC_TERMINAL_ID are unset) and HORCH_WORKSPACE_ID is not set\n"
     );
     let history = w.history("rec-s1");
     let notes: Vec<&str> = history
@@ -200,7 +205,7 @@ Then end your turn. If DONE WHEN is met, run horch ledger finish, then horch led
         .collect();
     assert_eq!(warned, ["tokens 311225 threshold 300000"]);
 
-    let requested = w.stdout(&["context", "--over"], &[]);
+    let requested = w.stdout(&["context", "--over"], &[now]);
     let row = requested
         .lines()
         .find(|l| l.starts_with("sonnet-1 "))

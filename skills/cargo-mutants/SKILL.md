@@ -59,7 +59,7 @@ Two more limits that cause false results:
 
 3. **Know which tests run.** By default only the tests of the mutated package run. If the tests that check a crate live in another crate, add `--test-workspace=true` or `--test-package <name>`, or the survivors are false.
 
-4. **Run with few jobs.** `-j 2` or `-j 3` to start. Each job has its own build directory of several GB, and too many jobs cause false timeouts. On a shared machine, ask what the limit is.
+4. **Run with few jobs, in a safe place.** The tests run mutated code (see Cautions). Before the run, check that the tests in scope write only under their own temp directories, and that `env | cut -d= -f1 | grep -iE 'token|secret|password|credential|api_key'` lists no real credential. Then run with `-j 2` or `-j 3` to start. Each job has its own build directory of several GB, and too many jobs cause false timeouts. On a shared machine, ask what the limit is. Check: no test in scope writes outside a temp directory, and no real credential is in the environment.
 
 5. **Read the results.** They are in `mutants.out/`: `missed.txt`, `caught.txt`, `timeout.txt`, `unviable.txt`, a log per mutant in `logs/`, and `outcomes.json`.
    - **caught**: a test failed. Open the log for any kill you rely on: a kill by panic is not a check (see `test-oracle-audit`).
@@ -69,6 +69,7 @@ Two more limits that cause false results:
    Read `missed.txt` by function, strongest mutation first: a missed "replace the body with a default" matters more than a missed operator swap.
 
 6. **Iterate, then confirm.** While you add tests, `--iterate` skips mutants that were caught before. Finish with one run without it. Check: the final numbers come from a full run of the scope.
+   An `--in-diff` run is enough to review 1 change. Run the whole file, crate or workspace scope, not a diff, when you report how strong the tests of that scope are, and after a change to shared test helpers or fixtures, because that can weaken tests far from the diff.
 
 7. **Report** the command, the tool version, and the counts of caught, missed, unviable and timeout, then one line per missed mutant with its class. Do not report a percentage alone.
 

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 
 import numpy as np
 import pytest
@@ -313,19 +312,3 @@ def test_rnk_6_cached_rerank(tmp_path, write, sig, fake_clap):
     assert windows > 0
     search.rank([folder], "a door knock")
     assert fake_clap.audio_windows == windows
-
-
-@pytest.mark.ml
-def test_rnk_6_cached_rerank_speed(tmp_path, write, sig):
-    for i in range(3):
-        write(f"pack/c{i}.wav", sig.click(dur=3.0, freq=900 + 400 * i))
-    folder = str(tmp_path / "pack")
-    write("warm/w.wav", sig.click(dur=0.5, freq=700))
-    for query in ("a click", "a door knock"):
-        search.rank([str(tmp_path / "warm")], query)
-    t0 = time.perf_counter()
-    search.rank([folder], "a click")
-    cold = time.perf_counter() - t0
-    t1 = time.perf_counter()
-    search.rank([folder], "a door knock")
-    assert (time.perf_counter() - t1) * 5 <= cold

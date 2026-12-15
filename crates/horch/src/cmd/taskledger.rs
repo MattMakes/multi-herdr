@@ -13,8 +13,8 @@ use horch_core::taskledger::git::Git;
 use horch_core::taskledger::import;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{
-    Actor, EventKind, ProgressSource, StepName, TaskKind, WorkerKind, WorkerStatus, WorktreeMode,
-    WorktreeStatus,
+    Actor, EventKind, ProgressSource, SkillStepReport, SkillStepStatus, StepName, TaskKind,
+    WorkerKind, WorkerStatus, WorktreeMode, WorktreeStatus,
 };
 use horch_core::taskledger::model::{FindingStatus, StopRequester, VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::runs::{self, NewRun, Run};
@@ -28,6 +28,11 @@ use horch_core::taskledger::{self, Store};
 use super::sessionscmd::LegacyCommand;
 use super::taskledger_broker::{CommitArgs, ResolvedArgs};
 use crate::output;
+use horch::project::project_facts;
+use horch_core::skill_graph::render::render_trigger_list;
+use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
+use horch_core::skill_graph::search::Searcher;
+use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 
 pub const EXIT_NOT_COMPLETE: u8 = 1;
 
@@ -208,6 +213,20 @@ pub enum LedgerCommand {
     Progress { text: String },
     /// (worker) Record a note; it counts as progress.
     Note { text: String },
+    /// (worker) Report 1 step of a skill: done, skipped or blocked. It counts
+    /// as progress. A later report of the same step replaces the earlier one.
+    Step {
+        /// The skill id; a `horch:` prefix is allowed.
+        skill: String,
+        /// A step or topic id from the skill's logic graph.
+        step_id: String,
+        #[arg(long, default_value = "done")]
+        status: String,
+        #[arg(long)]
+        note: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Stop 1 worker by the PIDs and pane its row records. Takes only a
     /// worker id or role: never a PID, a name or a pattern.
     Stop {
@@ -645,6 +664,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Handoff { .. }
             | C::Progress { .. }
             | C::Note { .. }
+            | C::Step { .. }
     ) {
         Group::Worker
     } else {
@@ -830,7 +850,123 @@ fn worker_side_cmd(
     if let LedgerCommand::Note { text } = command {
         return progress(ctx, EventKind::Note, &text);
     }
+    if let LedgerCommand::Step {
+        skill,
+        step_id,
+        status,
+        note,
+        json: as_json,
+    } = command
+    {
+        let report = StepReport {
+            skill,
+            step_id,
+            status,
+            note,
+        };
+        return step_cmd(ctx, &mut store, &report, as_json);
+    }
     unreachable!("not a worker command")
+}
+
+struct StepReport {
+    skill: String,
+    step_id: String,
+    status: String,
+    note: Option<String>,
+}
+
+#[derive(Debug)]
+enum StepRefusal {
+    UnknownSkill {
+        skill: String,
+    },
+    UnknownStep {
+        skill: String,
+        step: String,
+        valid: Vec<String>,
+    },
+}
+
+impl std::fmt::Display for StepRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StepRefusal::UnknownSkill { skill } => write!(
+                f,
+                "'{skill}' is not in the skill catalog; list skills with horch skills"
+            ),
+            StepRefusal::UnknownStep { skill, step, valid } => write!(
+                f,
+                "'{step}' is not a step or topic of skill '{skill}'; valid ids: {}",
+                valid.join(", ")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for StepRefusal {}
+
+fn graph_ids(
+    catalog: &SkillCatalog,
+    entry: &horch_core::skills::catalog::CatalogEntry,
+) -> Result<Option<Vec<String>>> {
+    let skill = entry.id.as_str();
+    let Some(found) = horch_core::skill_graph::logic_of(catalog, skill)
+        .with_context(|| format!("run horch skills graph check for skill '{skill}'"))?
+    else {
+        return Ok(None);
+    };
+    let logic = &found.logic;
+    let steps = logic.steps().map(|s| s.id.clone());
+    let topics = logic.topics.iter().map(|t| t.id.clone());
+    Ok(Some(steps.chain(topics).collect()))
+}
+
+fn checked_skill(catalog: &SkillCatalog, skill: &str, step: &str) -> Result<String> {
+    let skill = skill.strip_prefix("horch:").unwrap_or(skill);
+    let Some(entry) = catalog.lookup(skill) else {
+        return Err(StepRefusal::UnknownSkill {
+            skill: skill.to_string(),
+        }
+        .into());
+    };
+    match graph_ids(catalog, entry)? {
+        Some(valid) if !valid.iter().any(|id| id == step) => Err(StepRefusal::UnknownStep {
+            skill: skill.to_string(),
+            step: step.to_string(),
+            valid,
+        }
+        .into()),
+        _ => Ok(skill.to_string()),
+    }
+}
+
+fn step_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    report: &StepReport,
+    as_json: bool,
+) -> Result<ExitCode> {
+    let wid = worker_id(ctx)?;
+    let status = SkillStepStatus::parse(&report.status)?;
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let skill_id = checked_skill(&catalog, &report.skill, &report.step_id)?;
+    let step = tasks::NewSkillStep {
+        skill_id: &skill_id,
+        step_id: &report.step_id,
+        status,
+        note: report.note.as_deref(),
+    };
+    let saved = store.immediate(|tx| tasks::record_skill_step(tx, &wid, &step))?;
+    if as_json {
+        json(&saved)?;
+    } else {
+        output::println(&format!(
+            "Recorded step {} {}: {} (attempt {}).",
+            saved.skill_id, saved.step_id, saved.status, saved.attempt
+        ));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn done_exit(ctx: &RuntimeContext, summary: &str, unlanded: Option<&str>) -> Result<ExitCode> {
@@ -1590,6 +1726,7 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
     let events = status::events(conn, "task_id", &t.task_id)?;
     let attempts = workers::attempts_at(conn, &t.task_id)?;
     let blockers = tasks::blockers(conn, &t.task_id)?;
+    let skill_steps = status::list_skill_steps(conn, &t.task_id)?;
     if as_json {
         let own = tasks::files(
             conn,
@@ -1599,12 +1736,27 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
         json(&serde_json::json!({
             "task": t, "events": events, "attempts": attempts,
             "blocked_by": blockers.iter().map(|b| b.short()).collect::<Vec<_>>(),
-            "own": own,
+            "own": own, "skill_steps": skill_steps,
         }))?;
     } else {
         print_task(t, &blockers, &attempts, &events);
+        print_skill_steps(&skill_steps);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_skill_steps(steps: &[SkillStepReport]) {
+    for s in steps {
+        let note = s
+            .note
+            .as_deref()
+            .map(|n| format!(" ({n})"))
+            .unwrap_or_default();
+        output::println(&format!(
+            "Step {} {}: {}{note}. Attempt {}, {}.",
+            s.skill_id, s.step_id, s.status, s.attempt, s.recorded_at
+        ));
+    }
 }
 
 fn print_task(
@@ -2452,7 +2604,8 @@ fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> Result<ExitC
         json(&outcome)?;
         return Ok(ExitCode::SUCCESS);
     }
-    print_claim(ctx, outcome)
+    let persona = workers::get(store.conn(), &wid)?.persona;
+    print_claim(ctx, outcome, persona.as_deref())
 }
 
 fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
@@ -2465,7 +2618,11 @@ fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<Cla
     })
 }
 
-fn print_claim(ctx: &RuntimeContext, outcome: ClaimOutcome) -> Result<ExitCode> {
+fn print_claim(
+    ctx: &RuntimeContext,
+    outcome: ClaimOutcome,
+    persona: Option<&str>,
+) -> Result<ExitCode> {
     match outcome {
         ClaimOutcome::NoTask { persona, .. } => {
             output::println(&format!(
@@ -2474,7 +2631,7 @@ fn print_claim(ctx: &RuntimeContext, outcome: ClaimOutcome) -> Result<ExitCode> 
             output::println(&format!("horch done \"No task for {persona}.\""));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c));
+            output::print(&render_claim(&c, &claim_delivery(ctx, &c, persona)));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -2879,7 +3036,71 @@ pub(crate) fn add_ticket_skills(
     Ok(())
 }
 
-pub fn render_claim(c: &Claimed) -> String {
+pub struct ClaimDelivery {
+    pub load_first: Vec<String>,
+    pub load_first_failure: Option<String>,
+    pub triggers: String,
+}
+
+impl ClaimDelivery {
+    pub fn ticket_skills_only(c: &Claimed) -> ClaimDelivery {
+        ClaimDelivery {
+            load_first: c.task.skills.clone(),
+            load_first_failure: None,
+            triggers: String::new(),
+        }
+    }
+}
+
+fn claim_delivery(ctx: &RuntimeContext, c: &Claimed, persona: Option<&str>) -> ClaimDelivery {
+    match graph_delivery(ctx, c, persona) {
+        Ok(delivery) => delivery,
+        Err(e) => {
+            eprintln!("horch ledger claim: NOTE: the skill graph is not available: {e:#}");
+            ClaimDelivery::ticket_skills_only(c)
+        }
+    }
+}
+
+fn graph_delivery(
+    ctx: &RuntimeContext,
+    c: &Claimed,
+    persona: Option<&str>,
+) -> Result<ClaimDelivery> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = super::load_roster_unwarned(ctx, None)?;
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )?;
+    let facts = ctx.paths.project().ok().map(|dir| project_facts(&dir));
+    let snapshot = c.ticket_snapshot.as_deref().unwrap_or_default();
+    let searcher = Searcher::new(&inputs);
+    let resolved = resolve_load_first_skills(
+        &c.task.skills,
+        &c.task.title,
+        snapshot,
+        persona,
+        facts.as_ref(),
+        &searcher,
+    );
+    let triggers = persona
+        .map(|p| render_trigger_list(searcher.graph(), p))
+        .unwrap_or_default();
+    let (load_first, load_first_failure) = match resolved {
+        Ok(skills) => (skills, None),
+        Err(e) => (c.task.skills.clone(), Some(e.to_string())),
+    };
+    Ok(ClaimDelivery {
+        load_first,
+        load_first_failure,
+        triggers,
+    })
+}
+
+pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
+    let load_first = &delivery.load_first;
+    let triggers = delivery.triggers.as_str();
     let t = &c.task;
     let mut out = format!(
         "Claimed {} (attempt {}): {}\n",
@@ -2890,11 +3111,20 @@ pub fn render_claim(c: &Claimed) -> String {
     if let Some(path) = &c.handoff_path {
         out.push_str(&format!("PRIOR WORK: read {path} first\n"));
     }
-    if !t.skills.is_empty() {
+    if !load_first.is_empty() {
         out.push_str(&format!(
             "LOAD FIRST: run horch skills read <id> for each of: {}. Do this before your first edit.\n",
-            t.skills.join(", ")
+            load_first.join(", ")
         ));
+    }
+    if let Some(reason) = &delivery.load_first_failure {
+        out.push_str(&format!(
+            "NOTE: {reason}. LOAD FIRST names only the skills of the ticket.\n"
+        ));
+    }
+    if !triggers.is_empty() {
+        out.push_str("Load a skill when its condition holds:\n");
+        out.push_str(triggers);
     }
     render_ticket(c, &mut out);
     if let Some(p) = &t.phase {
@@ -3137,8 +3367,8 @@ fn record_pids(
 #[cfg(test)]
 mod tests {
     use super::{
-        absolute_ticket_if_missing, finish, handoff_warning, render_claim, tools, ExitCode, Git,
-        LedgerCommand, Run,
+        absolute_ticket_if_missing, finish, handoff_warning, render_claim, tools, ClaimDelivery,
+        ExitCode, Git, LedgerCommand, Run,
     };
     use clap::Subcommand;
     use horch_core::execution::plan::{plan_launch, MintedIds, PlanInputs};
@@ -3312,9 +3542,9 @@ mod tests {
         let (_ctx, _store, mut c) = claimed(dir.path(), &root, None, |t| {
             t.ticket_snapshot = Some("# t\n".into());
         });
-        assert!(!render_claim(&c).contains("PRIOR WORK"));
+        assert!(!render_claim(&c, &ClaimDelivery::ticket_skills_only(&c)).contains("PRIOR WORK"));
         c.handoff_path = Some("/w/ai_docs/handoffs/opus-1-whats-next.md".into());
-        let out = render_claim(&c);
+        let out = render_claim(&c, &ClaimDelivery::ticket_skills_only(&c));
         let prior = out
             .find("PRIOR WORK: read /w/ai_docs/handoffs/opus-1-whats-next.md first\n")
             .expect("the PRIOR WORK line");
@@ -4146,7 +4376,7 @@ mod tests {
             t.task_file = super::ONE_OFF_TICKET.into();
             t.ticket_snapshot = Some("# fix a typo\n".into());
         });
-        let out = render_claim(&c);
+        let out = render_claim(&c, &ClaimDelivery::ticket_skills_only(&c));
         assert!(!out.contains("add-map"), "{out}");
         assert!(out.contains("# fix a typo"), "{out}");
     }

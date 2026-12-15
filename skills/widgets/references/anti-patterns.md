@@ -122,7 +122,7 @@ Toggle ⇒ `SetValueIntent` (its `value: Bool` is set by the system). Button ⇒
 ### `controlWidgetStatusText`
 There is no such modifier. The status modifier is `controlWidgetStatus(_:)`.
 
-### Assuming controls are on macOS/watchOS in 2024
+### Assuming controls exist on macOS/watchOS below version 26
 Controls are iOS 18, but **macOS 26 / watchOS 26**. Gate accordingly.
 
 ### Forgetting to reload controls

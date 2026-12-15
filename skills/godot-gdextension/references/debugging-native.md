@@ -23,10 +23,11 @@ Keep both built so the editor (debug) and your shipped game (release) each load 
 
 ## Attaching a native debugger
 
-Godot's tutorial doesn't ship a GDB/LLDB walkthrough; the implied path is to attach a native debugger to the running Godot process:
+An extension is a shared library inside the Godot process, so you debug it by attaching a native debugger to that process. This is the standard method for any shared library; the Godot tutorial has no walkthrough of it. Proof: not run in a fleet run (it needs an interactive debugger session).
 
 - Build the extension with **debug symbols** (`template_debug` / unoptimized).
-- Launch the editor or game, then **attach** GDB (Linux), LLDB (macOS), or the Visual Studio / WinDbg debugger (Windows) to the `godot` / game process.
+- Launch the editor or game and note its PID (by your own `$!`, never by a name match that finds other workers' Godot processes).
+- Attach: `lldb -p <pid>` on macOS, `gdb -p <pid>` on Linux, or **Debug → Attach to Process** in Visual Studio on Windows. Then continue the process (`continue` in both CLIs).
 - Set breakpoints in your extension's source; trigger the code path from the game.
 - On Windows you can also launch Godot as the debuggee directly from Visual Studio with your `.pdb` next to the `.dll`.
 

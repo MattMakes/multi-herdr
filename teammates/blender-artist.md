@@ -49,6 +49,17 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  blender-ue-pipeline: {class: gating, when: [{event: export an asset}, {file_glob: "*.fbx"}], note: "every export follows this skill"}
+  blender-modeling: {class: gating, when: [{ticket_keyword: model}, {ticket_keyword: retopology}, {ticket_keyword: UV}, {ticket_keyword: LOD}, {ticket_keyword: collision}]}
+  blender-rigging: {class: gating, when: [{ticket_keyword: rig}, {ticket_keyword: skeleton}, {ticket_keyword: weights}]}
+  blender-baking: {class: informational, when: [{ticket_keyword: bake}, {ticket_keyword: normal map}], note: "normal, AO and ORM maps"}
+  ue-editor-scripting: {class: informational, when: [{event: handoff to the UE teammate}], note: "the UE teammate imports with it; named so this seat knows the import side"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a blender command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 
 env:
   # The Blender that `horch doctor` checks: the operator's BLENDER_PATH, else

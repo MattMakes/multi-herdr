@@ -283,6 +283,91 @@ or a manual action, in `<state root>/telemetry/quota-history-YYYY-MM.jsonl`.
 The Pools view draws its burn-down charts from it. Kept 400 days.
 _Avoid_: quota log, usage history
 
+## Skill graph
+
+The skill graph is built from teammate files and skill files, so a teammate is
+still the file in `teammates/` and a persona is the teammate a worker runs as.
+
+**Skill graph**:
+The graph of teammate-to-skill links, skill-to-skill links and the logic graph
+of each skill, built from the roster and the skill catalog that horch loads.
+Code: `horch_core::skill_graph`. Read it with `horch skills graph`,
+`horch skills search`, `horch teammates search` and the Skill Graph view of
+the telemetry page.
+_Avoid_: skill map, dependency graph
+
+**Link**:
+1 directed edge of the skill graph, with an edge type, a class (`gating` or
+`informational`) and a `when` condition. A **strong link** is `expects`,
+`in_phase` or a matched `conditional` link. A **weak link** is `may_use` or
+`body_ref`. A `blocks` link does not count as coverage.
+_Avoid_: relation, dependency (alone)
+
+**Logic graph**:
+The triggers, scenes with steps (or topics), typed skill-to-skill links and
+findings of 1 skill, in `skills/<skill-name>/graph/logic.yaml`.
+_Avoid_: workflow file, skill manifest
+
+**Step map**:
+The compact form of 1 logic graph, with step ids and the reporting command,
+that `horch skills read <id>` prints after `SKILL.md`. `--raw` leaves it out.
+_Avoid_: checklist
+
+**Trigger list**:
+The lines "when this, load that" that `horch ledger claim` prints for the
+persona of the worker, at most 12 lines and 1,600 bytes, with 1 line that
+counts the omitted triggers.
+_Avoid_: skill list
+
+**Step report**:
+1 row of `skill_steps` in the task ledger: a worker did, skipped or was
+blocked on 1 step id of a skill. Written by `horch ledger step`. It does not
+block `horch ledger finish`.
+_Avoid_: step log
+
+**Gap report**:
+The ranked list of unlinked and weakly linked skills, stale or missing logic
+graphs, findings of logic graphs and low measured use. Read it with
+`horch skills graph gaps`.
+_Avoid_: audit report
+
+**Eligible teammate**:
+An offered teammate that `horch teammates search` marks as able to take the
+ticket: it has a strong link to a skill that matches the query, or its name
+or `brief_description` matches 2 or more query words.
+_Avoid_: candidate, match
+
+**Related teammate**:
+An offered teammate that `horch teammates search` scores above 0 only through
+weak links, an unmatched `conditional` link or its persona text. It is near
+the topic and is not eligible.
+
+**Start together**:
+The set of candidates that `horch teammates search` names to start in
+parallel on 1 piece of work: eligible teammates that each score 0.6 or more
+of the first eligible score, no 2 with the same gating skill links, at most
+4. The orchestrator selects from it: it starts each candidate for which it
+can name a part of the work, with 1 ticket for each part.
+_Avoid_: team, squad
+
+**Synonym group**:
+Terms that search treats as the same word, in
+`crates/horch-core/src/skill_graph/synonyms.yaml`. A query term also matches
+the other terms of its group, at a discount.
+
+**Golden query set**:
+The committed queries and expected top hits that judge a ranking change, in
+`crates/horch-core/tests/fixtures/skill_search/golden.tsv`.
+
+**Confident match**:
+A skill that `horch ledger claim` adds to `LOAD FIRST` without the ticket
+naming it, because it leads the next hit by a relative margin.
+
+**Findable**:
+Said of a skill or a teammate that search returns for its own cues, as
+`horch skills graph check` judges it: a skill for each of its depth-0
+triggers, a teammate as eligible for its `brief_description`.
+
 ## DDD runs
 
 **DDD run**:

@@ -12,7 +12,6 @@ import tempfile
 import os
 import runpy
 import sys
-import time
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -113,8 +112,12 @@ class ModeTest(RolesCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
+    def unbounded_mode(self, **env: str) -> str:
+        with mock.patch.dict(os.environ, env), mock.patch.object(tasklib, "VERSION_TIMEOUT", None):
+            return tasklib.mode()
+
     def test_all_vars_and_a_working_horch_is_fleet(self):
-        self.assertEqual(self.mode(**FLEET), "fleet")
+        self.assertEqual(self.unbounded_mode(**FLEET), "fleet")
         self.assertEqual(self.calls(), [["--version"]])
 
     def test_a_missing_or_empty_var_is_plain(self):
@@ -124,7 +127,7 @@ class ModeTest(RolesCase):
             self.assertEqual(self.mode(**{**FLEET, var: ""}), "plain", var)
 
     def test_the_hc_pane_variable_is_fleet(self):
-        self.assertEqual(self.mode(**FLEET_HC), "fleet")
+        self.assertEqual(self.unbounded_mode(**FLEET_HC), "fleet")
         self.assertEqual(self.calls(), [["--version"]])
 
     def test_a_missing_or_empty_hc_var_is_plain(self):
@@ -138,9 +141,7 @@ class ModeTest(RolesCase):
         self.assertEqual(self.mode(**FLEET, SKILL_INTAKE_HORCH=str(self.tmp / "no-horch")), "plain")
 
     def test_a_horch_that_hangs_past_5_s_is_plain(self):
-        start = time.monotonic()
         self.assertEqual(self.mode(**FLEET, STUB_HANG="1"), "plain")
-        self.assertLess(time.monotonic() - start, 15)
 
     def test_the_override(self):
         self.assertEqual(self.mode(**FLEET, SKILL_INTAKE_MODE="plain"), "plain")

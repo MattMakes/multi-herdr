@@ -1,8 +1,11 @@
 use std::path::Path;
 
-use horch_core::taskledger::model::{Actor, TaskKind, WorktreeMode};
+use horch_core::taskledger::model::{
+    Actor, SkillStepReport, SkillStepStatus, TaskKind, WorktreeMode,
+};
 use horch_core::taskledger::runs::{self, NewRun, Run};
-use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task, Wait};
+use horch_core::taskledger::status;
+use horch_core::taskledger::tasks::{self, ClaimOutcome, NewSkillStep, NewTask, Task, Wait};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::Store;
 
@@ -544,4 +547,166 @@ fn cancel_and_requeue_take_only_the_states_they_are_for() {
         .unwrap();
     assert_eq!(back.status, "queued");
     assert_eq!(back.finished_at, None);
+}
+
+fn claimed_worker(store: &mut Store, run: &Run) -> (String, Task) {
+    let t = add(store, run, "stepped", |_| {});
+    let w = worker(store, run);
+    claim(store, &w).unwrap();
+    (w, t)
+}
+
+fn report(
+    store: &mut Store,
+    w: &str,
+    step_id: &str,
+    status: SkillStepStatus,
+    note: Option<&str>,
+) -> anyhow::Result<SkillStepReport> {
+    let step = NewSkillStep {
+        skill_id: "tdd",
+        step_id,
+        status,
+        note,
+    };
+    store.immediate(|tx| tasks::record_skill_step(tx, w, &step))
+}
+
+fn index_columns(store: &Store) -> Vec<Vec<String>> {
+    let names: Vec<String> = store
+        .conn()
+        .prepare("SELECT name FROM pragma_index_list('skill_steps') ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    names
+        .iter()
+        .filter(|n| !n.starts_with("sqlite_"))
+        .map(|n| {
+            store
+                .conn()
+                .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+                .unwrap()
+                .query_map([n], |r| r.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        })
+        .collect()
+}
+
+fn version_11_file(path: &Path) {
+    let store = Store::open(path).unwrap();
+    store
+        .conn()
+        .execute_batch(
+            "DROP TABLE skill_steps;
+             INSERT INTO projects VALUES ('p', '/r', 'now');
+             PRAGMA user_version = 11;",
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_version_11_ledger_migrates_to_12_with_the_skill_steps_table_and_its_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.sqlite3");
+    version_11_file(&path);
+    let store = Store::open(&path).unwrap();
+    let version: i64 = store
+        .conn()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 12);
+    let projects: i64 = store
+        .conn()
+        .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(projects, 1);
+    let mut indexes = index_columns(&store);
+    indexes.sort();
+    assert_eq!(
+        indexes,
+        vec![
+            vec!["skill_id".to_string(), "step_id".into()],
+            vec!["task_id".to_string(), "skill_id".into(), "step_id".into()],
+        ]
+    );
+    assert!(store
+        .conn()
+        .execute(
+            "INSERT INTO skill_steps (task_id, attempt, skill_id, step_id, status, recorded_at)
+             VALUES ('t', 1, 's', 'x', 'maybe', 'now')",
+            [],
+        )
+        .is_err());
+}
+
+#[test]
+fn a_step_report_records_the_task_attempt_and_worker_and_counts_as_progress() {
+    let (_d, mut s, run) = ledger();
+    let (w, t) = claimed_worker(&mut s, &run);
+    let got = report(&mut s, &w, "red", SkillStepStatus::Done, None).unwrap();
+    assert_eq!(
+        (got.task_id.as_str(), got.attempt, got.worker_id.as_deref()),
+        (t.task_id.as_str(), 1, Some(w.as_str()))
+    );
+    assert_eq!(got.persona.as_deref(), Some("dev"));
+    assert_eq!(
+        (
+            got.skill_id.as_str(),
+            got.step_id.as_str(),
+            got.status.as_str()
+        ),
+        ("tdd", "red", "done")
+    );
+    assert!(!got.recorded_at.is_empty());
+    let progress = workers::get(s.conn(), &w).unwrap().last_progress_at;
+    assert!(progress.is_some(), "the report is progress");
+    let events = status::events(s.conn(), "task_id", &t.task_id).unwrap();
+    let last = events.last().unwrap();
+    assert_eq!(last.kind, "progress");
+    assert!(last.text.contains("tdd red"), "{}", last.text);
+}
+
+#[test]
+fn a_second_report_of_the_same_step_replaces_its_state() {
+    let (_d, mut s, run) = ledger();
+    let (w, t) = claimed_worker(&mut s, &run);
+    report(
+        &mut s,
+        &w,
+        "red",
+        SkillStepStatus::Blocked,
+        Some("no fixture"),
+    )
+    .unwrap();
+    report(
+        &mut s,
+        &w,
+        "green",
+        SkillStepStatus::Skipped,
+        Some("trivial"),
+    )
+    .unwrap();
+    report(&mut s, &w, "red", SkillStepStatus::Done, None).unwrap();
+    let rows = status::list_skill_steps(s.conn(), &t.task_id).unwrap();
+    let got: Vec<(&str, &str, Option<&str>)> = rows
+        .iter()
+        .map(|r| (r.step_id.as_str(), r.status.as_str(), r.note.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![("red", "done", None), ("green", "skipped", Some("trivial"))]
+    );
+}
+
+#[test]
+fn a_worker_without_a_task_cannot_report_a_step() {
+    let (_d, mut s, run) = ledger();
+    let w = worker(&mut s, &run);
+    let err = report(&mut s, &w, "red", SkillStepStatus::Done, None).unwrap_err();
+    assert!(err.to_string().contains("holds no task"), "{err:#}");
 }

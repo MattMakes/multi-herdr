@@ -5,11 +5,14 @@ Usage:
   blender -b f.blend -P turntable.py -- --objects Hero [--rig studio|hdri|both] [--hdri path.exr]
       [--hdri-strength 1] [--frames 120] [--lens 85] [--backdrop] [--elevation 15] [--save out.blend]
   MCP: import turntable; print(turntable.run(objects=["Hero"], rig="studio", frames=120))
+--rig hdri and --rig both need --hdri. --frames 1 builds a static shot with no animation.
+Re-running deletes the objects of the LD_Lookdev collection and unused LD_ materials.
 Then render with blender-rendering/render_batch.py (e.g. --frames 1-120 --format MP4).
 """
 import math
 import os
 import sys
+from dataclasses import dataclass, field, fields
 
 import bmesh
 import bpy
@@ -19,6 +22,52 @@ sys.path.insert(0, os.path.dirname(__file__))
 import _bpyx as bx  # noqa: E402
 
 PREFIX = "LD_"
+HDRI_RIGS = ("hdri", "both")
+STUDIO_RIGS = ("studio", "both")
+
+
+@dataclass
+class Args:
+    objects: list = None
+    rig: str = "studio"
+    hdri: str = None
+    hdri_strength: float = 1.0
+    frames: int = 120
+    lens: float = 85.0
+    backdrop: bool = False
+    elevation: float = 15.0
+
+    @classmethod
+    def of(cls, kw):
+        names = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in kw.items() if k in names})
+
+
+@dataclass(frozen=True)
+class Light:
+    name: str
+    az: float
+    elv: float
+    k: float
+    size: float
+
+
+STUDIO = (Light("Key", -45, 35, 1.0, 1.0), Light("Fill", 50, 15, 0.35, 1.5), Light("Rim", 160, 40, 0.8, 0.6))
+
+
+@dataclass
+class Stage:
+    sc: object
+    col: object
+    lo: Vector
+    hi: Vector
+    center: Vector
+    radius: float
+    pivot: object = None
+    cam: object = None
+    dist: float = 0.0
+    nlights: int = 0
+    rigged: list = field(default_factory=list)
 
 
 def _bounds(obs):
@@ -29,15 +78,29 @@ def _bounds(obs):
     return lo, hi
 
 
+def _drop_data(data):
+    stores = (bpy.data.lights, bpy.data.cameras, bpy.data.meshes)
+    store = next((s for s in stores if data.name in s and s[data.name] == data), None)
+    if store is not None:
+        store.remove(data)
+
+
+def _drop_object(o):
+    data = o.data
+    bpy.data.objects.remove(o)
+    orphan = data is not None and data.users == 0
+    if orphan:
+        _drop_data(data)
+
+
 def _clear():
-    for o in [o for o in bpy.data.objects if o.name.startswith(PREFIX)]:
-        data = o.data
-        bpy.data.objects.remove(o)
-        if data is not None and data.users == 0:
-            for coll in (bpy.data.lights, bpy.data.cameras, bpy.data.meshes):
-                if data.name in coll and coll[data.name] == data:
-                    coll.remove(data)
-                    break
+    col = bpy.data.collections.get(PREFIX + "Lookdev")
+    doomed = list(col.objects) if col is not None else []
+    for o in doomed:
+        _drop_object(o)
+    unused = [m for m in bpy.data.materials if m.name.startswith(PREFIX) and m.users == 0] if col is not None else []
+    for m in unused:
+        bpy.data.materials.remove(m)
 
 
 def _area(name, power, size, loc, target, col, color=(1, 1, 1)):
@@ -80,81 +143,166 @@ def _backdrop(lo, hi, col):
     return ob
 
 
-def run(objects=None, rig="studio", hdri=None, hdri_strength=1.0, frames=120, lens=85.0,
-        backdrop=False, elevation=15.0, **_):
+def _collection(sc):
+    col = bpy.data.collections.get(PREFIX + "Lookdev") or bpy.data.collections.new(PREFIX + "Lookdev")
+    linked = col.name in sc.collection.children
+    if not linked:
+        sc.collection.children.link(col)
+    return col
+
+
+def _stage(args):
+    _check_rig(args)
     bx.object_mode()
-    obs = bx.objects(objects, types=("MESH", "CURVE", "FONT", "CURVES", "ARMATURE"))
+    obs = bx.objects(args.objects, types=("MESH", "CURVE", "FONT", "CURVES", "ARMATURE"))
     _clear()
     sc = bpy.context.scene
-    col = bpy.data.collections.get(PREFIX + "Lookdev") or bpy.data.collections.new(PREFIX + "Lookdev")
-    if col.name not in sc.collection.children:
-        sc.collection.children.link(col)
+    col = _collection(sc)
+    st = Stage(sc=sc, col=col, **_framing(obs))
+    st.pivot = _pivot(st)
+    return st
+
+
+def _framing(obs):
     lo, hi = _bounds(obs)
-    center = (lo + hi) / 2
-    radius = max((hi - lo).length / 2, 1e-3)
+    return {"lo": lo, "hi": hi, "center": (lo + hi) / 2, "radius": max((hi - lo).length / 2, 1e-3)}
+
+
+def _pivot(st):
     pivot = bpy.data.objects.new(PREFIX + "Pivot", None)
-    pivot.location = center
-    col.objects.link(pivot)
+    pivot.location = st.center
+    st.col.objects.link(pivot)
+    return pivot
+
+
+def _fov(sensor_width, lens, sc):
+    fov = 2 * math.atan(sensor_width / (2 * lens))
+    aspect = sc.render.resolution_x / sc.render.resolution_y
+    return min(fov, 2 * math.atan(math.tan(fov / 2) / aspect)) if aspect >= 1 else fov * aspect
+
+
+def _place_camera(cam, st, elevation):
+    el = math.radians(elevation)
+    cam.location = st.center + Vector((0, -math.cos(el), math.sin(el))) * st.dist
+    cam.rotation_euler = (st.center - cam.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def _camera_data(st, lens):
     cam_d = bpy.data.cameras.new(PREFIX + "Cam")
     cam_d.lens = lens
-    fov = 2 * math.atan(cam_d.sensor_width / (2 * lens))  # horizontal (sensor_fit AUTO, landscape)
-    aspect = sc.render.resolution_x / sc.render.resolution_y
-    fov = min(fov, 2 * math.atan(math.tan(fov / 2) / aspect)) if aspect >= 1 else fov * aspect
-    dist = radius / math.sin(fov / 2) * 1.1  # fits the bounding sphere on the narrower axis
-    cam_d.clip_start, cam_d.clip_end = dist / 100, dist * 20
-    cam = bpy.data.objects.new(PREFIX + "Cam", cam_d)
-    el = math.radians(elevation)
-    cam.location = center + Vector((0, -math.cos(el), math.sin(el))) * dist
-    cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
-    col.objects.link(cam)
-    sc.camera = cam
-    rigged = [cam]
-    nlights = 0
-    if rig in ("studio", "both"):
-        d = dist * 0.8
-        key_power = 60 * d * d
-        for name, az, elv, k, size in (("Key", -45, 35, 1.0, 1.0), ("Fill", 50, 15, 0.35, 1.5),
-                                       ("Rim", 160, 40, 0.8, 0.6)):
-            a, e = math.radians(az), math.radians(elv)
-            loc = center + Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))) * d
-            rigged.append(_area(name, key_power * k, radius * size, loc, center, col))
-            nlights += 1
-    world = sc.world or bpy.data.worlds.new("World")
-    sc.world = world
+    st.dist = st.radius / math.sin(_fov(cam_d.sensor_width, lens, st.sc) / 2) * 1.1
+    cam_d.clip_start, cam_d.clip_end = st.dist / 100, st.dist * 20
+    return cam_d
+
+
+def _camera(st, args):
+    cam = bpy.data.objects.new(PREFIX + "Cam", _camera_data(st, args.lens))
+    _place_camera(cam, st, args.elevation)
+    st.col.objects.link(cam)
+    st.sc.camera = cam
+    st.cam = cam
+    st.rigged.append(cam)
+
+
+def _direction(az, elv):
+    a, e = math.radians(az), math.radians(elv)
+    return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+
+
+def _studio_light(st, lt, d):
+    loc = st.center + _direction(lt.az, lt.elv) * d
+    return _area(lt.name, 60 * d * d * lt.k, st.radius * lt.size, loc, st.center, st.col)
+
+
+def _studio(st, rig):
+    d = st.dist * 0.8
+    specs = STUDIO if rig in STUDIO_RIGS else ()
+    for lt in specs:
+        st.rigged.append(_studio_light(st, lt, d))
+    st.nlights += len(specs)
+
+
+def _hdri_world(wt, bg, args):
+    env = next((n for n in wt.nodes if n.type == "TEX_ENVIRONMENT"), None) or wt.nodes.new("ShaderNodeTexEnvironment")
+    env.image = bpy.data.images.load(bpy.path.abspath(args.hdri), check_existing=True)
+    wt.links.new(env.outputs["Color"], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = args.hdri_strength
+    return 1
+
+
+def _flat_world(wt, bg, args):
+    for l in list(bg.inputs["Color"].links):
+        wt.links.remove(l)
+    bg.inputs["Color"].default_value = (0.05, 0.05, 0.05, 1)
+    bg.inputs["Strength"].default_value = 0.5
+    return 0
+
+
+def _world(st, args):
+    world = st.sc.world or bpy.data.worlds.new("World")
+    st.sc.world = world
     wt = world.node_tree
     bg = bx.node(wt, "BACKGROUND")
     out_n = bx.node(wt, "OUTPUT_WORLD")
-    if rig in ("hdri", "both") and hdri:
-        env = next((n for n in wt.nodes if n.type == "TEX_ENVIRONMENT"), None) or wt.nodes.new("ShaderNodeTexEnvironment")
-        env.image = bpy.data.images.load(bpy.path.abspath(hdri), check_existing=True)
-        wt.links.new(env.outputs["Color"], bg.inputs["Color"])
-        bg.inputs["Strength"].default_value = hdri_strength
-        nlights += 1
-    else:
-        for l in list(bg.inputs["Color"].links):
-            wt.links.remove(l)
-        bg.inputs["Color"].default_value = (0.05, 0.05, 0.05, 1)
-        bg.inputs["Strength"].default_value = 1.0 if rig == "hdri" else 0.5
-    if out_n and not out_n.inputs["Surface"].is_linked:
-        wt.links.new(bg.outputs["Background"], out_n.inputs["Surface"])
-    if backdrop:
-        rigged.append(_backdrop(lo, hi, col))
+    fill = _hdri_world if args.rig in HDRI_RIGS else _flat_world
+    st.nlights += fill(wt, bg, args)
+    _link_output(wt, bg, out_n)
+
+
+def _link_output(wt, bg, out_n):
+    surface = out_n.inputs["Surface"] if out_n else None
+    unlinked = surface is not None and not surface.is_linked
+    if unlinked:
+        wt.links.new(bg.outputs["Background"], surface)
+
+
+def _attach(o, pivot):
+    o.parent = pivot
+    o.matrix_parent_inverse = pivot.matrix_world.inverted()
+
+
+def _attach_all(st, args):
+    st.rigged += [_backdrop(st.lo, st.hi, st.col)] if args.backdrop else []
     bpy.context.view_layer.update()  # pivot matrix must be evaluated before parenting
-    for o in rigged:  # camera, lights and backdrop orbit together; the asset stays untouched
-        o.parent = pivot
-        o.matrix_parent_inverse = pivot.matrix_world.inverted()
-    if frames and frames > 1:
-        sc.frame_start, sc.frame_end = 1, frames
-        pivot.rotation_euler = (0, 0, 0)
-        pivot.keyframe_insert("rotation_euler", index=2, frame=1)
-        pivot.rotation_euler = (0, 0, 2 * math.pi)  # full turn lands on frame N+1
-        pivot.keyframe_insert("rotation_euler", index=2, frame=frames + 1)
-        for fc in _fcurves(pivot):
-            for kp in fc.keyframe_points:
-                kp.interpolation = "LINEAR"
-    return {"ok": True, "camera": cam.name, "lens": lens, "distance": round(dist, 3), "lights": nlights,
-            "frames": frames, "pivot": pivot.name, "collection": col.name,
+    for o in st.rigged:
+        _attach(o, st.pivot)
+
+
+def _animate(sc, pivot, frames):
+    sc.frame_start, sc.frame_end = 1, frames
+    pivot.rotation_euler = (0, 0, 0)
+    pivot.keyframe_insert("rotation_euler", index=2, frame=1)
+    pivot.rotation_euler = (0, 0, 2 * math.pi)
+    pivot.keyframe_insert("rotation_euler", index=2, frame=frames + 1)
+    keys = [kp for fc in _fcurves(pivot) for kp in fc.keyframe_points]
+    for kp in keys:
+        kp.interpolation = "LINEAR"
+
+
+def _result(st, args):
+    return {"ok": True, "camera": st.cam.name, "lens": args.lens, "distance": round(st.dist, 3), "lights": st.nlights,
+            "frames": args.frames, "pivot": st.pivot.name, "collection": st.col.name,
             "note": "frame N+1 == frame 1, so 1..N loops seamlessly"}
+
+
+def _check_rig(args):
+    no_hdri = args.rig in HDRI_RIGS and not args.hdri
+    message = f"--rig {args.rig} needs --hdri <path to .exr or .hdr>"
+    if no_hdri:
+        raise ValueError(message)
+
+
+def run(**kw):
+    args = Args.of(kw)
+    st = _stage(args)
+    _camera(st, args)
+    _studio(st, args.rig)
+    _world(st, args)
+    _attach_all(st, args)
+    animated = args.frames and args.frames > 1
+    if animated:
+        _animate(st.sc, st.pivot, args.frames)
+    return _result(st, args)
 
 
 def _fcurves(ob):

@@ -25,6 +25,14 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  research-codebase: {class: gating, when: [{phase: research}, {ticket_keyword: codebase}]}
+  trace: {class: gating, when: [{phase: research}, {ticket_keyword: trace}]}
+  brainstorm: {class: informational, when: [{phase: research}, {ticket_keyword: options}]}
+  handoff: {class: informational, when: [{phase: research}, {event: context handoff}], body_source: fleet-worker}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: mongo}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
 ---
 You are the fleet's RESEARCHER. Someone needs to know something before they can
 decide, and finding out is your whole job.

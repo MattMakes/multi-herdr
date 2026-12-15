@@ -5,7 +5,7 @@ Reference for `skills/godot-camera-system/SKILL.md` — third-person follow with
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. Camera3D Patterns
+## Camera3D Patterns
 
 ### Third-Person Follow with SpringArm3D
 

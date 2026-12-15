@@ -3,11 +3,11 @@ name: godot-audio-system
 description: Use when implementing audio — audio buses, AudioStreamPlayer, spatial audio, music management, SFX pooling, and dynamic mixing. Fleet additions cover sidechain ducking of music under dialogue, a priority voice pool with stealing, caps on identical sounds, AudioStreamRandomizer and AudioStreamPolyphonic, raycast occlusion, Area3D reverb and bus-override zones with the 4.7 area_mask default, Doppler on source and camera, surface-based footsteps, distance culling, the latency-corrected audio clock for beats and subtitles, beat-aligned music switches, AudioStreamGenerator tones and spectrum-analyzer driven visuals
 ---
 
-# Audio System in Godot 4.3+
+# Audio System in Godot
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+Target engine: **Godot 4.7**, for this file and every reference. Examples use no deprecated APIs. A version in a heading or a note (4.3+, 4.4+, 4.7+) is the release that added that API. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-event-bus** for decoupled audio triggers, **godot-save-load** for persisting audio settings, **godot-resource-pattern** for audio data containers.
+> **Related skills:** **godot-event-bus** for decoupled audio triggers, **godot-save-load** for persisting audio settings, **godot-resource-pattern** for audio data containers, **godot-sound-design** for designing the sounds themselves, **godot-game-audio** for seeded procedural sounds, loudness measures and a bounded audio autoload with tests, **audio-review** for review of the mix by ear.
 
 ---
 
@@ -274,7 +274,7 @@ public partial class FollowCamListener : AudioListener3D
 
 Crossfade between background tracks via a singleton autoload that manages two `AudioStreamPlayer` nodes and tweens their volume_db. Wire a `Music` audio bus so the settings menu can adjust music separately.
 
-> See [references/music-manager.md](references/music-manager.md) for the full GDScript and C# autoload (crossfade, push/pop stack, current-track query).
+> See [references/music-manager.md](references/music-manager.md) for the full GDScript and C# autoload (`play_music()` with crossfade, `stop_music()` with fade-out, `set_music_volume()`).
 
 ---
 
@@ -283,6 +283,13 @@ Crossfade between background tracks via a singleton autoload that manages two `A
 Pre-instantiate a fixed pool of `AudioStreamPlayer` nodes; `play_sfx(stream)` finds the next free player and plays. Avoids per-shot instancing churn for high-volume effects (gunshots, footsteps, hits).
 
 > See [references/sfx-pooling.md](references/sfx-pooling.md) for the GDScript + C# pooled player and a 2D positional variant (pool of `AudioStreamPlayer2D` nodes that follow a target).
+
+Two pools exist in this skill. Pick one per project:
+
+| Pool | Where | When a new sound arrives and every player is busy | Use when |
+|---|---|---|---|
+| Round-robin pool | [references/sfx-pooling.md](references/sfx-pooling.md) | Takes the next player in turn | Sounds have equal weight (hits, footsteps) |
+| Priority voice pool | [references/mixing-voices-and-ducking.md](references/mixing-voices-and-ducking.md) section 3 | Steals the oldest voice with the lowest priority, never one above the new sound's priority | Important sounds (dialogue, alarms) must never be cut by noise |
 
 ---
 
@@ -324,7 +331,7 @@ In the Import dock (select an audio file):
 
 ---
 
-## 11. Common Pitfalls
+## 10. Common Pitfalls
 
 | Symptom                            | Cause                                          | Fix                                                               |
 |------------------------------------|-------------------------------------------------|-------------------------------------------------------------------|
@@ -340,7 +347,7 @@ In the Import dock (select an audio file):
 
 ---
 
-## 12. Implementation Checklist
+## 11. Implementation Checklist
 
 - [ ] Audio buses are set up: Master, Music, SFX (minimum)
 - [ ] All AudioStreamPlayer nodes have the correct `bus` property assigned
@@ -354,6 +361,12 @@ In the Import dock (select an audio file):
 - [ ] Audio settings are saved and restored on game launch (ConfigFile or similar)
 - [ ] Looping is configured on the AudioStream resource, not in code
 - [ ] Interactive/adaptive music uses `AudioStreamPlaylist`, `AudioStreamSynchronized`, or `AudioStreamInteractive` (Godot 4.3+) instead of manual track-switching code
+- [ ] Music ducks under dialogue: the Music bus compressor has `sidechain = &"Voice"`, and a real line over the loudest track is heard clearly
+- [ ] Identical sounds are capped (`max_polyphony` or a per-stream count) so a burst does not clip
+- [ ] A 3D source behind a wall is occluded by a raycast, not only attenuated by distance
+- [ ] On 4.7, every 2D/3D player that must enter an `Area2D`/`Area3D` bus override has `area_mask` set (the default is `0`)
+- [ ] Doppler is enabled on both the source (`doppler_tracking`) and the `Camera3D`, or on neither
+- [ ] Beat- and subtitle-synced code reads the heard clock (playback position + time since last mix − output latency), not a sum of `delta`
 
 ## Fleet additions
 

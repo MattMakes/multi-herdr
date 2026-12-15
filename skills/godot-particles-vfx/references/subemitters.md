@@ -11,11 +11,16 @@ Subemitters are child particle systems that spawn in response to parent particle
 
 ### Trigger Modes
 
-| Mode           | Spawns When                          | Key Property            |
-|----------------|--------------------------------------|-------------------------|
-| `Constant`     | At regular intervals per particle    | `frequency` (per second)|
-| `At End`       | When a parent particle dies          | `amount_at_end`         |
-| `At Collision` | When a particle hits a collision node| `amount_at_collision`   |
+`ParticleProcessMaterial.sub_emitter_mode` takes 1 of these values:
+
+| Mode (constant)                  | Spawns When                           | Key Property                       |
+|----------------------------------|---------------------------------------|------------------------------------|
+| `SUB_EMITTER_CONSTANT`           | At regular intervals per particle     | `sub_emitter_frequency` (per second) |
+| `SUB_EMITTER_AT_START` (4.4+)    | When a parent particle spawns         | `sub_emitter_amount_at_start`      |
+| `SUB_EMITTER_AT_END`             | When a parent particle dies           | `sub_emitter_amount_at_end`        |
+| `SUB_EMITTER_AT_COLLISION`       | When a particle hits a collision node | `sub_emitter_amount_at_collision`  |
+
+There is no manual mode in the material. To spawn sub-particles from your own condition, write a particle process shader that calls `emit_subparticle()`: see [particle-shaders-and-scale.md](particle-shaders-and-scale.md).
 
 ### Setup
 

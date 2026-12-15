@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
 
@@ -24,6 +24,9 @@ use crate::routing::decision::merge;
 use crate::routing::eligible::trains_on_input;
 use crate::routing::quota;
 use crate::runtime::context::DEFAULT_ENV_YIELD;
+use crate::skill_graph::graph::TeammateNode;
+use crate::skill_graph::{assemble, Inputs, LinkType, SkillGraph, SkillsFrom, TeammatesFrom};
+use crate::skills::catalog::CatalogSource;
 use crate::skills::{harness_support, SkillCatalog, SkillResolution};
 
 const COMPACT_AT_RANGE: std::ops::RangeInclusive<u64> = 50_000..=1_000_000;
@@ -170,6 +173,7 @@ impl Roster {
         problems.extend(self.skill_catalog_rules(t));
         problems.extend(self.description_rules(t));
         problems.extend(self.skills_when_problems(t));
+        problems.extend(skill_links_rules(t));
         problems.extend(self.seat_rules(t));
         problems.extend(self.model_effort_rules(t));
         problems.extend(self.plugin_skill_rules(t));
@@ -761,6 +765,25 @@ impl Roster {
             ));
         }
         problems.extend(self.codex_briefing_problems());
+        problems.extend(self.skill_graph_problems());
+        problems
+    }
+
+    fn skill_graph_problems(&self) -> Vec<String> {
+        let catalog = match self.skill_catalog() {
+            Ok(catalog) => catalog,
+            Err(e) => return vec![format!("skill coverage: {e:#}")],
+        };
+        let inputs = match Inputs::load(SkillsFrom::Catalog(&catalog), TeammatesFrom::Roster(self))
+        {
+            Ok(inputs) => inputs,
+            Err(e) => return vec![format!("skill coverage: {e:#}")],
+        };
+        let graph = assemble(&inputs);
+        let mut problems = coverage_problems(&graph, &inputs.catalog);
+        for node in graph.teammates.values() {
+            problems.extend(teammate_link_problems(&graph, node, &inputs.catalog));
+        }
         problems
     }
 
@@ -1173,6 +1196,83 @@ fn below_floor(native: u64) -> Option<(u64, u64)> {
     let t_watch = threshold(BASE_THRESHOLD, Some(native));
     let h = headroom(native, t_watch);
     (h < HEADROOM_FLOOR).then_some((t_watch, h))
+}
+
+fn skill_links_rules(t: &Teammate) -> Vec<String> {
+    let who = &t.name;
+    let no_skills = t.agent.capabilities().skill_exposure == crate::harness::SkillExposure::None;
+    let mut problems = Vec::new();
+    for (skill, link) in &t.skill_links {
+        if link.when.is_empty() {
+            problems.push(format!(
+                "{who}: skill_links '{skill}' has no when predicate"
+            ));
+        }
+        if no_skills && link.body_source.is_none() {
+            problems.push(format!(
+                "{who}: skill_links '{skill}' needs body_source, because {} loads no skills",
+                t.agent
+            ));
+        }
+    }
+    problems
+}
+
+fn coverage_problems(graph: &SkillGraph, catalog: &SkillCatalog) -> Vec<String> {
+    let linked: BTreeSet<&str> = graph
+        .links
+        .iter()
+        .filter(|l| l.link_type != LinkType::Blocks)
+        .map(|l| l.skill.as_str())
+        .collect();
+    catalog
+        .entries()
+        .filter(|e| {
+            matches!(
+                e.source,
+                CatalogSource::Bundled | CatalogSource::Operator { .. }
+            )
+        })
+        .map(|e| e.id.as_str())
+        .filter(|id| !linked.contains(id))
+        .map(|id| {
+            format!(
+                "skill '{id}' has no teammate link; name it in a teammate's skills, \
+                 available_skills or skills_when, or in skill_links with body_source \
+                 (disabled_skills does not count)"
+            )
+        })
+        .collect()
+}
+
+fn teammate_link_problems(
+    graph: &SkillGraph,
+    node: &TeammateNode,
+    catalog: &SkillCatalog,
+) -> Vec<String> {
+    let who = &node.name;
+    let activated: BTreeSet<&str> = graph
+        .links_of(who)
+        .filter(|l| !matches!(l.link_type, LinkType::BodyRef | LinkType::Blocks))
+        .map(|l| l.skill.as_str())
+        .collect();
+    node.skill_links
+        .iter()
+        .filter_map(|(skill, spec)| {
+            if catalog.lookup(skill).is_none() {
+                Some(format!(
+                    "{who}: skill_links names '{skill}', which is not a catalog skill"
+                ))
+            } else if spec.body_source.is_none() && !activated.contains(skill.as_str()) {
+                Some(format!(
+                    "{who}: skill_links '{skill}' is not activated by skills, available_skills, \
+                     phase or skills_when; add body_source"
+                ))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 fn skills_when_pattern_problems(
@@ -1720,6 +1820,11 @@ w3-probe: args ends with '--tools', a variadic flag that would swallow the promp
 w3-probe: plugin_dir '/no/such/plugin-dir' does not exist\n\
 w3-probe: mcp_config_files entry '/no/such/mcp.json' does not exist";
     const EXPECTED_W3_AGY: &str = "teammate 'w3-agy': selected skills cannot load with disabled skills or no agent\n\
+w3-agy: skill_links 'check' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'codebase-design' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'debug' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'execute' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'tdd' needs body_source, because antigravity loads no skills\n\
 w3-agy: 'allowed_tools' is not something antigravity can express; use args, or move this work to a claude teammate\n\
 w3-agy: 'disabled_skills' is not something antigravity can express; use args, or move this work to a claude teammate\n\
 w3-agy: 'disallowed_tools' is not something antigravity can express; use args, or move this work to a claude teammate\n\

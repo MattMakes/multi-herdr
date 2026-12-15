@@ -7,8 +7,9 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::cursor::Cursor;
+use super::cursor::{Cursor, SkillLoadTail};
 use super::invocations::{self, Invocation, InvocationTail};
+use super::query::skill_graph::MeasuredLoad;
 use super::readers::{self, Cursors, Located, Polled, Unreadable};
 use super::refresh::{self, AccountWatch};
 use super::store::{self, GroupSums, Kept, Rollup, SharedTable, Store, Table, UnpricedRow};
@@ -225,6 +226,7 @@ pub struct Collector {
     invocations: InvocationTail,
     invocations_complete_since: Option<String>,
     invocations_started: bool,
+    skill_loads: SkillLoadTail,
     overrides: QuotaOverrides,
     shared: SharedHandle,
 }
@@ -337,6 +339,7 @@ impl Collector {
             invocations: InvocationTail::default(),
             invocations_complete_since: None,
             invocations_started: false,
+            skill_loads: SkillLoadTail::default(),
             overrides: QuotaOverrides::default(),
             shared: Arc::new(RwLock::new(shared)),
         })
@@ -348,6 +351,10 @@ impl Collector {
 
     pub fn invocations(&self) -> &[Invocation] {
         self.invocations.rows()
+    }
+
+    pub fn skill_loads(&self) -> Vec<MeasuredLoad> {
+        self.skill_loads.loads()
     }
 
     fn holds_lock(&self) -> bool {
@@ -441,6 +448,7 @@ impl Collector {
         let merged = self.merged();
         let at = self.timing.lap("ledgers", start);
         let invocations = self.tick_invocations(&merged, now);
+        self.skill_loads.tick(&self.state_root);
         self.timing.lap("invocations", at);
         let records: Vec<&Record> = merged.iter().collect();
         let probing = if force_probe {
@@ -481,6 +489,7 @@ impl Collector {
         }
         shared.invocations_complete_since = since;
         shared.overrides = overrides;
+        drop(shared);
         Ok(ticked.snapshot)
     }
 

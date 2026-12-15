@@ -152,6 +152,23 @@ available_skills: []
 #   skills_when: {"*.csproj": [godot-csharp-godot, godot-csharp-signals]}
 skills_when: {}
 
+# skill_links states when this teammate uses each skill, for the skill graph.
+# It changes no launch: skills, phase and skills_when still pick the skills.
+# Each key is a skill id. Each entry has these fields:
+# - class: gating or informational.
+# - when: a non-empty list of predicates. A predicate is `always`, or
+#   1 of {file_glob: <glob>}, {ticket_keyword: <word>},
+#   {phase: <phase>}, {event: <name>}.
+# - body_source: where the prose tells the worker to read the skill, for
+#   example persona_body or a base name such as fleet-worker. A harness
+#   that loads no skills (antigravity) needs it on every entry.
+# - note: a short reason.
+# An unknown key fails parsing. An empty when fails --check. For example:
+#   skill_links:
+#     tdd: {class: gating, when: [{phase: implementation}]}
+#     audio-review: {when: [always], body_source: persona_body}
+skill_links: {}
+
 # operator_skills copies skills from a directory on the operator's machine
 # into the launch bundle, on every harness that exposes skills. They are
 # never compiled in and never copied into this repo. Example, for skills that

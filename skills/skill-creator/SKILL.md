@@ -68,6 +68,8 @@ Based on the user interview, fill in these components:
 - **compatibility**: Required tools, dependencies (optional, rarely needed)
 - **the rest of the skill :)**
 
+Then validate the folder: `python -m scripts.quick_validate <path/to/skill-folder>` from this skill's directory. Exit 0 means the frontmatter and layout are valid; fix each problem it prints and run it again. It needs PyYAML. If it stops with `ModuleNotFoundError: No module named 'yaml'`, tell the user the validation did not run, and do not count it as passed.
+
 ### Skill Writing Guide
 
 #### Anatomy of a Skill
@@ -162,7 +164,7 @@ See `references/schemas.md` for the full schema (including the `assertions` fiel
 
 ## Running and evaluating test cases
 
-This section is one continuous sequence — don't stop partway through. Do NOT use `/skill-test` or any other testing skill.
+This section is one continuous sequence — don't stop partway through. This section is the test procedure: do not hand the runs to another testing skill or command.
 
 Put results in `<skill-name>-workspace/` as a sibling to the skill directory. Within the workspace, organize results by iteration (`iteration-1/`, `iteration-2/`, etc.) and within that, each test case gets a directory (`eval-0/`, `eval-1/`, etc.). Don't create all of this upfront — just create directories as you go.
 
@@ -281,6 +283,8 @@ When the user tells you they're done, read `feedback.json`:
 
 Empty feedback means the user thought it was fine. Focus your improvements on the test cases where the user had specific complaints.
 
+If the user never comes back to say they are done (they are away, or they ask you to go on), read `feedback.json` as it is. When it has no reviews, base the next iteration on the benchmark and your own reading of the outputs, and tell the user that no feedback was given.
+
 Kill the viewer server when you're done with it:
 
 ```bash
@@ -391,7 +395,9 @@ Use the model ID from your system prompt (the one powering the current session) 
 
 While it runs, periodically tail the output to give the user updates on which iteration it's on and what the scores look like.
 
-This handles the full optimization loop automatically. It splits the eval set into 60% train and 40% held-out test, evaluates the current description (running each query 3 times to get a reliable trigger rate), then calls Claude to propose improvements based on what failed. It re-evaluates each new description on both train and test, iterating up to 5 times. When it's done, it opens an HTML report in the browser showing the results per iteration and returns JSON with `best_description` — selected by test score rather than train score to avoid overfitting.
+This handles the full optimization loop automatically. It splits the eval set into 60% train and 40% held-out test, evaluates the current description (running each query 3 times to get a reliable trigger rate), then calls Claude to propose improvements based on what failed. It re-evaluates each new description on both train and test, iterating up to 5 times. When it's done, it opens an HTML report in the browser showing the results per iteration and returns JSON with `best_description` — selected by test score rather than train score to avoid overfitting. Save that JSON. To rebuild the report without a browser, run `python -m scripts.generate_report <run_loop-output.json> -o report.html --skill-name <name>` and give the user the path.
+
+The loop calls `claude -p`. Before you start it, run `claude --version`. If that fails, the `claude` CLI is not installed: skip description optimization and tell the user why.
 
 ### How skill triggering works
 
@@ -405,15 +411,17 @@ Take `best_description` from the JSON output and update the skill's SKILL.md fro
 
 ---
 
-### Package and Present (only if `present_files` tool is available)
+### Package and Present
 
-Check whether you have access to the `present_files` tool. If you don't, skip this step. If you do, package the skill and present the .skill file to the user:
+Check whether you have access to the `present_files` tool. If you do, package the skill and present the .skill file to the user:
 
 ```bash
 python -m scripts.package_skill <path/to/skill-folder>
 ```
 
-After packaging, direct the user to the resulting `.skill` file path so they can install it.
+After packaging, direct the user to the resulting `.skill` file path so they can install it. Check that the command exits 0 and that the `.skill` file exists before you give the path.
+
+If you don't have `present_files`, package only when the user asks for a `.skill` file: run the same command and give the user the file path.
 
 ---
 

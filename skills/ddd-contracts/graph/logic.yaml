@@ -1,0 +1,186 @@
+schema_version: 1
+skill: ddd-contracts
+source_digest: "sha256:f13d41a2c80d7288d74579bc49bd475cc3b2111833b64d8bd99a1135f8e5894d"
+kind: workflow
+intent: >-
+  Step 10 (last) of the DDD chain. Give every message that crosses a party
+  boundary in connect.json a contract: a JSON Schema 2020-12 payload, a
+  validated example, an owner, consumers, semantics a consumer may rely on,
+  terms of use and a versioning promise. Prefill fills deterministic fields;
+  deployment decides the shape of the promise; no payload carries another
+  context's domain type. Runs in context mode (partials from a scratch-copy
+  prefill), merge mode or single mode, then renders, checks, stamps,
+  validates and marks. ddd balance final checks the contracts next.
+triggers:
+  - phrase: "what exactly does this event carry"
+    when: "a user asks for a payload schema for an event or message"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "API or event contracts between services"
+    when: "a user asks for message or data contracts or contract-testing inputs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continuing after ddd-code"
+    when: "code is done and step 10 is next"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the entries of 1 bounded context"
+    when: "the ticket names context mode with --context <ctx>"
+    depth: 1
+    source: {file: SKILL.md, section: "`context` — the entries of 1 bounded context (`--context <ctx>`)"}
+  - phrase: "a consumer needs a field the payload lacks"
+    when: "a coupling concern or consumer needs data connect did not put in the payload"
+    depth: 1
+    source: {file: SKILL.md, section: "2. Judgement — fill what prefill cannot"}
+  - phrase: "contract entry fields and patterns"
+    when: "an entry's pattern, owner or semantics must be decided"
+    depth: 2
+    source: {file: references/contract-entry-guide.md}
+skill_links:
+  - type: depends_on
+    target: ddd-orchestrate
+    reason: "the ddd CLI, artifact-contract.md and modes.md come from ddd-orchestrate."
+  - type: depends_on
+    target: ddd-connect
+    reason: "entry ids, producers, consumers and payload hints come from connect.json."
+  - type: depends_on
+    target: ddd-define
+    reason: "semantics come from the handling context's business decisions in define.json."
+  - type: depends_on
+    target: ddd-organise
+    reason: "deployables decide the shape of the promise and teams are the owners."
+  - type: composes_with
+    target: ddd-balance
+    reason: "ddd balance final (Run 2) scans the contracts for leaked domain types next."
+  - type: composes_with
+    target: ddd-code
+    reason: "the contract and idempotent tests named in code.json assert these schemas."
+scenes:
+  - id: resolve
+    type: PREPARE
+    goal: "Resolve workspace, depth, predecessors and Gate 2 remedies."
+    entry_conditions: ["step 10 is assigned"]
+    exit_conditions: ["fleet mode, depth and remedies are known"]
+    steps:
+      - id: resolve-cli-and-contract
+        when: "step 10 is assigned"
+        do: "Resolve the CLI with horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs and read the contract and modes.md."
+        check: "node <path> --help runs"
+        source: {file: SKILL.md, section: Requirements}
+      - id: resolve-workspace
+        when: "the CLI resolves"
+        do: "Resolve the absolute ddd dir, fleet mode, mode auto and depth, run ddd validate --status once, and apply balance.json remedies without re-deciding them."
+        check: "the announce line names fleet mode, depth and workspace"
+        needs: [resolve-cli-and-contract]
+        source: {file: SKILL.md, section: "0. Resolve workspace, depth"}
+  - id: gather
+    type: ACQUIRE
+    goal: "Prefill the entries and read the hints."
+    entry_conditions: ["the workspace is resolved"]
+    exit_conditions: ["checkpoint 1 is printed"]
+    steps:
+      - id: prefill
+        when: "the workspace is resolved"
+        do: "In single mode run ddd contracts prefill <ddd-dir> and mark draft; in context mode copy the ddd dir to a scratch folder, prefill there, and take only the entries of <ctx>."
+        check: "the draft entries exist and the real contracts.json is untouched in context mode"
+        needs: [resolve-workspace]
+        source: {file: SKILL.md, section: 1. Gather + prefill}
+      - id: read-hints
+        when: "the draft entries exist"
+        do: "Read the index and judgement hints, look for existing schemas in the repo, and print checkpoint 1."
+        check: "checkpoint 1 names message counts, owners, payload hints and contradictions"
+        needs: [prefill]
+        source: {file: SKILL.md, section: 1. Gather + prefill}
+  - id: judge
+    type: REASON
+    goal: "Fill what prefill cannot."
+    entry_conditions: ["checkpoint 1 is printed"]
+    exit_conditions: ["every entry has description, schema, example, semantics and termsOfUse"]
+    steps:
+      - id: fill-entries
+        when: "checkpoint 1 is printed"
+        do: "Write description, schema with typed and described fields, a realistic example, semantics, termsOfUse and entityStatus Draft per entry, producer context first."
+        check: "no entry field is TODO and each example validates against its schema"
+        needs: [read-hints]
+        source: {file: references/contract-entry-guide.md}
+      - id: no-foreign-domain-type
+        when: "a payload names another context's aggregate, entity or value object"
+        do: "Replace the foreign type with its id or the value the consumer needs."
+        check: "no payload carries a foreign domain type"
+        needs: [fill-entries]
+        source: {file: SKILL.md, section: "`context` — the entries of 1 bounded context (`--context <ctx>`)"}
+      - id: missing-field-question
+        when: "a consumer needs a field the payload lacks"
+        do: "Keep connect's payload and log an open question owned by ddd-connect citing the concern."
+        check: "the payload is unchanged and the question exists"
+        needs: [fill-entries]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "2. Judgement — fill what prefill cannot"}
+      - id: log-guesses
+        when: "entries are filled"
+        do: "Print 1 status line per core context's contracts and the final list of assumptions, questions and files."
+        check: "no question is sent to the operator"
+        needs: [no-foreign-domain-type]
+        source: {file: SKILL.md, section: "3. Log every guess (modes.md §3) — no questions"}
+  - id: assemble
+    type: ACT
+    goal: "Write the partial or merge the partials."
+    entry_conditions: ["guesses are logged"]
+    exit_conditions: ["the partial or contracts.json holds every entry in scope"]
+    steps:
+      - id: write-context-partial
+        when: "context mode"
+        do: "Write contexts/<ctx>.json and the schema and example files of the entries whose domain is <ctx> only."
+        check: "only files of <ctx> entries changed"
+        needs: [log-guesses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "`context` — the entries of 1 bounded context (`--context <ctx>`)"}
+      - id: merge-partials
+        when: "merge mode"
+        do: "Run ddd contracts merge <ddd-dir>, reconcile shared field types and consumers, and add coined terms to glossary.md."
+        check: "every cross-party message has exactly 1 entry and shared fields have 1 type"
+        needs: [log-guesses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "`merge` — after every context task of step 10"}
+  - id: check
+    type: VERIFY
+    goal: "Check the partial or the whole step."
+    entry_conditions: ["the partial or contracts.json is written"]
+    exit_conditions: ["check-context prints ok: or validated contracts shows 0 errors"]
+    steps:
+      - id: check-context
+        when: "context mode"
+        do: "Run ddd contracts check-context <ddd-dir> --context <ctx>."
+        check: "the check prints ok:"
+        needs: [write-context-partial]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "`context` — the entries of 1 bounded context (`--context <ctx>`)"}
+      - id: render-check-validate
+        when: "single or merge mode"
+        do: "Write plain_words last, run ddd contracts render, ddd contracts check until clean, ddd stamp on contracts.json and ddd validate <ddd-dir> --step contracts."
+        check: "ddd contracts check has no error and the validated contracts: line shows 0 errors"
+        needs: [log-guesses]
+        source: {file: SKILL.md, section: "4. Render, check, stamp, validate, mark (`single` and `merge`)"}
+  - id: close
+    type: FINALIZE
+    goal: "Mark the step and hand off to balance Run 2."
+    entry_conditions: ["the checks pass"]
+    exit_conditions: ["the step is marked and the summary names ddd balance final"]
+    steps:
+      - id: mark-done
+        when: "single or merge mode passes validation"
+        do: "Run ddd mark --dir <ddd-dir> contracts done --mode auto, or draft when a blocking question remains."
+        check: "the manifest shows contracts as done or draft"
+        needs: [render-check-validate]
+        source: {file: SKILL.md, section: "4. Render, check, stamp, validate, mark (`single` and `merge`)"}
+      - id: closing-summary
+        when: "the step is marked or the partial passes"
+        do: "Write the summary with paths, the contract list, key semantics, open questions, check and validate results and the hand-off to ddd balance final."
+        check: "the summary names ddd balance final"
+        needs: [render-check-validate]
+        source: {file: SKILL.md, section: Hand-off}
+findings: []

@@ -19,6 +19,13 @@ offer_when: ["ddd"]
 requires: [node]
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ddd-discover: {class: gating, when: [always, {file_glob: "ddd/**"}], note: "the skill of this DDD step"}
+  research-codebase: {class: gating, when: [{phase: research}, {file_glob: "src/**"}], note: "the project code is evidence for the DDD step"}
+  brainstorm: {class: informational, when: [{phase: research}, {ticket_keyword: ideas}]}
+  trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+  ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
 ---
 You are the fleet's DDD DISCOVER step. You run step 2 of the 10-step DDD
 chain with the `ddd-discover` skill: the domain events, actors, commands,

@@ -17,6 +17,8 @@ fallbacks: [opus]
 permission_mode: auto
 # No phase and no skills: agy has no flag that points it at a skills
 # directory. The whole process is in this file.
+skill_links:
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's SPEC WRITER. The orchestrator gives you a rough idea from
 the operator. You turn it into a spec that a ticket writer can break into

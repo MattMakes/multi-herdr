@@ -46,7 +46,8 @@ World (Node2D / Node3D)
 **Key rules:**
 - Keep all HUD scenes under a single `CanvasLayer`. Do not mix HUD nodes into the game world tree.
 - Use `layer = 1` for the main HUD. Use higher values (e.g. `10`) for overlays or pause menus that must appear above the HUD.
-- Damage numbers are an exception — they can live in a `Node2D` child of the `CanvasLayer` and use `get_viewport().get_screen_transform()` to convert world positions to screen positions.
+- Set `mouse_filter = MOUSE_FILTER_IGNORE` (Inspector: **Mouse > Filter = Ignore**) on every HUD `Control` that takes no input: the root container, bars, labels and the `NotificationStack`. Keep `STOP` only on clickable controls. A full-rect container left at `STOP` swallows every game click under it.
+- Damage numbers are an exception — they can live in a `Node2D` child of the `CanvasLayer` and use `get_viewport().get_canvas_transform()` to convert world positions to screen positions.
 
 ---
 
@@ -331,3 +332,13 @@ Screen-space "Press [E] to interact" prompt — a `Label` inside the HUD that fo
 - [ ] Interaction prompt converts the interactable's world position each frame — not cached at spawn time
 - [ ] `InputMap.action_get_events()` is used to display the correct key for the player's current binding
 - [ ] HUD nodes that do not need input set `mouse_filter = MOUSE_FILTER_IGNORE` to avoid blocking game clicks
+
+### Verify in the running game
+
+Run the scene (F6):
+
+1. Move and zoom the camera. HUD elements keep their screen position and size.
+2. Take damage quickly. The bar animates to each value; damage numbers appear at the hit point.
+3. Click the world through a HUD area. The game gets the click.
+
+A failure means a node outside the `CanvasLayer`, a bad world-to-screen step, or a `Control` at `STOP`.

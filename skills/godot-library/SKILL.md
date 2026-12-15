@@ -36,6 +36,7 @@ This skill is a library, not a procedure. The other `godot-*` skills tell you ho
 - **Sourced claims.** Each shelf ends with its sources: manual pages, release pages and engine-team articles. A version tag ("since 4.5") is proven by the release page or by the class reference of the older versions. A claim marked "reported" has one source that the manual does not confirm: measure before you depend on it.
 - **Advanced does not mean default.** Each technique names its cost. If the cost line describes your project, do not use the technique.
 - **No shelf replaces a procedure skill.** Each shelf ends with "Related skills"; use those for the steps and the checks.
+- **Shelf first, then the procedure skill.** Some shelves cover the same area as a procedure skill, for example threads-and-concurrency and `godot-multithreading`, io-and-saves and `godot-save-load`, gdscript-performance and `godot-gdscript-advanced`. Read the shelf first to choose the technique. Then follow the procedure skill to build and check it. When they disagree on a step, the procedure skill wins. When they disagree on an engine fact, check the class reference of the project's engine.
 
 ## Catalog
 
@@ -108,6 +109,7 @@ This skill is a library, not a procedure. The other `godot-*` skills tell you ho
 | [design-iteration-toolkit](references/design-iteration-toolkit.md) | live tuning, designer data, debug overlays, movie capture |
 | [export-and-platforms](references/export-and-platforms.md) | presets, feature tags, PCK patches, Web and mobile limits |
 | [xr](references/xr.md) | OpenXR, composition layers, foveation, hand tracking, comfort |
+
 ## Find a shelf by problem
 
 | The problem | Start with | Then |
@@ -128,10 +130,20 @@ This skill is a library, not a procedure. The other `godot-*` skills tell you ho
 | The UI is slow, or breaks in another language | ui-advanced | i18n-and-accessibility |
 | You are about to add a manager, a pool, a base class or an event bus | principles-and-performance | scene-architecture |
 | Old code or old advice may not fit 4.7 | version-ledger | the shelf of that area |
+| Animations fight, blend wrong or drift with root motion | animation-advanced | physics-advanced |
+| Imported textures, meshes or animations look wrong or are too large | assets-import | export-and-platforms |
+| Music must follow play, or sounds cut out or drift from the beat | audio-advanced | cpu-and-frame-budget |
+| C# code is slow at the engine boundary or the GC pauses a frame | csharp-dotnet | gdscript-performance, gdextension-and-engine-builds |
+| Input feels late, is lost, or must be rebound | input-advanced | engine-internals |
+| Light looks flat, leaks, or GI costs too much | lighting-and-gi | gpu-3d-optimization |
+| Transforms, smoothing, noise or a runtime mesh behave wrong | math-and-procedural | determinism-and-simulation |
+| The scene tree or the autoload list is hard to change | scene-architecture | principles-and-performance |
+| The game must run on a headset | xr | rendering-pipeline, input-advanced |
+| A tool script, inspector or import plugin breaks or loses undo | editor-tools-plugins | design-iteration-toolkit |
 
 ## What a shelf contains
 
-Every shelf has the same parts, in this order:
+Every area shelf has these parts, in this order:
 
 - **Use this shelf when**: the situations it serves.
 - **How the engine works here**: the internal model that explains the techniques.
@@ -142,7 +154,7 @@ Every shelf has the same parts, in this order:
 - **Related skills**: the procedure skills for the steps.
 - **Sources**: the manual pages, release pages and articles behind the shelf.
 
-The 5 cross-area shelves (version-ledger, principles-and-performance, design-iteration-toolkit, determinism-and-simulation, worlds-and-streaming) adapt the middle parts to their subject.
+6 shelves differ. version-ledger and principles-and-performance put their own sections in place of "How the engine works here", "Advanced techniques" and "Niche but useful", and version-ledger has no "Version notes". 4 shelves add 1 or 2 sections of their own: csharp-dotnet, determinism-and-simulation, i18n-and-accessibility and threads-and-concurrency. Every shelf starts with "Use this shelf when" and ends with "Related skills" and "Sources", and every shelf has "Traps".
 
 ## Keeping the library true
 

@@ -327,6 +327,39 @@ fn arc_30_e2e_a_live_relay_that_fails_leaves_the_tell_for_the_courier() {
     assert_eq!(lines.len(), 1, "each relay stdout line parses as JSON");
 }
 
+fn refusing_relay_that_then_stalls(socket: &Path) -> std::thread::JoinHandle<UnixListener> {
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = UnixListener::bind(socket).expect("binding fake relay");
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accepting tell");
+        let mut request = String::new();
+        BufReader::new(&stream)
+            .read_line(&mut request)
+            .expect("reading tell");
+        writeln!(stream, "error: codex queue exited with exit status: 1").unwrap();
+        listener
+    })
+}
+
+#[test]
+fn arc_30_e2e_a_relay_that_refuses_then_stalls_leaves_the_tell_for_the_courier() {
+    let h = world("arc30-refuse-stall");
+    let fake_relay = refusing_relay_that_then_stalls(&channel_socket(&h));
+
+    let sent = tell(&h);
+    assert!(sent.status.success(), "{}", stderr(&sent));
+    assert!(
+        stderr(&sent).contains(
+            "the channel relay did not take or confirm the message (error: codex queue exited with exit status: 1); the courier redelivers it through the relay"
+        ),
+        "{}",
+        stderr(&sent)
+    );
+    assert!(typed_lines(&h).is_empty());
+    assert_eq!(Mail::under(&h.state, WORKSPACE).pending().unwrap().len(), 1);
+    drop(fake_relay.join().expect("fake relay thread"));
+}
+
 #[test]
 fn arc_30_e2e_unconfirmed_tell_types_with_the_resent_suffix() {
     let mut h = world("arc30-unconfirmed");

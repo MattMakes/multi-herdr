@@ -7,6 +7,7 @@ Builds into its own scene (--scene, default "Edit") so the user's 3D scenes stay
 alternate channels 1/2 so each crossfade (channel 3) overlaps the previous clip by --crossfade frames.
 A clip may be a movie file, a single image (held --still-seconds), a folder of frames, or a
 frame pattern with # (render_####.png).
+After a video render it decodes the file back: ok is false unless the frame count and size match.
 Usage:
   blender -b -P vse_edit.py -- --clips intro.mp4 //shots/sh010/ //logo.png [--fps 30]
       [--resolution 1920 1080] [--crossfade 12] [--still-seconds 3] [--title "My Film"]
@@ -18,6 +19,7 @@ import glob
 import os
 import re
 import sys
+from dataclasses import dataclass, field, fields
 
 import bpy
 
@@ -81,69 +83,211 @@ def _output(sc, out):
     return path
 
 
-def run(clips=None, fps=30, resolution=(1920, 1080), crossfade=12, still_seconds=3.0, title=None,
-        title_seconds=3.0, audio=None, audio_fade=1.0, out=None, render=False, scene="Edit", **_):
-    if not clips:
-        raise ValueError("--clips is required")
-    sc = bpy.data.scenes.get(scene) or bpy.data.scenes.new(scene)
-    sc.render.fps, sc.render.fps_base = int(fps), 1.0
-    sc.render.resolution_x, sc.render.resolution_y = resolution
+def _decode(path):
+    clips = bpy.data.movieclips
+    mc = clips.load(path)
+    try:
+        dec = {"frames": mc.frame_duration, "size": list(mc.size)}
+    finally:
+        clips.remove(mc)
+    return dec
+
+
+def _check_video(path, frames, resolution):
+    if not os.path.exists(path):
+        return {"bytes": 0, "decoded": None, "decode_ok": False}
+    dec = _decode(path)
+    return {"bytes": os.path.getsize(path), "decoded": dec,
+            "decode_ok": dec["frames"] == frames and dec["size"] == list(resolution)}
+
+
+@dataclass
+class Args:
+    clips: list = None
+    fps: int = 30
+    resolution: tuple = (1920, 1080)
+    crossfade: int = 12
+    still_seconds: float = 3.0
+    title: str = None
+    title_seconds: float = 3.0
+    audio: str = None
+    audio_fade: float = 1.0
+    out: str = None
+    render: bool = False
+    scene: str = "Edit"
+
+    @classmethod
+    def of(cls, kw):
+        names = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in kw.items() if k in names})
+
+
+@dataclass
+class Track:
+    placed: list = field(default_factory=list)
+    start: int = 1
+    prev: object = None
+
+    def add(self, st, xf):
+        info = {"name": st.name, "start": st.left_handle, "end": st.right_handle}
+        if xf > 0:
+            info["crossfade"] = xf
+        self.placed.append(info)
+        self.prev, self.start = st, st.right_handle
+
+
+def _scene(args):
+    sc = bpy.data.scenes.get(args.scene) or bpy.data.scenes.new(args.scene)
+    sc.render.fps, sc.render.fps_base = int(args.fps), 1.0
+    sc.render.resolution_x, sc.render.resolution_y = args.resolution
     sc.render.resolution_percentage = 100
     sc.render.use_sequencer = True
     sc.view_settings.view_transform = "Standard"  # editorial: footage passes through (AgX would grade it)
     sc.view_settings.look = "None"
+    return sc
+
+
+def _remove(sed, nm):
+    strips = sed.strips
+    present = nm in strips
+    if present:
+        strips.remove(strips[nm])
+
+
+def _editor(sc):
     sed = sc.sequence_editor_create()
-    for nm in [s.name for s in sed.strips]:  # removing a clip also removes its crossfade
-        if nm in sed.strips:
-            sed.strips.remove(sed.strips[nm])
-    placed, start, prev = [], 1, None
-    for i, c in enumerate(clips):
-        ch = 1 + i % 2
-        st, snd = _add_clip(sed, c, ch, start, fps, still_seconds)
-        info = {"name": st.name, "start": st.left_handle, "end": st.right_handle}
-        if prev is not None and crossfade > 0:
-            xf = min(crossfade, prev.right_handle - prev.left_handle - 1, st.right_handle - st.left_handle - 1)
-            if xf > 0:  # slide the new clip back to overlap, then fade across the overlap
-                shift = prev.right_handle - xf - st.left_handle
-                st.frame_start += shift
-                if snd:
-                    snd.frame_start += shift
-                sed.strips.new_effect(f"XF_{i}", "CROSS", 3, st.left_handle, length=xf, input1=prev, input2=st)
-                info.update(start=st.left_handle, end=st.right_handle, crossfade=xf)
-        placed.append(info)
-        prev, start = st, st.right_handle
+    names = [s.name for s in sed.strips]
+    for nm in names:  # removing a clip also removes its crossfade
+        _remove(sed, nm)
+    return sed
+
+
+def _overlap(crossfade, prev, st):
+    if prev is None or crossfade <= 0:
+        return 0
+    prev_len = prev.right_handle - prev.left_handle - 1
+    st_len = st.right_handle - st.left_handle - 1
+    return min(crossfade, prev_len, st_len)
+
+
+def _slide(clip, shift):
+    st, snd = clip
+    st.frame_start += shift
+    if snd:
+        snd.frame_start += shift
+
+
+def _crossfade(sed, i, prev, clip, xf):
+    st = clip[0]
+    _slide(clip, prev.right_handle - xf - st.left_handle)
+    sed.strips.new_effect(f"XF_{i}", "CROSS", 3, st.left_handle, length=xf, input1=prev, input2=st)
+
+
+def _place_clip(sed, args, track, i, c):
+    clip = _add_clip(sed, c, 1 + i % 2, track.start, args.fps, args.still_seconds)
+    xf = _overlap(args.crossfade, track.prev, clip[0])
+    if xf > 0:
+        _crossfade(sed, i, track.prev, clip, xf)
+    track.add(clip[0], xf)
+
+
+def _place(sed, args):
+    track = Track()
+    for i, c in enumerate(args.clips):
+        _place_clip(sed, args, track, i, c)
+    return track.placed
+
+
+def _timeline(sc, sed):
     end = max(s.right_handle for s in sed.strips) - 1
     sc.frame_start, sc.frame_end = 1, end
-    if title:
-        t = sed.strips.new_effect("Title", "TEXT", 4, 1, length=max(1, round(title_seconds * fps)))
-        t.text, t.font_size = title, max(24, resolution[1] * 0.07)
-        t.location, t.alignment_x, t.anchor_x = (0.5, 0.15), "CENTER", "CENTER"  # lower third
-        t.use_shadow = True
-        t.blend_type = "ALPHA_OVER"
-    if audio:
-        a = sed.strips.new_sound("Music", bpy.path.abspath(audio), 8, 1)
-        if a.right_handle > end + 1:
-            a.right_handle = end + 1
-        fade = max(1, round(audio_fade * fps))
-        a.volume = 1.0
-        a.keyframe_insert("volume", frame=max(1, end - fade))
-        a.volume = 0.0
-        a.keyframe_insert("volume", frame=end)
-        a.volume = 1.0
-    res = {"ok": True, "scene": sc.name, "clips": placed, "frame_end": end, "fps": int(fps),
-           "duration_s": round(end / fps, 3), "strips": len(sed.strips)}
+    return end
+
+
+def _title(sed, args):
+    t = sed.strips.new_effect("Title", "TEXT", 4, 1, length=max(1, round(args.title_seconds * args.fps)))
+    t.text, t.font_size = args.title, max(24, args.resolution[1] * 0.07)
+    t.location, t.alignment_x, t.anchor_x = (0.5, 0.15), "CENTER", "CENTER"
+    t.use_shadow = True
+    t.blend_type = "ALPHA_OVER"
+
+
+def _fade_out(a, end, fade):
+    a.volume = 1.0
+    a.keyframe_insert("volume", frame=max(1, end - fade))
+    a.volume = 0.0
+    a.keyframe_insert("volume", frame=end)
+    a.volume = 1.0
+
+
+def _music(sed, args, end):
+    a = sed.strips.new_sound("Music", bpy.path.abspath(args.audio), 8, 1)
+    if a.right_handle > end + 1:
+        a.right_handle = end + 1
+    fade = max(1, round(args.audio_fade * args.fps))
+    _fade_out(a, end, fade)
+
+
+def _summary(sc, sed, placed, end, fps):
+    return {"ok": True, "scene": sc.name, "clips": placed, "frame_end": end, "fps": int(fps),
+            "duration_s": round(end / fps, 3), "strips": len(sed.strips)}
+
+
+def _show(sc):
     ws = getattr(bpy.context, "workspace", None)
-    if ws is not None and hasattr(ws, "sequencer_scene"):
+    has_vse = ws is not None and hasattr(ws, "sequencer_scene")
+    if has_vse:
         ws.sequencer_scene = sc  # 5.0+: the VSE shows the workspace's sequencer scene
-    if out:
-        path = _output(sc, out)
-        res["out"] = path
-        if render:
-            with bpy.context.temp_override(scene=sc):
-                bpy.ops.render.render(animation=True, scene=sc.name)
-            if sc.render.image_settings.media_type == "VIDEO":
-                res["bytes"] = os.path.getsize(path) if os.path.exists(path) else 0
+
+
+def _render(sc):
+    override = bpy.context.temp_override(scene=sc)
+    with override:
+        result = bpy.ops.render.render(animation=True, scene=sc.name)
+    return result
+
+
+def _verified(sc, path, end, resolution):
+    _render(sc)
+    if sc.render.image_settings.media_type != "VIDEO":
+        return {}
+    check = _check_video(path, end, resolution)
+    return {**check, "ok": check["decode_ok"]}
+
+
+def _deliver(sc, args, end):
+    path = _output(sc, args.out)
+    res = {"out": path}
+    if args.render:
+        res.update(_verified(sc, path, end, args.resolution))
     return res
+
+
+def _publish(sc, args, res, end):
+    _show(sc)
+    if args.out:
+        res.update(_deliver(sc, args, end))
+    return res
+
+
+def _build(args):
+    if not args.clips:
+        raise ValueError("--clips is required")
+    sc = _scene(args)
+    sed = _editor(sc)
+    placed = _place(sed, args)
+    return sc, sed, placed, _timeline(sc, sed)
+
+
+def run(**kw):
+    args = Args.of(kw)
+    sc, sed, placed, end = _build(args)
+    if args.title:
+        _title(sed, args)
+    if args.audio:
+        _music(sed, args, end)
+    res = _summary(sc, sed, placed, end, args.fps)
+    return _publish(sc, args, res, end)
 
 
 if __name__ == "__main__":

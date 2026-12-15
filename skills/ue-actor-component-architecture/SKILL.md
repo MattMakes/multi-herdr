@@ -8,7 +8,7 @@ metadata:
 
 # UE Actor-Component Architecture
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use". Header line numbers such as `Actor.h:2327` are from 5.8 and move between engine versions: on another version, search the installed header for the symbol name and trust the symbol, not the line.
 
 Build actors out of components: lifecycle hooks in the right order, spawning (immediate, deferred, pooled), component creation and attachment, ticking, and C++ interfaces. Everything here is in the `Engine` module (`GameFramework/Actor.h`, `Components/ActorComponent.h`, `Components/SceneComponent.h`, `Engine/World.h`) on top of `CoreUObject`; a game module's Build.cs needs `"Core", "CoreUObject", "Engine"`.
 
@@ -29,6 +29,8 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Splitting a fat actor into components, data-driven loadouts | [Composition Patterns](#composition-patterns) |
 | Full event order, EEndPlayReason, network and child-actor timing | [references/actor-lifecycle.md](references/actor-lifecycle.md) |
 | Which built-in component to use, header paths, member APIs | [references/component-types.md](references/component-types.md) |
+| Component mobility: Static, Stationary or Movable | [references/component-types.md#mobility](references/component-types.md#mobility) |
+| A deprecation warning on an attach, detach, replication or member API | [Deprecated — do not use](#deprecated--do-not-use) |
 
 ## Mental Model
 
@@ -449,6 +451,10 @@ For components injected into actors by plugins or Game Features, use `UGameFrame
 **Assuming child actors exist in `PostInitializeComponents`:** `UChildActorComponent` children may begin play late (`Actor.h:275`); read `GetChildActor()` in or after `BeginPlay`.
 
 **Writing private component flags:** `bReplicates`, `bIsActive`, `bHasBegunPlay`, `RelativeLocation` and `bVisible` are private; use the setters and queries listed in the tables above.
+
+## Verify
+
+After you write or change actor or component code, build the target and run the tests that cover it with `ue-build-verify`. Check in a test or in PIE that the hooks you used fire in the order this skill gives, and that `EndPlay` clears every timer and delegate you bound. For a crash or a wrong order at runtime, use `ue-testing-debugging`.
 
 ## Related Skills
 

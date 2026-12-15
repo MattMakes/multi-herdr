@@ -1,7 +1,7 @@
 # Plan a short or a long film
 
 `meta.format` is `short` or `long`. Copy it from the `Format:` line of
-`BRIEF.md`. The contract is `docs/specs/video-formats.md`.
+`BRIEF.md`. This page and the `format` gate (20) of `check_timeline.py` are the contract.
 
 ## short
 

@@ -436,7 +436,7 @@ pub(super) mod kit {
 mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use horch_core::routing::quota_probe::ProbeBins;
     use horch_core::telemetry::collect::Collector;
@@ -660,11 +660,24 @@ mod tests {
         pools.filter_map(|p| p.probed_at.clone()).collect()
     }
 
+    fn tick_count(k: &Kit) -> u64 {
+        k.live.shared.read().unwrap().tick_count
+    }
+
+    fn wait_for_ticks(k: &Kit, count: u64) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while tick_count(k) < count {
+            assert!(Instant::now() < deadline, "the tick thread did not tick");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn a_refresh_forces_1_probe_on_the_tick_thread() {
         let mut k = kit_with(probe_with_fake);
+        let before = tick_count(&k);
         k.start_ticking();
-        std::thread::sleep(Duration::from_millis(100));
+        wait_for_ticks(&k, before + 2);
         assert!(probe_stamps(&k).is_empty(), "plain ticks do not probe");
         let (status, body) = k.post("/api/refresh", "");
         assert_eq!(status, 200, "{body}");

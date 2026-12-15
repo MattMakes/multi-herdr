@@ -9,7 +9,7 @@ Use this skill to explain why a release cannot proceed and to report on an exist
 
 ## Fleet rule: diagnosis only
 
-Run only read-only commands: `validate`, `review doctor`, `info`, `view`, `list`, `status`, `history`, and `--dry-run`. Do not run a command that repairs, cancels, retries, or submits, with or without `--confirm`. Send the dry-run to the orchestrator instead with `horch tell orchestrator`: the blocker, the evidence, and the exact proposed command with resolved IDs. A human runs it.
+Run only read-only commands: `validate`, `review doctor`, `info`, `view`, `list`, `status`, `history`, `sizes`, `details-for-version`, and `--dry-run`, plus the 2 local-only writes that `references/readiness-repairs.md` names (`asc metadata pull` into a local directory, `encryption declarations exempt-declare --plist`). Do not run a command that repairs, cancels, retries, or submits, with or without `--confirm`. Send the dry-run to the orchestrator instead with `horch tell orchestrator`: the blocker, the evidence, and the exact proposed command with resolved IDs. A human runs it.
 
 ## Answer order
 
@@ -20,8 +20,8 @@ Run only read-only commands: `validate`, `review doctor`, `info`, `view`, `list`
 
 ## Establish the target
 
-- Resolve `APP_ID`, the version string or `VERSION_ID`, `BUILD_ID`, platform, and any known `SUBMISSION_ID`.
-- Configure auth with `asc auth login` or `ASC_*` environment variables.
+- Resolve `APP_ID`, the version string or `VERSION_ID`, `BUILD_ID`, platform, and any known `SUBMISSION_ID` with the `asc-id-resolver` skill.
+- Check auth without a prompt: `asc auth status --validate`. If it fails, stop and report it; a human runs `asc auth login` or sets the `ASC_*` environment variables (see the `asc-cli-usage` skill). `asc auth login` is interactive, so do not run it in a fleet pane.
 - Use `ASC_BYPASS_KEYCHAIN=1` only for repository tests and isolated verification, not normal user sessions.
 - Prefer IDs once the target is resolved; stop when app, version, or product resolution is ambiguous.
 

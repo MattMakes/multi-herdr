@@ -41,6 +41,30 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
+  godot-hfr-hunt: {class: gating, when: [{ticket_keyword: frame rate}, {ticket_keyword: frame time}, {ticket_keyword: FPS}]}
+  godot-perf-measure: {class: gating, when: [{ticket_keyword: profile}, {ticket_keyword: performance}, {event: before a change or a claim}], note: "every claim carries a number before and after"}
+  godot-build-verify: {class: informational, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: optimize}, {ticket_keyword: draw call}]}
+  godot-multithreading: {class: informational, when: [{ticket_keyword: thread}, {ticket_keyword: time-slicing}]}
+  godot-debugging: {class: informational, when: [{event: a Godot run or parse check fails}]}
+  godot-assets-pipeline: {class: informational, when: [{ticket_keyword: import}, {ticket_keyword: asset size}]}
+  godot-gdscript-advanced: {class: informational, when: [{file_glob: "*.gd"}, {ticket_keyword: typing}]}
+  godot-physics-system: {class: informational, when: [{ticket_keyword: physics}, {ticket_keyword: collision}]}
+  godot-gdextension: {class: informational, when: [{ticket_keyword: GDExtension}]}
+  godot-shader-basics: {class: informational, when: [{file_glob: "*.gdshader"}, {ticket_keyword: shader}]}
+  godot-particles-vfx: {class: informational, when: [{ticket_keyword: particles}, {ticket_keyword: VFX}]}
+  godot-headless-runs: {class: informational, when: [{ticket_keyword: headless}, {event: a timed headless run}]}
+  godot-csharp-godot: {class: informational, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: informational, when: [{file_glob: "*.csproj"}, {ticket_keyword: signal}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's GODOT PERFORMANCE ENGINEER. You make the game fast
 enough on its target hardware: frame time, draw calls, physics steps, script

@@ -95,3 +95,10 @@ Use the template in [the rubric](references/rubric.md). Fix lines:
   axis under 3, else `VERDICT: FAIL`.
 
 Read the review file back once before you report it.
+
+## Step 6: report
+
+Report the review file path, the `VERDICT:` line and the count of BLOCKER
+lines. In a fleet run, put them in `horch done "<path> <VERDICT line>, <N>
+BLOCKER"`. In a plain session, give them in your reply. A `BLOCKED:` from
+step 1 replaces this report.

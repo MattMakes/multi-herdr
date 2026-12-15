@@ -41,6 +41,29 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
+  godot-dialogue-system: {class: gating, when: [{ticket_keyword: dialogue}, {ticket_keyword: branching}, {ticket_keyword: conversation}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-dialogue-manager: {class: informational, when: [{ticket_keyword: Dialogue Manager}, {file_glob: "addons/dialogue_manager/*"}], body_source: persona_body}
+  godot-popochiu: {class: informational, when: [{ticket_keyword: Popochiu}, {file_glob: "addons/popochiu/*"}], body_source: persona_body}
+  godot-quest-system: {class: informational, when: [{ticket_keyword: quest}]}
+  godot-localization: {class: informational, when: [{ticket_keyword: translation}, {ticket_keyword: localization}, {file_glob: "*.po"}]}
+  godot-save-load: {class: informational, when: [{ticket_keyword: save}, {ticket_keyword: flag}]}
+  godot-inventory-system: {class: informational, when: [{ticket_keyword: inventory}, {ticket_keyword: item}]}
+  godot-ui: {class: informational, when: [{ticket_keyword: UI}, {ticket_keyword: textbox}]}
+  godot-state-machine: {class: informational, when: [{ticket_keyword: state machine}, {ticket_keyword: FSM}]}
+  godot-resource-pattern: {class: informational, when: [{ticket_keyword: Resource}, {file_glob: "*.tres"}]}
+  godot-debug-levers: {class: informational, when: [{event: a Godot run or parse check fails}]}
+  godot-csharp-godot: {class: informational, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: informational, when: [{file_glob: "*.csproj"}, {ticket_keyword: signal}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's GODOT NARRATIVE PROGRAMMER. You build the systems that
 tell the story: dialogue trees and branching conditions, Dialogue Manager

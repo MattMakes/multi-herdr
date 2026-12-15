@@ -35,7 +35,7 @@ Then walk the codebase yourself. For a scope of more than about 5000 lines or 3 
 
 Apply the **deletion test** to anything you suspect is shallow: would deleting it concentrate complexity, or just move it? A "yes, concentrates" is the signal you want.
 
-Classify the dependencies of each candidate with the categories in `codebase-design/DEEPENING.md`; the card shows the category as a tag. Before you put a defect in a card, find a caller that reaches it. If none does, mark it latent.
+Classify the dependencies of each candidate with the categories in `DEEPENING.md` of the `codebase-design` skill (print it with `horch skills read codebase-design DEEPENING.md`); the card shows the category as a tag. Before you put a defect in a card, find a caller that reaches it. If none does, mark it latent.
 
 ### 2. Present candidates as an HTML report
 
@@ -49,7 +49,7 @@ For each candidate, render a card with:
 - **Problem**: why the current architecture is causing friction
 - **Solution**: what moves behind which seam, in 1 sentence. No types and no method lists; those come in step 3.
 - **Benefits**: explained in terms of locality and leverage, and how tests would improve
-- **Before / After diagram**: side-by-side, custom-drawn, illustrating the shallowness and the deepening
+- **Before / After diagram**: side-by-side, custom-drawn, illustrating the shallowness and the deepening, with a `<p class="fallback">` under each diagram that says in 1 or 2 sentences what it shows
 - **Recommendation strength**: one of `Strong`, `Worth exploring`, `Speculative`, rendered as a badge
 
 End the report with a **Top recommendation** section: which candidate you'd tackle first and why.
@@ -60,7 +60,9 @@ End the report with a **Top recommendation** section: which candidate you'd tack
 
 See [HTML-REPORT.md](HTML-REPORT.md) for the full HTML scaffold, diagram patterns, and styling guidance.
 
-Do NOT propose interfaces yet. After the file is written, send 1 `QUESTION:` to the orchestrator with the report path and the candidates by name and strength: "Which of these would you like to explore?" Then wait.
+Verify the file before you send it. Read it back and confirm: 1 card per candidate, each with the 6 parts above; a `<p class="fallback">` under each diagram; the text of each card in plain HTML outside every `<script>` and `<pre class="mermaid">` block, so that the page reads without the CDN; a Top recommendation section. Fix each miss, then read it again.
+
+Do NOT propose interfaces yet. After the file is verified, send 1 `QUESTION:` to the orchestrator with the report path and the candidates by name and strength: "Which of these would you like to explore?" Then wait.
 
 ### 3. Question loop
 
@@ -71,4 +73,4 @@ Side effects happen inline as decisions crystallize; keep the domain model curre
 - **Naming a deepened module after a concept not in `GLOSSARY.md`?** If your plan gives you `GLOSSARY.md`, add the term. If not, list the term in the report under 'Glossary terms to add', and name it in your `horch done` summary.
 - **Sharpening a fuzzy term during the conversation?** Apply the same rule to the sharpened term.
 - **The orchestrator rejects the candidate for a load-bearing reason?** Send 1 `QUESTION:` to the orchestrator: "Do you want an ADR for this rejection, so that later reviews do not suggest it again?" Write the ADR only if the answer gives you the file. Only ask when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing; skip ephemeral reasons ("not worth it right now") and self-evident ones.
-- **Want to explore alternative interfaces for the deepened module?** Read the skill `codebase-design` and use the pattern in `codebase-design/DESIGN-IT-TWICE.md`.
+- **Want to explore alternative interfaces for the deepened module?** Read the skill `codebase-design` and use the pattern in its `DESIGN-IT-TWICE.md` (`horch skills read codebase-design DESIGN-IT-TWICE.md`).

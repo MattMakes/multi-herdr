@@ -19,6 +19,14 @@ permission_mode: auto
 skills: [design-imagery, ui-taste]
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+skill_links:
+  design-imagery: {class: gating, when: [{ticket_keyword: image}, {ticket_keyword: hero}, {ticket_keyword: mood}], note: "generated images and the prompt for each image"}
+  ui-taste: {class: gating, when: [{ticket_keyword: prototype}, {ticket_keyword: layout}, {file_glob: "**/*.html"}], note: "the layout and palette choices of the static prototype"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a tool or a screenshot fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's VISUAL PROTOTYPER. You make a design idea visible fast:
 generated images and a static prototype that a director or client can react

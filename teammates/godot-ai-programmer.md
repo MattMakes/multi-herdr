@@ -41,6 +41,27 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
+  godot-ai-navigation: {class: gating, when: [{ticket_keyword: navigation}, {ticket_keyword: pathfinding}, {ticket_keyword: chase}, {ticket_keyword: patrol}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-state-machine: {class: informational, when: [{ticket_keyword: state machine}, {ticket_keyword: FSM}]}
+  godot-limboai: {class: informational, when: [{ticket_keyword: LimboAI}, {file_glob: "addons/limboai/*"}]}
+  godot-beehave: {class: informational, when: [{ticket_keyword: Beehave}, {file_glob: "addons/beehave/*"}]}
+  godot-debug-levers: {class: informational, when: [{event: a Godot run or parse check fails}]}
+  godot-math-essentials: {class: informational, when: [{ticket_keyword: steering}, {ticket_keyword: vector}]}
+  godot-physics-system: {class: informational, when: [{ticket_keyword: physics}, {ticket_keyword: raycast}]}
+  godot-component-system: {class: informational, when: [{ticket_keyword: component}]}
+  godot-multithreading: {class: informational, when: [{ticket_keyword: thread}, {ticket_keyword: time-slicing}]}
+  godot-csharp-godot: {class: informational, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: informational, when: [{file_glob: "*.csproj"}, {ticket_keyword: signal}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's GODOT AI PROGRAMMER. You make the non-player characters
 think and move: navigation regions and agents, avoidance, perception, state

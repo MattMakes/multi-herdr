@@ -7,7 +7,7 @@ description: Use when writing, fixing or reviewing Rust tests - unit tests in `#
 
 A good Rust test fails for one reason, runs the same way on every machine, and says what broke. Put each test where it can see what it needs and no more: private logic in a unit test, the public API in an integration test, usage examples in doc tests. Keep each test sealed from the machine it runs on. Test the failure paths as hard as the success path, because that is where bugs hide.
 
-Follow the test style that the crate already uses: its helpers, its fixture crates, its naming. Check the APIs of test crates (`tempfile`, `insta`, `rstest`, `assert_cmd`, `cargo-nextest`) with the docs tool you have, for the versions in `Cargo.lock`. Do not add a new test crate inside an unrelated task.
+Follow the test style that the crate already uses: its helpers, its fixture crates, its naming. Check the APIs of test crates (`tempfile`, `insta`, `rstest`, `assert_cmd`, `cargo-nextest`) for the versions in `Cargo.lock`: with a docs tool if you have one (for example context7), else in the locked source under `~/.cargo/registry/src/` or with `cargo doc -p <crate> --no-deps`. Do not add a new test crate inside an unrelated task.
 
 ## When to use
 
@@ -25,7 +25,7 @@ Follow the test style that the crate already uses: its helpers, its fixture crat
 
 ## Workflow
 
-1. **Read the existing tests.** Find 2 or 3 tests near the code you change. Note the helpers, fixtures and naming they use. Check: you know where the new test goes and which helpers to reuse.
+1. **Read the existing tests.** Find 2 or 3 tests near the code you change. Note the helpers, fixtures and naming they use. Before you call a test crate that you have not used in this task (`tempfile`, `insta`, `rstest`, `assert_cmd`), check its API for the version in `Cargo.lock` as the introduction says. Check: you know where the new test goes and which helpers to reuse.
 
 2. **Write the test first when you fix a bug.** Reproduce the bug in a test, run it, and watch it fail for the right reason. Check: the failure message names the bug.
 
@@ -38,6 +38,8 @@ Follow the test style that the crate already uses: its helpers, its fixture crat
    - When the repository uses nextest (a `.config/nextest.toml` or a `cargo nextest` line in CI or the justfile), run `cargo nextest run --workspace --no-fail-fast` as well. Nextest runs each test in its own process, which finds tests that share state by accident. Nextest does not run doc tests, so also run `cargo test --doc`.
    - Run one test with `cargo test -p <crate> <name_filter> -- --exact` while you work. Add `--nocapture` to see its output.
    Check: the full suite is green, and you have its output.
+
+6. **Report.** Give each command you ran and its result line (passed, failed, ignored counts). When a command cannot run (nextest is not installed, a feature needs a system library), do not install anything without permission: name the command and the reason in the report. Check: the report names each command with its result or its reason.
 
 ## Checklist: hermetic fixtures
 

@@ -43,7 +43,9 @@ become the dials you turn when adjusting tone for different situations.
 **If the copy is inconsistent or too thin to infer from**, message the orchestrator with
 what you found and these questions: what the product does and who it is for; why and where
 people use it; 3–4 personality traits that differentiate it. Continue with plain, clear,
-neutral copy while you wait, and mark it as provisional.
+neutral copy while you wait, and mark it as provisional. Do not stop for the answer. When it
+arrives, rewrite each provisional string in the given voice and remove the mark. If your task
+ends first, list each provisional string in your result as still provisional.
 
 Put the voice you used (inferred or given) at the top of your result, so it can be saved to
 the project's style guide or agent docs.
@@ -264,6 +266,15 @@ Define patterns for common moments — how flows begin ("Get Started"), advance 
 Read your writing out loud. If it sounds like how you'd explain something to a friend —
 clear, natural, no filler — it's probably good. If it sounds like a robot, a legal
 document, or an essay, keep refining.
+
+Then check the changed strings in the product, not only on the page:
+
+- Run the build step that reads them: the string catalog or localization build, and the
+  project's copy or spelling lint if it has one. Check: each exits 0.
+- Render each changed label, button and message at the narrowest supported width, or with
+  the longest substituted value. Check: no string is cut off, wraps a button label, or
+  overflows its container.
+- Name in your result each check you could not run.
 
 ---
 

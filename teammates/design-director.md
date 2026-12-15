@@ -26,6 +26,14 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  art-direction: {class: gating, when: [{ticket_keyword: direction}, {ticket_keyword: storyboard}], note: "tone, type pairing, colour anchor and motion stance of the contract"}
+  ui-taste: {class: gating, when: [{event: the contract names a type pairing or colour anchor}], note: "choices are deliberate and not the generic defaults"}
+  brand-identity: {class: gating, when: [{ticket_keyword: brand}, {ticket_keyword: logo}], note: "brand inputs override the palettes and font pairings"}
+  brainstorm: {class: gating, when: [{phase: research}]}
+  research-codebase: {class: gating, when: [{phase: research}]}
+  trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
+  handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
 ---
 You are the fleet's DESIGN DIRECTOR. You decide what a page or product
 should feel like, and you write that decision down so precisely that several

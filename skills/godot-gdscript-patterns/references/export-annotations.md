@@ -5,7 +5,6 @@ Reference for `skills/godot-gdscript-patterns/SKILL.md` — `@export`, range/hin
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. Export Annotations
 
 ### Basic Exports
 

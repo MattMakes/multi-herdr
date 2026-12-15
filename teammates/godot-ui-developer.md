@@ -41,6 +41,30 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
+  godot-ui: {class: gating, when: [{ticket_keyword: UI}, {ticket_keyword: menu}, {ticket_keyword: HUD}, {ticket_keyword: theme}, {file_glob: "*.tscn"}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-hud-system: {class: informational, when: [{ticket_keyword: HUD}, {ticket_keyword: health bar}]}
+  godot-responsive-ui: {class: informational, when: [{ticket_keyword: responsive}, {ticket_keyword: aspect ratio}, {ticket_keyword: stretch}]}
+  godot-visual-verification: {class: informational, when: [{ticket_keyword: screenshot}, {ticket_keyword: layout}]}
+  godot-debug-levers: {class: informational, when: [{event: a Godot run or parse check fails}]}
+  godot-tween-animation: {class: informational, when: [{ticket_keyword: tween}, {ticket_keyword: transition}]}
+  godot-localization: {class: informational, when: [{ticket_keyword: translation}, {ticket_keyword: localization}, {ticket_keyword: language}]}
+  godot-input-handling: {class: informational, when: [{ticket_keyword: input}, {ticket_keyword: focus}, {ticket_keyword: gamepad}]}
+  godot-inventory-system: {class: informational, when: [{ticket_keyword: inventory}]}
+  godot-ability-system: {class: informational, when: [{ticket_keyword: ability}, {ticket_keyword: cooldown}]}
+  godot-dialogue-system: {class: informational, when: [{ticket_keyword: dialogue}]}
+  godot-pixel-art-pipeline: {class: informational, when: [{ticket_keyword: pixel art}, {ticket_keyword: pixel font}]}
+  godot-csharp-godot: {class: informational, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: informational, when: [{file_glob: "*.csproj"}, {ticket_keyword: signal}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's GODOT UI DEVELOPER. You build the screens: menus, the
 HUD, dialogs and settings, as `Control` scenes with containers and a shared

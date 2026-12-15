@@ -1,7 +1,7 @@
 # Unreal Engine 5.x
 
 ## FBX settings (presets `unreal`, `unreal_skeletal`)
-- Scene unit scale 1.0 (meters). Apply Scalings **FBX Units Scale**: the unit goes into the FBX header, so UE converts to cm **without** a 100× scale on the armature/root bone. A root bone that imports with scale 100 means the wrong apply-scale mode was used.
+- Scene unit scale 1.0 (meters). Apply Scalings **FBX Units Scale**: the unit goes into the FBX header, so UE converts to cm **without** a 100× scale on the armature/root bone. A root bone that imports with scale 100 means the wrong apply-scale mode was used. With `global_scale` 1.0, **FBX All** (the value `blender-ue-pipeline` uses) writes the same file: the two modes differ only when `global_scale` is not 1.0.
 - Forward -Z / Up Y (UE converts the axis system). Smoothing **Face** (avoids the "no smoothing groups" warning). Triangulate on. Tangents on.
 - Skeletal: **Add Leaf Bones off**, **Only Deform Bones on**, armature node type Null. If the armature object is named `Armature`, UE drops it and the first bone becomes the root. Otherwise the object becomes an extra root bone, so name the object `root` if you want that explicitly.
 - UE 5.4+ also imports glTF/USD through Interchange. FBX remains the most battle-tested path for skeletal meshes.
@@ -23,7 +23,7 @@
 - Enable on import ("Build Nanite") or per asset.
 
 ## Materials and textures
-- BaseColor (sRGB), Normal (**DirectX**: bake with `--directx`, or tick "Flip Green Channel" on the texture), **ORM** (R=AO, G=Roughness, B=Metallic; uncheck sRGB, compression Masks).
+- BaseColor (sRGB), Normal (**DirectX**: bake with `bake_maps.py --directx` from `blender-texture-baking`, or tick "Flip Green Channel" on the texture), **ORM** (R=AO, G=Roughness, B=Metallic; uncheck sRGB, compression Masks).
 - Name textures `T_<Asset>_BC/_N/_ORM`. Materials become `M_` and instances `MI_`.
 
 ## Animation

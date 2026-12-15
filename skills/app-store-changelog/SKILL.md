@@ -36,6 +36,11 @@ Generate a comprehensive, user-facing changelog from git history since the last 
 - Check for duplicates and overly technical wording.
 - If any change is ambiguous or possibly internal-only, ask the orchestrator with `horch tell orchestrator`, state your assumption, and continue with it.
 
+### 5) Deliver
+- Return the notes in your reply, in the Output Format below, followed by the range you used (for example `v3.3.0..HEAD`).
+- Write a file only when the user names the path. To put the notes into App Store Connect metadata (`metadata/version/<version>/<locale>.json`), hand them to the `asc-metadata-sync` skill.
+- If the range has 0 user-visible changes, do not invent bullets. Say so, list the dropped internal commits in 1 line, and ask the orchestrator with `horch tell orchestrator` whether to ship a generic line such as "Bug fixes and performance improvements."
+
 ## Commit-to-Bullet Examples
 
 The following shows how raw commits are translated into App Store bullets:
@@ -44,7 +49,7 @@ The following shows how raw commits are translated into App Store bullets:
 |---|---|
 | `fix(auth): resolve token refresh race condition on iOS 17` | • Fixed a login issue that could leave some users unexpectedly signed out. |
 | `feat(search): add voice input to search bar` | • Search your library hands-free with the new voice input option. |
-| `perf(timeline): lazy-load images to reduce scroll jank` | • Scrolling through your timeline is now smoother and faster. |
+| `perf(timeline): lazy-load images to reduce scroll jank` | • Made scrolling through your timeline smoother and faster. |
 
 Internal-only commits that are **dropped** (no user impact):
 - `chore: upgrade fastlane to 2.219`
@@ -57,15 +62,15 @@ Internal-only commits that are **dropped** (no user impact):
 What's New in Version 3.4
 
 • Search your library hands-free with the new voice input option.
-• Scrolling through your timeline is now smoother and faster.
-• Fixed a login issue that could leave some users unexpectedly signed out.
 • Added dark-mode support to the settings screen.
+• Made scrolling through your timeline smoother and faster.
 • Improved load times when opening large photo albums.
+• Fixed a login issue that could leave some users unexpectedly signed out.
 ```
 
 ## Output Format
 - Title (optional): "What's New" or product name + version.
-- Bullet list only; one sentence per bullet.
+- A flat bullet list; one verb-led sentence per bullet. The New, Improved and Fixed groups of step 2 decide the order (New first, Fixed last); add them as headings only when the user asks for headings or the list has more than 10 bullets.
 - Stick to storefront limits if the user provides one.
 
 ## Resources

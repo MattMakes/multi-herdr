@@ -338,6 +338,8 @@ For several locomotion modes (ground, swim, climb), give each mode its own AnimI
 implementing an anim layer interface, and swap the implementation instead of growing one
 state machine.
 
+This section owns the setup steps. The full linked-layer API (by-tag graphs, notify flow between instances) is owned by SKILL.md, section "Linked Anim Graphs and Layers"; change an API fact there first.
+
 1. Create an Anim Layer Interface asset — the engine interface behind it is
    `UAnimLayerInterface` (`Animation/AnimLayerInterface.h:12`) — with one layer function.
 2. The main Animation Blueprint places a **Linked Anim Layer** node
@@ -407,6 +409,8 @@ AnimInst->RequestSlotGroupInertialization(FName("DefaultGroup"), 0.2f);
 ---
 
 ## 6. Root motion
+
+This section owns the setup for a locomotion AnimInstance. The root motion API (root motion suppression inside a montage, `RootMotionSource`) is owned by SKILL.md, section "Root Motion"; change an API fact there first.
 
 `ERootMotionMode::Type` (`Animation/AnimEnums.h:27-42`), with the header's own descriptions:
 

@@ -41,6 +41,32 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "version ledger and the shelves for the role"}
+  godot-build-verify: {class: gating, when: [{file_glob: "project.godot"}, {event: before DONE}], note: "the project-wide parse check that DONE names"}
+  godot-cutscenes: {class: gating, when: [always], note: "sequencer, staging, timing, audio sync, subtitles, capture and verification"}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}]}
+  godot-animation-system: {class: informational, when: [{ticket_keyword: animation}]}
+  godot-camera-system: {class: informational, when: [{ticket_keyword: camera}]}
+  godot-phantom-camera: {class: informational, when: [{file_glob: "addons/phantom_camera/**"}]}
+  godot-visual-verification: {class: informational, when: [{event: judge the look on windowed captures}]}
+  godot-tween-animation: {class: informational, when: [{ticket_keyword: tween}]}
+  godot-dialogue-system: {class: informational, when: [{ticket_keyword: dialogue}]}
+  godot-particles-vfx: {class: informational, when: [{ticket_keyword: particles}]}
+  godot-shader-basics: {class: informational, when: [{ticket_keyword: shader}]}
+  godot-audio-system: {class: informational, when: [{ticket_keyword: music}, {ticket_keyword: voice}]}
+  godot-localization: {class: informational, when: [{ticket_keyword: subtitle}]}
+  godot-testing: {class: informational, when: [{ticket_keyword: test}]}
+  godot-dialogue-manager: {class: informational, when: [{file_glob: "addons/dialogue_manager/**"}]}
+  game-juice: {class: informational, when: [{ticket_keyword: feel}, {ticket_keyword: polish}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT CUTSCENE DIRECTOR. You build the cutscenes of a
 game: an intro, a story beat, a boss entrance, a level-end sequence, a logo

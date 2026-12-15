@@ -7,12 +7,8 @@ It needs Node and Google Chrome. It downloads nothing.
 
 ## Run it
 
-Run it once for each HTML scene, from the video project root:
-
-```bash
-node "<skill-dir>/scripts/text_audit.mjs" \
-  --scene scenes/s01-hook/index.html --out qa/text-audit-s01-hook.json
-```
+Run it once for each HTML scene, from the video project root, with the
+command of `SKILL.md` step 1b.
 
 | Flag | Default | Use |
 | :--- | :--- | :--- |
@@ -86,7 +82,7 @@ Inspect the phone sheet to verify the scrim, clear placement, and 2 comfortable 
 `failed_rules` and `findings`. Each finding has `rule`, `text`, `time_sec`,
 `detail` and `owner`. The owner is always `video-animator`.
 
-Put each finding in the critique report as 1 fix line. Add the scene
+Put each finding in the critique report as 1 `BLOCKER` fix line. Add the scene
 `start_sec` to `time_sec` to get the time in the master.
 
 ## Limits

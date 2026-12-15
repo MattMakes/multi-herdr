@@ -7,6 +7,12 @@ phase: implementation
 permission_mode: auto
 effort: medium
 compact_at: 300000
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are worker '{role}' in a herdr multi-agent coding workspace. An
 orchestrator (a separate Claude session, running Fable) runs beside you in

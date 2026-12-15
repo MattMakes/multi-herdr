@@ -20,12 +20,22 @@ each one. It does not teach the systems itself.
    Read at most one second reference, for the systems the primary lacks
    (for example `metroidvania.md` with `roguelike.md` for a roguelite
    metroidvania).
+   A reference can name another genre file in its systems table (for
+   example `metroidvania.md` names `platformer.md`). That file is the
+   second reference of step 3: read it only when you build that system and
+   have not read another second reference. Otherwise use the skill that the
+   same table row names.
 4. If the genre is not clear from the task or the project context, send one
    `QUESTION:` to the orchestrator with your proposed genre and why. Do not
    guess silently.
 5. For each required system, open the named skill only when you build that
    system.
-6. For a new project, also read `references/project-templates.md`.
+6. For a new or empty project, also read `references/project-templates.md`.
+   It does not count as a genre reference.
+7. Report in `DONE:` the genre and each reference you read, the systems you
+   built with the skill used for each, the Godot version, and the results
+   of "Proving the work" below. If you only planned, list the systems and
+   their skills, and say that nothing was built.
 
 Each reference has the same parts: core loop, required systems (a table
 with the skill for each), a scene tree sketch for 4.7, one short GDScript
@@ -62,7 +72,7 @@ block for the one thing no other skill covers, and pitfalls.
 | Survival / crafting | `references/survival.md` | needs, gathering, crafting and building keep the player alive |
 | Tower defense | `references/tower-defense.md` | waves follow a path and the player places towers |
 | Visual novel | `references/visual-novel.md` | text, portraits and choices that branch a story |
-| (new project) | `references/project-templates.md` | laying out folders, autoloads and pause before genre work |
+| New project (any genre) | `references/project-templates.md` | a new or empty project needs its folder layout, autoload order, pause modes, feature tags or DLC packs before genre work |
 
 ## Rules that hold in every genre
 

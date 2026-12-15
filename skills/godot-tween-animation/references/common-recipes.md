@@ -141,15 +141,30 @@ public void StartPulse(CanvasItem node)
 ```gdscript
 # On Camera2D
 func shake(intensity: float = 8.0, duration: float = 0.3) -> void:
-    var tween := create_tween().set_loops(int(duration / 0.04))
-    tween.tween_property(self, "offset",
-        Vector2(randf_range(-intensity, intensity), randf_range(-intensity, intensity)), 0.02)
-    tween.tween_property(self, "offset",
-        Vector2(randf_range(-intensity, intensity), randf_range(-intensity, intensity)), 0.02)
-    tween.finished.connect(func(): offset = Vector2.ZERO)
+    var tween := create_tween()
+    for i in int(duration / 0.02):
+        tween.tween_property(self, "offset",
+            Vector2(randf_range(-intensity, intensity), randf_range(-intensity, intensity)), 0.02)
+    tween.tween_property(self, "offset", Vector2.ZERO, 0.02)
 ```
 
-> **Note:** Tween offsets are fixed at creation time, so each loop shakes to the same positions. For truly random per-frame shake, use `_process()` with a timer instead.
+```csharp
+// On Camera2D
+public void Shake(float intensity = 8.0f, float duration = 0.3f)
+{
+    var tween = CreateTween();
+    for (int i = 0; i < (int)(duration / 0.02f); i++)
+    {
+        var target = new Vector2(
+            (float)GD.RandRange(-intensity, intensity),
+            (float)GD.RandRange(-intensity, intensity));
+        tween.TweenProperty(this, "offset", target, 0.02f);
+    }
+    tween.TweenProperty(this, "offset", Vector2.Zero, 0.02f);
+}
+```
+
+> **Note:** A tween fixes each target value when you add the step. `set_loops()` would repeat the same offsets each loop, so the recipe adds 1 step per offset instead. Checked on 4.7.2 (GDScript): a 0.3 s shake gives a new offset at each step and ends at `Vector2.ZERO`. The C# version was not run.
 
 ### Shader Parameter Animation
 

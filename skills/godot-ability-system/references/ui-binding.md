@@ -318,14 +318,23 @@ extends CanvasLayer
 
 @onready var fireball_icon: AbilityIcon = $AbilityBar/FireballIcon
 @onready var effect_row: EffectIconRow = $EffectRow
+@onready var dash_pips: ChargePips = $AbilityBar/DashPips
 
 func init(player: Node) -> void:
     var ability_comp: AbilityComponent = player.get_node("AbilityComponent")
     var effect_holder: EffectHolder = player.get_node("EffectHolder")
+    var book: CooldownBook = player.get_node("CooldownBook")
 
     fireball_icon.bind(ability_comp)
     effect_row.bind(effect_holder)
+    book.charges_changed.connect(_on_charges_changed)
+
+func _on_charges_changed(ability_id: StringName, charges: int, _max_charges: int) -> void:
+    if ability_id == &"dash":
+        dash_pips.set_charges(charges)
 ```
+
+`CooldownBook` is the charge component in [cooldown-rules-charges-and-combos.md](cooldown-rules-charges-and-combos.md). Add one `ChargePips` and one branch per charge ability.
 
 ```csharp
 // Hud.cs
@@ -335,20 +344,28 @@ public partial class Hud : CanvasLayer
 {
     private AbilityIcon _fireballIcon = null!;
     private EffectIconRow _effectRow = null!;
+    private ChargePips _dashPips = null!;
 
     public override void _Ready()
     {
         _fireballIcon = GetNode<AbilityIcon>("AbilityBar/FireballIcon");
         _effectRow = GetNode<EffectIconRow>("EffectRow");
+        _dashPips = GetNode<ChargePips>("AbilityBar/DashPips");
     }
 
     public void Init(Node player)
     {
         var abilityComp = player.GetNode<AbilityComponent>("AbilityComponent");
         var effectHolder = player.GetNode<EffectHolder>("EffectHolder");
+        var book = player.GetNode("CooldownBook");
 
         _fireballIcon.Bind(abilityComp);
         _effectRow.Bind(effectHolder);
+        book.Connect("charges_changed", Callable.From((StringName abilityId, int charges, int maxCharges) =>
+        {
+            if (abilityId == "dash")
+                _dashPips.SetCharges(charges);
+        }));
     }
 }
 ```

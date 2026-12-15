@@ -159,9 +159,23 @@ function singleTask(step, prev, dir) {
   return [{ id: taskId(step), step, mode: "single", persona: `ddd-${step}`, blocked_by: blockers(prev), check: validateCheck(dir, step) }];
 }
 
+const OWN_FILES = {
+  define: (ctx) => [`contexts/${ctx}.json`, `contexts/${ctx}.md`],
+  code: (ctx) => [`contexts/${ctx}.json`, `contexts/${ctx}.md`, `${ctx}/`, `.prefill/${ctx}.md`],
+  contracts: (ctx) => [`contexts/${ctx}.json`, `contexts/${ctx}.md`],
+};
+
+const ownPath = (dir, step) => (rel) => {
+  const full = path.join(dir, FOLDER[step], rel);
+  return rel.endsWith("/") ? `${full}/` : full;
+};
+
+const ownFiles = (step, dir, context) => OWN_FILES[step](context).map(ownPath(dir, step));
+
 const contextTask = (step, prev, dir) => (context) => ({
   id: taskId(step, context), step, mode: "context", context, persona: `ddd-${step}`, blocked_by: blockers(prev),
   check: `${CLI} ${step} check-context ${dir} --context ${context}`,
+  own: ownFiles(step, dir, context),
 });
 
 const mergeTask = (step, dir, perContext) => ({
@@ -230,16 +244,25 @@ function taskTable(tasks) {
 
 const taskLines = (tasks) => (tasks.length ? taskTable(tasks) : ["no tasks to queue"]);
 
+const hasOwn = (task) => Array.isArray(task.own);
+const ownFlags = (task) => task.own.map((file) => `--own ${file}`).join(" ");
+const ownLine = (task) => `${task.id}: ${ownFlags(task)}`;
+
+function ownLines(tasks) {
+  const owning = tasks.filter(hasOwn);
+  return owning.length ? ["", "own:", ...owning.map(ownLine)] : [];
+}
+
+const headerLines = (result) => [`ddd plan ${result.ddd_dir} (mode ${result.mode})`, `next: ${result.next_step ?? "-"}`, ""];
+
+const footerLines = (result) => [
+  "",
+  `stop at: ${result.stop_at}`,
+  `open decisions: ${result.open_decisions}, blocking questions: ${result.blocking_questions}`,
+];
+
 function renderText(result) {
-  const lines = [
-    `ddd plan ${result.ddd_dir} (mode ${result.mode})`,
-    `next: ${result.next_step ?? "-"}`,
-    "",
-    ...taskLines(result.tasks),
-    "",
-    `stop at: ${result.stop_at}`,
-    `open decisions: ${result.open_decisions}, blocking questions: ${result.blocking_questions}`,
-  ];
+  const lines = [...headerLines(result), ...taskLines(result.tasks), ...ownLines(result.tasks), ...footerLines(result)];
   return lines.join("\n") + "\n";
 }
 

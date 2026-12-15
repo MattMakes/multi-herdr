@@ -36,7 +36,7 @@ GLTF_BASE = dict(use_selection=True, export_format="GLB", export_yup=True, expor
 PRESETS = {
     # Roblox: FBX Unit Scale imports at the same scale (Creator Hub); embed textures; no leaf bones
     "roblox": ("fbx", dict(apply_scale_options="FBX_SCALE_UNITS", path_mode="COPY", embed_textures=True,
-                           use_tspace=False)),
+                           use_tspace=False, bake_anim=False)),
     "roblox_gltf": ("gltf", dict(export_influence_nb=4)),
     # Unity: FBX All + Apply Transform -> scale 1, no -90 X rotation on import
     "unity": ("fbx", dict(apply_scale_options="FBX_SCALE_ALL", bake_space_transform=True,

@@ -24,11 +24,12 @@ import track_camera; print(track_camera.run(clip="C:/shots/sh010.mp4", focal=35,
 - Builds into its own `Edit` scene (`--scene`), so 3D scenes stay untouched. Clips go on alternating channels 1/2, crossfades (`CROSS`) on 3, the title on 4, clip audio on 6/7 (movies get their sound strip), and music on 8 (trimmed to the edit with a `--audio-fade` volume fade-out).
 - A clip may be a movie, a still (`--still-seconds`), a folder of frames, or a `####` pattern. Each crossfade overlaps the previous clip by `--crossfade` frames, so the edit gets shorter by that much per cut. Re-running replaces the previous edit.
 - Sets **view transform Standard**: footage must pass through untouched (measured: AgX turned pure red into 0.86/0.23/0.13). Grade on purpose with strip modifiers instead.
-- Output: `.mp4/.mov/.mkv` = H.264 (CRF high, preset good) + AAC 192k stereo. Any other path = PNG frames. 5.0+ needs `image_settings.media_type = "VIDEO"` **before** `file_format = "FFMPEG"`. It reports the file size, and the test decodes it back (frame count, size).
+- Output: `.mp4/.mov/.mkv` = H.264 (CRF high, preset good) + AAC 192k stereo. Any other path = PNG frames. 5.0+ needs `image_settings.media_type = "VIDEO"` **before** `file_format = "FFMPEG"`. After a video render it decodes the file back and reports `bytes`, `decoded` (frame count, size) and `decode_ok`. Check: `ok` and `decode_ok` are true, which means `decoded.frames` equals `frame_end` and `decoded.size` equals `--resolution`. For PNG output, count the frames in the folder against `frame_end`.
 
 ## Editing rules pros follow
 - **Match the frame rate first** (`--fps` = the footage/render rate). Mixed rates drift audio. Re-render or retime (`SPEED` effect) instead.
-- Heavy footage: build proxies (`strip.use_proxy = True`, 25/50%, `sequencer.rebuild_proxy`). 5.2 builds only proxies (no `.blen_tc` timecode files anymore).
+- `vse_edit.py` does not build proxies or set per-strip color. Do these by hand with the calls below.
+- Heavy footage: build proxies (`strip.use_proxy = True`, `strip.proxy.build_25 = True`, then `sequencer.rebuild_proxy`). 5.2 builds only proxies (no `.blen_tc` timecode files anymore). `rebuild_proxy` needs a Sequencer editor, so it fails its poll in `-b`: build proxies only in a live session. Proxies only speed up playback in the UI, so a headless render does not need them.
 - Per-strip color: `strip.colorspace_settings.name` (sRGB for 8-bit video, Linear Rec.709 for EXR renders). A dedicated edit scene keeps 3D color settings out of the edit.
 - 5.2 API: `strips.new_movie(..., stream=N)` / `new_sound(stream=N)` pick a stream from multi-track files. `strip.connections` lists connected strips. New effect type `COMPOSITOR` (a node-tree effect). Text strips have Subtitles / Main Title / Corner Title presets in the UI. Timing uses `left_handle`/`right_handle`/`duration` (5.1 names). Strip keyframes live on the **scene's** action.
 
@@ -37,8 +38,8 @@ import track_camera; print(track_camera.run(clip="C:/shots/sh010.mp4", focal=35,
 - Measured on a synthetic 40-frame dolly at 960×540: 56 tracks, **0.19 px** solve error, 35 mm focal kept exactly. Quality bar: < 0.3 px great, < 0.5 good, > 1 px slides.
 - Give `focal`/`sensor` whenever known. The solver is far more stable than when refining the focal. Set the sensor before the focal (focal is stored in px).
 - Nodal pans (camera only rotates): `tripod=True`. A normal solve fails without parallax.
-- Orient the scene after solving (UI, Clip Editor context): select 3 floor tracks → `clip.set_plane(plane="FLOOR")`, 1 track → `clip.set_origin()`, 2 tracks a known distance apart → `clip.set_scale(distance=…)`. Otherwise scale and up are arbitrary.
-- Other jobs: screen/sign replacement → `clip.create_plane_track()` on 4+ tracks of a planar surface. Shaky footage → 2D stabilization (`tracking.stabilization.use_2d_stabilization`, add tracks). Points for modeling → `clip.bundles_to_mesh()`.
+- Orient the scene after solving: select 3 floor tracks → `clip.set_plane(plane="FLOOR")`, 1 track → `clip.set_origin()`, 2 tracks a known distance apart → `clip.set_scale(distance=…)`. Otherwise scale and up are arbitrary. `track_camera.py` does not orient. These operators need a Clip Editor context: in a live session, ask the user to run them in the Clip Editor, or build the same override that `track_camera.run` builds (largest area switched to `CLIP_EDITOR`, its `WINDOW` region, `space_data`, `edit_movieclip`) and restore the area after. Select a track with `track.select = True`.
+- Other jobs, not scripted (live session, same Clip Editor context): screen/sign replacement → `clip.create_plane_track()` on 4+ tracks of a planar surface. Shaky footage → 2D stabilization (`tracking.stabilization.use_2d_stabilization`, add tracks). Points for modeling → `clip.bundles_to_mesh()`.
 
 ## Shooting/footage tips that make solves work
 Fast shutter (little motion blur), real parallax (move the camera, don't just pan), textured static surfaces at several depths, no rolling-shutter whip pans, and a lens grid shot to calibrate distortion when using wide lenses.

@@ -485,5 +485,5 @@ For per-frame work derive from `UTickableWorldSubsystem` and implement `Tick(flo
 - `ue-procedural-generation` — PCG-driven content that populates partitioned levels.
 - `ue-serialization-savegames` — `USaveGame`, writing the Level Streaming Persistence payload to disk.
 - `ue-actor-component-architecture` — component design for streaming-source actors and world managers.
-- `ue-game-features` — Game Feature plugins, GameFeatureAction and the modular component manager
-- `ue-sequencer-cinematics` — Level Sequences, playback, cine cameras and Movie Render Graph
+- `ue-game-features` — Game Feature plugins whose `UGameFeatureAction_AddWorldPartitionContent` action adds World Partition content when the feature activates.
+- `ue-sequencer-cinematics` — cutscenes that need their levels streamed in before playback, and Data Layer state during a Movie Render Graph render.

@@ -51,11 +51,9 @@ Call this on the server for ordinary runtime layers; the resulting state replica
 - `UGameplayStatics::LoadStreamLevel` has nothing to target — there are no named sub-levels.
 - Actors marked not spatially loaded are always resident; use that sparingly.
 
----
+### Custom Streaming Source Provider
 
-## Custom Streaming Source Provider
-
-A cinematic camera, an AI director or a spectator proxy can pull cells in without being a player. Implement `IWorldPartitionStreamingSourceProvider` and register with `UWorldPartitionSubsystem`.
+This part of Pattern 1 applies to World Partition levels only. A cinematic camera, an AI director or a spectator proxy can pull cells in without being a player. Implement `IWorldPartitionStreamingSourceProvider` and register with `UWorldPartitionSubsystem`.
 
 ```cpp
 // MyDirectorCamera.h

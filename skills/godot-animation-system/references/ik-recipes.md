@@ -6,7 +6,9 @@ Reference for `skills/godot-animation-system/SKILL.md` — full GDScript and C# 
 
 ---
 
-## Recipe: Two-bone arm reach with influence blending (CCDIK3D)
+## Recipe: Shoulder-to-hand reach with influence blending (CCDIK3D)
+
+The chain Shoulder → UpperArm → Forearm → Hand has three bones, so it uses `CCDIK3D`. For an exactly-two-bone arm (UpperArm → Forearm → Hand without the shoulder), use `TwoBoneIK3D` instead; the influence script is the same.
 
 A character reaches for a moving target (a pickup, a held weapon's grip, a button) and blends the IK influence in / out based on distance. The IK modifier is added in the scene editor under the `Skeleton3D`; the script just drives `influence`.
 

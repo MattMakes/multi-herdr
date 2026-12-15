@@ -82,10 +82,8 @@ func spawn_explosion(pos: Vector2) -> void:
     particles.process_material = mat
     particles.texture = preload("res://textures/particles/soft_circle.png")
     add_child(particles)
+    particles.finished.connect(particles.queue_free)
     particles.emitting = true
-
-    # Auto-cleanup after particles die
-    get_tree().create_timer(particles.lifetime + 0.5).timeout.connect(particles.queue_free)
 ```
 
 ```csharp
@@ -120,11 +118,12 @@ public void SpawnExplosion(Vector2 pos)
     particles.ProcessMaterial = mat;
     particles.Texture = GD.Load<Texture2D>("res://textures/particles/soft_circle.png");
     AddChild(particles);
+    particles.Finished += particles.QueueFree;
     particles.Emitting = true;
-
-    GetTree().CreateTimer(particles.Lifetime + 0.5f).Timeout += particles.QueueFree;
 }
 ```
+
+A one-shot emits `finished` when its last particle dies, so the node frees itself at the right time whatever `lifetime` and `speed_scale` are. For effects spawned often, reuse nodes from a pool instead: [particle-lifecycle-and-pooling.md](particle-lifecycle-and-pooling.md).
 
 ### Dust / Footstep Puff
 
@@ -149,7 +148,7 @@ func spawn_dust(pos: Vector2) -> void:
 
     var grad := GradientTexture1D.new()
     var g := Gradient.new()
-    g.set_color(0, Color(1, 1, 1, 0.6))
+    g.set_color(0, Color(1, 1, 1, 1.0))
     g.set_color(1, Color(1, 1, 1, 0.0))
     grad.gradient = g
     mat.color_ramp = grad
@@ -157,9 +156,11 @@ func spawn_dust(pos: Vector2) -> void:
     dust.process_material = mat
     dust.texture = preload("res://textures/particles/soft_circle.png")
     add_child(dust)
+    dust.finished.connect(dust.queue_free)
     dust.emitting = true
-    get_tree().create_timer(1.0).timeout.connect(dust.queue_free)
 ```
+
+`color` and `color_ramp` multiply. Here `color` is the dust tint with alpha 0.6, and the white ramp only fades that alpha to 0 over the lifetime.
 
 ---
 

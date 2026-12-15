@@ -112,6 +112,10 @@ a value reaches another player.
 (rules 2, 3, 11), code execution from `user://` (rule 4), validation
 (rule 1), false claims in docs, then integrity.
 
+**Before a release.** Run rows 1 to 12 of the test matrix in
+[references/validation-and-recovery.md](references/validation-and-recovery.md)
+headless (review item 16). Each row must give its expected outcome.
+
 ## Other skills own these parts
 
 | Need | Skill |
@@ -129,8 +133,14 @@ a value reaches another player.
 > `ManifestCheck`, `sign_manifest.gd` and `make_key_parts.gd` ran on Godot
 > 4.7.2: seal, verify, edit, old key, rollback, copy to another install,
 > recovery, quarantine, a newer save, a signed manifest, an edited data
-> file, an edited pack. Steam, a server and a Windows rename: proof: not
-> run (needs a store SDK, a service, Windows).
+> file, an edited pack. The `_replace` restore branch also ran on 4.7.2
+> (macOS): a second rename that fails puts the old save back. Steam, a
+> server and a Windows rename over an existing file: proof: not run (needs
+> a store SDK, a service, Windows).
+
+The Windows rename branch is not proven. When the game ships on Windows,
+run review item 3 on the Windows export before the release. If no Windows
+machine is available, report item 3 as "not run (needs Windows)".
 
 ## Report
 

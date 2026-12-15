@@ -71,6 +71,36 @@ struct RefreshFeedIntent: AppIntent {
 | `WidgetConfigurationIntent` | Marker protocol for an intent that's *only* used as widget configuration. Parameter queries drive the configuration picker; no user-invokable action. (iOS 17+ via WidgetKit's `AppIntentConfiguration`) |
 | `ControlConfigurationIntent` | Same, but for Control Center controls (iOS 18+). An intent can be both the control's configuration and its tap action. |
 | `PredictableIntent` | The system learns from prior invocations and suggests the intent proactively; tailor the description dynamically based on parameter values. (iOS 26+) |
+| `SetFocusFilterIntent` | Backs a Focus filter: the user picks parameter values in Settings > Focus, and the system calls `perform()` when that Focus turns on or off. (iOS 16+ - see the next section) |
+
+## Focus filters: `SetFocusFilterIntent` (iOS 16+)
+
+A Focus filter lets the user change what the app shows while a Focus is on (only work accounts, a quiet inbox). Conform a struct to `SetFocusFilterIntent`:
+
+```swift
+struct InboxFocusFilter: SetFocusFilterIntent {
+    static let title: LocalizedStringResource = "Set Inbox Filter"
+
+    @Parameter(title: "Account")
+    var account: AccountEntity?
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(account?.name ?? "All accounts")")
+    }
+
+    func perform() async throws -> some IntentResult {
+        AppSettings.shared.focusAccountID = account?.id
+        return .result()
+    }
+}
+```
+
+- Settings shows the `@Parameter` properties, and `perform()` reads the values the user picked for that Focus. Give each non-optional parameter a default value, and treat a `nil` optional as "show everything".
+- `displayRepresentation` is the summary that Settings shows on the Focus page. Build it from the current parameter values.
+- To read the active filter at any other time (cold launch, a widget timeline), call `try await InboxFocusFilter.current`.
+- To filter notifications, add `var appContext: FocusFilterAppContext` and return `FocusFilterAppContext(notificationFilterPredicate: predicate)`. Set `filterCriteria` on each `UNMutableNotificationContent` to the string that the predicate matches.
+- No `AppShortcutsProvider` entry is needed: the system lists every `SetFocusFilterIntent` in the Focus settings.
+- `perform()` can run while the app is in the background: write to shared storage (an App Group for widgets), and do not touch the UI directly.
 
 ## Foreground continuation
 

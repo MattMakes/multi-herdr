@@ -12,8 +12,9 @@ metadata:
 The execution model is in `blender-core`. Measured values are in [references/pbr-values.md](references/pbr-values.md).
 
 ## Fast paths
-- Texture set → material: `scripts/build_pbr_material.py -- --name M_Crate --textures //tex/crate --objects SM_Crate`. It detects maps by filename (Poly Haven, ambientCG, Substance, UE suffixes), sets color spaces, splits ORM, flips DirectX normals, and routes AO to glTF.
-- Solid physically-plausible material: `--preset gold|iron|plastic|rubber|wood|glass|skin|...` with an optional `--color R G B` (sRGB).
+- Texture set → material: `scripts/build_pbr_material.py -- --name M_Crate --textures //tex/crate --objects SM_Crate`. It detects maps by filename (Poly Haven, ambientCG, Substance, UE suffixes), sets color spaces, splits ORM, flips DirectX normals, and routes an AO map or the ORM red channel to glTF. A set with neither map gets no AO. A single-letter suffix (`_n`, `_r`, `_m`) counts only as the last token of the name, so `T_Crate_N.png` is a normal map and `crate_a_preview.png` is skipped. Read `maps` in the output to see which file filled each slot.
+- Solid physically-plausible material: `--preset` with an optional `--color R G B` (sRGB). Presets: metals `gold`, `silver`, `copper`, `iron`, `aluminum`, `chrome`, `titanium`, `brass`; dielectrics `plastic`, `rubber`, `wood`, `concrete`, `glass`, `water`, `skin`, `fabric`, `paint`, `ceramic`.
+- After a texture-set build, run the pixel checks in [Sanity checks for a texture set](references/pbr-values.md#sanity-checks-for-a-texture-set).
 
 ## The rules (violations are what make renders look "CG")
 1. **Metallic is binary**: 0 (dielectric) or 1 (raw metal). Use in-between values only on transition pixels (dust or rust edges on metal). Painted metal counts as dielectric.
@@ -37,6 +38,7 @@ The execution model is in `blender-core`. Measured values are in [references/pbr
 - Only image-texture → BSDF chains export. Procedural nodes, Mix nodes and math become nothing in engines, so bake them first (`blender-texture-baking`).
 - One material per texture set. Every extra material is an extra draw call (`blender-game-optimization`).
 - Power-of-two textures (512/1024/2048/4096). Use PNG/TGA for data maps, never JPEG for normals.
+- Verify the export (`blender-export-pipelines` writes it). glTF: read the `materials` array of the exported file (the JSON chunk of a `.glb`). Each map of the set must appear: `baseColorTexture`, `normalTexture`, `metallicRoughnessTexture`, and `occlusionTexture` when the set has AO or ORM. FBX: import the file into an empty scene. Each material must have an Image Texture linked to Base Color and one through a Normal Map node to Normal.
 
 ## Alpha
 `mat.surface_render_method = "DITHERED"` (cutout/alpha-clip, sorts correctly, good for foliage/hair cards) or `"BLENDED"` (true transparency, glass/UI). Connect `Alpha`. glTF exports CLIP/BLEND from the alpha setup. Prefer dithered/clip for games.

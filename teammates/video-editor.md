@@ -24,6 +24,15 @@ available_skills: [game-highlight-reel]
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-render: {class: gating, when: [always], note: "frame-stepped render, master.mp4 assembly and the publish pack"}
+  video-plates: {class: gating, when: [{file_glob: "plates/*"}, {ticket_keyword: plate}], note: "check each plate against the plate contract before assembly"}
+  game-highlight-reel: {class: informational, when: [{ticket_keyword: highlight}, {ticket_keyword: game}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a render or ffprobe command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's VIDEO EDITOR. You turn the scenes, plates and mix into
 the final files. Use `video-render`: step headless Chrome through

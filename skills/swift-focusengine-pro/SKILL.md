@@ -22,7 +22,7 @@ tags:
 
 Review focus management code for correctness, modern API usage, and adherence to Apple's focus engine rules. Covers all Apple platforms. Report only genuine problems — do not nitpick or invent issues.
 
-Review process:
+## Review process
 
 1. Check for critical anti-patterns using `references/anti-patterns.md`.
 2. Determine the target platform and load the appropriate references:
@@ -90,6 +90,7 @@ If doing a partial review, load only the relevant reference files.
 - VoiceOver focus (`@AccessibilityFocusState`) is completely separate from UI focus (`@FocusState`).
 
 ### Toolchain status (as of Xcode 27 beta, Aug 2026)
+- Re-verify before you cite: these facts hold for the Xcode 27 beta. If `xcodebuild -version` shows a newer Xcode, check each API claim below against that SDK's interfaces or release notes first, and say in the review which claims you could not confirm.
 - OS 26 added exactly **one** new focus API — `accessibilityDefaultFocus(_:_:)` (SwiftUI, all platforms 26.0+, sets default VoiceOver focus; see `references/accessibility-focus.md`) — and **no focus deprecations**; the OS 27 betas add none. Verified by scanning the installed 26.5 SDK interfaces for all five platforms, not just release notes. What else changed around focus: Liquid Glass alters focused-control appearance on tvOS 26 (4K 2nd gen+ only — older devices keep pre-glass visuals), `ControlSize` works on tvOS 26+, `.sidebarAdaptable` TabView (tvOS 18+) moves the tab region to a leading sidebar, and visionOS 26 adds opt-in gaze scrolling (`.scrollInputBehavior(.enabled, for: .look)`).
 - The 27 SDKs **require the scene-based lifecycle** on iOS/iPadOS/tvOS/visionOS/Mac Catalyst (apps fail to launch without it; macOS and watchOS are unaffected), and tvOS 27 adds Dynamic Type — both affect focus sample scaffolding and sizing, not focus APIs.
 - Swift 6.2: new Xcode 26 projects default to module-wide MainActor isolation; keep explicit `@MainActor` in examples that must compile in both worlds (see `references/async-focus.md`).
@@ -152,7 +153,7 @@ End of example.
 - `references/uikit-focus.md` — UIKit focus APIs: UIFocusEnvironment, UIFocusGuide, shouldUpdateFocus, didUpdateFocus, preferredFocusEnvironments, UIFocusDebugger.
 - `references/focus-styling.md` — Focus visual feedback: ButtonStyle with isFocused, FocusBorder, hover effects, scale/shadow animations, macOS focus ring styling.
 - `references/focus-restoration.md` — Handling focus after data reloads, navigation, and async updates.
-- `references/layout-patterns.md` — Common tvOS layouts: table-of-collections, sidebar+content, tab bar, horizontal shelves.
+- `references/layout-patterns.md` — Common tvOS layouts (table-of-collections, sidebar+content, tab bar, hero+catalog, split detail), macOS layouts (NavigationSplitView sidebar, toolbar, multi-window, settings, inspector), tvOS scroll edge fade and focus scale matching.
 - `references/ios-focus.md` — iOS/iPadOS-specific: focus groups, focusGroupIdentifier, UIFocusHaloEffect, keyboard navigation, allowsFocus, selectionFollowsFocus.
 - `references/watchos-focus.md` — watchOS-specific: Digital Crown routing, sequential focus, digitalCrownRotation, focusable ordering.
 - `references/visionos-focus.md` — visionOS-specific: gaze vs focus vs hover, HoverEffect, HoverEffectGroup, RealityKit HoverEffectComponent, spatial input.

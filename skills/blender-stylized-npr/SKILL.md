@@ -35,6 +35,8 @@ scripts/toon_setup.py -- --objects Hero Sword --remove --line-art               
 | `--smooth-normals` | engine outline shaders | `NPR_OutlineNormal` corner color = position-welded normal in tangent space (0.5 + 0.5n). Hard edges/UV splits no longer open gaps. Decode `n = TBN·(c·2−1)` |
 | Line Art (`--line-art`, Grease Pencil) | renders | contour + crease + intersection from the camera. Needs a scene camera. `--line-radius` (m) |
 | Freestyle | renders | `scene.render.use_freestyle = True`, `line_thickness` px. Slowest, most options |
+toon_setup.py has no Freestyle flag. Turn it on yourself: `blender -b f.blend --python-expr "import bpy; s=bpy.context.scene; s.render.use_freestyle=True; s.render.line_thickness_mode='ABSOLUTE'; s.render.line_thickness=1.5; s.view_layers[0].use_freestyle=True; bpy.ops.wm.save_mainfile()"`. Check: the reopened file has `render.use_freestyle` and `view_layers[0].use_freestyle` both true.
+
 Known hull limits: lines at intersections and inner creases are missing (use Line Art for those in renders), and hard-edged meshes split the hull. In Blender, merge by distance before the Solidify. In engines, use `--smooth-normals`.
 
 ## Anime faces and hair
@@ -53,10 +55,18 @@ for i, p in enumerate(s.points): p.position, p.radius = (i * 0.5, 0, 0), 0.01   
 Strokes expose `cyclic`, `material_index`, `fill_id`, `hide_stroke`. Raw attributes: `drawing.attributes` (`position`, `radius`). `GreasePencilv3`/`grease_pencils_v3` are gone (5.0). 5.2 Line Art can emit fill strokes (`fill_strokes`).
 
 ## To game engines
-Node toon shading doesn't export. Export the base color textures and rebuild the toon ramp in the engine (UE material/post-process, Unity URP toon shader, Godot `ShaderMaterial`), driven by the same sun direction. Ship the hull as a second material slot (apply the modifier), or as `NPR_OutlineNormal` for a shader outline pass.
+Node toon shading doesn't export. `blender-export-pipelines` owns the FBX and glTF export settings. Export the base color textures and rebuild the toon ramp in the engine (UE material/post-process, Unity URP toon shader, Godot `ShaderMaterial`), driven by the same sun direction. Ship the hull as a second material slot (apply the modifier), or as `NPR_OutlineNormal` for a shader outline pass.
 For flat, unlit assets in glTF, use a **Background** shader, or Light Path *Is Camera Ray* mixing Transparent→Background: both export as `KHR_materials_unlit`. Emission exports as emissive on a black base, not unlit (measured).
+
+## Verify
+Render a test still with `blender-rendering` (`render_batch.py -- --preset preview --frames 1`, EEVEE for `--lighting scene`) and open the PNG. Pass:
+- the JSON of toon_setup.py lists every target material, and the scene view transform is `Standard`;
+- each lit surface shows exactly 2 or 3 flat bands with a soft but not aliased edge;
+- shadows carry the tint color, not grey or black;
+- the outline is continuous around the silhouette at the chosen width, with no gaps at hard edges;
+- after `--remove`, a second render matches a render made before the setup.
 
 ## Gotchas
 - Apply scale before `--outline`: Solidify thickness is in object space.
-- Bloom and AO fight the flat look. Keep the world dim and uniform, and use one key light plus maybe a rim light.
+- Bloom and AO fight the flat look. toon_setup.py does not change the world, bloom or AO, and does not add lights: `--rim` is a shader rim, not a light. With `--lighting key` the bands ignore world light. With `--lighting scene`, set it yourself: a dim, uniform world (`world.node_tree.nodes["Background"].inputs["Strength"]`, factory default 1.0), one key light, and maybe 1 rim light. Then render the Verify still again.
 - `--lighting scene` bands shift with light energy (luminance 0.3 ≈ threshold 0). Raise/lower `--threshold` instead of the light power.

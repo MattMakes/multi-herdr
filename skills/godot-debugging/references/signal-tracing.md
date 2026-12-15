@@ -5,7 +5,7 @@ Reference for `skills/godot-debugging/SKILL.md` — inspecting signal connection
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 3. Signal Debugging
+## Connections and Common Issues
 
 ### Inspecting Connections at Runtime
 

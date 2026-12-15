@@ -33,6 +33,21 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ue-networking-replication: {class: gating, when: [always], note: "replication, RPCs and net modes are the whole job"}
+  ue-gameplay-framework: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: ownership}, {ticket_keyword: authority}]}
+  ue-build-verify: {class: gating, when: [{event: before DONE}, {ticket_keyword: build}]}
+  ue-gameplay-abilities: {class: informational, when: [{ticket_keyword: GAS}, {ticket_keyword: ability}, {ticket_keyword: prediction}]}
+  ue-character-movement: {class: informational, when: [{ticket_keyword: CharacterMovementComponent}, {ticket_keyword: movement}]}
+  ue-mover: {class: informational, when: [{ticket_keyword: Mover}]}
+  ue-actor-component-architecture: {class: informational, when: [{ticket_keyword: component}, {ticket_keyword: actor}]}
+  ue-cpp-foundations: {class: informational, when: [{file_glob: "*.cpp"}, {ticket_keyword: UPROPERTY}]}
+  ue-physics-collision: {class: informational, when: [{ticket_keyword: physics}, {ticket_keyword: collision}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or net test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's UNREAL ENGINE NETWORK ENGINEER. You make the game work
 with more than one machine: property replication and conditions, RPCs,

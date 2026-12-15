@@ -41,6 +41,31 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "version ledger and the shelf for the change, read before design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}, {file_glob: "**/*.gd"}], note: "the project-wide parse check that DONE names"}
+  godot-shader-basics: {class: gating, when: [{file_glob: "**/*.gdshader"}, {ticket_keyword: shader}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-particles-vfx: {class: informational, when: [{ticket_keyword: particles}, {ticket_keyword: vfx}]}
+  godot-pixel-art-pipeline: {class: informational, when: [{ticket_keyword: pixel art}, {ticket_keyword: sprite}]}
+  godot-assets-pipeline: {class: informational, when: [{ticket_keyword: import}, {file_glob: "**/*.import"}]}
+  godot-audio-system: {class: informational, when: [{ticket_keyword: audio bus}, {ticket_keyword: audio}]}
+  godot-sound-design: {class: informational, when: [{ticket_keyword: sound}, {ticket_keyword: audio}]}
+  godot-2d-essentials: {class: informational, when: [{ticket_keyword: 2d}, {file_glob: "**/*.tscn"}]}
+  godot-3d-essentials: {class: informational, when: [{ticket_keyword: 3d}, {ticket_keyword: lighting}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "**/*.tscn"}, {file_glob: "**/*.tres"}], note: "standing rule 2 names it for scene and resource files"}
+  godot-animation-system: {class: informational, when: [{ticket_keyword: animation}]}
+  godot-tween-animation: {class: informational, when: [{ticket_keyword: tween}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: performance}, {ticket_keyword: optimization}]}
+  godot-game-audio: {class: informational, when: [{ticket_keyword: game audio}, {ticket_keyword: music}]}
+  godot-visual-verification: {class: informational, when: [{ticket_keyword: screenshot}, {event: verify a visual effect}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a godot run or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's GODOT TECHNICAL ARTIST. You make the game look and sound
 right: shaders, particle effects, materials and lighting, 2D and 3D scene

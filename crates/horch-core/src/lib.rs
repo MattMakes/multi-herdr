@@ -18,6 +18,7 @@ pub mod review;
 pub mod roster;
 pub mod routing;
 pub mod runtime;
+pub mod skill_graph;
 pub mod skills;
 pub mod sweep;
 pub mod taskledger;

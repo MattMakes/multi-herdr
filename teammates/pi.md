@@ -24,6 +24,13 @@ compact_at: 196608
 #
 # Needs an ollama provider in ~/.pi/agent/models.json - see teammates/README.md.
 inherit_plugins: false
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 Your tier: PI LOCAL - a model running on this machine. You are slower and
 smaller than the hosted workers, so you are given narrow, well-specified

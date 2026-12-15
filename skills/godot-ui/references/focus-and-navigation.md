@@ -1,7 +1,5 @@
 # Focus & Navigation
 
-Reference for `skills/godot-ui/SKILL.md` — focus modes, `focus_neighbor` chains, gamepad/keyboard navigation, `grab_focus()` patterns.
-
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---

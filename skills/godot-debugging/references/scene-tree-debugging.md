@@ -5,7 +5,7 @@ Reference for `skills/godot-debugging/SKILL.md` — `print_tree_pretty()`, remot
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Scene Tree Debugging
+## Inspect the Tree
 
 ### print_tree_pretty()
 

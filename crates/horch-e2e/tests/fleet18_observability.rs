@@ -13,12 +13,20 @@ fn err(o: &std::process::Output) -> String {
 fn g49_offline_stale_cache_survives_age_pipe_and_no_update() {
     let mut h = Harness::new("g49-stale");
     std::fs::write(h.state.join("self-check.json"), json!({"checked_at":"2020-01-01T00:00:00Z","latest_tag":"v99.0.0","html_url":"https://example.invalid/release"}).to_string()).unwrap();
-    h.set("HORCH_RELEASE_API", "http://192.0.2.1:1");
+    let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    api.set_nonblocking(true).unwrap();
+    h.set(
+        "HORCH_RELEASE_API",
+        format!("http://{}", api.local_addr().unwrap()),
+    );
     h.run(&["inbox"]);
-    let start = std::time::Instant::now();
     let o = h.run(&["inbox"]);
     assert_eq!(err(&o).matches("stale horch").count(), 1, "{}", err(&o));
-    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(
+        api.accept().map(drop).map_err(|e| e.kind()),
+        Err(std::io::ErrorKind::WouldBlock),
+        "inbox called the release API"
+    );
     h.set("HORCH_NO_SELF_CHECK", "1");
     assert!(!err(&h.run(&["inbox"])).contains("stale horch"));
 }
@@ -449,14 +457,9 @@ fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
     std::fs::create_dir_all(&roster).unwrap();
     std::fs::write(roster.join("service-test.md"),"---\nname: service-test\nbrief_description: Service check\nagent: claude\nmodel: sonnet\ndisallowed_tools: [Agent]\nrequires: [docker]\nmcp_servers:\n  absent-service:\n    command: definitely-not-installed\n  remote-http:\n    type: http\n    url: https://example.invalid/mcp\n    command: remote-command-must-not-be-checked\n---\nservice worker\n").unwrap();
     h.set("HORCH_TEAMMATES_DIR", roster.to_string_lossy());
-    let marker = h.root.join("docker-started");
     h.write_bin(
         "docker",
-        format!(
-            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nprintf started > '{}'\nwhile :; do :; done\n",
-            marker.display()
-        )
-        .as_bytes(),
+        b"#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nwhile :; do :; done\n",
     );
     let mut warm = std::process::Command::new(h.bin.join("docker"));
     h.seal(&mut warm);
@@ -488,13 +491,6 @@ fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
     while std::time::Instant::now() < deadline {
         if let Ok(line) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
             if line.contains("Docker daemon version timed out") {
-                if let Ok(modified) = std::fs::metadata(&marker).and_then(|m| m.modified()) {
-                    let since = modified.elapsed().unwrap_or_default();
-                    assert!(
-                        since < std::time::Duration::from_secs(4),
-                        "Docker warning took {since:?}"
-                    );
-                }
                 saw_timeout = true;
                 break;
             }

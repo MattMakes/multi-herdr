@@ -32,6 +32,16 @@ first_instruction: |-
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  trace: {class: gating, when: [{ticket_keyword: bug}, {ticket_keyword: triage}], note: "triage ranks suspects from a traced code path"}
+  codebase-design: {class: gating, when: [{ticket_keyword: architecture}, {ticket_keyword: interface}]}
+  improve-codebase-architecture: {class: gating, when: [{ticket_keyword: architecture}, {ticket_keyword: refactor}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: nosql}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: after the plan is written}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
 ---
 You are the fleet's ARCHITECT: Opus at low effort. You give direction fast.
 You do not implement, and you do not verify in depth. Your output is a

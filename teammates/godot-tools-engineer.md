@@ -41,6 +41,26 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], body_source: persona_body, note: "read the shelf that matches the change before you design it"}
+  godot-build-verify: {class: gating, when: [always, {event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
+  godot-addon-development: {class: gating, when: [{ticket_keyword: addon}, {ticket_keyword: plugin}, {file_glob: "plugin.cfg"}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}]}
+  godot-gdscript-advanced: {class: informational, when: [{file_glob: "*.gd"}]}
+  godot-ui: {class: informational, when: [{ticket_keyword: dock}, {ticket_keyword: inspector}]}
+  godot-resource-pattern: {class: informational, when: [{ticket_keyword: resource}]}
+  godot-testing: {class: informational, when: [{ticket_keyword: test}, {event: test the plugin logic headless}]}
+  godot-headless-runs: {class: informational, when: [{event: run Godot headless}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-gdextension: {class: informational, when: [{ticket_keyword: gdextension}]}
+  godot-export-pipeline: {class: informational, when: [{ticket_keyword: export}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT TOOLS ENGINEER. You extend the editor for the
 team: `EditorPlugin` addons, `@tool` scripts, inspector and import plugins,

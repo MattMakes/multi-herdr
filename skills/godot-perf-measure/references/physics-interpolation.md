@@ -16,3 +16,13 @@ moving player node.
 7. When older camera tests fail with interpolation on, decide with the owner whether the test runner
    turns it off. Do not weaken the tests in silence.
 8. Measure frame pacing in a quiet window: 3 takes, medians.
+
+## Checks
+
+- Step 1: the list names each node that moves or follows the player.
+- Step 2: the tests fail before interpolation is turned on.
+- Steps 3 and 4: the SubViewport test fails when 1 SubViewport keeps the default mode.
+- Step 5: the reset test fails without the `reset_physics_interpolation()` line.
+- Step 6: no screen mark reads the physics position in a `_process` call.
+- Step 7: the decision on older camera tests is in the notes with the owner's name.
+- Step 8: the notes hold 3 takes and their median frame pacing.

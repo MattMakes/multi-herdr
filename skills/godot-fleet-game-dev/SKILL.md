@@ -80,7 +80,15 @@ lead, owner, parse check, visual gate and the message keywords.
     every claim checked against a log (see [Verify claims](references/merges-edits-and-claims.md#verify-claims-before-you-report)).
 13. **Report and land.** Send READY or DONE with the commit hash, the test line and the
     changed files. Land only if the plan allows it. If the plan says "never merge" and the
-    fleet rules say "land your work", ask which rule applies. Correct a wrong hash at once.
+    fleet rules say "land your work", ask which rule applies. Until an answer arrives, do not
+    land: the branch stays committed and unlanded, and your report names the open question.
+    Correct a wrong hash at once. In a `horch ledger` run the words map to commands: READY
+    means the work is committed and you run `horch ledger finish` (its land step lands the
+    branch); DONE means finish printed that every step passed and you run
+    `horch ledger done "<summary>"`; COMPACT-READY is the context handoff of your worker
+    briefing. Outside a ledger run, a branch you may not land ends with
+    `horch done --unlanded "<reason>" "<summary>"`. Check: the report names the hash, the
+    test line, and whether the branch landed.
 
 When a failure appears only after a merge, test the base alone in a detached worktree.
 That proves whether the merge or the base causes it.

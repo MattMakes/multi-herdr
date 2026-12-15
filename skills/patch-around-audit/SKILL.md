@@ -134,8 +134,9 @@ report.
 
 ## 4. Write the report
 
-Write to the path the task names, or `ai_docs/reviews/patch-around-audit.md`;
-if you cannot write files, give the report as your reply. The reader decides what to fix from the first screen, so the top holds the
+Write to the path the task names, or `ai_docs/reviews/patch-around-audit.md`
+(create the folder when it is missing); if you cannot write files, or the
+instruction files forbid that folder, give the report as your reply. The reader decides what to fix from the first screen, so the top holds the
 counts and the questions; the evidence comes after. Use this structure:
 
 ```markdown
@@ -184,7 +185,8 @@ Keep working on what does not depend on the answers.
 Fix 1 site per commit, so each can be reviewed and reverted alone. Fix
 only a site whose contract is known: a verdict of stale comment or
 patched-around core, or a superseded or unknown site that the operator
-has since answered.
+has since answered. The answer arrives as a `horch` message: quote it as
+the contract source in step 1.
 
 1. **Write the contract down** in 1 to 3 sentences, with its source.
 2. **Pin the wanted behaviour.** Write tests for what the contract says,
@@ -222,6 +224,7 @@ orchestrator decide.
 ## Checklist
 
 - [ ] Every site has a quoted anchor, a claim, and patches with commits.
+- [ ] Each quoted anchor is found at its `path:line` (`grep -nF`).
 - [ ] Each "true now" is marked checked or inferred.
 - [ ] No verdict of superseded intent without quoted evidence of the
       decision; the rest are questions.
