@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.9 - 2026-12-15
+
 - `horch skills search`, `horch teammates search` and `LOAD FIRST` find the
   right skill more often: a skill that explains more of the query ranks
   higher, skills of a domain that the query does not name rank lower, a `phase`
