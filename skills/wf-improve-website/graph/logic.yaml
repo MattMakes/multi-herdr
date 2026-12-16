@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-website
-source_digest: "sha256:e8b3a5b36d5439b5cf5b95a335e9208b01e625e30e5450b3e34c0ee718a7b14e"
+source_digest: "sha256:d8e8e2f3ad4e61a6f031b67d74c5032a604ab56d8479329896625818c2a4be41"
 kind: workflow
 category: web
 intent: >-
@@ -101,13 +101,13 @@ scenes:
   - id: close
     type: FINALIZE
     goal: "Close the journey or hand the work to the fleet."
-    entry_conditions: ["each stage is done or skipped, or the user wants fleet tickets"]
+    entry_conditions: ["each stage is done, skipped or deferred, or the user wants fleet tickets"]
     exit_conditions: ["the tracker is closed with test cards, or MAP.md and the tickets are written"]
     steps:
       - id: close-journey
-        when: "each stage is done or skipped with a logged reason"
-        do: "Check owners and priorities, plan the bold tests as test cards, move follow-ups and mark the tracker closed."
-        check: "the tracker shows closed and each bold test has a test card"
+        when: "each stage is done, skipped or deferred with a logged reason"
+        do: "Check owners and priorities, plan the bold tests as test cards in the logged evidence mode, move follow-ups and mark the tracker closed, or closed as partial when a stage is deferred."
+        check: "the tracker shows closed or closed partial and each bold test has a test card in the evidence mode"
         needs: [approve-and-write]
         optional: true
         report_skip_reason: true

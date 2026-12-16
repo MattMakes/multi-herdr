@@ -68,11 +68,12 @@ Ask these, in one message:
 7. Can you share live material: URLs, page copy, style sheets, analytics
    screenshots?
 
-Low traffic: if weekly visits are too few for an A/B test to give a
-significant result (an unsourced rule of thumb: under about 1000 visits a
-week at a typical conversion rate), say so plainly. Ask whether the user will rely
-on interviews, recordings and expert review in place of tests. Log the
-answer.
+Test feasibility: estimate the sample size per variant from the baseline
+conversion rate, the smallest effect worth detecting, 95% confidence and
+the power the user accepts. Divide the total sample by the weekly visits to
+get the duration. If that is longer than the time available, say so
+plainly and ask whether the user will rely on interviews, recordings and
+expert review in place of tests. Log the answer as the evidence mode.
 
 No feedback at all: ask whether the user can gather some. If not, label
 the objection list as built on assumptions, and put stage 1 in
@@ -158,24 +159,30 @@ at that moment. It runs exactly like a core stage. Methods are in
   persuasion assets (real social proof, scarcity only when true).
 - The page feels slow to react to clicks or typing: small interaction
   feedback.
-- A redesign is planned: one signature design moment.
+- A redesign is planned: one signature design moment. Note it as a
+  candidate at once, and open it after stages 6 and 7 (see its condition).
 - A relaunch is near: a hard review of the whole visitor path.
 
 ## 8. Close the journey
 
-When each stage is either `done` or skipped (with its reason logged):
+When each stage is `done`, skipped or deferred (with its reason logged):
 
 1. Verify that the table holds each fix as its own row, and that the row lists who owns it and how urgent it is.
-2. Confirm that each high-scoring change has an A/B test plan whose
-   success metric was chosen up front.
+2. Confirm that each high-scoring change has a validation plan in the
+   logged evidence mode, with its success metric chosen up front.
 3. Confirm that each key page has exactly one main call to action.
-4. Plan the bold tests from the backlog. Fix the sample size up front,
-   run for at least one complete business cycle (one week or more),
-   require 95% confidence, and do not read results before the planned
-   end. Show the draft, then move each one out of the backlog into
-   `Test Cards` in `docs/EXPERIMENTS.md`.
+4. Plan the bold tests from the backlog as cards in `Test Cards` of
+   `docs/EXPERIMENTS.md` (formats in `references/documents.md`). Split
+   tests: fix the sample size up front, run for at least one complete
+   business cycle (one week or more), require 95% confidence, and do not
+   read results before the planned end. Qualitative mode: fix the method,
+   the number of sessions and the success signal up front, and label the
+   card as unable to show an effect size. Show the draft, then move each
+   idea out of the backlog.
 5. Move open follow-ups into the documents they belong to, and mark the
-   tracker closed.
+   tracker closed. If a stage is deferred, close as partial: list each
+   deferred stage with its open work under `Follow-ups`, and state that
+   the journey did not review it.
 
 ## 9. Next step
 

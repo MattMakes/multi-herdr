@@ -51,8 +51,9 @@ not touched.
 
 Intake reports roughly 150 visits per week.
 
-The agent explains that an A/B test cannot become significant at that
-volume. It asks whether the user will rely on interviews, recordings and
+The agent estimates the sample size from the baseline conversion rate and
+the smallest effect worth detecting, and finds that the test would run far
+longer than the time available. It asks whether the user will rely on interviews, recordings and
 expert review instead, logs the answer, and notes the evidence mode in
 the tracker context.
 

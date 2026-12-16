@@ -41,7 +41,10 @@ Decision point: which controls get feedback first.
 
 ## C. Signature design moment
 
-Condition: a redesign is planned.
+Condition: a redesign is planned, stage 7 is done, and stage 6 has set
+its speed targets (done, or skipped because the field data passes). When
+a redesign is planned before then, add the stage to the tracker
+follow-ups as a candidate, and offer it once both stages are ready.
 
 Method: propose 2 or 3 candidates for one memorable moment tied to the
 core message from stage 7 (a hero animation, an interactive calculator, a

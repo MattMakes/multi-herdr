@@ -75,7 +75,8 @@ Status: open
 
 States: `pending`, `done`, `in-progress`, `skipped: <reason>`,
 `awaiting-evidence`, `deferred: <reason>`. Stage 1 can never be
-`skipped`. At close, `Status: open` becomes `Status: closed (<date>)`.
+`skipped`. At close, `Status: open` becomes `Status: closed (<date>)`, or
+`Status: closed, partial (<date>)` when a stage is deferred.
 
 ## docs/WEBSITE.md
 
@@ -94,7 +95,8 @@ States: `pending`, `done`, `in-progress`, `skipped: <reason>`,
 ```
 
 `Group` is trust, price, fit, timing or effort. `Evidence` is `observed`
-or `assumed`. `Cites` is a stage 1 row id.
+or `assumed`. `Cites` is a stage 1 row id: an objection id (`O1`) or a
+funnel id (`F1`).
 
 ## docs/DESIGN.md
 
@@ -142,9 +144,12 @@ or `assumed`. `Cites` is a stage 1 row id.
 ## One-Sentence Pitch
 
 ## Key Messages
-| Page area | Message | Simple | Unexpected | Concrete | Credible | Emotional | Story | Total | Cites | Owner | Priority | State |
-|-----------|---------|--------|------------|----------|----------|-----------|-------|-------|-------|-------|----------|-------|
+| Page area | Message | Simple | Unexpected | Concrete | Credible | Emotional | Story | Total | Source of figures | Cites | Owner | Priority | State |
+|-----------|---------|--------|------------|----------|----------|-----------|-------|-------|-------------------|-------|-------|----------|-------|
 ```
+
+`Source of figures` names the source and context (who measured, when,
+how) of each factual figure in the message, or `none` when it has none.
 
 ## docs/METRICS.md
 
@@ -152,8 +157,13 @@ or `assumed`. `Cites` is a stage 1 row id.
 # Metrics
 
 ## Funnel
-| Step | Visits | Pass-on rate | Source | Note |
-|------|--------|--------------|--------|------|
+| Id | Step | Visits | Pass-on rate | Evidence | Source | Note |
+|----|------|--------|--------------|----------|--------|------|
+
+`Id` is `F1`, `F2`, ... An id is never renumbered or reused: a renamed
+step keeps its id, and a removed step keeps its row with the note
+`removed`, so every citation still resolves. `Evidence` is `observed` or
+`assumed`, and `Source` names where the number comes from.
 
 ## Main Metric
 - Metric:
@@ -177,7 +187,7 @@ or `assumed`. `Cites` is a stage 1 row id.
 ## Test Cards
 ```
 
-A test card, added at journey close:
+A test card, added at journey close. Split tests mode:
 
 ```markdown
 ### <Id>: <idea>
@@ -188,6 +198,18 @@ A test card, added at journey close:
 - Duration: one full business cycle, at least <n> days
 - Confidence required: 95%
 - Rule: no look at results before the planned end.
+- Owner:
+```
+
+Qualitative and heuristic mode:
+
+```markdown
+### <Id>: <idea>
+- Hypothesis: because <stage 1 finding>, changing <element> will remove <objection or friction>.
+- Method (interviews, recordings or usability sessions):
+- Number of sessions (fixed before start):
+- Success signal (fixed before start):
+- Limit: this shows whether visitors still meet the problem, not the size of a change in conversion.
 - Owner:
 ```
 

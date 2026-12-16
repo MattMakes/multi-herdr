@@ -10,9 +10,10 @@ METRICS `Funnel` and `Main Metric`, EXPERIMENTS `Idea Backlog`.
 
 Method:
 
-1. Map the funnel. List each step from arrival to the target action. For
-   each step, note the visits, the share that moves on, and the source of
-   the number (analytics, estimate, assumption).
+1. Map the funnel. List each step from arrival to the target action, with
+   a row id (`F1`, `F2`, ...) that never changes. For each step, note the
+   visits, the share that moves on, and the source of the number
+   (analytics, estimate, assumption).
 2. Find the weak steps. Mark steps with many visitors and a low pass-on
    rate. Mark steps that should exist but do not (for example, no pricing
    page, no proof near the form).
@@ -25,7 +26,7 @@ Method:
    objection a row id (`O1`, `O2`, ...). Later stages cite these ids.
 5. Turn findings into ideas. Give each idea a 1 to 10 score on impact,
    on confidence and on ease. Rank ideas by the mean of the three. Each idea cites its
-   objection or funnel row.
+   objection or funnel row id.
 
 Evidence quality: mark each finding as `observed` (from real visitor data)
 or `assumed`. With no visitor data at all, every objection is `assumed`
@@ -152,15 +153,18 @@ Decision points:
 Effort: medium to large. Owns: METRICS `Speed Baselines`, WEBSITE
 `Audit Issues` (speed rows).
 
-Method: count network round trips as the biggest cost. Targets are the
-"good" field thresholds of Google's Web Vitals:
+Method: count network round trips as the biggest cost. Use field data at
+the 75th percentile of page loads, separately for mobile and desktop.
+Targets are the "good" thresholds of Google's Web Vitals, limits included:
 
-- INP, the delay from an input to the next frame: under 200 ms.
-- CLS, how far the layout jumps: under 0.1.
-- TTFB, the wait for the first server byte: under 800 ms.
-- LCP, the time to draw the biggest visible element: under 2.5 s.
+- INP, the delay from an input to the next frame: at or under 200 ms.
+- CLS, how far the layout jumps: at or under 0.1.
+- LCP, the time to draw the biggest visible element: at or under 2.5 s.
 
-Record a baseline and a target for each. Then look for:
+TTFB, the wait from the start of navigation to the first server byte, is
+a diagnostic, not a target: a slow TTFB explains a slow LCP.
+
+Record a baseline and a target for each, per device type. Then look for:
 
 - The largest above-the-fold element, to preload or give high fetch
   priority.
@@ -195,13 +199,16 @@ brothers' "Made to Stick" model):
 
 Then:
 
-- Swap abstract claims for concrete details ("saves time" becomes "your
-  invoice is out in 4 minutes").
+- Swap abstract claims for concrete details only where a source proves
+  the detail ("saves time" becomes "your invoice is out in 4 minutes" only
+  when real invoices were timed). Without proof, keep the claim
+  qualitative or cut it. Never write a figure that has no source.
 - Name the single idea that a visitor should keep.
-- Turn statistics into human-scale comparisons, and keep exact numbers
-  (37%, not "about a third").
+- Turn sourced statistics into human-scale comparisons, and keep their
+  exact numbers (37%, not "about a third").
 
-Record each message per page area with its score.
+Record each message per page area with its score and the source and
+context of each figure in it.
 
 Decision points:
 
