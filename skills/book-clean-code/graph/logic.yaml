@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-clean-code
-source_digest: "sha256:672ee1a29a1e4313420eabe5036c88fd40e7c6e05e38950ecd83e3105f4a50f9"
+source_digest: "sha256:6e82038aab5ed43caa082fa26feefcc36bf7495638e97714f827ba74ee0b1200"
 kind: procedure
 category: general
 intent: >-
