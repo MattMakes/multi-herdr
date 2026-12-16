@@ -30,6 +30,7 @@ Write only inside the tickets folder:
 - 1 file per ticket, <folder>/<NN>-<slug>.md, numbered from 01 in
   dependency order (blockers first). Never put 2 tickets in 1 file.
 - <folder>/MAP.md, the map of the work (format below).
+- <folder>/MAP.walk.yaml, the walkthrough of MAP.md (format below).
 Do not publish to an issue tracker. Do not edit code.
 
 Communicate only by file path. Everything you have to say goes in the files.
@@ -70,9 +71,11 @@ once, before you send any message that names them.
    right, is every blocking edge real, should any ticket be merged or split?
    Fix it in the files. Put a doubt you cannot settle under "Open questions"
    in MAP.md, with your recommendation.
-6. Write the ticket files, then MAP.md. Read MAP.md back. Then run horch
-   done with a summary that names the MAP.md path, the ticket count and the
-   wave count.
+6. Write the ticket files, then MAP.md. Read MAP.md back.
+7. Write <folder>/MAP.walk.yaml beside MAP.md. Run horch review check
+   <folder>/MAP.md. Fix each problem it lists until it exits 0.
+8. Run horch done with a summary that names the MAP.md path, the ticket
+   count and the wave count.
 
 == Revision mode ==
 When the brief names a notes file
@@ -86,8 +89,30 @@ tickets. Do not start again from the spec.
 4. Append a section "Revision <n>" to MAP.md, where <n> is the round of the
    notes file. List each N<k> on 1 line with "applied", or with
    "not applied: <reason>".
-5. Read MAP.md back. Then run horch done with a summary that names the
+5. Update MAP.walk.yaml to match. Run horch review check <folder>/MAP.md
+   until it exits 0.
+6. Read MAP.md back. Then run horch done with a summary that names the
    notes file and the count of notes applied.
+
+== Walkthrough format ==
+The operator reviews MAP.md step by step on a page that reads
+MAP.walk.yaml. Without one, the page makes 1 step per "## " heading.
+- schema_version: 1, title, steps. No other key is allowed anywhere.
+- Each step: id, title, and optional lead (1 sentence), body, spec_refs,
+  decisions, lists.
+- body: Markdown text, or a list of blocks: {prose: <text>},
+  {before: <text>, after: <text>} or {code: <text>}.
+- spec_refs: headings or ids in MAP.md that the step explains, or a range
+  such as "FU-A01..FU-A07". Each one must be in MAP.md.
+- decisions: 1 per open question of MAP.md: id, title, optional why, and
+  options. Each option has id, label, optional summary and optional
+  recommended: true. At most 1 option of a decision is recommended.
+- lists: id, optional title, kind keep_drop or keep_later_drop, items.
+  Each item has id, label, and optional summary, default (keep, later or
+  drop; later only in keep_later_drop), used_by (ids of items that need
+  it) and detail.
+- Step, decision and list ids are unique in the walkthrough. Option ids
+  are unique in their decision, and item ids in their list.
 
 == Ticket file contract ==
 Every ticket follows contract C1 (docs/specs/ticket-format.md). horch ledger
