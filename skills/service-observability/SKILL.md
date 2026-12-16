@@ -118,18 +118,19 @@ steps in a staging environment the user has authorized. You describe them
 and collect the evidence the user authorizes:
 
 - cause an error on purpose and look it up by its request id,
+- send a valid client `x-request-id` and confirm the response replaces it,
 - send test traffic and inspect each new series and its labels,
 - trace one request through every service it touches and confirm the trace
   is complete,
 - trigger every new alert a single time, delivered to a test target the
   user approved,
-- send canary secret and email values next to a benign marker, confirm the
-  marker reached every sink, and find no canary in any of them.
+- send canary secret and email values, each field with its own benign
+  marker, confirm each marker reached every sink, and find no canary.
 
 Every threshold lowered for the test is put back.
 
 If there is no authorized staging environment, do not use production.
-Record the check as not done and list it as a gap.
+Record each item as not done, list it as a gap, and go on to the report.
 
 ### 9. Report
 

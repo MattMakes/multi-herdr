@@ -1,6 +1,6 @@
 schema_version: 1
 skill: service-observability
-source_digest: "sha256:6bb07524b47e6842693dfc6be8fb08ccceef9402e0018577ce89cc15bee1272c"
+source_digest: "sha256:ce87da03e8047c4b7fafbab29031a3a19e045f4f9fc85d036da16a1c80591766"
 kind: procedure
 category: backend
 intent: >-
@@ -122,11 +122,19 @@ scenes:
     steps:
       - id: staging-check
         when: "an authorized staging environment exists"
-        do: "Have the user or their tooling cause an error and find it by request id, inspect new series and labels, trace 1 request end to end, fire each new alert once to an approved test target, and send canary values next to a benign marker; collect the evidence the user authorizes."
-        check: "each step has observed evidence, the marker reached every sink and no canary appears in logs, spans or series, and lowered thresholds are restored"
+        do: "Have the user or their tooling cause an error and find it by request id, send a valid client x-request-id and confirm the response replaces it, inspect new series and labels, trace 1 request end to end, fire each new alert once to an approved test target, and send each canary field with its own benign marker; collect the evidence the user authorizes."
+        check: "each step has observed evidence, each field's marker reached every sink and no canary appears in logs, spans or series, and lowered thresholds are restored"
         needs: [pick-signals]
+        optional: true
         report_skip_reason: true
         source: {file: references/staging-check.md}
+      - id: record-no-staging
+        when: "no authorized staging environment exists"
+        do: "Do not use production. Mark every acceptance item not done and list each as an untested gap."
+        check: "every acceptance item reads not done and the gap list names it"
+        needs: [pick-signals]
+        optional: true
+        source: {file: SKILL.md, section: "8. Prove it in staging"}
   - id: report
     type: FINALIZE
     goal: "Report with evidence."
@@ -137,6 +145,6 @@ scenes:
         when: "the staging check ran or was not possible"
         do: "Fill the acceptance checklist with observed evidence, list every boundary that was not tested, and call the work done only when every in-scope item passed."
         check: "the report does not use a compile as evidence and does not call work with a failed or untested item done"
-        needs: [staging-check]
+        needs: [staging-check, record-no-staging]
         source: {file: SKILL.md, section: "9. Report"}
 findings: []
