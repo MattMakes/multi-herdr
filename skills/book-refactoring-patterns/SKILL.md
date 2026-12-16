@@ -33,33 +33,35 @@ to leave the code alone.
 
 1. **Fix the scope.** Write down the files and symbols the user named. Only
    these may be edited. Everything else you notice becomes a suggestion.
-2. **Assess.** Read the code in scope. Answer the 8 structural checks in
-   `references/scoring.md`, convert the result to a score with the table
-   there, and apply the severe-smell cap.
-3. **Diagnose.** For each smell, record its name, its family, where it sits
-   (file and line or symbol), and a primary and a secondary refactoring from
-   `references/smell-catalog.md`. A smell with no family or no refactoring is
-   not ready to report.
-4. **Plan.** Order the refactorings into small steps that lead to a score of
-   10. Put steps that make later steps easier first (for example, extract
-   before move).
+2. **Diagnose.** Read the code in scope. For each smell, record its name,
+   its family, its severity, where it sits (file and line or symbol), a
+   primary refactoring and, where the catalogue gives one, a secondary one
+   from `references/smell-catalog.md`. A smell with no family or no
+   refactoring is not ready to report.
+3. **Plan.** Order the refactorings into small steps. Put steps that make
+   later steps easier first (for example, extract before move).
+4. **Score.** Answer the 8 structural checks in `references/scoring.md` on
+   what you observed, convert the result with the table there, and apply the
+   severe-smell cap. A planned step is not an observed pass.
 5. **Stop here if the user asked only for a diagnosis.** Deliver the report
    below.
 6. **Edit, only on request.** Follow the loop in
-   `references/safe-edit-loop.md`: green suite first, 1 structural change,
-   run the tests, keep or undo, repeat.
+   `references/safe-edit-loop.md`: passing tests that exercise the code in
+   scope first, 1 structural change, run the tests, keep or undo, repeat.
 7. **Report.** Use the format below.
 
 ## Report format
 
 ```
 Score: <n>/10  (<passed>/8 checks; severe-smell cap: yes|no)
+Test evidence: <tests that exercise the code in scope, and their result | unknown>
 Failed checks:
   - <check>: <action that fixes it>
+Planned checks: <C7: the plan's steps are small and test-verified | none>
 Smells:
   - <name> [<family>] at <location>
-    primary: <refactoring>   secondary: <refactoring>
-Plan to reach 10:
+    primary: <refactoring>   secondary: <refactoring | none>
+Plan:
   1. <small step>
   2. ...
 Edits made: <none | list of steps, each with its test result>
@@ -97,7 +99,7 @@ Suggestions outside the request:
 | Situation | What to do |
 | --- | --- |
 | Suite is red before you begin | Report the failing tests by name. Make no edit until they pass or the user tells you how to proceed. |
-| No tests exist, and writing characterization tests is impractical | Explain what could break. Recommend not editing, or get the user to explicitly take on that risk. |
+| No test exercises the code in scope, and writing characterization tests is impractical | Explain what could break. Recommend not editing, or get the user to explicitly take on that risk. |
 | A step breaks a test, and the reduced step breaks one too | Undo all your own steps for that refactoring, report the smell and the refactoring that could not be completed, and stop. |
 | Target code not named or not in scope | Ask which code to examine. |
 

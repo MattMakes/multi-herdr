@@ -1,8 +1,8 @@
 # Smell catalogue
 
 Every reported smell needs 3 things: its name, its family, and 1 or more
-catalogued refactorings. Give a primary refactoring and, where one exists, a
-secondary one. When a smell is present is in `scoring.md`.
+catalogued refactorings. Give a primary refactoring and, where the table
+gives one, a secondary one. Otherwise write none. When a smell is present is in `scoring.md`.
 
 ## The 5 families
 
@@ -18,7 +18,7 @@ secondary one. When a smell is present is in `scoring.md`.
 
 | Smell | Primary | Secondary |
 | --- | --- | --- |
-| Overlong function | Pull each step out into a separate function with a descriptive name | Swap a local temp for a method that computes the value |
+| Overlong function | Extract each step whose name tells more than its code into a function with that name | Swap a local temp for a method that computes the value |
 | Class that holds too much | Move 1 group of fields and methods into a new class | Move special-case behavior into a new subclass |
 | Too many parameters | Bundle the parameters into 1 object | Pass the whole source object, not its parts |
 | Values that always appear as a group | Give the group its own class | Bundle the group into 1 parameter object |
@@ -34,7 +34,7 @@ and the comments disappear into the names.
 | Smell | Primary | Secondary |
 | --- | --- | --- |
 | The same type switch in many places | Let each subtype carry its own version of the branch | Hold the varying behavior in a swappable strategy object, when the type of an object changes during its life |
-| Subclass that uses little of what it inherits | Drop the inheritance, keep a parent instance in a field and forward calls to it | Push each unused member down to only the subclasses that need it |
+| Subclass that uses little of what it inherits | Push each unused member down to only the subclasses that need it | Replace inheritance with a parent instance in a field, only when no caller uses the subclass as its parent type (type checks, assignment, overrides) and the class keeps real work of its own, not only forwarders |
 | Two classes that do one job behind unlike method names | Give their methods the same names and signatures | Pull the common methods up into 1 interface or base class |
 
 Example: the same branch on vehicle kind (bike, van, truck) sits in the fare,
@@ -86,8 +86,8 @@ or object-orientation abusers). Report the family that fits best.
 
 | Problem | Refactoring |
 | --- | --- |
-| Nested or complex conditional | Decompose conditional: give the test its own named function, and do the same for every branch |
+| Nested or complex conditional | Decompose conditional: give the test, and each branch whose name tells more than its code, its own named function |
 | Several conditions with the same outcome | Consolidate conditional expression into 1 named check |
 | Special cases hidden several levels deep | Check each special case first and exit at once, so the main path stays flat |
-| Repeated null checks | Introduce special case: an object whose methods give harmless defaults |
+| Repeated null checks | Introduce special case: an object that does exactly what every caller already does on absence. Where a caller raises an error for a missing required value, keep that error |
 | An assumption the code relies on but never states | Introduce assertion that fails fast when the assumption breaks |

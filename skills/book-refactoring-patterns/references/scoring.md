@@ -7,7 +7,7 @@ it into a "yes".
 
 | # | Check | Action when it fails |
 | --- | --- | --- |
-| C1 | The test suite is green before any work begins. | Get the suite green, or write characterization tests if there are none (see `safe-edit-loop.md`). |
+| C1 | Tests that exercise the code in scope pass before any work begins. | Get them green, or write characterization tests for the paths no test calls (see `safe-edit-loop.md`). |
 | C2 | The smell being targeted has a catalogue name. | Identify it in `smell-catalog.md` before touching code. |
 | C3 | Each function does 1 job at 1 level of abstraction, and stays inside the limits of the project's analyzer. | Extract a function for each piece with 1 job that you can name, when the name tells more than the code. Never extract only to reach a line count. |
 | C4 | Every class has a single reason to change. | Extract class along each separate reason. |
@@ -16,9 +16,9 @@ it into a "yes".
 | C7 | The work moves in small increments, and a test run confirms every one. | Split the work into smaller steps and run the tests after each one. |
 | C8 | After the change, the code reads more clearly than before. | Rename to reveal intent, extract explaining variables or functions. |
 
-When assessing code before any edits, judge C7 and C8 against the plan: C7
-passes if the plan is made of small test-verified steps, and C8 passes if the
-current code already reads clearly.
+Score only what you observed. Before any edit, C7 fails, and the report
+lists it under planned checks when the plan is made of small test-verified
+steps. C8 passes before edits if the current code already reads clearly.
 
 ## From checks to score
 
@@ -52,14 +52,15 @@ class 3 times, once for each area of change.
 
 | Score | Meaning |
 | --- | --- |
-| 9 to 10 | No obvious smells. Each function does 1 thing, names say what they mean, no decision is repeated, and a test fails on each fault that the changed paths could have. |
+| 9 to 10 | No obvious smells. Each function does 1 thing, names say what they mean, no decision is repeated, and a test fails on each fault that the changed paths could have. Give this band only when C1 passes. If C1 fails or the tests of the code in scope are unknown, the score is at most 8. |
 | 7 to 8 | Sound structure with a small number of local smells. |
 | 5 to 6 | Several smells, but the overall structure mostly holds. |
 | 4 | Smells in many places. Plan the work in stages. |
 | 0 to 3 | Smells are everywhere, or there are no tests that make change safe. |
 
-Always state the score, the smells that pulled it down, and the refactorings
-that would lift it to 10.
+Always state the score, the smells that pulled it down, the refactorings
+that would lift it to 10, and the test evidence for the code in scope as its
+own line.
 
 ## Size thresholds
 

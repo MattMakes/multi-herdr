@@ -8,11 +8,13 @@ Use this file only once the user has requested changes to the code.
 2. If any test fails, stop. Name each failing test (for example, "2 of 50
    fail: test_a, test_b") and make no edit. Wait until the suite is green or
    the user tells you how to go on.
-3. If the code in scope has no tests, propose characterization tests. These
+3. Find the tests that call each path you will change. A green suite that
+   never calls the code in scope proves nothing about it.
+4. If a path you will change has no test, propose characterization tests. These
    pin down what the code does today: pick inputs, record the outputs, and
    assert exactly those outputs, even ones that look wrong. Write them only
    after the user agrees.
-4. If characterization tests are not practical, say what could break
+5. If characterization tests are not practical, say what could break
    unnoticed. Recommend against editing, or ask the user to accept that risk
    in plain words before you continue.
 

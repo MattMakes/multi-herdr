@@ -4,10 +4,11 @@ source_digest: "sha256:00b1be82edeaf43e74713613fd31e36f2353f550922c36c34002232c6
 kind: procedure
 category: general
 intent: >-
-  Refactor named code without changing its behavior: fix the scope, score the
-  structure on 8 checks with a severe-smell cap, name each smell with its
-  family and a primary and secondary refactoring, plan small steps, and edit
-  only on request in a green-test loop that undoes a failed step by hand. A
+  Refactor named code without changing its behavior: fix the scope, name each
+  smell with its family, severity and a primary refactoring, plan small steps,
+  score the observed structure on 8 checks with a severe-smell cap, and edit
+  only on request in a loop that starts from passing tests of the code in
+  scope and undoes a failed step by hand. A
   request that only asks whether to refactor goes to the strategy rules first.
 triggers:
   - phrase: "refactor this function or class"
@@ -57,32 +58,26 @@ skill_links:
 scenes:
   - id: assess
     type: REASON
-    goal: "Fix the scope, score the code and name each smell."
+    goal: "Fix the scope and name each smell."
     entry_conditions: ["the user named code to examine"]
-    exit_conditions: ["each smell has a name, family, location and 2 refactorings"]
+    exit_conditions: ["each smell has a name, family, severity, location and a primary refactoring"]
     steps:
       - id: fix-scope
         when: "the task names code"
         do: "Write down the files and symbols in scope; everything else becomes a suggestion."
         check: "the scope list names only what the user named"
         source: {file: SKILL.md, section: Workflow}
-      - id: score-structure
-        when: "the scope is fixed"
-        do: "Answer the 8 checks, convert to a score with the table and apply the severe-smell cap."
-        check: "the score matches the table and the cap"
-        needs: [fix-scope]
-        source: {file: references/scoring.md, section: [The 8 checks, From checks to score, Severe-smell cap]}
       - id: diagnose-smells
-        when: "the score is known"
-        do: "Record each smell with its family, location and a primary and secondary refactoring from the catalogue."
-        check: "no smell lacks a family or a refactoring"
-        needs: [score-structure]
+        when: "the scope is fixed"
+        do: "Record each smell with its family, severity, location, a primary refactoring and the catalogue's secondary refactoring or none."
+        check: "no smell lacks a family or a primary refactoring"
+        needs: [fix-scope]
         source: {file: references/smell-catalog.md}
   - id: plan
     type: REASON
-    goal: "Order the refactorings into small steps toward a score of 10."
+    goal: "Order the refactorings into small steps, then score what was observed."
     entry_conditions: ["the smells are named"]
-    exit_conditions: ["a step list exists, enabling steps first"]
+    exit_conditions: ["a step list exists, enabling steps first, and a score of observed checks"]
     steps:
       - id: plan-steps
         when: "the smells are named"
@@ -90,6 +85,12 @@ scenes:
         check: "each step is 1 structural change"
         needs: [diagnose-smells]
         source: {file: SKILL.md, section: Workflow}
+      - id: score-structure
+        when: "the plan exists"
+        do: "Answer the 8 checks on observed evidence, list C7 under planned checks before any edit, convert with the table, apply the severe-smell cap, withhold 9 to 10 unless C1 passes, and report the test evidence on its own line."
+        check: "the score counts no planned check as passed and matches the table, the cap and the band rule"
+        needs: [plan-steps]
+        source: {file: references/scoring.md, section: [The 8 checks, From checks to score, Severe-smell cap, What a score means]}
   - id: edit
     type: ACT
     goal: "Apply the plan in a green-test loop, only on request."
@@ -98,9 +99,9 @@ scenes:
     steps:
       - id: green-suite-first
         when: "the user asked for edits"
-        do: "Run the existing tests; stop on a red suite and propose characterization tests when none exist."
-        check: "the suite is green before the first edit"
-        needs: [plan-steps]
+        do: "Run the existing tests, find the tests that call each path to change, stop on a red suite, and propose characterization tests for each path no test calls."
+        check: "tests that call each path to change pass before the first edit"
+        needs: [score-structure]
         optional: true
         report_skip_reason: true
         source: {file: references/safe-edit-loop.md, section: Before the first edit}
@@ -136,7 +137,7 @@ scenes:
         when: "the diagnosis or the edits are done"
         do: "Report the score, failed checks, smells, plan, edits, uncommitted files with a commit message, and suggestions outside the request."
         check: "every section of the report format is present"
-        needs: [plan-steps]
+        needs: [score-structure]
         source: {file: SKILL.md, section: Report format}
   - id: failure
     type: RECOVER
