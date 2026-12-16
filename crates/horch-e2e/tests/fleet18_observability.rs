@@ -514,6 +514,13 @@ fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
     assert!(check.status.success(), "{}{}", out(&check), err(&check));
 }
 
+fn handoff_note(h: &Harness) -> String {
+    format!(
+        "handoff: {}",
+        h.state.join("handoffs/w1/sonnet-1-whats-next.md").display()
+    )
+}
+
 fn compact_world(name: &str, over: bool) -> (Harness, String) {
     let mut h = fleet(name, "");
     let sid = if over {
@@ -592,7 +599,7 @@ fn g53_progress_warns_once_and_missing_handoff_is_refused() {
     let a = h.run(&["note", "starting"]);
     assert!(a.status.success(), "{}", err(&a));
     assert!(out(&a).contains("Context warning"), "{}", out(&a));
-    let b = h.run(&["note", "handoff: ai_docs/handoffs/sonnet-1-whats-next.md"]);
+    let b = h.run(&["note", &handoff_note(&h)]);
     assert!(b.status.success());
     assert!(
         err(&b).contains("handoff") && err(&b).contains("missing"),
@@ -614,7 +621,7 @@ fn g53_below_threshold_handoff_does_not_schedule() {
     ledger
         .record_event("r-compact", "context-warned", "earlier warning")
         .unwrap();
-    let o = h.run(&["note", "handoff: ai_docs/handoffs/sonnet-1-whats-next.md"]);
+    let o = h.run(&["note", &handoff_note(&h)]);
     assert!(o.status.success());
     assert!(!out(&o).contains("scheduled"));
     assert!(!err(&o).contains("missing"));
@@ -757,7 +764,7 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         "HORCH_FAKE_COMPACT_TRANSCRIPT",
         transcript.to_string_lossy(),
     );
-    let handoff = h.project.join("ai_docs/handoffs/sonnet-1-whats-next.md");
+    let handoff = h.state.join("handoffs/w1/sonnet-1-whats-next.md");
     std::fs::create_dir_all(handoff.parent().unwrap()).unwrap();
     std::fs::write(&handoff, "# Handoff\ncontinue\n").unwrap();
     herdr(
@@ -777,7 +784,7 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         &[
             "ledger",
             "progress",
-            "handoff: ai_docs/handoffs/sonnet-1-whats-next.md",
+            &handoff_note(&h),
         ],
     );
     assert!(scheduled.contains("scheduled"), "{scheduled}");
@@ -820,12 +827,9 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         1,
         "{lines:?}"
     );
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("Read ai_docs/handoffs/sonnet-1-whats-next.md now. Then continue")),
-        "{lines:?}"
-    );
+    let resume = format!("Read {} now. Then continue", handoff.display());
+    assert!(lines.iter().any(|l| l.contains(&resume)), "{lines:?}");
+    assert!(!h.project.join("ai_docs/handoffs").exists());
     assert!(
         !lines
             .iter()
@@ -1105,7 +1109,7 @@ fn g55_real_captures_scrub_personal_identifiers_preserve_functional_limits() {
 #[test]
 fn g53_first_handoff_without_prior_warning_does_not_schedule() {
     let (h, _) = compact_world("g53-no-ask", true);
-    let o = h.run(&["note", "handoff: ai_docs/handoffs/sonnet-1-whats-next.md"]);
+    let o = h.run(&["note", &handoff_note(&h)]);
     assert!(o.status.success(), "{}", err(&o));
     assert!(out(&o).contains("Context warning"));
     assert!(!out(&o).contains("scheduled"));

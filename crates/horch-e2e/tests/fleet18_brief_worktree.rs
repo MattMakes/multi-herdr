@@ -151,10 +151,14 @@ fn g56_facts_reach_claim_and_launch_context_and_are_project_scoped() {
         "s-1",
         "test",
         &SessionMode::Fresh(None),
-        &display,
-        &host,
+        &prompts::PromptContext {
+            project_facts: &display,
+            host: &host,
+            handoff: "/state/handoffs/w1/s-1-whats-next.md",
+        },
     )
     .unwrap();
+    assert!(p.contains("Your handoff file is\n/state/handoffs/w1/s-1-whats-next.md."));
     assert!(p.contains("Use BSD sed"));
     assert!(p.contains(std::env::consts::OS));
     assert!(p.contains(std::env::consts::ARCH));
@@ -495,9 +499,7 @@ fn g57_compacting_orchestrator_types_its_command_card() {
         "HORCH_FAKE_COMPACT_TRANSCRIPT",
         transcript.to_string_lossy(),
     );
-    let handoff = h
-        .project
-        .join("ai_docs/handoffs/orchestrator-whats-next.md");
+    let handoff = h.state.join("handoffs/w1/orchestrator-whats-next.md");
     std::fs::create_dir_all(handoff.parent().unwrap()).unwrap();
     std::fs::write(
         handoff,
@@ -530,6 +532,7 @@ fn g57_compacting_orchestrator_types_its_command_card() {
         .filter(|l| l.starts_with("/compact "))
         .collect();
     assert_eq!(compact_lines.len(), 1, "{lines:?}");
+    assert!(!h.project.join("ai_docs/handoffs").exists());
     for required in [
         "your actual run slug",
         "ai_docs/plans/<run-slug>/decisions.md",
