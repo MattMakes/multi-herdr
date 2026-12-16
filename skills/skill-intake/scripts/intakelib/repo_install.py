@@ -314,10 +314,14 @@ def write_copied(repo: Path, names: dict[str, str], exempt: dict[str, str], chan
 
 
 def write_skills_readme(repo: Path, cr: str, names: list[str], changed: Changed) -> None:
-    they = "It is" if len(names) == 1 else "They are"
-    body = "\n".join([
-        f"{code_list(names)} {'belongs' if len(names) == 1 else 'belong'} to no phase. {they} own text, written"
-        " clean-room with `skill-intake`.",
+    text = put_section(_read(repo, SKILLS_README), f"## Clean-room intake: {cr}", skills_readme_body(cr, names))
+    _write(repo, SKILLS_README, text, changed)
+
+
+def skills_readme_body(cr: str, names: list[str]) -> str:
+    belong, they = ("belongs", "It is") if len(names) == 1 else ("belong", "They are")
+    return "\n".join([
+        f"{code_list(names)} {belong} to no phase. {they} own text, written clean-room with `skill-intake`.",
         "",
         f"The specs the writer worked from and the sweep result are in [docs/cleanroom/{cr}/](../docs/cleanroom/{cr}/).",
         "",
@@ -325,7 +329,6 @@ def write_skills_readme(repo: Path, cr: str, names: list[str], changed: Changed)
         "| --- | --- |",
         *[f"| [{n}]({n}/SKILL.md) | {KIND} |" for n in sorted(names)],
     ])
-    _write(repo, SKILLS_README, put_section(_read(repo, SKILLS_README), f"## Clean-room intake: {cr}", body), changed)
 
 
 def render_spec(spec: dict) -> str:
@@ -478,24 +481,43 @@ def teammate_text(name: str, mapping: dict, skills: list[str], persona: str, sib
 
 def write_mapping(repo: Path, mapping: dict, names: list[str], cr: str, persona: str | None,
                   state: dict, changed: Changed) -> str | None:
-    option, field = mapping["option"], mapping["field"]
     new = None
-    if option == 3 and state.get("teammate"):
+    if mapping["option"] == 3 and state.get("teammate"):
         retract_teammate(repo, state["teammate"], state, changed)
-    if option in (1, 2):
-        new = teammate_name(repo, mapping["teammate"], state)
-        state["teammate"] = new
-        _write(repo, f"teammates/{new}.md", teammate_text(new, mapping, names, persona, sibling_lines(repo)), changed)
-        offered = (f"It is offered only in a project with {code_list(mapping['offer_when'])}."
-                   if mapping["offer_when"] else "It is offered in every project.")
-        body = "\n".join([
-            "| teammate | phase | agent, model, effort | fallback | use for |", "|---|---|---|---|---|",
-            f"| `{new}` | implementation | claude, sonnet, medium | `codex-sol` | {mapping['brief_description']} |", "",
-            f"It carries {code_list(names)}, written clean-room with `skill-intake` (see"
-            f" [docs/cleanroom/{cr}/](../docs/cleanroom/{cr}/)). {offered}"])
-        _write(repo, TEAMMATES_README, put_section(_read(repo, TEAMMATES_README), f"## The {new} teammate", body,
-                                                   before=TEAMMATES_BEFORE), changed)
-    targets_now = {f"teammates/{o}.md": field for o in mapping["existing"]}
+    if mapping["option"] in (1, 2):
+        new = write_new_teammate(repo, mapping, names, cr, persona, state, changed)
+    update_existing(repo, mapping, names, state, changed)
+    write_intake_notes(repo, new, mapping, names, cr, changed)
+    return new
+
+
+def write_intake_notes(repo: Path, new: str | None, mapping: dict, names: list[str], cr: str,
+                       changed: Changed) -> None:
+    teams = put_section(_read(repo, TEAMS_DOC), f"### Clean-room intake: {cr}", teams_doc_text(new, mapping, names),
+                        end_of=TEAMS_SECTION)
+    _write(repo, TEAMS_DOC, teams, changed)
+    line = changelog_line(new, mapping["existing"], names, cr)
+    _write(repo, CHANGELOG, changelog(_read(repo, CHANGELOG), line, f"`docs/cleanroom/{cr}/`"), changed)
+
+
+def write_new_teammate(repo: Path, mapping: dict, names: list[str], cr: str, persona: str | None,
+                       state: dict, changed: Changed) -> str:
+    new = teammate_name(repo, mapping["teammate"], state)
+    state["teammate"] = new
+    _write(repo, f"teammates/{new}.md", teammate_text(new, mapping, names, persona, sibling_lines(repo)), changed)
+    offered = (f"It is offered only in a project with {code_list(mapping['offer_when'])}."
+               if mapping["offer_when"] else "It is offered in every project.")
+    body = "\n".join([
+        "| teammate | phase | agent, model, effort | fallback | use for |", "|---|---|---|---|---|",
+        f"| `{new}` | implementation | claude, sonnet, medium | `codex-sol` | {mapping['brief_description']} |", "",
+        f"It carries {code_list(names)}, written clean-room with `skill-intake` (see"
+        f" [docs/cleanroom/{cr}/](../docs/cleanroom/{cr}/)). {offered}"])
+    _write(repo, TEAMMATES_README, put_section(_read(repo, TEAMMATES_README), f"## The {new} teammate", body,
+                                               before=TEAMMATES_BEFORE), changed)
+    return new
+
+
+def revert_stale_edits(repo: Path, targets_now: dict[str, str], state: dict, changed: Changed) -> None:
     for rel, old in list(state["edits"].items()):
         if targets_now.get(rel) == old["field"]:
             continue
@@ -503,37 +525,57 @@ def write_mapping(repo: Path, mapping: dict, names: list[str], cr: str, persona:
             _write(repo, rel, remove_from_list(_read(repo, rel), old["field"], old["added"]), changed)
         state["removed"].append(f"{rel} (reverted: {old['field']} {', '.join(old['added'])})")
         del state["edits"][rel]
-    for rel in targets_now:
-        text = _read(repo, rel)
-        absent = [n for n in names if roster.add_to_list(text, field, [n]) != text]
-        kept = state["edits"].get(rel, {}).get("added", [])
-        state["edits"][rel] = {"field": field, "added": sorted(set(kept) | set(absent))}
-        _write(repo, rel, roster.add_to_list(text, field, names), changed)
-    one = len(names) == 1
-    noun, it = ("skill", "it") if one else ("skills", "them")
-    how = (f"under `available_skills`, so a worker loads {it} on demand" if field == "available_skills"
-           else f"under `skills`, so {'it loads' if one else 'they load'} at launch")
-    verb = "names" if len(mapping["existing"]) == 1 else "name"
-    parts = []
-    if new:
-        parts.append(f"`{new}` carries the clean-room {noun} {code_list(names)}.")
+
+
+def update_existing(repo: Path, mapping: dict, names: list[str], state: dict, changed: Changed) -> None:
+    revert_stale_edits(repo, {f"teammates/{o}.md": mapping["field"] for o in mapping["existing"]}, state, changed)
+    for other in mapping["existing"]:
+        add_names(repo, f"teammates/{other}.md", mapping["field"], names, state, changed)
+
+
+def add_names(repo: Path, rel: str, field: str, names: list[str], state: dict, changed: Changed) -> None:
+    text = _read(repo, rel)
+    record_added(state, rel, field, text, names)
+    _write(repo, rel, roster.add_to_list(text, field, names), changed)
+
+
+def record_added(state: dict, rel: str, field: str, text: str, names: list[str]) -> None:
+    absent = [n for n in names if roster.add_to_list(text, field, [n]) != text]
+    kept = state["edits"].get(rel, {}).get("added", [])
+    state["edits"][rel] = {"field": field, "added": sorted(set(kept) | set(absent))}
+
+
+def teams_doc_text(new: str | None, mapping: dict, names: list[str]) -> str:
+    noun, was = ("skill", "was") if len(names) == 1 else ("skills", "were")
+    parts = [f"`{new}` carries the clean-room {noun} {code_list(names)}."] if new else []
     if mapping["existing"]:
-        who = code_list(mapping["existing"])
-        parts.append(f"{who} {'also ' if new else ''}{verb} {it if new else f'the clean-room {noun} ' + code_list(names)}"
-                     f" {how}.")
-    parts.append(f"The {noun} {'was' if one else 'were'} imported with `skill-intake`"
-                 " (see [skills/README.md](../skills/README.md)).")
-    _write(repo, TEAMS_DOC, put_section(_read(repo, TEAMS_DOC), f"### Clean-room intake: {cr}", " ".join(parts),
-                                        end_of=TEAMS_SECTION), changed)
+        parts.append(existing_sentence(new, mapping, names))
+    parts.append(f"The {noun} {was} imported with `skill-intake` (see [skills/README.md](../skills/README.md)).")
+    return " ".join(parts)
+
+
+def existing_sentence(new: str | None, mapping: dict, names: list[str]) -> str:
+    noun, it, loads = ("skill", "it", "it loads") if len(names) == 1 else ("skills", "them", "they load")
+    how = (f"under `available_skills`, so a worker loads {it} on demand" if mapping["field"] == "available_skills"
+           else f"under `skills`, so {loads} at launch")
+    what = it if new else f"the clean-room {noun} {code_list(names)}"
+    also = "also " if new else ""
+    return f"{code_list(mapping['existing'])} {also}{name_verb(mapping['existing'])} {what} {how}."
+
+
+def name_verb(existing: list[str]) -> str:
+    return "names" if len(existing) == 1 else "name"
+
+
+def changelog_line(new: str | None, existing: list[str], names: list[str], cr: str) -> str:
+    noun = "skill" if len(names) == 1 else "skills"
     if new:
         line = f"- New teammate `{new}` carries the new clean-room {noun} {code_list(names)}"
-        if mapping["existing"]:
-            line += f", which {code_list(mapping['existing'])} also {verb}"
+        if existing:
+            line += f", which {code_list(existing)} also {name_verb(existing)}"
     else:
-        line = f"- New clean-room {noun} {code_list(names)}, named by {code_list(mapping['existing'])}"
-    line += f". Written clean-room with `skill-intake`; specs in `docs/cleanroom/{cr}/`."
-    _write(repo, CHANGELOG, changelog(_read(repo, CHANGELOG), line, f"`docs/cleanroom/{cr}/`"), changed)
-    return new
+        line = f"- New clean-room {noun} {code_list(names)}, named by {code_list(existing)}"
+    return line + f". Written clean-room with `skill-intake`; specs in `docs/cleanroom/{cr}/`."
 
 
 def retract_teammate(repo: Path, old: str, state: dict, changed: Changed) -> None:
@@ -624,16 +666,47 @@ def current_branch(repo: Path) -> str | None:
     return _git(repo, "symbolic-ref", "--short", "-q", "HEAD")
 
 
-def run(t: task.Task, repo: Path, mapping_path: str | None, resolve_text: str | None, rule: str) -> dict:
+def checked_repo(t: task.Task, repo: Path) -> Path:
     repo = task.resolve(repo)
     if not targets.is_multi_herdr(repo):
         raise task.TaskError(f"{repo} is not a multi-herdr checkout: it lacks a marker file of spec 8.1")
     if task.overlaps(repo, t.base):
         raise task.TaskError("the repo and the workspace base overlap")
+    refuse_default_branch(repo)
+    return repo
+
+
+def refuse_default_branch(repo: Path) -> None:
     branch = current_branch(repo)
     if branch is not None and branch == default_branch(repo):
         raise DefaultBranch(f"refused: {repo} is on its default branch {evidence.escape(branch)}; "
                             "make a feature branch first")
+
+
+def prune_created(repo: Path, state: dict, changed: Changed) -> None:
+    old_created = set(state["created"])
+    state["created"] = sorted(old_created | changed.created)
+    for rel in sorted(old_created - changed.touched):
+        p = (repo / rel)
+        if task.is_within(p.resolve(), repo) and p.is_file():
+            p.unlink()
+            changed.add(rel)
+            state["removed"].append(rel)
+        state["created"].remove(rel)
+
+
+def write_answer_independent(t: task.Task, repo: Path, installed: list[dict], prov: dict, vdoc: dict,
+                             cr: str, changed: Changed) -> list[str]:
+    names = {r["skill"]: r["name"] for r in installed}
+    write_copied(repo, names, vdoc.get("budget_exempt") or {}, changed)
+    _write(repo, CATALOG, add_rust_list(_read(repo, CATALOG), "REPO_ORIGINAL", list(names.values())), changed)
+    write_skills_readme(repo, cr, sorted(names.values()), changed)
+    write_cleanroom(t, repo, cr, installed, prov, vdoc, changed)
+    return sorted(names.values())
+
+
+def run(t: task.Task, repo: Path, mapping_path: str | None, resolve_text: str | None, rule: str) -> dict:
+    repo = checked_repo(t, repo)
     vdoc = install.load_verify(t, "repo")
     mapping = parse_mapping(Path(mapping_path), repo) if mapping_path else None
     persona = read_persona(t, vdoc) if mapping and mapping["option"] in (1, 2) else None
@@ -642,29 +715,18 @@ def run(t: task.Task, repo: Path, mapping_path: str | None, resolve_text: str | 
     installed, skipped, fresh = install_skills(t, repo, state, prov, vdoc, resolve_text)
     if not installed:
         raise task.TaskError("every skill was skipped: nothing to install")
-    names = {r["skill"]: r["name"] for r in installed}
     cr = state.get("cleanroom") or installed[0]["name"]
     state["cleanroom"] = cr
     changed = Changed(f"skills/{n}" for n in fresh)
-    write_copied(repo, names, vdoc.get("budget_exempt") or {}, changed)
-    _write(repo, CATALOG, add_rust_list(_read(repo, CATALOG), "REPO_ORIGINAL", list(names.values())), changed)
-    write_skills_readme(repo, cr, sorted(names.values()), changed)
-    write_cleanroom(t, repo, cr, installed, prov, vdoc, changed)
+    names = write_answer_independent(t, repo, installed, prov, vdoc, cr, changed)
     new = None
-    if mapping:
-        new = write_mapping(repo, mapping, sorted(names.values()), cr, persona, state, changed)
-        state["mapping"] = mapping
     state["target_rule"] = rule
-    old_created = set(state["created"])
-    state["created"] = sorted(old_created | changed.created)
     if mapping:
-        for rel in sorted(old_created - changed.touched):
-            p = (repo / rel)
-            if task.is_within(p.resolve(), repo) and p.is_file():
-                p.unlink()
-                changed.add(rel)
-                state["removed"].append(rel)
-            state["created"].remove(rel)
+        new = write_mapping(repo, mapping, names, cr, persona, state, changed)
+        state["mapping"] = mapping
+        prune_created(repo, state, changed)
+    else:
+        state["created"] = sorted(set(state["created"]) | changed.created)
     gone = {r for r in state["removed"]}
     state["written"] = sorted((set(state.get("written", [])) | set(changed)) - gone)
     task.write_json(t.c / STATE, state)
