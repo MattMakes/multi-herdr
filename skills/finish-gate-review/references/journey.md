@@ -28,7 +28,7 @@ Columns:
 - **Matches the promise?**: does it keep what the marketing said?
 - **Quality**: 10 means as good as the product's best screen.
 
-The journey score is the lowest row score, not the average. Under the table, name the weakest touchpoint, its owner and the fix for it.
+The journey score is the lowest row score, not the average. A journey score under 9, or any row marked **not checked**, makes the verdict of a whole-journey review HOLD. Under the table, name the weakest touchpoint, its owner and the fix for it.
 
 ## Payment and account safety
 

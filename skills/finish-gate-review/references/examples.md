@@ -6,9 +6,9 @@ Request: judge, in this style, what a new user of a notes app goes through on da
 
 Shape of the answer:
 
-- Verdict: HOLD. Score: under 9 (for example 6/10 with Q2, Q5 and Q6 failed).
+- Verdict: HOLD. Score: under 9 (for example 7/10 with Q2 and Q5 failed).
 - Purpose: "Let a person capture a thought in seconds."
-- Steps to first value: more than 3. Account screen, job-title pick, team-size pick, payment form, then an empty editor.
+- Steps to first value: more than 3. Account fields, job-title pick, team-size pick, payment fields, then typing a note and saving it.
 - Cut list: the job-title and team-size questions. Neither one helps anybody write.
 - Fix 1: ask for payment only once the user has saved a note.
 

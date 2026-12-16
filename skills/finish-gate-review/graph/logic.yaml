@@ -1,6 +1,6 @@
 schema_version: 1
 skill: finish-gate-review
-source_digest: "sha256:d6cd45de268ef02436d939a499f8697f96ab8fb74a29b0a6e2669ac8b4cfd8d6"
+source_digest: "sha256:948cc00617a1d735511b4ed42dc1d6433f6673fd5759a79cffd87c57edd03884"
 kind: workflow
 category: design
 intent: >-
@@ -108,14 +108,14 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: score-and-decide
         when: "the cut list exists"
-        do: "Answer the 7 questions, map passes to a score and give PASS (9-10) or HOLD (8 or under); a dark pattern makes it HOLD."
-        check: "the review has 1 verdict, an integer score from 0 to 10 and each failed question by number"
+        do: "Answer the 7 questions, map passes to a score and give PASS (9-10) or HOLD (8 or under); a failed Q1 or Q4, a dark pattern, a step marked not checked or a journey score under 9 makes it HOLD at any score."
+        check: "the review has 1 verdict, an integer score from 0 to 10, each failed question by number and each blocker that applies"
         needs: [cut-first]
         source: {file: references/diagnostic.md, section: [The 7 questions, Score table, Verdict]}
       - id: journey-table
         when: "only if the request covers the whole customer journey"
-        do: "Build the touchpoint table; send any buy, subscribe, account or cancel step to the orchestrator for a sandbox path, else mark it not checked."
-        check: "the table has a row per touchpoint and the journey score is the lowest row"
+        do: "Build the touchpoint table; send any buy, subscribe, account or cancel step to the orchestrator for a sandbox path, else mark it not checked. A journey score under 9 or a not checked row makes the verdict HOLD."
+        check: "the table has a row per touchpoint, the journey score is the lowest row, and the verdict applies the journey blockers"
         needs: [get-artifact]
         optional: true
         source: {file: references/journey.md, section: [Touchpoint table, Payment and account safety]}
@@ -129,9 +129,16 @@ scenes:
   - id: finalize
     type: FINALIZE
     goal: "Write the review."
-    entry_conditions: ["a verdict exists"]
-    exit_conditions: ["the review is output in the requested or default layout"]
+    entry_conditions: ["a verdict exists, or no reviewable artifact exists"]
+    exit_conditions: ["the review or the provisional notes are output in the requested or default layout"]
     steps:
+      - id: provisional-notes
+        when: "only if no reviewable artifact exists"
+        do: "Output provisional notes headed No verdict: no reviewable artifact, with no verdict and no score, and name the artifact the verdict needs."
+        check: "the notes have no verdict and no score and name the missing artifact"
+        needs: [get-artifact]
+        optional: true
+        source: {file: references/diagnostic.md, section: Verdict}
       - id: write-review
         when: "the verdict exists"
         do: "Write ranked fixes in the what, where, why and direction form, then output the default layout or the layout the request sets, always with the verdict and the score."

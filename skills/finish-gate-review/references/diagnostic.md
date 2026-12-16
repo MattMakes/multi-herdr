@@ -2,13 +2,14 @@
 
 ## Counting steps to first value
 
-Start the count at the real entry point, the one a customer actually uses. Stop it at the first moment the customer gets the thing the product promises (a saved note, a sent message, a printed photo). Each of these adds 1:
+Start the count at the real entry point, the one a customer actually uses. Stop it when the customer holds the thing the product promises (a saved note, a sent message, a printed photo), not when the screen to make it opens. Each of these adds 1, and one event counts once only:
 
 - a wait (spinner, loading screen, verification email)
 - a choice the customer must make
 - a field the customer must fill
-- a new screen or view
-- a tap or click
+- any other tap or click, including one that only opens a screen or view
+
+A screen that opens because of a counted tap, choice or field adds nothing more.
 
 Report the count as a number. More than 3 fails diagnostic question 2.
 
@@ -67,4 +68,13 @@ For 2 or fewer passes the score is at most 3. The rows for 1 and 0 passes are th
 | 5-8 | HOLD | Cuts and fixes are required before it ships. |
 | 0-4 | HOLD | Go back to prototyping. |
 
-There are only 2 verdict values. Always list the questions that failed, by number and text.
+Each of these makes the verdict HOLD, whatever the score:
+
+- Q1 or Q4 failed. A purpose and a live demo are mandatory evidence.
+- A dark pattern: a buried cancel path, a guilt screen, or a cancel that needs a support call.
+- A step marked **not checked**, such as a purchase or a cancellation with no test path.
+- In a whole-journey review, a journey score under 9.
+
+There are only 2 verdict values. Always list the questions that failed, by number and text, and each blocker above that applies.
+
+Without a reviewable artifact there is no verdict and no score. Give provisional notes only, headed "No verdict: no reviewable artifact", and say what artifact the verdict needs.

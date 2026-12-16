@@ -37,7 +37,7 @@ Test each item: could a team member start work on it with no question to you? If
 
 ## Short formats
 
-If the request sets a different length, layout or tone, follow it. Keep the verdict and the score in every format. Example for "3 short, gentle bullets":
+If the request sets a different length, layout or tone, follow it. Keep the verdict and the score in every format. Provisional notes without a reviewable artifact replace the Verdict and Score sections with "No verdict: no reviewable artifact" and the artifact the verdict needs. Example for "3 short, gentle bullets":
 
 - Verdict: HOLD, 7/10. The page is close.
 - The hero image pushes the recipe search below the fold. Moving search up would let visitors start cooking faster.
@@ -49,4 +49,4 @@ If the request sets a different length, layout or tone, follow it. Keep the verd
 - Put the cause and a remedy beside every harsh line.
 - No empty praise such as "looks great". Praise names the exact thing that works and why.
 - A gentle tone, when the request asks for one, changes the words. It does not change the verdict or the score.
-- A shorter path that hides a price, a privacy setting or the exit is not a simplification. Reject it. A buried cancel path, a guilt screen, or a cancel that needs a phone call to support: call each one a dark pattern. Any dark pattern makes the verdict HOLD.
+- A shorter path that hides a price, a privacy setting or the exit is not a simplification. Reject it. A buried cancel path, a guilt screen, or a cancel that needs a phone call to support: call each one a dark pattern. Any dark pattern makes the verdict HOLD at any score (`diagnostic.md`).

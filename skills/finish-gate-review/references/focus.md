@@ -6,7 +6,7 @@ Use these when the request is about what belongs on the roadmap or in the produc
 
 - **Top 3**: rank every item against the purpose sentence. Keep the first 3. Move the rest to a "not now" list.
 - **One in, one out**: each new feature must retire an existing one. Name the feature it retires.
-- **Tier grid**: draw 2 axes of customer type, for example consumer or professional, and light or heavy use. Place each product or price tier in a cell. Two tiers in 1 cell are duplicates. Merge them. An empty cell may be a gap, but filling it is optional.
+- **Tier grid**: draw 2 axes of customer type, for example consumer or professional, and light or heavy use. Place each product or price tier in a cell. Two tiers in 1 cell are merge candidates. Compare the job each one does for the customer and its terms (price, limits, contract). Propose a merge only when both match. An empty cell may be a gap, but filling it is optional.
 - **Never-build list**: write the features the team decides it will never build, with a short reason for each. Example: "Built-in chat: our customers already use their own chat tools."
 
 ## Rival designs
