@@ -1,6 +1,7 @@
 ---
 name: sonnet-feature
 brief_description: Sonnet/medium. Features to a clear spec - endpoints, UI components, CRUD, unit test updates. No race conditions.
+generic: true
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

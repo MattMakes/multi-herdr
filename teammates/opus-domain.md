@@ -1,6 +1,7 @@
 ---
 name: opus-domain
 brief_description: Opus/medium. Intricate algorithms, domain-heavy business rules, brownfield features with cross-cutting deps.
+generic: true
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

@@ -1,6 +1,7 @@
 ---
 name: opus-hardening
 brief_description: Opus/high. Root-cause races, leaks and concurrency bugs; adversarial security review; fuzz/property harnesses.
+generic: true
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.
