@@ -957,6 +957,9 @@ pub fn finding_line(v: &Violation) -> String {
 }
 
 pub fn step(cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let base = cx.diff_base()?;
     let scope = Scope {
         tools: cx.tools,

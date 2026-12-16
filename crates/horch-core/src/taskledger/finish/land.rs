@@ -213,13 +213,15 @@ mod signals {
 }
 
 fn check_command<'a>(cx: &'a Ctx<'_>) -> Result<Option<&'a str>> {
-    let own = cx.task.land_check.as_deref();
-    let run = cx.default_check.as_deref();
-    if let Some(cmd) = own.or(run).filter(|c| !c.trim().is_empty()) {
+    let usable = |c: &&str| !c.trim().is_empty();
+    if let Some(cmd) = cx.task.land_check.as_deref().filter(usable) {
         return Ok(Some(cmd));
     }
     if cx.task.check_none {
         return Ok(None);
+    }
+    if let Some(cmd) = cx.default_check.as_deref().filter(usable) {
+        return Ok(Some(cmd));
     }
     bail!(
         "{} has no check command, and the run has no default check. Give the task a check \
@@ -296,6 +298,9 @@ fn require_clean(git: &Git, dir: &Path, shared: bool) -> Result<()> {
 }
 
 pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let cmd = match check_command(cx) {
         Ok(Some(cmd)) => cmd,
         Ok(None) => return Ok(Outcome::not_applicable("the ticket says `**Check:** none`")),
@@ -498,10 +503,8 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return Ok(Outcome::fail("no check", None, &format!("{e:#}")));
     }
     let Some(wt) = cx.worktree.clone() else {
-        if cx.task.uses_worktree() && cx.task.is_no_change_one_off() {
-            return Ok(Outcome::not_applicable(
-                "the task has no worktree and changed no file",
-            ));
+        if let Some(o) = cx.without_worktree() {
+            return Ok(o);
         }
         return land_shared(cx, &run_branch, &log);
     };
@@ -1548,6 +1551,9 @@ fn removed(store: &Store, wt: &WorktreeRow, bytes: i64) -> Result<Outcome> {
 }
 
 pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let Some(wt) = worktree_of(store.conn(), &cx.task.task_id)? else {
         return Ok(Outcome::not_applicable("the task has no worktree"));
     };
@@ -1922,6 +1928,28 @@ mod tests {
         assert_eq!(w.row().status, "open", "nothing landed");
         assert_eq!(w.head(), tip);
         assert_ne!(git(&w.root, &["rev-parse", RUN_BRANCH]), tip);
+    }
+
+    #[test]
+    fn fu_a14_check_none_beats_the_run_default_check() {
+        let mut w = World::shaped(|t| t.check_none = true);
+        finish::set_default_check(w.store.conn(), &w.run.run_id, "touch ran-default").unwrap();
+        let r = w.finish();
+        assert!(r.complete, "{r:?}");
+        assert!(!w.wt.join("ran-default").exists(), "the run default ran");
+        assert_eq!(w.row().status, "landed");
+    }
+
+    #[test]
+    fn fu_a14_a_task_check_beats_check_none() {
+        let mut w = World::shaped(|t| {
+            t.check_none = true;
+            t.land_check = Some("touch ran-task".into());
+        });
+        finish::set_default_check(w.store.conn(), &w.run.run_id, "touch ran-default").unwrap();
+        assert!(w.finish().complete);
+        assert!(w.wt.join("ran-task").exists(), "the task check ran");
+        assert!(!w.wt.join("ran-default").exists(), "the run default ran");
     }
 
     #[test]

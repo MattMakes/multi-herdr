@@ -4117,3 +4117,128 @@ fn a_killed_detached_finish_is_reported_by_the_next_finish() {
     let mail = wait_for("the finish mail", || finish_mail(&h));
     assert!(mail.contains("every finish step passed"), "{mail}");
 }
+
+const REPORT_TICKET: &str = "# 01: Survey\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `opus`\n**Kind:** report\n**Check:** `just old`\n";
+
+fn mapped(name: &str, body: &str) -> Harness {
+    let h = world(name);
+    ok(&h, &["ledger", "run", "new", "a"]);
+    ticket(&h, "01-a", body);
+    std::fs::write(
+        h.project.join("tickets/MAP.md"),
+        "| # | Title | Blocked by |\n|---|---|---|\n| [01](01-a.md) | A | - |\n",
+    )
+    .unwrap();
+    ok(&h, &["ledger", "add-map", "tickets/MAP.md"]);
+    h
+}
+
+fn orchestrator_notes(h: &Harness) -> Vec<String> {
+    let shown = json_of(h, &["ledger", "show", "T-1", "--json"]);
+    shown["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "note" && e["actor"] == "orchestrator")
+        .map(|e| e["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn refused(o: &Output, why: &str) {
+    assert!(!o.status.success(), "{}", text(o));
+    assert!(text(o).contains(why), "{}", text(o));
+}
+
+fn task_check(h: &Harness) -> (Value, Value) {
+    let t = json_of(h, &["ledger", "show", "T-1", "--json"]);
+    (
+        t["task"]["land_check"].clone(),
+        t["task"]["check_none"].clone(),
+    )
+}
+
+#[test]
+fn set_check_changes_the_check_records_why_and_shows_it_at_the_claim() {
+    let h = mapped("tl-set-check", REPORT_TICKET);
+    let w = worker_new(&h, "opus");
+    let args = ["ledger", "set-check", "T-1", "none", "--reason", "a report"];
+    refused(&as_worker(&h, &w, &args), "is for the orchestrator");
+    let o = ok(&h, &[&args[..], &["--timeout", "90"]].concat());
+    assert!(
+        o.contains("T-1 check is now none.") && !o.contains("Run next"),
+        "{o}"
+    );
+    let bad = [
+        "ledger",
+        "set-check",
+        "T-1",
+        "just new",
+        "--reason",
+        "x",
+        "--timeout",
+        "0",
+    ];
+    refused(&h.run(&bad), "a check timeout is 1 to");
+    assert_eq!(task_check(&h), (Value::Null, Value::Bool(true)));
+    let notes = orchestrator_notes(&h);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("from `just old` to none: a report")),
+        "{notes:?}"
+    );
+    let claim = ok_as(&h, &w, &["ledger", "claim"]);
+    assert!(claim.contains("**Check:** `just old`"), "{claim}");
+    assert!(
+        claim.contains("Check (changed by horch ledger set-check): none\n"),
+        "{claim}"
+    );
+    assert!(claim.contains("A worktree is optional."), "{claim}");
+    let o = ok(&h, &["ledger", "set-check", "T-1", "true", "--reason", "y"]);
+    assert!(
+        o.contains("Run next: horch tell ") && o.contains("finish again"),
+        "{o}"
+    );
+}
+
+#[test]
+fn a_claim_with_the_ticket_check_shows_no_changed_check_line() {
+    let h = mapped("tl-set-check-same", REPORT_TICKET);
+    let w = worker_new(&h, "opus");
+    let claim = ok_as(&h, &w, &["ledger", "claim"]);
+    assert!(
+        !claim.contains("changed by horch ledger set-check"),
+        "{claim}"
+    );
+    assert!(claim.contains("Make your worktree first"), "{claim}");
+}
+
+#[test]
+fn refresh_reads_the_edited_ticket_and_refuses_a_worker_and_a_running_task() {
+    let h = mapped("tl-refresh", REPORT_TICKET);
+    let w = worker_new(&h, "opus");
+    refused(
+        &as_worker(&h, &w, &["ledger", "refresh", "T-1"]),
+        "is for the orchestrator",
+    );
+    ticket(
+        &h,
+        "01-a",
+        &REPORT_TICKET
+            .replace("Survey", "Census")
+            .replace("`just old`", "none"),
+    );
+    let o = ok(&h, &["ledger", "refresh", "T-1"]);
+    assert!(
+        o.contains("T-1 reads its ticket again") && o.contains("Census"),
+        "{o}"
+    );
+    assert_eq!(task_check(&h), (Value::Null, Value::Bool(true)));
+    assert!(orchestrator_notes(&h)
+        .iter()
+        .any(|n| n.contains("refreshed")));
+    ticket(&h, "01-a", &REPORT_TICKET.replace("report", "bogus"));
+    refused(&h.run(&["ledger", "refresh", "T-1"]), "Kind 'bogus'");
+    ok_as(&h, &w, &["ledger", "claim"]);
+    refused(&h.run(&["ledger", "refresh", "T-1"]), "horch ledger stop");
+}

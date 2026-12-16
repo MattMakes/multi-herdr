@@ -199,6 +199,9 @@ fn passed(state: &State, sweep: &Task, tree: &str) -> Outcome {
 }
 
 pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let tree = cx.tools.git.tree(&cx.dir)?;
     let Some(mut state) = load(cx) else {
         return queue(store, cx, &tree, 1, None);

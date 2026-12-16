@@ -1369,6 +1369,9 @@ pub fn ask_orchestrator(
 }
 
 pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let mode = review_mode(cx.task);
     if mode == ReviewMode::NoReview {
         return Ok(Outcome::not_applicable("the ticket says Review: none"));

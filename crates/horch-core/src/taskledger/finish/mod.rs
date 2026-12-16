@@ -149,6 +149,11 @@ impl Ctx<'_> {
             .or(self.run.base_branch.clone())
             .context("the run has no run branch")
     }
+
+    pub fn without_worktree(&self) -> Option<Outcome> {
+        (self.worktree.is_none() && self.task.uses_worktree() && self.task.allows_no_worktree())
+            .then(|| Outcome::not_applicable("the task has no worktree and changed no file"))
+    }
 }
 
 pub fn default_check(conn: &Connection, run_id: &str) -> Result<Option<String>> {
@@ -564,7 +569,7 @@ fn work_dir(wt: Option<&WorktreeRow>, root: &Path) -> PathBuf {
 }
 
 fn require_worktree(task: &Task, wt: Option<&WorktreeRow>) -> Result<()> {
-    if task.uses_worktree() && wt.is_none() && !task.is_no_change_one_off() {
+    if task.uses_worktree() && wt.is_none() && !task.allows_no_worktree() {
         bail!(
             "{} has no worktree. Make it with horch ledger worktree new <name>, work and commit there, then run finish",
             task.short()
@@ -794,6 +799,48 @@ pub fn rereview(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<()>
         )?;
         Ok(())
     })
+}
+
+pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
+    let Some(w) = task.current_worker_id.as_deref() else {
+        return Ok(());
+    };
+    let rows = steps_of(conn, &task.task_id, w)?;
+    let is = |row: &Step, name: StepName, status: StepStatus| {
+        row.name == name.as_str() && row.status == status.as_str()
+    };
+    for row in &rows {
+        if [StepName::Check, StepName::Recheck, StepName::Land]
+            .into_iter()
+            .any(|n| is(row, n, StepStatus::Running))
+        {
+            bail!(
+                "the {} step is running for {}. Wait until its horch ledger finish ends, then run set-check again",
+                row.name,
+                task.short()
+            );
+        }
+        if is(row, StepName::Land, StepStatus::Passed) {
+            bail!(
+                "{} already landed, so a new check cannot run. Queue a follow-up task for the check",
+                task.short()
+            );
+        }
+    }
+    conn.execute(
+        &format!(
+            "UPDATE task_steps SET status = {pending}, judged_rev = NULL
+             WHERE task_id = ?1 AND worker_id = ?2 AND name IN (?3, ?4)",
+            pending = word(StepStatus::Pending)
+        ),
+        params![
+            task.task_id,
+            w,
+            StepName::Check.as_str(),
+            StepName::Recheck.as_str()
+        ],
+    )?;
+    Ok(())
 }
 
 fn run_step(store: &mut Store, cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {

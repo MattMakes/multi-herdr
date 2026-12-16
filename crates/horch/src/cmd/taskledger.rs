@@ -122,6 +122,27 @@ pub enum LedgerCommand {
         #[command(flatten)]
         run: RunArg,
     },
+    /// Replace the check command of a task, or set it to none
+    /// (orchestrator). The check and recheck steps run again.
+    SetCheck {
+        task: String,
+        /// The new check command, or the word none.
+        command: String,
+        #[arg(long)]
+        reason: String,
+        /// The check timeout in seconds.
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<u64>,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Read the edited ticket file of a queued or held task again
+    /// (orchestrator).
+    Refresh {
+        task: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
     /// (orchestrator) Rule that 1 code-sweep finding of a task's current
     /// round does not block. Never the author.
     Waive {
@@ -647,6 +668,8 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Cancel { .. }
             | C::Unblock { .. }
             | C::Requeue { .. }
+            | C::SetCheck { .. }
+            | C::Refresh { .. }
             | C::Waive { .. }
             | C::Stop { .. }
             | C::Reap { .. }
@@ -761,6 +784,24 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
     }
     if let LedgerCommand::Requeue { task, reason, run } = command {
         return requeue_cmd(ctx, &mut store, &task, &reason, &run);
+    }
+    if let LedgerCommand::SetCheck {
+        task,
+        command,
+        reason,
+        timeout,
+        run,
+    } = command
+    {
+        let change = CheckChange {
+            command: &command,
+            reason: &reason,
+            timeout,
+        };
+        return set_check_cmd(ctx, &mut store, &task, &change, &run);
+    }
+    if let LedgerCommand::Refresh { task, run } = command {
+        return refresh_cmd(ctx, &mut store, &task, &run);
     }
     if let LedgerCommand::Waive {
         task,
@@ -1206,6 +1247,71 @@ fn requeue_cmd(
     })?;
     output::println(&format!("{} is queued again.", t.short()));
     super::taskledger_wake::nudge_startable(ctx, store, &r);
+    Ok(ExitCode::SUCCESS)
+}
+
+struct CheckChange<'a> {
+    command: &'a str,
+    reason: &'a str,
+    timeout: Option<u64>,
+}
+
+fn set_check_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &str,
+    change: &CheckChange<'_>,
+    run: &RunArg,
+) -> Result<ExitCode> {
+    orchestrator_only(ctx, store, "set-check")?;
+    let r = resolve_run(ctx, store, run)?;
+    let command = Some(change.command.trim()).filter(|c| !c.eq_ignore_ascii_case("none"));
+    let evidence_root = tools(ctx).evidence_root;
+    let t = store.immediate(|tx| {
+        let t = tasks::resolve(tx, &r.run_id, task)?;
+        let t = tasks::set_check(tx, &t, command, change.reason)?;
+        if let Some(secs) = change.timeout {
+            finish::land::set_check_timeout(
+                &evidence_root,
+                &t.task_id,
+                std::time::Duration::from_secs(secs),
+            )?;
+        }
+        Ok(t)
+    })?;
+    output::println(&format!("{} check is now {}.", t.short(), t.check_label()));
+    if let Some(w) = t.current_worker_id.as_deref() {
+        let w = workers::get(store.conn(), w)?;
+        output::println(&format!(
+            "Run next: horch tell {} \"The check of {} is now {}. Run horch ledger finish again.\"",
+            w.role.as_deref().unwrap_or(&w.worker_id),
+            t.short(),
+            t.check_label()
+        ));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn refresh_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &str,
+    run: &RunArg,
+) -> Result<ExitCode> {
+    orchestrator_only(ctx, store, "refresh")?;
+    let r = resolve_run(ctx, store, run)?;
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let t = store.immediate(|tx| {
+        let t = tasks::resolve(tx, &r.run_id, task)?;
+        tasks::refresh(tx, &t, &catalog)
+    })?;
+    let sha = t.ticket_sha.as_deref().unwrap_or_default();
+    output::println(&format!(
+        "{} reads its ticket again (sha256 {}): {}.",
+        t.short(),
+        &sha[..sha.len().min(12)],
+        t.title
+    ));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -3176,6 +3282,13 @@ fn render_ticket(c: &Claimed, out: &mut String) {
     out.push_str(&format!(
         "Ticket: {file}. The snapshot above is the ticket. Follow it exactly. The file can differ from it.\n"
     ));
+    let facts = map::ticket_facts(snapshot);
+    if facts.check != c.task.land_check || facts.check_none != c.task.check_none {
+        out.push_str(&format!(
+            "Check (changed by horch ledger set-check): {}\n",
+            c.task.check_label()
+        ));
+    }
 }
 
 fn render_workplace(c: &Claimed, out: &mut String) {
@@ -3198,6 +3311,10 @@ fn render_workplace(c: &Claimed, out: &mut String) {
                 ));
             }
         }
+        (None, true) if t.allows_no_worktree() => out.push_str(&format!(
+            "A worktree is optional. Make one with horch ledger worktree new {} only when you commit files.\n",
+            work_name(&t.title)
+        )),
         (None, true) => out.push_str(&format!(
             "Make your worktree first: horch ledger worktree new {}\n",
             work_name(&t.title)

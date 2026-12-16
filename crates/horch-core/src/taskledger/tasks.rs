@@ -15,6 +15,7 @@ use super::sql_words::{self, word};
 use super::store::optional;
 use super::util::{self, About};
 use super::workers::{self, Worker};
+use crate::skills::SkillCatalog;
 
 pub const RETRY_PRIORITY_BOOST: i64 = 1000;
 
@@ -79,6 +80,19 @@ impl Task {
 
     pub fn is_no_change_one_off(&self) -> bool {
         self.check_none && self.task_file.as_deref() == Some(ONE_OFF_TICKET)
+    }
+
+    pub fn allows_no_worktree(&self) -> bool {
+        self.is_no_change_one_off()
+            || (self.check_none && self.work_kind.as_deref() == Some(WorkKind::Report.as_str()))
+    }
+
+    pub fn check_label(&self) -> String {
+        match self.land_check.as_deref().filter(|c| !c.trim().is_empty()) {
+            Some(c) => format!("`{c}`"),
+            None if self.check_none => "none".into(),
+            None => "the run default check".into(),
+        }
     }
 
     pub fn is_parked(&self) -> bool {
@@ -1390,6 +1404,182 @@ pub fn cancel(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
     get(conn, &task.task_id)
 }
 
+fn orchestrator_note(conn: &Connection, task: &Task, text: &str) -> Result<()> {
+    util::event(
+        conn,
+        &About {
+            run: Some(&task.run_id),
+            task: Some(&task.task_id),
+            worker: task.current_worker_id.as_deref(),
+        },
+        Actor::Orchestrator,
+        EventKind::Note,
+        text,
+    )
+}
+
+pub fn set_check(
+    conn: &Connection,
+    task: &Task,
+    command: Option<&str>,
+    reason: &str,
+) -> Result<Task> {
+    if matches!(task.status()?, TaskStatus::Done | TaskStatus::Cancelled) {
+        bail!(
+            "{} is {}; set-check changes only an open task. Requeue it first with horch ledger requeue {} \"<reason>\"",
+            task.short(),
+            task.status,
+            task.short()
+        );
+    }
+    if command.is_some_and(|c| c.trim().is_empty()) {
+        bail!("the check command is empty; give a command or the word none");
+    }
+    super::finish::reset_checks(conn, task)?;
+    conn.execute(
+        "UPDATE tasks SET land_check = ?2, check_none = ?3, updated_at = ?4 WHERE task_id = ?1",
+        params![task.task_id, command, command.is_none() as i64, util::now()],
+    )?;
+    let new = get(conn, &task.task_id)?;
+    orchestrator_note(
+        conn,
+        task,
+        &format!(
+            "{} check changed by horch ledger set-check from {} to {}: {reason}",
+            task.short(),
+            task.check_label(),
+            new.check_label()
+        ),
+    )?;
+    Ok(new)
+}
+
+fn ticket_path(conn: &Connection, task: &Task) -> Result<std::path::PathBuf> {
+    let file = task
+        .task_file
+        .as_deref()
+        .filter(|f| *f != ONE_OFF_TICKET)
+        .with_context(|| format!("{} has no ticket file to read", task.short()))?;
+    let root = super::runs::get(conn, &task.run_id)?.project_root;
+    let path = std::path::Path::new(&root).join(file);
+    if !path.is_file() {
+        bail!(
+            "the ticket file {} of {} does not exist",
+            path.display(),
+            task.short()
+        );
+    }
+    Ok(path)
+}
+
+fn require_refreshable(task: &Task) -> Result<()> {
+    match task.status()? {
+        TaskStatus::Queued => Ok(()),
+        TaskStatus::Running | TaskStatus::Landing => bail!(
+            "{} is {}; its worker reads the old ticket. Stop the worker first with horch ledger stop <worker> \"<reason>\", then run horch ledger refresh {} again",
+            task.short(),
+            task.status,
+            task.short()
+        ),
+        TaskStatus::Done | TaskStatus::Cancelled => bail!(
+            "{} is {}; refresh changes only a queued or held task. Requeue it first with horch ledger requeue {} \"<reason>\"",
+            task.short(),
+            task.status,
+            task.short()
+        ),
+    }
+}
+
+fn read_ticket(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<String> {
+    let path = ticket_path(conn, task)?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let file = task.task_file.as_deref().unwrap_or_default();
+    let problems: Vec<String> = super::map::ticket_problems(&text, catalog)
+        .into_iter()
+        .map(|(line, p)| format!("{file}:{line}: {p}"))
+        .collect();
+    if !problems.is_empty() {
+        bail!(
+            "the ticket of {} breaks the ticket format; nothing changed:\n{}",
+            task.short(),
+            problems.join("\n")
+        );
+    }
+    Ok(text)
+}
+
+fn claimable_after(task: &Task, primary: &str, fallback: Option<&str>) -> String {
+    let on_fallback = task.claimable_by.is_some() && task.claimable_by == task.fallback_persona;
+    match fallback.filter(|_| on_fallback) {
+        Some(f) => f.to_string(),
+        None => primary.to_string(),
+    }
+}
+
+fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
+    let f = super::map::ticket_facts(text);
+    let primary = f
+        .primary
+        .clone()
+        .context("the ticket names no primary persona")?;
+    conn.execute(
+        "UPDATE tasks SET title = ?2, primary_persona = ?3, fallback_persona = ?4,
+            claimable_by = ?5, parallel = ?6, land_check = ?7, check_none = ?8, work_kind = ?9,
+            review_mode = ?10, skills = ?11, ticket_snapshot = ?12, ticket_sha = ?13,
+            updated_at = ?14
+         WHERE task_id = ?1",
+        params![
+            task.task_id,
+            f.title.clone().unwrap_or_else(|| task.title.clone()),
+            primary,
+            f.fallback,
+            claimable_after(task, &primary, f.fallback.as_deref()),
+            f.parallel.unwrap_or(task.parallel) as i64,
+            f.check,
+            f.check_none as i64,
+            f.kind.map(WorkKind::as_str),
+            f.review_mode().map(ReviewMode::as_str),
+            util::json_list(&f.skills),
+            text,
+            ticket_sha(text),
+            util::now()
+        ],
+    )?;
+    conn.execute("DELETE FROM task_files WHERE task_id = ?1", [&task.task_id])?;
+    for (paths, mode) in [(&f.own, FileMode::Own), (&f.no_touch, FileMode::DoNotTouch)] {
+        for p in paths {
+            conn.execute(
+                "INSERT OR IGNORE INTO task_files (task_id, path, mode) VALUES (?1, ?2, ?3)",
+                params![task.task_id, p.trim(), mode.as_str()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<Task> {
+    require_refreshable(task)?;
+    let text = read_ticket(conn, task, catalog)?;
+    store_ticket(conn, task, &text)?;
+    let new = get(conn, &task.task_id)?;
+    let short = |sha: Option<&str>| {
+        sha.map(|s| s[..s.len().min(12)].to_string())
+            .unwrap_or_else(|| "none".into())
+    };
+    orchestrator_note(
+        conn,
+        task,
+        &format!(
+            "{} ticket refreshed by horch ledger refresh: sha256 {} -> {}",
+            task.short(),
+            short(task.ticket_sha.as_deref()),
+            short(new.ticket_sha.as_deref())
+        ),
+    )?;
+    Ok(new)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Requeue {
     Skipped,
@@ -1628,6 +1818,7 @@ pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::taskledger::model::StepStatus;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::workers::NewWorker;
     use crate::taskledger::Store;
@@ -2142,5 +2333,252 @@ mod tests {
         assert!(format!("{err:#}").contains("holds no task"), "{err:#}");
         store.immediate(|tx| handoff(tx, &w, &path)).unwrap();
         assert!(store.immediate(|tx| handoff(tx, &w, &path)).is_err());
+    }
+
+    fn task_of(edit: impl FnOnce(&mut Task)) -> Task {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let mut t = queue(&mut store, &run, "a", "dev", |_| {});
+        edit(&mut t);
+        t
+    }
+
+    #[test]
+    fn fu_a15_only_a_report_with_check_none_or_a_one_off_may_skip_its_worktree() {
+        let report = |t: &mut Task| {
+            t.check_none = true;
+            t.work_kind = Some(WorkKind::Report.as_str().into());
+        };
+        assert!(task_of(report).allows_no_worktree());
+        assert!(!task_of(|t| t.check_none = true).allows_no_worktree());
+        assert!(!task_of(|t| t.work_kind = Some("report".into())).allows_no_worktree());
+        assert!(task_of(|t| {
+            t.check_none = true;
+            t.task_file = Some(ONE_OFF_TICKET.into());
+        })
+        .allows_no_worktree());
+    }
+
+    fn running_task(store: &mut Store, run: &Run) -> (Task, String) {
+        queue(store, run, "a", "dev", |n| {
+            n.land_check = Some("just old".into())
+        });
+        let w = hire(store, run, "dev");
+        claim_id(store, &w).expect("the worker claims T-1");
+        (resolve(store.conn(), &run.run_id, "T-1").unwrap(), w)
+    }
+
+    fn step_row(store: &Store, task: &Task, w: &str, seq: i64, name: StepName, s: StepStatus) {
+        store
+            .conn()
+            .execute(
+                "INSERT INTO task_steps (task_id, worker_id, seq, name, status, judged_rev)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'tree-1')",
+                params![task.task_id, w, seq, name.as_str(), s.as_str()],
+            )
+            .unwrap();
+    }
+
+    fn steps(store: &Store, task: &Task) -> Vec<(String, String, Option<String>)> {
+        let mut stmt = store
+            .conn()
+            .prepare(
+                "SELECT name, status, judged_rev FROM task_steps WHERE task_id = ?1 ORDER BY seq",
+            )
+            .unwrap();
+        let rows = stmt
+            .query_map([&task.task_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        rows
+    }
+
+    fn last_note(store: &Store, task: &Task) -> (String, String) {
+        store
+            .conn()
+            .query_row(
+                "SELECT actor, text FROM events WHERE task_id = ?1 AND kind = ?2
+                 ORDER BY rowid DESC LIMIT 1",
+                params![task.task_id, EventKind::Note.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    fn pending(name: &str) -> (String, String, Option<String>) {
+        (name.into(), StepStatus::Pending.as_str().into(), None)
+    }
+
+    #[test]
+    fn fu_a11_set_check_replaces_the_check_resets_the_check_steps_and_records_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let (task, w) = running_task(&mut store, &run);
+        step_row(&store, &task, &w, 1, StepName::Check, StepStatus::Passed);
+        step_row(
+            &store,
+            &task,
+            &w,
+            2,
+            StepName::CommentSweep,
+            StepStatus::Passed,
+        );
+        step_row(&store, &task, &w, 3, StepName::Recheck, StepStatus::Failed);
+        let t = store
+            .immediate(|tx| {
+                set_check(
+                    tx,
+                    &task,
+                    Some("just new"),
+                    "the old check names a gone test",
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            (t.land_check.as_deref(), t.check_none),
+            (Some("just new"), false)
+        );
+        let passed = (
+            "comment-sweep".into(),
+            "passed".into(),
+            Some("tree-1".into()),
+        );
+        assert_eq!(
+            steps(&store, &task),
+            vec![pending("check"), passed, pending("recheck")]
+        );
+        let (actor, text) = last_note(&store, &task);
+        assert_eq!(actor, Actor::Orchestrator.as_str());
+        for part in [
+            "`just old`",
+            "`just new`",
+            "the old check names a gone test",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        let t = store
+            .immediate(|tx| set_check(tx, &t, None, "a report"))
+            .unwrap();
+        assert_eq!((t.land_check, t.check_none), (None, true));
+        assert!(
+            last_note(&store, &task).1.contains("to none"),
+            "{:?}",
+            last_note(&store, &task)
+        );
+    }
+
+    fn refusal(store: &mut Store, task: &Task) -> String {
+        let e = store
+            .immediate(|tx| set_check(tx, task, Some("true"), "why"))
+            .unwrap_err();
+        format!("{e:#}")
+    }
+
+    #[test]
+    fn fu_a12_set_check_refuses_a_running_or_landed_step_and_a_closed_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let (task, w) = running_task(&mut store, &run);
+        step_row(&store, &task, &w, 1, StepName::Check, StepStatus::Running);
+        let e = refusal(&mut store, &task);
+        assert!(
+            e.contains("check step is running") && e.contains("finish"),
+            "{e}"
+        );
+        store.conn().execute("DELETE FROM task_steps", []).unwrap();
+        step_row(&store, &task, &w, 1, StepName::Land, StepStatus::Passed);
+        let e = refusal(&mut store, &task);
+        assert!(e.contains("already landed"), "{e}");
+        let t = store.immediate(|tx| cancel(tx, &task, "gone")).unwrap();
+        let e = refusal(&mut store, &t);
+        assert!(e.contains("is cancelled") && e.contains("requeue"), "{e}");
+        assert_eq!(
+            get(store.conn(), &t.task_id).unwrap().land_check.as_deref(),
+            Some("just old")
+        );
+    }
+
+    const OLD_TICKET: &str = "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n**Kind:** feature\n**Check:** `just old`\n**Own:** `src/a.rs`\n";
+
+    const NEW_TICKET: &str = "# 01: Renamed\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `opus`, fallback `dev` · **Parallel:** no\n**Kind:** report\n**Review:** full\n**Check:** none\n**Skills:** `tdd`\n**Own:** `src/b.rs`\n**Do not touch:** `src/c.rs`\n";
+
+    fn ticketed(store: &mut Store, run: &Run, dir: &std::path::Path) -> Task {
+        std::fs::create_dir_all(dir.join("tickets")).unwrap();
+        std::fs::write(dir.join("tickets/a.md"), OLD_TICKET).unwrap();
+        queue(store, run, "a", "dev", |n| {
+            n.ticket_snapshot = Some(OLD_TICKET.into());
+            n.land_check = Some("just old".into());
+            n.own = vec!["src/a.rs".into()];
+        })
+    }
+
+    fn do_refresh(store: &mut Store, task: &Task) -> Result<Task> {
+        let catalog = SkillCatalog::bundled().unwrap();
+        store.immediate(|tx| refresh(tx, task, &catalog))
+    }
+
+    fn assert_new_ticket_fields(store: &Store, t: &Task) {
+        assert_eq!(t.title, "Renamed");
+        assert_eq!(t.primary_persona.as_deref(), Some("opus"));
+        assert_eq!(t.fallback_persona.as_deref(), Some("dev"));
+        assert_eq!(t.claimable_by.as_deref(), Some("opus"));
+        assert!(!t.parallel);
+        assert_eq!(t.work_kind.as_deref(), Some("report"));
+        assert_eq!(t.review_mode.as_deref(), Some("full"));
+        assert_eq!((t.land_check.as_deref(), t.check_none), (None, true));
+        assert_eq!(t.skills, vec!["tdd"]);
+        assert_eq!(
+            files(store.conn(), &t.task_id, FileMode::Own).unwrap(),
+            vec!["src/b.rs"]
+        );
+        let no_touch = files(store.conn(), &t.task_id, FileMode::DoNotTouch).unwrap();
+        assert_eq!(no_touch, vec!["src/c.rs"]);
+        assert_eq!(t.ticket_snapshot.as_deref(), Some(NEW_TICKET));
+        assert_eq!(t.ticket_sha, Some(ticket_sha(NEW_TICKET)));
+    }
+
+    #[test]
+    fn fu_a27_refresh_reads_the_edited_ticket_into_a_held_task_and_records_both_hashes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let task = ticketed(&mut store, &run, dir.path());
+        store
+            .conn()
+            .execute("UPDATE tasks SET held_reason = '3 attempts failed'", [])
+            .unwrap();
+        std::fs::write(dir.path().join("tickets/a.md"), NEW_TICKET).unwrap();
+        let t = do_refresh(&mut store, &task).unwrap();
+        assert_new_ticket_fields(&store, &t);
+        assert_eq!(t.held_reason.as_deref(), Some("3 attempts failed"));
+        let (actor, text) = last_note(&store, &task);
+        assert_eq!(actor, Actor::Orchestrator.as_str());
+        assert!(text.contains(&ticket_sha(OLD_TICKET)[..12]), "{text}");
+        assert!(text.contains(&ticket_sha(NEW_TICKET)[..12]), "{text}");
+    }
+
+    #[test]
+    fn fu_a27_refresh_refuses_an_invalid_ticket_a_missing_file_and_a_running_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let task = ticketed(&mut store, &run, dir.path());
+        let file = dir.path().join("tickets/a.md");
+        std::fs::write(&file, OLD_TICKET.replace("feature", "bogus")).unwrap();
+        let e = format!("{:#}", do_refresh(&mut store, &task).unwrap_err());
+        assert!(e.contains("tickets/a.md:5: Kind 'bogus'"), "{e}");
+        let kept = get(store.conn(), &task.task_id).unwrap();
+        assert_eq!(kept.ticket_sha, Some(ticket_sha(OLD_TICKET)));
+        std::fs::remove_file(&file).unwrap();
+        let e = format!("{:#}", do_refresh(&mut store, &task).unwrap_err());
+        assert!(e.contains("does not exist"), "{e}");
+        std::fs::write(&file, NEW_TICKET).unwrap();
+        let w = hire(&mut store, &run, "dev");
+        claim_id(&mut store, &w).unwrap();
+        let running = get(store.conn(), &task.task_id).unwrap();
+        let e = format!("{:#}", do_refresh(&mut store, &running).unwrap_err());
+        assert!(
+            e.contains("is running") && e.contains("horch ledger stop"),
+            "{e}"
+        );
     }
 }
