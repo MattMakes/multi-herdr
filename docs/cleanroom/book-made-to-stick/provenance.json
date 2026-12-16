@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-005102-e30e80",
+  "fetched_at": "2026-12-16T00:51:02+00:00",
+  "source": {
+    "kind": "local",
+    "name": "marketing-2",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "1e3f017982a2deb57f5dabe58083ad7e9c90559bfb097685574fd1fa2f8b1118",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-made-to-stick",
+      "renamed_from": null,
+      "sha256": "c0a604fc8961cd6edce863ec6fdb8876d8b32ab452091c0f281cac3f33cd1f19"
+    },
+    {
+      "name": "dev-docs-style",
+      "renamed_from": null,
+      "sha256": "24fe85dce67ccf0935103c7dee1fea526ded3648c1c4226549deeca50fa40101"
+    }
+  ],
+  "gate2": "pass"
+}

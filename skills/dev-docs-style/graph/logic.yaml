@@ -1,0 +1,116 @@
+schema_version: 1
+skill: dev-docs-style
+source_digest: "sha256:ce5d3d59327f63d135df0f30f975bbd1a2fdc58c0bfc3a41ca1470aefb75006b"
+kind: procedure
+intent: >-
+  Audit, improve or write a developer doc page against 60 rule IDs, with a
+  0-10 diagnostic score and a separate ship verdict. Local conventions win over
+  the public guide, every unconfirmed fact gets TODO(verify), and a docstring
+  is written only where the project requires public API docs.
+triggers:
+  - phrase: "audit or grade a README, tutorial or how-to page"
+    when: "a developer doc page needs a score and a list of defects"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write or edit developer documentation"
+    when: "a developer doc page is to be drafted or revised"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "changelog, breaking change or migration guide"
+    when: "release notes or an upgrade guide are written or reviewed"
+    depth: 1
+    source: {file: references/changelog-and-migration.md}
+  - phrase: "API reference entry or command-line help text"
+    when: "a reference page, a required docstring or --help output is reviewed"
+    depth: 1
+    source: {file: references/api-and-help.md}
+  - phrase: "which term do the existing pages use"
+    when: "the pages disagree on a term such as sign in or log in"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 2: find the local conventions"}
+skill_links:
+  - type: composes_with
+    target: document
+    class: informational
+    when: ["a code change makes a documented command, flag or default wrong"]
+    reason: "document decides which pages a change must update; this skill sets how those pages read."
+  - type: composes_with
+    target: writing-for-interfaces
+    class: informational
+    when: ["the doc quotes UI labels, errors or CLI output"]
+    reason: "writing-for-interfaces owns text shown inside software; this skill owns the doc page around it."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the mode, the page type, the reader and the local conventions."
+    entry_conditions: ["a developer doc page is to be audited, improved or written"]
+    exit_conditions: ["the intake facts and the local conventions are known"]
+    steps:
+      - id: intake
+        when: "the task starts"
+        do: "Establish the mode, the page type, the reader and the language; in write mode also the reader's goal and the fact sources. Ask the orchestrator for any that are missing."
+        check: "all intake facts are known, or the work stopped with a question to the orchestrator"
+        source: {file: SKILL.md, section: "Step 1: intake"}
+      - id: find-conventions
+        when: "the intake is complete"
+        do: "Search for a contributing file, a style guide and lint config; count the habits of existing pages, with the term counter when terms compete."
+        check: "the report can name the local guide or habit followed, or say none was found"
+        needs: [intake]
+        source: {file: SKILL.md, section: "Step 2: find the local conventions"}
+  - id: confirm
+    type: ACQUIRE
+    goal: "Confirm each fact of the page."
+    entry_conditions: ["the conventions are known"]
+    exit_conditions: ["every fact is confirmed or marked TODO(verify)"]
+    steps:
+      - id: confirm-facts
+        when: "the page states commands, flags, parameters, defaults or behavior"
+        do: "Check each against the source, the help text, the tests or a statement in the task; mark the rest TODO(verify) and invent nothing."
+        check: "no fact is changed by style work and none is unconfirmed without a marker"
+        needs: [find-conventions]
+        source: {file: SKILL.md, section: "Step 3: read as the reader, then confirm facts"}
+  - id: apply
+    type: REASON
+    goal: "Apply the rule catalog."
+    entry_conditions: ["the facts are confirmed or marked"]
+    exit_conditions: ["each finding cites 1 rule ID with its catalog severity"]
+    steps:
+      - id: apply-rules
+        when: "the facts pass is complete"
+        do: "Go from Blocking to Low severity, structure before voice before words, and cite 1 rule ID per finding with its catalog severity."
+        check: "every finding row cites a rule that exists in the catalog"
+        needs: [confirm-facts]
+        source: {file: SKILL.md, section: "Step 4: apply the rules"}
+      - id: skip-en-rules
+        when: "the page is not in English"
+        do: "Skip the [EN] rules and name them on the Language line."
+        check: "the Language line lists each skipped [EN] rule"
+        needs: [apply-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Pages in other languages}
+  - id: verify
+    type: VERIFY
+    goal: "Score the page and decide on shipping."
+    entry_conditions: ["the findings are listed"]
+    exit_conditions: ["the score and the ship verdict are known"]
+    steps:
+      - id: score-and-ship
+        when: "the findings are listed"
+        do: "Pass or fail the 10 checks across the whole page, count the score, and set Shippable no on any Blocking finding."
+        check: "the score is 0 to 10 and the ship verdict follows the Blocking count"
+        needs: [apply-rules]
+        source: {file: references/diagnostic.md}
+  - id: finalize
+    type: FINALIZE
+    goal: "Deliver the output of the mode."
+    entry_conditions: ["the score and verdict are known"]
+    exit_conditions: ["the output follows its shape exactly"]
+    steps:
+      - id: deliver
+        when: "the score and verdict are known"
+        do: "Deliver the audit report, or the score line, revised page and change log, or the new page with TODO(verify) markers."
+        check: "labels, order and columns match the output shape"
+        needs: [score-and-ship]
+        source: {file: SKILL.md, section: "Step 6: deliver"}
+findings: []
