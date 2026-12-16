@@ -36,9 +36,13 @@ gives nothing that can be graded, ask 2 things first: what is the main bet,
 and what do they plan to build first. Do not grade until you have both.
 A fleet worker sends every question of this skill to the orchestrator.
 
+A request about 1 topic only (measures, growth, root cause, batch size,
+phases or direction) goes straight to its step. It needs no build plan and no
+grade.
+
 ### 2. Grade the plan
 
-Score 5 checks. Each check gets 0, 1 or 2 points:
+Place the claims on the evidence ladder (step 3) first. Score 5 checks. Each check gets 0, 1 or 2 points:
 
 | Check | Question |
 |---|---|
@@ -83,8 +87,10 @@ Place each claim of demand on the evidence ladder:
 5. Customers keep using the product for real.
 
 Actions beat words. Talk alone stays on rung 2 and earns no bonus point.
-Ask for rung 4 or 5 before any large spend. Build on the highest rung found
-and grow that signal.
+Evidence counts only for the claim it matches: free use, however repeated,
+does not show a price, a sign-up shows interest, and work done by hand does
+not show that automation works. Ask for matching evidence (paid behavior for
+a paid plan) before any large spend.
 
 ### 4. Rank the bets
 
@@ -102,7 +108,8 @@ bet. Detail: `references/bets.md`.
 2. Name the number that will show that lesson.
 3. Name the least work that will produce that number.
 
-Then state the pass threshold and a deadline. Aim for a short loop: build a
+Then state, before the start, the pass threshold, sample, deadline and stop
+rule, the inconclusive case and what happens on a fail. Aim for a short loop: build a
 little, measure, learn, repeat. Pick a first-version style that fits the
 bet (concierge, manual back end behind an automatic-looking front, landing
 page, one lone feature, or off-the-shelf tools wired together). Tell the user that
@@ -132,14 +139,15 @@ Lean toward a change when experiments keep failing, the key numbers stay
 flat for several rounds, customer evidence contradicts the founding idea, or
 cash runs out before progress is likely. Lean toward holding when numbers
 rise, even slowly, and every round teaches something clear. When a change is
-due, name 1 of the 10 kinds of change and give a reason. If the new
-direction has no check that it still solves the original customer pain, mark
-it unproven and ask for that test. Detail: `references/course-change.md`.
+due, name 1 of the 10 kinds of change and give a reason. A change that keeps
+the problem must still solve the original pain; a change of customer need
+must test the new need and solution. Without that test, mark it unproven. Detail: `references/course-change.md`.
 
 ### 9. Find root causes
 
-For an outage, a churn spike or another failure, ask "why" 5 times, each
-about the last answer. Give a remedy at each level, sized to that level,
+For an outage, a churn spike or another failure, ask "why" about each answer,
+about 5 levels deep. Branch where there is more than 1 cause (for example
+prevention and detection) and verify each link. Give a remedy at each level, sized to that level,
 starting with the fast patch and ending with a change to team process. Never halt at the
 first answer, and do not blame a person. Detail: `references/root-cause.md`.
 
@@ -152,7 +160,7 @@ feature switch, rolled out in steps. Detail: `references/small-batches.md`.
 ### 11. Lay out the phases
 
 List 3 phases in sequence: first confirm the pain and a real commitment, next confirm that
-users remain and recommend the product without help, and last scale with sound unit economics.
+users remain (and recommend the product without help, if growth depends on referrals), and last scale with sound unit economics.
 Warn against starting phase 3 early. Fit the advice to the setting. Detail:
 `references/phases-and-settings.md`.
 
@@ -170,14 +178,15 @@ small-batch delivery.
 
 1. Score `N/10` and the 1 weakest check.
 2. Bets in danger order, each with a test.
-3. An experiment: question, measure, pass threshold, smallest build,
-   deadline.
+3. An experiment: question, measure, pass threshold, sample, smallest build,
+   deadline and stop rule, inconclusive case, response to a fail.
 4. The chosen style of first version, with the reason it suits the bet.
 5. Each vanity total with its decision-grade replacement.
 6. The rules that decide between a change and holding course, plus the type of change if one applies.
-7. When a failure is in scope: a 5-level cause chain with a remedy per level.
+7. When a failure is in scope: the verified cause chains with a remedy per level.
 
-Leave out a part that the material does not touch, and say so in 1 line.
+Leave out a part that the material does not touch, and say so in 1 line. A
+request about 1 topic gets only that part.
 
 ## Rules
 
@@ -186,7 +195,7 @@ Leave out a part that the material does not touch, and say so in 1 line.
 - Observed customer actions outrank customer statements.
 - Cite books by title and author only. Give no link, no shop page and no
   tracking tag. Reading list: `references/reading.md`.
-- Name no other skill. This skill stands alone.
+- Name no other skill in a reply. The graph links only help find skills.
 
 ## What this skill touches
 

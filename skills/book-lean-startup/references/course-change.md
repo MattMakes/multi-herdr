@@ -29,9 +29,10 @@ Name 1 kind and say why the evidence points to it.
 
 ## Unproven changes
 
-A new direction must still solve the customer pain that the team found.
-If the proposal has no test of that, mark it unproven and design that test
-first (`experiments.md`).
+A change that keeps the problem must still solve the customer pain that the
+team found. A change of customer need (kind 4) changes the problem, so test
+the new need and the proposed solution. Without that test, mark the change
+unproven and design it first (`experiments.md`).
 
 ## Example
 
@@ -44,7 +45,7 @@ before the start.
 
 ## Review meeting
 
-Hold a change-or-hold review on a fixed schedule, for example every 4 to 8
-weeks. Bring the dashboard, the cohort table and the experiment results.
+Hold a change-or-hold review on a fixed schedule (default every 4 to 8 weeks,
+unsourced). Bring the dashboard, the cohort table and the experiment results.
 Decide from the data, write the decision down, and set the next review
 date.

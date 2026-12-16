@@ -6,7 +6,8 @@ tell which change caused which result.
 
 ## Retention growth
 
-Growth rate = rate of new customers - rate of lost customers.
+Growth rate = rate of new customers - rate of lost customers, both over the
+same window and base.
 
 Tune it by cutting churn first. A product that keeps customers grows even
 with modest acquisition. Watch cohort return rates (`measures.md`).
@@ -15,6 +16,9 @@ with modest acquisition. Watch cohort return rates (`measures.md`).
 
 Referral factor = (share of users who invite) x (invites per inviter) x
 (share of invitees who join).
+
+Measure all 3 on one cohort over one window. Count each referred sign-up once,
+and only those who would not have joined anyway.
 
 - Above 1.0: each user brings more than 1 new user, so growth feeds itself.
 - At or below 1.0: referrals add users but do not sustain growth alone.
@@ -27,7 +31,9 @@ improve the invitee landing step.
 ## Paid growth
 
 Ratio = lifetime value / acquisition cost. Target: above 3, an unsourced
-rule of thumb.
+rule of thumb. Lifetime value is contribution margin, not revenue, for the same
+cohort as the cost. Also check payback: the months of margin that repay the
+cost must fit within the cash left.
 
 Example: acquisition cost 80 dollars, lifetime value 200 dollars.
 200 / 80 = 2.5, which falls short of 3. Increase lifetime value

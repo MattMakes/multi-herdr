@@ -57,8 +57,8 @@ scenes:
     steps:
       - id: get-material
         when: "the request arrives"
-        do: "Ask for the plan, the experiment idea or the measures. If nothing can be graded, ask for the main bet and the first build. A fleet worker sends the questions to the orchestrator."
-        check: "both the main bet and the first build are known"
+        do: "Ask for the plan, the experiment idea or the measures. For a grade, if nothing can be graded, ask for the main bet and the first build. A request about 1 topic needs only that topic's material. A fleet worker sends the questions to the orchestrator."
+        check: "the material the request needs is known"
         source: {file: SKILL.md, section: 1. Get the material}
   - id: reason
     type: REASON
@@ -66,18 +66,20 @@ scenes:
     entry_conditions: ["the material is present"]
     exit_conditions: ["a score, ranked bets, an experiment and fixed measures exist"]
     steps:
-      - id: grade-plan
-        when: "the material is present"
-        do: "Score the 5 checks from 0 to 2, sum to a total out of 10, name 1 weakest check with the tie order C2, C1, C3, C4, C5, and explain the band."
-        check: "the total is an integer from 0 to 10 and exactly 1 weakest check is named"
-        needs: [get-material]
-        source: {file: SKILL.md, section: 2. Grade the plan}
       - id: weigh-evidence
-        when: "the plan makes a claim of demand"
-        do: "Place each claim on the 5-rung evidence ladder and ask for rung 4 or 5 before a large spend."
-        check: "each claim has a rung"
+        when: "the material is present"
+        do: "Place each claim on the 5-rung evidence ladder, matched to what it claims, and ask for matching evidence before a large spend."
+        check: "each claim has a rung, or the material makes none"
         needs: [get-material]
         source: {file: SKILL.md, section: 3. Weigh customer evidence}
+      - id: grade-plan
+        when: "a plan review or grade is asked for"
+        do: "Score the 5 checks from 0 to 2, sum to a total out of 10, name 1 weakest check with the tie order C2, C1, C3, C4, C5, and explain the band."
+        check: "the total is an integer from 0 to 10 and exactly 1 weakest check is named"
+        needs: [weigh-evidence]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 2. Grade the plan}
       - id: rank-bets
         when: "the plan rests on beliefs"
         do: "Tag each belief as value, discovery, retention or payment, rank by harm times doubt, and give a test approach for each."
@@ -86,8 +88,8 @@ scenes:
         source: {file: SKILL.md, section: 4. Rank the bets}
       - id: design-experiment
         when: "the top bet is known"
-        do: "Name the lesson, the number that shows it and the least work that produces it, then the pass threshold, the deadline and a first-version style."
-        check: "the experiment has a threshold and a deadline"
+        do: "Name the lesson, the number that shows it and the least work that produces it, then the pass threshold, sample, deadline, stop rule, inconclusive case, response to a fail and a first-version style."
+        check: "the experiment has a threshold, a sample, a deadline, an inconclusive case and a fail response"
         needs: [rank-bets]
         source: {file: SKILL.md, section: 5. Design the experiment backward}
       - id: fix-measures
@@ -112,8 +114,8 @@ scenes:
         source: {file: SKILL.md, section: 8. Change direction or hold}
       - id: find-root-cause
         when: "only if a failure such as an outage or a churn spike is in scope"
-        do: "Ask why 5 times and give a remedy sized to each level, without blaming a person."
-        check: "the chain has 5 levels and a remedy at each"
+        do: "Ask why about each answer, branch for separate causes, verify each link and give a remedy sized to each level, without blaming a person."
+        check: "each link is verified and has a remedy"
         needs: [get-material]
         optional: true
         report_skip_reason: true
@@ -141,9 +143,9 @@ scenes:
     exit_conditions: ["the review lists each part or says in 1 line why it is left out"]
     steps:
       - id: write-review
-        when: "the reasoning steps are done"
-        do: "Give the score and weakest check, the ranked bets, the experiment, the first-version style, the vanity replacements, the direction rules and any cause chain."
+        when: "the reasoning steps the request needs are done"
+        do: "For a review, give the score and weakest check, the ranked bets, the experiment with its failure response, the first-version style, the vanity replacements, the direction rules and any cause chain. For a 1-topic request, give only that part."
         check: "each part is present or its absence is stated in 1 line"
-        needs: [grade-plan, design-experiment]
+        needs: [get-material]
         source: {file: SKILL.md, section: Output of a graded review}
 findings: []

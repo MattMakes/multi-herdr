@@ -10,7 +10,7 @@ A running total only goes up, so it cannot tell good news from bad.
 | Visits | Visitor-to-sign-up rate, by source |
 | User count | Daily, weekly or monthly active users |
 | Installs | Active users per install |
-| Gross revenue | Revenue for each cohort, or the ratio of lifetime value to acquisition cost |
+| Gross revenue | Revenue per customer of each cohort within the same age, or lifetime value to acquisition cost |
 
 ## 3 tests for a measure
 
@@ -31,8 +31,10 @@ own row. The question is whether newer groups do better than older ones.
 | Feb | 220 | 45% | 30% | |
 | Mar | 250 | 52% | | |
 
-A rising first column means the changes help. A flat one means they do not,
-whatever the totals say.
+Compare cohorts at the same age and from matching sources and segments. A rise
+says the newer group did better; say your change caused it only with a
+credible comparison, such as a split test. Flat rows mean no progress, whatever
+the totals say.
 
 ## Progress when revenue is near zero
 

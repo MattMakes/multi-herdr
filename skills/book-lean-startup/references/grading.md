@@ -5,14 +5,15 @@
 | Check | 0 points | 1 point | 2 points |
 |---|---|---|---|
 | C1 Riskiest bet | No bet is named, or only safe ones | The worst bet is named | The worst bet is named and its rank rests on rung 3+ evidence |
-| C2 Test | No test of that bet | A test is described | The test already ran or has rung 3+ data behind its design |
+| C2 Test | No test of that bet | A test is described | The test produced, or its design rests on, rung 3+ evidence about that bet |
 | C3 Deciding measure | No number, or only vanity totals | A number that could confirm or kill the bet | That number has a baseline from real customer actions |
 | C4 Smaller test | The team never asked if less work would do | A cheaper or smaller test was weighed | A smaller test ran and produced rung 3+ data |
 | C5 Failure plan | Nothing says what a bad result means | A rule for a bad result exists | The rule has a threshold set before the build, tied to rung 3+ data |
 
 Evidence rungs (from `SKILL.md`): 1 belief, 2 words, 3 early-access
 sign-up, 4 deposit, 5 ongoing use. Statements alone are rung 2 and never
-earn the second point.
+earn the second point, even when the test ran. Evidence must match the claim:
+a price claim needs paid behavior.
 
 ## Weakest check
 
@@ -49,9 +50,9 @@ bet with the highest danger. Because C1 also scores 0, naming that bet comes fir
 Advice:
 
 - Name the riskiest bet, likely "renters will book and pay through us".
-- Before building, run a landing page with a booking request form, or book
-  rentals by hand for a few weeks (concierge).
+- Before building, book rentals by hand for a few weeks (concierge), with the
+  terms stated and a real deposit or payment. A request form shows interest only.
 - Swap the install total for the count of active users divided by installs, and for the share
   of visitors who complete a paid booking.
 - Write the failure rule now, for example "if fewer than 5 percent of
-  visitors request a booking in 4 weeks, we change the offer".
+  visitors pay for a booking in 4 weeks, we change the offer".

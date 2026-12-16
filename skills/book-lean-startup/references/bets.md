@@ -6,8 +6,10 @@
 |---|---|---|
 | Value | People want what we offer | Concierge delivery, a manual back end, preorder or deposit requests |
 | Discovery | People can find us through our chosen channel | A small paid or in-person channel test, a landing page with a tracked source per channel |
-| Retention | People come back | A single-feature version used for 2 to 4 weeks, cohort return rates, daily or weekly use counts |
-| Payment | People pay the price | A price on the landing page, a deposit, a paid pilot, a fake checkout that records intent |
+| Retention | People come back | A single-feature version used for a few weeks (default 2 to 4, unsourced), cohort return rates, daily or weekly use counts |
+| Payment | People pay the price | A real deposit, a paid pilot or a paid booking (a price-page click shows intent only) |
+
+Tell people that a test is a test and what terms apply.
 
 ## Scoring each bet
 
@@ -32,7 +34,8 @@ Bets for a stock-alert app for florists:
    deposit.
 2. Retention: florists open the app every morning. Impact 4, doubt 4,
    danger 16. Test: send alerts by hand by text message to 10 florists for
-   3 weeks and count daily opens or replies.
+   3 weeks and count replies and orders that follow. This shows use of the
+   alerts, not opening an app; measure opens once one exists.
 3. Discovery: florists hear of us at regional markets. Impact 3, doubt 3,
    danger 9. Test: attend 2 markets with a sign-up sheet and count
    sign-ups per hour.
