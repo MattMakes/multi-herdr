@@ -663,9 +663,11 @@ The harness rules win over the grants above:
   stopped `skill-importer-1` on a permission prompt. Fixed in T-9 for
   `horch_access: full` (see the table above). A `report` pane has no state
   root; T-24 gave it `horch message <file>` (see "O1 as built").
-- Open, for a later run: in the Claude sandbox of `skill-importer-1` (hc
-  backend), hc `pane_get` and `horch tell <worker>` fail with "Operation not
-  permitted (os error 1)"; `horch tell orchestrator` works.
+- In the Claude sandbox of `skill-importer-1` (hc backend), hc `pane_get`
+  and `horch tell <worker>` failed with "Operation not permitted (os error
+  1)", and `horch spawn` failed with "splitting a pane: Operation not
+  permitted". Closed by FU-A28, see "Host CLIs and long tells in a sandboxed
+  pane" below.
 
 Status: the 4 ledger commands work in a sandboxed Claude pane through the
 broker (O1, below). In an agy `auto` pane whose workspace is a plain
@@ -1285,6 +1287,81 @@ C1, C2 and C3 are 1 change: the `horch_access: report` mode. It replaces
 the 4 T-2 grants for a role pane with 1 per-pane socket that the
 unsandboxed `horch` parent serves. Until it lands, a skill-intake role pane
 has the same reach as an unsandboxed worker.
+
+## Host CLIs and long tells in a sandboxed pane
+
+### FU-A28: a `full` pane runs the host CLIs of its backend
+
+Cause: the shell of a sandboxed Claude pane could not run `hc` or
+`herdr-app` (exit 127, "Operation not permitted"), although the overlay
+allowed their sockets. `~/.local/bin/hc` links to
+`~/.local/share/herdr-core/current/...`, and `current` is a 2nd link. Claude
+Code resolves each `allowRead` entry to its final target, so the link files
+themselves stayed unreadable, and the exec failed on the 1st link.
+
+Fix:
+
+- `host_cli_reads` (`crates/horch-core/src/harness/launch.rs`) finds the
+  host CLIs of the resolved backend on `PATH`: `hc` and `herdr-app` on
+  `Backend::Hc`, `herdr` on `Backend::Herdr`. It walks each path 1
+  component at a time, records every symlink on the way (also a symlinked
+  folder such as `current`), and records the final target. A target inside
+  a `.app` bundle is recorded as the outermost bundle, because the binary
+  loads files from it. `LaunchEnv::host_cli_reads` holds the result.
+- `overlay_host_clis` (`crates/horch-core/src/harness/claude.rs`) adds the
+  entries to `sandbox.filesystem.allowRead`, only for `horch_access: full`.
+  A link is written with its last character as a 1-character class
+  (`~/.local/bin/h[c]`), so Claude Code keeps the link path and does not
+  resolve it. A target is written as is. No entry goes to `allowWrite`.
+- The grant is read only, and names only the links and the binary (or
+  bundle) of those CLIs. It does not open `~/.local/bin`, `/opt/homebrew/bin`
+  or any other folder of programs. A CLI that is not installed adds nothing.
+- `horch_access: report` gets no entry. The test
+  `a_report_sandboxed_launch_gets_no_host_cli_read` proves that the settings
+  of a `report` pane are equal with and without host CLI reads.
+- `teammates/skill-importer.md` holds no manual `hc` or `herdr-app` lines.
+
+Tradeoff: a steered `full` pane can run `hc`, `herdr-app` or `herdr` with
+any arguments. It could already reach the same sockets (R1), so the CLI adds
+no new reach.
+
+### FU-A31: a long `horch tell` from a sandboxed pane
+
+Cause: `horch tell` writes a text over `MAX_INLINE` (600 characters) to the
+spool `<state>/messages/<workspace>/`. `overlay_message_dir` adds
+`Edit(/<state>/messages/**)` and `Write(/<state>/messages/**)` to
+`permissions.deny`. Claude Code turns these rules into an OS write deny that
+also applies to child processes, so the `horch tell` of a `full` pane
+failed with "creating <state>/messages/<workspace>: Operation not
+permitted".
+
+Fix (`crates/horch-core/src/messaging/message.rs`):
+
+- `spool_long` writes to the spool first. When the write fails with a
+  permission error, it writes the same file to
+  `<state>/mail/<workspace>/messages/` instead. Any other error is returned,
+  and nothing is written to the mail folder.
+- The reference line points to the file that was written. `horch inbox`
+  prints the whole text of a message in the mail folder (`full_text`), so
+  the reader needs no grant on that folder. `full_text` expands only a path
+  whose parent is exactly `<state>/mail/<workspace>/messages` and whose file
+  is addressed to the reading role.
+- `horch message <file>` of a `report` pane reads from the spool or the
+  mail folder (`read_spooled_in`).
+- A `report` pane sends its tell through the report socket. The unsandboxed
+  `horch` parent writes the spool, so the report path is unchanged.
+
+Threat model:
+
+- The 2 deny rules on `messages/` stay. The test
+  `a_full_sandboxed_launch_lets_the_read_tool_open_spooled_messages` proves
+  it. An agent tool still cannot change a spooled message of another pane.
+- A `full` pane can already write `<state>/mail` (R7) and forge a whole
+  mail line. A message file in `mail/<workspace>/messages/` gives it no
+  reach that it did not have.
+- Rejected: removing the 2 deny rules (it widens the write grant without the
+  operator), and sending long tells over a socket to the unsandboxed parent
+  (it works only in a pane with a broker).
 
 ## Limits of this review
 
