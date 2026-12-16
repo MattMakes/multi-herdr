@@ -433,7 +433,7 @@ fn claim_prints_a_capped_trigger_list_and_the_explicit_load_first_skills() {
         "Rename a variable",
     );
     assert!(
-        claim.contains("LOAD FIRST: run horch skills read <id> for each of: tdd. Do this before your first edit.\n"),
+        claim.contains("LOAD FIRST: run horch skills read <id> for each of: tdd, book-clean-code. Do this before your first edit.\n"),
         "{claim}"
     );
     let block = trigger_block(&claim);
