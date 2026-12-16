@@ -42,6 +42,11 @@ Total = Part A points + Part B points, out of 10.
 | 0-3 | Fails on safe areas, tap size or VoiceOver. |
 | 4, 7, 8 | No fixed band. Pick the closest band and say why. |
 
+**Accessibility gate.** A2, A4 and A5 are the core accessibility checks. If any
+of them is `fail` or `not checked`, the gate is blocked: do not say the screen
+is usable, accessible or working, whatever the total or band. Name the blocking
+checks in the report.
+
 A `not checked` item earns no point. Say how many points are still open, so
 the user knows the total may rise once they show more.
 
@@ -63,6 +68,7 @@ B4 Symbols/icon ...... ...
 
 Total: <n>/10  (<k> items not checked)
 Band: <band>
+Accessibility gate: passed | blocked by <checks>
 
 To reach 10:
 1. <specific change, with the element and the API or value>
@@ -95,6 +101,7 @@ B4 Symbols/icon ...... not checked
 
 Total: 1/10  (4 items not checked)
 Band: closest to 0-3: fails on tap size and VoiceOver
+Accessibility gate: blocked by A2, A4, A5
 
 To reach 10:
 1. Replace the drawer with a bottom TabView of 2-5 one-word tabs.

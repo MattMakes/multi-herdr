@@ -73,7 +73,8 @@ Native-style points, 1 point each:
 Bands: 9-10 is native, accessible and adaptive. 5-6 works but carries
 habits borrowed from Android or the web, or hard-coded colors and sizes. 0-3
 breaks on cut-outs, tap size or VoiceOver. For 4, 7 and 8, use judgement and
-name the nearest band. Every audit ends with the total score (of 10) and the
+name the nearest band. If question 2, 4 or 5 fails or is not checked, do not
+call the screen usable or accessible, whatever the total. Every audit ends with the total score (of 10) and the
 list of changes that reach 10.
 
 ## Rules that always hold
