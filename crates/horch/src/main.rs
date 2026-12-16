@@ -1761,6 +1761,7 @@ mod tests {
             ("self-update", false),
             ("review", false),
             ("browser", false),
+            ("workflow", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),
