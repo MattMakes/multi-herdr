@@ -42,6 +42,8 @@ Decisions that hold across modules:
 - Every command that starts an agent CLI, `git` over the network or a probe runs without the `FORBIDDEN_ENV` keys, also outside a launch: session discovery, the updater, a quota probe, `codex queue`. Each such place has a `mut_09_*` test
 - A new field of `Teammate` needs a row in 3 tables, and their tests do not compile without it: `every_field` and the JSON round trip in `src/roster/teammate.rs`, and the owner table of `merge` in `src/routing/decision.rs`. `persona` is the only field that serde skips
 - Session records stay byte-compatible with older horch versions ([ADR 0048](../../docs/adr/0048-session-records-stay-byte-compatible-with-older-horch-versions.md))
+- A skill bundle closes only over skill links that set `class: gating` explicitly and are not `conflicts_with` (`skills/resolution.rs` `close_over_gating`, [ADR 0224](../../docs/adr/0224-skill-bundles-close-over-explicit-gating-edges.md))
+- A compaction handoff file lives under `<state root>/handoffs/<workspace>/` (`compaction/policy.rs` `handoff_path`). A pane gets its path in `HORCH_HANDOFF` ([ADR 0223](../../docs/adr/0223-compaction-handoffs-live-under-the-state-root.md))
 
 `scripts/check-deps.sh` (`allowed_core`) lists the only direct dependencies this crate may have.
 
