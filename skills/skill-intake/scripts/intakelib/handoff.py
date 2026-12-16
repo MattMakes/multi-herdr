@@ -18,6 +18,7 @@ import shutil
 from pathlib import Path
 
 from . import scan, schema
+from .index import IDENT_RE
 from .targets import RULES
 from .task import Task, is_within, now, read_json, resolve, write_json
 
@@ -101,6 +102,12 @@ def verify_package(task: Task) -> list[str]:
     return problems
 
 
+def _scan_fixed_text(rules: dict, task: Task) -> list[scan.Finding]:
+    """Scan intake's own text: an identifier that intake wrote there is not a source leak."""
+    text = "\n".join(scan.strings_of(rules))
+    return scan.scan_text(text, task, set(IDENT_RE.findall(text)))
+
+
 def write_context(task: Task, target: str | None = None) -> Path:
     """K/context.json: the only task description clean roles ever see. No source paths.
     With a `target`, it also holds that target's rules (spec 7.3), which verify checks."""
@@ -127,8 +134,10 @@ def write_context(task: Task, target: str | None = None) -> Path:
     }
     if target is not None:
         context["target"] = target
-        context["target_rules"] = RULES[target]
     findings = scan.scan_text("\n".join(scan.strings_of({k: v for k, v in context.items() if not k.endswith("_root")})), task)
+    if target is not None:
+        context["target_rules"] = RULES[target]
+        findings += _scan_fixed_text(RULES[target], task)
     if not scan.passed(findings):
         raise ValueError("context would leak: " + "; ".join(f.check for f in findings if f.severity == "block"))
     path = task.k / "context.json"

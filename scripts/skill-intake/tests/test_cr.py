@@ -354,6 +354,39 @@ class HandoffTests(Base):
         with self.assertRaises(ValueError):
             handoff.write_context(self.task)
 
+    def index_words_of_the_target_rules(self):
+        (self.src / "skills/manifest-tool/scripts/run.sh").write_text("python3 main.py  # budget_exempt\n")
+        index.build(self.task)
+
+    def set_goal(self, goal):
+        p = self.task.c / "contaminated" / "preflight.json"
+        write_json(p, dict(read_json(p), goal=goal))
+
+    def assert_context_cli_writes(self, target):
+        r = self.run_intake("cr", "context", "--task", str(self.task.c), "--target", target)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def assert_context_refuses_the_goal(self, name):
+        self.index_words_of_the_target_rules()
+        self.set_goal(f"Rewrite the {name} skill")
+        with self.assertRaisesRegex(ValueError, "identifiers"):
+            handoff.write_context(self.task, "repo")
+        self.assertFalse((self.task.k / "context.json").exists())
+
+    def test_context_for_repo_allows_identifiers_of_the_target_rules(self):
+        self.index_words_of_the_target_rules()
+        self.assert_context_cli_writes("repo")
+
+    def test_context_for_standalone_allows_identifiers_of_the_target_rules(self):
+        self.index_words_of_the_target_rules()
+        self.assert_context_cli_writes("standalone")
+
+    def test_context_refuses_a_source_identifier_that_the_target_rules_do_not_hold(self):
+        self.assert_context_refuses_the_goal("ZephyrCacheStore")
+
+    def test_context_refuses_a_word_of_the_target_rules_outside_the_target_rules(self):
+        self.assert_context_refuses_the_goal("python3")
+
 
 class VerifyTests(Base):
     def run_py(self, code):
