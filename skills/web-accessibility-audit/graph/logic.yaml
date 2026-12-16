@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-accessibility-audit
-source_digest: "sha256:85441bebc05d763fa65dc99cc260e0e15cef23badc9c47d515eb343b04c4781c"
+source_digest: "sha256:af4d377fa5b123efcbd22daaee740981470681cebc9eab65d1c9371c5236766c"
 kind: procedure
 category: web
 intent: >-
