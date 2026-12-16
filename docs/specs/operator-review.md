@@ -8,7 +8,7 @@ Chat prose has no line anchors, and a long spec is hard to judge in 1 pass. The 
 
 ## Solution
 
-`horch review <FILE>` serves a local review page from the `horch` binary (ADR 0229). It reuses the HTTP and security layer of the telemetry server (`crates/horch/src/cmd/telemetry/server/`) and embeds its assets from `crates/horch/review-ui/`. It adds no crate, starts no background service, and replaces the terminal review UI: `ratatui` and `crossterm` are gone from `crates/horch`.
+`horch review <FILE>` serves a local review page from the `horch` binary ([ADR 0229](../adr/0229-horch-review-serves-a-local-review-page.md)). It reuses the HTTP and security layer of the telemetry server (`crates/horch/src/cmd/telemetry/server/`) and embeds its assets from `crates/horch/review-ui/`. It adds no crate, starts no background service, and replaces the terminal review UI: `ratatui` and `crossterm` are gone from `crates/horch`.
 
 The operator's flow:
 

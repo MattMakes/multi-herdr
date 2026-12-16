@@ -650,7 +650,7 @@ directory is always safe.
 
 ### 6.5 The handoff folder
 
-A handoff file is horch runtime state, not project content (ADR 0223).
+A handoff file is horch runtime state, not project content ([ADR 0223](../adr/0223-compaction-handoffs-live-under-the-state-root.md)).
 
 - Path: `<state_root>/handoffs/<workspace>/<safe(role)>-whats-next.md`.
   `safe()` keeps ASCII letters, digits, `.`, `_` and `-`, and turns every

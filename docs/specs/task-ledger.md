@@ -120,7 +120,7 @@ answer.
 | `workspace_id` | TEXT | the herdr workspace; scopes panes |
 | `base_branch` | TEXT | the repository's main branch, e.g. `main`. The run branch starts from it and the run's PR targets it. |
 | `run_branch` | TEXT | the integration branch the orchestrator creates for the run, e.g. `fleet/<slug>`. Every task lands here. |
-| `remote` | TEXT NULL | the git remote the run branch is pushed to, e.g. `origin`. `run new --remote <name>` takes only a configured remote name. NULL makes a local-only run: no push and no PR (ADR 0222). `run new --no-push` stores NULL even when `origin` exists and drops the `pr` finish step; a repository with no `origin` gets NULL too. |
+| `remote` | TEXT NULL | the git remote the run branch is pushed to, e.g. `origin`. `run new --remote <name>` takes only a configured remote name. NULL makes a local-only run: no push and no PR ([ADR 0222](../adr/0222-a-run-with-no-remote-never-pushes.md)). `run new --no-push` stores NULL even when `origin` exists and drops the `pr` finish step; a repository with no `origin` gets NULL too. |
 | `pr_number`, `pr_url` | INTEGER NULL, TEXT NULL | the 1 pull request from `run_branch` into `base_branch`. Created by the first task that lands; updated by every later one. |
 | `finish_steps` | TEXT (JSON array) | the ordered finish pipeline every task of the run runs (section 5.5). Default: `["check", "comment-sweep", "code-sweep", "complexity-sweep", "recheck", "land", "pr", "cleanup"]`. |
 | `check_every_s` | INTEGER | progress check interval. Default 600 (10 min). |
@@ -175,7 +175,7 @@ contract; the row is the routing and state around it.
 | `current_worker_id` | TEXT NULL FK | the worker that holds it now |
 | `summary` | TEXT NULL | the final `done` summary of the attempt that finished it |
 | `skills` | TEXT | JSON array of 0 to 3 skill ids from the ticket's `**Skills:**` line or `add --skill`. The claim prints them as `LOAD FIRST`, and the skill bundle of the spawned worker holds them. Default `[]`. Added by schema v10. |
-| `category` | TEXT NULL | 1 of the 16 category words (`godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`, `web`, `design`, `art`, `game-design`, `audio`, `product`, `fleet`, `general`), from the ticket's `**Category:**` line. A CHECK constraint holds the list. Added by schema v13 (ADR 0225). |
+| `category` | TEXT NULL | 1 of the 16 category words (`godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`, `web`, `design`, `art`, `game-design`, `audio`, `product`, `fleet`, `general`), from the ticket's `**Category:**` line. A CHECK constraint holds the list. Added by schema v13 ([ADR 0225](../adr/0225-skills-and-teammates-use-a-closed-category-axis.md)). |
 | `held_reason` | TEXT NULL | why a `queued` task does not start (5.7). NULL: not held. |
 | `created_at`, `updated_at`, `finished_at` | TEXT | audit |
 
@@ -190,7 +190,7 @@ contract; the row is the routing and state around it.
 | `cancelled` | the orchestrator dropped it | `ledger cancel` |
 
 "Held" is not a status either: a held task is `queued` with a `held_reason`
-(5.7, ADR 0221). "Blocked" is not stored. A task is **claimable** when all
+(5.7, [ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-prefixes.md)). "Blocked" is not stored. A task is **claimable** when all
 of these hold: `status = queued`, `held_reason` is NULL, every `task_deps.blocked_by` task is `done`, it is not
 `parallel = 0` with another task running, no running task is `parallel = 0`,
 and no running task owns a file this task owns (`task_files`).
@@ -814,7 +814,7 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    `**Category:**`, else the majority category of its `**Skills:**`, else
    `general` with a `WARN:` and a hint. A persona outside the category gets
    `(outside category <c>)` and a notice line.
-5. A multi-phase journey comes from a workflow skill (ADR 0227).
+5. A multi-phase journey comes from a workflow skill ([ADR 0227](../adr/0227-workflows-are-marked-by-references-workflow-md.md)).
    `horch workflow list` lists every skill that ships
    `references/workflow.md`. `horch workflow plan <id>` prints its intake
    questions and phases; with `--out <dir>` it writes `MAP.md` and 1 ticket
@@ -872,7 +872,7 @@ words, with no `Next:` line. The writer answers each note under a
 
 `horch review <FILE> [--slug <SLUG>] [--target <spec|map>] [--no-open]
 [--port <PORT>]` writes this file. It serves a review page on
-`127.0.0.1` (ADR 0229). The operator walks the steps of the file, adds notes
+`127.0.0.1` ([ADR 0229](../adr/0229-horch-review-serves-a-local-review-page.md)). The operator walks the steps of the file, adds notes
 to line ranges, answers the decisions, and submits a verdict. The page
 then writes the notes file and sends the orchestrator 1 mail line from
 `operator` with the result and the path of the notes file. A question the
@@ -957,7 +957,7 @@ N1 change L8-L8 "| 02 | [Apply the retry limit to every request](02-retry-limit-
 ### 5.7 Holds, gates and repairs
 
 A held task stays `queued` and gets a `held_reason`. No new status is
-added (ADR 0221). The prefix of `held_reason` names the kind of hold:
+added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-prefixes.md)). The prefix of `held_reason` names the kind of hold:
 
 | `held_reason` | set by | the task |
 |---|---|---|
