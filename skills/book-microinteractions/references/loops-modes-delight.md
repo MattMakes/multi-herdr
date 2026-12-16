@@ -50,7 +50,7 @@ If a mode stays:
 - keep the exit visible at all times,
 - prefer a hold-to-use mode that ends when the key or finger is released.
 
-Count the modes. At 3, warn. At 4 or more, treat it as a redesign.
+Count the modes. As a heuristic, warn at 3 and treat 4 or more as a redesign.
 
 Example: a sketch app where one drag can paint, smudge, move, erase or
 select, chosen in a hidden menu. That is 5 modes, so redesign. Show the
@@ -60,7 +60,7 @@ hold-to-use.
 
 ## Brand moments (delight)
 
-- Have 1 to 3 in a whole product.
+- As a heuristic, have 1 to 3 in a whole product.
 - Place them on frequent actions that carry feeling: a success
   confirmation, a wait, an empty state, the first key action.
 - Keep them out of settings, forms, admin tasks, error recovery and

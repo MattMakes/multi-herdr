@@ -14,7 +14,7 @@ Five strengths, from lightest to heaviest:
 | Pointer hover | A subtle visual shift | while hovered |
 | Tap or toggle | A clear change on the control | about 100-300 ms |
 | Save or send | A short status label | 1-3 s |
-| Purchase or delete | A confirmation the person can dismiss, with undo | 3-5 s |
+| Purchase or delete | A confirmation the person can dismiss, with undo only if the action can be reversed; recovery stays available afterwards | 3-5 s |
 | Failure | A prominent message | until the person acknowledges it |
 
 ## Waiting
@@ -24,16 +24,18 @@ Five strengths, from lightest to heaviest:
 | Under about 0.3 s | Nothing extra |
 | 0.3-1 s | A small spinner inline |
 | 1-5 s | A placeholder of the layout (skeleton) or a spinner |
-| 5-30 s | A true progress bar |
-| Over 30 s | Progress bar, percent done, estimated time left, and an option to leave and be notified at the end |
+| 5-30 s | A progress bar |
+| Over 30 s | A progress bar, and an option to leave and be notified at the end |
 | Unknown | An indeterminate spinner with text that says what is happening |
 
-A progress bar reports only real progress, and it never goes back.
+A bar is determinate, with percent done and time left, only when the work is
+measured. A duration estimate alone is not progress: show an indeterminate bar
+and text. A bar never goes back.
 
 Example, a video export of about 45 s with measurable progress: a real bar
 that shows percent done and time left, a "notify me when done" choice so the
 person can leave, and on failure the bar stops where it was and shows the
-error with a Retry action.
+error, with a Retry action once the export is known to have failed.
 
 ## Optimistic success (before the server answers)
 
@@ -79,10 +81,10 @@ front, and for a person who asked for fewer notices.
 ## Accessibility
 
 - Never show state with color alone. Add an icon, text or shape.
-- Screen readers hear state changes: errors at once (assertive), status
-  changes politely.
+- Screen readers hear state changes politely. Use assertive only for updates
+  that cannot wait, such as imminent data loss.
 - Offer a reduced-motion version in which state changes are instant.
 - Sound is never the only signal.
 - Keyboard focus stays visible.
-- Progress bars tell assistive technology the present value as well as the
-  lowest and highest values.
+- A determinate progress bar tells assistive technology the present, lowest
+  and highest values. An indeterminate one omits `aria-valuenow`.

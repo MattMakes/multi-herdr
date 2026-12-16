@@ -68,7 +68,8 @@ can carry a complete set.
 
 ## State map
 
-States: idle, in progress, partial, success, error, disabled.
+States: idle, in progress, cancel-pending, unknown, partial, success, error,
+disabled.
 
 Draw each move from one state to another. Include the retry, cancel,
 dismiss and reset moves. Example for a send action:
@@ -77,11 +78,20 @@ dismiss and reset moves. Example for a send action:
 idle --send--> in progress
 in progress --ok--> success --timeout/dismiss--> idle
 in progress --fail--> error --retry--> in progress
-in progress --some ok--> partial --retry rest--> in progress
-in progress --cancel--> idle
+in progress --some ok--> partial --retry failed--> in progress
+in progress --no answer--> unknown --reconcile--> success | error | partial
+in progress --cancel--> cancel-pending --confirmed--> idle
+cancel-pending --already committed--> success
+cancel-pending --no answer--> unknown
 error --edit--> idle
-any --lock--> disabled --unlock--> idle
 ```
+
+Lock and unlock change only whether input is accepted. The operation keeps
+its state underneath, so unlocking returns to it and not to idle.
+
+A timeout does not mean failure: the action may have committed. In `unknown`,
+look up the operation by its ID before offering it again. Retry with the same
+ID where the server deduplicates on it. Retry only items known to have failed.
 
 For each piece of state, choose how long it lasts: this view only, this
 session, every later session, or every device.
@@ -114,7 +124,7 @@ Choose one recovery pattern:
 |---|---|
 | Fix in place | The input is wrong and the person can edit it. |
 | Undo | The action happened and can be reversed. |
-| Retry | A transient fault (network, timeout). |
+| Retry | The action is known not to have committed, or the server deduplicates the repeat. |
 | Suggested correction | A likely typo ("Did you mean gmail.com?"). |
 | Fallback route | The main path is unavailable. |
 | Partial success + retry rest | A batch where some items failed. |
@@ -128,7 +138,7 @@ Give a handling for each row that applies.
 | Empty data | Empty state that says why and offers the first action. |
 | Zero count | Show "0" or hide the badge. Never show a blank badge. |
 | Maximum value | Show the cap before it is hit. Block or explain at the cap. |
-| Rapid repeat activation | Disable or debounce while busy. One request per intent. |
+| Rapid repeat activation | Disable or debounce while busy, with 1 operation ID per intent; disabling alone cannot stop a second commit after a timeout. |
 | Navigating away mid-action | Finish in the background or warn and keep the draft. |
 | Slow connection | Progress feedback per the wait table. Allow cancel. |
 | No connection | Queue or save locally, say so, retry when back. |

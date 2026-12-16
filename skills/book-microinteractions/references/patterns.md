@@ -9,19 +9,23 @@ are unsourced rules of thumb.
 - **Start**: a primary button labelled with the result ("Create account").
   Enter in the last field also submits.
 - **Rules**: goal "the person's data is stored once". Check each field's
-  format on blur. Check cross-field rules on submit. One request per press.
+  format on blur. Check cross-field rules on submit. Each submission has 1
+  operation ID that the server deduplicates on; every retry reuses it. The
+  submission is atomic, or saved parts are resumed under that ID.
 - **Feedback**: pressed at once. Loading inside the button at once, button
   disabled. Success: the button reads "Account created ✓" or the next screen
   opens. Error: message beside each faulty field, focus moves to the first.
 - **Loops and modes**: remember the draft for the session. Shorter hints for
   returning people.
-- **States**: idle, in progress, error, success, partial (some fields saved),
-  disabled (required fields empty, with a reason shown).
+- **States**: idle, in progress, unknown (sent, no answer), error, success,
+  partial (some parts saved, with a resume action), disabled (required fields
+  empty, with a reason shown).
 - **Accessibility**: errors announced at once. Labels tied to inputs. Error
   text not red alone.
 - **Edge cases**: double press (ignored while busy), offline (keep input,
   offer retry), navigating away (keep the draft), server timeout at 30 s
-  (keep input, retry).
+  (keep input, look up the operation ID, offer retry only when it did not
+  commit or the server deduplicates it).
 
 ## Binary switch
 
@@ -36,15 +40,16 @@ are unsourced rules of thumb.
   reason), error.
 - **Accessibility**: role switch, the checked state exposed. Space toggles
   it. Reduced motion jumps the thumb.
-- **Edge cases**: fast repeated toggles (last state wins, one request),
-  offline (queue or revert with a message).
+- **Edge cases**: fast repeated toggles (1 request in flight; when it
+  returns, send the latest choice if it differs), no answer (read the server
+  value and show it), offline (queue or revert with a message).
 
 ## Pull-down to refresh
 
 - **Start**: pull down at the top of a list. Also a visible refresh control
   or menu item, because the gesture is hidden.
-- **Rules**: refresh fires when the pull passes a threshold. A shorter pull
-  springs back.
+- **Rules**: refresh fires on release past a threshold. Dragging back before
+  release cancels. A shorter pull springs back.
 - **Feedback**: an indicator follows the finger and shows when the
   threshold is reached, with no delay. A short pull springs back in about
   200-300 ms. A spinner while loading. New items appear at the top, with a
@@ -62,12 +67,15 @@ are unsourced rules of thumb.
 - **Start**: system-started when data or work is requested.
 - **Rules**: choose the indicator from the wait table in `feedback.md`.
 - **Feedback**: placeholder layout (skeleton) that matches the final layout
-  for 1-5 s waits. A true progress bar for 5-30 s. Over 30 s add percent
-  done, time left and a "notify me" choice.
-- **Loops and modes**: a closed loop. Show completion. Allow cancel.
-- **States**: idle, loading, loaded, partial, error, cancelled.
-- **Accessibility**: progress exposes current, minimum and maximum values.
-  The skeleton is hidden from screen readers and a status is announced
+  for 1-5 s waits. A progress bar for 5-30 s, determinate only when the work
+  is measured. Over 30 s add a "notify me" choice, and percent done and time
+  left when measured.
+- **Loops and modes**: a closed loop. Show completion. Allow cancel; work in
+  flight stays "cancelling" until the outcome is known.
+- **States**: idle, loading, loaded, partial, error, cancelling, cancelled,
+  unknown.
+- **Accessibility**: a determinate bar exposes current, minimum and maximum
+  values; an indeterminate one omits `aria-valuenow`. The skeleton is hidden from screen readers and a status is announced
   instead. No shimmer in reduced motion.
 - **Edge cases**: very fast load (show nothing under 0.3 s, avoid a flash),
   stall (keep the bar where it is, say so), failure (stop the bar where it
@@ -76,9 +84,11 @@ are unsourced rules of thumb.
 ## Transient notice with undo
 
 - **Start**: system-started after an action that can be reversed (archive,
-  delete to trash, move).
-- **Rules**: the action happens at once. Undo reverses it during the notice
-  window. One notice at a time. Merge repeats ("3 messages archived").
+  delete to trash, move). An action with no real reversal gets no Undo.
+- **Rules**: the action happens at once. Undo reverses it, and the same
+  reversal stays available after the notice (trash, history). If it cannot,
+  the notice stays until dismissed. One notice at a time. Merge repeats
+  ("3 messages archived").
 - **Feedback**: shows for 3-5 s, longer when it holds an action. It pauses
   while hovered or focused. It can be dismissed.
 - **Loops and modes**: none.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-microinteractions
-source_digest: "sha256:a985c1bff0da0a05ac8c50e15eff5076ca66214e62ddf5583d790b89a6069fa8"
+source_digest: "sha256:4142e4811dd08774a17081882e8b4a1765bff176cd06a65e75f21fbc9f748ae2"
 kind: workflow
 category: design
 intent: >-
@@ -85,7 +85,7 @@ scenes:
         source: {file: references/audit.md}
       - id: score-and-fix
         when: "the checks are answered"
-        do: "Compute the score out of 10, name its band and give 1 fix per failed check."
+        do: "Compute the score out of 10, apply the blocker caps, name its band and give 1 fix per failed check."
         check: "the answer holds the score, the failed checks and 1 fix for each"
         needs: [answer-checks]
         optional: true
@@ -117,8 +117,8 @@ scenes:
     steps:
       - id: hard-limits
         when: "the answer is written"
-        do: "Check that feedback is visible, errors keep input, help stays reachable and nothing misleads the person."
-        check: "every hard limit holds"
-        needs: [four-parts]
+        do: "Check that actions work by keyboard, feedback is visible, errors keep input, help stays reachable and nothing misleads the person."
+        check: "every hard limit holds, or the answer names it as failed or unknown"
+        needs: [pick-job]
         source: {file: SKILL.md, section: Hard limits}
 findings: []

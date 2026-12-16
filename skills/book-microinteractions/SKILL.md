@@ -59,6 +59,8 @@ Answer the 8 yes/no checks in `references/audit.md` for the interaction.
 - A check that you cannot answer from what the user gave is **unknown**. Ask
   for the missing fact. An unknown check never counts as a pass.
 - Score = round(passes / 8 × 10). A fraction of exactly .5 goes up.
+- Run the accessibility and hard-limit blockers in `references/audit.md`. A
+  failed blocker caps the score at 4, an unknown one at 8.
 - Name the band of the score (see `references/audit.md`).
 - List every failed check, and give exactly 1 concrete fix for each one.
 
@@ -94,8 +96,9 @@ a pressed state at once and a spinner inside the button after 300 ms" over
 
 ## Hard limits
 
-These hold in every answer:
+These hold in every answer, audits included:
 
+- Every action works by keyboard, and the control exposes its name and state.
 - All feedback the interaction gives includes a visible change. Sound and
   vibration only add to it.
 - A control with no visible element (a gesture, a sensor) always has a
