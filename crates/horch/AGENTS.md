@@ -9,7 +9,9 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
 - `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, 30 s for each request head and body, a strict parser; the rules are in ADR 0201)
+- `src/cmd/review/server.rs`: the review page HTTP server on `127.0.0.1`. It reuses `server/http.rs` and `server/security.rs` of the telemetry server, and adds the `X-Horch-Review: 1` header check on every `POST`
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
+- `review-ui/`: the review page, in plain ES modules and CSS with no build step
 - `ui-tests/`: the `node --test` suites of the page's modules, 1 `<module>.test.mjs` per area
 - `tests/`: integration tests that run the real binary, and `tests/oracles/` for `horch skills` and `horch sessions` output
 - The domain logic belongs to `crates/horch-core`. Keep this crate thin
@@ -22,6 +24,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - Bulk output exits quietly on a closed pipe. Print through `src/output.rs` ([ADR 0140](../../docs/adr/0140-bulk-output-exits-quietly-on-a-closed-pipe.md))
 - Every entry in `src/cmd/` needs a row in `docs/architecture.md`. `every_cli_file_has_a_row_in_the_architecture_doc` fails without one, and it fails on any other file in that folder
 - Every file in `ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/telemetry/server/assets.rs`. `ui_assets_serve_every_file` fails on any other file
+- Every file in `review-ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/review/assets.rs`. `rev_ui_assets_serve_every_file` fails on any other file
 - The telemetry server calls a pane host only in `src/cmd/telemetry/server/agents.rs`: read-only pane lists for `GET /api/agents`, and 1 `agent_focus` per `POST /api/focus` ([ADR 0210](../../docs/adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md)). No tick moves focus
 - `ui/` has no build step and no package manager. The files are embedded with `include_bytes!`
 - `horch spawn` validates before it touches herdr ([ADR 0152](../../docs/adr/0152-horch-spawn-validates-before-it-touches-herdr.md))
@@ -45,6 +48,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `cargo test -p horch --test all <file>::` for the command you changed
 - `cargo test -p horch-core --test all architecture_doc::` after you add or rename a file in `src/cmd/`
 - `cargo test -p horch ui_assets_serve_every_file` after you change `ui/`
+- `cargo test -p horch --bin horch cmd::review::` after you change `src/cmd/review/` or `review-ui/`. The `cmd` modules are in the bin target, so `--lib` runs none of their tests
 - Web page end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all -- telemetry_ui_api:: telemetry_ui_security::`
 - `cargo clippy -p horch --bins --release -- -D warnings`: `just install` builds release
 - `node --test crates/horch/ui-tests/*.test.mjs` after you change `ui/`. The gate runs it through `scripts/script-tests.sh`
