@@ -5,7 +5,7 @@
 | Objection | Reply |
 |---|---|
 | "We already know our customers." | Then a few interviews will confirm it fast. If they surprise us, we learned cheaply. |
-| "We have no time for research." | A pilot takes about 2 weeks and informs 1 decision we must make anyway. |
+| "We have no time for research." | A pilot is sized to 1 decision we must make anyway, and ends when that decision has its evidence. |
 | "This is just personas again." | Personas describe who people are. Jobs describe why they act in a circumstance, which predicts behavior better. |
 | "Customers do not know what they want." | Correct. That is why we ask what they did, not what they want. |
 | "Our roadmap is already set." | Use the job to rank and cut what is on it, not to replace it. |

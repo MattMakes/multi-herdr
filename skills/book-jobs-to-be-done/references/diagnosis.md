@@ -8,13 +8,13 @@
 | People know it but do not try it | Anxiety is stronger than pull | Add risk reducers: free trial, guarantee, proof from similar customers |
 | People try it but do not buy | The product does not do the job well enough | Watch trial users in their real circumstance and find where the job stalls |
 | People buy, then leave it unused | The repeated-use moment is lost | Track first use and regular use apart, remove friction at the moment of use |
-| People use it, then leave | The job changed, or a better option appeared | Run exit interviews within a week and compare old and new jobs |
+| People use it, then leave | The job changed, or a better option appeared | Run exit interviews soon after cancellation and compare old and new jobs |
 
 ## Churn patterns
 
 | Pattern | Probable cause | Investigate |
 |---|---|---|
-| Early churn, under 30 days | Setup or first use fails to deliver progress | The first-use path and the time to first completed job |
+| Early churn, before the first completed job | Setup or first use fails to deliver progress | The first-use path and the time to first completed job |
 | Churn after a first success | The job happens rarely, or the job is done | How often the circumstance comes back. Is the job once a year? |
 | Churn after a rival appears | The rival does the job better or cheaper | Which dimension the rival serves better |
 | Churn with complaints of complexity | Friction has built up | Steps, time and errors per completed job |

@@ -14,7 +14,9 @@ Rewrite pattern: "Would you use X?" becomes "Describe the most recent time
 
 ## Timeline interview (recent buyers)
 
-Run it within about 2 weeks of the purchase, while memory is fresh. Walk the
+Run it as soon after the purchase as the project's research rules allow,
+while the customer can still recall concrete events. Record the gap in days
+with each interview. Walk the
 customer backward and forward through 6 stages:
 
 1. **First thought:** What first told you that the old way was no longer enough?
@@ -32,7 +34,8 @@ customer backward and forward through 6 stages:
 
 ## Exit interview (customers who cancelled)
 
-Hold it no more than about 7 days after the customer cancels. Cover:
+Hold it as soon after the cancellation as the project's research rules allow,
+and record the gap in days. Cover:
 
 1. The reason they bought in the first place.
 2. How well it helped them make that progress.

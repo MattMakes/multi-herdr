@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-jobs-to-be-done
-source_digest: "sha256:177bae874ca60cf1ee24bc516c038b10f7785395d012a816452d08b96cc54b81"
+source_digest: "sha256:201bb51b4c5372e00f3b5042944e5332304ff87e3f882df9adfdf4d149e6f437"
 kind: workflow
 category: product
 intent: >-
