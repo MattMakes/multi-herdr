@@ -10,8 +10,9 @@ use horch_core::skill_graph::search::findability::Verdict;
 use horch_core::skill_graph::search::{SearchRequest, SearchResponse, Searcher, SkillHit};
 use horch_core::skill_graph::validate::{findability, FindabilityCheck};
 use horch_core::skill_graph::{
-    self, assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
+    self, assemble, build_gap_report, check, Category, Inputs, SkillsFrom, Targets, TeammatesFrom,
 };
+use horch_core::taskledger::map::skill_category;
 use horch_core::skills::catalog::marketplace::{parse_source, InstallOptions, Lockfile, Store};
 use horch_core::skills::catalog::{self, CatalogEntry, Copied, StoreState};
 use horch_core::skills::overlay::Rules;
@@ -416,7 +417,9 @@ fn show(ctx: &RuntimeContext, id: &str, json: bool) -> Result<()> {
         .lookup(id)
         .with_context(|| format!("no skill '{id}' in the catalog"))?;
     let path = catalog.store_dir(entry)?;
+    let category = skill_category(&catalog, id);
     let view = json!({
+        "category": category.map(Category::as_str),
         "id": entry.id.as_str(),
         "version": entry.version.0,
         "source": entry.source_label(),
@@ -429,12 +432,12 @@ fn show(ctx: &RuntimeContext, id: &str, json: bool) -> Result<()> {
     if json {
         output::println(&serde_json::to_string_pretty(&view)?);
     } else {
-        print_text(entry, path.as_deref());
+        print_text(entry, category, path.as_deref());
     }
     Ok(())
 }
 
-fn print_text(entry: &CatalogEntry, path: Option<&Path>) {
+fn print_text(entry: &CatalogEntry, category: Option<Category>, path: Option<&Path>) {
     output::println(&format!("id:           {}", entry.id));
     output::println(&format!("version:      {}", entry.version));
     output::println(&format!("source:       {}", entry.source_label()));
@@ -443,6 +446,10 @@ fn print_text(entry: &CatalogEntry, path: Option<&Path>) {
         output::println(&format!("content:      {}", entry.content_digest));
     }
     output::println(&format!("description:  {}", printable(&entry.description)));
+    output::println(&format!(
+        "category:     {}",
+        category.map_or("-", Category::as_str)
+    ));
     if let Some(c) = &entry.copied {
         print_copied(c);
     }
