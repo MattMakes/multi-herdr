@@ -76,12 +76,16 @@ jobs:
       - uses: gitleaks/gitleaks-action@<40-hex commit of vX.Y.Z> # vX.Y.Z
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
 ```
 
 When you give this to the user, every `<40-hex commit of vX.Y.Z>` is either a
 real full hash with its version in the comment, or is named in your answer as
-a pin the user must fill in. The token comes from the CI platform's secret
-store, which follows the secrets rule.
+a pin the user must fill in. The Gitleaks action needs a license key for a
+repository that an organization owns. Tell the user to get one and store it
+as the `GITLEAKS_LICENSE` secret, or to use another secret scanner from the
+list below. Each token and key comes from the CI platform's secret store,
+which follows the secrets rule.
 
 Other tools fit the same jobs: Semgrep for static analysis, Grype or OSV
 Scanner for the vulnerability scan, TruffleHog for secrets. The pin rule is

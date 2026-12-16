@@ -110,7 +110,7 @@ scenes:
       - id: build-threat-model
         when: "a threat model is requested"
         do: "Fill the template of references/threat-models.md, name the method, and end with numbered requirements a test can fail on."
-        check: "all 6 STRIDE sections have a row and each requirement names a check"
+        check: "the document names its method and follows that method's shape (with STRIDE, all 6 sections have a row), and each requirement names a check"
         optional: true
         source: {file: references/threat-models.md}
       - id: review-code

@@ -21,7 +21,10 @@ Method: STRIDE
 ## Trust boundaries
 | # | Boundary | Leaves | Enters | Data that crosses |
 |---|----------|--------|--------|-------------------|
-| TB1 | <name> | <less trusted side> | <more trusted side> | <data> |
+| TB1 | <name> | <side the data leaves> | <side the data enters> | <data> |
+
+Record each direction as its own row: data that enters the trusted side,
+and sensitive data that leaves it.
 
 ## STRIDE analysis
 ### Spoofing

@@ -24,7 +24,8 @@ def get_rental(rental_id):
     return db.fetch_rental(rental_id)
 ```
 
-Fixed: authenticate, then check ownership or role, then look up.
+Fixed: authenticate, then look up, then check ownership or role before
+any part of the record is returned.
 
 ```python
 SIGNING_KEY = secrets_client.get("rentals-token-key")
@@ -91,33 +92,44 @@ ok = stored == hashlib.sha256(attempt.encode()).hexdigest()
 ```
 
 Fixed: slow salted hash from a proven library, a fresh salt per password,
-shape check and constant-time comparison.
+the cost parameters stored with the hash, shape check and constant-time
+comparison. The cost below (N = 2^17, r = 8, p = 1) follows the OWASP
+Password Storage Cheat Sheet profile for scrypt. Benchmark it on the
+production hosts before use.
 
 ```python
 import base64, hashlib, hmac, os
 
-N, R, P, SALT_BYTES, KEY_BYTES = 2**15, 8, 1, 16, 32
+N, R, P, SALT_BYTES, KEY_BYTES, MAXMEM = 2**17, 8, 1, 16, 32, 2**28
+
+def derive(password, salt, n, r, p):
+    return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, maxmem=MAXMEM, dklen=KEY_BYTES)
+
+def encode(raw):
+    return base64.b64encode(raw).decode()
 
 def hash_password(password):
     salt = os.urandom(SALT_BYTES)
-    key = hashlib.scrypt(password.encode(), salt=salt, n=N, r=R, p=P, maxmem=2**26, dklen=KEY_BYTES)
-    return "scrypt$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(key).decode()
+    return f"scrypt${N}${R}${P}${encode(salt)}${encode(derive(password, salt, N, R, P))}"
 
 def check_password(password, stored):
     parts = stored.split("$")
-    if len(parts) != 3 or parts[0] != "scrypt":
+    if len(parts) != 6 or parts[0] != "scrypt":
         return False
     try:
-        salt, key = base64.b64decode(parts[1], validate=True), base64.b64decode(parts[2], validate=True)
+        n, r, p = (int(value) for value in parts[1:4])
+        salt, key = base64.b64decode(parts[4], validate=True), base64.b64decode(parts[5], validate=True)
+        if len(salt) != SALT_BYTES or len(key) != KEY_BYTES:
+            return False
+        return hmac.compare_digest(derive(password, salt, n, r, p), key)
     except ValueError:
         return False
-    if len(salt) != SALT_BYTES or len(key) != KEY_BYTES:
-        return False
-    attempt = hashlib.scrypt(password.encode(), salt=salt, n=N, r=R, p=P, maxmem=2**26, dklen=KEY_BYTES)
-    return hmac.compare_digest(attempt, key)
 ```
 
-Argon2id or bcrypt from a maintained library are equally good choices.
+Each stored hash names its own cost. After a successful check of a hash
+whose cost is below the current `N`, `R`, `P`, hash the password again and
+store the new value. Argon2id from a maintained library, with settings from
+the same cheat sheet, is an equally good choice.
 
 ## Untrusted structured input
 

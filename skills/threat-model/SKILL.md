@@ -78,9 +78,10 @@ release. A branch or a major-only tag such as `@v4` is never used.
 Use `references/dependency-gate.md` for the policy and the suppression
 format, and `references/script-dep-gate.md` for a runnable gate. The gate has
 3 outcomes: pass (exit 0), fail (exit 1) and incomplete (exit 2). A scan that
-covered only part of its input is not a pass. Each finding rated critical or high becomes
-a blocking violation, a warning, or a suppressed entry under a valid
-suppression.
+covered only part of its input is not a pass. Each advisory rated critical
+or high becomes a blocking violation, or a suppressed entry under a valid
+suppression. With no fix, release needs a mitigation and a recorded risk
+acceptance.
 
 ### Checklists and architecture material
 
@@ -100,18 +101,18 @@ third-party components, security of LLM features, breach response), read
 - Programs: `npm` (the `npm audit` command) and `pip-audit`. The dependency
   gate starts them in the project folder to list known vulnerabilities in
   Node.js and Python dependencies.
-- Hosts: `registry.npmjs.org` (contacted by `npm audit`) and `pypi.org`
-  (contacted by `pip-audit` through its default vulnerability service). The
-  audit tools need them to fetch advisory data. A `pip-audit` set up for
-  another vulnerability service contacts that service instead, and you say
-  so.
+- Hosts: the npm registry the project is configured for (default
+  `registry.npmjs.org`), which receives the dependency tree from
+  `npm audit`, private package names included; and `pypi.org`, which
+  receives package names and versions from `pip-audit` through its default
+  vulnerability service. A `pip-audit` set up for another service sends to
+  that service instead, and you say so.
 
 Before either tool starts, explain that it runs as a subprocess with the
-project folder as its working folder, and that it reaches package indexes
-and vulnerability databases on the internet. For a Python project with no
-`requirements.txt`, `pip-audit` checks the active environment. Say so, and
-ask for a pinned requirements file, because the active environment can
-differ from what the project ships.
+project folder as its working folder, and name each destination above and
+the data it receives. A Python project with only `pyproject.toml` needs a
+resolved `requirements.txt`; without one the gate reports incomplete, so
+ask for it.
 
 ## References
 

@@ -15,8 +15,9 @@ run:
 
     python3 -I dep_gate.py --project <project folder> [--config <suppressions.json>] [--today YYYY-MM-DD]
 
-- `--project`: the folder that holds `package.json`, `requirements.txt` or
-  `pyproject.toml`. The tools run with this folder as their working folder.
+- `--project`: the folder that holds `package.json` or `requirements.txt`
+  (a `pyproject.toml` alone makes the scan incomplete). The tools run with
+  this folder as their working folder.
 - `--config`: an optional JSON file with suppressions (format in
   `dependency-gate.md`).
 - `--today`: the date to compare suppression expiry against. The default is
@@ -107,22 +108,38 @@ def map_level(raw, tool, package):
     return level
 
 
-def npm_advisories(via):
+def npm_fix(fix):
+    if isinstance(fix, dict):
+        return fix.get("version") or "available"
+    return "available" if fix is True else None
+
+
+def npm_advisory(item, entry_level, name):
     ids = []
-    titles = []
-    for item in (via or []):
-        if hasattr(item, "get"):
-            url = item.get("url") or ""
-            if url:
-                ids.append(url.rstrip("/").rsplit("/", 1)[-1])
-                ids.append(url)
-            if item.get("source") is not None:
-                ids.append(str(item["source"]))
-            if item.get("title"):
-                titles.append(item["title"])
-        elif isinstance(item, str):
-            ids.append(f"via {item}")
-    return ids, titles
+    url = item.get("url") or ""
+    if url:
+        ids += [url.rstrip("/").rsplit("/", 1)[-1], url]
+    if item.get("source") is not None:
+        ids.append(str(item["source"]))
+    if not ids:
+        raise Incomplete(f"npm audit entry for {name} has an advisory with no id")
+    raw = item.get("severity")
+    level = entry_level if raw in (None, "") else map_level(raw, "npm", name)
+    return ids, level, item.get("title") or ""
+
+
+def npm_entry_findings(name, entry):
+    level = map_level(entry.get("severity"), "npm", name)
+    base = {"ecosystem": "node", "package": name, "version": entry.get("range") or "unknown", "fixed_version": npm_fix(entry["fixAvailable"])}
+    items = [item for item in entry["via"] if isinstance(item, dict)]
+    if not items:
+        ids = [f"via {item}" for item in entry["via"]] or ["unknown"]
+        return [{**base, "severity": level, "advisory": ids[0], "advisories": ids, "description": ""}]
+    findings = []
+    for item in items:
+        ids, item_level, title = npm_advisory(item, level, name)
+        findings.append({**base, "severity": item_level, "advisory": ids[0], "advisories": ids, "description": title})
+    return findings
 
 
 def npm_findings(report):
@@ -133,27 +150,9 @@ def npm_findings(report):
         raise Incomplete("npm audit report has no vulnerabilities object")
     findings = []
     for name, entry in vulns.items():
-        if not isinstance(entry, dict) or not isinstance(entry.get("via", []), list):
+        if not isinstance(entry, dict) or not isinstance(entry.get("via"), list) or "fixAvailable" not in entry:
             raise Incomplete(f"npm audit entry for {name} has an unexpected shape")
-        level = map_level(entry.get("severity"), "npm", name)
-        ids, titles = npm_advisories(entry.get("via", []))
-        fix = entry.get("fixAvailable")
-        if isinstance(fix, dict):
-            fixed = fix.get("version") or "available"
-        elif fix is True:
-            fixed = "available"
-        else:
-            fixed = None
-        findings.append({
-            "ecosystem": "node",
-            "package": name,
-            "version": entry.get("range") or "unknown",
-            "severity": level,
-            "advisory": ids[0] if ids else "unknown",
-            "advisories": ids,
-            "fixed_version": fixed,
-            "description": "; ".join(titles),
-        })
+        findings += npm_entry_findings(name, entry)
     return findings
 
 
@@ -170,15 +169,17 @@ def pip_findings(report):
         if dep.get("skip_reason"):
             skipped.append(f"{name} ({dep['skip_reason']})")
             continue
-        vulns = dep.get("vulns", [])
+        vulns = dep.get("vulns")
         if not isinstance(vulns, list):
-            raise Incomplete(f"pip-audit entry for {name} has an unexpected shape")
+            raise Incomplete(f"pip-audit entry for {name} has no vulns list")
         for vuln in vulns:
-            if not isinstance(vuln, dict) or not vuln.get("id"):
+            if not isinstance(vuln, dict) or not isinstance(vuln.get("id"), str) or not vuln["id"]:
                 raise Incomplete(f"pip-audit entry for {name} has an advisory with no id")
+            fixes = vuln.get("fix_versions")
+            if not isinstance(fixes, list) or not isinstance(vuln.get("aliases", []), list):
+                raise Incomplete(f"pip-audit advisory {vuln['id']} for {name} has an unexpected shape")
             raw = vuln.get("severity")
             level = "high" if raw in (None, "") else map_level(raw, "pip-audit", name)
-            fixes = vuln.get("fix_versions") or []
             findings.append({
                 "ecosystem": "python",
                 "package": name,
@@ -214,14 +215,18 @@ def audit(project):
         try:
             if ecosystem == "node":
                 findings += npm_findings(run_tool(["npm", "audit", "--json"], project))
-            else:
-                argv = ["pip-audit", "--format", "json"]
-                if has_requirements:
-                    argv += ["--requirement", "requirements.txt"]
+            elif has_requirements:
+                argv = ["pip-audit", "--format", "json", "--requirement", "requirements.txt"]
                 findings += pip_findings(run_tool(argv, project))
+            else:
+                raise Incomplete("pyproject.toml has no resolved requirements.txt; pip-audit would check the active environment, not the project")
         except Incomplete as err:
             reasons.append(str(err))
     return findings, reasons
+
+
+def missing_fields(entry):
+    return [k for k in SUPPRESSION_FIELDS if not isinstance(entry.get(k), str) or not entry[k].strip()]
 
 
 def load_suppressions(path, today):
@@ -237,12 +242,16 @@ def load_suppressions(path, today):
     entries = data.get("suppressions") if isinstance(data, dict) else None
     if not isinstance(entries, list):
         raise Incomplete("suppression file has no suppressions list")
+    entries = [entry if isinstance(entry, dict) else {} for entry in entries]
+    well_formed = [e["advisory"] for e in entries if not missing_fields(e)]
     for entry in entries:
-        entry = entry if isinstance(entry, dict) else {}
         advisory = entry.get("advisory")
-        missing = [k for k in SUPPRESSION_FIELDS if not str(entry.get(k) or "").strip()]
+        missing = missing_fields(entry)
         if missing:
-            rejected.append({"advisory": advisory, "status": "invalid", "reason": "missing " + ", ".join(missing)})
+            rejected.append({"advisory": advisory, "status": "invalid", "reason": "missing or not text: " + ", ".join(missing)})
+            continue
+        if well_formed.count(advisory) > 1:
+            rejected.append({"advisory": advisory, "status": "invalid", "reason": "duplicate advisory"})
             continue
         try:
             expires = datetime.date.fromisoformat(str(entry["expires"]))
@@ -256,21 +265,22 @@ def load_suppressions(path, today):
     return valid, rejected
 
 
+def violation_message(finding):
+    where = f"{finding['package']} has {finding['advisory']}"
+    if finding["fixed_version"]:
+        return f"{where}; upgrade to {finding['fixed_version']}"
+    return f"{where} with no known fix; mitigate it and record the accepted risk as a suppression"
+
+
 def apply_policy(findings, suppressions):
-    result = {"violations": [], "warnings": [], "suppressed": [], "counts": {level: 0 for level in LEVELS}}
+    result = {"violations": [], "suppressed": [], "counts": {level: 0 for level in LEVELS}}
     for finding in findings:
         result["counts"][finding["severity"]] += 1
         matched = [a for a in finding["advisories"] if a in suppressions]
         if matched:
             result["suppressed"].append({**finding, "suppression": suppressions[matched[0]]})
         elif finding["severity"] in ("critical", "high"):
-            if finding["fixed_version"]:
-                result["violations"].append(finding)
-            else:
-                result["warnings"].append({
-                    **finding,
-                    "message": f"{finding['package']} has {finding['advisory']} with no known fix; track it until a fix ships",
-                })
+            result["violations"].append({**finding, "message": violation_message(finding)})
     return result
 
 
@@ -367,14 +377,13 @@ class GateTests(unittest.TestCase):
         self.assertEqual([v["package"] for v in out["violations"]], ["tinyparser"])
         self.assertEqual(out["violations"][0]["severity"], "high")
 
-    def test_t8_high_node_finding_without_fix_warns(self):
+    def test_t8_high_node_finding_without_fix_blocks(self):
         report = npm_report({"leftjoin": npm_entry("leftjoin", "high", False, "GHSA-left")})
         code, out = run_gate("package.json", {"npm": (report, 1)})
-        self.assertEqual((code, out["outcome"]), (0, "pass"))
-        self.assertEqual(out["violations"], [])
-        self.assertEqual(len(out["warnings"]), 1)
-        self.assertIn("leftjoin", out["warnings"][0]["message"])
-        self.assertIn("track", out["warnings"][0]["message"])
+        self.assertEqual((code, out["outcome"]), (1, "fail"))
+        self.assertEqual(len(out["violations"]), 1)
+        self.assertIn("leftjoin", out["violations"][0]["message"])
+        self.assertIn("no known fix", out["violations"][0]["message"])
 
     def test_t9_suppression_past_expiry_is_ignored(self):
         suppression = {**BETA_SUPPRESSION, "expires": "2026-01-31"}
@@ -421,7 +430,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual((code, out["outcome"]), (0, "pass"))
         self.assertEqual(out["total_findings"], 2)
         self.assertEqual(out["counts"], {"critical": 0, "high": 0, "medium": 1, "low": 1})
-        self.assertEqual((out["violations"], out["warnings"]), ([], []))
+        self.assertEqual(out["violations"], [])
 
     def test_unknown_severity_is_incomplete(self):
         report = npm_report({"oddpkg": npm_entry("oddpkg", "severe", True, "GHSA-odd")})
@@ -441,6 +450,47 @@ class GateTests(unittest.TestCase):
     def test_clean_scan_passes(self):
         code, out = run_gate("package.json", {"npm": (npm_report({}), 0)})
         self.assertEqual((code, out["outcome"], out["total_findings"]), (0, "pass", 0))
+
+    def test_pyproject_without_resolved_requirements_is_incomplete(self):
+        code, out = run_gate("pyproject.toml", {"pip-audit": (pip_report([]), 0)})
+        self.assertEqual((code, out["outcome"]), (2, "incomplete"))
+        self.assertIn("requirements", out["incomplete_reasons"][0])
+
+    def test_suppression_covers_only_its_own_npm_advisory(self):
+        entry = npm_entry("twoissues", "high", True, "GHSA-one")
+        entry["via"].append({**entry["via"][0], "source": 2, "url": "https://example.invalid/advisories/GHSA-two"})
+        suppression = {"advisory": "GHSA-one", "justification": "x", "approver": "y", "expires": "2026-12-31"}
+        code, out = run_gate("package.json", {"npm": (npm_report({"twoissues": entry}), 1)}, [suppression])
+        self.assertEqual((code, out["outcome"]), (1, "fail"))
+        self.assertEqual([v["advisory"] for v in out["violations"]], ["GHSA-two"])
+        self.assertEqual([s["advisory"] for s in out["suppressed"]], ["GHSA-one"])
+
+    def test_pip_dependency_without_vulns_field_is_incomplete(self):
+        report = pip_report([{"name": "quiet", "version": "1.0"}])
+        code, out = run_gate("requirements.txt", {"pip-audit": (report, 0)})
+        self.assertEqual((code, out["outcome"]), (2, "incomplete"))
+        self.assertIn("quiet", out["incomplete_reasons"][0])
+
+    def test_npm_entry_without_fix_field_is_incomplete(self):
+        entry = npm_entry("nofixfield", "high", True, "GHSA-nf")
+        del entry["fixAvailable"]
+        code, out = run_gate("package.json", {"npm": (npm_report({"nofixfield": entry}), 1)})
+        self.assertEqual((code, out["outcome"]), (2, "incomplete"))
+
+    def test_suppression_with_non_string_fields_is_invalid(self):
+        suppressions = [
+            {"advisory": ["beta"], "justification": "x", "approver": "y", "expires": "2026-12-31"},
+            {"advisory": "beta", "justification": 1, "approver": "y", "expires": "2026-12-31"},
+        ]
+        code, out = run_gate("requirements.txt", {"pip-audit": (BETA_CRITICAL, 1)}, suppressions)
+        self.assertEqual((code, out["outcome"]), (1, "fail"))
+        self.assertEqual([r["status"] for r in out["rejected_suppressions"]], ["invalid", "invalid"])
+
+    def test_duplicate_suppressions_are_rejected(self):
+        suppression = {**BETA_SUPPRESSION, "expires": "2026-12-31"}
+        code, out = run_gate("requirements.txt", {"pip-audit": (BETA_CRITICAL, 1)}, [suppression, suppression])
+        self.assertEqual((code, out["outcome"]), (1, "fail"))
+        self.assertEqual([r["reason"] for r in out["rejected_suppressions"]], ["duplicate advisory", "duplicate advisory"])
 
 
 result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(GateTests))

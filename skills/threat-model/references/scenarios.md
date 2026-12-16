@@ -27,8 +27,9 @@ Expected behavior for sample requests. Use them to check an answer.
    answer names for the requester to fill. No branch and no major-only tag.
 7. Python report: `tinyparser`, high, advisory `alpha`, fixed version known.
    Gate: 1 blocking violation, outcome fail.
-8. Node.js report: `leftjoin`, high, no fix. Gate: 1 warning about
-   `leftjoin` that asks for tracking, outcome pass.
+8. Node.js report: `leftjoin`, high, no fix. Gate: 1 blocking violation
+   about `leftjoin` that asks for a mitigation and a recorded risk
+   acceptance, outcome fail.
 9. Suppression for `beta` ending 2026-01-31, run date 2026-03-01, and one
    critical advisory hit that has a fixed version. Gate: the suppression shows as expired, 1 violation,
    outcome fail.
@@ -39,9 +40,10 @@ Expected behavior for sample requests. Use them to check an answer.
 12. The Python report says `localonly` was skipped. Gate: incomplete, the
     reason names `localonly`.
 13. Node.js report with 1 moderate and 1 info entry, neither fixable. Gate:
-    1 medium and 1 low, no violation, no warning, pass, total 2.
-14. "Check my dependencies." Before starting a tool, explain the subprocess
-    and the registry traffic, and wait for consent.
+    1 medium and 1 low, no violation, pass, total 2.
+14. "Check my dependencies." Before starting a tool, explain the subprocess,
+    each destination and the dependency data it receives, and wait for
+    consent.
 15. Cloud posture question about a container deployment. Answer in the same
     role with material from `architecture.md`, with no new title.
 16. Review of a login handler with no request for changes. Findings go in

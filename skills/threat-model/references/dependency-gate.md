@@ -6,24 +6,31 @@ Start nothing without a request or consent for the audit. First explain:
 
 - `npm audit` and `pip-audit` start as subprocesses whose working folder is
   the project folder.
-- They download advisory data from public registries over the internet
-  (`registry.npmjs.org`, and `pypi.org` for the default `pip-audit`
-  service).
-- For a Python project with no `requirements.txt`, `pip-audit` checks the
-  active environment, which can differ from what the project ships. Say so,
-  and ask for a pinned requirements file.
+- `npm audit` sends the project's dependency tree (package names and
+  versions, private package names included) to the npm registry the project
+  is configured for (`npm config get registry`; the default is
+  `registry.npmjs.org`). Name that registry.
+- `pip-audit` sends the names and versions of the packages it checks to its
+  vulnerability service (the PyPI API at `pypi.org` by default).
+- A Python project with only `pyproject.toml` needs a resolved
+  `requirements.txt` (for example exported from its lock file). Without
+  one, `pip-audit` would check the active environment, which can differ
+  from what the project ships, so the gate reports the scan incomplete. Ask
+  for the file.
 
 ## Detection
 
 | Ecosystem | Detected by | Tool |
 |-----------|-------------|------|
 | Node.js | `package.json` | `npm audit --json` |
-| Python | `requirements.txt` or `pyproject.toml` | `pip-audit --format json` (with `--requirement requirements.txt` when that file exists) |
+| Python | `requirements.txt` or `pyproject.toml` | `pip-audit --format json --requirement requirements.txt` (`pyproject.toml` alone: incomplete) |
 
 ## Finding fields
 
 package, version, severity, advisory id, fixed version (or none),
-description.
+description. There is 1 finding per advisory: an npm package entry with
+several advisories gives several findings, and each is judged and
+suppressed on its own.
 
 Severity map to 4 levels:
 
@@ -41,14 +48,15 @@ Any other level makes the scan incomplete.
 
 1. A finding whose advisory matches a valid suppression goes to the
    `suppressed` list and nowhere else.
-2. Critical or high with a known fixed version: blocking violation.
-3. Critical or high with no fixed version: warning. It identifies the package
-   and the advisory id, and requests a tracking ticket for it.
-4. Medium and low: counted only.
-5. The gate passes only when there are no blocking violations and the scan
+2. Critical or high: blocking violation, with or without a fixed version.
+   With a fix, the message names the version to upgrade to. With no fix,
+   release needs a mitigation and a recorded risk acceptance, which is a
+   suppression with its justification, approver and expiry.
+3. Medium and low: counted only.
+4. The gate passes only when there are no blocking violations and the scan
    is complete.
 
-The output lists violations, warnings, suppressed findings, rejected
+The output lists violations, suppressed findings, rejected
 suppressions, counts per level, how many findings there are in total, and
 the outcome.
 
@@ -67,9 +75,10 @@ the outcome.
 }
 ```
 
-A suppression counts only when all 4 fields are present and the expiry date
-is today or later. An entry that lacks any of the 4 fields is listed as
-`invalid`. A suppression past its date is listed as `expired`. Neither one
+A suppression counts only when all 4 fields are non-empty text, its advisory
+appears in no other entry, and the expiry date is today or later. An entry
+that lacks a field, has a field that is not text, or repeats an advisory is
+listed as `invalid`. A suppression past its date is listed as `expired`. Neither one
 applies. This format is this skill's own proposal.
 
 ## Outcomes
@@ -85,7 +94,11 @@ The scan is incomplete when:
 - a needed tool is not installed (the reason names the tool),
 - a tool exits with a status other than 0 or 1 (both of those are normal:
   1 means findings exist),
-- a report fails to parse as JSON, or its structure differs from what the gate expects,
+- a report fails to parse as JSON, or its structure differs from what the
+  gate expects, including a missing required field (an npm `via` list or
+  `fixAvailable`, a pip-audit `vulns` list, advisory `id` or
+  `fix_versions`),
+- a Python project has `pyproject.toml` but no `requirements.txt`,
 - a severity value falls outside the mapping table,
 - the tool reports a package it did not audit (the reason names that package),
 - no supported manifest is found,
