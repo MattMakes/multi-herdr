@@ -130,7 +130,10 @@ deployed change is not verified until the numbers agree.
 ### 9. Report
 
 Pick one of the 3 report types in `references/reports.md`. Write every date and time as an absolute value with
-its time zone. List open gaps under "Known unknowns".
+its time zone. List open gaps under "Known unknowns". When a permission or a
+missing input ends the measurement before the cause is proven, write a triage
+note from the last completed measurement step and list each unproven link
+under "Known unknowns".
 
 ## Missing tools, privileges or inputs
 

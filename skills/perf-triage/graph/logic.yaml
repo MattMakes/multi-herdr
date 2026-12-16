@@ -1,6 +1,6 @@
 schema_version: 1
 skill: perf-triage
-source_digest: "sha256:0f784c5567ef8bf41c40b41cb66082c2e4cdb3a25954d03d7fba3ef2cba9036e"
+source_digest: "sha256:fe87a74ba67b89688acfd0dd104ec16592c384b694f71949b649b16baf575145"
 kind: procedure
 category: general
 intent: >-
@@ -145,9 +145,9 @@ scenes:
     exit_conditions: ["1 report type is written with absolute times and known unknowns"]
     steps:
       - id: write-report
-        when: "the diagnosis ends"
-        do: "Write a triage note, an RCA or a blameless postmortem from references/reports.md, with absolute times and a Known unknowns list."
-        check: "every claim cites a command and its output"
-        needs: [prove-cause]
+        when: "the cause is proven, or a permission or a missing input ends the measurement"
+        do: "Write a triage note, an RCA or a blameless postmortem from references/reports.md, with absolute times and a Known unknowns list. Without a proven cause, write a triage note from the last completed measurement step and list each unproven link under Known unknowns."
+        check: "every claim cites a command and its output, and only an RCA or a postmortem names a proven cause"
+        needs: [quick-check]
         source: {file: references/reports.md}
 findings: []
