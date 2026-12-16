@@ -103,6 +103,12 @@ The Check passes, and a negative value gives an error that names the key.
   An empty cell means no blocker.
 - The map has no `Areas` column. The persona, the check and the owned paths live in the ticket.
   A `Persona` or `Parallel` column, when present, wins over the ticket's line.
+- An optional `Gate` column makes a workflow gate. A cell with a question, with or without an
+  `operator:` prefix, queues the ticket held with `held_reason = gate: <question>`. When its
+  blockers are done, horch asks the orchestrator the question once, and
+  `horch ledger requeue T-<n> "<reason>"` opens the gate after the operator approves. An empty
+  cell or `none` is no gate. `horch workflow plan --out` writes this column
+  (`docs/specs/task-ledger.md` section 5.7).
 - Wave 1 is every ticket with no blockers. Wave N is every ticket whose blockers are all in
   earlier waves.
 - Below the table: `## Waves`, `## Critical path` and `## Open questions`.
@@ -147,3 +153,8 @@ fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`,
   `horch spawn` puts the skills of each task that the worker can claim in its skill bundle.
   `horch ledger add` and `horch ledger task` take `--skill <id>` (repeatable) for the same data.
 - `add-map --dry-run` parses the map and every ticket, and reports each error without a change.
+- It stores the `Category` on the task, and a `gate:` hold from the `Gate` cell.
+- `add-map` and `add-map --dry-run` print 1 shortlist line per ticket: its category, its persona
+  and the top 3 specialists of the category with a generic teammate.
+- `horch ledger refresh T-<n>` reads the edited ticket of a queued or held task again, with the
+  same format checks, and replaces the stored fields and the snapshot.

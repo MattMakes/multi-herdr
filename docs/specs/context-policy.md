@@ -231,19 +231,18 @@ shows the recorded source; a record without one is resolved now and shows
    `requested`. The orchestrator does not ask twice in 1 compaction cycle.
 3. The worker reaches a stopping point: a plan step and its check are done,
    or it waits for an answer; never mid-edit, mid-build or mid-test.
-4. It writes `ai_docs/handoffs/sonnet-1-whats-next.md` with the
-   `horch:handoff` skill, runs
-   `horch note "handoff: ai_docs/handoffs/sonnet-1-whats-next.md"` (if that
+4. It writes its handoff file, the path in `$HORCH_HANDOFF` (section 6.5),
+   for example `<state_root>/handoffs/w1/sonnet-1-whats-next.md`, with the
+   `horch:handoff` skill, runs `horch note "handoff: <path>"` (if that
    fails, it goes on), sends
-   `[sonnet-1] NOTE: COMPACT-READY ai_docs/handoffs/sonnet-1-whats-next.md`,
-   and ends its turn.
+   `[sonnet-1] NOTE: COMPACT-READY <path>`, and ends its turn.
 5. The orchestrator runs `horch compact sonnet-1`. It returns as soon as the
    job has started.
 6. The job waits for 2 idle polls in a row, types `/compact <instructions>`
    (Claude) or `/compact` (Codex), waits for the compaction marker in the
    transcript, waits for idle again, types the `resume` line, waits for the
    next reading, records `compacted`, and sends
-   `[horch] NOTE: sonnet-1 compacted. Context 312857 -> 18207 tokens. Handoff: ai_docs/handoffs/sonnet-1-whats-next.md.`
+   `[horch] NOTE: sonnet-1 compacted. Context 312857 -> 18207 tokens. Handoff: <path>.`
    to the orchestrator pane.
 
 Self-warning path: steps 1 and 2 are replaced by a `horch note` that prints
@@ -326,8 +325,8 @@ route works when herdr reports `unknown` for the pane.
 ### 4.3 Orchestrator (both flavors)
 
 Stopping point: every worker message answered, no spawn half-done, no
-`DONE:` under verification. The orchestrator writes
-`ai_docs/handoffs/orchestrator-whats-next.md` (every live role from
+`DONE:` under verification. The orchestrator writes the file that
+`$HORCH_HANDOFF` names (every live role from
 `horch sessions`, its plan file, every open question, every `COMPACT-READY`
 line not yet acted on) and runs `horch compact orchestrator`. Only when it
 prints `scheduled` does it end the turn with no further tool call. On a
@@ -489,7 +488,7 @@ this order:
 | `state` | STATE, `compact-lost` included | never |
 | `reason` | the text of the row's `reasons:` line, without the role and the state | the row has no `reasons:` line |
 | `route` | `in-place` (the harness is in `in_place`) or `fresh` | never |
-| `handoff` | `ai_docs/handoffs/<role>-whats-next.md` resolved against the record's `workdir`, else the project dir | never |
+| `handoff` | the handoff path of the record (section 6.5) | never |
 
 `pane` and `pane_status` come from 1 `herdr pane list` call per workspace
 (the record's `workspace_id`, else the caller's). A failed call gives `null`
@@ -529,9 +528,9 @@ those of the text table.
    claimed (1 event); the start clears its dir.
 3. Route, unless `--force`: a harness not in `in_place` exits 1 with
    `horch compact: refused: <harness> uses the fresh route; tell <role> to run horch done`.
-4. Handoff guard (CTX-14), unless `--force`. The path is
-   `ai_docs/handoffs/<role>-whats-next.md` resolved against the record's
-   `workdir`, else the project dir; the request time is the newest
+4. Handoff guard (CTX-14), unless `--force`. The path is the handoff path
+   of the record (section 6.5), or the legacy path when that file is newer;
+   the request time is the newest
    `compact-requested` or `context-warned` event of the record. Exit 1 with
    1 of:
    - `horch compact: refused: handoff <path> is missing`
@@ -648,6 +647,27 @@ with `{"v": 1, "path", "scanned_to", "marks": [...]}`. A file shorter than
 0. The write is best effort: a cache dir that cannot be written (a Codex
 sandbox, a read-only state dir) never hides the reading. Deleting the
 directory is always safe.
+
+### 6.5 The handoff folder
+
+A handoff file is horch runtime state, not project content (ADR 0223).
+
+- Path: `<state_root>/handoffs/<workspace>/<safe(role)>-whats-next.md`.
+  `safe()` keeps ASCII letters, digits, `.`, `_` and `-`, and turns every
+  other character into `-`. An empty workspace, or one of only dots, is
+  `none`.
+- A spawn puts the path in `HORCH_HANDOFF` in the pane's environment. The
+  briefings and the `horch:handoff` skill name `$HORCH_HANDOFF`, not a
+  fixed path. A full sandboxed Claude pane gets write access to its
+  workspace folder of `<state_root>/handoffs/`.
+- Legacy fallback, for 1 release: `horch compact` and `horch context` also
+  read `<record workdir>/ai_docs/handoffs/<safe(role)>-whats-next.md`, and
+  use it when it is newer than the state-root file or that file is absent.
+- `horch doctor` sweeps a workspace folder of `<state_root>/handoffs/` when
+  every session record of the workspace has ended, no `incomplete` worker
+  row of the task ledger names a handoff path in it, and the folder was
+  not changed within the sweep's settle time. A task ledger that cannot be
+  read sweeps no handoff folder.
 
 ## 7. Ledger
 
@@ -777,7 +797,7 @@ slice 3 adds CTX-21 and CTX-25.
 | CTX-09 | `horch context --over` prints every row whose state is not `ok`, then 1 `<state>: <id>` instruction line per state shown, else exactly `no session is over its threshold`, exit 0. The orchestrator briefing names it at 2 checkpoints and has 1 instruction per id; the Codex orchestrator may run it. | W1 | trf_08_over_lists_every_non_ok_state_with_its_instruction_id, trf_09_over_shows_a_row_still_over_after_1_compaction_as_handoff, trf_46_every_context_state_has_an_instruction, ctx_09_over_prints_compact_lost, over_prints_the_age_of_a_requested_and_a_stale_ask, over_lists_a_compact_failed_row_with_its_step, a_request_on_a_stale_row_types_and_records_again, a_stale_row_with_two_asks_is_not_asked_a_third_time, ctx_09_over_with_none_prints_exact_line, ctx_09_orchestrator_briefing_names_the_checkpoints |
 | CTX-10 | `horch note` warns a session at or over its threshold, once per compaction cycle, after recording the note; a check failure changes nothing; the rule is `policy::should_warn`; a failed cache write does not hide the reading. Live check B2 passes for `workspace-write` Codex panes; for a `read-only` Codex pane the orchestrator checkpoint is the only watch. | W1 | ctx_10_rule_a_cycle_starts_at_newest_compaction, ctx_10_should_warn_is_classify_over, ctx_10_cache_write_failure_keeps_the_reading, ctx_10_note_warns_once_over_threshold, ctx_10_note_silent_on_unknown_pending_or_error, ctx_10_note_warns_again_after_compaction, ctx_10_note_warns_with_a_read_only_cache_dir |
 | CTX-11 | The orchestrator asks a worker to prepare; the worker answers `[<role>] NOTE: COMPACT-READY <path>`; the row shows `requested`. | W1 | ctx_11_requested_state_after_ask, ctx_11_request_types_message_and_records_event, ctx_11_live_for_role_filters_by_workspace, ctx_11_worker_briefing_explains_compact_ready, ctx_11_briefing_prefixes_start_the_rendered_messages |
-| CTX-12 | Handoff path `ai_docs/handoffs/<role>-whats-next.md`; distinct per role; the handoff skill defaults to it. | W1 | ctx_12_handoff_path_per_role_is_distinct, ctx_12_handoff_skill_names_the_role_path |
+| CTX-12 | Handoff path `<state_root>/handoffs/<workspace>/<safe(role)>-whats-next.md` (section 6.5), given to the pane as `HORCH_HANDOFF`; distinct per role; the handoff skill defaults to it. | W1 | ctx_12_handoff_path_per_role_is_distinct, ctx_12_handoff_skill_names_the_role_path |
 | CTX-13 | horch types the per-harness command only after 2 idle polls, confirms by the transcript marker, then types the resume line. | W1 | ctx_13_job_waits_for_two_idle_polls, ctx_13_job_confirms_by_marker_then_types_resume, ctx_13_codex_resends_at_most_three_times, ctx_13_claude_gets_one_send |
 | CTX-14 | horch refuses a compaction whose handoff, resolved against the record's workdir, is missing, or older than the newest request or warning of the record, or (with neither) older than 60 minutes, unless forced. | W1 | ctx_14_handoff_freshness_rule, ctx_14_compact_refuses_missing_or_stale_handoff, ctx_14_handoff_resolves_against_the_record_workdir |
 | CTX-15 | Any job failure, a job that does not start, and a child that refuses each end in 1 `[horch] BLOCKED:` line with step, reason and log, and 1 `compact-failed` event. A lost job is row state `compact-lost` with 1 `compact-failed` event. The detached job survives the end of the tool call and of the turn (live check). | W1 | ctx_15_idle_timeout_fails_with_step_and_reason, ctx_15_failure_reports_blocked_line_and_event, ctx_15_lost_job_classifies_compact_lost, ctx_15_compact_start_handshake_fails_without_job_file, ctx_15_foreground_refusal_records_failed_and_reports, ctx_15_first_reader_of_a_lost_job_records_one_event, ctx_15_live_check_proves_detached_survival |
