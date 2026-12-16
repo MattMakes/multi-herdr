@@ -26,8 +26,9 @@ each.
 ## How to score
 
 1. Mark each check and depth point pass, fail or unknown.
-2. For each unknown, ask the user a direct question about it. Never count an
-   unknown as a pass.
+2. For each unknown, ask 1 direct question about it. A fleet worker sends the
+   question to the orchestrator and does not wait for a person in the chat.
+   Never count an unknown as a pass.
 3. If unknowns remain when you must answer, give the score with the unknowns
    as fails, and also the score if they pass (for example "3, or 4 if C6
    passes").
@@ -58,8 +59,8 @@ Give exactly 1 fix for each failed check and each failed depth point.
 ## Fixes to choose from
 
 - C1: write the three-slot statement from interview quotes.
-- C2: run 5 to 10 timeline interviews with people who bought or left in the
-  last 2 weeks.
+- C2: run timeline interviews with recent buyers and recent leavers. Stop when
+  new interviews add no new circumstance or force, and report the count.
 - C3: fill all 4 rows of the forces table.
 - C4: add other-category options and workarounds to the competition map.
 - C5: split metrics into a purchase group and a repeated-use group.
