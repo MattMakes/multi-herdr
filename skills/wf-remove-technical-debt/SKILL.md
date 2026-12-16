@@ -157,9 +157,10 @@ On confirmation, set `skipped: <user's reason>` and add a `Decisions` row.
 
 ### Coverage rule
 
-Before any stage changes code, look it up in the `Safety Net` table. When the
-code has no entry under `Behavior covered`, or only appears under `Coverage gap`, tell
-the user, and offer to add capture tests first (stage 1 method). If the user
+Stage 1 builds the safety net, so this rule does not block it. Before a later
+stage changes production code, look it up in the `Safety Net` table. When the
+code has no entry under `Behavior covered`, or only appears under `Coverage gap`,
+tell the user, and offer capture tests first (stage 1 method). If the user
 does not want those tests now, leave the code unchanged.
 
 ### Close a stage

@@ -119,14 +119,16 @@ scenes:
         report_skip_reason: true
         source: {file: SKILL.md, section: Skip a stage}
       - id: check-coverage
-        when: "the stage changes code"
+        when: "stage 2 or a later stage changes production code"
         do: "Look the code up in the Safety Net table and offer capture tests first when it is not covered."
         check: "every changed module has a Safety Net row, or the code stayed unchanged"
         needs: [enter-stage]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Coverage rule}
       - id: apply-method
-        when: "the coverage check passes"
-        do: "Follow the stage method of references/stages.md and ask the user each choice it lists."
+        when: "the stage is stage 1, or the coverage check passes"
+        do: "Follow the stage method of references/stages.md and ask the user each choice it lists. As a fleet worker with no person in the pane, send each question to the orchestrator, end the turn and treat the reply as the answer."
         check: "each user choice has a Decisions row"
         needs: [check-coverage]
         source: {file: references/stages.md, section: Stage methods}
