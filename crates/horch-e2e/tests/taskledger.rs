@@ -3815,6 +3815,87 @@ fn a_task_reaped_max_attempts_times_is_held_for_the_operator() {
 }
 
 #[test]
+fn a_hold_stops_the_running_task_and_keeps_it_from_workers_until_requeue() {
+    let h = world("tl-hold");
+    ok(&h, &["ledger", "run", "new", "a"]);
+    queue(&h, "01-a", "sonnet-x", &[]);
+    let w = worker_new(&h, "sonnet-x");
+    assert!(ok_as(&h, &w, &["ledger", "claim"]).contains("Claimed T-1"));
+    let before = wakes(&h).len();
+
+    let mut cmd = h.horch(&["ledger", "hold", "T-1", "x"]);
+    cmd.env("HORCH_WORKER_ID", &w);
+    let refused = cmd.output().unwrap();
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("horch ledger hold is for the orchestrator"),
+        "{}",
+        text(&refused)
+    );
+
+    let o = ok(&h, &["ledger", "hold", "T-1", "wait for\nthe API"]);
+    assert!(o.contains("T-1 is held."), "{o}");
+    let t = json_of(&h, &["ledger", "show", "T-1", "--json"]);
+    assert_eq!(t["task"]["status"], "queued", "{t}");
+    assert_eq!(
+        t["task"]["held_reason"], "operator: wait for the API",
+        "{t}"
+    );
+    assert_eq!(worker_json(&h, &w)["status"], "stopped");
+    assert_eq!(plan_line(&h), "No task can start now. Spawn no worker.");
+    let st = h.run(&["ledger", "status"]);
+    assert_eq!(st.status.code(), Some(1), "the run is not settled");
+    assert!(
+        out(&st).contains("held by the operator: wait for the API"),
+        "{}",
+        out(&st)
+    );
+    assert_eq!(wakes(&h).split_off(before), Vec::<String>::new());
+
+    ok(&h, &["ledger", "requeue", "T-1", "the API is up"]);
+    assert!(
+        plan_line(&h).starts_with("sonnet-x: spawn 1"),
+        "{}",
+        plan_line(&h)
+    );
+}
+
+#[test]
+fn stopping_2_workers_in_1_call_sends_1_tasks_can_start_wake() {
+    let h = world("tl-stop-many");
+    ok(&h, &["ledger", "run", "new", "a"]);
+    queue(&h, "01-a", "sonnet-x", &[]);
+    queue(&h, "02-b", "sonnet-x", &[]);
+    let ws: Vec<String> = (0..2).map(|_| worker_new(&h, "sonnet-x")).collect();
+    for w in &ws {
+        assert!(ok_as(&h, w, &["ledger", "claim"]).contains("Claimed"));
+    }
+    let before = wakes(&h).len();
+
+    ok(
+        &h,
+        &["ledger", "stop", &ws[0], &ws[1], "the operator stops both"],
+    );
+    let new = wakes(&h).split_off(before);
+    let can_start: Vec<&String> = new
+        .iter()
+        .filter(|w| w.contains("Tasks can start"))
+        .collect();
+    assert_eq!(can_start.len(), 1, "{new:?}");
+    assert!(can_start[0].contains("T-1, T-2"), "{new:?}");
+    for w in &ws {
+        assert_eq!(worker_json(&h, w)["status"], "stopped");
+    }
+    let o = h.run(&["ledger", "stop", &ws[0]]);
+    assert!(!o.status.success());
+    assert!(
+        text(&o).contains("needs a worker and a reason"),
+        "{}",
+        text(&o)
+    );
+}
+
+#[test]
 fn requeue_refuses_a_task_that_is_neither_held_nor_cancelled() {
     let h = world("tl-requeue-queued");
     ok(&h, &["ledger", "run", "new", "a"]);

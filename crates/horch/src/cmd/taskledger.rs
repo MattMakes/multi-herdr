@@ -114,8 +114,18 @@ pub enum LedgerCommand {
         #[command(flatten)]
         run: RunArg,
     },
+    /// (orchestrator) Hold a queued or running task until horch ledger
+    /// requeue releases it. It leaves startable, plan-workers and the
+    /// heartbeat. A running task's worker is stopped by its recorded PIDs.
+    Hold {
+        task: String,
+        reason: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
     /// Queue a held or cancelled task again (orchestrator). It keeps its
-    /// attempt history and gets the run's attempt limit anew.
+    /// attempt history and gets the run's attempt limit anew: attempt_floor
+    /// is set to its attempt count. It also releases an operator hold.
     Requeue {
         task: String,
         reason: String,
@@ -248,11 +258,14 @@ pub enum LedgerCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Stop 1 worker by the PIDs and pane its row records. Takes only a
-    /// worker id or role: never a PID, a name or a pattern.
+    /// Stop workers by the PIDs and pane each row records. Takes only
+    /// worker ids or roles: never a PID, a name or a pattern. The last
+    /// argument is the reason, unless --reason gives it.
     Stop {
-        worker: String,
-        reason: String,
+        #[arg(required = true, num_args = 1.., value_name = "WORKER")]
+        targets: Vec<String>,
+        #[arg(long)]
+        reason: Option<String>,
         #[command(flatten)]
         run: RunArg,
         #[arg(long)]
@@ -674,6 +687,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Requeue { .. }
             | C::SetCheck { .. }
             | C::Refresh { .. }
+            | C::Hold { .. }
             | C::Waive { .. }
             | C::Stop { .. }
             | C::Reap { .. }
@@ -807,6 +821,9 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
     if let LedgerCommand::Refresh { task, run } = command {
         return refresh_cmd(ctx, &mut store, &task, &run);
     }
+    if let LedgerCommand::Hold { task, reason, run } = command {
+        return hold_cmd(ctx, &mut store, &task, &reason, &run);
+    }
     if let LedgerCommand::Waive {
         task,
         finding,
@@ -817,13 +834,14 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
         return waive_cmd(ctx, &store, &task, &finding, &reason, &run);
     }
     if let LedgerCommand::Stop {
-        worker,
+        targets,
         reason,
         run,
         json: as_json,
     } = command
     {
-        return stop_cmd(ctx, &mut store, &worker, &reason, &run, as_json);
+        let (workers, reason) = stop_targets(targets, reason)?;
+        return stop_cmd(ctx, &mut store, &workers, &reason, &run, as_json);
     }
     if let LedgerCommand::Reap {
         worker,
@@ -1197,7 +1215,14 @@ impl<'a> Stopper<'a> {
 }
 
 fn stop_holders(store: &mut Store, holders: &[String], reason: &str, s: &Stopper) -> Result<()> {
-    for (w, r) in stop::stop_cancelled(store, holders, reason, s.panes, s.procs, &s.opts) {
+    print_stopped(stop::stop_cancelled(
+        store, holders, reason, s.panes, s.procs, &s.opts,
+    ))?;
+    Ok(())
+}
+
+fn print_stopped(stops: stop::Stopped) -> Result<ExitCode> {
+    for (w, r) in stops {
         match r {
             Ok(report) => print_stop(&report, false)?,
             Err(e) => eprintln!(
@@ -1205,7 +1230,7 @@ fn stop_holders(store: &mut Store, holders: &[String], reason: &str, s: &Stopper
             ),
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn print_waiting(task: &str, waiting: &[tasks::Task]) {
@@ -1676,35 +1701,83 @@ fn dismiss_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
+fn stop_targets(mut targets: Vec<String>, reason: Option<String>) -> Result<(Vec<String>, String)> {
+    let reason = match reason {
+        Some(r) => r,
+        None if targets.len() > 1 => targets.pop().unwrap_or_default(),
+        None => bail!(
+            "horch ledger stop needs a worker and a reason: horch ledger stop <worker>... \"<reason>\""
+        ),
+    };
+    Ok((targets, reason))
+}
+
 fn stop_cmd(
     ctx: &RuntimeContext,
     store: &mut Store,
-    worker: &str,
+    targets: &[String],
     reason: &str,
     run: &RunArg,
     as_json: bool,
 ) -> Result<ExitCode> {
     let r = resolve_run(ctx, store, run)?;
-    let w = workers::resolve(store.conn(), &r.run_id, worker)?;
+    let ids = targets
+        .iter()
+        .map(|t| workers::resolve(store.conn(), &r.run_id, t).map(|w| w.worker_id))
+        .collect::<Result<Vec<_>>>()?;
     let herdr = HerdrPanes::new(ctx);
-    let report = stop::stop_worker(
-        store,
-        &w.worker_id,
-        StopRequester::Orchestrator,
-        reason,
-        &herdr,
-        &stop::Os,
-        &stop::StopOptions {
-            grace: stop_grace(),
-            ..Default::default()
-        },
-    )?;
-    print_stop(&report, as_json)?;
-    if let Some(t) = &report.requeued {
-        super::taskledger_wake::nudge_startable(ctx, store, &r);
-        eprintln!("horch ledger: {t} is queued again.");
+    let opts = stop::StopOptions {
+        grace: stop_grace(),
+        ..Default::default()
+    };
+    let mut requeued = Vec::new();
+    let mut failed = None;
+    for id in &ids {
+        let stopped = stop::stop_worker(
+            store,
+            id,
+            StopRequester::Orchestrator,
+            reason,
+            &herdr,
+            &stop::Os,
+            &opts,
+        );
+        match stopped {
+            Ok(report) => {
+                print_stop(&report, as_json)?;
+                requeued.extend(report.requeued);
+            }
+            Err(e) => {
+                eprintln!("horch ledger: worker {id} was not stopped: {e:#}");
+                failed.get_or_insert(e);
+            }
+        }
     }
-    Ok(ExitCode::SUCCESS)
+    if !requeued.is_empty() {
+        super::taskledger_wake::nudge_startable(ctx, store, &r);
+        eprintln!("horch ledger: {} queued again.", requeued.join(", "));
+    }
+    failed.map_or(Ok(ExitCode::SUCCESS), Err)
+}
+
+fn hold_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &str,
+    reason: &str,
+    run: &RunArg,
+) -> Result<ExitCode> {
+    orchestrator_only(ctx, store, "hold")?;
+    let r = resolve_run(ctx, store, run)?;
+    let task_id = tasks::resolve(store.conn(), &r.run_id, task)?.task_id;
+    let herdr = HerdrPanes::new(ctx);
+    let s = Stopper::real(&herdr);
+    let (t, stops) = stop::hold_and_stop(store, &task_id, reason, s.panes, s.procs, &s.opts)?;
+    output::println(&format!(
+        "{t} is held. Release it with horch ledger requeue {t} \"<reason>\".",
+        t = t.short()
+    ));
+    print_stopped(stops)
 }
 
 fn reap_cmd(
