@@ -51,13 +51,13 @@ The worker may store a reply only when all of these hold:
 - the reply's `Cache-Control` has neither `no-store` nor `private`
 - the reply's `Cache-Control` has neither `no-cache` nor `must-revalidate`, unless the route's contract says that a stale copy may be shown offline
 
-Also precache a versioned shell of public routes in `install`, delete this worker's old versions in `activate`, and cap the number of entries.
+Also precache a versioned shell of public routes in `install`, under the same conditions, delete this worker's old versions in `activate`, and cap the number of entries.
 
 Build a network-first worker in these steps:
 
 1. Choose a cache prefix that is unique to this app on the origin, for example `shop-app-`, and a version label, for example `v12`. Derive 2 cache names from them: one for the app shell and one for replies stored at run time. Cap the run-time cache at about 60 entries.
 2. List the shell files: the start page, the hashed script and style files, and an offline fallback page. Each must be a public route.
-3. In the `install` event, open the shell cache and add every shell file. Keep the event open until that work ends.
+3. In the `install` event, fetch every shell file and check each reply against every storage condition above. When all pass, open the shell cache and store them. When one fails, fail the install, so the old worker stays in charge. Keep the event open until that work ends.
 4. In the `activate` event, list every cache name and delete each one that starts with this worker's prefix and is neither the current shell cache nor the current run-time cache. Leave every other name, because other apps on the origin own them.
 5. When the page makes a request, let a non-GET request, and a request to a route that is not public, go past the worker untouched. Answer a GET request to a public route as follows:
    1. Ask the network for the resource.

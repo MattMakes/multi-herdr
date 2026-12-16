@@ -29,24 +29,26 @@ data: {"match":"m42","home":2,"away":1}
 
 Rules:
 
-- Do 3 things in a single `open` handler, set up once the constructor has created every field: reset the backoff, flush the outbound buffer, start the heartbeat.
+- Do 3 things in a single `open` handler, set up once the constructor has created every field: reset the backoff, start the drain of the outbound buffer, start the heartbeat.
 - Heartbeat: every 30 s, send a ping. If the previous ping got no pong, close the socket so that the reconnect logic runs.
 - Reconnect after an unclean close with a delay of 1 s, doubling each time, with a ceiling of 30 s, and add a random jitter.
-- Cap the outbound buffer (for example 1000 messages). Drop the oldest only for replaceable updates, where a newer message makes the old one useless, such as a cursor position. Reliable data, such as chat messages and edits, carries an id and stays in the buffer until the server acknowledges it. When the buffer is full of reliable data, stop accepting input and resync with the server instead of dropping.
-- Bound the browser's own send buffer too: while the socket's `bufferedAmount` is above a limit, keep new messages in the outbound buffer.
+- Cap the outbound buffer (for example 1000 messages). Drop the oldest only for replaceable updates, where a newer message makes the old one useless, such as a cursor position. Reliable data, such as chat messages and edits, carries an id and stays in the buffer until the server acknowledges it. A lost acknowledgement makes the client send that id again, so the server records each applied id in the same transaction that applies the edit, and acknowledges a repeated id without applying it again. When the buffer is full of reliable data, stop accepting input and resync with the server instead of dropping.
+- Bound the browser's own send buffer too. All sending goes through 1 drain: it sends unsent messages from the outbound buffer, oldest first, and stops while the socket's `bufferedAmount` is above a limit. The open handler starts it, and a short timer runs it again while unsent messages wait, because the socket fires no event when `bufferedAmount` falls.
 
 Build the client in these steps:
 
-1. Give the client these fields: the server address, an outbound buffer capped at 1000 messages, the current retry delay (starts at 1 s), the delay cap (30 s), a heartbeat timer, a flag that a ping is waiting for its pong, and a flag that the heartbeat closed the socket. Create every field before the first connection attempt.
+1. Give the client these fields: the server address, an outbound buffer capped at 1000 messages, the current retry delay (starts at 1 s), the delay cap (30 s), a heartbeat timer, a drain timer, a flag that a ping is waiting for its pong, and a flag that the heartbeat closed the socket. Create every field before the first connection attempt.
 2. To connect, open a socket to the server address (for example `wss://live.example.com/socket`) and attach 3 handlers: open, message and close.
-3. Open handler: set the retry delay back to 1 s, send every buffered message in order (reliable messages that were sent but not acknowledged included), clear the pong flag, stop any old heartbeat timer and start a new one that ticks every 30 s.
+3. Open handler: set the retry delay back to 1 s, mark every buffered message unsent (reliable messages that were sent but not acknowledged included), run the drain, clear the pong flag, stop any old heartbeat timer and start a new one that ticks every 30 s.
 4. Message handler: when the message is `pong`, clear the pong flag and stop there. When it acknowledges an id, remove that message from the buffer and stop there. Pass every other message on to the application.
-5. Close handler: stop the heartbeat timer. When the close was not clean, or the heartbeat closed the socket, schedule a reconnect. Then clear the heartbeat-closed flag.
+5. Close handler: stop the heartbeat timer and the drain timer. When the close was not clean, or the heartbeat closed the socket, schedule a reconnect. Then clear the heartbeat-closed flag.
 6. Heartbeat tick: when the pong flag is still set, the last ping got no answer, so set the heartbeat-closed flag and close the socket. Otherwise set the pong flag and send `ping`.
 7. Reconnect: wait the current delay plus a random jitter of up to 1 s, then connect again. Before the wait, double the stored delay, but never above the 30 s cap.
-8. Send: a reliable message goes into the buffer and stays there until acknowledged. When the socket is open and `bufferedAmount` is under its limit, send the message at once. When the buffer is full, drop the oldest replaceable update, or, when it holds only reliable data, refuse the message and start a resync.
+8. Send: every message goes into the buffer as unsent, and a reliable message stays there until acknowledged. When the socket is open, run the drain.
+9. Drain: while the socket is open, `bufferedAmount` is under its limit and an unsent message remains, send the oldest unsent message and mark it sent. Remove a sent replaceable update from the buffer. When unsent messages remain at the end, start the drain timer if it is not running.
+10. Buffer full: when a new message finds the buffer full, drop the oldest replaceable update, or, when it holds only reliable data, refuse the message and start a resync.
 
-After 6 consecutive drops with no successful open, the base delays are 1 s, 2 s, 4 s, 8 s, 16 s and then 30 s (the cap), each with up to 1 s of jitter. The next successful open resets the delay to 1 s and sends the buffered messages.
+After 6 consecutive drops with no successful open, the base delays are 1 s, 2 s, 4 s, 8 s, 16 s and then 30 s (the cap), each with up to 1 s of jitter. The next successful open resets the delay to 1 s and drains the buffer.
 
 ## Authenticating an event stream
 

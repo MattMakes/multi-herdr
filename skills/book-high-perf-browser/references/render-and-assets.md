@@ -17,7 +17,7 @@ What blocks:
 ## Fixes for late first paint
 
 - Inline the CSS for above-the-fold content in the `<head>`.
-- Load the full stylesheet so that it does not block: link it with `media="print"`, and switch its `media` to `all` from an external script. A Content Security Policy that blocks inline event handlers still allows that script. When the trace shows the stylesheet costs little, keep a regular stylesheet link instead.
+- Load the full stylesheet so that it does not block: link it with `media="print"`, and switch its `media` to `all` from an external script. Under a Content Security Policy, `script-src` must allow that script by its source, nonce or hash. When it cannot, or when the trace shows the stylesheet costs little, keep a regular stylesheet link instead.
 - Add `defer` to scripts by default. `defer` keeps execution order and runs after parsing.
 - Use `async` only for scripts that depend on nothing and that nothing depends on, such as some analytics.
 - Give stylesheets that apply only sometimes a `media` attribute, such as `print` or a width query. Then they do not block the first render.
