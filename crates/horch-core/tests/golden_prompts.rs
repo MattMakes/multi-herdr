@@ -2111,6 +2111,23 @@ fn the_brief_selects_the_writer_playbook(was: String) -> String {
     was.replace(HARVEST_ONLY_WRITER, BRIEF_SELECTS_THE_WRITER)
 }
 
+const REPORT_COMMANDS_HEADING: &str = "== The horch commands you can use ==\n";
+const UNCHECKED_READ_COMMANDS: &str = "\
+== Commands ==
+Your pane blocks a read that it cannot check, and then it waits for a person
+who is not there. So write every path in full, as literal text, in each
+command. Do not use cd, a shell variable, xargs or a relative path. Prefer
+Read, Grep and Glob over Bash. Name no path outside your folders, also not
+/dev/null. The controller validates your JSON files, so do not check them.
+Run 1 command in each call. Keep each horch message under 400 characters.
+
+";
+
+fn a_blocked_read_must_not_stall_an_intake_pane(was: String) -> String {
+    let with_commands = format!("{UNCHECKED_READ_COMMANDS}{REPORT_COMMANDS_HEADING}");
+    replace_sanctioned(was, REPORT_COMMANDS_HEADING, &with_commands)
+}
+
 #[test]
 fn the_report_worker_briefing_matches_its_golden() {
     let r = roster();
@@ -2125,12 +2142,10 @@ fn the_report_worker_briefing_matches_its_golden() {
         "test-host",
     )
     .unwrap();
-    assert_eq!(
-        the_brief_selects_the_writer_playbook(intake_roles_also_serve_app_recreate(golden(
-            "worker-intake-writer-task"
-        ))),
-        got
-    );
+    let selected = the_brief_selects_the_writer_playbook(intake_roles_also_serve_app_recreate(
+        golden("worker-intake-writer-task"),
+    ));
+    assert_eq!(a_blocked_read_must_not_stall_an_intake_pane(selected), got);
 }
 
 const BROKER_BLOCK: &str = "\
