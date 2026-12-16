@@ -43,7 +43,10 @@ Never put a structure change and a behavior change in the same commit.
 
 1. Show the files in scope, the kind and the message.
 2. Ask for approval of this commit.
-3. On approval, stage only those files by name and commit.
+3. On approval, read `git diff HEAD -- <files>`. If a file also holds an
+   edit that is not yours, stop and ask. Otherwise commit only those paths:
+   `git commit -m "<message>" -- <files>`. Other files already staged stay
+   out of the commit.
 4. On refusal, leave the change uncommitted and add a next action to the
    plan: `- [ ] Commit <scope> (owner: <name>, due: <date>)`.
 

@@ -21,8 +21,8 @@
 | 03 | Safe named refactorings | general | `refactor-guru`, `opus` | `safe-swap`, `book-refactoring-patterns` | `docs/quality/03-refactorings.md` | scope | `{repo_check}` | 02 | | always |
 | 04 | Deepen modules and simplify interfaces | general | `staff-engineer`, `opus` | `codebase-design`, `book-software-design-philosophy` | `docs/quality/04-deep-modules.md` | scope | `{repo_check}` | 03 | | always |
 | 05 | Enforce dependency direction | general | `refactor-guru`, `opus` | `architecture-review`, `book-clean-architecture` | `docs/ARCHITECTURE.md` | scope | `{repo_check} && test -s docs/ARCHITECTURE.md` | 04 | | always |
-| 06 | Engineering habits and patch-around audit | general | `refactor-guru`, `sonnet` | `patch-around-audit`, `book-pragmatic-programmer` | `docs/quality/06-habits.md` | scope | `{repo_check}` | 01 | | always |
-| 07 | Production resilience patterns | backend | `backend-developer`, `opus` | `book-release-it`, `service-observability` | `docs/RELIABILITY.md` | scope | `{repo_check}` | 01 | | always |
+| 06 | Engineering habits and patch-around audit | general | `refactor-guru`, `sonnet` | `patch-around-audit`, `book-pragmatic-programmer` | `docs/quality/06-habits.md` | scope | `{repo_check}` | 01 | operator: Approve safety net and hotspot priority before code edits? | always |
+| 07 | Production resilience patterns | backend | `backend-developer`, `opus` | `book-release-it`, `service-observability` | `docs/RELIABILITY.md` | scope | `{repo_check}` | 01 | operator: Approve safety net and hotspot priority before code edits? | always |
 | 08 | Size architecture for real load | general | `staff-engineer`, `opus` | `system-design`, `perf-triage` | `docs/quality/08-load-sizing.md` | scope | `{repo_check}` | 05 | | always |
 | 09 | Audit data layer and consistency | backend | `database-dojo`, `opus` | `book-ddia-systems`, `data-migrations` | `docs/quality/09-data-layer.md` | scope | `{repo_check}` | 05 | | data store or persistence layer exists |
 
@@ -60,15 +60,15 @@
 
 ### 07: Production resilience patterns
 - Purpose: Audit every outbound call for timeouts, breakers, isolated pools and safe retries, and add health checks and metrics.
-- Rule: Every external call has an explicit timeout, and only idempotent calls retry, with a bounded policy.
+- Rule: Every external call has an explicit timeout, and only idempotent calls retry, with a bounded policy. Each behavior this phase changes (a timeout, a retry, a breaker) gets a test that shows the new behavior. Liveness checks only the process; dependency checks go to readiness or diagnostics, each with a timeout.
 - Done when: `docs/RELIABILITY.md` has a row for every integration point, and `{repo_check}` passes.
 
 ### 08: Size architecture for real load
 - Purpose: Measure or estimate the real load, name the first bottleneck, and order the scaling steps with their triggers.
-- Rule: Base each step on measured numbers where they exist and mark every estimate as such; spend on scaling only past a trigger.
+- Rule: Base each step on measured numbers where they exist and mark every estimate as such; name the bottleneck resource and its measured capacity before any scaling step, and spend on a step only when it relieves that bottleneck and the load is past its trigger.
 - Done when: `docs/quality/08-load-sizing.md` records the load numbers, the bottleneck and the triggers, and `{repo_check}` passes.
 
 ### 09: Audit data layer and consistency
 - Purpose: Find read-then-write paths that concurrent requests can corrupt, and choose the protection for each.
-- Rule: Name the isolation level the engine really uses; every protected path has a test or a documented lock.
+- Rule: Name the isolation level the app's transactions really run at; every protected path has a test or a documented lock; a rule about absence (a unique name) uses a unique constraint or a serializable transaction with retry, not a row lock.
 - Done when: `docs/quality/09-data-layer.md` records the isolation level, the protected paths and the other stores, and `{repo_check}` passes.

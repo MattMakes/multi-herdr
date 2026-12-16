@@ -15,7 +15,8 @@ method of this skill.
 
 `references/workflow.md` holds the same work as 9 fleet phases, each with its
 persona, skills, artifact, check and operator gates.
-`horch workflow plan wf-improve-code-quality` reads it and writes a `MAP.md`
+`horch workflow plan wf-improve-code-quality` prints the plan, and
+`horch workflow plan wf-improve-code-quality --out <dir>` writes a `MAP.md`
 and 1 ticket per phase for a ledger run.
 
 - Use the workflow when the fleet improves the codebase in a ledger run. Use
@@ -86,9 +87,11 @@ A stage row holds one of these six values, spelled as shown: `done`, `pending`,
 
 ## Rules for code changes
 
-- **Pinned code only.** While stage 1 is not done, change only code whose
-  behavior the `Safety net map` of `TESTING.md` marks pinned. Any other code,
-  absent from the map or present only as a gap, stays as it is until tests pin it.
+- **Pinned code only.** Change only code whose behavior the `Safety net map`
+  of `TESTING.md` marks pinned. Any other code, absent from the map or present
+  only as a gap, stays as it is until tests pin it. The one exception is the
+  stage 1 seam: the smallest behavior-preserving change that lets a first
+  characterization test run.
 - **Pin, do not fix.** A bug found while writing tests is asserted as it
   behaves today. Add a `Debt ledger` row with owner and priority, and ask the
   requester to accept the pin instead of a silent fix.

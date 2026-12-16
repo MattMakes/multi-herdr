@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-code-quality
-source_digest: "sha256:ed693f41af70c8ce2888e6204f4a7c96c3e5e56981c954c28183cd89b2698615"
+source_digest: "sha256:65c2e223a540e14c278239d234fad5d7e623bf904fda7dcd1765b096a9fb78ea"
 kind: workflow
 category: general
 intent: >-
@@ -124,8 +124,8 @@ scenes:
         source: {file: references/plan.md, section: Skip risks}
       - id: apply-method
         when: "the stage is in progress"
-        do: "Follow the stage method, change only pinned code, and ask each requester choice with options and a pick."
-        check: "each choice has a Decisions row and only pinned code changed"
+        do: "Follow the stage method, change only pinned code except the stage 1 seam that lets the first test run, and ask each requester choice with options and a pick."
+        check: "each choice has a Decisions row and only pinned code or the stage 1 seam changed"
         needs: [announce-stage]
         source: {file: SKILL.md, section: Rules for code changes}
       - id: undo-own-step

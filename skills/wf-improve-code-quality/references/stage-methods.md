@@ -34,10 +34,12 @@ edit touches.
    function yields `0.9` when a coupon takes 15 percent off, but `0.85` is right. The
    test asserts `0.9`, the ledger row names the function and the right
    value, and the requester is asked to accept.
-6. **No time for full coverage.** When the host code cannot be pinned in
-   time, write the new logic as a new function or class beside it, test the
-   new part fully, and call it from the old code with as small an edit as
-   possible. Add the untested host to `Code added beside untested code` in
+6. **No time for full coverage.** Stage 1 adds no new behavior. When the
+   host code cannot be pinned in time, write it as a gap in the `Safety net
+   map`, add it to `Characterization backlog`, and defer the feature that
+   needs it. When that feature is built later as new tested code beside the
+   host, first write a test through the host's call site, then wire the new
+   code in, and add the host to `Code added beside untested code` in
    `TECH-DEBT.md`.
 7. **Fill the map.** For each module, write a `Safety net map` row: pinned
    behaviors, test files, gaps. Add the modules still to pin to
@@ -194,9 +196,13 @@ Goal: one failing outside service cannot take the app down.
    is asked for the thresholds.
 4. Write slow or unbounded queries and pool sizes into
    `Queries and resource use`.
-5. Propose a deep health check that touches the real dependencies, metrics
-   for rate, errors and duration of requests, and alerts on what users feel
-   (error rate, slow responses).
+5. Propose health checks with separate jobs. Liveness checks only the
+   process itself, so a dependency outage never restarts it. Readiness
+   includes a dependency only when the instance cannot serve without it, with
+   a short timeout. Deep dependency checks go on a diagnostic endpoint, each
+   with a timeout. Also propose metrics for rate, errors and duration of
+   requests, and alerts on what users feel (error rate, slow responses).
+   Write these into `Health checks and metrics`.
 6. Separate deploy from release: feature flags for risky changes, and schema
    changes in expand-then-contract steps (add the new shape, move readers
    and writers, then remove the old shape). Write this into
@@ -221,15 +227,21 @@ Goal: know the real load before spending on scaling.
    - peak = average x 2 at the low end, average x 5 at the high end (an
      unsourced rule of thumb: use a measured peak when one exists),
    - storage per year = records per day x size x 365.
-3. Name the first bottleneck (often the database or one slow endpoint).
-4. Order scaling steps: first scale up the host, next add caching that sets a TTL and
-   a clear invalidation rule, after that add replicas for reads, and split data into shards only as the final step.
-5. Apply or defer each step. For each deferred step, write the number that
-   triggers it into `System context and load`.
+3. Find the first bottleneck by measurement (CPU, database reads, database
+   writes or storage), and measure the load that resource serves before it
+   saturates. Give both to the script as `--bottleneck` and
+   `--capacity-rps`. Until both are measured, recommend no scaling step.
+4. Consider only the steps that relieve that bottleneck, cheapest first: a
+   bigger host, caching with a TTL and a clear invalidation rule, read
+   replicas for database reads, and shards only for database writes or
+   storage.
+5. Apply or defer each candidate step. For each deferred step, write the
+   utilization that triggers it into `System context and load`.
 
 Example: 4000 users, 20 actions each, 4000 records of 2 kB per day, kept 3
 years. The mean is near 0.93 requests each second, the peak falls between 1.9 and 4.6, and
-3 years of data take near 8.8 GB. Defer replicas and sharding.
+3 years of data take near 8.8 GB. With no measured capacity, the script
+answers `measure` for every step, so recommend none yet.
 
 Requester choices: which steps to apply now, the trigger numbers.
 
@@ -239,14 +251,18 @@ Requester choices: which steps to apply now, the trigger numbers.
 
 Goal: concurrent requests cannot corrupt data.
 
-1. Name the isolation level that the database engine really uses by default, and the
-   anomalies it allows (for example lost updates and write skew under read
-   committed).
+1. Name the isolation level the app's transactions really run at: the
+   engine default, unless the connection settings or the code set another.
+   Confirm it in the config or with a query at runtime. Name the anomalies
+   it allows (for example lost updates and write skew under read committed).
 2. Find read-then-write paths: code that reads a value, decides, then writes
    (balances, stock counts, unique names). Describe how two requests at the
    same time can break each one.
-3. For each path, ask whether to use a row lock (`SELECT ... FOR UPDATE` or
-   the mapper's equivalent) or a serializable transaction with retry.
+3. For each path, ask which protection to use. A row lock (`SELECT ... FOR
+   UPDATE` or the mapper's equivalent) protects only rows that already
+   exist. A rule about absence (a unique name, no second booking of a slot)
+   needs a unique constraint, or a serializable transaction that retries on
+   a serialization failure.
 4. If a second datastore (cache, search index) exists, record how it is kept
    in sync.
 5. Write the level, the protected paths and the stores into

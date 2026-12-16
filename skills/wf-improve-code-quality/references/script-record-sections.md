@@ -14,11 +14,15 @@ Copy the first `python` block to a temporary file, for example
   `--section` as needed): if the file exists and lacks a named section, add
   that section at the end. Nothing else in the file changes.
 - `python3 record_sections.py stages <plan file>`: list the rows of
-  `Stage status` and check each status.
+  `Stage status` and check them: exactly 1 row for each core stage 1 to 9,
+  at most 1 row for the optional stage (its Stage cell starts with `opt`),
+  every column filled, and an allowed status in each row.
 
-Output is JSON. Exit codes: `0` success, `1` a stage row has a status that
-is not allowed, `2` bad input (unknown file name, unknown section, missing
-plan file, or a plan with no stage rows).
+Output is JSON. Exit codes: `0` success, `1` a row fails a check (it is
+listed under `invalid`, `missing`, `duplicate`, `unknown` or `incomplete`),
+`2` bad input (unknown file name, unknown section, missing plan file, or a
+plan with no stage rows under the columns Stage, Method, Status, Record and
+Date).
 
 When `stages` exits with `2` on a plan that exists, show the requester what
 the file holds and ask how to go on. Do not rewrite it.
@@ -29,6 +33,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 
 PLAN = [
     ("Context", ""),
@@ -72,6 +77,9 @@ SKELETONS = {
 
 FIXED_STATUSES = {"done", "pending", "awaiting-evidence", "in-progress"}
 REASON_STATUS = re.compile(r"^(deferred|skipped): \S.*$")
+CORE_STAGES = range(1, 10)
+COLUMNS = ["stage", "method", "status", "record", "date"]
+STAGE_ID = re.compile(r"^(\d+|opt)\b", re.I)
 HEADING = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 
 
@@ -160,16 +168,41 @@ def status_ok(value):
     return value in FIXED_STATUSES or bool(REASON_STATUS.match(value))
 
 
+def stage_id(cell):
+    match = STAGE_ID.match(cell)
+    if not match:
+        return None
+    key = match.group(1).lower()
+    return key if key == "opt" else int(key)
+
+
+def known_id(value):
+    return value == "opt" or value in CORE_STAGES
+
+
+def coverage(rows):
+    ids = [stage_id(r.get("stage", "")) for r in rows]
+    counts = Counter(i for i in ids if known_id(i))
+    return {
+        "missing": [n for n in CORE_STAGES if n not in counts],
+        "duplicate": [i for i, n in counts.items() if n > 1],
+        "unknown": [r.get("stage", "") for r, i in zip(rows, ids) if not known_id(i)],
+        "incomplete": [r.get("stage", "") for r in rows if not all(r.get(c) for c in COLUMNS)],
+    }
+
+
 def stages(path):
     if not os.path.exists(path):
         return 2, {"error": "plan file not found: " + path}
     with open(path, encoding="utf-8") as handle:
         rows = stage_rows(handle.read())
-    if not rows or "status" not in rows[0] or "stage" not in rows[0]:
-        return 2, {"error": "no stage rows with Stage and Status columns found"}
+    if not rows or any(c not in rows[0] for c in COLUMNS):
+        return 2, {"error": "no stage rows with Stage, Method, Status, Record and Date columns found"}
     listed = [{"stage": r.get("stage", ""), "status": r.get("status", "")} for r in rows]
-    bad = [r for r in listed if not status_ok(r["status"])]
-    return (1 if bad else 0), {"stages": listed, "invalid": bad}
+    report = {"stages": listed, "invalid": [r for r in listed if not status_ok(r["status"])]}
+    report.update(coverage(rows))
+    failed = any(report[k] for k in ("invalid", "missing", "duplicate", "unknown", "incomplete"))
+    return (1 if failed else 0), report
 
 
 def main(argv):
@@ -260,26 +293,52 @@ with tempfile.TemporaryDirectory() as tmp:
     code, r = ensure(debt2, ["No such section"])
     assert code == 2, r
 
+    head = "# Plan\n\n## Stage status\n\n| Stage | Method | Status | Record | Date |\n| --- | --- | --- | --- | --- |\n"
+    statuses = ["done", "done", "in-progress", "pending", "pending", "pending",
+                "pending", "skipped: 30 users", "pending"]
+    rows = ["| {} Stage | Method | {} | ARCHITECTURE.md | 2026-12-01 |\n".format(n, s)
+            for n, s in enumerate(statuses, start=1)]
+    optional = "| opt Domain language | Domain | pending | ARCHITECTURE.md | 2026-12-06 |\n"
+    decisions = "\n## Decisions\n\n| Date | Stage | Decision | Rationale |\n| --- | --- | --- | --- |\n"
+
+    def write_plan(path, body):
+        with io.open(path, "w", encoding="utf-8") as handle:
+            handle.write(head + body + decisions)
+
     plan = "{}/IMPROVE-CODE-QUALITY-PLAN.md".format(tmp)
-    with io.open(plan, "w", encoding="utf-8") as handle:
-        handle.write(
-            "# Plan\n\n## Stage status\n\n"
-            "| Stage | Method | Status | Record | Date |\n"
-            "| --- | --- | --- | --- | --- |\n"
-            "| 1 Test safety net | Safety net | done | TESTING.md | 2026-12-01 |\n"
-            "| 2 Readability | Readability | done | TECH-DEBT.md | 2026-12-03 |\n"
-            "| 3 Small refactors | Refactoring | in-progress | TECH-DEBT.md | 2026-12-05 |\n"
-            "| 8 Load sizing | Load sizing | skipped: 30 users | ARCHITECTURE.md | 2026-12-01 |\n"
-            "\n## Decisions\n\n| Date | Stage | Decision | Rationale |\n| --- | --- | --- | --- |\n"
-        )
+    write_plan(plan, "".join(rows) + optional)
     code, r = stages(plan)
     assert code == 0, r
-    assert [s["status"] for s in r["stages"]] == ["done", "done", "in-progress", "skipped: 30 users"], r
+    assert [s["status"] for s in r["stages"]] == statuses + ["pending"], r
 
-    with open(plan, "a") as handle:
-        handle.write("\n## Stage status\n\n| Stage | Status |\n| --- | --- |\n| 4 | skipped |\n")
+    write_plan(plan, rows[0])
     code, r = stages(plan)
-    assert code == 1 and r["invalid"] == [{"stage": "4", "status": "skipped"}], r
+    assert code == 1 and r["missing"] == [2, 3, 4, 5, 6, 7, 8, 9], r
+
+    write_plan(plan, "".join(rows) + rows[2])
+    code, r = stages(plan)
+    assert code == 1 and r["duplicate"] == [3], r
+
+    write_plan(plan, "".join(rows) + optional + optional)
+    code, r = stages(plan)
+    assert code == 1 and r["duplicate"] == ["opt"], r
+
+    write_plan(plan, "".join(rows) + "| 12 Extra | Method | done | X.md | 2026-12-01 |\n")
+    code, r = stages(plan)
+    assert code == 1 and r["unknown"] == ["12 Extra"], r
+
+    write_plan(plan, "".join(rows[:3]) + "| 4 Module consolidation | Complexity | done |\n" + "".join(rows[4:]))
+    code, r = stages(plan)
+    assert code == 1 and r["incomplete"] == ["4 Module consolidation"], r
+
+    write_plan(plan, "".join(rows[:3]) + rows[3].replace("pending", "skipped") + "".join(rows[4:]))
+    code, r = stages(plan)
+    assert code == 1 and r["invalid"] == [{"stage": "4 Stage", "status": "skipped"}], r
+
+    with io.open(plan, "w", encoding="utf-8") as handle:
+        handle.write("# Plan\n\n## Stage status\n\n| Stage | Status |\n| --- | --- |\n| 1 | done |\n")
+    code, r = stages(plan)
+    assert code == 2, r
 
     broken = "{}/IMPROVE-CODE-QUALITY-PLAN.md".format(other)
     with io.open(broken, "w", encoding="utf-8") as handle:

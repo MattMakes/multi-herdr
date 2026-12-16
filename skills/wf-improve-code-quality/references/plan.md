@@ -45,9 +45,13 @@ Tracker: `IMPROVE-CODE-QUALITY-PLAN.md` in the docs folder.
 - Stage 1: always propose it, and argue against a skip.
 - Stage 7: propose it whenever real users exist, and argue against a skip
   then.
-- Stages 8 and 9: when real traffic is far below anything that needs
-  scaling, propose
-  `skipped: load far below scaling need` and say so.
+- Stage 8: when measured traffic is far below the measured capacity of the
+  host and its database, propose `skipped: load far below scaling need` and
+  say so. Without measurements, propose it `pending`.
+- Stage 9: traffic does not decide it. Propose it whenever the app keeps a
+  rule over stored data (a balance, a stock count, a unique name) that two
+  requests can write at the same time. Propose a skip only when no such rule
+  exists, and name why.
 - The domain-language stage: offer it after stage 5 is done, when business
   logic is hard to follow because names in code differ from the terms the
   business uses. Every core-stage rule applies to it too. Add its row when
@@ -57,9 +61,10 @@ Tracker: `IMPROVE-CODE-QUALITY-PLAN.md` in the docs folder.
 Example. A billing tool written four weeks ago with zero tests, on a web
 framework plus ORM over SQL, has 30 people in a beta and charges cards
 through one provider and sends email through another: ask every intake question, propose stages 1 to
-7 `pending`, stages 8 and 9 `skipped: 30 users, load far below scaling
-need`, and argue for stage 7 since live people already use the app. Create the
-tracker only after the requester accepts.
+7 and stage 9 `pending`, stage 8 `skipped: 30 users, measured load far below
+scaling need`, and argue for stage 7 since live people already use the app.
+Stage 9 stays because two requests can still charge or credit the same
+account at the same time. Create the tracker only after the requester accepts.
 
 ## Skip risks
 
@@ -102,5 +107,7 @@ Check each item against the records when the journey closes:
    (`ARCHITECTURE.md`).
 4. No hack or note is untracked, and a debt budget policy exists
    (`TECH-DEBT.md`).
-5. Load numbers and the isolation level are written down, or stages 8 and 9
-   are skipped with a reason (`ARCHITECTURE.md`).
+5. Load numbers are written down, or stage 8 is skipped with a measured
+   reason. The isolation level and the protection of each rule with
+   concurrent writers are written down, or stage 9 is skipped because no
+   such rule exists (`ARCHITECTURE.md`).

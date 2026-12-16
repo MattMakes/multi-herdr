@@ -18,17 +18,19 @@ Options:
 - `--records`: records written per day.
 - `--record-kb`: size of 1 record in kB.
 - `--years`: retention in years.
-- `--node-rps`: requests per second that 1 machine of the current size
-  serves. Default 100, an unsourced placeholder. Replace it with a measured
-  number when one exists.
+- `--capacity-rps`: the measured peak requests per second that the
+  bottleneck resource serves before it saturates. No default.
+- `--bottleneck`: the resource that saturates first, found by measurement:
+  `cpu`, `db-reads`, `db-writes`, `storage` or `unknown` (the default).
 
-It prints JSON: average and peak requests per second, storage in GB, and
-each scaling step with `apply` or `defer` and the peak rate that triggers
-it. A step triggers at a share of `--node-rps`: bigger machine at 70
-percent, cache at 100 percent, read replicas at 200 percent, sharding at 400
-percent. These shares and the peak factors 2 and 5 are unsourced starting
-values. Write the agreed triggers into
-`System context and load`.
+It prints JSON: average and peak requests per second, storage in GB, the
+utilization (high peak divided by `--capacity-rps`), and each scaling step
+with an action. With no measured capacity every step reads `measure`. With
+an unknown bottleneck every step reads `diagnose`. Otherwise a step that
+relieves the bottleneck reads `candidate`, and any other step reads
+`not for this bottleneck`. The peak factors 2 and 5 are unsourced starting
+values. Apply a candidate only when the utilization passes the trigger the
+requester agreed, and write that trigger into `System context and load`.
 
 ```python
 import argparse
@@ -39,32 +41,37 @@ SECONDS_PER_DAY = 86400
 DAYS_PER_YEAR = 365
 PEAK_LOW = 2
 PEAK_HIGH = 5
+BOTTLENECKS = ["unknown", "cpu", "db-reads", "db-writes", "storage"]
 STEPS = [
-    ("bigger machine", 0.7),
-    ("cache with expiry and invalidation", 1.0),
-    ("read replicas", 2.0),
-    ("sharding", 4.0),
+    ("bigger machine", {"cpu", "db-reads", "db-writes"}),
+    ("cache with expiry and invalidation", {"cpu", "db-reads"}),
+    ("read replicas", {"db-reads"}),
+    ("sharding", {"db-writes", "storage"}),
 ]
 
 
-def estimate(users, actions, records, record_kb, years, node_rps=100.0):
+def step_action(relieves, capacity_rps, bottleneck):
+    if capacity_rps is None:
+        return "measure"
+    if bottleneck == "unknown":
+        return "diagnose"
+    return "candidate" if bottleneck in relieves else "not for this bottleneck"
+
+
+def estimate(users, actions, records, record_kb, years, capacity_rps=None, bottleneck="unknown"):
     average = users * actions / SECONDS_PER_DAY
-    peak_low = average * PEAK_LOW
     peak_high = average * PEAK_HIGH
     storage_gb = records * record_kb * 1000 * DAYS_PER_YEAR * years / 1e9
-    steps = []
-    for name, share in STEPS:
-        trigger = node_rps * share
-        steps.append({
-            "step": name,
-            "trigger_peak_rps": round(trigger, 2),
-            "action": "apply" if peak_high >= trigger else "defer",
-        })
+    utilization = None if capacity_rps is None else round(peak_high / capacity_rps, 2)
+    steps = [{"step": name, "action": step_action(relieves, capacity_rps, bottleneck)}
+             for name, relieves in STEPS]
     return {
         "average_rps": round(average, 2),
-        "peak_rps_low": round(peak_low, 2),
+        "peak_rps_low": round(average * PEAK_LOW, 2),
         "peak_rps_high": round(peak_high, 2),
         "storage_gb": round(storage_gb, 2),
+        "bottleneck": bottleneck,
+        "utilization": utilization,
         "steps": steps,
     }
 
@@ -76,17 +83,19 @@ def parse(argv):
     parser.add_argument("--records", type=float, required=True)
     parser.add_argument("--record-kb", type=float, required=True)
     parser.add_argument("--years", type=float, required=True)
-    parser.add_argument("--node-rps", type=float, default=100.0)
+    parser.add_argument("--capacity-rps", type=float, default=None)
+    parser.add_argument("--bottleneck", choices=BOTTLENECKS, default="unknown")
     return parser.parse_args(argv)
 
 
 def main(argv):
     args = parse(argv)
     values = [args.users, args.actions, args.records, args.record_kb, args.years]
-    if min(values) < 0 or args.node_rps <= 0:
-        print("error: inputs must not be negative and --node-rps must be above 0", file=sys.stderr)
+    if min(values) < 0 or (args.capacity_rps is not None and args.capacity_rps <= 0):
+        print("error: inputs must not be negative and --capacity-rps must be above 0", file=sys.stderr)
         return 2
-    result = estimate(args.users, args.actions, args.records, args.record_kb, args.years, args.node_rps)
+    result = estimate(args.users, args.actions, args.records, args.record_kb, args.years,
+                      args.capacity_rps, args.bottleneck)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -124,15 +133,26 @@ assert r["average_rps"] == 0.93, r
 assert r["peak_rps_low"] == 1.85, r
 assert r["peak_rps_high"] == 4.63, r
 assert r["storage_gb"] == 8.76, r
-actions = {s["step"]: s["action"] for s in r["steps"]}
-assert actions["read replicas"] == "defer", actions
-assert actions["sharding"] == "defer", actions
-assert actions["bigger machine"] == "defer", actions
+assert {s["action"] for s in r["steps"]} == {"measure"}, r
+assert r["utilization"] is None, r
 
-big = ns["estimate"](2000000, 50, 1, 1, 1, node_rps=100)
-big_actions = {s["step"]: s["action"] for s in big["steps"]}
-assert big_actions["bigger machine"] == "apply", big
-assert big_actions["sharding"] == "apply", big
+
+def actions_of(result):
+    return {s["step"]: s["action"] for s in result["steps"]}
+
+
+cpu = ns["estimate"](2000000, 50, 1, 1, 1, capacity_rps=100, bottleneck="cpu")
+assert actions_of(cpu)["sharding"] == "not for this bottleneck", cpu
+assert actions_of(cpu)["read replicas"] == "not for this bottleneck", cpu
+assert actions_of(cpu)["bigger machine"] == "candidate", cpu
+assert cpu["utilization"] == 57.87, cpu
+
+unknown = ns["estimate"](2000000, 50, 1, 1, 1, capacity_rps=100)
+assert {s["action"] for s in unknown["steps"]} == {"diagnose"}, unknown
+
+writes = ns["estimate"](2000000, 50, 1, 1, 1, capacity_rps=100, bottleneck="db-writes")
+assert actions_of(writes)["sharding"] == "candidate", writes
+assert actions_of(writes)["cache with expiry and invalidation"] == "not for this bottleneck", writes
 
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
@@ -143,6 +163,18 @@ assert json.loads(out.getvalue())["storage_gb"] == 8.76
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
     code = ns["main"](["--users", "-1", "--actions", "1", "--records", "1", "--record-kb", "1", "--years", "1"])
+assert code == 2, code
+
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    code = ns["main"](["--users", "2000000", "--actions", "50", "--records", "1", "--record-kb", "1",
+                       "--years", "1", "--capacity-rps", "100", "--bottleneck", "cpu"])
+assert code == 0
+assert actions_of(json.loads(out.getvalue()))["sharding"] == "not for this bottleneck"
+
+with contextlib.redirect_stderr(io.StringIO()):
+    code = ns["main"](["--users", "1", "--actions", "1", "--records", "1", "--record-kb", "1",
+                       "--years", "1", "--capacity-rps", "0"])
 assert code == 2, code
 
 print("load-estimate: all tests pass")
