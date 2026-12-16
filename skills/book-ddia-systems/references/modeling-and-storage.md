@@ -15,11 +15,13 @@ Schema timing:
 
 Start with a single store. Bring in another only after you measure that the current one fails a particular access pattern. Trade-off: each added store means more syncing and one more chance for the copies to disagree.
 
-Renaming or dropping a field without breaking readers:
+Renaming or dropping a field without breaking readers or writers (when dropping with no replacement, skip to step 4):
 
 1. Add the new field alongside the old one.
-2. Backfill the new field from the old one.
-3. Remove the old field after no reader depends on it any more.
+2. Make every writer fill both fields, or have the database keep them in step. Writers on the old version must be gone or covered before the next step.
+3. Backfill the new field from the old one, and check that the two agree.
+4. Cut every reader over, so that none reads the old field.
+5. Stop writing the old field, then remove it.
 
 ## Storage engine families
 
