@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-intake
-source_digest: "sha256:011595de948c4e8d8e54033f3a7d5d9f3e90eaae609e7cc819c5a4a9d165360a"
+source_digest: "sha256:c9418b1708469f9e50ea243ded82f11d2bed42d71a1e2330a188f093a5bfef0d"
 kind: workflow
 category: fleet
 intent: >-
