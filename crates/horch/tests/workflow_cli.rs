@@ -395,16 +395,15 @@ fn plan_next_prints_the_state_of_each_phase_in_the_active_run() {
     let added = w.horch(&["ledger", "add-map", "plan/MAP.md"]);
     assert!(added.status.success(), "{}", text(&added));
     let out = w.ok(&plan_args(&["--next", "--include", "03"]));
-    assert!(out.starts_with("Run wf:\n"), "{out}");
-    assert!(
-        out.contains("01  queued    T-1   Map the hotspots"),
-        "{out}"
-    );
-    assert!(
-        out.contains("03  unqueued  -     Write the design notes"),
-        "{out}"
+    assert_eq!(
+        out,
+        "Run wf:\n\
+         ID  STATE         TASK  TITLE\n\
+         01  queued        T-1   Map the hotspots\n\
+         02  gate-waiting  T-2   Fix the hotspots\n\
+         03  unqueued      -     Write the design notes\n"
     );
     let json: Value = serde_json::from_str(&w.ok(&plan_args(&["--next", "--json"]))).unwrap();
     assert_eq!(json[1]["task"], "T-2");
-    assert_eq!(json[1]["state"], "queued");
+    assert_eq!(json[1]["state"], "gate-waiting");
 }

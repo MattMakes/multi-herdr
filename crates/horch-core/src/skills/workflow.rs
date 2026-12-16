@@ -8,13 +8,13 @@ use crate::skill_graph::schema::{LogicGraph, SkillEdge, LOGIC_FILE};
 use crate::skill_graph::{Category, LinkClass};
 use crate::skills::{reading, SkillCatalog};
 use crate::taskledger::map::{cells, derive_category, is_rule, plain, skill_category};
+use crate::taskledger::model::HeldReason;
 use crate::taskledger::tasks::Task;
 
 pub const WORKFLOW_FILE: &str = "references/workflow.md";
 pub const REPO_CHECK: &str = "{repo_check}";
 const VERSION_PREFIX: &str = "<!-- horch-workflow:";
 const VERSION: &str = "1";
-const GATE_PREFIX: &str = "gate: ";
 const MAX_TITLE: usize = 80;
 const MAX_SKILLS: usize = 3;
 const REQUIRED: [&str; 11] = [
@@ -924,7 +924,7 @@ fn task_state(t: &Task) -> String {
     let gated = t
         .held_reason
         .as_deref()
-        .is_some_and(|r| r.starts_with(GATE_PREFIX));
+        .is_some_and(|r| r.starts_with(HeldReason::GATE_PREFIX));
     match t.status.as_str() {
         "done" => "completed".into(),
         "running" | "landing" => "active".into(),
