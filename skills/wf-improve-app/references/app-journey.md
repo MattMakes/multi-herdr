@@ -59,7 +59,7 @@ Writes: each issue as a row under `## UX Audit Findings` of `docs/DESIGN.md`, an
 Method:
 
 - Treat every user mistake as a flaw in the design, not in the user.
-- Look at onboarding, the main action and every destructive action. Check for: unclear cues about what a control does; spots where a limit can rule the mistake out (a date picker in place of a typed date, a submit button that stays off until the input is valid); feedback that is missing or slower than 0.1 s (Jakob Nielsen's response-time limits); system state the user cannot see.
+- Look at onboarding, the main action and every destructive action. Check for: unclear cues about what a control does; spots where a limit can rule the mistake out (a date picker in place of a typed date, an input that accepts only valid characters); input errors that a keyboard or screen-reader user cannot find, or that are not shown next to their field and announced; feedback that is missing or slower than 0.1 s (Jakob Nielsen's response-time limits); system state the user cannot see.
 - Tell slips (right goal, wrong action) apart from mistakes (wrong goal). Slips need guards. Mistakes need clearer models.
 - Prefer undo to a confirmation dialog.
 - Rewrite each error message so it explains what happened and how to recover, with no blame.
@@ -126,9 +126,10 @@ Writes: `docs/POSITIONING.md` `## Key Messages`. Each change becomes a backlog r
 
 Method:
 
-- Round trips cost the most. Aim for the "good" field values of Google's Core Web Vitals: INP under 200 ms, LCP under 2.5 s, CLS under 0.1.
-- Typical fixes: break up long tasks, defer script that is not needed at first, preload or raise the priority of the hero element, give media fixed dimensions so space is reserved.
-- Where delay remains, hide it with skeleton placeholders and optimistic updates.
+- Browser screens: measure field data at the 75th percentile, per device type. Aim for the "good" values of Google's Core Web Vitals: INP at or under 200 ms, LCP at or under 2.5 s, CLS at or under 0.1.
+- Native screens: measure with the platform's profiler the cold start time, the time from tap to response on the slow screens, and dropped frames or hangs. Set each target from the baseline.
+- Typical browser fixes: break up long tasks, defer script that is not needed at first, preload or raise the priority of the hero element, give media fixed dimensions so space is reserved.
+- Where delay remains, show skeleton placeholders. Show an optimistic result only where a failed save can be rolled back; on failure, undo the shown result, show the error and offer a retry.
 
 Decision points: what to measure first; confirm the targets.
 
@@ -152,11 +153,15 @@ Writes: ranked rows in `docs/PRODUCT.md` `## Outcome Roadmap`. Hidden-surface fi
 
 ## Closing checks
 
+Run a check only when its stages are `done`:
+
 - `docs/CUSTOMER.md` holds the goal sentence, the 3 sides and the alternatives.
 - `docs/DESIGN.md` holds the audit rows of every stage that ran.
-- `docs/POSITIONING.md` holds the message rows of stages 6 and 7.
+- `docs/POSITIONING.md` holds the message rows of stage 6 and of stage 7.
 - `docs/EXPERIMENTS.md` holds a backlog row with a success metric for every change that ships.
 - `docs/PRODUCT.md` holds the roadmap rows of stage 9.
+
+For each skipped or deferred stage, write in the closing note that its output is absent and which part of the product the final verdict did not judge. If stage 9 did not run, the journey closes with no verdict.
 
 ## Next focus options
 

@@ -46,7 +46,7 @@ Writes: `## UX Audit Findings`, the backlog with activation rate as the metric.
 
 Condition: the app is text-heavy (articles, documents, long messages).
 
-Method: body text at least 16 px (unsourced rule of thumb), line length 45 to 75 characters (Bringhurst), line spacing at least 1.5 and contrast of 4.5:1 or more (WCAG 2.1 success criteria 1.4.12 and 1.4.3), and user control over text size.
+Method: choose readable defaults: body text at least 16 px (unsourced rule of thumb), line length 45 to 75 characters (Bringhurst), and contrast of 4.5:1 or more (WCAG 2.1 success criterion 1.4.3). Give users control over text size. Then test WCAG 2.1 success criterion 1.4.12 apart from the defaults: apply all of its text-spacing overrides together (line height 1.5, paragraph spacing 2, letter spacing 0.12 and word spacing 0.16 times the font size), and confirm that no text is clipped and no control is hidden or lost.
 
 Decision point: which reading screens to change first.
 
