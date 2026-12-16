@@ -35,7 +35,7 @@ Not every fault is recoverable by retry or failover. Silent data corruption need
 
 ## Calling remote services
 
-- **Retries**: only for transient errors. Cap attempts, for example at 3. Use exponential backoff (delay doubles each try) up to a ceiling such as 30 seconds, plus random jitter so clients do not retry in lockstep. Trade-off: added latency on the failure path.
+- **Retries**: only for transient errors, and only when a repeat is safe. Before retrying a write, make it idempotent or send a request id that the receiver records with the effect, because a timeout does not show whether the first attempt was applied. Cap attempts, for example at 3. Use exponential backoff (delay doubles each try) up to a ceiling such as 30 seconds, plus random jitter so clients do not retry in lockstep. Trade-off: added latency on the failure path.
 - **Circuit breaker**: closed while healthy; opens and fails calls instantly once the error rate passes a threshold; after a cool-down, half-opens to let a few trial calls decide whether to close. Trade-off: some calls fail fast that might have succeeded.
 - **Bulkheads**: a separate pool of connections or workers per dependency, so one slow dependency cannot exhaust all workers.
 - **Health endpoint**: reports each dependency's status so load balancers can steer traffic away from a sick instance.
