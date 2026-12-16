@@ -78,7 +78,13 @@ pub fn spool_long(
     to: &str,
     message: &str,
 ) -> Result<PathBuf> {
-    match spool(&spool_dir(state_root, workspace), workspace, from, to, message) {
+    match spool(
+        &spool_dir(state_root, workspace),
+        workspace,
+        from,
+        to,
+        message,
+    ) {
         Err(error) if write_denied(&error) => spool(
             &mail_spool_dir(state_root, workspace),
             workspace,
@@ -99,10 +105,20 @@ fn write_denied(error: &anyhow::Error) -> bool {
 }
 
 #[cfg(unix)]
-pub fn read_spooled_in(state_root: &Path, workspace: &str, role: &str, name: &str) -> Result<String> {
+pub fn read_spooled_in(
+    state_root: &Path,
+    workspace: &str,
+    role: &str,
+    name: &str,
+) -> Result<String> {
     read_spooled(&spool_dir(state_root, workspace), workspace, role, name).or_else(|error| {
-        read_spooled(&mail_spool_dir(state_root, workspace), workspace, role, name)
-            .map_err(|_| error)
+        read_spooled(
+            &mail_spool_dir(state_root, workspace),
+            workspace,
+            role,
+            name,
+        )
+        .map_err(|_| error)
     })
 }
 
@@ -114,7 +130,13 @@ pub fn full_text(state_root: &Path, workspace: &str, role: &str, line: &str) -> 
         return None;
     }
     let name = path.file_name()?.to_str()?;
-    read_spooled(&mail_spool_dir(state_root, workspace), workspace, role, name).ok()
+    read_spooled(
+        &mail_spool_dir(state_root, workspace),
+        workspace,
+        role,
+        name,
+    )
+    .ok()
 }
 
 #[cfg(not(unix))]
@@ -490,7 +512,10 @@ mod tests {
     fn a_spool_that_denies_the_write_moves_the_long_message_to_the_mail_folder() {
         let s = LockedSpool::new();
         let path = s.send("orchestrator", "[opus-1] the whole text");
-        assert_eq!(path.parent(), Some(mail_spool_dir(s.root(), "w1").as_path()));
+        assert_eq!(
+            path.parent(),
+            Some(mail_spool_dir(s.root(), "w1").as_path())
+        );
         assert!(path.starts_with(s.root().join("mail").join("w1")));
         assert!(std::fs::read_to_string(&path)
             .unwrap()
@@ -538,7 +563,10 @@ mod tests {
         );
         assert_eq!(full_text(s.root(), "w1", "sonnet-1", &line), None);
         assert_eq!(full_text(s.root(), "w2", "orchestrator", &line), None);
-        assert_eq!(full_text(s.root(), "w1", "orchestrator", "[opus-1] hi"), None);
+        assert_eq!(
+            full_text(s.root(), "w1", "orchestrator", "[opus-1] hi"),
+            None
+        );
     }
 
     #[cfg(unix)]
