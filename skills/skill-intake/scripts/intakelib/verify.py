@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import domain, evidence, handoff, opaque, overlap, sandbox, scan, schema, sweep, targets, task, triage
@@ -98,25 +99,27 @@ def read_report(t: task.Task, path: Path, role: str) -> tuple[dict | None, str |
         doc = task.read_json(path)
     except ValueError:
         return None, f"{label} is not JSON"
+    problem = report_problem(doc, role)
+    return (None, label + problem) if problem else (doc, None)
+
+
+def report_problem(doc, role: str) -> str | None:
+    """Why `doc` is not a valid report of `role`, as a suffix of its label, or None."""
     errors = schema.validate(doc, schema.load_schema("report"))
     if errors:
-        return None, f"{label}: " + evidence.escape(errors[0])
-    if doc["role"] != role:
-        return None, f"{label} is not a {role} report"
-    return doc, None
+        return ": " + evidence.escape(errors[0])
+    return None if doc["role"] == role else f" is not a {role} report"
+
+
+def report_label(path: Path, role: str) -> str:
+    """The skill name of a per-skill report file, '' for the single file."""
+    return path.stem if path.parent.name == REPORTS[role][0] else ""
 
 
 def load_reports(t: task.Task, role: str) -> tuple[dict[str, dict], list[str]]:
-    """({label: report}, problems) of every report file of `role`. The label of a
-    per-skill file is its skill name, of the single file ''."""
-    docs, problems = {}, []
-    for path in report_paths(t, role):
-        doc, problem = read_report(t, path, role)
-        if problem:
-            problems.append(problem)
-        else:
-            docs[path.stem if path.parent.name == REPORTS[role][0] else ""] = doc
-    return docs, problems
+    """({label: report}, problems) of every report file of `role` (report_label)."""
+    read = [(report_label(p, role), *read_report(t, p, role)) for p in report_paths(t, role)]
+    return {label: doc for label, doc, _ in read if doc}, [problem for _, _, problem in read if problem]
 
 
 def load_reviews(t: task.Task) -> tuple[dict[str, dict], list[str]]:
@@ -139,12 +142,17 @@ def passed_items(reviews: dict[str, dict], reports: dict[str, dict]) -> set[tupl
     counts only for the specs that the writer report of its skill claims."""
     passed = set()
     for label, review in reviews.items():
-        if label and label not in reports:
-            continue
-        mine = set(reports[label]["spec_ids"]) if label else None
-        passed |= {(v["spec_id"], v["item"]) for v in review.get("verdicts", [])
-                   if v["result"] == "pass" and (mine is None or v["spec_id"] in mine)}
+        if not label:
+            passed |= review_passes(review, None)
+        elif label in reports:
+            passed |= review_passes(review, set(reports[label]["spec_ids"]))
     return passed
+
+
+def review_passes(review: dict, specs: set[str] | None) -> set[tuple[str, str]]:
+    """The pass verdicts of 1 review, only for `specs` when it is not None."""
+    return {(v["spec_id"], v["item"]) for v in review.get("verdicts", [])
+            if v["result"] == "pass" and (specs is None or v["spec_id"] in specs)}
 
 
 def out_skills(out: Path) -> list[str]:
@@ -188,20 +196,46 @@ def _claim_folder(label: str, folders: set[str], owners: dict[str, str]) -> tupl
 
 def _claim_specs(label: str, ids: list[str], by_id: dict[str, dict], owners: dict[str, str]) -> list[str]:
     """Record `label` as the owner of each of its spec ids; the problems of its claim."""
-    shown = evidence.escape(label)
-    problems = []
-    for i in ids:
-        if i not in by_id:
-            problems.append(f"K/reports/{shown}.json names spec {evidence.escape(i)}, which is not handed off")
-        elif i in owners:
-            problems.append(f"K/reports/{evidence.escape(owners[i])}.json and K/reports/{shown}.json "
-                            f"both claim spec {evidence.escape(i)}")
-        else:
-            owners[i] = label
+    problems = [p for i in ids if (p := _claim_spec(label, i, by_id, owners))]
     names = sorted({by_id[i]["skill"]["name"] for i in ids if i in by_id})
     if len(names) > 1:
-        problems.append(f"K/reports/{shown}.json claims the specs of {len(names)} skills: {', '.join(names)}")
+        problems.append(f"K/reports/{evidence.escape(label)}.json claims the specs of {len(names)} skills: "
+                        + ", ".join(names))
     return problems
+
+
+def _claim_spec(label: str, spec_id: str, by_id: dict[str, dict], owners: dict[str, str]) -> str | None:
+    """Record `label` as the owner of `spec_id`, or return why it cannot own it."""
+    shown = evidence.escape(label)
+    if spec_id not in by_id:
+        return f"K/reports/{shown}.json names spec {evidence.escape(spec_id)}, which is not handed off"
+    if spec_id in owners:
+        return (f"K/reports/{evidence.escape(owners[spec_id])}.json and K/reports/{shown}.json "
+                f"both claim spec {evidence.escape(spec_id)}")
+    owners[spec_id] = label
+    return None
+
+
+@dataclass
+class Claims:
+    """The claims of the per-skill writer reports, built 1 report at a time."""
+    by_id: dict[str, dict]
+    specs: dict[str, str] = field(default_factory=dict)
+    folders: dict[str, str] = field(default_factory=dict)
+    mapped: dict[str, list[dict]] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+
+    def add(self, t: task.Task, label: str, rep: dict) -> None:
+        folder, bad = _claim_folder(label, report_folders(t, rep), self.folders)
+        self.problems += bad + _claim_specs(label, rep["spec_ids"], self.by_id, self.specs)
+        if folder:
+            mine = [self.by_id[i] for i in rep["spec_ids"] if self.specs.get(i) == label]
+            self.mapped.setdefault(folder, []).extend(mine)
+
+    def unclaimed(self, folders: list[str]) -> list[str]:
+        problems = [f"spec {i} is claimed by no writer report" for i in sorted(self.by_id) if i not in self.specs]
+        return problems + [f"output {evidence.escape(f)} is claimed by no writer report"
+                           for f in folders if f not in self.folders]
 
 
 def per_skill_map(t: task.Task, reports: dict[str, dict], specs: list[dict],
@@ -209,53 +243,60 @@ def per_skill_map(t: task.Task, reports: dict[str, dict], specs: list[dict],
     """(output folder -> its specs, problems) from the K/reports/<skill>.json files.
     Each report claims 1 folder, its own skill name. 2 reports that claim 1 spec or
     1 folder fail, and so does a spec or a folder that no report claims."""
-    by_id = {s["spec_id"]: s for s in specs}
-    spec_owner: dict[str, str] = {}
-    folder_owner: dict[str, str] = {}
-    mapped: dict[str, list[dict]] = {}
-    problems = []
+    claims = Claims({s["spec_id"]: s for s in specs})
     for label, rep in sorted(reports.items()):
-        folder, bad = _claim_folder(label, report_folders(t, rep), folder_owner)
-        problems += bad + _claim_specs(label, rep["spec_ids"], by_id, spec_owner)
-        if folder:
-            mapped.setdefault(folder, []).extend(by_id[i] for i in rep["spec_ids"] if spec_owner.get(i) == label)
-    problems += [f"spec {i} is claimed by no writer report" for i in sorted(by_id) if i not in spec_owner]
-    problems += [f"output {evidence.escape(f)} is claimed by no writer report" for f in folders if f not in folder_owner]
-    return {k: v for k, v in mapped.items() if v}, problems
+        claims.add(t, label, rep)
+    return {k: v for k, v in claims.mapped.items() if v}, claims.problems + claims.unclaimed(folders)
+
+
+def by_skill_name(specs: list[dict]) -> dict[str, list[dict]]:
+    by_name: dict[str, list[dict]] = {}
+    for s in specs:
+        by_name.setdefault(s["skill"]["name"], []).append(s)
+    return by_name
+
+
+def _single_problems(folder: str, ids: list[str], specs: list[dict], folders: list[str]) -> list[str]:
+    """Why the single K/report.json cannot map its specs to `folder`."""
+    by_id, shown = {s["spec_id"]: s for s in specs}, evidence.escape(folder)
+    problems = [f"K/report.json names spec {evidence.escape(i)}, which is not handed off" for i in ids if i not in by_id]
+    names = sorted({by_id[i]["skill"]["name"] for i in ids if i in by_id})
+    if len(names) > 1:
+        problems.append(f"output {shown} claims the specs of {len(names)} skills: {', '.join(names)}")
+    problems += [f"skill {n} has its own output folder, and K/report.json maps its specs to {shown}"
+                 for n in names if n != folder and n in folders]
+    return problems + [f"output {shown} is the skill name of {s['spec_id']}, which K/report.json does not name"
+                       for s in by_skill_name(specs).get(folder, []) if s["spec_id"] not in ids]
+
+
+def _moved(specs: list[dict], ids: list[str], folder: str) -> dict[str, list[dict]]:
+    """Each spec in the folder of its skill name, except `ids`, which go to `folder`."""
+    mapped = {name: [s for s in group if s["spec_id"] not in ids] for name, group in by_skill_name(specs).items()}
+    mapped[folder] = mapped.get(folder, []) + [s for s in specs if s["spec_id"] in ids]
+    return {k: v for k, v in mapped.items() if v}
+
+
+def single_map(t: task.Task, reports: dict[str, dict], specs: list[dict],
+               folders: list[str]) -> tuple[dict[str, list[dict]], list[str]]:
+    """A spec maps to the folder of its skill name, unless K/report.json names
+    exactly 1 output folder: then its spec_ids map to that folder (the writer
+    brief can force a new name). The record fails when it names a spec not
+    handed off, specs of 2 skills, a skill that has its own output folder, or a
+    folder another spec is named for."""
+    ids, claimed = writer_record(reports, t)
+    if not ids or len(claimed) != 1:
+        return by_skill_name(specs), []
+    (folder,) = claimed
+    problems = _single_problems(folder, ids, specs, folders)
+    return (by_skill_name(specs), problems) if problems else (_moved(specs, ids, folder), [])
 
 
 def spec_map(t: task.Task, specs: list[dict], folders: list[str],
              reports: dict[str, dict]) -> tuple[dict[str, list[dict]], list[str]]:
-    """(output folder -> its specs, problems). With per-skill writer reports,
-    per_skill_map decides. Else a spec maps to the folder of its
-    skill name, unless K/report.json names exactly 1 output folder: then its
-    spec_ids map to that folder (the writer brief can force a new name). The
-    record fails when it names a spec not handed off, specs of 2 skills, a
-    skill that has its own output folder, or a folder another spec is named for."""
-    if any(reports):
-        return per_skill_map(t, reports, specs, folders)
-    by_name: dict[str, list[dict]] = {}
-    for s in specs:
-        by_name.setdefault(s["skill"]["name"], []).append(s)
-    ids, claimed = writer_record(reports, t)
-    if not ids or len(claimed) != 1:
-        return by_name, []
-    (folder,) = claimed
-    by_id = {s["spec_id"]: s for s in specs}
-    problems = [f"K/report.json names spec {evidence.escape(i)}, which is not handed off" for i in ids if i not in by_id]
-    mine = [by_id[i] for i in ids if i in by_id]
-    names = sorted({s["skill"]["name"] for s in mine})
-    if len(names) > 1:
-        problems.append(f"output {evidence.escape(folder)} claims the specs of {len(names)} skills: {', '.join(names)}")
-    problems += [f"skill {n} has its own output folder, and K/report.json maps its specs to {evidence.escape(folder)}"
-                 for n in names if n != folder and n in folders]
-    problems += [f"output {evidence.escape(folder)} is the skill name of {s['spec_id']}, which K/report.json does not name"
-                 for s in by_name.get(folder, []) if s["spec_id"] not in ids]
-    if problems:
-        return by_name, problems
-    mapped = {name: [s for s in group if s["spec_id"] not in ids] for name, group in by_name.items()}
-    mapped[folder] = mapped.get(folder, []) + mine
-    return {k: v for k, v in mapped.items() if v}, []
+    """(output folder -> its specs, problems): per_skill_map with per-skill writer
+    reports, else single_map."""
+    mapper = per_skill_map if any(reports) else single_map
+    return mapper(t, reports, specs, folders)
 
 
 def touches(out: Path, skill: str) -> bool:
@@ -491,24 +532,27 @@ def script_status(t: task.Task, scripts: list[str], box: str | None) -> list[dic
     log = t.k / "verify-log" / "log.json"
     runs = task.read_json(log)["runs"] if log.is_file() else []
     out = str(task.resolve(t.k / "out"))
-    rows = []
-    for rel in scripts:
-        mine = [r["status"] for r in runs if covers(r["argv"], rel, out)]
-        if "pass" in mine:
-            status, why = "pass", ""
-        elif "fail" in mine:
-            status, why = "fail", "its test run failed"
-        elif mine:
-            status, why = "unverified", "its test ran without a sandbox"
-        elif box is None:
-            status, why = "unverified", "no usable sandbox on this host"
-        else:
-            status, why = "fail", "no test run through intake cr verify"
-        row = {"path": evidence.escape(rel), "status": status}
-        if why:
-            row["why"] = why
-        rows.append(row)
-    return rows
+    return [script_row(rel, [r["status"] for r in runs if covers(r["argv"], rel, out)], box) for rel in scripts]
+
+
+def script_verdict(statuses: list[str], box: str | None) -> tuple[str, str]:
+    """(status, why) of 1 script from the statuses of the logged runs that cover it.
+    The log decides; the sandbox of this host matters only when no run covers it."""
+    if "pass" in statuses:
+        return "pass", ""
+    if "fail" in statuses:
+        return "fail", "its test run failed"
+    if statuses:
+        return "unverified", "its test ran without a sandbox"
+    if box is None:
+        return "unverified", "no usable sandbox on this host"
+    return "fail", "no test run through intake cr verify"
+
+
+def script_row(rel: str, statuses: list[str], box: str | None) -> dict:
+    status, why = script_verdict(statuses, box)
+    row = {"path": evidence.escape(rel), "status": status}
+    return {**row, "why": why} if why else row
 
 
 def target_rules(t: task.Task, target: str) -> tuple[dict | None, str]:
@@ -550,24 +594,241 @@ def persona_check(t: task.Task, src: Path, reviews: dict[str, dict]) -> tuple[di
         return None
     data = p.read_bytes()
     text = sweep.as_text(data)
-    fails, hits, overlaps = [], [], []
-    if text is None:
-        fails.append("K/persona.md is not text")
-    else:
-        hits = [{"rule": h["rule"], "severity": h["severity"], "line": h["line"]} for h in persona_hits(text)]
-        fails += [f"{h['rule']} {h['severity']} at line {h['line']}" for h in hits if h["severity"] in PERSONA_FAIL]
-        overlaps = overlap_hits(src, [], [("K/persona.md", text)])
-        fails += sorted({f"shares {h['kind']} text with {h['source']}" for h in overlaps})
-        bodies = len(BODY_START.findall(text))
-        if bodies > 1:
-            fails.append(f"K/persona.md holds {bodies} teammate bodies, not 1")
-    verdicts = [v["result"] for r in reviews.values() for v in r.get("verdicts", []) if v["item"] == "persona"]
-    if not verdicts:
-        fails.append("no reviewer persona verdict")
-    elif any(r != "pass" for r in verdicts):
-        fails.append("a reviewer persona verdict is not pass")
+    fails, hits, overlaps = persona_text(src, text) if text is not None else (["K/persona.md is not text"], [], [])
+    fails += persona_verdict_fails(reviews)
     record = {"sha256": hashlib.sha256(data).hexdigest(), "hits": hits, "overlap": overlaps}
     return _check("persona", not fails, _join(fails)), record
+
+
+def persona_text(src: Path, text: str) -> tuple[list[str], list[dict], list[dict]]:
+    """(fails, hits, overlaps) of the persona text: scanner hits, source overlap
+    and the count of teammate bodies."""
+    hits = [{"rule": h["rule"], "severity": h["severity"], "line": h["line"]} for h in persona_hits(text)]
+    fails = [f"{h['rule']} {h['severity']} at line {h['line']}" for h in hits if h["severity"] in PERSONA_FAIL]
+    overlaps = overlap_hits(src, [], [("K/persona.md", text)])
+    fails += sorted({f"shares {h['kind']} text with {h['source']}" for h in overlaps})
+    bodies = len(BODY_START.findall(text))
+    return fails + ([f"K/persona.md holds {bodies} teammate bodies, not 1"] if bodies > 1 else []), hits, overlaps
+
+
+def persona_verdict_fails(reviews: dict[str, dict]) -> list[str]:
+    verdicts = [v["result"] for r in reviews.values() for v in r.get("verdicts", []) if v["item"] == "persona"]
+    if not verdicts:
+        return ["no reviewer persona verdict"]
+    return ["a reviewer persona verdict is not pass"] if any(r != "pass" for r in verdicts) else []
+
+
+@dataclass
+class RoleReports:
+    """The writer reports and reviews of a task, with what GATE 2 reads from them."""
+    reports: dict[str, dict]
+    reviews: dict[str, dict]
+    map_problems: list[str]
+    review_problems: list[str]
+    passed: set[tuple[str, str]]
+
+
+def role_reports(t: task.Task) -> RoleReports:
+    """A broken per-skill writer report fails the spec map. A broken single
+    K/report.json is ignored there: the specs then map by skill name."""
+    reports, report_problems = load_reports(t, "writer")
+    reviews, review_problems = load_reviews(t)
+    per_skill = any(p.parent.name == "reports" for p in report_paths(t, "writer"))
+    return RoleReports(reports, reviews, report_problems if per_skill else [],
+                       review_problems + pairing_problems(reports, reviews), passed_items(reviews, reports))
+
+
+@dataclass
+class Gate:
+    """The inputs of 1 verify run, the results each check adds, and the check rows in order."""
+    t: task.Task
+    target: str
+    budget_exempt: dict[str, str]
+    roles: RoleReports
+    removed: list
+    out_files: list[tuple[str, bytes]]
+    specs: list[dict]
+    findings: list[dict]
+    entries: dict[str, dict]
+    checks: list[dict] = field(default_factory=list)
+    by_skill: dict[str, list[dict]] = field(default_factory=dict)
+    rs: dict = field(default_factory=dict)
+    items: dict[str, dict] = field(default_factory=dict)
+    rows: list[dict] = field(default_factory=list)
+    out_texts: list[tuple[str, str]] = field(default_factory=list)
+    overlaps: list[dict] = field(default_factory=list)
+    scripts: list[dict] = field(default_factory=list)
+    flags: list = field(default_factory=list)
+    persona: tuple[dict, dict] | None = None
+
+    @property
+    def out(self) -> Path:
+        return self.t.k / "out"
+
+    @property
+    def src(self) -> Path:
+        return self.t.c / "quarantine" / "src"
+
+    def add(self, name: str, ok: bool | str, detail: str = "") -> None:
+        self.checks.append(_check(name, ok, detail))
+
+
+def open_gate(t: task.Task, target: str, budget_exempt: dict[str, str]) -> Gate:
+    out = t.k / "out"
+    removed = targets.drop_harness_folder(out)
+    files = [(rel, p.read_bytes()) for rel, p in sweep.walk(out)] if out.is_dir() else []
+    entries = {e["finding"]: e for e in task.read_json(t.c / "mitigation.json")["entries"]}
+    return Gate(t, target, budget_exempt, role_reports(t), removed, files, load_specs(t),
+                task.read_json(t.c / "sweep" / "findings.json")["findings"], entries)
+
+
+def check_spec_map(g: Gate) -> None:
+    g.by_skill, problems = spec_map(g.t, g.specs, out_skills(g.out), g.roles.reports)
+    problems = g.roles.map_problems + problems
+    g.add("spec-map", not problems, _join(problems))
+
+
+def check_resweep(g: Gate) -> None:
+    g.rs = resweep(g.out, g.by_skill, g.roles.passed)
+    severe = [h for h in g.rs["new"] if h["severity"] in SEVERE]
+    g.add("resweep", not severe, _join([f"{h['rule']} {h['severity']} in {h['file']}:{h['line']}" for h in severe]))
+
+
+def fired_rules(by_skill: dict[str, list[dict]], new_hits: list[dict]) -> set[tuple[str, str]]:
+    """(skill name, rule) of each new hit, under its output folder and each source skill name it maps to."""
+    names = {folder: {s["skill"]["name"] for s in group} for folder, group in by_skill.items()}
+    return {(name, h["rule"]) for h in new_hits for name in {h["skill"]} | names.get(h["skill"], set())}
+
+
+def artifact_presence(g: Gate, f: dict) -> list[str]:
+    """What of the opaque artifact of finding `f` is in the output."""
+    rec = g.t.c / "sweep" / "opaque" / f"{f.get('scan_id')}.json"
+    if not rec.is_file():
+        return ["no opaque record"]
+    return opaque_present(g.out_files, artifact_marks(g.src, task.read_json(rec)))
+
+
+def finding_row(f: dict, status: str, why: str) -> dict:
+    return {"finding": f["id"], "rule": f["rule"], "severity": f["severity"], "skill": f["skill"],
+            "status": status, "why": why}
+
+
+def check_findings(g: Gate) -> None:
+    g.items = r_items(g.specs, g.roles.passed)
+    fired = fired_rules(g.by_skill, g.rs["new"])
+    present = {f["id"]: artifact_presence(g, f) for f in g.findings if f["rule"].startswith("OPQ-")}
+    g.rows = [finding_row(f, *close(f, g.entries[f["id"]], fired, present, g.items)) for f in g.findings]
+    severe = [r["finding"] for r in g.rows if r["status"] == "unresolved" and r["severity"] in SEVERE]
+    g.add("findings", not severe, ("unresolved: " + _join(severe)) if severe else "")
+
+
+def check_handoff(g: Gate) -> None:
+    integrity = handoff.verify_package(g.t)
+    g.add("handoff-integrity", not integrity, _join(integrity))
+
+
+def check_overlap(g: Gate) -> None:
+    g.out_texts = [(rel, text) for rel, data in g.out_files if (text := sweep.as_text(data)) is not None]
+    g.overlaps = overlap_hits(g.src, g.specs, g.out_texts)
+    g.add("overlap", not g.overlaps, _join(
+        sorted({f"{h['file']} shares {h['kind']} text with {h['source']}" for h in g.overlaps})))
+
+
+def unpassed(specs: list[dict], passed: set[tuple[str, str]]) -> list[str]:
+    """<spec id>/<item> of each requirement without a pass verdict."""
+    missing = []
+    for s in specs:
+        wanted = [b["id"] for b in s["behaviors"]] + [i["id"] for i in s.get("replace_or_remove", [])]
+        missing += [f"{s['spec_id']}/{i}" for i in wanted if (s["spec_id"], i) not in passed]
+    return missing if specs else ["no handed-off spec"]
+
+
+def without_item(entries: dict[str, dict], items: dict[str, dict]) -> list[str]:
+    """Each SUP or OPQ entry to replace or remove that no spec has a replace_or_remove item for."""
+    return [f"{e['finding']}: no replace_or_remove item" for e in entries.values()
+            if e["finding"].split("-", 1)[0] in ("SUP", "OPQ") and e["disposition"] in ("replace", "remove")
+            and e["finding"] not in items]
+
+
+def check_coverage(g: Gate) -> None:
+    missing = g.roles.review_problems + unpassed(g.specs, g.roles.passed) + without_item(g.entries, g.items)
+    g.add("review-coverage", not missing, _join(missing))
+
+
+def check_scripts(g: Gate) -> None:
+    g.scripts = script_status(g.t, scripts_of(g.out, g.target), sandbox.kind())
+    failed = [f"{s['path']}: fail" for s in g.scripts if s["status"] == "fail"]
+    unverified = [f"{s['path']}: unverified" for s in g.scripts if s["status"] == "unverified"]
+    g.add("scripts", "fail" if failed else ("unverified" if unverified else "pass"), _join(failed + unverified))
+
+
+def rule_failures(g: Gate, rules: dict) -> tuple[list[str], list]:
+    """(fails, flags) of the target rules over K/out."""
+    skills = out_skills(g.out)
+    fails = [] if skills else ["K/out holds no skill folder"]
+    fails += [f"{evidence.escape(rel)}: file outside a skill folder" for rel, _ in g.out_files if "/" not in rel]
+    flags = []
+    for name in skills:
+        skill_fails, skill_flags = targets.check_skill(g.out / name, rules, g.budget_exempt.get(name))
+        fails += skill_fails
+        flags += skill_flags
+    return fails, flags
+
+
+def check_target_rules(g: Gate) -> None:
+    rules, why = target_rules(g.t, g.target)
+    fails, g.flags = rule_failures(g, rules) if rules else ([], [])
+    fails = ([why] if why else []) + fails
+    g.add("target-rules", not fails, _join(fails))
+
+
+def check_incidents(g: Gate) -> None:
+    found = [inc["incident_id"] for p in sorted(handoff.incidents_dir(g.t).glob("inc-*.json"))
+             if domain.CHECK in (inc := task.read_json(p)).get("checks", [])]
+    g.add("domain-snapshot", not found, _join(found))
+
+
+def check_persona(g: Gate) -> None:
+    g.persona = persona_check(g.t, g.src, g.roles.reviews)
+    if g.persona:
+        g.checks.append(g.persona[0])
+
+
+CHECKS = (check_spec_map, check_resweep, check_findings, check_handoff, check_overlap, check_coverage,
+          check_scripts, check_target_rules, check_incidents, check_persona)
+
+
+def listed(g: Gate) -> dict:
+    """The medium (or lower) unresolved findings and new hits, which do not abort."""
+    return {"unresolved": [r["finding"] for r in g.rows if r["status"] == "unresolved" and r["severity"] not in SEVERE],
+            "new_hits": [h["id"] for h in g.rs["new"] if h["severity"] not in SEVERE]}
+
+
+def result_doc(g: Gate, gate: str) -> dict:
+    return {
+        "task_id": g.t.id, "target": g.target, "gate": gate,
+        "reasons": [f"{ch['check']}: {ch.get('detail', 'failed')}" for ch in g.checks if ch["result"] == "fail"],
+        "findings": g.rows, "checks": g.checks, "scripts": g.scripts,
+        "accepted": g.rs["accepted"], "new_hits": g.rs["new"], "listed": listed(g),
+        "overlap": g.overlaps, "flags": g.flags,
+        "budget_exempt": {k: evidence.escape(v) for k, v in sorted(g.budget_exempt.items())},
+        "spec_map": {k: [s["spec_id"] for s in v] for k, v in sorted(g.by_skill.items())},
+        "removed": g.removed,
+        "files": {rel: hashlib.sha256(data).hexdigest() for rel, data in g.out_files},
+        "persona": g.persona[1] if g.persona else None,
+    }
+
+
+def close_gate(g: Gate) -> dict:
+    """Write C/verify.json, K/fixes.json and the gate2 result. Returns verify.json."""
+    gate = ABORT if any(ch["result"] == "fail" for ch in g.checks) else PASS
+    doc = result_doc(g, gate)
+    task.write_json(g.t.c / "verify.json", doc)
+    sizes = {rel: text.count("\n") + 1 for rel, text in g.out_texts}
+    task.write_json(g.t.k / FIXES, fix_list(g.rs["new"], g.overlaps, doc["persona"], sizes))
+    g.t.manifest["gate2"] = gate
+    task.set_phase(g.t, "verified" if gate == PASS else "aborted-gate-2")
+    return doc
 
 
 def run(t: task.Task, target: str, budget_exempt: dict[str, str]) -> dict:
@@ -575,117 +836,7 @@ def run(t: task.Task, target: str, budget_exempt: dict[str, str]) -> dict:
     triage.require_gate1_pass(t)
     if target not in targets.TARGETS:
         raise task.TaskError(f"unknown target {target!r}; known: {', '.join(targets.TARGETS)}")
-    c, out, src = t.c, t.k / "out", t.c / "quarantine" / "src"
-    findings = task.read_json(c / "sweep" / "findings.json")["findings"]
-    entries = {e["finding"]: e for e in task.read_json(c / "mitigation.json")["entries"]}
-    specs = load_specs(t)
-    reports, report_problems = load_reports(t, "writer")
-    reviews, review_problems = load_reviews(t)
-    review_problems += pairing_problems(reports, reviews)
-    passed = passed_items(reviews, reports)
-    removed = targets.drop_harness_folder(out)
-    out_files = [(rel, p.read_bytes()) for rel, p in sweep.walk(out)] if out.is_dir() else []
-    checks = []
-
-    by_skill, map_problems = spec_map(t, specs, out_skills(out), reports)
-    if any(p.parent.name == "reports" for p in report_paths(t, "writer")):
-        map_problems = report_problems + map_problems
-    checks.append(_check("spec-map", not map_problems, _join(map_problems)))
-    rs = resweep(out, by_skill, passed)
-    severe_new = [h for h in rs["new"] if h["severity"] in SEVERE]
-    checks.append(_check("resweep", not severe_new, _join(
-        [f"{h['rule']} {h['severity']} in {h['file']}:{h['line']}" for h in severe_new])))
-
-    source_names = {folder: {s["skill"]["name"] for s in group} for folder, group in by_skill.items()}
-    fired = {(name, h["rule"]) for h in rs["new"] for name in {h["skill"]} | source_names.get(h["skill"], set())}
-    present = {}
-    for f in findings:
-        if f["rule"].startswith("OPQ-"):
-            rec_path = c / "sweep" / "opaque" / f"{f.get('scan_id')}.json"
-            if not rec_path.is_file():
-                present[f["id"]] = ["no opaque record"]
-                continue
-            present[f["id"]] = opaque_present(out_files, artifact_marks(src, task.read_json(rec_path)))
-    items = r_items(specs, passed)
-    rows = []
-    for f in findings:
-        status, why = close(f, entries[f["id"]], fired, present, items)
-        rows.append({"finding": f["id"], "rule": f["rule"], "severity": f["severity"], "skill": f["skill"],
-                     "status": status, "why": why})
-    severe_open = [r["finding"] for r in rows if r["status"] == "unresolved" and r["severity"] in SEVERE]
-    checks.append(_check("findings", not severe_open, ("unresolved: " + _join(severe_open)) if severe_open else ""))
-
-    integrity = handoff.verify_package(t)
-    checks.append(_check("handoff-integrity", not integrity, _join(integrity)))
-    out_texts = [(rel, text) for rel, data in out_files if (text := sweep.as_text(data)) is not None]
-    overlaps = overlap_hits(src, specs, out_texts)
-    checks.append(_check("overlap", not overlaps, _join(
-        sorted({f"{h['file']} shares {h['kind']} text with {h['source']}" for h in overlaps}))))
-
-    missing = list(review_problems)
-    for s in specs:
-        wanted = [b["id"] for b in s["behaviors"]] + [i["id"] for i in s.get("replace_or_remove", [])]
-        missing += [f"{s['spec_id']}/{i}" for i in wanted if (s["spec_id"], i) not in passed]
-    if not specs:
-        missing.append("no handed-off spec")
-    no_item = [e["finding"] for e in entries.values()
-               if e["finding"].split("-", 1)[0] in ("SUP", "OPQ") and e["disposition"] in ("replace", "remove")
-               and e["finding"] not in items]
-    missing += [f"{fid}: no replace_or_remove item" for fid in no_item]
-    checks.append(_check("review-coverage", not missing, _join(missing)))
-
-    box = sandbox.kind()
-    scripts = script_status(t, scripts_of(out, target), box)
-    failed = [s["path"] for s in scripts if s["status"] == "fail"]
-    unverified = [s["path"] for s in scripts if s["status"] == "unverified"]
-    result = "fail" if failed else ("unverified" if unverified else "pass")
-    checks.append(_check("scripts", result, _join([f"{p}: fail" for p in failed] + [f"{p}: unverified" for p in unverified])))
-
-    rules, why = target_rules(t, target)
-    rule_fails, flags = ([why] if why else []), []
-    if rules:
-        skills = out_skills(out)
-        if not skills:
-            rule_fails.append("K/out holds no skill folder")
-        loose = [rel for rel, _ in out_files if "/" not in rel]
-        rule_fails += [f"{evidence.escape(rel)}: file outside a skill folder" for rel in loose]
-        for name in skills:
-            fails, fl = targets.check_skill(out / name, rules, budget_exempt.get(name))
-            rule_fails += fails
-            flags += fl
-    checks.append(_check("target-rules", not rule_fails, _join(rule_fails)))
-
-    incidents = []
-    for p in sorted(handoff.incidents_dir(t).glob("inc-*.json")):
-        inc = task.read_json(p)
-        if domain.CHECK in inc.get("checks", []):
-            incidents.append(inc["incident_id"])
-    checks.append(_check("domain-snapshot", not incidents, _join(incidents)))
-
-    persona = persona_check(t, src, reviews)
-    if persona:
-        checks.append(persona[0])
-
-    gate = ABORT if any(ch["result"] == "fail" for ch in checks) else PASS
-    listed = [r["finding"] for r in rows if r["status"] == "unresolved" and r["severity"] not in SEVERE]
-    result_doc = {
-        "task_id": t.id, "target": target, "gate": gate,
-        "reasons": [f"{ch['check']}: {ch.get('detail', 'failed')}" for ch in checks if ch["result"] == "fail"],
-        "findings": rows, "checks": checks, "scripts": scripts,
-        "accepted": rs["accepted"],
-        "new_hits": rs["new"],
-        "listed": {"unresolved": listed, "new_hits": [h["id"] for h in rs["new"] if h["severity"] not in SEVERE]},
-        "overlap": overlaps,
-        "flags": flags,
-        "budget_exempt": {k: evidence.escape(v) for k, v in sorted(budget_exempt.items())},
-        "spec_map": {k: [s["spec_id"] for s in v] for k, v in sorted(by_skill.items())},
-        "removed": removed,
-        "files": {rel: hashlib.sha256(data).hexdigest() for rel, data in out_files},
-        "persona": persona[1] if persona else None,
-    }
-    task.write_json(c / "verify.json", result_doc)
-    sizes = {rel: text.count("\n") + 1 for rel, text in out_texts}
-    task.write_json(t.k / FIXES, fix_list(rs["new"], overlaps, persona[1] if persona else None, sizes))
-    t.manifest["gate2"] = gate
-    task.set_phase(t, "verified" if gate == PASS else "aborted-gate-2")
-    return result_doc
+    g = open_gate(t, target, budget_exempt)
+    for check in CHECKS:
+        check(g)
+    return close_gate(g)

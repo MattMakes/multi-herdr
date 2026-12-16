@@ -153,7 +153,6 @@ def run(task: Task, argv: list[str], timeout: int = 600) -> tuple[int, dict]:
     if not argv:
         raise ValueError("no command given")
     _check_argv(task, argv)
-    out = os.path.realpath(task.k / "out")
     started = now()
     sandbox = kind()
     if sandbox is None:
@@ -161,30 +160,44 @@ def run(task: Task, argv: list[str], timeout: int = 600) -> tuple[int, dict]:
                  "exit_code": None, "output_tail": ""}
         _log(task, entry)
         return UNVERIFIED, entry
-
-    tmp = os.path.realpath(tempfile.mkdtemp(prefix="intake-verify-"))
-    try:
-        env = {k: os.environ[k] for k in PASS_ENV if k in os.environ}
-        env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache", PIP_NO_INDEX="1",
-                   npm_config_offline="true", PYTHONDONTWRITEBYTECODE="1")
-        try:
-            real = [TMPDIR_VAR.sub(lambda _: tmp, a) for a in argv]
-            proc = subprocess.run(_wrap(sandbox, real, out, tmp, _hidden(task)), cwd=out, env=env,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                  timeout=timeout, errors="replace")
-            code, output = proc.returncode, proc.stdout
-        except subprocess.TimeoutExpired as exc:
-            partial = exc.stdout or ""
-            if isinstance(partial, bytes):
-                partial = partial.decode("utf-8", "replace")
-            code, output = 124, f"timed out after {timeout}s\n{partial}"
-        except FileNotFoundError as exc:
-            code, output = 127, str(exc)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
+    code, output = _in_sandbox(task, sandbox, argv, timeout)
     entry = {"argv": argv, "started": started, "sandbox": sandbox,
              "status": "pass" if code == 0 else "fail", "exit_code": code,
              "output_tail": output[-OUTPUT_TAIL:]}
     _log(task, entry)
     return code, entry
+
+
+def _in_sandbox(task: Task, sandbox: str, argv: list[str], timeout: int) -> tuple[int, str]:
+    """(exit code, output) of argv in a fresh temp dir; a literal $TMPDIR in argv becomes that dir."""
+    out = os.path.realpath(task.k / "out")
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="intake-verify-"))
+    try:
+        real = [TMPDIR_VAR.sub(lambda _: tmp, a) for a in argv]
+        return _execute(_wrap(sandbox, real, out, tmp, _hidden(task)), out, _env(tmp), timeout)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _env(tmp: str) -> dict[str, str]:
+    env = {k: os.environ[k] for k in PASS_ENV if k in os.environ}
+    env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache", PIP_NO_INDEX="1",
+               npm_config_offline="true", PYTHONDONTWRITEBYTECODE="1")
+    return env
+
+
+def _execute(cmd: list[str], cwd: str, env: dict[str, str], timeout: int) -> tuple[int, str]:
+    """(exit code, output); 124 on a timeout, 127 when the program is missing."""
+    try:
+        proc = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=timeout, errors="replace")
+        return proc.returncode, proc.stdout
+    except subprocess.TimeoutExpired as exc:
+        return 124, f"timed out after {timeout}s\n{_partial(exc)}"
+    except FileNotFoundError as exc:
+        return 127, str(exc)
+
+
+def _partial(exc: subprocess.TimeoutExpired) -> str:
+    partial = exc.stdout or ""
+    return partial.decode("utf-8", "replace") if isinstance(partial, bytes) else partial

@@ -99,19 +99,26 @@ def report_path(t: Task, role: str, skill: str | None, specs: tuple[str, ...]) -
 def _io(t: Task, role: str, skill: str | None, specs: tuple[str, ...] = ()) -> tuple[list[Path], list[Path]]:
     """(read, write) paths of a role (spec 6.3). With `specs`, a clean role reads
     only those spec files of K/handoff and writes the report file of its skill."""
-    c, d, k = t.c, t.d, t.k
-    out = k / "out" / skill if skill else k / "out"
-    handoff = [k / "handoff" / f"{s}.json" for s in specs] or [k / "handoff"]
-    report = report_path(t, "writer", skill, specs)
+    if role in REPORTS:
+        return _clean_io(t, role, skill, specs)
+    c, d = t.c, t.d
     return {
         "auditor": ([c / "quarantine" / "src", c / "sweep"], [c / "sweep" / "audit.jsonl", c / "sweep" / "opaque"]),
         "analyst": ([c / "contaminated" / "source-index.json", c / "quarantine" / "src", c / "sweep",
                      c / "mitigation.json"], [d / "drafts"]),
         "sanitizer": ([d / "drafts"], [d / "drafts", d / "quarantine-cr"]),
-        "writer": ([*handoff, k / "context.json", k / FIXES], [out, report, k / "persona.md"]),
-        "reviewer": ([*handoff, k / "context.json", out, report, k / "persona.md", k / FIXES],
-                     [out, report_path(t, "reviewer", skill, specs)]),
     }[role]
+
+
+def _clean_io(t: Task, role: str, skill: str | None, specs: tuple[str, ...]) -> tuple[list[Path], list[Path]]:
+    """(read, write) paths of the writer or the reviewer."""
+    k = t.k
+    out = k / "out" / skill if skill else k / "out"
+    shared = [*([k / "handoff" / f"{s}.json" for s in specs] or [k / "handoff"]), k / "context.json"]
+    report = report_path(t, "writer", skill, specs)
+    if role == "writer":
+        return shared + [k / FIXES], [out, report, k / "persona.md"]
+    return shared + [out, report, k / "persona.md", k / FIXES], [out, report_path(t, "reviewer", skill, specs)]
 
 
 def _next_number(t: Task, role: str) -> int:
@@ -234,15 +241,31 @@ def _require_specs(t: Task, c: Claim) -> None:
     """Each --spec is a handed-off spec, and --spec needs --skill. With 2 or more
     skills handed off, a writer brief must name its specs."""
     skills = {s["spec_id"]: s["skill"]["name"] for s in verify.load_specs(t)}
-    ids = ", ".join(sorted(skills)) or "none"
-    unknown = [s for s in c.specs if s not in skills]
+    problem = _spec_problem(c, skills)
+    if problem:
+        raise TaskError(f"{problem}; the spec ids: {', '.join(sorted(skills)) or 'none'}")
+
+
+def _spec_problem(c: Claim, skills: dict[str, str]) -> str | None:
+    """Why the --spec values of `c` do not fit the handed-off specs (spec id -> skill name)."""
+    unknown = next((s for s in c.specs if s not in skills), None)
     if unknown:
-        raise TaskError(f"--spec {unknown[0]} is not a handed-off spec; the spec ids: {ids}")
+        return f"--spec {unknown} is not a handed-off spec"
     if c.specs and not c.skill:
-        raise TaskError("--spec needs --skill: the output skill that the specs build")
-    if c.role == "writer" and not c.specs and len(set(skills.values())) > 1:
-        raise TaskError(f"{len(set(skills.values()))} skills are handed off: give the writer --spec for each "
-                        f"spec of its skill; the spec ids: {ids}")
+        return "--spec needs --skill: the output skill that the specs build"
+    count = len(set(skills.values()))
+    if c.role == "writer" and not c.specs and count > 1:
+        return f"{count} skills are handed off: give the writer --spec for each spec of its skill"
+    return None
+
+
+def _validate_specs(t: Task, c: Claim) -> None:
+    for s in c.specs:
+        _plain_name("--spec", s)
+    if c.role in REPORTS:
+        _require_specs(t, c)
+    elif c.specs:
+        raise TaskError(f"--spec is for the writer and the reviewer only, not the {c.role}")
 
 
 def _validate(t: Task, c: Claim) -> None:
@@ -250,12 +273,7 @@ def _validate(t: Task, c: Claim) -> None:
         raise TaskError(f"unknown role {c.role!r}; roles: {', '.join(ROLES)}")
     _plain_name("--unit", c.unit)
     _plain_name("--skill", c.skill)
-    for s in c.specs:
-        _plain_name("--spec", s)
-    if c.role in REPORTS:
-        _require_specs(t, c)
-    elif c.specs:
-        raise TaskError(f"--spec is for the writer and the reviewer only, not the {c.role}")
+    _validate_specs(t, c)
     if c.fix:
         _require_fixes(t, c.role)
     if c.retry is not None and c.role != "analyst":
@@ -339,11 +357,12 @@ def _require_idle(t: Task) -> None:
                                      f"role-result yet; roles run 1 at a time")
 
 
-def _brief_scope(brief_path: Path) -> tuple[str | None, tuple[str, ...]]:
-    """The skill and the spec ids of the header of an intake brief."""
+def _brief_scope(brief_path: Path) -> dict:
+    """{"skill", "specs"} of the header of an intake brief."""
     header = brief_path.read_text(encoding="utf-8").split("\n## ", 1)[0].splitlines()
     skills = [ln[len("- Skill: "):] for ln in header if ln.startswith("- Skill: ")]
-    return (skills[0] if skills else None), tuple(ln[len("- Spec: "):] for ln in header if ln.startswith("- Spec: "))
+    return {"skill": skills[0] if skills else None,
+            "specs": [ln[len("- Spec: "):] for ln in header if ln.startswith("- Spec: ")]}
 
 
 def run_writes(t: Task, w: dict) -> list[Path]:
@@ -361,10 +380,9 @@ def _snapshot(t: Task, brief_path: Path) -> Path:
 
 def _start(t: Task, role: str, worker: str | None, brief_path: Path, mode: str, attempt: int,
            snapshot: Path) -> dict:
-    skill, specs = _brief_scope(brief_path)
     line = {"kind": "start", "id": f"{brief_path.stem}#{attempt}", "role": role, "worker": worker,
-            "skill": skill, "specs": list(specs),
-            "brief": str(brief_path), "status_file": str(status_path(t, role, brief_path.stem)),
+            **_brief_scope(brief_path), "brief": str(brief_path),
+            "status_file": str(status_path(t, role, brief_path.stem)),
             "started": now(), "attempt": attempt, "mode": mode, "snapshot": str(snapshot)}
     _append(t, line)
     return line
@@ -438,6 +456,16 @@ def _brief_task(brief_path: Path) -> tuple[Task, str]:
 def subagent_prompt(role: str, brief_path: str) -> str:
     """Plain mode: the role file text plus 1 brief line. Takes the snapshot,
     sets the guard role, and records the start."""
+    t, b, role_file = _prompt_inputs(role, brief_path)
+    _require_idle(t)
+    start = _start(t, role, "subagent", b, "plain", 1, _snapshot(t, b))
+    guard.set_role(t, role, run_writes(t, start))
+    text = role_file.read_text(encoding="utf-8").rstrip("\n")
+    return f"{text}\n\nYour brief is `{b}`. Read it and do only what it says.\n{_listing(b)}"
+
+
+def _prompt_inputs(role: str, brief_path: str) -> tuple[Task, Path, Path]:
+    """(task, brief, role file) of a plain-mode prompt; refuses fleet mode and a brief of another role."""
     if tasklib.fleet_mode():
         raise RoleError(WRONG_MODE, "refused: subagent-prompt runs in plain mode only (intake mode prints fleet)")
     b = resolve(brief_path)
@@ -447,12 +475,7 @@ def subagent_prompt(role: str, brief_path: str) -> str:
     role_file = ROLES_DIR / f"{role}.md"
     if not role_file.is_file():
         raise TaskError(f"no role file {role_file}")
-    _require_idle(t)
-    snap = _snapshot(t, b)
-    start = _start(t, role, "subagent", b, "plain", 1, snap)
-    guard.set_role(t, role, run_writes(t, start))
-    text = role_file.read_text(encoding="utf-8").rstrip("\n")
-    return f"{text}\n\nYour brief is `{b}`. Read it and do only what it says.\n{_listing(b)}"
+    return t, b, role_file
 
 
 LISTING_MAX = 400
@@ -523,11 +546,21 @@ PLACEHOLDER = re.compile(r"<[^<>]*>|\.\.\.|\u2026")
 def runnable(t: Task, argv) -> bool:
     """An argv the controller can pass to cr verify as it is: a list of strings
     whose program is on PATH or a file under K/out, and no placeholder word."""
-    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
-        return False
-    prog = argv[0]
-    if any(PLACEHOLDER.fullmatch(a.strip()) for a in argv) or prog != prog.strip() or " " in prog:
-        return False
+    return _words(argv) and not _placeholder(argv) and _program(t, argv[0])
+
+
+def _words(argv) -> bool:
+    """A non-empty list of non-empty strings."""
+    return isinstance(argv, list) and bool(argv) and all(isinstance(a, str) and a for a in argv)
+
+
+def _placeholder(argv: list[str]) -> bool:
+    """An argument that is a placeholder, or a program name with spaces."""
+    return any(PLACEHOLDER.fullmatch(a.strip()) for a in argv) or argv[0] != argv[0].strip() or " " in argv[0]
+
+
+def _program(t: Task, prog: str) -> bool:
+    """`prog` is on PATH or is a file under K/out."""
     local = resolve(t.k / "out" / prog)
     return shutil.which(prog) is not None or (is_within(local, resolve(t.k / "out")) and local.is_file())
 
@@ -549,26 +582,11 @@ def role_result(status_path: str) -> dict:
     """Check a status file (spec 6.6) and the domain snapshot; record the end."""
     path = resolve(status_path)
     t = _status_task(path)
-    match = [w for w in workers(t) if w["status_file"] == str(path) and w["state"] == "running"]
-    if not match:
-        raise RoleError(BAD_RESULT, f"no running role in task {t.id} has the status file {path}")
-    w = match[-1]
-    if not path.is_file():
-        raise RoleError(BAD_RESULT, f"the {w['role']} role wrote no status file yet: {path}")
-    extra = run_writes(t, w)
-    incident = domain.compare(t, w["role"], read_json(Path(w["snapshot"])), domain.take(t),
-                              tuple("K/" + str(p.relative_to(t.k)) for p in extra))
+    w = _running(t, path)
+    incident = _compare(t, w)
     if w["mode"] == "plain":
         guard.clear_role()
-    problems = []
-    try:
-        doc = read_json(path)
-    except (OSError, ValueError) as e:
-        doc, problems = None, [f"unreadable status file: {evidence.escape(str(e))}"]
-    if doc is not None:
-        problems = _schema_problems(doc, w, _io(t, w["role"], None)[1] + extra, path)
-        if w["role"] == "reviewer" and doc.get("status") == "ok":
-            problems += argv_problems(t, report_path(t, "reviewer", w.get("skill"), tuple(w.get("specs") or ())))
+    doc, problems = _result_problems(t, w, path)
     if incident:
         problems.append(f"domain incident {incident['incident_id']}: {incident['notes']}")
     state = "error" if problems or doc.get("status") != "ok" else "done"
@@ -579,3 +597,31 @@ def role_result(status_path: str) -> dict:
     return {"role": w["role"], "worker": w["worker"], "status": doc["status"],
             "outputs": [str(resolve(p)) for p in doc["outputs"]],
             "error": evidence.escape(doc["error"]) if doc["error"] else None}
+
+
+def _running(t: Task, path: Path) -> dict:
+    """The running role whose status file is `path`, once that file exists."""
+    match = [w for w in workers(t) if w["status_file"] == str(path) and w["state"] == "running"]
+    if not match:
+        raise RoleError(BAD_RESULT, f"no running role in task {t.id} has the status file {path}")
+    if not path.is_file():
+        raise RoleError(BAD_RESULT, f"the {match[-1]['role']} role wrote no status file yet: {path}")
+    return match[-1]
+
+
+def _compare(t: Task, w: dict) -> dict | None:
+    """The domain snapshot check of 1 run: its role's write set plus its own report file."""
+    run = tuple("K/" + str(p.relative_to(t.k)) for p in run_writes(t, w))
+    return domain.compare(t, w["role"], read_json(Path(w["snapshot"])), domain.take(t), run)
+
+
+def _result_problems(t: Task, w: dict, path: Path) -> tuple[dict | None, list[str]]:
+    """(status file, problems): its schema, its outputs, and the review argv of a reviewer."""
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError) as e:
+        return None, [f"unreadable status file: {evidence.escape(str(e))}"]
+    problems = _schema_problems(doc, w, _io(t, w["role"], None)[1] + run_writes(t, w), path)
+    if w["role"] == "reviewer" and isinstance(doc, dict) and doc.get("status") == "ok":
+        problems += argv_problems(t, report_path(t, "reviewer", w.get("skill"), tuple(w.get("specs") or ())))
+    return doc, problems
