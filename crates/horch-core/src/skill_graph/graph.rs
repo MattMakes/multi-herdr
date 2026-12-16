@@ -7,7 +7,7 @@ use super::loader::{Inputs, SkillSource, TeammateSource};
 use super::schema::{skill_node, teammate_node, LinkClass, LogicGraph};
 use super::validate::ValidationProblem;
 use crate::roster::teammate::{LinkWhenPredicate, SkillLinkSpec};
-use crate::roster::{offered_in, ProjectFacts, Teammate};
+use crate::roster::{offered_in, Phase, ProjectFacts, Teammate};
 use crate::skills::activation::plan_activation;
 use crate::skills::{InvocationPolicy, SkillCatalog};
 
@@ -105,6 +105,7 @@ pub struct TeammateNode {
     pub offered: bool,
     pub offer_when: Vec<String>,
     pub generic: bool,
+    pub phase: Option<Phase>,
 }
 
 impl TeammateNode {
@@ -189,6 +190,7 @@ pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationPr
                 offered: teammate.offered,
                 offer_when: teammate.offer_when,
                 generic: teammate.generic,
+                phase: teammate.phase,
             },
         );
     }

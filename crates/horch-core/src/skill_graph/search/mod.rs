@@ -7,6 +7,7 @@ use super::loader::Inputs;
 use super::schema::skill_node;
 use super::validate::ValidationProblem;
 use crate::roster::ProjectFacts;
+use crate::taskledger::model::WorkKind;
 use index::{condition_words, skill_docs, teammate_docs, vocabulary, Corpus};
 use load_first::{resolve_load_first_skills, LoadFirstError};
 use propagate::{add_prerequisites, arcs_of, propagate, Arc};
@@ -29,6 +30,7 @@ pub use score::ScoreBreakdown;
 pub(crate) use synonyms::check_word_lists;
 pub use synonyms::WordListSource;
 
+pub use teammates::ticket_query;
 pub use tokenize::tokenize;
 
 #[derive(Debug, Clone)]
@@ -39,6 +41,7 @@ pub struct SearchRequest {
     pub skill_limit: usize,
     pub teammate_limit: usize,
     pub eligibility: bool,
+    pub work_kind: Option<WorkKind>,
 }
 
 impl SearchRequest {
@@ -50,6 +53,7 @@ impl SearchRequest {
             skill_limit: 10,
             teammate_limit: 5,
             eligibility: false,
+            work_kind: None,
         }
     }
 }

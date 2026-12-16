@@ -251,16 +251,17 @@ fn mut_31_a_generic_teammate_is_only_in_the_fallbacks() {
 }
 
 #[test]
-fn search_without_eligibility_ranks_every_teammate() {
+fn search_without_eligibility_ranks_every_teammate_the_project_offers() {
     let f = orchard();
     let mut request = SearchRequest::new("kiwi ripeness");
     request.teammate_limit = 20;
     request.project = Some(ProjectFacts::from_names(["Cargo.toml", "farm.kiwi"]));
     let response = f.search(&request);
     let names = teammate_names(&response);
-    for name in ["hidden-dev", "unreal-dev", "any-dev"] {
+    for name in ["hidden-dev", "any-dev"] {
         assert!(names.contains(&name), "{name} not in {names:?}");
     }
+    assert!(!names.contains(&"unreal-dev"), "{names:?}");
     assert!(response.teammates.iter().all(|t| t.class.is_none()));
     assert!(response.fallbacks.is_empty());
     assert_eq!(response.left_out, None);

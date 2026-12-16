@@ -634,6 +634,7 @@ topics:
             offered: true,
             offer_when: Vec::new(),
             generic: false,
+            phase: None,
         };
         (name.into(), node)
     }
