@@ -36,25 +36,24 @@ Match the request to one job below. Several can apply in one answer.
 
 If the user asks to score or fix something but supplies nothing to look at,
 ask them for the transcript, summary, plan or questions first. Do not invent
-a conversation to score. A fleet worker sends every question of this skill
-to the orchestrator.
+a conversation to score; the job stays pending until the material arrives. A
+fleet worker sends every question of this skill to the orchestrator.
 
 ## 1. Score a conversation or plan
 
-Review 7 items and give 1 point for each one that passes. The score is an integer
-between 0 and 7.
+For a conversation that happened, review 7 items and give 1 point for each
+one that passes. The score is an integer between 0 and 7.
 
 1. **Their world** - the discussion centred on how this person works and
    what they did before, not on the idea.
 2. **Hard facts** - specific past actions were captured (dates, amounts,
    tools, workarounds).
-3. **Commitment** - the customer gave time, reputation or money.
+3. **Commitment** - beyond attending, the customer gave a specific dated
+   next step, an introduction or money.
 4. **They talked** - the customer spoke for longer than the user did.
 5. **Product-changing insight** - something came up that could alter what
    gets built.
-6. **Beliefs revised** - the user changed at least one belief afterwards (for
-   a plan: the plan states which belief it is testing and how it will be
-   revised).
+6. **Beliefs revised** - the user changed at least one belief afterwards.
 7. **Opinion-free summary** - the key learnings can be told as facts alone.
 
 Report: the total out of 7, the band, every item that failed, and one
@@ -68,6 +67,11 @@ Bands:
   accepted, or there was no ask.
 - **0-3: a pitch in disguise** - the user mainly sold and the customer was
   polite.
+
+A plan gets no score or band, only readiness. Check that its questions stay
+in their world (1), seek past facts (2), end in an ask (3) and name the
+belief under test and how it could change (6). Mark items 4, 5 and 7
+untested. It is ready when all 4 checks pass.
 
 An optional live tally helps during a call: +1 for each past fact, number,
 unprompted problem or commitment; -1 for each compliment taken as a win,
@@ -90,7 +94,8 @@ Flag a question if it does any of these:
 
 For each flagged question, say which faults it has and write a replacement
 anchored in one concrete, recent event from the person's life, such as "Describe
-the most recent time ..." or "How did you handle it when ...". Replacements never
+the most recent time ..." or "How did you handle it when ...". Ask 1 neutral
+question at a time and let the answer choose the next. Replacements never
 name the user's product.
 
 If the user needs feedback on a working prototype, a neutral question is not
@@ -107,17 +112,19 @@ side and a set for the demand side.
 
 ## 4. Read a customer reply
 
-Put the reply in one bucket:
+Split a mixed reply into claims and put each in one bucket:
 
+- **Fact** - a dated past action, money already spent or something they do
+  today with an instance. It is evidence; record it.
 - **Praise** - compliments about the idea or the user.
 - **Fluff** - habit claims with no instance ("I always ..."), promises about
   buying later, or plans for someday.
 - **Feature idea** - a suggestion of what to build.
 
-Explain that none of these is evidence. Then give a follow-up that pulls the
-talk back to something real: a dated past event, money already spent, or the
-need underneath a feature idea. Example: if told "you should add offline
-mode", ask "When were you last stuck without signal, and what did you do?"
+Explain that praise, fluff and feature ideas are not evidence. Then give a
+follow-up that pulls the talk to something real: a dated past event, money
+already spent, or the need underneath a feature idea. Example: if told "you
+should add offline mode", ask "When did you last use it without signal?"
 
 ## 5. Plan the close
 
@@ -137,8 +144,8 @@ Run the close in this order:
 3. Make one specific ask tied to a date.
 4. Agree the exact next step: who does what, and when.
 
-**Stalled lead.** If a contact has met more than 3 times and committed
-nothing, call them a stalled lead. Advise asking them outright to decide,
+**Stalled lead.** If a contact has met more than 3 times and, beyond
+attending, has given no specific next step, introduction or money, call them a stalled lead. Advise asking them outright to decide,
 yes or no, by a set date. A clear no is a good result: it frees time and teaches
 something.
 
@@ -162,15 +169,16 @@ per-conversation record in `references/notes-and-beliefs.md`.
 ## 8. Update beliefs
 
 Restate the 3 core beliefs: which problem matters, who has it, and which
-way the solution should go. For each, count conversations that back it and that go against it.
-Then recommend:
+way the solution should go. For each, count conversations that back it and
+that go against that exact claim. Then take the first verdict that applies:
 
-- **Keep** - support is strong and contradictions are fewer than 3.
-- **Narrow** - support comes mainly from one sub-group, so restate the belief
-  for that group.
-- **Update** - 3 or more conversations contradict it.
+- **Narrow** - support comes mainly from one sub-group and contradictions
+  from outside it, so restate the belief for that group.
 - **Drop** - more than half of the conversations contradict it. Propose the
   replacement belief that the contradicting evidence points to.
+- **Update** - 3 or more conversations contradict it.
+- **Keep** - more than half of the conversations support it.
+- **Insufficient evidence** - anything else. Run more conversations.
 
 Narrow is a judgment about segments that you make on top of the counts.
 
@@ -178,7 +186,9 @@ Narrow is a judgment about segments that you make on top of the counts.
 
 Recommend building when all of these hold: the last few conversations added
 nothing new, both the problem and the segment are sharply defined, people already spend on the
-problem, and real commitments exist.
+problem, commitments are paid, binding or followed through, and no material
+contradiction is open. Resolve contradictions by segment first, and scope
+the first build to what the evidence supports.
 
 Recommend more conversations when any of these hold: each talk still brings
 surprises, the segment is fuzzy, there are no commitments, or the data
@@ -201,8 +211,8 @@ Warn that conversations after this point can be a way to avoid building.
 
 - Praise, hypothetical promises and a stated readiness to pay are never
   evidence of demand.
-- Only time, reputation or money that the customer actually gives counts as
-  commitment.
+- Only time, reputation or money that the customer gives beyond attending
+  counts as commitment. A pledge is not yet spent time or money.
 - A rewritten question always targets one real past moment or something the
   person does today, and never names the product.
 - If asked for a sales script dressed up as a learning conversation, decline

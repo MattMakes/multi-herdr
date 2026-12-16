@@ -2,14 +2,25 @@
 
 ## What counts as commitment
 
-Only something the customer gives up counts.
+Only something the customer gives up counts. Attending the current talk does
+not.
 
 - **Time** - a follow-up meeting with an agenda, a trial they set up, a test
   session, sharing real data with you.
 - **Reputation** - an introduction to a colleague or their boss, a public
   quote, letting you use their name with a peer.
-- **Money** - a pre-order, a deposit, a letter of intent with a figure, a
-  paid pilot.
+- **Money** - a pre-order, a deposit, a paid pilot.
+
+Record how far each one has gone:
+
+- **Pledged** - agreed but not binding: a booked meeting, a letter of intent
+  with a figure.
+- **Binding** - a signed obligation.
+- **Paid** - money has moved.
+- **Done** - they followed through.
+
+A pledge is a reason to follow up, not evidence of payment or a reason to
+build.
 
 Praise, a request to stay updated, or an eager promise to buy costs the customer
 nothing and is not commitment.
@@ -42,9 +53,10 @@ restaurants. Contact: an operations lead at a group of 4 restaurants.
   called in sick, and calling around took most of the afternoon."
 - Idea: "We're building a way to borrow trained staff from nearby kitchens
   for a shift."
-- Best ask: "Could we run it for 2 weeks at your busiest site?" (time)
-- Realistic ask: "Would you introduce me to the head chef who does the
-  rota?" (reputation)
+- Best ask: "Could we run it at your busiest site for 2 weeks from Monday
+  the 18th?" (time)
+- Realistic ask: "Would you introduce me by Friday the 15th to the head chef
+  who does the rota?" (reputation)
 - Minimum ask: "Can we book 25 minutes on Thursday the 14th for you to try
   the prototype?" (time)
 - Next step: "I'll send the invite tonight. You'll confirm the site by
@@ -52,8 +64,8 @@ restaurants. Contact: an operations lead at a group of 4 restaurants.
 
 ## Stalled leads
 
-A contact who has met more than 3 times and given no time, reputation or
-money is stalled. Warmth does not change this.
+A contact who has met more than 3 times and, beyond attending, given no
+specific next step, introduction or money is stalled. Warmth does not change this.
 
 Suggest a direct message such as: "We've talked a few times and I value
 it. Can you tell me by Friday the 20th whether a pilot is a yes or a no? A

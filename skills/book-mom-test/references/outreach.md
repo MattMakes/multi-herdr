@@ -3,7 +3,7 @@
 ## Channels
 
 - **Warm introductions** - ask each person you talk to who else feels the
-  problem. Intros convert best.
+  problem. Compare channels by the replies and meetings each one gets you.
 - **Events** - meetups, trade shows, talks. Go where the segment already
   gathers.
 - **Short cold messages** - see the rules below.
@@ -19,7 +19,7 @@
 
 - 5 sentences at most.
 - Say why this person in particular: cite their post, talk, role or project.
-- State that you are researching a problem and have nothing to sell.
+- State that this is research about a problem, not a sales call.
 - Request about 15 minutes.
 - Send one follow-up if there is no reply. Then stop.
 
@@ -38,8 +38,8 @@ renewals.
 
 > Hi Priya, I read your piece on renegotiating the catering contract at
 > Hollins Lane and the point about hidden waste fees stuck with me. I'm
-> researching how schools manage supplier renewals, and I'm not selling
-> anything. I don't understand yet where the process breaks down for a
+> researching how schools manage supplier renewals, and this isn't a sales
+> call. I don't understand yet where the process breaks down for a
 > bursar. Could I borrow 15 minutes next week to hear how your last renewal
 > went?
 

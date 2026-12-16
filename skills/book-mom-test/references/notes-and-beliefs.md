@@ -40,7 +40,7 @@ against the facts beside it.
 | Unprompted problems | Pains they raised before you asked |
 | Current solution | What they use or do today |
 | Money signals | What they already spend, budgets, prices paid |
-| Commitment given | Time, reputation or money, or none |
+| Commitment given | Time, reputation or money, and whether pledged, binding or paid; or none |
 | Commitment kept | Whether they did what they promised, recorded afterwards |
 | Belief impact | Which core belief this supports or contradicts |
 | Surprise | What you did not expect |
@@ -54,14 +54,17 @@ Write the 3 core beliefs as plain statements:
 - **Solution direction** - the kind of answer that fits.
 
 For each belief, count the processed conversations that support it and that
-contradict it. Neutral ones count toward the total only.
+contradict that exact claim. Another pain mattering more contradicts "the
+biggest pain", not "this pain exists". Neutral ones count toward the total
+only. Take the first verdict that applies.
 
 | Verdict | When |
 |---|---|
-| Keep | Fewer than 3 contradict it |
-| Narrow | Support clusters in one sub-group: restate the belief for that group |
-| Update | 3 or more contradict it |
+| Narrow | Support clusters in one sub-group and contradictions come from outside it: restate the belief for that group |
 | Drop | More than half of all conversations contradict it |
+| Update | 3 or more contradict it |
+| Keep | More than half of all conversations support it |
+| Insufficient evidence | Anything else: run more conversations |
 
 On drop, write the replacement belief that the contradicting conversations
 point to.

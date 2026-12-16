@@ -1,12 +1,12 @@
 schema_version: 1
 skill: book-mom-test
-source_digest: "sha256:2322940cab5bb4a6b1a75549ed0ca49e7cce8104472d430737993056938826a4"
+source_digest: "sha256:509ac88c5b8d3da244aec1fbc8c3dc37c9801c86b1cb95eac25075b6636458a5"
 kind: procedure
 category: product
 intent: >-
   Coach customer discovery conversations so they yield facts about past
   actions and real commitments instead of praise. It scores a conversation or
-  plan from 0 to 7, rewrites leading questions, drafts question lists, reads
+  from 0 to 7, checks a plan's readiness, rewrites leading questions, drafts question lists, reads
   customer replies, plans the close, finds people to talk to, processes notes,
   updates core beliefs, and decides between more conversations and building.
 triggers:
@@ -23,7 +23,7 @@ triggers:
     depth: 0
     source: {file: SKILL.md}
   - phrase: "score this customer conversation"
-    when: "a transcript, summary or plan needs a 0 to 7 score with fixes"
+    when: "a transcript or summary needs a 0 to 7 score, or a plan a readiness check, with fixes"
     depth: 1
     source: {file: SKILL.md, section: 1. Score a conversation or plan}
   - phrase: "how to end a customer meeting with a commitment"
@@ -53,7 +53,7 @@ scenes:
     type: PREPARE
     goal: "Know which job the request needs and have the material for it."
     entry_conditions: ["a request about customer discovery conversations"]
-    exit_conditions: ["the jobs are chosen and the material to work on is present"]
+    exit_conditions: ["the jobs are chosen and each has its material or is left pending"]
     steps:
       - id: pick-job
         when: "the request arrives"
@@ -63,7 +63,7 @@ scenes:
       - id: get-material
         when: "only if a job needs a transcript, summary, plan or questions that the request does not supply"
         do: "Ask for the material first. A fleet worker sends the question to the orchestrator. Never invent a conversation to score."
-        check: "the material is present or the question is sent"
+        check: "the material is present, or the question is sent and the job that needs it is pending"
         needs: [pick-job]
         optional: true
         report_skip_reason: true
@@ -75,9 +75,9 @@ scenes:
     exit_conditions: ["each chosen job has its output"]
     steps:
       - id: score-conversation
-        when: "only if the job is to score a conversation or plan"
-        do: "Check the 7 items, give 1 point for each pass, name the band, and give 1 concrete fix for each failed item."
-        check: "the score is an integer from 0 to 7 and each failed item has a fix"
+        when: "only if the job is to score a conversation or plan and its transcript, summary or plan is present"
+        do: "For a conversation, check the 7 items, give 1 point for each pass and name the band. For a plan, give readiness on items 1, 2, 3 and 6, mark the rest untested and give no score. Give 1 concrete fix for each failed item."
+        check: "a conversation has an integer from 0 to 7, a plan has a readiness verdict, and each failed item has a fix"
         needs: [pick-job]
         optional: true
         report_skip_reason: true
@@ -100,8 +100,8 @@ scenes:
         source: {file: SKILL.md, section: 3. Draft a question list}
       - id: read-reply
         when: "only if the job is to read a customer reply"
-        do: "Put the reply in the praise, fluff or feature idea bucket and give a follow-up that pulls toward a past event, money spent or the need beneath."
-        check: "the reply has 1 bucket and 1 follow-up"
+        do: "Split the reply into claims, put each in the fact, praise, fluff or feature idea bucket and give a follow-up that pulls toward a past event, money spent or the need beneath."
+        check: "each claim has 1 bucket and the reply has 1 follow-up"
         needs: [pick-job]
         optional: true
         report_skip_reason: true
@@ -132,7 +132,7 @@ scenes:
         source: {file: SKILL.md, section: 7. Process notes}
       - id: update-beliefs
         when: "only if the job is to update beliefs"
-        do: "Count supporting and contradicting conversations for each of the 3 core beliefs and recommend keep, narrow, update or drop."
+        do: "Count conversations that support and contradict the exact claim of each of the 3 core beliefs and take the first that applies of narrow, drop, update, keep or insufficient evidence."
         check: "each belief has counts and 1 recommendation"
         needs: [pick-job]
         optional: true
@@ -140,7 +140,7 @@ scenes:
         source: {file: SKILL.md, section: 8. Update beliefs}
       - id: judge-saturation
         when: "only if the job is to choose between more conversations and building"
-        do: "Recommend building only when all build conditions hold, else more conversations, and warn that extra talks can avoid building."
+        do: "Recommend building only when all build conditions hold and contradictions are resolved by segment, scoped to what the evidence supports; else more conversations. Warn that extra talks can avoid building."
         check: "the recommendation names the conditions that decided it"
         needs: [pick-job]
         optional: true
@@ -162,7 +162,7 @@ scenes:
     steps:
       - id: check-firm-rules
         when: "the job outputs exist"
-        do: "Confirm that no praise or promise counts as demand, only given time, reputation or money counts as commitment, examples are invented, and no purchase link appears."
+        do: "Confirm that no praise or promise counts as demand, only time, reputation or money given beyond attending counts as commitment, examples are invented, and no purchase link appears."
         check: "every firm rule holds"
         needs: [pick-job]
         source: {file: SKILL.md, section: Firm rules}
