@@ -2203,9 +2203,11 @@ fn opening(text: &str) -> String {
     top.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-const PRECEDENCE: [&str; 2] = [
+const PRECEDENCE: [&str; 4] = [
     "`code-standard` and the project's own rules win when this book says something else.",
+    "`code-standard` and the project's own rules win when this skill says something else.",
     "Our own skills and the project's rules win when this book says something else.",
+    "Our own skills and the project's rules win when this skill says something else.",
 ];
 
 const MEMORY_WORDS: [&str; 5] = [
