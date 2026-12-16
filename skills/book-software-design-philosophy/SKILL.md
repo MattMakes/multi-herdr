@@ -8,8 +8,7 @@ description: Use when a module, a public interface or a proposed change may add 
 `code-standard` and the project's own rules win when this book says something
 else.
 
-This skill applies *A Philosophy of Software Design* by John Ousterhout. It
-asks 1 question of every design: after the change, is the system easier or
+This skill asks 1 question of every design: after the change, is the system easier or
 harder for the next person to understand and change? You answer it with a
 fixed 8-question checklist, a 0 to 10 rating, named symptoms and causes, and
 small fixes that point at the requester's own code.
@@ -33,24 +32,25 @@ need no network.
 2. **Note what you cannot see.** If the callers of a module are not in front of
    you, say that your depth and leakage findings are partial. Name the files or
    call sites you would need to confirm them.
-3. **Run the checklist.** Answer the 8 questions in
-   `references/checklist.md`. Each one passes or fails. Rate the design and
-   place the rating in its band.
-4. **Diagnose.** When the requester reports that changes hurt, name the
-   symptom and the cause with `references/symptoms-and-causes.md`. When they
-   ask where to spend cleanup time, weight each part as that file explains.
-5. **Look for the common design faults** in `references/depth-and-leakage.md`:
+3. **Look for the common design faults** in `references/depth-and-leakage.md`:
    shallow modules, pass-through methods, the same decision held by two
    modules, modules split by the order of execution, generality that nothing
    needs today, and options pushed up to callers.
+4. **Run the checklist.** Answer the 8 questions in
+   `references/checklist.md` with the fault evidence from step 3. Each one
+   passes, fails or is unknown when its evidence is missing. Rate the design,
+   or give the range that the unknowns allow, and place it in its band.
+5. **Diagnose.** When the requester reports that changes hurt, name the
+   symptom and the cause with `references/symptoms-and-causes.md`. When they
+   ask where to spend cleanup time, weight each part as that file explains.
 6. **Size the effort** with `references/design-effort.md` when the question is
    the amount of design work that a task deserves.
 7. **Report** in the shape below.
 
 ## Report shape
 
-- The rating, its band, and the list of failed questions. Never give a rating
-  without that list.
+- The rating or range, its band, the list of failed questions and the list of
+  unknown questions. Never give a rating without those lists.
 - For each failed question: the place in the material (file, class, function
   or parameter) and 1 fix for it.
 - Any symptom and cause you named, tied to the same places.

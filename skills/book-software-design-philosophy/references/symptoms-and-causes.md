@@ -41,11 +41,12 @@ cannot be called in the wrong order.
 Estimate total complexity as a weighted sum. For each part, multiply how hard
 it is to work in by the share of developer time that goes into it.
 
-| Part | Difficulty (1 to 5) | Share of edits | Weight |
+| Part | Difficulty (1 to 5) | Share of developer time | Weight |
 |------|---------------------|----------------|--------|
 | Legacy tax engine | 5 | 2% | 0.10 |
 | Order checkout | 3 | 40% | 1.20 |
 
 The checkout code is only medium in difficulty, but people touch it every
-week, so it dominates. Recommend effort there first. When the edit shares are
-not known, count the commits that touch each part in the history.
+week, so it dominates. Recommend effort there first. When the time shares are
+not known, use the share of commits that touch each part as a proxy, and label
+the weights as based on commit counts.

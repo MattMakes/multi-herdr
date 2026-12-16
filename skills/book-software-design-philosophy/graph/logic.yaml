@@ -87,27 +87,27 @@ scenes:
     type: REASON
     goal: "Rate and diagnose."
     entry_conditions: ["the material is in hand"]
-    exit_conditions: ["the 8 questions are answered and the rating is in its band"]
+    exit_conditions: ["the 8 questions are answered and the rating or range is in its band"]
     steps:
-      - id: run-checklist
+      - id: find-faults
         when: "always"
-        do: "Answer Q1 to Q8 as pass or fail, multiply passes by 1.25, round half up and place the rating in its band."
-        check: "the rating sits beside the list of failed questions"
+        do: "Look for shallow modules, pass-through methods, leakage, splits by time, unneeded generality and option overload."
+        check: "each fault has a location and 1 fix"
+        source: {file: references/depth-and-leakage.md}
+      - id: run-checklist
+        when: "the fault search is done"
+        do: "Answer Q1 to Q8 as pass, fail or unknown with the fault evidence; mark a question unknown when its callers or review notes are missing and ask for them; multiply passes by 1.25, round half up, give a range or hold the rating while unknowns remain, and place it in its band."
+        check: "the rating or range sits beside the lists of failed and unknown questions"
+        needs: [find-faults]
         source: {file: references/checklist.md, section: [Scoring, Bands]}
       - id: diagnose
         when: "the requester reports that changes hurt or asks where to spend cleanup time"
-        do: "Name 1 symptom and its cause, classify each dependency, and weight parts by difficulty times share of edits."
+        do: "Name 1 symptom and its cause, classify each dependency, and weight parts by difficulty times share of developer time, with commit share as a labelled proxy."
         check: "each symptom ties to a place in the material"
         needs: [run-checklist]
         optional: true
         report_skip_reason: false
         source: {file: references/symptoms-and-causes.md}
-      - id: find-faults
-        when: "always"
-        do: "Look for shallow modules, pass-through methods, leakage, splits by time, unneeded generality and option overload."
-        check: "each fault has a location and 1 fix"
-        needs: [run-checklist]
-        source: {file: references/depth-and-leakage.md}
       - id: size-effort
         when: "the question is how much design work a task deserves"
         do: "Recommend strategic work by default; allow quick work only for throwaway code, exploration or a fixed deadline, and record the debt in a ticket or the plan."
@@ -118,13 +118,13 @@ scenes:
   - id: finalize
     type: FINALIZE
     goal: "Report located fixes."
-    entry_conditions: ["the rating exists"]
+    entry_conditions: ["the rating, the range or the held rating with its missing evidence exists"]
     exit_conditions: ["the report has the rating, the failed questions, fixes with locations and any follow-ups"]
     steps:
       - id: report
         when: "always"
         do: "Write the report shape; list design improvements outside the requested edit as optional follow-ups."
         check: "every finding has a location and a change"
-        needs: [find-faults]
+        needs: [run-checklist]
         source: {file: SKILL.md, section: [Report shape, Scope during edit work]}
 findings: []
