@@ -27,6 +27,10 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
 3. Create `skills/<id>/graph/logic.yaml`. Its keys are, in this order:
    - `schema_version: 1`, `skill: <id>`, `source_digest:` (the value of step 2)
      and `kind:` (`procedure`, `workflow` or `reference`).
+   - `category:` (required): 1 of `godot`, `unreal`, `blender`, `apple`,
+     `video`, `ddd`, `rust`, `backend`, `web`, `design`, `art`,
+     `game-design`, `audio`, `product`, `fleet`, `general`. A missing or
+     unknown value fails `horch skills graph check`.
    - `intent`: 1 or 2 sentences, including the branches that the 1,024-byte
      description leaves out.
    - `triggers`: at least 1. Each has `phrase`, `when`, `depth` (0 for the

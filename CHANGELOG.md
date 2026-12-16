@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Every skill's `graph/logic.yaml` must set `category:`, and
+  `horch skills graph check` fails without it. Every teammate that is not
+  generic must set 1 or 2 `categories:`, a generic teammate sets none, and
+  each category except `general` needs a teammate. `horch teammates --check`
+  enforces this. All bundled skills and teammates carry their category.
 - `horch review <file>` opens the review on a local web page in place of the
   terminal tool. It prints `http://127.0.0.1:<port>/` and opens the browser.
   `--no-open` only prints the address, and `--port <PORT>` sets the port.

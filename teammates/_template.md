@@ -172,6 +172,8 @@ skill_links: {}
 # categories names the work areas of this teammate. Each value is 1 of:
 # godot, unreal, blender, apple, video, ddd, rust, backend, web, design, art,
 # game-design, audio, product, fleet, general. An unknown value fails parsing.
+# A teammate that is not generic needs 1 or 2 different values; a generic
+# teammate writes no categories line. horch teammates --check enforces both.
 categories: []
 
 # operator_skills copies skills from a directory on the operator's machine

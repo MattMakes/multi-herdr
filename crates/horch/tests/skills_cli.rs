@@ -682,7 +682,7 @@ fn skills_graph_check_warns_on_an_unknown_section_and_exits_0() {
     assert!(json.status.success(), "{}", text(&json));
     let v: Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(v["logic_warnings"][0]["kind"], "unknown_section");
-    assert_eq!(v["logic_warnings"][0]["line"], 10);
+    assert_eq!(v["logic_warnings"][0]["line"], 11);
 }
 
 #[test]

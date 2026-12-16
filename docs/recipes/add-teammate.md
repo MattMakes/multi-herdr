@@ -39,7 +39,11 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
 2. Edit the frontmatter. Write `brief_description` first: 1 line, at most
    120 characters, "when would I reach for this?". It is the only field the
    orchestrator reads. Set `agent`, `model`, `effort`, `phase`, `skills`,
-   `permission_mode` and tools. Drop `generic:` for a specialist. Do not use
+   `permission_mode` and tools. Drop `generic:` for a specialist. A
+   specialist sets `categories:` to 1 or 2 different values (the words of
+   `teammates/_template.md`). A `generic: true` teammate writes no
+   `categories:`. `horch teammates --check` fails on either mistake, and on a
+   category other than `general` that no specialist holds. Do not use
    `fable` or `gpt-6-astra`: only the orchestrator and the 2 code-defined
    creative seats may use them, and adding a file cannot grant a seat.
    Optional skill fields (see [Skill fields](#skill-fields)):
