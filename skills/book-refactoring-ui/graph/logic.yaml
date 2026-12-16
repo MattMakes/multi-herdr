@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-refactoring-ui
-source_digest: "sha256:0ddb17934272d6a0fdec74359d644478dc07bac8d4878057ef897c537859e712"
+source_digest: "sha256:f770891a65c7fe8d8ad7dc253dc418b7f714847339de39718bf0b138f73d3bf3"
 kind: reference
 category: design
 intent: >-
