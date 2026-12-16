@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-high-perf-browser
-source_digest: "sha256:ecae433a7708754ce0c3577f962a014c15056b3c8867bf8d3d318f4cb1ea0dca"
+source_digest: "sha256:ee434420e74b8f2fd3ed3d6db6b7795d193dc9aed3cec70dc36716f83537b668"
 kind: reference
 category: web
 intent: >-

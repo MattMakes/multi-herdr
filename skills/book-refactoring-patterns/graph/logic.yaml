@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-refactoring-patterns
-source_digest: "sha256:00b1be82edeaf43e74713613fd31e36f2353f550922c36c34002232c659a8f6e"
+source_digest: "sha256:d13e9e4b90fd8c459d5352ca3711b29eaee7d727c3253fd25452b2384c722f47"
 kind: procedure
 category: general
 intent: >-
