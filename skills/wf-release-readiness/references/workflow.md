@@ -20,14 +20,14 @@
 | 02 | Security and threat review | general | `staff-engineer`, `opus` | `security-review`, `threat-model` | `docs/release/02-security.md` | artifact | `test -s docs/release/02-security.md` | | | always |
 | 03 | Architecture, migrations, and rollback review | general | `staff-engineer`, `opus` | `architecture-review`, `book-release-it`, `incident-runbooks` | `docs/release/03-rollout.md` | artifact | `test -s docs/release/03-rollout.md` | | | always |
 | 04 | Docs, changelog, and migration guide | general | `technical-writer`, `sonnet` | `document`, `dev-docs-style` | `docs/release/04-docs-check.md` | scope | `test -s docs/release/04-docs-check.md` | 01, 02, 03 | | always |
-| 05 | Pre-flight and release go/no-go verdict | general | `staff-engineer`, `opus` | `pre-flight`, `ship-run` | `docs/release/05-verdict.md` | artifact | `test -s docs/release/05-verdict.md && grep -qx -e 'Verdict: go' -e 'Verdict: no-go' docs/release/05-verdict.md && grep -q '^Candidate ref: ' docs/release/05-verdict.md` | 04 | operator: Approve release go/no-go verdict and rollout plan? | always |
+| 05 | Pre-flight and release go/no-go verdict | general | `staff-engineer`, `opus` | `pre-flight`, `ship-run` | `docs/release/05-verdict.md` | artifact | `f=docs/release/05-verdict.md; sha=$(sed -n 's/^Candidate ref: \([0-9a-f]\{7,40\}\)$/\1/p' $f); test -n "$sha" && test "$(grep -c '^Check: ' $f)" -gt 0 && if grep -qx 'Verdict: no-go' $f; then true; else grep -qx 'Verdict: go' $f && test "$(grep -c '^Check: ' $f)" = "$(grep -c '^Check: .*: pass$' $f)" && grep -qx "Operator answer: approve $sha" $f; fi` | 04 | operator: Approve release go/no-go verdict and rollout plan? | always |
 
 ## Phase briefs
 
 ### 01: Spec-compliance audit (default verdict: needs work)
 - Purpose: Check each promised change of the release against the candidate: is it built, is it tested, and does a test fail when it is broken.
-- Rule: Start each item at "needs work". Mark it done only with a test that checks it or a command whose output shows it. Run `{repo_check}` on the candidate ref; a failure is a `blocker` finding, not a reason to stop the phase. Change no production file.
-- Done when: `docs/release/01-spec-audit.md` names the audited ref, the `{repo_check}` result, and each promised change with its status (done, partial, missing), its evidence and its severity.
+- Rule: Start each item at "needs work". Mark it done only with a test that checks it or a command whose output shows it. Run the repository check that Done when names on the candidate ref; a failure is a `blocker` finding, not a reason to stop the phase. Change no production file.
+- Done when: `docs/release/01-spec-audit.md` names the audited ref, the result of `{repo_check}` on that ref, and each promised change with its status (done, partial, missing), its evidence and its severity.
 
 ### 02: Security and threat review
 - Purpose: Map each trust boundary that the release adds or changes, name the threats to it, and review the code at each boundary.
@@ -46,5 +46,5 @@
 
 ### 05: Pre-flight and release go/no-go verdict
 - Purpose: Run the pre-flight checks on the candidate and write 1 verdict from the findings of phases 01 to 04.
-- Rule: Fix the candidate as 1 commit SHA, the final ref. If it differs from the ref that phases 01 to 03 audited, list the changed files and rerun the evidence that those files affect. Run `{repo_check}` and each mandatory pre-flight check on the final ref. The verdict is no-go while a `blocker` finding is open, while a mandatory check failed or did not finish, or while a `major` finding lacks a named owner and a date. Do not merge, tag or publish.
-- Done when: `docs/release/05-verdict.md` holds the line `Verdict: go` or `Verdict: no-go`, the line `Candidate ref: <SHA>`, each check with its result, the open findings by severity, and the rollout plan. The operator answer, approve or reject, is recorded in the file against that verdict and SHA. A release without an approval for that SHA does not ship, and a new commit voids the approval.
+- Rule: Fix the candidate as 1 commit SHA, the final ref. If it differs from the ref that phases 01 to 03 audited, list the changed files and rerun the evidence that those files affect. Run the repository check that Done when names and each mandatory pre-flight check on the final ref. The verdict is no-go while a `blocker` finding is open, while a mandatory check failed or did not finish, or while a `major` finding lacks a named owner and a date. A go verdict goes to the orchestrator with the SHA for the operator answer; a rejected go becomes no-go. Do not merge, tag or publish.
+- Done when: `docs/release/05-verdict.md` holds the line `Verdict: go` or `Verdict: no-go`, the line `Candidate ref: <SHA>`, 1 line `Check: <check>: pass`, `fail` or `did not finish` for each check run on that SHA, `{repo_check}` among them, the open findings by severity, and the rollout plan. A go holds only `pass` lines and the line `Operator answer: approve <SHA>`. A no-go records the operator answer when one exists. A new commit voids the approval.

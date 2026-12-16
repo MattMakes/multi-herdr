@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-release-readiness
-source_digest: "sha256:29dc8bb2ba7a3dacc8ab659c1320a8354714fbf197bca9cf53cbf6f5083ad1ce"
+source_digest: "sha256:4ecdbce56b1eef5d56b6b08a9001909eca8f93c03ef59aa207f7d7252f1e3461"
 kind: workflow
 intent: >-
   A 5-phase workflow that gives a release candidate a go/no-go verdict: a
@@ -93,13 +93,13 @@ scenes:
       - id: write-verdict
         when: "phase 04 has landed"
         do: "Run phase 05: fix the final candidate SHA, rerun the evidence that changed files affect, run the test command and each mandatory pre-flight check on it, and write docs/release/05-verdict.md; the verdict is no-go while a blocker is open, a mandatory check failed or did not finish, or a major finding lacks an owner and a date."
-        check: "docs/release/05-verdict.md holds Verdict: go or Verdict: no-go, Candidate ref: <SHA>, each check result, the open findings by severity and the rollout plan"
+        check: "docs/release/05-verdict.md holds Verdict: go or Verdict: no-go, Candidate ref: <SHA>, 1 Check: line per check with its result, the open findings by severity and the rollout plan; a go holds only pass lines"
         needs: [run-docs]
         source: {file: references/workflow.md, section: "05: Pre-flight and release go/no-go verdict"}
       - id: operator-gate
         when: "the verdict file is written"
         do: "Send the gate question to the operator with the verdict file, the candidate SHA and the open blockers of phases 01 to 04, and record the answer in the verdict file."
-        check: "the verdict file records approve or reject against the verdict and the candidate SHA"
+        check: "the verdict file holds Operator answer: approve <SHA> or Operator answer: reject <SHA> for the candidate SHA, and a rejected go is rewritten as no-go"
         needs: [write-verdict]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}
   - id: close

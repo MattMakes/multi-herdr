@@ -52,10 +52,11 @@ verdict and the rollout plan.
    the skills, the artifact, the check and the blocked-by ids from the row,
    and replace `{repo_check}` with that command.
 3. Give each ticket the brief of its phase from `## Phase briefs`: the
-   purpose, the rule and the done-when line.
+   purpose, the rule and the done-when line, with `{repo_check}` replaced.
 4. Before phase 05 reports, send the gate question to the operator with the
    verdict file, the candidate SHA and the open blockers of phases 01 to 04.
-   Record the answer in the verdict file. Without an approval for that SHA,
+   Record the answer in the verdict file as `Operator answer: approve <SHA>`
+   or `Operator answer: reject <SHA>`. Without an approval for that SHA,
    the release does not ship.
 
 ## Rules for every phase
