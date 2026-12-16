@@ -777,6 +777,7 @@ fn overlay_horch_paths(
         changed |= overlay_broker_root(env, settings)?;
         changed |= overlay_roster_dirs(env, settings)?;
         changed |= overlay_host_clis(&env.host_cli_reads, settings)?;
+        changed |= overlay_handoff_dir(env, settings)?;
     }
     Ok(changed)
 }
@@ -802,6 +803,24 @@ fn literal_link(link: &Path) -> Option<String> {
     let last = path.chars().last().filter(|c| *c != '/')?;
     let head = &path[..path.len() - last.len_utf8()];
     Some(format!("{head}[{last}]"))
+}
+
+fn overlay_handoff_dir(
+    env: &LaunchEnv,
+    settings: &mut serde_json::Map<String, Value>,
+) -> Result<bool> {
+    let Some(dir) = &env.handoff_dir else {
+        return Ok(false);
+    };
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let dir = dir.to_string_lossy();
+    add_entries(
+        settings,
+        [
+            (PERMS, "additionalDirectories", dir.to_string()),
+            (FS, "allowWrite", dir.to_string()),
+        ],
+    )
 }
 
 fn overlay_shared_dir(
@@ -1823,6 +1842,43 @@ mod tests {
         let widened = launch_settings(&with_clis, &report);
         assert_eq!(widened, launch_settings(&base, &report));
         assert!(!widened.to_string().contains("herdr"), "{widened}");
+    }
+
+    #[test]
+    fn fu_a18_only_a_full_sandboxed_launch_may_write_its_handoff_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [base, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&base) {
+            return;
+        }
+        let handoffs = tmp.path().join("state/handoffs/w1");
+        let env = LaunchEnv {
+            handoff_dir: Some(handoffs.clone()),
+            ..base
+        };
+        let dir = handoffs.to_string_lossy().into_owned();
+        let mut report = sandboxed(json!({}));
+        report.horch_access = HorchAccess::Report;
+        let launch = |t: &Teammate| {
+            settings_arg(
+                &super::super::launch::command_in(&env, t, Session::Fresh("id"), "go", None)
+                    .unwrap(),
+            )
+        };
+
+        let full = launch(&sandboxed(json!({})));
+        let reported = launch(&report);
+
+        assert!(handoffs.is_dir());
+        assert!(
+            listed(&full["permissions"]["additionalDirectories"], &dir),
+            "{full}"
+        );
+        assert!(
+            listed(&full["sandbox"]["filesystem"]["allowWrite"], &dir),
+            "{full}"
+        );
+        assert!(!reported.to_string().contains(&dir), "{reported}");
     }
 
     #[test]

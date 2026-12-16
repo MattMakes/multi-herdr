@@ -154,6 +154,7 @@ pub struct LaunchEnv {
     pub broker_socket: Option<PathBuf>,
     pub skill_bundle: Option<PathBuf>,
     pub roster_dir: Option<PathBuf>,
+    pub handoff_dir: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
     pub claude_managed_settings: Option<PathBuf>,
     pub workdir: Option<PathBuf>,
@@ -213,6 +214,7 @@ impl LaunchEnv {
             broker_socket: None,
             skill_bundle: None,
             roster_dir: ctx.bins.roster_override.clone(),
+            handoff_dir: None,
             claude_config_dir: ctx.inherited.claude_config_dir.clone(),
             claude_managed_settings: Some(ctx.paths.claude_managed_settings.clone()),
             workdir: ctx.paths.cwd.clone(),
@@ -242,6 +244,7 @@ impl LaunchEnv {
             broker_socket: None,
             skill_bundle: None,
             roster_dir: None,
+            handoff_dir: None,
             claude_config_dir: None,
             claude_managed_settings: None,
             workdir: Some(PathBuf::from("/workdir")),
@@ -678,6 +681,11 @@ fn launch_command(
     {
         env.roster_dir = Some(PathBuf::from(dir));
     }
+    env.handoff_dir = req
+        .child_env
+        .iter()
+        .rfind(|(key, value)| key == "HORCH_HANDOFF" && !value.is_empty())
+        .and_then(|(_, file)| Path::new(file).parent().map(Path::to_path_buf));
     let tagged_prompt = if req.teammate.agent == HarnessKind::Codex && !req.session.is_resume() {
         req.record.as_ref().map(|r| {
             format!(
