@@ -16,65 +16,89 @@ const POLL_MS = 4000;
 const SAVE_MS = 500;
 const TOAST_MS = 4200;
 const FOCUS_KEYS = ['pick', 'flow', 'keep', 'verdict', 'lt', 'lk', 'comment', 'ask', 'go', 'add', 'jump', 'open', 'mode'];
+const STALE_TEXT = 'The document changed. Reload the page to see the new text.';
 
 const $ = selector => document.querySelector(selector);
 const api = createApi((path, init) => fetch(path, init), readToken(document));
 const app = { model: null, draft: null, stale: false, saveTimer: 0, toastTimer: 0 };
 
+const clearToast = () => $('#live').replaceChildren();
+
 function toast(text) {
-  const live = $('#live');
   const box = document.createElement('div');
   box.className = 'toast';
   box.textContent = text;
-  live.replaceChildren(box);
+  $('#live').replaceChildren(box);
   clearTimeout(app.toastTimer);
-  app.toastTimer = setTimeout(() => live.replaceChildren(), TOAST_MS);
+  app.toastTimer = setTimeout(clearToast, TOAST_MS);
 }
 
-function readLocal(key) {
+function attempt(action, fallback) {
+  let result = fallback;
   try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null');
+    result = action();
   } catch {
-    return null;
+    result = fallback;
   }
+  return result;
 }
 
-function writeLocal(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    return;
-  }
-}
+const parseStored = key => JSON.parse(localStorage.getItem(key) ?? 'null');
+
+const store = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+const readLocal = key => attempt(parseStored.bind(undefined, key), null);
+
+const writeLocal = (key, value) => attempt(store.bind(undefined, key, value), undefined);
 
 const failedDraft = () => toast('Could not save to disk. Your review is still kept in this browser.');
+
+const saveToDisk = () => api.draft(app.draft).catch(failedDraft);
 
 function save() {
   writeLocal(draftKey(app.model), app.draft);
   clearTimeout(app.saveTimer);
-  app.saveTimer = setTimeout(() => api.draft(app.draft).catch(failedDraft), SAVE_MS);
+  app.saveTimer = setTimeout(saveToDisk, SAVE_MS);
+}
+
+const hasData = element => name => element.dataset?.[name] !== undefined;
+
+const idSelector = element => `#${CSS.escape(element.id)}`;
+
+function dataSelector(element) {
+  const key = FOCUS_KEYS.find(hasData(element));
+  const attribute = `[data-${key}="${CSS.escape(element.dataset?.[key] ?? '')}"]`;
+  const value = element.type === 'radio' ? `[value="${CSS.escape(element.value)}"]` : '';
+  return key ? `${attribute}${value}` : null;
 }
 
 function focusSelector(element) {
-  if (!element || element === document.body) return null;
-  if (element.id) return `#${CSS.escape(element.id)}`;
-  const key = FOCUS_KEYS.find(name => element.dataset?.[name] !== undefined);
-  if (!key) return null;
-  const attribute = `data-${key}="${CSS.escape(element.dataset[key])}"`;
-  return element.type === 'radio' ? `[${attribute}][value="${CSS.escape(element.value)}"]` : `[${attribute}]`;
+  const focusable = !!element && element !== document.body;
+  const selector = element?.id ? idSelector : dataSelector;
+  return focusable ? selector(element) : null;
+}
+
+const focusBy = selector => (selector ? document.querySelector(selector)?.focus({ preventScroll: true }) : undefined);
+
+const focusLost = () => !document.activeElement || document.activeElement === document.body;
+
+function drawNav(nav) {
+  $('#prog').textContent = nav.progress;
+  $('#nav').className = nav.className;
+  $('#nav').innerHTML = nav.html;
+}
+
+function drawTabs(mode) {
+  $('#t-walk').setAttribute('aria-pressed', String(mode === 'walk'));
+  $('#t-full').setAttribute('aria-pressed', String(mode === 'full'));
 }
 
 function drawFrame() {
   const { model, draft } = app;
-  const main = $('#main');
-  main.className = draft.mode === 'full' ? 'wide' : '';
-  main.innerHTML = mainHtml(model, draft);
-  const nav = navHtml(model, draft);
-  $('#prog').textContent = nav.progress;
-  $('#nav').className = nav.className;
-  $('#nav').innerHTML = nav.html;
-  $('#t-walk').setAttribute('aria-pressed', String(draft.mode === 'walk'));
-  $('#t-full').setAttribute('aria-pressed', String(draft.mode === 'full'));
+  $('#main').className = draft.mode === 'full' ? 'wide' : '';
+  $('#main').innerHTML = mainHtml(model, draft);
+  drawNav(navHtml(model, draft));
+  drawTabs(draft.mode);
   $('#bar').innerHTML = barHtml(model, draft);
 }
 
@@ -83,7 +107,7 @@ function draw() {
   const y = scrollY;
   drawFrame();
   scrollTo(0, y);
-  if (selector) document.querySelector(selector)?.focus({ preventScroll: true });
+  focusBy(selector);
 }
 
 function drawTop() {
@@ -94,34 +118,58 @@ function drawTop() {
 }
 
 function refreshChrome() {
-  const nav = navHtml(app.model, app.draft);
-  $('#prog').textContent = nav.progress;
   const selector = focusSelector(document.activeElement);
-  if (app.draft.mode === 'walk') $('#nav').innerHTML = nav.html;
+  drawNav(navHtml(app.model, app.draft));
   $('#bar').innerHTML = barHtml(app.model, app.draft);
-  if (selector && !document.activeElement?.isConnected) document.querySelector(selector)?.focus({ preventScroll: true });
+  focusBy(focusLost() ? selector : null);
+}
+
+const applyReply = reply => {
+  const update = pollUpdate(app.model, reply, Date.now() / 1000, app.stale);
+  app.model.thread = update.thread;
+  app.stale = app.stale || update.stale;
+  refreshThread(update.changed);
+  announce(update);
+};
+
+const ignore = () => undefined;
+
+const poll = () => api.thread().then(applyReply, ignore);
+
+function refreshThread(changed) {
+  const step = app.model.steps[app.draft.at];
+  const holder = $('#qa');
+  const shown = changed && app.draft.mode === 'walk' && !!step && !!holder;
+  if (shown) holder.innerHTML = qaHtml(app.model.thread, step.id);
+}
+
+const answerNotice = update => (update.answeredStep ? `The orchestrator answered your question on "${update.answeredStep}".` : '');
+
+const staleNotice = update => (update.stale ? STALE_TEXT : '');
+
+const announce = update => [answerNotice(update), staleNotice(update)].filter(Boolean).forEach(toast);
+
+async function askAbout(button, step, text) {
+  button.disabled = true;
+  const reply = await api.ask(step.id, text);
+  app.draft.ask[step.id] = '';
+  save();
+  await poll();
+  $('#aq').value = '';
+  button.disabled = false;
+  toast(reply.ok ? 'Question sent.' : 'Saved, but the terminal did not answer. Tell the orchestrator there.');
+}
+
+function askFailed(button) {
+  button.disabled = false;
+  toast('Could not send. Is the review server still running?');
 }
 
 function sendQuestion(button) {
-  const { model, draft } = app;
-  const step = model.steps[draft.at];
+  const step = app.model.steps[app.draft.at];
   const text = $('#aq').value.trim();
-  if (!step || !text) return;
-  button.disabled = true;
-  api
-    .ask(step.id, text)
-    .then(async reply => {
-      draft.ask[step.id] = '';
-      save();
-      await poll();
-      $('#aq').value = '';
-      button.disabled = false;
-      toast(reply.ok ? 'Question sent.' : 'Saved, but the terminal did not answer. Tell the orchestrator there.');
-    })
-    .catch(() => {
-      button.disabled = false;
-      toast('Could not send. Is the review server still running?');
-    });
+  const failed = askFailed.bind(undefined, button);
+  if (step && text) askAbout(button, step, text).catch(failed);
 }
 
 function sendFailed(button) {
@@ -131,16 +179,18 @@ function sendFailed(button) {
   message.textContent = 'Could not send. Your review is saved in this browser. Check that the review server is running, then try again.';
 }
 
+function submitted(reply) {
+  app.model.sent = { round: reply.round, result: reply.result, path: reply.path };
+  drawTop();
+  toast(reply.ok ? 'Sent. You can go back to the terminal.' : 'Saved, but the message did not go out. Type "review sent" in the terminal.');
+}
+
 function submit(button) {
   button.disabled = true;
   api
     .submit(submitPayload(app.model, app.draft))
-    .then(reply => {
-      app.model.sent = { round: reply.round, result: reply.result, path: reply.path };
-      drawTop();
-      toast(reply.ok ? 'Sent. You can go back to the terminal.' : 'Saved, but the message did not go out. Type "review sent" in the terminal.');
-    })
-    .catch(() => sendFailed(button));
+    .then(submitted)
+    .catch(sendFailed.bind(undefined, button));
 }
 
 function setMode(mode) {
@@ -149,36 +199,59 @@ function setMode(mode) {
   drawTop();
 }
 
-const CLICKS = [
-  [(t, d) => d.go !== undefined, (t, d) => { goTo(app.model, app.draft, d.go); save(); drawTop(); }],
-  [t => t.id === 'next', () => { markRead(app.model, app.draft); save(); drawTop(); }],
-  [(t, d) => t.id === 't-walk' || d.mode === 'walk', () => setMode('walk')],
-  [t => t.id === 't-full', () => setMode('full')],
-  [(t, d) => d.jump !== undefined, (t, d) => $(`#L${CSS.escape(d.jump)}`)?.scrollIntoView()],
-  [(t, d) => d.add !== undefined, (t, d) => addNote(+d.add, +d.end)],
-  [(t, d) => d.ldel !== undefined, (t, d) => { delete app.draft.lines[d.ldel]; save(); draw(); }],
-  [t => t.id === 'ask', t => sendQuestion(t)],
-  [t => t.id === 'submit', t => submit(t)]
-];
+function go(target, data) {
+  goTo(app.model, app.draft, data.go);
+  save();
+  drawTop();
+}
 
-function addNote(start, end) {
+function next() {
+  markRead(app.model, app.draft);
+  save();
+  drawTop();
+}
+
+function discardNote(target, data) {
+  delete app.draft.lines[data.ldel];
+  save();
+  draw();
+}
+
+function addNote(target, data) {
+  const start = +data.add;
+  const end = +data.end;
   addLineNote(app.draft, start, Number.isInteger(end) ? end : start);
   save();
   draw();
-  $(`[data-lt="${start}"]`)?.focus({ preventScroll: true });
+  focusBy(`[data-lt="${start}"]`);
 }
 
+const jump = (target, data) => $(`#L${CSS.escape(data.jump)}`)?.scrollIntoView();
+
+const CLICKS = [
+  [(t, d) => d.go !== undefined, go],
+  [t => t.id === 'next', next],
+  [(t, d) => t.id === 't-walk' || d.mode === 'walk', () => setMode('walk')],
+  [t => t.id === 't-full', () => setMode('full')],
+  [(t, d) => d.jump !== undefined, jump],
+  [(t, d) => d.add !== undefined, addNote],
+  [(t, d) => d.ldel !== undefined, discardNote],
+  [t => t.id === 'ask', sendQuestion],
+  [t => t.id === 'submit', submit]
+];
+
+const clickMatches = target => ([when]) => when(target, target.dataset);
+
 function onClick(event) {
-  const target = event.target.closest('button');
-  if (!target || !app.model) return;
-  const match = CLICKS.find(([when]) => when(target, target.dataset));
+  const target = app.model ? event.target.closest?.('button') : null;
+  const match = target ? CLICKS.find(clickMatches(target)) : null;
   match?.[1](target, target.dataset);
 }
 
-function setVerdict(target) {
-  app.draft.verdict = target.value;
+function setPick(target) {
+  app.draft.pick[target.dataset.pick] = target.value;
   save();
-  draw();
+  refreshChrome();
 }
 
 function setFlow(target) {
@@ -188,80 +261,105 @@ function setFlow(target) {
   refreshChrome();
 }
 
+function setKeep(target) {
+  app.draft.keep[target.dataset.keep] = target.checked ? 'keep' : 'drop';
+  save();
+  draw();
+}
+
+function setKind(target) {
+  app.draft.lines[target.dataset.lk].kind = target.value;
+  save();
+}
+
+function setVerdict(target) {
+  app.draft.verdict = target.value;
+  save();
+  draw();
+}
+
 const CHANGES = [
-  ['pick', target => { app.draft.pick[target.dataset.pick] = target.value; save(); refreshChrome(); }],
+  ['pick', setPick],
   ['flow', setFlow],
-  ['keep', target => { app.draft.keep[target.dataset.keep] = target.checked ? 'keep' : 'drop'; save(); draw(); }],
-  ['lk', target => { app.draft.lines[target.dataset.lk].kind = target.value; save(); }],
+  ['keep', setKeep],
+  ['lk', setKind],
   ['verdict', setVerdict]
 ];
 
+const handlerFor = (handlers, target) => handlers.find(([key]) => hasData(target)(key))?.[1];
+
 function onChange(event) {
-  const target = event.target;
-  if (!app.model) return;
-  CHANGES.find(([key]) => target.dataset?.[key] !== undefined)?.[1](target);
+  const handler = app.model ? handlerFor(CHANGES, event.target) : null;
+  handler?.(event.target);
 }
 
 const matchesFind = query => element => {
   element.hidden = !!query && !element.textContent.toLowerCase().includes(query);
 };
 
-function find(value) {
-  const query = value.trim().toLowerCase();
+const followRow = note => {
+  note.hidden = note.previousElementSibling.hidden;
+};
+
+const hideWhen = hidden => heading => {
+  heading.hidden = hidden;
+};
+
+function find(target) {
+  const query = target.value.trim().toLowerCase();
   document.querySelectorAll('#full .blk, #full tr[id]').forEach(matchesFind(query));
-  document.querySelectorAll('#full .blk + .inl, #full tr[id] + tr:not([id])').forEach(note => {
-    note.hidden = note.previousElementSibling.hidden;
-  });
-  document.querySelectorAll('#full h3, #full h4, #full h5, #full h6').forEach(heading => {
-    heading.hidden = !!query;
-  });
+  document.querySelectorAll('#full .blk + .inl, #full tr[id] + tr:not([id])').forEach(followRow);
+  document.querySelectorAll('#full h3, #full h4, #full h5, #full h6').forEach(hideWhen(!!query));
+}
+
+function setComment(target) {
+  app.draft.comment[target.dataset.comment] = target.value;
+  save();
+  refreshChrome();
+}
+
+function setAsk(target) {
+  app.draft.ask[target.dataset.ask] = target.value;
+  save();
+}
+
+function setLineText(target) {
+  app.draft.lines[target.dataset.lt].text = target.value;
+  save();
+  refreshChrome();
 }
 
 const INPUTS = [
-  ['comment', target => { app.draft.comment[target.dataset.comment] = target.value; save(); refreshChrome(); }],
-  ['ask', target => { app.draft.ask[target.dataset.ask] = target.value; save(); }],
-  ['lt', target => { app.draft.lines[target.dataset.lt].text = target.value; save(); refreshChrome(); }]
+  ['comment', setComment],
+  ['ask', setAsk],
+  ['lt', setLineText]
 ];
 
+const inputHandler = target => (target.id === 'find' ? find : handlerFor(INPUTS, target));
+
 function onInput(event) {
-  const target = event.target;
-  if (!app.model) return;
-  if (target.id === 'find') return find(target.value);
-  INPUTS.find(([key]) => target.dataset?.[key] !== undefined)?.[1](target);
+  const handler = app.model ? inputHandler(event.target) : null;
+  handler?.(event.target);
 }
+
+function toggleSpec(target) {
+  const step = app.model.steps[app.draft.at];
+  const holder = $('#spt');
+  app.draft.open[`doc:${step.id}`] = target.open;
+  save();
+  if (target.open && !holder.innerHTML) holder.innerHTML = sectionsHtml(app.model, app.draft, app.draft.at);
+}
+
+function toggleDetails(target) {
+  app.draft.open[target.dataset.open] = target.open;
+  save();
+}
+
+const toggleHandler = target => (target.id === 'spx' ? toggleSpec : hasData(target)('open') ? toggleDetails : null);
 
 function onToggle(event) {
-  const target = event.target;
-  if (!app.model) return;
-  if (target.id === 'spx') {
-    const step = app.model.steps[app.draft.at];
-    app.draft.open[`doc:${step.id}`] = target.open;
-    save();
-    const holder = $('#spt');
-    if (target.open && !holder.innerHTML) holder.innerHTML = sectionsHtml(app.model, app.draft, app.draft.at);
-    return;
-  }
-  if (target.dataset?.open !== undefined) {
-    app.draft.open[target.dataset.open] = target.open;
-    save();
-  }
-}
-
-async function poll() {
-  try {
-    const reply = await api.thread();
-    const update = pollUpdate(app.model, reply, Date.now() / 1000, app.stale);
-    app.model.thread = update.thread;
-    const step = app.model.steps[app.draft.at];
-    if (update.changed && app.draft.mode === 'walk' && step && $('#qa')) $('#qa').innerHTML = qaHtml(app.model.thread, step.id);
-    if (update.answeredStep) toast(`The orchestrator answered your question on "${update.answeredStep}".`);
-    if (update.stale) {
-      app.stale = true;
-      toast('The document changed. Reload the page to see the new text.');
-    }
-  } catch {
-    return;
-  }
+  const handler = app.model ? toggleHandler(event.target) : null;
+  handler?.(event.target);
 }
 
 async function start() {

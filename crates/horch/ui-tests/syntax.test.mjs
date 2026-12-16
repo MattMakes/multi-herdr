@@ -103,15 +103,17 @@ for (const name of ['app.js', 'api.js', 'doc.js', 'escape.js', 'render.js', 'sta
   test(`the review UI holds ${name}`, () => assert.ok(reviewFiles.includes(name)));
 }
 
+function assertParses(source) {
+  const result = parse(source);
+  assert.equal(result.status, 0, result.stderr);
+}
+
+const assertClean = source => assert.deepEqual(findViolations(source), []);
+
 function checkModule(label, path) {
   const source = readFileSync(path, 'utf8');
-
-  test(`${label} parses as an ES module`, () => {
-    const result = parse(source);
-    assert.equal(result.status, 0, result.stderr);
-  });
-
-  test(`${label} obeys the CSP and has no comment`, () => assert.deepEqual(findViolations(source), []));
+  test(`${label} parses as an ES module`, assertParses.bind(undefined, source));
+  test(`${label} obeys the CSP and has no comment`, assertClean.bind(undefined, source));
 }
 
 files.forEach(name => checkModule(name, join(UI, name)));

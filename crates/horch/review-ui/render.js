@@ -40,11 +40,13 @@ const headingHtml = block => {
   return `<h${level} id="L${block.a}">${inline(block.text)}</h${level}>`;
 };
 
-const headRow = row => `<tr>${row.map(cell => `<th>${inline(cell)}</th>`).join('')}<th></th></tr>`;
+const cellHtml = tag => cell => `<${tag}>${inline(cell)}</${tag}>`;
+
+const headRow = row => `<tr>${row.map(cellHtml('th')).join('')}<th></th></tr>`;
 
 const bodyRow = draft => ([line, row]) => {
   const note = draft.lines[line] ? `<tr><td colspan="${row.length + 1}">${noteHtml(draft, line)}</td></tr>` : '';
-  return `<tr id="L${line}">${row.map(cell => `<td>${inline(cell)}</td>`).join('')}<td class="act">${addButton(line, line)}</td></tr>${note}`;
+  return `<tr id="L${line}">${row.map(cellHtml('td')).join('')}<td class="act">${addButton(line, line)}</td></tr>${note}`;
 };
 
 function tableHtml(block, draft) {
@@ -61,11 +63,12 @@ const LEAF = {
 
 const leafHtml = (block, draft) => `<div class="blk" id="L${block.a}">${LEAF[block.kind](block)}${addButton(block.a, block.b)}</div>${noteHtml(draft, block.a)}`;
 
-const blockHtml = draft => block => {
-  if (block.kind === 'heading') return headingHtml(block);
-  if (block.kind === 'table') return tableHtml(block, draft);
-  return leafHtml(block, draft);
-};
+const BLOCK_HTML = new Map([
+  ['heading', headingHtml],
+  ['table', tableHtml]
+]);
+
+const blockHtml = draft => block => (BLOCK_HTML.get(block.kind) ?? leafHtml)(block, draft);
 
 export const documentHtml = (model, draft, range) => blocks(model.lines, range).map(blockHtml(draft)).join('');
 
@@ -77,9 +80,11 @@ const BODY = [
   ['prose', block => prose(block.prose)]
 ];
 
+const hasKey = block => ([key]) => key in block;
+
 const bodyBlock = raw => {
   const block = textBlock(raw);
-  const match = BODY.find(([key]) => key in block);
+  const match = BODY.find(hasKey(block));
   return match ? match[1](block) : '';
 };
 
@@ -121,24 +126,33 @@ function segmentItem(list, item, draft) {
   return `<section class="wf${value === 'keep' ? '' : ' off'}"><header><div><h4>${esc(item.label)}</h4>${summary}</div><div class="seg" role="radiogroup" aria-label="${esc(item.label)}">${SEGMENTS.map(segmentHtml(key, value)).join('')}</div></header>${detail}</section>`;
 }
 
+const itemsOf = list => (Array.isArray(list.items) ? list.items : []);
+
+const itemWith = (render, list, draft) => item => render(list, item, draft);
+
+const segmentListHtml = (list, draft) => itemsOf(list).map(itemWith(segmentItem, list, draft)).join('');
+
+const checkListHtml = (list, draft) => `<ul class="list">${itemsOf(list).map(itemWith(checkItem, list, draft)).join('')}</ul>`;
+
+const LIST_HTML = new Map([['keep_later_drop', segmentListHtml]]);
+
 export function listHtml(list, draft) {
-  const items = Array.isArray(list.items) ? list.items : [];
   const title = list.title ? `<h3>${esc(list.title)}</h3>` : '';
-  if (list.kind === 'keep_later_drop') return `${title}${items.map(item => segmentItem(list, item, draft)).join('')}`;
-  return `${title}<ul class="list">${items.map(item => checkItem(list, item, draft)).join('')}</ul>`;
+  const body = LIST_HTML.get(list.kind) ?? checkListHtml;
+  return `${title}${body(list, draft)}`;
 }
 
 const answerHtml = item =>
   item.answer ? `<strong>Orchestrator:</strong> ${esc(item.answer)}` : '<span class="hint">Sent. The answer will show up here.</span>';
 
-export const qaHtml = (thread, stepId) =>
-  thread
-    .filter(item => item.step === stepId)
-    .map(item => `<div class="qa"><p><strong>You asked:</strong> ${esc(item.text)}</p><p>${answerHtml(item)}</p></div>`)
-    .join('');
+const forStep = stepId => item => item.step === stepId;
+
+const questionHtml = item => `<div class="qa"><p><strong>You asked:</strong> ${esc(item.text)}</p><p>${answerHtml(item)}</p></div>`;
+
+export const qaHtml = (thread, stepId) => thread.filter(forStep(stepId)).map(questionHtml).join('');
 
 function askHtml(model, draft, step) {
-  const open = draft.ask[step.id] || model.thread.some(item => item.step === step.id);
+  const open = draft.ask[step.id] || model.thread.some(forStep(step.id));
   return `<details class="ask"${open ? ' open' : ''}><summary class="hint">Need an answer before you decide? Ask now</summary><div class="cbox"><textarea id="aq" data-ask="${esc(step.id)}" aria-label="Question for the orchestrator">${esc(draft.ask[step.id] ?? '')}</textarea><div class="row"><button type="button" class="btn" id="ask">Send question</button><span class="hint">The answer shows up on this page. You can keep going.</span></div></div></details><div id="qa">${qaHtml(model.thread, step.id)}</div>`;
 }
 
@@ -151,14 +165,21 @@ function exactHtml(model, draft, index) {
   return `<details class="spec" id="spx"${open ? ' open' : ''}><summary>Exact document text for this step</summary><p class="hint">Use + to comment on a line.</p><div id="spt">${open ? sectionsHtml(model, draft, index) : ''}</div></details>`;
 }
 
+const leadHtml = step => (step.lead ? `<p class="lead">${inline(step.lead)}</p>` : '');
+
+const decisionWith = draft => decision => decisionHtml(decision, draft);
+
+const listWith = draft => list => listHtml(list, draft);
+
+const choicesHtml = (step, draft) => decisionsOf(step).map(decisionWith(draft)).join('') + listsOf(step).map(listWith(draft)).join('');
+
+const commentHtml = (step, draft) =>
+  `<div class="cbox"><label for="cm">Anything to change or add?</label><textarea id="cm" data-comment="${esc(step.id)}" placeholder="Optional. Goes into your review.">${esc(draft.comment[step.id] ?? '')}</textarea></div>`;
+
 export function stepHtml(model, draft) {
-  const index = draft.at;
-  const step = model.steps[index];
-  const lead = step.lead ? `<p class="lead">${inline(step.lead)}</p>` : '';
-  const decisions = decisionsOf(step).map(decision => decisionHtml(decision, draft)).join('');
-  const lists = listsOf(step).map(list => listHtml(list, draft)).join('');
-  const comment = `<div class="cbox"><label for="cm">Anything to change or add?</label><textarea id="cm" data-comment="${esc(step.id)}" placeholder="Optional. Goes into your review.">${esc(draft.comment[step.id] ?? '')}</textarea></div>`;
-  return `<h2>${esc(step.title)}</h2>${lead}${bodyHtml(step)}${decisions}${lists}${comment}${askHtml(model, draft, step)}${exactHtml(model, draft, index)}`;
+  const step = model.steps[draft.at];
+  const head = `<h2>${esc(step.title)}</h2>${leadHtml(step)}${bodyHtml(step)}`;
+  return `${head}${choicesHtml(step, draft)}${commentHtml(step, draft)}${askHtml(model, draft, step)}${exactHtml(model, draft, draft.at)}`;
 }
 
 const sentHtml = sent =>
@@ -166,10 +187,12 @@ const sentHtml = sent =>
 
 const chip = (step, index) => `<button type="button" class="btn chip" data-go="${index}">${esc(step.title)}</button>`;
 
+const unreadChip = draft => (step, index) => (draft.read[step.id] ? '' : chip(step, index));
+
 function unreadHtml(model, draft) {
-  const unread = model.steps.map((step, index) => [step, index]).filter(([step]) => !draft.read[step.id]);
-  if (!unread.length) return '<p class="lead">You have been through every step.</p>';
-  return `<p class="lead">You have not read ${unread.length} of ${model.steps.length} steps: ${unread.map(([step, index]) => chip(step, index)).join(' ')}</p>`;
+  const chips = model.steps.map(unreadChip(draft)).filter(Boolean);
+  const all = '<p class="lead">You have been through every step.</p>';
+  return chips.length ? `<p class="lead">You have not read ${chips.length} of ${model.steps.length} steps: ${chips.join(' ')}</p>` : all;
 }
 
 const noteWhere = note => (note.step === DOC_STEP ? `${note.step}, ${lineLabel(note.start, note.end)}` : note.step);
@@ -203,10 +226,11 @@ export function sendHtml(model, draft) {
 export const fullHtml = (model, draft) =>
   `<h2>Full document</h2><input class="find" id="find" type="search" placeholder="Find in the document" aria-label="Find in the document"><div id="full">${documentHtml(model, draft, [1, model.lines.length])}</div>`;
 
-export const mainHtml = (model, draft) => {
-  if (draft.mode === 'full') return fullHtml(model, draft);
-  return draft.at >= model.steps.length ? sendHtml(model, draft) : stepHtml(model, draft);
-};
+export function mainHtml(model, draft) {
+  const walkScreen = draft.at >= model.steps.length ? sendHtml : stepHtml;
+  const screen = draft.mode === 'full' ? fullHtml : walkScreen;
+  return screen(model, draft);
+}
 
 const MARKS = { note: '!', ok: '✓', none: '' };
 
@@ -222,11 +246,16 @@ function walkItem(model, draft, index) {
 const jumpItem = heading =>
   `<li><button type="button" class="${heading.depth === 2 ? 'h2' : 'h3'}" data-jump="${heading.line}"><span>${inline(heading.text)}</span></button></li>`;
 
+const jumpNav = model => ({ className: 'nav sub', html: headings(model.lines).map(jumpItem).join('') });
+
+const walkItemOf = (model, draft) => (_, index) => walkItem(model, draft, index);
+
+const walkNav = (model, draft) => ({ className: 'nav walk', html: Array.from({ length: model.steps.length + 1 }, walkItemOf(model, draft)).join('') });
+
 export function navHtml(model, draft) {
   const progress = `${readCount(model, draft)} of ${model.steps.length} steps read`;
-  if (draft.mode === 'full') return { progress, className: 'nav sub', html: headings(model.lines).map(jumpItem).join('') };
-  const html = Array.from({ length: model.steps.length + 1 }, (_, index) => walkItem(model, draft, index)).join('');
-  return { progress, className: 'nav walk', html };
+  const nav = draft.mode === 'full' ? jumpNav(model) : walkNav(model, draft);
+  return { progress, ...nav };
 }
 
 export function barHtml(model, draft) {
