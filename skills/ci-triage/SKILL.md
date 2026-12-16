@@ -86,9 +86,9 @@ A reproduction is a command that fails with the same error as the run. If you ca
 
 ## 4. Flake triage
 
-A flake with matching conditions is a defect in the test or in the product. It is not noise. Do not accept it and do not quarantine it: no skip or ignore mark, no automatic retry, no move to a job that cannot block. Fix the root cause, or let the job fail loudly and report it.
+Matching runner settings do not rule out a runner or service fault. Keep the cause unresolved until controlled runs on 1 host fail the same way: such a failure is a defect in the test or in the product. It is not noise. Do not accept it and do not quarantine it: no skip or ignore mark, no automatic retry, no move to a job that cannot block. Fix the root cause, or let the job fail loudly and report it.
 
-A rerun is a measurement. A pass on a rerun of the same SHA proves only that the result changed. It does not make the commit green, and it does not prove a code flake. First compare the 2 runs: the runner image, the tool versions, the services they called and the host load. A difference points to drift or a resource limit, which can be an infrastructure cause. Rerun only the failed jobs: `gh run rerun <run-id> --failed`, and measure on 1 controlled host to hold the conditions fixed.
+A rerun is a measurement. A pass on a rerun of the same SHA proves only that the result changed. It does not make the commit green, and it does not prove a code flake. First compare the 2 runs: the runner image, the tool versions, the services they called and the host load. A difference points to drift or a resource limit, which can be an infrastructure cause. `gh run rerun <run-id> --failed` also runs the jobs that depend on the failed ones. Rerun only when your task authorizes it, and only after you read every job and step it can run: never one that deploys, publishes or releases. Measure on 1 controlled host to hold the conditions fixed.
 
 Measure the failure rate with retries off:
 

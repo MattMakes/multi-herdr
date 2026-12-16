@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ci-triage
-source_digest: "sha256:7ea345c1005e44fe4ac4d6bdf406a2eafbbd967a26cf001b17061b6ae41afca0"
+source_digest: "sha256:0eb08e0238c3269cc7c3f303a4e23826528422b9f40bf5673864951a08727e4a"
 kind: procedure
 category: general
 intent: >-
@@ -76,14 +76,14 @@ scenes:
     steps:
       - id: reproduce-with-ci-command
         when: "the failure has a class"
-        do: "Check out the SHA the log's checkout step names, read each step of the workflow at the run's revision, copy the failed check's command, flags, env with test values for secrets, matrix values, directory and shell, run no deploy or publish step, then remove 1 host difference at a time."
+        do: "Check out the SHA the log's checkout step names, read each step of the workflow at the run's revision, copy the failed check's command, flags, env with an authorized test value for each secret, matrix values, directory and shell, run only the inspected build, lint or test checks and never a deploy, publish or release step, then remove 1 host difference at a time."
         check: "a command fails with the same error, or the notes name the hosts tried and the tests the next run must turn green"
         needs: [classify-failure]
         source: {file: SKILL.md, section: "3. Reproduce with the exact CI command"}
       - id: triage-flake
         when: "the same commit passes and fails under matching conditions"
-        do: "Measure the failure rate with retries off on 1 controlled host, match a row of the flake table and force the failure on purpose."
-        check: "the notes hold the count of failed runs out of the runs and a forced reproduction or the added diagnostic"
+        do: "Rerun a CI job only when the task authorizes it and after you read every job and step the rerun can run, never a release step; measure the failure rate with retries off on 1 controlled host, keep the cause unresolved until those runs fail the same way, match a row of the flake table and force the failure on purpose."
+        check: "the notes hold the count of failed runs out of the runs on the controlled host and a forced reproduction or the added diagnostic"
         needs: [classify-failure]
         optional: true
         report_skip_reason: true
