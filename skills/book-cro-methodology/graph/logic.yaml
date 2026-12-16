@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-cro-methodology
-source_digest: "sha256:87a7b7c46f85e17bdcdbd3ad195a9669ed4dade06bb51b7c0319d12ff7155123"
+source_digest: "sha256:49e3c379d87addd5981c1e133f2acb39e8cefe66a504ba7a7d4be37ef05f02dd"
 kind: workflow
 category: product
 intent: >-
@@ -137,7 +137,7 @@ scenes:
       - id: write-backlog
         when: "test ideas exist"
         do: "Write 1-sentence hypotheses with primary, secondary and guardrail metrics, score impact, confidence and ease, and sort the backlog."
-        check: "cosmetic ideas sit at the bottom and every hypothesis names its research finding"
+        check: "every idea is ranked by its scores and every hypothesis names its research finding"
         needs: [agree-goal]
         source: {file: references/testing.md, section: [Hypotheses, Scoring ideas]}
       - id: size-test

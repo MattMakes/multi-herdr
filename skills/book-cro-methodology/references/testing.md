@@ -38,8 +38,9 @@ Priority = (impact + confidence + ease) / 3.
 
 Optional weighted priority = (2 x impact + 1.5 x confidence + ease) / 4.5.
 
-Cosmetic ideas (colors, fonts) almost never produce large effects and rarely
-reach significance. Put them at the bottom whatever their score.
+Score cosmetic ideas (colors, fonts) on the same evidence as every other idea.
+With no research or earlier experiment behind it, an idea gets a low
+Confidence score.
 
 ### Examples
 
@@ -48,9 +49,8 @@ reach significance. Put them at the bottom whatever their score.
   21 / 3 = 7.0. Weighted 2x6 = 12, 1.5x7 = 10.5, plus 8, giving
   30.5 / 4.5 = 6.78.
 - Recolor the button (green becomes orange). Scores (impact /
-  confidence / ease): 2 / 3 / 10. Priority 15 / 3 = 5.0. It goes below the
-  research-based ideas, because cosmetic tweaks seldom move conversion
-  enough to detect.
+  confidence / ease): 2 / 3 / 10. Priority 15 / 3 = 5.0. It ranks below the
+  banner idea on its scores: no research supports it.
 
 ## Statistics
 
@@ -117,9 +117,10 @@ A winning variant becomes the new control.
 - **Roles:** someone who leads the program, a researcher, a designer, a
   developer, and an analyst.
 - **Common pushback and replies:**
-  - "We already know what works." Tests have surprised every team that ran
-    them. A test costs less than a wrong redesign.
-  - "Testing is slow." One test on a high-traffic page can pay for the program.
+  - "We already know what works." A test checks that belief against what
+    visitors do.
+  - "Testing is slow." Size the test first; the expected traffic shows how long
+    it takes.
   - "The boss prefers version A." Seniority does not decide tests. Data does.
   - "Competitor X does it." Their page is a hypothesis, not proof.
 - **Early wins:** start on the highest-traffic pages, where results arrive
