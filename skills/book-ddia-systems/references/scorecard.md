@@ -33,7 +33,7 @@ Ask about each check in turn, numbered, inside a single answer. Each is answered
 
 ## What the bands mean
 
-- **9 to 10**: each choice was made on purpose, recorded, and fitted to the load the system sees; failover has been proven.
+- **9 to 10**: each choice was made on purpose, recorded, and fitted to the load the system sees. Say that failover has been proven only when check 7 passes with a test record; at 9 with check 7 failed, name the untested failover.
 - **Around 6 (5 to 7)**: two or three checks fail. The design works but has gaps that will show under stress.
 - **3 or below**: the choices mostly followed habit, and well-known failure modes are not addressed.
 

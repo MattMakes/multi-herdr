@@ -20,7 +20,7 @@ A crash can cause any message to be processed again. The effect is applied exact
 
 1. **Replay-safe input**: the source can redeliver from a known position, and processing a redelivered message gives the same result.
 2. **Repeat-safe output**, by one of these:
-   - The write is idempotent. Setting a value is; incrementing it is not.
+   - The write is idempotent and cannot undo a newer write. Incrementing a value is not idempotent. Setting a value is, but a replayed older set can restore stale state, so replay in source order, or store the source version with the value and skip a write older than the stored version.
    - The output is committed in the same transaction (or a coordinated commit) as the consumer offset or checkpoint.
    - The receiver records the message id atomically with the effect, and skips ids it has already recorded.
 
