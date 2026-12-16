@@ -7,7 +7,7 @@ What to check in each area, which criterion applies, and what fix to propose. Cr
 - Report a `div`, `span` or similar non-semantic tag that listens for clicks and behaves like a control (2.1.1, 4.1.2).
   - An action becomes a native `<button type="button">`.
   - Navigation becomes `<a href="...">` with a real destination, so that open-in-new-tab and middle-click still work.
-  - Accept a hand-made `role` only when the element can take focus (`tabindex="0"`) and reacts to Enter as well as Space.
+  - Accept a hand-made `role` only when the element can take focus (`tabindex="0"`) and handles the keys of that role (see the key model below). A `role="button"` needs Enter and Space. A `role="link"` needs Enter only.
   - Prefer removing ARIA over adding more. A native element with no ARIA beats a generic element with lots of it.
 - Every button, link and custom control needs an accessible name (4.1.2). An icon-only button gets `aria-label` or visually hidden text, and its icon gets `aria-hidden="true"`.
 - When a control shows visible text, its accessible name must contain that text (2.5.3).
@@ -29,14 +29,18 @@ What to check in each area, which criterion applies, and what fix to propose. Cr
 
 ### Key model for custom widgets
 
-Applies to tabs, menu buttons, menus, comboboxes, listboxes, dialogs and accordions.
+Each widget has its own keys. Check the keys of the widget in front of you, not one model for all.
 
-- Tab and Shift+Tab move between widgets, not between the items inside one.
-- Within a group such as a tab list, the arrow keys shift which item is current.
-- Enter or Space activates a button.
+| Widget | Tab stops | Keys |
+|---|---|---|
+| button, menu button, accordion header | 1 each | Enter and Space activate. A menu button opens its menu. An accordion header shows or hides its panel. |
+| link | 1 each | Enter follows it. Space is not required, and by default it scrolls the page. |
+| checkbox, switch | 1 each | Space toggles. |
+| tab list, radio group, listbox, menu, toolbar, tree | 1 for the whole group | Arrow keys move the current item. Use a roving `tabindex` (current item `0`, the rest `-1`) or `aria-activedescendant`. Enter or Space activates a tab or a menu item. |
+| combobox | 1, the input | DOM focus stays in the input. Down Arrow opens the list or moves through it, and `aria-activedescendant` names the highlighted option. Enter accepts it. Escape closes the list. |
+| modal dialog | 1 for each focusable control inside it | Tab and Shift+Tab move through the controls of the dialog and wrap inside it. Escape closes it. |
+
 - Escape closes the most recently opened layer only.
-- A composite widget has 1 tab stop. Use a roving `tabindex` (active item `0`, the rest `-1`) or `aria-activedescendant`.
-- In a combobox, DOM focus never leaves the input. `aria-activedescendant` names whichever option is highlighted.
 - Any `tabindex` greater than 0 is a finding (2.4.3).
 
 ### Modal dialogs

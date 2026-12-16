@@ -74,7 +74,7 @@ QUOTES = ("\"", "'", chr(96))
 RULES = {
     "focus-outline": ("2.4.7", "the focus outline is removed and this file has no visible focus style"),
     "click-generic": ("2.1.1", "<{name}> has a click handler; use a native button for an action or a link for navigation"),
-    "role-no-keys": ("2.1.1", "role=\"{role}\" on <{name}> has no key handler for Enter and Space"),
+    "role-no-keys": ("2.1.1", "role=\"{role}\" on <{name}> has no key handler; it needs the keys of its role"),
     "tabindex-positive": ("2.4.3", "tabindex=\"{value}\" changes the focus order; use 0 or -1"),
     "submit-disabled": ("3.3.1", "review cue: the submit button is switched off by a condition and no field links an error message; report a finding only if a detected error has no text"),
     "live-region-with-text": ("4.1.3", "the live region appears together with its text; render it empty first, then change its text"),
