@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-inspired-product
-source_digest: "sha256:e9111295993f86175f14a5c4b998abef31cbeeff84c1d72aef6a98596ce5c959"
+source_digest: "sha256:4b785c6522cea584424997ddb92b763ab645fa0e977c190293248faca9567d79"
 kind: workflow
 category: product
 intent: >-
