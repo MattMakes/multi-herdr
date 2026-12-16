@@ -1195,7 +1195,10 @@ mod tests {
         let asked = question(&mail, "worker", "[worker] QUESTION T-11: which file?");
         let blocked = question(&mail, "worker", "[worker] BLOCKED T-11: no key");
         assert_eq!(open_ids(&mail), vec![asked.clone(), blocked]);
-        assert_eq!(mail.close_question(&asked.short()).unwrap().unwrap().id, asked);
+        assert_eq!(
+            mail.close_question(&asked.short()).unwrap().unwrap().id,
+            asked
+        );
     }
 
     #[test]

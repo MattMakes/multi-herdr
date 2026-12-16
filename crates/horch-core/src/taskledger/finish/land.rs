@@ -12,6 +12,7 @@ use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
 use crate::taskledger::util::{self, About};
+use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
 
 pub const LAND_LOCK_TIMEOUT: Duration = Duration::from_secs(60 * 60);
@@ -1482,6 +1483,8 @@ fn delete_worktree(
         if !out.ok {
             return Ok(Some(format!("git worktree remove: {}", out.stderr)));
         }
+    } else if let Some(why) = worktree_ops::remove_stale_entry(git, root, &wt.path)? {
+        return Ok(Some(why));
     }
     if git.branch_exists(root, &wt.branch) {
         let _ = git.try_run(
@@ -1619,7 +1622,7 @@ pub fn retry_cleanup(store: &mut Store, git: &Git) -> Result<Vec<(String, Outcom
 mod tests {
     use super::*;
     use crate::taskledger::finish::{self, CodexSandbox, FinishReport, Tools};
-    use crate::taskledger::model::Actor;
+    use crate::taskledger::model::{Actor, StepStatus};
     use crate::taskledger::runs::{self, NewRun, Run};
     use crate::taskledger::tasks::{self, NewTask};
     use crate::taskledger::workers::{self, NewWorker};
@@ -2344,6 +2347,62 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn stale_world() -> (World, WorktreeRow, PathBuf) {
+        let w = World::shaped(|_| {});
+        w.remove_feature_commit();
+        let other = w._tmp.path().canonicalize().unwrap().join("other");
+        git(
+            &w.root,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "other",
+                &other.to_string_lossy(),
+            ],
+        );
+        std::fs::remove_dir_all(&other).unwrap();
+        std::fs::remove_dir_all(&w.wt).unwrap();
+        let row = w.row();
+        (w, row, other)
+    }
+
+    fn listed(w: &World, dir: &Path) -> bool {
+        git(&w.root, &["worktree", "list", "--porcelain"])
+            .lines()
+            .any(|l| l == format!("worktree {}", dir.display()))
+    }
+
+    #[test]
+    fn fu_a25_cleanup_removes_the_stale_entry_of_a_gone_folder_and_its_branch() {
+        let (w, row, other) = stale_world();
+
+        let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+        assert_eq!(o.status, StepStatus::Passed, "{o:?}");
+        assert!(!listed(&w, &w.wt));
+        assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+        assert!(listed(&w, &other), "another missing worktree stays");
+    }
+
+    #[test]
+    fn fu_a25_a_locked_stale_entry_fails_cleanup_and_the_retry_removes_it_once_unlocked() {
+        let (mut w, row, _) = stale_world();
+        git(&w.root, &["worktree", "lock", &row.path]);
+
+        let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+        assert_eq!(o.status, StepStatus::Failed, "{o:?}");
+        assert!(o.note.contains("git worktree remove:"), "{o:?}");
+        assert!(listed(&w, &w.wt), "a locked worktree is never forced");
+        git(&w.root, &["worktree", "unlock", &row.path]);
+        let retried = retry_cleanup(&mut w.store, &w.tools.git).unwrap();
+        assert_eq!(retried.len(), 1);
+        assert_eq!(retried[0].1.status, StepStatus::Passed, "{retried:?}");
+        assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+    }
+
     #[test]
     fn a_landed_worktree_is_not_landed_again() {
         let w = World::new("true");
