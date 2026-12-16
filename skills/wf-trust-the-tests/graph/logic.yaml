@@ -1,15 +1,15 @@
 schema_version: 1
 skill: wf-trust-the-tests
-source_digest: "sha256:156a3f3347fb6c02166c5f6c37a9775b3e6f45deb2993fa0fafd2e638a6229a8"
+source_digest: "sha256:cc54e9143de9211fe8eeff2bdf063fb61e1763e80c03f61cc08cede3565c0f51"
 kind: workflow
 intent: >-
   A 4-phase workflow that proves a test suite catches real faults before a
   team leans on it: audit the test oracles, run mutation tests and triage the
   survivors, pin the survivors with characterization and property tests, then
   verify the suite and record a regression floor that the operator accepts.
-  The orchestrator answers the intake questions, plans 1 ticket per phase,
-  replaces {repo_check} with the test command, and holds the operator gate
-  before phase 04 closes.
+  The orchestrator answers the intake questions, plans 1 ticket per phase
+  with the intake test command, and holds the operator gate after phase 04
+  measures the floor.
 category: general
 triggers:
   - phrase: "prove the test suite catches real faults before a refactor"
@@ -63,15 +63,9 @@ scenes:
     steps:
       - id: plan-phases
         when: "the intake answers exist"
-        do: "Run horch workflow plan wf-trust-the-tests --dry-run and then with --out where it exists; otherwise write 1 ticket per row of ## Phases with the brief of its phase."
-        check: "4 tickets exist and each names its persona, skills, artifact, check, blocked-by ids and brief"
+        do: "Run horch workflow plan wf-trust-the-tests --dry-run and then with --out, both with --check set to the intake test command, where it exists; otherwise write 1 ticket per row of ## Phases with the brief of its phase and replace {repo_check} with that command."
+        check: "4 tickets exist, each names its persona, skills, artifact, check, blocked-by ids and brief, and no ticket holds {repo_check} or another test command than the intake one"
         needs: [answer-intake]
-        source: {file: SKILL.md, section: "How the orchestrator runs it"}
-      - id: replace-repo-check
-        when: "a ticket check holds {repo_check}"
-        do: "Replace {repo_check} with the test command from the intake."
-        check: "no ticket holds the text {repo_check}"
-        needs: [plan-phases]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}
   - id: run
     type: ACT
@@ -82,8 +76,8 @@ scenes:
       - id: run-phases
         when: "the tickets exist"
         do: "Run phases 01, 02 and 03 in order; each phase follows its brief and the rules for every phase, and writes its artifact even with 0 findings."
-        check: "docs/testing/01-oracle-audit.md, docs/testing/02-mutants.md and docs/testing/03-hardening.md exist and each check passes"
-        needs: [replace-repo-check]
+        check: "docs/testing/01-oracle-audit.md, docs/testing/02-mutants.md and docs/testing/03-hardening.md exist, 03 gives fail and pass evidence per new test or states 0 applicable changes, and each check passes"
+        needs: [plan-phases]
         source: {file: SKILL.md, section: ["Phases", "Rules for every phase"]}
   - id: gate
     type: VERIFY
@@ -93,14 +87,14 @@ scenes:
     steps:
       - id: verify-floor
         when: "phase 03 has landed"
-        do: "Run phase 04: run the suite and the mutation run again and write docs/TESTING.md with the floor and the survivors."
-        check: "docs/TESTING.md holds the test command, the scores before and after, the floor and the survivors, and the check passes"
+        do: "Run phase 04: run the suite, rerun the mutation tool with the scope, settings and time budget of phase 02, compare the result with the agreed floor, and write docs/TESTING.md."
+        check: "docs/TESTING.md holds the test command, the mutation inputs, the scores before and after, Agreed floor, Measured result, Floor status met or unmet and the survivors, and the check passes"
         needs: [run-phases]
         source: {file: references/workflow.md, section: "04: Verify final suite and mutation floor"}
       - id: operator-gate
         when: "docs/TESTING.md is written"
-        do: "Send the gate question to the operator with the survivor table of phase 02 and the hardening record of phase 03."
-        check: "the operator answer is recorded"
+        do: "Send the gate question to the operator with the survivors that stay unkilled, the measured result and the agreed floor, and record the answer in docs/TESTING.md."
+        check: "docs/TESTING.md records the operator answer against the measured result"
         needs: [verify-floor]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}
   - id: close
