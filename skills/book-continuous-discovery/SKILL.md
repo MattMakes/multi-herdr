@@ -33,6 +33,7 @@ orchestrator and does not wait for a person in the chat.
 | To list what could make a solution fail, and to test the riskiest beliefs | `references/assumptions.md` |
 | To choose a focus among needs, score needs, triage small items, unblock a stalled choice, revisit a focus or answer an off-focus request | `references/prioritization.md` |
 | To make the practice a lasting weekly routine | `references/habits.md` |
+| To find why a shipped feature gets little use | `references/interviews.md`, then `references/experience-map.md` and `references/assumptions.md` |
 | Worked examples | `references/examples.md` |
 | Related skills, the origin of the method, or what to read | `references/reading-and-related.md` |
 

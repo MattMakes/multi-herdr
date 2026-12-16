@@ -5,17 +5,18 @@ score or an assessment.
 
 ## The 7 checks
 
-Judge each check as yes or no from what the user said. If the description
-does not settle a check, ask a short question about that check. Do not guess
+Judge each check as yes or no from what the user said. A yes needs a fact
+that shows the trait, not a claim. If the description does not settle a
+check, ask a short question about that check. Do not guess
 yes. A check the user cannot confirm counts as no, and you say so.
 
 | # | Check | A yes looks like |
 | --- | --- | --- |
 | C1 | Weekly customer contact | The team speaks with 1 or more customers in every week |
-| C2 | A living tree | The team keeps a tree from its outcome down to customer needs, and changes it as it learns |
+| C2 | A living tree | The team keeps a tree from its outcome down to customer needs, and updates or reviews it as it learns |
 | C3 | Whole trio attends | Product manager, designer and engineer all take part in interviews |
-| C4 | Assumptions tested first | Risky beliefs behind a solution are tested before the build starts |
-| C5 | Traceable delivery | Each shipped feature traces back to a need on the tree |
+| C4 | Assumptions tested first | The riskiest beliefs behind a solution, of any type, are tested before the build starts |
+| C5 | Traceable delivery | Each shipped feature traces back to a researched need on the tree |
 | C6 | Shared summaries | Interview write-ups sit where every teammate has access |
 | C7 | Needs compared | Needs are weighed against each other, not only written in a list |
 
@@ -35,6 +36,8 @@ is 10. The score is always a whole number.
 - **4, 7, 8**: these fall between bands. Say which band the score is nearer.
   4 is nearer the bottom band. 7 is nearer the middle band. 8 is nearer the
   top band.
+
+Without C1 the band is never above the 5 to 6 band, whatever the score.
 
 ## Report shape
 
@@ -83,8 +86,8 @@ board; a comparison session on the top 5 needs.
 ## Worked case: strong practice
 
 Input: the trio interviews 2 customers each week, revises its common tree at
-the end of every week, checks demand with an honestly labelled placeholder button ahead of every build, ties
-every ticket to a node of the tree, puts all write-ups where the team can read them, and ranks needs in
+the end of every week, tests the riskiest demand, usability, feasibility and viability beliefs ahead of every build, ties
+every ticket to a researched need on the tree, puts all write-ups where the team can read them, and ranks needs in
 pairs. If C6 is not explicit, ask. With a yes, all 7 checks pass.
 
 Score 10 / 10, top band, no failed checks.

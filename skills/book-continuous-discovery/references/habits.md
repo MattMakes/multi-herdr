@@ -26,7 +26,7 @@
 | When | What |
 | --- | --- |
 | Every 2 weeks | Cluster needs from recent summaries |
-| Every month | Check segment coverage across all summaries, adjust recruiting, check that the tree changed |
+| Every month | Check segment coverage across all summaries, adjust recruiting, check that each tree review is recorded |
 
 ## Outcome-based roadmap
 

@@ -50,8 +50,8 @@ Also warn against:
 
 ## One-page summary
 
-All 3 trio members complete it as a group as soon as the call ends. It takes about 10
-to 15 minutes.
+All 3 trio members complete it as a group as soon as the call ends. It takes a few
+minutes.
 
 ```
 When:
@@ -97,7 +97,9 @@ Rhythm:
 
 How to weigh what you hear:
 
-- The same pain from 3 or more participants is a strong need.
+- Keep the recruiting source and segment with each pain. A need is strong when
+  participants from independent sources across your segments report it
+  (default 3 or more, unsourced). One pool is one signal, whatever its count.
 - One mention is a signal. Listen for it over the following handful of interviews (3 to 5).
 - Workarounds that several people share, and strong emotion, rank high.
 
@@ -134,4 +136,4 @@ Common blockers:
 | Business customers are hard to reach | Join calls that customer success already holds |
 | The team feels it has no time | Start with 1 interview each week |
 | The product is not launched yet | Interview people who match the target profile |
-| People do not show up | Schedule roughly 5 calls for every 3 you need |
+| People do not show up | Schedule spare calls, sized from your own no-show rate |

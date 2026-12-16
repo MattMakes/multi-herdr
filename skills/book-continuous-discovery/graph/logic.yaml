@@ -50,12 +50,6 @@ skill_links:
   - type: composes_with
     target: book-inspired-product
     reason: "book-inspired-product covers team shape, roles and stakeholder replies around the weekly discovery rhythm."
-  - type: composes_with
-    target: book-jobs-to-be-done
-    reason: "a job statement and its forces map give the needs level of the tree its customer voice."
-  - type: composes_with
-    target: product-requirements
-    reason: "product-requirements writes requirements for a solution whose assumption tests passed."
 scenes:
   - id: intake
     type: ACQUIRE
@@ -70,7 +64,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: ask-context
         when: "the product, the team outcome, the interview count or the participants are unknown"
-        do: "Ask for the missing facts. Do not invent facts about the team."
+        do: "Ask for the missing facts (a worker asks the orchestrator). Do not invent facts about the team."
         check: "no team fact in the answer is invented"
         needs: [match-request]
         optional: true

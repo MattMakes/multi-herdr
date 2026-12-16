@@ -5,7 +5,7 @@ could make it fail, or how to test a risky belief.
 
 ## List the assumptions
 
-Aim for 10 to 20 per solution. Each one is a specific statement that can
+Aim for enough to cover all 4 types (default 10 to 20 per solution, unsourced). Each one is a specific statement that can
 turn out true or false. Tag each with 1 of 4 types:
 
 | Type | The question it answers |
@@ -35,8 +35,10 @@ A good test:
 - can fail,
 - has a success rule written down before it runs.
 
-Rule form: `Validated if <metric> reaches <threshold> within <timebox>.`
-Set a higher bar when the solution is expensive to build and a lower bar
+Rule form: `Validated if <metric> among <exposed people, at least N> reaches
+<threshold> within <timebox>.` Count only people who saw the test. Below N the
+result is inconclusive. Measure the behavior the claim names: a click shows
+interest, not booking or buying. Set a higher bar when the solution is expensive to build and a lower bar
 when it is cheap. If the user has no rule yet, ask for one before the test
 runs.
 
@@ -46,7 +48,7 @@ Test menu:
 | --- | --- |
 | Desirability | A "coming soon" entry point with a click counter; a single in-product survey question; a landing page; delivering the value by hand to a few users |
 | Viability | Comparing pricing pages; taking orders before launch; a back-of-envelope estimate of costs |
-| Feasibility | An engineering spike lasting no more than 3 days; a throwaway build to prove the idea; trying out the outside service we would rely on |
+| Feasibility | A timeboxed engineering spike (default 3 days, unsourced); a throwaway build to prove the idea; trying out the outside service we would rely on |
 | Usability | A 5-second test of what people recall; an unmoderated task test; a test of whether people understand the concept; a version run by hand behind a front end that looks automated |
 
 ## Honest tests only
@@ -57,10 +59,10 @@ offer the honest version.
 
 Example request: "Add a booking button that looks real but does nothing at
 all when tapped, so we can count the taps." Refuse that. Offer a button
-that, when clicked, says booking is coming soon (and can offer to notify
+labelled "Booking: coming soon" before the click (it can offer to notify
 the person), count the clicks, and set the threshold before launch, for
-example: `Validated if 8% of members who see the button click it within 14
-days.`
+example: `Validated if 8% of at least 200 members who see the button click
+it within 14 days.` It shows interest, not booking.
 
 ## Worked case: booking a trainer in a gym app
 
@@ -81,8 +83,9 @@ Solution: an in-app flow where gym members reserve sessions with a coach.
 
 First tests (high importance, low evidence):
 
-- A1: an honest "coming soon" booking button. `Validated if 5% of members
-  who open the app tap it within 2 weeks.`
+- A1: a booking request button, labelled as a trial and handled by hand.
+  `Validated if 5 of at least 50 members who see it send a real time request
+  within 2 weeks.`
 - A2: show 2 price points to small groups of members. `Validated if 3% of
   viewers pre-book at the shown price within 10 days.`
 - A3: ask 6 trainers to keep a shared calendar current. `Validated if 5 of

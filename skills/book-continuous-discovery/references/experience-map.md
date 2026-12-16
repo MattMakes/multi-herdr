@@ -11,18 +11,19 @@ Use this to lay out the present-day path people follow to a goal, and to find ne
 - Cover the customer's whole journey toward that goal: other tools, manual
   workarounds, paper, calls and offline steps, not only the moments that
   touch the user's product.
-- Gather 5 or more interview summaries about that same goal first.
+- Gather 5 or more interview summaries about that same goal first (a default,
+  unsourced).
 
 ### Too few stories
 
 With fewer than 5 stories, warn the user that the result reflects a few
 individual accounts rather than patterns. Offer a draft that is labelled as a hypothesis,
-tag every step as assumed, and suggest who to interview next to fill the
-gaps.
+tag each step with what the stories show, and suggest who to interview next
+to fill the gaps.
 
 Example: "Here are 2 talks with clinic managers on building staff rotas. Make the map."
-Reply with the warning, a hypothesis map in which every step is tagged
-`assumed`, and 3 or more next interviews (for example a clinic manager at a
+Reply with the warning, a hypothesis map with each step tagged and sourced,
+and next interviews in uncovered segments (for example a clinic manager at a
 larger site, a nurse who swaps shifts often, and a clinic that dropped its
 current rota tool).
 
@@ -38,7 +39,8 @@ Columns are steps in time order. Each step has 5 rows:
 | Pain points | What goes wrong or costs effort |
 | Needs | Customer-voice needs drawn from the pain points |
 
-Tag each step `evidence` (seen in 2 or more stories) or `assumed`.
+Tag each step `observed` (1 story), `repeated` (2 or more stories) or
+`assumed` (no story), and keep which story shows it.
 
 ## Find needs in a map
 
@@ -54,13 +56,14 @@ Scan for 5 signals:
 Turn each signal into a need, then test each need:
 
 - written in the customer's voice,
-- seen in at least 2 or 3 separate stories (otherwise label it a hypothesis),
+- repeated in stories from independent sources across your segments
+  (otherwise label it observed, not a pattern),
 - free of any built-in solution,
 - specific enough that the team can brainstorm ideas for it.
 
 ## Mapping workshop
 
-Plan 2 to 3 hours:
+Plan a half-day block or less:
 
 1. Agree on the goal and the edges of the map.
 2. Each person reads summaries alone and writes steps on notes.

@@ -5,8 +5,8 @@
 Comparing needs with each other works better than scoring each need on its
 own.
 
-1. Shortlist 5 to 7 needs from the tree. Never more than 10. If the user
-   brings more than 10, ask them to shortlist first.
+1. Shortlist a few needs from the tree (default 5 to 7, cap 10, unsourced).
+   If the user brings more than the cap, ask them to shortlist first.
 2. Compare each pair on:
    - size: how many customers have it,
    - frequency: how often it hits them,
@@ -18,16 +18,22 @@ own.
    disagreements, a rough rank, then name one main focus and one backup
    focus, plus what the coming interviews still need to answer.
 
+Before ranking, state for each need who is eligible, how many it actually
+reaches and what it does to the target outcome. Percentages with different
+denominators do not compare.
+
 ### Example: ranking 3 needs
 
-- A: every day, 60% of users get search hits that do not match what they typed.
-- B: 55% of sign-ups abandon onboarding before it is complete.
+Outcome: more new sign-ups active in week 2.
+
+- A: every day, 60% of 5,000 weekly active users (3,000) get search hits that do not match what they typed.
+- B: 55% of 400 new sign-ups a week (220) abandon onboarding before it is complete.
 - C: sending work to a client is not possible; a single interviewee raised it, and no metrics back it.
 
 | Pair | Preferred | Reason |
 | --- | --- | --- |
-| A vs B | B, narrowly | A is more frequent, but B blocks every new user and drops 55% before they see value. Both have strong data |
-| A vs C | A | A is daily for 60% with data. C has 1 mention |
+| A vs B | B | A reaches more people, mostly already active. B's 220 never reach week 2. Both have strong data |
+| A vs C | A | A is daily for 3,000 users with data. C has 1 mention |
 | B vs C | B | B has hard data and a clear severity. C is unproven |
 
 Primary focus: B. Secondary focus: A. C needs more interviews before it can
@@ -71,8 +77,8 @@ not use this grid for large strategic choices.
 
 ## When the choice stalls
 
-Signs: 3 or more meetings end undecided, people keep asking to gather
-just a bit more evidence, or more than 2 weeks pass and nobody has committed.
+Signs: meetings keep ending undecided, people keep asking to gather just a bit
+more evidence, or the date the decision is needed passes with no commitment.
 
 Ways out:
 

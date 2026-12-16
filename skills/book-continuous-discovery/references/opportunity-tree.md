@@ -89,13 +89,12 @@ Look for 4 failure shapes and give the fix:
 | --- | --- |
 | No needs level: the outcome leads straight to solutions | Add needs from recent interviews between outcome and solutions |
 | The needs level holds feature requests | Reframe each one as above |
-| The tree has not changed in 2 weeks or more | Add each interview's needs right after the interview, and review the tree weekly |
+| No dated evidence or review in 2 weeks or more (default, unsourced) | Add each interview's needs right after the interview, and review the tree weekly |
 | Items in the current sprint map to no node | Place each sprint item under a need, or question why it is in the sprint |
 
 A tree in good shape shows these traits:
 
-- each week brings fresh needs onto it,
+- recent evidence is dated onto it, or a dated review records why it stays,
 - the team can say why the current focus was chosen,
 - solutions get tested before they get built,
-- a stakeholder can read the strategy off the tree,
-- the tree visibly changed during the last month.
+- a stakeholder can read the strategy off the tree.

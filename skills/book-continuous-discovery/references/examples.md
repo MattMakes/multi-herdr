@@ -2,7 +2,8 @@
 
 All 4 examples are invented. Each one shows the outcome, a surprise from
 interviews, the tree that followed, a cheap test with a number, and how
-far the outcome moved afterwards. The shared lesson: the real problem often sits
+far the outcome moved afterwards. That movement is an observation; only a
+comparison group shows that the release caused it. The shared lesson: the real problem often sits
 somewhere other than where the team first looked.
 
 ## Business software: expense approvals
@@ -25,9 +26,9 @@ somewhere other than where the team first looked.
 - Surprise: users quit when a workout did not fit their available time.
 - Tree: outcome, then "I never know whether I have time to finish a
   session", then solutions: time filter, 10-minute plans, resume later.
-- Test: an honest "coming soon" time filter button. Validated if 6% of
-  users tap within 10 days. Result: 11%.
-- Effect: week-2 completion reached 25% after shorter plans shipped.
+- Test: 10-minute plans sent by hand to 40 users for 2 weeks, labelled as a
+  trial. Validated if 10 finish 3 or more in week 2. Result: 13.
+- Effect: week-2 completion reached 25% after 10-minute plans shipped.
 
 ## Internal developer platform: deploys
 
