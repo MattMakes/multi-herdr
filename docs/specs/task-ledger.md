@@ -120,7 +120,7 @@ answer.
 | `workspace_id` | TEXT | the herdr workspace; scopes panes |
 | `base_branch` | TEXT | the repository's main branch, e.g. `main`. The run branch starts from it and the run's PR targets it. |
 | `run_branch` | TEXT | the integration branch the orchestrator creates for the run, e.g. `fleet/<slug>`. Every task lands here. |
-| `remote` | TEXT | the git remote the run branch is pushed to, e.g. `origin` |
+| `remote` | TEXT NULL | the git remote the run branch is pushed to, e.g. `origin`. `run new --remote <name>` takes only a configured remote name. NULL makes a local-only run: no push and no PR (ADR 0222). `run new --no-push` stores NULL even when `origin` exists and drops the `pr` finish step; a repository with no `origin` gets NULL too. |
 | `pr_number`, `pr_url` | INTEGER NULL, TEXT NULL | the 1 pull request from `run_branch` into `base_branch`. Created by the first task that lands; updated by every later one. |
 | `finish_steps` | TEXT (JSON array) | the ordered finish pipeline every task of the run runs (section 5.5). Default: `["check", "comment-sweep", "code-sweep", "complexity-sweep", "recheck", "land", "pr", "cleanup"]`. |
 | `check_every_s` | INTEGER | progress check interval. Default 600 (10 min). |
@@ -175,6 +175,8 @@ contract; the row is the routing and state around it.
 | `current_worker_id` | TEXT NULL FK | the worker that holds it now |
 | `summary` | TEXT NULL | the final `done` summary of the attempt that finished it |
 | `skills` | TEXT | JSON array of 0 to 3 skill ids from the ticket's `**Skills:**` line or `add --skill`. The claim prints them as `LOAD FIRST`, and the skill bundle of the spawned worker holds them. Default `[]`. Added by schema v10. |
+| `category` | TEXT NULL | 1 of the 16 category words (`godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`, `web`, `design`, `art`, `game-design`, `audio`, `product`, `fleet`, `general`), from the ticket's `**Category:**` line. A CHECK constraint holds the list. Added by schema v13 (ADR 0225). |
+| `held_reason` | TEXT NULL | why a `queued` task does not start (5.7). NULL: not held. |
 | `created_at`, `updated_at`, `finished_at` | TEXT | audit |
 
 `tasks.status`:
@@ -187,8 +189,9 @@ contract; the row is the routing and state around it.
 | `done` | every finish step passed, summary in | `ledger done` |
 | `cancelled` | the orchestrator dropped it | `ledger cancel` |
 
-"Blocked" is not stored. A task is **claimable** when all of these hold:
-`status = queued`, every `task_deps.blocked_by` task is `done`, it is not
+"Held" is not a status either: a held task is `queued` with a `held_reason`
+(5.7, ADR 0221). "Blocked" is not stored. A task is **claimable** when all
+of these hold: `status = queued`, `held_reason` is NULL, every `task_deps.blocked_by` task is `done`, it is not
 `parallel = 0` with another task running, no running task is `parallel = 0`,
 and no running task owns a file this task owns (`task_files`).
 
@@ -439,7 +442,8 @@ CREATE INDEX session_records_by_slug ON session_records(slug);
    per ticket: `task_file`, `primary_persona`, `fallback_persona`,
    `parallel`, `blocked_by`, `own`/`do_not_touch` files, `land_check`.
    `add-map` also stores `ticket_snapshot`, `ticket_sha`, `work_kind`,
-   `review_mode` and `check_none`. It refuses a ticket that is already a
+   `review_mode`, `check_none`, `category` and a `gate:` hold from the
+   `Gate` cell. It refuses a ticket that is already a
    task of the run unless `--again` is given.
    A one-off goes through `horch ledger task "<title>" --persona <p>
    [--file <ticket>] [--check "<cmd>"|none]`. It queues the task in the
@@ -563,8 +567,9 @@ work stands still, the watchdog sends the orchestrator 1 line,
   for 600 s. A worker that waits or lands is not in the list.
 - `startable`: a task that can start and has no worker on its way.
 - `landing`: each task in `landing`, with its age.
-- `operator`: a held task, a parked worktree with no decision, an open
-  question.
+- `operator`: a task held after its attempt limit, a parked worktree with
+  no decision, an open question. An operator hold and a workflow gate are
+  not in the list: the operator already knows them.
 
 Its rules:
 
@@ -572,7 +577,9 @@ Its rules:
   turns the heartbeat off. A value that is not a number of 0 or more gives
   the default.
 - The first pass of a watchdog only starts the period.
-- The same names in the same lists repeat after 1800 s at the earliest.
+- The same names in the same lists back off: they repeat after 30 min,
+  then 1 h, then 2 h, then every 4 h. A change in any list sends at once
+  and resets the back-off to 30 min.
 - Nothing is sent while the orchestrator pane is `working`.
 - The line has at most 600 characters.
 - It uses the outbox with `event = held` and a subject that starts with
@@ -801,6 +808,23 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    `horch ledger add-map <MAP.md>` queues every ticket of it in 1
    transaction, with `spec_ref` and `issue_url` set. A run stays `active`
    while the operator keeps adding ideas.
+4. `add-map` (also with `--dry-run`) prints 1 line per ticket:
+   `<key> [<category>] persona: <p> | shortlist: <top 3 specialists with
+   scores> | generic: <generic teammate>`. The category is the ticket's
+   `**Category:**`, else the majority category of its `**Skills:**`, else
+   `general` with a `WARN:` and a hint. A persona outside the category gets
+   `(outside category <c>)` and a notice line.
+5. A multi-phase journey comes from a workflow skill (ADR 0227).
+   `horch workflow list` lists every skill that ships
+   `references/workflow.md`. `horch workflow plan <id>` prints its intake
+   questions and phases; with `--out <dir>` it writes `MAP.md` and 1 ticket
+   per phase, which `add-map` queues as usual. `--scope`, `--check`,
+   `--include`, `--skip`, `--dry-run` and `--force` shape the plan.
+   `--next` prints which phases of the active run are completed, active,
+   gate-waiting, queued or unqueued.
+6. A `Gate` column in `MAP.md` makes a workflow gate (5.7). A cell with a
+   question, with or without an `operator:` prefix, queues that ticket held
+   at the gate. An empty cell or `none` queues it open.
 
 ### 5.5b The review gate and its notes file
 
@@ -812,24 +836,49 @@ notes file:
   `spec` or `map`. `<n>` is the review round, from 1.
 - Header: `Reviewed: <path>` and `Blob: <git blob sha of that file>`.
 - Then 1 line `Result: approved|annotated|dismissed`.
-- Then the notes, numbered `N1`, `N2`, and so on. Each note has a kind
-  (`change`, `question` or `delete`), a line range of the reviewed file,
-  the start of the first line in quotes (at most 80 characters), and the
-  operator's text.
+- Then, in a file the review page wrote, 1 line `Next: <instruction>`. It
+  comes from the operator's verdict:
 
-`approved` lets the next step start. `annotated` makes the orchestrator
-queue a revision task for the same writer, with the notes file path in the
-brief. `dismissed` is not an approval: the orchestrator asks again or stops.
+  | verdict | `Result:` | `Next:` |
+  |---|---|---|
+  | approve, no notes | `approved` | `Apply the notes and the directions, then start the next step. No second review is needed.` |
+  | approve, with notes | `annotated` | the same as above |
+  | revise | `annotated` | `Apply the notes and the directions, then show the revised <target> to the operator again.` |
+  | stop | `dismissed` | `Do not start the next step. Ask the operator.` |
+
+- Then the notes, numbered `N1`, `N2`, and so on, ordered by line range.
+  Each note has a kind (`change`, `question` or `delete`), a line range of
+  the reviewed file, the start of the first line in quotes (at most 80
+  characters), and the operator's text. A note made on a walkthrough step
+  starts its text with the step id in brackets: `(<step>) <text>`.
+- Then, when the operator answered decisions or lists of the walkthrough,
+  a section `## Directions`: 1 line `- <title>: <answer>` each. An answer
+  the operator left at the recommended option ends with
+  `(not picked; recommendation)`.
+- Then, when the operator marked steps as read, a section
+  `## Steps marked as read`: 1 line `- <step id>` each.
+
+`approved` lets the next step start. `annotated` with the approve `Next:`
+line lets the next step start after the orchestrator applies the notes and
+the directions. `annotated` with the revise `Next:` line, or with no `Next:`
+line, makes the orchestrator queue a revision task for the same writer,
+with the notes file path in the brief, and show the revised file again.
+`dismissed` is not an approval: the orchestrator asks again or stops.
 The orchestrator records each result in `decisions.md`. When the operator
 answers in chat, the orchestrator writes the notes file in the operator's
-words. The writer answers each note under a "Revision <n>" section of its
-output: "applied", or "not applied: <reason>".
+words, with no `Next:` line. The writer answers each note under a
+"Revision <n>" section of its output: "applied", or
+"not applied: <reason>".
 
-`horch review <FILE> [--slug <SLUG>] [--target <spec|map>]` writes this
-file. The operator runs it in a herdr pane, adds notes to line ranges, and
-finishes as approved, annotated or dismissed. The tool then sends the
-orchestrator 1 mail line from `operator` with the result and the path of
-the notes file. `docs/specs/operator-review.md` specifies the tool.
+`horch review <FILE> [--slug <SLUG>] [--target <spec|map>] [--no-open]
+[--port <PORT>]` writes this file. It serves a review page on
+`127.0.0.1` (ADR 0229). The operator walks the steps of the file, adds notes
+to line ranges, answers the decisions, and submits a verdict. The page
+then writes the notes file and sends the orchestrator 1 mail line from
+`operator` with the result and the path of the notes file. A question the
+operator asks on the page reaches the orchestrator as mail, and
+`horch review answer <id> "<text>"` puts the answer on the page.
+`docs/specs/operator-review.md` specifies the tool.
 
 Example, `ai_docs/plans/retry-limit/review-spec-1.md`:
 
@@ -848,6 +897,30 @@ Is "retry forever" needed? I expect a refusal instead.
 
 N3 delete L58-L63 "## Further Notes"
 Remove this section. It repeats the Solution.
+```
+
+Example from the review page, `ai_docs/plans/retry-limit/review-map-2.md`:
+
+```markdown
+# Review: map, round 2
+
+Reviewed: docs/tickets/retry-limit/MAP.md
+Blob: 9b1e04c7a2d35f68e0b4c19a7d2e5f3a6c8b0d14
+Result: annotated
+Next: Apply the notes and the directions, then show the revised map to the operator again.
+
+N1 change L8-L8 "| 02 | [Apply the retry limit to every request](02-retry-limit-requests.md) | 01"
+(waves) Run 02 beside 01. It reads the limit from the default until 01 lands.
+
+## Directions
+
+- Where does the limit live?: Config file
+- Backoff: Exponential (not picked; recommendation)
+
+## Steps marked as read
+
+- overview
+- waves
 ```
 
 ### 5.6 Done and "is the run done?"
@@ -873,6 +946,53 @@ Remove this section. It repeats the Solution.
   exists for the current tip, and the run PR is merged (or
   `--pr-declined "<reason>"` is given). It names the missing item.
   `--abandon "<reason>"` cancels every open task and stops its worker.
+- A local-only run (`runs.remote` is NULL) never pushes and opens no PR.
+  `run close` needs no PR for it and prints
+  `NOTE: run <slug> is local only and pushed nothing. Its result is the
+  local branch <run branch> at <tip>.` `horch ledger status` prints
+  `Remote: none (local only).` for it. `horch worktree triage` withholds
+  and refuses its PR action. A run where no commit landed beyond the base
+  closes with no gate.
+
+### 5.7 Holds, gates and repairs
+
+A held task stays `queued` and gets a `held_reason`. No new status is
+added (ADR 0221). The prefix of `held_reason` names the kind of hold:
+
+| `held_reason` | set by | the task |
+|---|---|---|
+| `unlanded` | `ledger done --unlanded` | is parked with its worktree (5.5) |
+| `<n> attempts failed` | a requeue at the run's `max_attempts` (`run new --max-attempts`, default 3) | is attempt-held; the orchestrator gets a `held` question |
+| `operator: <reason>` | `ledger hold <task> "<reason>"` | is held by the operator |
+| `gate: <question>` | `add-map`, from the `Gate` cell of the map row | waits at a workflow gate |
+
+- A held task is not claimable. It stays out of `plan-workers`, the
+  `startable` wake and the heartbeat's `startable` list. It keeps the run
+  unsettled.
+- `ledger hold` takes a queued or running task that is not held. A running
+  task's worker is stopped by its recorded PIDs and pane, as `ledger stop`
+  does. An operator hold sends no `held` question.
+- A gate hold stays silent while a blocker of the task is open. When its
+  last blocker is `done`, horch sends the orchestrator 1 question:
+  `[horch] QUESTION: T-<n> waits at an operator gate: <question>. Its
+  blockers are done. Ask the operator, then open the gate with horch ledger
+  requeue T-<n> "<reason>".`
+- `ledger status` names the hold and its release: `held by the operator:
+  <reason>` or `waits at an operator gate: <question>`, each with the
+  `requeue` command.
+- `ledger requeue <task> "<reason>"` releases every kind of hold. It sets
+  `attempt_floor` to the attempt count, so the task gets the run's attempt
+  limit anew, and resumes a parked task on its worktree.
+- `ledger set-check <task> "<cmd>"|none --reason "<why>" [--timeout <s>]`
+  replaces the check of an open task. It resets the `check` and `recheck`
+  steps, so they run again, and writes an orchestrator note with the old
+  and the new check. A done or cancelled task needs a requeue first.
+- `ledger refresh <task>` reads the edited ticket file of a queued or held
+  task again. It checks the ticket format first and changes nothing on a
+  problem. Then it stores the new title, personas, parallel flag, check,
+  kind, review mode, skills, owned and do-not-touch files, snapshot and
+  sha256, and writes an orchestrator note with the old and the new sha256.
+  A running or landing task refuses: its worker reads the old ticket.
 
 ## 6. The CLI
 
@@ -897,11 +1017,14 @@ All under `horch ledger`. `--json` on every read command.
 | `pr-note <file>`, `pr-note --no-section "<reason>"` | worker | give the text of the task's PR section, or the reason that it has none (5.5) |
 | `steps [<task>]` | anyone | the finish steps of a task with their evidence |
 | `add-map <MAP.md> [--dry-run] [--again]` | orchestrator | queue every ticket of a ticket map (5.5a); `--dry-run` checks and writes nothing |
-| `run new <slug> [--title "<text>"] [--check "<cmd>"]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check` |
+| `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6) |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
 | `unblock <task> --from <task>` | orchestrator | drop 1 dependency (added after v0.3.0) |
-| `requeue <task>` | orchestrator | queue a held or cancelled task again (added after v0.3.0) |
+| `requeue <task> "<reason>"` | orchestrator | queue a held or cancelled task again; releases every kind of hold (5.7) |
+| `hold <task> "<reason>"` | orchestrator | hold a queued or running task for the operator (5.7) |
+| `set-check <task> "<cmd>"\|none --reason "<why>" [--timeout <s>]` | orchestrator | replace the check of an open task (5.7) |
+| `refresh <task>` | orchestrator | read the edited ticket of a queued or held task again (5.7) |
 | `waive <task> <finding> "<reason>"` | orchestrator | rule that 1 code-sweep finding does not block (added after v0.3.0) |
 | `events` | anyone | the run's history, oldest first |
 | `path` | anyone | print the ledger file path |
@@ -916,7 +1039,7 @@ All under `horch ledger`. `--json` on every read command.
 | `reopen <finding> --file <ticket> --primary <p>` | orchestrator | queue a task for a finding |
 | `dismiss <finding> "<reason>" [--cleanup]` | orchestrator | close a finding |
 | `reap <worker>` | watchdog, orchestrator | 5.4 |
-| `stop <worker> "<reason>"` | orchestrator | stop 1 worker by its recorded PIDs and pane |
+| `stop <worker>... ["<reason>"\|--reason "<reason>"]` | orchestrator | stop 1 or more workers, by worker id or role, by their recorded PIDs and panes |
 
 `horch spawn`, `horch tell` and `horch inbox` stay. The claim is the only
 assignment. `horch fleet stop` records a deliberate orchestrator stop.
