@@ -80,7 +80,8 @@ For each stage the requester picks:
 3. **Work.** Follow the stage method in `references/stages.md`.
 4. **Close.** Show the proposed document text. After approval, write or
    extend the documents, set the stage to `done`, and update the decision
-   table and the next-actions list.
+   table and the next-actions list. A stage that made a speed change closes
+   only after each change has its keep or revert row (see Keep or revert).
 
 Each written proposal carries 2 fields, an owner and a priority, in a table
 row or a checklist item.

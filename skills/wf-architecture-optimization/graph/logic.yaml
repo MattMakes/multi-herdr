@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-architecture-optimization
-source_digest: "sha256:10793893042a8dc105a6cf3a7331047521f8dc73e3873f36824b7b6b779b5481"
+source_digest: "sha256:4f347cacad68da220f35435390dacda390326cf442068d83532e167c2a4c20c7"
 kind: workflow
 category: general
 intent: >-
@@ -151,8 +151,8 @@ scenes:
       - id: write-documents
         when: "the stage work is done"
         do: "Show the proposed text, write or extend only owned sections after approval, and update the tracker."
-        check: "the documents exist and the tracker row reads done"
-        needs: [apply-method]
+        check: "the documents exist, the tracker row reads done, and each speed change of the stage has its keep or revert row"
+        needs: [apply-method, keep-or-revert]
         source: {file: SKILL.md, section: [Stage loop, Writing a document]}
   - id: wrap-up
     type: FINALIZE

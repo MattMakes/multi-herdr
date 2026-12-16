@@ -15,7 +15,7 @@
 
 **Skip heuristics:**
 
-- Include phase 06 only when the baseline profile shows time spent in the data layer.
+- Include phase 06 only when the baseline profile shows time spent in the data layer, and then run the planner with `--include 06`: it leaves a conditional phase out without that flag.
 - When the module layout is healthy and only speed hurts, phase 02 stays a read-only audit.
 
 ## Phases
@@ -54,14 +54,14 @@
 - Done when: `docs/opt/04-hot-paths.md` records each refactoring and `{repo_check}` passes.
 
 ### 05: Eliminate top measured bottleneck
-- Purpose: Rank the candidate fixes across the whole profile, data layer included, by the overall gain that Amdahl's law bounds, then by cost and uncertainty, and apply the top fix.
-- Rule: Keep a change only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every other target still holds; revert it otherwise.
+- Purpose: After the target approval, pick the speed-phase order from the baseline profile, then rank the candidate fixes across the whole profile, data layer included, by the overall gain that Amdahl's law bounds, then by cost and uncertainty, and apply the top fix.
+- Rule: When most profiled time is in the data layer, do the phase 06 work here first, under the phase 06 rules, and leave phase 06 the remaining data findings. Keep a change only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every other target still holds; revert it otherwise.
 - Done when: `docs/opt/05-bottleneck.md` logs before and after values with a keep or revert verdict, and `{repo_check}` passes.
 
 ### 06: Optimize data access and storage
 - Purpose: Read real query plans and fix per-row queries, missing indexes, unbounded lists and read-then-write races.
-- Rule: Enable query statistics or slow logs off production, unless the operator approves production; use a plain EXPLAIN by default and time a write only on an approved disposable copy; weigh each index against its write cost.
-- Done when: `docs/opt/06-data-layer.md` records each query finding with its fix or a reason, and `{repo_check}` passes.
+- Rule: Enable query statistics or slow logs off production, unless the operator approves production; use a plain EXPLAIN by default and time a write only on an approved disposable copy. Keep a change, an index included, only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every regression budget, write latency included, still holds; revert it otherwise.
+- Done when: `docs/opt/06-data-layer.md` records each query finding with its fix or a reason and each change with before and after values and a keep or revert verdict, and `{repo_check}` passes.
 
 ### 07: Preserve latency under failure
 - Purpose: Give every outbound dependency timeouts, bounded retries, its own pool and metrics, so that 1 slow dependency cannot use up the app.

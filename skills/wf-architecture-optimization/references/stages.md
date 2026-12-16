@@ -142,7 +142,9 @@ store is needed.
 3. Look for: a query per row (N+1), indexes missing on access paths that
    are really used, lists with no limit, selection of all columns, and
    deep offset paging (prefer keyset paging).
-4. Weigh each new index against its cost on writes.
+4. Measure each new index on reads and on writes, then apply the keep or
+   revert rule of `SKILL.md`: write latency is one of the targets that must
+   still hold.
 5. Find the default transaction isolation level that is really in effect.
    Where code reads a row and then writes based on it, protect it with a row
    lock, a unique or check constraint, or serializable isolation.
