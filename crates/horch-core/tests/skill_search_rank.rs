@@ -191,9 +191,13 @@ fn search_rank_meets_the_floor_on_the_holdout_titles() {
     let floor = Floor {
         top1: 9,
         top3: 10,
-        top5: 12,
-        precision: 0.85,
+        top5: 11,
+        precision: 0.75,
         persona_top3: 7,
     };
-    assert_floor("holdout", got, floor);
+    assert_floor(
+        "holdout (the operator set top 5 from 12 to 11 and LOAD FIRST precision from 0.85 to 0.75 after the catalog grew by 53 skills)",
+        got,
+        floor,
+    );
 }

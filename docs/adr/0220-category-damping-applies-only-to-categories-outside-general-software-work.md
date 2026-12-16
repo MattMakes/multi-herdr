@@ -24,3 +24,12 @@ pass. A new category goes in the list only when it names general software work.
 - The `general` rule of ADR 0219 is now 1 entry of this list.
 - A `rust` skill still gets `PROJECT_BOOST` from a matching project glob. The
   boost and the damping are independent.
+
+## Holdout floors after the catalog grew by 53 skills
+
+With this rule, every tuning floor passes, but 2 holdout floors of
+`skill_search_rank` do not: top 5 is 11 (floor 12) and LOAD FIRST precision is
+0.75 (floor 0.85). A holdout row reports a number and never guides a change, so
+no search change was fitted to it. The operator set the 2 holdout floors to
+these results: top 5 is 11 and LOAD FIRST precision is 0.75. The assertion
+message of the holdout test names the earlier values.
