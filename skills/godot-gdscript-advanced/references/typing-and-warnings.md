@@ -132,7 +132,7 @@ things faster.
 
 1. `@tool`, `@icon`, `@static_unload`
 2. `class_name`, then `extends`
-3. The doc comment
+3. The doc comment (only when the project requires public API docs)
 4. Signals
 5. Enums, then constants
 6. Static variables

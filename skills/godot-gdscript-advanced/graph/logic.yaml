@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-gdscript-advanced
-source_digest: "sha256:928da5f0d58e3a2897b91f4f2de398ed3b39351e9819a18f4720f9600315bec5"
+source_digest: "sha256:745c80817b527cefc3bbc6ff07b13cba8eeff72c3aa2407f441bdb28b8e0d68b"
 kind: reference
 intent: >-
   Reference for production-grade GDScript on Godot 4.x: performance idioms

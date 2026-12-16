@@ -7,6 +7,8 @@ description: "Use when reviewing GDScript or C# Godot code — checklist of best
 
 A structured review guide for Godot projects covering GDScript and C#. Target engine: **Godot 4.7** (typed dictionaries in the never-lists need 4.4 or newer). Work through each checklist section, then produce a review summary using the output template at the end.
 
+Comments in project code follow the `code-standard` skill. The code samples below carry no comments: each Bad or Good label and its reason are in the heading and the text above the sample.
+
 Open the references when the review needs them:
 
 - The change touches security, signals and lifetimes, typing settings, rendering cost, paths and exports, threads, networking, saves or physics: also read [references/never-lists.md](references/never-lists.md), only the sections the change touches.
@@ -26,26 +28,27 @@ Open the references when the review needs them:
 
 > Absolute node paths, `res://` letter case and untyped exported nodes are in [references/never-lists.md](references/never-lists.md), "Paths and exports".
 
-### Anti-pattern — `get_parent()` chain
+### Bad — `get_parent()` chain
+
+Tight coupling: the code breaks when the tree changes.
 
 ```gdscript
-# BAD: tight coupling, breaks if the tree changes
 func take_damage(amount: int) -> void:
     get_parent().get_parent().get_node("HUD").update_health(health)
 ```
 
 ```csharp
-// BAD: tight coupling, breaks if the tree changes
 public void TakeDamage(int amount)
 {
     GetParent().GetParent().GetNode("HUD").Call("UpdateHealth", _health);
 }
 ```
 
-### Fix — emit a signal instead
+### Good — emit a signal instead
+
+The parent or an ancestor listens, and the child stays decoupled.
 
 ```gdscript
-# GOOD: parent/ancestor listens; child stays decoupled
 signal health_changed(new_health: int)
 
 func take_damage(amount: int) -> void:
@@ -54,7 +57,6 @@ func take_damage(amount: int) -> void:
 ```
 
 ```csharp
-// GOOD: parent/ancestor listens; child stays decoupled
 [Signal]
 public delegate void HealthChangedEventHandler(int newHealth);
 
@@ -78,6 +80,8 @@ public void TakeDamage(int amount)
 
 ### Bad — untyped
 
+No explicit types, so the contracts are weak.
+
 ```gdscript
 var speed = 200
 var health = 100
@@ -91,7 +95,6 @@ func heal(amount):
 ```
 
 ```csharp
-// BAD: no explicit types, weak contracts
 float speed = 200;
 int health = 100;
 
@@ -108,6 +111,8 @@ public object Heal(object amount)
 ```
 
 ### Good — typed
+
+Strong types, and the C# sample follows C# conventions.
 
 ```gdscript
 class_name PlayerController
@@ -135,7 +140,6 @@ func heal(amount: int) -> int:
 ```
 
 ```csharp
-// GOOD: strongly typed, proper C# conventions
 public partial class PlayerController : CharacterBody2D
 {
     [Signal]
@@ -181,8 +185,11 @@ public partial class PlayerController : CharacterBody2D
 - [ ] `[Signal]` delegates follow the `<EventName>EventHandler` naming pattern
 - [ ] `GetNode<T>()` results are null-checked or cached in `_Ready()` and validated
 
+### Good — node script
+
+The script validates its node at startup, so a missing node fails loudly at once and not silently later.
+
 ```csharp
-// GOOD
 public partial class PlayerController : CharacterBody2D
 {
     [Signal]
@@ -197,7 +204,6 @@ public partial class PlayerController : CharacterBody2D
     public override void _Ready()
     {
         _animationPlayer = GetNode<AnimationPlayer>("AnimationPlayer");
-        // Validate at startup rather than silently failing later
         if (_animationPlayer is null)
             GD.PushError("AnimationPlayer node not found on PlayerController");
 
@@ -221,17 +227,17 @@ public partial class PlayerController : CharacterBody2D
 - [ ] `_process()` is disabled (`set_process(false)`) when the node does not need per-frame updates
 - [ ] `StringName` (or `&"string"` literal) is used for comparisons inside `_process()` or tight loops
 
-### Anti-pattern — uncached node lookup in `_process()`
+### Bad — uncached node lookup in `_process()`
+
+`get_node()` and `GetNode()` traverse the tree every frame.
 
 ```gdscript
-# BAD: get_node() traverses the tree every frame
 func _process(delta: float) -> void:
     get_node("HUD/HealthBar").value = health
     get_node("HUD/Label").text = str(health)
 ```
 
 ```csharp
-// BAD: GetNode() traverses the tree every frame
 public override void _Process(double delta)
 {
     GetNode<ProgressBar>("HUD/HealthBar").Value = _health;
@@ -239,10 +245,11 @@ public override void _Process(double delta)
 }
 ```
 
-### Fix — cache with `@onready`
+### Good — cache with `@onready`
+
+GDScript resolves each node once at scene load, and C# resolves it once in `_Ready()`.
 
 ```gdscript
-# GOOD: resolved once at scene load
 @onready var _health_bar: ProgressBar = $HUD/HealthBar
 @onready var _health_label: Label = $HUD/Label
 
@@ -252,7 +259,6 @@ func _process(delta: float) -> void:
 ```
 
 ```csharp
-// GOOD: resolved once in _Ready()
 private ProgressBar _healthBar = null!;
 private Label _healthLabel = null!;
 
@@ -271,21 +277,29 @@ public override void _Process(double delta)
 
 ### StringName in hot paths
 
+#### Bad — a String literal in a per-frame comparison
+
+GDScript compares a new String each frame, and C# allocates a new StringName each frame.
+
 ```gdscript
-# BAD: new String allocation compared each frame
 if animation_name == "run":
     pass
+```
 
-# GOOD: StringName literal, no allocation
+```csharp
+if (animationName == "run") { }
+```
+
+#### Good — a StringName literal or a cached StringName
+
+GDScript uses a StringName literal with no allocation, and C# caches the StringName in a static field.
+
+```gdscript
 if animation_name == &"run":
     pass
 ```
 
 ```csharp
-// BAD: allocates a new StringName each frame
-if (animationName == "run") { }
-
-// GOOD: cache StringName as a static field
 private static readonly StringName RunAnim = new("run");
 
 public override void _Process(double delta)
@@ -303,8 +317,11 @@ public override void _Process(double delta)
 - [ ] Continuous movement is driven by `Input.get_vector()` / `Input.is_action_pressed()` inside `_physics_process()`
 - [ ] Discrete one-shot actions (jump, shoot) are handled in `_unhandled_input()`
 
+### Good — movement in the physics process, actions in unhandled input
+
+Continuous movement runs in `_physics_process()`. The discrete jump action runs in `_unhandled_input()`.
+
 ```gdscript
-# Continuous movement — physics process
 func _physics_process(delta: float) -> void:
     var direction: Vector2 = Input.get_vector(
         &"ui_left", &"ui_right", &"ui_up", &"ui_down"
@@ -312,14 +329,12 @@ func _physics_process(delta: float) -> void:
     velocity = direction * speed
     move_and_slide()
 
-# Discrete action — unhandled input
 func _unhandled_input(event: InputEvent) -> void:
     if event.is_action_pressed(&"jump"):
         _jump()
 ```
 
 ```csharp
-// Continuous movement — physics process
 public override void _PhysicsProcess(double delta)
 {
     Vector2 direction = Input.GetVector(
@@ -329,7 +344,6 @@ public override void _PhysicsProcess(double delta)
     MoveAndSlide();
 }
 
-// Discrete action — unhandled input
 public override void _UnhandledInput(InputEvent @event)
 {
     if (@event.IsActionPressed("jump"))
@@ -350,42 +364,53 @@ public override void _UnhandledInput(InputEvent @event)
 
 > Lambda and `await` lifetime flags are in [references/never-lists.md](references/never-lists.md), "Signals and lifetimes". C# signal rules are in **godot-csharp-signals**; a global signal bus is **godot-event-bus**.
 
-```gdscript
-# Good signal names
-signal health_changed(new_health: int)   # past tense
-signal enemy_died()                       # past tense
-signal item_collected(item: ItemData)     # past tense
+#### Good — past-tense signal names
 
-# Bad signal names (present/imperative tense)
-# signal update_health(value: int)
-# signal die()
-# signal collect_item(item: ItemData)
+Each name is in the past tense. The C# delegates also carry the `EventHandler` suffix.
+
+```gdscript
+signal health_changed(new_health: int)
+signal enemy_died()
+signal item_collected(item: ItemData)
 ```
 
 ```csharp
-// Good signal names — past tense, EventHandler suffix
 [Signal]
 public delegate void HealthChangedEventHandler(int newHealth);
 [Signal]
 public delegate void EnemyDiedEventHandler();
 [Signal]
 public delegate void ItemCollectedEventHandler(ItemData item);
-
-// Bad signal names (present/imperative tense)
-// public delegate void UpdateHealthEventHandler(int value);
-// public delegate void DieEventHandler();
-// public delegate void CollectItemEventHandler(ItemData item);
 ```
 
+#### Bad — present or imperative signal names
+
 ```gdscript
-# Parent connects to child signal in _ready()
+signal update_health(value: int)
+signal die()
+signal collect_item(item: ItemData)
+```
+
+```csharp
+[Signal]
+public delegate void UpdateHealthEventHandler(int value);
+[Signal]
+public delegate void DieEventHandler();
+[Signal]
+public delegate void CollectItemEventHandler(ItemData item);
+```
+
+#### Good — the parent connects in `_ready()`
+
+The parent connects to the child signals in `_ready()` (C#: `_Ready()`).
+
+```gdscript
 func _ready() -> void:
     $Enemy.enemy_died.connect(_on_enemy_died)
     $Player.health_changed.connect(_on_player_health_changed)
 ```
 
 ```csharp
-// Parent connects to child signal in _Ready()
 public override void _Ready()
 {
     GetNode<Enemy>("Enemy").EnemyDied += OnEnemyDied;
@@ -401,11 +426,13 @@ public override void _Ready()
 - [ ] Large or level-specific resources loaded at runtime use `ResourceLoader.load_threaded_request()` to avoid frame stalls
 - [ ] Dynamically instantiated nodes are freed with `queue_free()`, not `free()`, to avoid use-after-free crashes
 
+### Good — preload, threaded load and deferred free
+
+`preload()` loads at compile time, and the editor validates the path. The C# sample loads the scene once into a static field. A path that comes from data uses a threaded load. `queue_free()` is safe because Godot defers it to the end of the frame.
+
 ```gdscript
-# Compile-time — path is validated by the editor
 const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
 
-# Runtime — path comes from data
 func _load_level(path: String) -> void:
     ResourceLoader.load_threaded_request(path)
 
@@ -414,17 +441,14 @@ func _check_load(path: String) -> void:
         var scene: PackedScene = ResourceLoader.load_threaded_get(path)
         get_tree().change_scene_to_packed(scene)
 
-# Cleanup
 func _on_enemy_died() -> void:
-    queue_free()   # safe — deferred until end of frame
+    queue_free()
 ```
 
 ```csharp
-// Compile-time equivalent — load once in a static field or _Ready()
 private static readonly PackedScene BulletScene =
     GD.Load<PackedScene>("res://scenes/bullet.tscn");
 
-// Runtime — path comes from data
 private void LoadLevel(string path)
 {
     ResourceLoader.LoadThreadedRequest(path);
@@ -439,10 +463,9 @@ private void CheckLoad(string path)
     }
 }
 
-// Cleanup
 private void OnEnemyDied()
 {
-    QueueFree(); // safe — deferred until end of frame
+    QueueFree();
 }
 ```
 

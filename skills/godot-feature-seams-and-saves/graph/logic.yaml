@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-feature-seams-and-saves
-source_digest: "sha256:cad2e62848c942321844a57dd36bb21d55d99a6c90166c8ae2e5c230dafc844a"
+source_digest: "sha256:1febacb61d2df68d4ebfc952ced64ed45a81bfaad679298a57985c08666e1113"
 kind: procedure
 intent: >-
   Add content, variants and whole modes to a Godot game through tested data
@@ -397,7 +397,7 @@ scenes:
     steps:
       - id: list-shared-keys
         when: "optional row keys were added"
-        do: "List every shared key and its default in 1 place, such as a comment block at the top of the base script."
+        do: "List every shared key and its default in 1 place: a typed constant table in the base script, or a schema table in DESIGN.md."
         check: "every optional row key appears in the list with its default"
         needs: [run-seam-tests]
         optional: true
