@@ -313,17 +313,11 @@ def write_copied(repo: Path, names: dict[str, str], exempt: dict[str, str], chan
     _write(repo, COPIED, json.dumps(doc, indent=2, ensure_ascii=False) + "\n", changed)
 
 
-def write_skills_readme(repo: Path, cr: str, names: list[str], prov: dict, changed: Changed) -> None:
-    where, licence, version = source_line(prov)
+def write_skills_readme(repo: Path, cr: str, names: list[str], changed: Changed) -> None:
     they = "It is" if len(names) == 1 else "They are"
-    noun = "skill" if len(names) == 1 else "skills"
-    need = "needs" if len(names) == 1 else "need"
     body = "\n".join([
         f"{code_list(names)} {'belongs' if len(names) == 1 else 'belong'} to no phase. {they} own text, written"
-        f" clean-room with `skill-intake`. A security sweep read {where} ({licence}, {version}) in a"
-        " quarantine, one role worker wrote behaviour specs in its own words, and a second role worker that never"
-        f" saw the source wrote the {noun} from the specs alone. No text or code was copied, so the"
-        f" {noun} {need} no notice file and no runtime download.",
+        " clean-room with `skill-intake`.",
         "",
         f"The specs the writer worked from and the sweep result are in [docs/cleanroom/{cr}/](../docs/cleanroom/{cr}/).",
         "",
@@ -482,7 +476,7 @@ def teammate_text(name: str, mapping: dict, skills: list[str], persona: str, sib
     return "\n".join(fm) + "\n" + persona
 
 
-def write_mapping(repo: Path, mapping: dict, names: list[str], cr: str, persona: str | None, prov: dict,
+def write_mapping(repo: Path, mapping: dict, names: list[str], cr: str, persona: str | None,
                   state: dict, changed: Changed) -> str | None:
     option, field = mapping["option"], mapping["field"]
     new = None
@@ -531,14 +525,13 @@ def write_mapping(repo: Path, mapping: dict, names: list[str], cr: str, persona:
                  " (see [skills/README.md](../skills/README.md)).")
     _write(repo, TEAMS_DOC, put_section(_read(repo, TEAMS_DOC), f"### Clean-room intake: {cr}", " ".join(parts),
                                         end_of=TEAMS_SECTION), changed)
-    where, licence, _ = source_line(prov)
     if new:
         line = f"- New teammate `{new}` carries the new clean-room {noun} {code_list(names)}"
         if mapping["existing"]:
             line += f", which {code_list(mapping['existing'])} also {verb}"
     else:
         line = f"- New clean-room {noun} {code_list(names)}, named by {code_list(mapping['existing'])}"
-    line += f". Imported with `skill-intake` from {where} ({licence}); specs in `docs/cleanroom/{cr}/`."
+    line += f". Written clean-room with `skill-intake`; specs in `docs/cleanroom/{cr}/`."
     _write(repo, CHANGELOG, changelog(_read(repo, CHANGELOG), line, f"`docs/cleanroom/{cr}/`"), changed)
     return new
 
@@ -655,11 +648,11 @@ def run(t: task.Task, repo: Path, mapping_path: str | None, resolve_text: str | 
     changed = Changed(f"skills/{n}" for n in fresh)
     write_copied(repo, names, vdoc.get("budget_exempt") or {}, changed)
     _write(repo, CATALOG, add_rust_list(_read(repo, CATALOG), "REPO_ORIGINAL", list(names.values())), changed)
-    write_skills_readme(repo, cr, sorted(names.values()), prov, changed)
+    write_skills_readme(repo, cr, sorted(names.values()), changed)
     write_cleanroom(t, repo, cr, installed, prov, vdoc, changed)
     new = None
     if mapping:
-        new = write_mapping(repo, mapping, sorted(names.values()), cr, persona, prov, state, changed)
+        new = write_mapping(repo, mapping, sorted(names.values()), cr, persona, state, changed)
         state["mapping"] = mapping
     state["target_rule"] = rule
     old_created = set(state["created"])
