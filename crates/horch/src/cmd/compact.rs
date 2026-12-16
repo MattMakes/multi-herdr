@@ -1348,7 +1348,7 @@ mod tests {
         );
         let asked = f.run("sonnet-1", |a| a.request = true);
         assert_eq!(asked.code, 1, "{asked:?}");
-        assert_eq!(asked.err, [want.clone()]);
+        assert_eq!(asked.err, std::slice::from_ref(&want));
         assert!(f.typed(&pane).is_empty());
         assert_eq!(f.w.events("r-1", EVENT_REQUESTED).len(), 1);
         let scheduled = f.run("sonnet-1", |_| {});
