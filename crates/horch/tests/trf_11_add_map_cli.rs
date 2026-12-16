@@ -354,3 +354,50 @@ fn ticket_skills_come_from_add_flags_or_the_ticket_and_are_checked() {
         ]
     );
 }
+
+#[test]
+fn fu_b04_add_map_refuses_an_unknown_category_and_stores_a_known_one() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let with =
+        |word: &str| FIELDS.replace("**Check:**", &format!("**Category:** {word}\n**Check:**"));
+    w.write("a.md", &c1("A", &with("cooking")));
+    w.write("MAP.md", MAP);
+    let o = w.run(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
+    assert_eq!(o.code, 1, "{}{}", o.out, o.err);
+    assert!(
+        o.out
+            .starts_with("tickets/a.md:6: 'cooking' is not a category"),
+        "{}",
+        o.out
+    );
+    let o = w.run(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert_ne!(o.code, 0, "{}", o.out);
+    assert_eq!(w.task_count(), 0);
+    w.write("a.md", &c1("A", &with("game-design")));
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    let show: serde_json::Value =
+        serde_json::from_str(&w.ok(&["ledger", "show", "T-1", "--json"])).unwrap();
+    assert_eq!(show["task"]["category"], "game-design");
+}
+
+#[test]
+fn fu_b04_a_ticket_without_a_category_is_general_with_a_warning() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    w.write("a.md", &c1("A", FIELDS));
+    w.write("MAP.md", MAP);
+    let o = w.run(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    assert!(
+        o.err.contains("WARN ticket 1 names no **Category:**"),
+        "{}",
+        o.err
+    );
+    let o = w.run(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    assert!(o.err.contains("so its category is general; "), "{}", o.err);
+    let show: serde_json::Value =
+        serde_json::from_str(&w.ok(&["ledger", "show", "T-1", "--json"])).unwrap();
+    assert_eq!(show["task"]["category"], "general");
+}

@@ -31,7 +31,7 @@ use crate::output;
 use horch::project::project_facts;
 use horch_core::skill_graph::render::render_trigger_list;
 use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
-use horch_core::skill_graph::search::Searcher;
+use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 
 pub const EXIT_NOT_COMPLETE: u8 = 1;
@@ -2456,6 +2456,7 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
             WorktreeMode::Worktree
         },
         check_none,
+        category: facts.category,
         skills: if a.skills.is_empty() {
             facts.skills
         } else {
@@ -2658,14 +2659,44 @@ fn solo_run(
     Ok(r)
 }
 
+fn top_search_category(ctx: &RuntimeContext, catalog: &SkillCatalog, text: &str) -> String {
+    let searcher = super::load_roster_unwarned(ctx, None).and_then(|roster| {
+        Inputs::load(SkillsFrom::Catalog(catalog), TeammatesFrom::Roster(&roster))
+    });
+    let top = searcher
+        .ok()
+        .and_then(|inputs| {
+            Searcher::new(&inputs)
+                .search(&SearchRequest::new(text))
+                .ok()
+        })
+        .and_then(|r| r.skills.into_iter().next());
+    match top {
+        Some(hit) => match map::skill_category(catalog, &hit.id) {
+            Some(c) => format!("the top search skill {} has category {c}", hit.id),
+            None => format!("the top search skill {} has no category", hit.id),
+        },
+        None => "search finds no skill".into(),
+    }
+}
+
+fn warn_default_categories(ctx: &RuntimeContext, catalog: &SkillCatalog, items: &[map::MapItem]) {
+    for item in items.iter().filter(|i| i.category_defaulted) {
+        let text = item.task.ticket_snapshot.as_deref().unwrap_or_default();
+        eprintln!(
+            "WARN ticket {} names no **Category:** and no skill with a category, so its category is general; {}.",
+            item.key,
+            top_search_category(ctx, catalog, text)
+        );
+    }
+}
+
 fn add_map_dry_run(ctx: &RuntimeContext, path: &Path) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let (parsed, problems) = map::check(
-        &path,
-        &root,
-        &SkillCatalog::installed(&ctx.paths.data_root)?,
-    )?;
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let (parsed, problems) = map::check(&path, &root, &catalog)?;
+    warn_default_categories(ctx, &catalog, &parsed.items);
     for p in &problems {
         output::println(&p.to_string());
     }
@@ -2694,12 +2725,10 @@ fn add_map(
 ) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let parsed = map::read(
-        &path,
-        &root,
-        &SkillCatalog::installed(&ctx.paths.data_root)?,
-    )?;
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let parsed = map::read(&path, &root, &catalog)?;
     let run = resolve_run(ctx, store, arg)?;
+    warn_default_categories(ctx, &catalog, &parsed.items);
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
     let added = store.immediate(|tx| {
         if !again {
