@@ -93,7 +93,7 @@ choose from** — there is no registry to update and nothing to recompile.
 
 `product-lead`, `researcher`, `staff-engineer`, `designer`,
 `architect-reviewer`, `root-cause-auditor`, `frontend-developer`,
-`backend-developer` and `qa-engineer` are the specialists. Their `phase` selects a small portable
+`backend-developer`, `qa-engineer` and `technical-writer` are the specialists. Their `phase` selects a small portable
 skill catalog embedded in horch; `skills` adds named bundled skills for that
 role. Skills are discovered by each harness and read only when relevant.
 `product-lead` adds `product-requirements`, `staff-engineer` adds
@@ -106,6 +106,9 @@ cause when its task says so. It audits by default and keeps Edit for the fix.
 `qa-engineer` and `frontend-developer` name `ui-prop-tester` under
 `available_skills`: property-based random walks over a web page or a terminal
 program, with replay and shrinking of each failure.
+`technical-writer` adds `document` and `check`: it writes README, guide,
+recipe, CHANGELOG and migration-note changes, and runs every documented
+command against the repository. It does not implement source-code features.
 Claude specialists set `inherit_plugins: false` to switch off globally enabled
 plugins while preserving other operator settings and their declared MCP tools.
 
@@ -717,7 +720,7 @@ Each teammate's `effort:` follows its role, not its model
 |---|---|---|
 | orchestrator | `orchestrator`, `orchestrator-codex` | medium |
 | reviewers and planners | `architect-reviewer`, `root-cause-auditor`, `comment-purger`, `qa-engineer`, `codex-reviewer`, `staff-engineer`, `product-lead` | high |
-| builders and research | `backend-developer`, `frontend-developer`, `designer`, `researcher`, `sonnet`, `opus`, `codex-sol`, `codex-network`, `prime`, `spec-writer`, `ticket-writer` | medium |
+| builders and research | `backend-developer`, `frontend-developer`, `designer`, `researcher`, `sonnet`, `opus`, `codex-sol`, `codex-network`, `prime`, `spec-writer`, `ticket-writer`, `technical-writer` | medium |
 | runners | `codex-terra`, `codex-luna`, `pi` | low |
 | effort-matrix personas | `sonnet-*`, `opus-*` (effort is the role; see above) | low to max |
 | no effort setting | `opencode-*` (their free models define no variants) | - |
