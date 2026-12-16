@@ -17,8 +17,12 @@ order.
   proc and sys virtual filesystems, including the container's cgroup
   controller files (for example `cpu.stat`, `memory.events`). Needed to see
   usage, queueing and faults that tools summarize.
-- Writes: none. The report is text in the conversation.
-- Runs, all local and read-only during diagnosis:
+- Writes: profile files only. `perf record` writes `perf.data`, and
+  `valgrind` writes `callgrind.out.<PID>` or `massif.out.<PID>`. Put them
+  with `-o` (or `--callgrind-out-file`, `--massif-out-file`) in a scratch
+  directory the requester approved, and keep each capture short. The
+  report is text in the conversation.
+- Runs, all local, with no configuration change during diagnosis:
   - `top`, `free`, `uptime`, `iostat`, `vmstat`, `pidstat`, `mpstat`, `sar`
     and `dmesg`, which the quick check and the resource sweep both use.
   - `perf`: CPU profiles and scheduler data for the drill-down.
@@ -49,7 +53,8 @@ what is missing.
 ### 2. Quick host check
 
 Run the short list in `references/quick-check.md`. Give every sampling tool
-a finite count (for example `vmstat 1 5`). Read fault and queueing signals
+a finite count (for example `vmstat 1 5`), and drop any row that averages
+since boot (the first `vmstat` row; use `iostat -y`). Read fault and queueing signals
 first, busy percentages after. Record each resource you clear and the
 numbers that clear it. Treat the result as a rough first look: the tools
 sample in sequence, not at the same instant.
@@ -79,9 +84,9 @@ errors, then saturation (queueing), then utilization (busy share).
 For the threads of interest, split wall time into 6 states, as in
 `references/thread-sweep.md`: running on CPU, runnable but waiting for a
 CPU, anonymous paging, sleeping or waiting on I/O, waiting on a lock, idle.
-Work from the biggest share down. A Runnable share or an anonymous-paging
-share above roughly 10 percent (unsourced rule of thumb) comes first,
-because a healthy system shows almost none.
+Compare each share with the same threads in a baseline window (the "was
+it ever fast" period). Start with the state that grew most and that ties to
+the symptom, then work down.
 
 ### 5. Drill into the largest contributor
 

@@ -11,7 +11,7 @@ timestamp.
 | 3 | `vmstat 1 5` | `r` (runnable) vs CPU count, `si`/`so` (swap), `b` (blocked) | `us`/`sy`/`wa`/`st` |
 | 4 | `mpstat -P ALL 1 5` | one CPU pinned while others idle | `%steal` on VMs |
 | 5 | `pidstat 1 5` | which processes hold the CPU | per-process `%wait` where shown |
-| 6 | `iostat -xz 1 5` | `aqu-sz`, `r_await`/`w_await` | `%util` |
+| 6 | `iostat -xyz 1 5` | `aqu-sz`, `r_await`/`w_await` | `%util` |
 | 7 | `free -m` | `available` column | `buff/cache` size |
 | 8 | `sar -n DEV 1 5` | drops, errors | rx/tx throughput against link speed |
 | 9 | `sar -n ETCP,TCP 1 5` | failed connects (`atmptf/s`) and resends (`retrans/s`) | new outbound (`active/s`) and inbound (`passive/s`) connections |
@@ -23,6 +23,8 @@ and compute rates. Note that the result is coarser.
 
 ## Reading the numbers
 
+- The first `vmstat` row averages since boot. Discard it. `iostat -y`
+  skips the same since-boot row.
 - The tools run one after another. A spike seen by one tool can be gone when
   the next tool samples. Treat the check as approximate and confirm any
   suspect in the sweep.
@@ -55,7 +57,7 @@ disk or some lock waits, not only tasks that want a CPU. So a load of 22 on
 1. `vmstat` column `r` against the CPU count: CPU queueing.
 2. `vmstat` column `b`, and the `S` column of `top -b -n 1` for tasks in
    state `D`: tasks stuck in uninterruptible wait.
-3. `iostat -xz 1 5` `r_await`, `w_await` and `aqu-sz`: disk queueing.
+3. `iostat -xyz 1 5` `r_await`, `w_await` and `aqu-sz`: disk queueing.
 
 ## Recording cleared resources
 

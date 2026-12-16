@@ -10,27 +10,34 @@ loop, a batch thread), not every thread on the host.
 |-------|---------|----------------|
 | Executing | running on a CPU | `pidstat -t -u 1 5` `%usr` + `%system`, `perf` samples |
 | Runnable | ready, waiting for a CPU | `pidstat -t -u 1 5` `%wait`, `runqlat`, `perf sched` |
-| Anonymous paging | stalled on a page fault for anonymous memory | major faults (`pidstat -t -r 1 5` `majflt/s`), delay accounting where enabled |
+| Anonymous paging | stalled on a page fault for anonymous memory | swap-in and thrashing delay from delay accounting where enabled, off-CPU stacks in the swap-in fault path. A major fault count also counts file-backed faults and gives no time, so it does not measure this state |
 | Sleeping | waiting on I/O, a timer, the network or a child | off-CPU stacks (`offcputime`), `pidstat -t -d 1 5` `iodelay` |
 | Lock | blocked on a mutex or other lock | off-CPU stacks ending in lock or futex wait paths |
 | Idle | waiting for work | off-CPU stacks in the accept or poll path of an idle worker |
 
 Express each state as a share of wall time over the same interval. The
-shares should sum to about 100 percent. A large unexplained remainder means
-a missing measurement. Record it as a known unknown.
+measurements overlap: off-CPU stacks can also hold run-queue delay, paging
+and idle time. Give each off-CPU stack to exactly 1 state by its wait path
+(fault path to paging, lock or futex path to lock, accept or poll of an
+idle worker to idle, other blocking to sleeping). Where a tool cannot
+separate them, report the overlapping measurements side by side and do not
+add them into the sum. The shares that are separated should sum to about
+100 percent. A remainder no measurement explains stays unresolved. Record
+it as a known unknown.
 
 ## Order of attack
 
-1. Sort states by share, largest first.
-2. If Runnable or Anonymous paging is above about 10 percent (unsourced
-   rule of thumb), deal with it first. A healthy system shows almost none of either, so a high value is
-   a strong signal:
-   - Runnable high: CPU saturation, a CPU quota, CPU affinity limits, or a
+1. Measure the same threads in a baseline window (the "was it ever fast"
+   period), if one exists.
+2. Start with the state whose share grew most and that ties to the
+   symptom:
+   - Runnable grew: CPU saturation, a CPU quota, CPU affinity limits, or a
      noisy neighbor. Check `vmstat` `r`, `%steal`, the cgroup throttle
      counters.
-   - Anonymous paging high: memory capacity. Go back to the memory rows of
+   - Anonymous paging grew: memory capacity. Go back to the memory rows of
      the resource sweep.
-3. Otherwise drill into the largest state with `references/drill-down.md`.
+3. With no baseline, drill into the largest state with
+   `references/drill-down.md`.
 
 ## Pitfall: time that looks like a dependency
 

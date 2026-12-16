@@ -5,7 +5,7 @@ kind: procedure
 category: general
 intent: >-
   Diagnose a slow or unstable Linux host, virtual machine or container in a
-  fixed, read-only order: frame the problem, run a quick host check, sweep
+  fixed order that changes no configuration: frame the problem, run a quick host check, sweep
   every resource for errors, saturation and utilization, split thread time
   into states, drill into the largest share, prove the causal chain, propose
   the cheapest fix for approval, verify with the same instruments, and write
@@ -76,7 +76,7 @@ scenes:
     steps:
       - id: quick-check
         when: "the problem is framed"
-        do: "Run the quick-check commands with finite counts and read faults and queueing before busy percentages."
+        do: "Run the quick-check commands with finite counts, drop since-boot rows, and read faults and queueing before busy percentages."
         check: "each cleared resource has its numbers and the command that produced them"
         needs: [frame-problem]
         source: {file: references/quick-check.md}
@@ -88,8 +88,8 @@ scenes:
         source: {file: references/resource-sweep.md}
       - id: thread-sweep
         when: "specific threads or processes are of interest"
-        do: "Split wall time of the threads into the 6 states and work from the largest share down."
-        check: "the shares sum to about the whole interval, or the gap is a known unknown"
+        do: "Split wall time of the threads into the 6 states, give each off-CPU stack to 1 state, compare with a baseline window, and start with the state that grew most and ties to the symptom."
+        check: "the separated shares sum to about the whole interval, overlapping measurements are reported apart, and any gap is a known unknown"
         needs: [quick-check]
         optional: true
         source: {file: references/thread-sweep.md}

@@ -11,8 +11,11 @@ zero in `vmstat`, a tiny `available` figure and almost no page cache in
 
 Verdict: memory capacity is saturated. The triage note names memory as the
 suspect and cites the kernel log lines, the swap columns and the available
-figure. It lists CPU, disk and network as cleared, each with its numbers
-from the quick check (for example run queue, disk await, retransmits).
+figure. Memory pressure and disk contention can occur together, because
+swap and reclaim add disk traffic. Clear CPU, disk or network only with
+numbers sampled in the window of the OOM kills (for example run queue,
+disk await, retransmits). Mark each one without such numbers "not
+measured".
 
 ## Container CPU throttling after a release
 
@@ -37,7 +40,7 @@ Signals: load average far above the core count while CPUs are mostly idle.
 
 Reasoning: Linux load includes uninterruptible waits. Check `vmstat` `r`
 for CPU queueing, `vmstat` `b` and tasks in state `D` for blocked tasks,
-and `iostat -xz` await and queue size for disk queueing. Do not conclude
+and `iostat -xyz` await and queue size for disk queueing. Do not conclude
 CPU overload.
 
 ## No root, so no off-CPU profiler
@@ -62,5 +65,6 @@ database team.
 
 ## Noisy off-CPU stacks
 
-Restrict the off-CPU capture to uninterruptible waits. Advise a rebuild
-with frame pointers kept so user-space frames resolve.
+Keep all thread states in the capture, then group the stacks by wait type
+and set the idle ones aside. For unresolved user frames, check symbols and
+the unwind mode before advising a rebuild with frame pointers kept.

@@ -17,28 +17,34 @@ output with its command.
 
 ## On-CPU time dominates
 
-1. Sample stacks at a modest rate for a short window, for example
-   `perf record -F 49 -a -g -- sleep 10`, or `-p <PID>` for one process.
+1. Sample stacks at a modest rate. Start with a pilot under 1 second, for
+   example `perf record -F 49 -a -g -o <scratch>/perf.data -- sleep 0.5`,
+   or `-p <PID>` for one process. Check its overhead. Then a follow-up
+   capture may run longer, for example `sleep 10`.
 2. Render: `perf script` output folded and passed to the flame graph
    renderer.
 3. Read the widest towers first. Look for code that should not run at all,
    repeated work, and lock spinning.
-4. Outside production, `valgrind --tool=callgrind` gives exact call costs
-   for one process when sampling is too coarse.
+4. Outside production, `valgrind --tool=callgrind` counts instrumented
+   events per call for one process (instructions by default, cache or
+   branch events when enabled). These counts are not elapsed time and
+   leave out waits. Name the event in the report.
 
 ## Sleep or lock time dominates
 
 1. Sample off-CPU stacks with an in-kernel tool, for example
    `offcputime -f -p <PID> 5`.
 2. Render them as an off-CPU flame graph.
-3. Busy hosts produce noisy stacks full of idle and scheduler frames.
-   Restrict the capture to uninterruptible waits only (state `D`, for
-   example the `--state 2` filter of `offcputime`). This keeps disk and
-   lock waits and drops voluntary idle.
-4. If user-space frames show as hex or `[unknown]`, the binary was built
-   without frame pointers. Advise a rebuild with frame pointers kept (for
-   example `-fno-omit-frame-pointer` for C and C++, the matching option for
-   the runtime in use) so user stacks resolve.
+3. Keep all thread states in the first capture. Lock waits such as futex
+   waits are interruptible, so a state `D` filter drops them. Narrow by
+   stack and wait type afterwards: set aside idle and scheduler frames,
+   then group disk, lock and network waits.
+4. If user-space frames show as hex or `[unknown]`, find the cause before
+   advising a rebuild: check that symbols exist (a stripped binary, missing
+   debug info, a JIT without a symbol map), and try another unwind mode
+   (for example `--call-graph dwarf`). Advise a rebuild with frame
+   pointers kept (for example `-fno-omit-frame-pointer` for C and C++)
+   only when frame-pointer unwinding is what fails.
 
 ## Latency complaint
 
@@ -48,8 +54,9 @@ exist, and the thread sweep to check what each timer really contains. Find
 the part that grew compared with the "was it ever fast" baseline.
 
 For storage latency, `biolatency` gives a histogram per device. For
-scheduler delay, `runqlat`. For a quick distribution without tracing,
-`iostat -xz 1 5` await columns.
+scheduler delay, `runqlat`. The `iostat` await columns are means per
+interval: they show a shift but can hide a slow tail, so use them for a
+first look and `biolatency` or other per-I/O data for the distribution.
 
 ## Request-driven services (RED method)
 

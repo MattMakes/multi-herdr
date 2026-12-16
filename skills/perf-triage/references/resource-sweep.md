@@ -39,7 +39,7 @@ Imposed limits:
 |----------|--------|------------|-------------|
 | CPU | `dmesg` machine-check events | runnable count in `vmstat` above the CPU count, `runqlat` queue delay, `%steal` | per-CPU busy time from `mpstat -P ALL 1 5` |
 | Memory | OOM kills, allocation failures in `dmesg` | swap-in/out, page scan rate (`sar -B 1 5`), memory PSI | `free -m` used vs available |
-| Disk I/O | device errors in `dmesg`, `iostat` errors where shown | `aqu-sz`, `r_await`/`w_await` (`iostat -xz 1 5`) | `%util` |
+| Disk I/O | device errors in `dmesg`, `iostat` errors where shown | `aqu-sz`, `r_await`/`w_await` (`iostat -xyz 1 5`) | `%util` |
 | Disk space | write failures for "no space" | inodes near the limit | filesystem use percent |
 | Network | `sar -n EDEV 1 5` errors and drops | retransmits (`sar -n ETCP 1 5`), socket backlog overflow counters | throughput vs link speed (`sar -n DEV 1 5`) |
 | Container CPU | none | throttle counters in the cgroup `cpu.stat` (`nr_throttled`, `throttled_usec`) rising | CPU used vs quota |
