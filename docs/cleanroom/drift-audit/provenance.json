@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-005119-163b47",
+  "fetched_at": "2026-12-16T00:51:19+00:00",
+  "source": {
+    "kind": "local",
+    "name": "skills-2",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "70ce48b164061c9f980cbfbca371298ac2385a3b57906d1d494c7163eae07f7a",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "drift-audit",
+      "renamed_from": null,
+      "sha256": "a94a18b5883b90cd58e162f271afe6cbf2c28828a5f423b20a5697913920a37f"
+    },
+    {
+      "name": "threat-model",
+      "renamed_from": null,
+      "sha256": "568ae000c0da983acc64b1e078dd2070fb16041ad6f69731324addac85802743"
+    }
+  ],
+  "gate2": "pass"
+}

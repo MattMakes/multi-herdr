@@ -1,0 +1,155 @@
+schema_version: 1
+skill: drift-audit
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Audit a repository that many unconnected sessions or agents edited, read-only,
+  in 8 ordered passes: history periods, pattern drift, lookalike names and
+  duplicate responsibilities, fallback order and repeated transforms, a
+  mandatory ordering pass over handlers and jobs, a mandatory unit pass, docs
+  against code, and unused code and config. Each finding gets an impact line,
+  evidence and a severity or "runtime impact unconfirmed". A saved drift record
+  is written only on request, and a re-check flow reopens or closes earlier
+  findings after new commits.
+triggers:
+  - phrase: "drift or consistency audit of a repository built by many agents"
+    when: "a codebase grew through many coding sessions or agents and parts now clash"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "is this module a safe base for new work"
+    when: "the requester asks whether a file or module is a sound foundation"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "re-check an earlier drift audit after new commits"
+    when: "earlier findings need checking again after fixes or commits"
+    depth: 1
+    source: {file: references/recheck-and-record.md, section: Re-check after new commits}
+  - phrase: "webhook or job relies on another handler running first"
+    when: "an event handler or background job reads state that another handler creates"
+    depth: 1
+    source: {file: references/passes.md, section: "5. Ordering pass (always run)"}
+  - phrase: "value stored in seconds read as milliseconds or cents read as currency"
+    when: "a price, total, duration or percentage changes unit or form between creation and a read"
+    depth: 1
+    source: {file: references/passes.md, section: "6. Unit pass (always run)"}
+  - phrase: "two fallbacks with swapped operands or a falsy default that wins"
+    when: "a money, state or identity field is filled by default expressions in more than 1 place"
+    depth: 1
+    source: {file: references/passes.md, section: 4. Fallback order and repeated transforms}
+  - phrase: "keep a saved drift record between audits"
+    when: "the requester asks for an ongoing record on disk"
+    depth: 1
+    source: {file: references/recheck-and-record.md, section: Saved record}
+skill_links:
+  - type: composes_with
+    target: patch-around-audit
+    when: ["a drift finding sits where code keeps being patched around a root cause"]
+    reason: "drift-audit finds contradictions between parts; patch-around-audit finds and fixes the workaround piles at 1 site."
+  - type: composes_with
+    target: test-oracle-audit
+    when: ["a critical finding needs a regression test the suite does not have"]
+    reason: "drift-audit suggests a regression test per confirmed finding; test-oracle-audit checks that the tests around it can fail."
+  - type: similar_to
+    target: improve-codebase-architecture
+    reason: "both read a whole codebase; improve-codebase-architecture looks for shallow modules to deepen, drift-audit for code that contradicts other code or its docs."
+scenes:
+  - id: history
+    type: PREPARE
+    goal: "Split the history into coarse periods with a dominant style each."
+    entry_conditions: ["a drift audit or a module soundness check is requested"]
+    exit_conditions: ["2 to 5 labeled periods exist, or the report says origin claims are weaker"]
+    steps:
+      - id: history-periods
+        when: "the audit starts"
+        do: "Cluster the commit log by commit density into 2 to 5 periods and note the dominant style of each. Without history, use credible modification times and say origin claims are weaker."
+        check: "each period has a label, a date range and a style note"
+        source: {file: references/passes.md, section: 1. History periods}
+  - id: passes
+    type: REASON
+    goal: "Run the comparison passes and collect candidate findings."
+    entry_conditions: ["the history periods are known"]
+    exit_conditions: ["every pass has run, and every handler and value of passes 5 and 6 is listed"]
+    steps:
+      - id: pattern-drift
+        when: "the history periods are known"
+        do: "Group files by role and flag members that still follow an older style after the group moved on."
+        check: "each flagged file names the older and the newer style"
+        needs: [history-periods]
+        source: {file: references/passes.md, section: 2. Pattern drift}
+      - id: names-and-duplicates
+        when: "the history periods are known"
+        do: "Follow lookalike names to their sources and judge each responsibility with more than 1 implementation with the decision table."
+        check: "every duplicated responsibility has a verdict: agree, disagree or intentionally separate"
+        needs: [history-periods]
+        source: {file: references/passes.md, section: 3. Lookalike names and duplicate responsibilities}
+      - id: fallbacks-and-transforms
+        when: "a money, state or identity field has a default expression, or a value passes several layers"
+        do: "Compare which operand is authoritative in every place that fills the field, and find values that 2 layers both encode, escape or convert."
+        check: "swapped operands, winning falsy defaults and double transforms are findings"
+        needs: [history-periods]
+        source: {file: references/passes.md, section: 4. Fallback order and repeated transforms}
+      - id: ordering-pass
+        when: "every audit, also when earlier passes found nothing"
+        do: "For each event handler, webhook and background job, name the producer of each state it reads and look for a guarantee that the producer runs first."
+        check: "every handler appears as a finding or as checked, no issue, with its guarantee"
+        needs: [history-periods]
+        source: {file: references/passes.md, section: "5. Ordering pass (always run)"}
+      - id: unit-pass
+        when: "every audit, also when earlier passes found nothing"
+        do: "Record the unit or form of each price, total, weight, duration and percentage at creation and follow it through every read."
+        check: "each read that assumes another unit names the creation site and the conflicting read"
+        needs: [history-periods]
+        source: {file: references/passes.md, section: "6. Unit pass (always run)"}
+      - id: docs-against-code
+        when: "the repository has docs, a readme, docstrings or comments"
+        do: "Turn each statement about behavior into a testable claim and check it against current code."
+        check: "each failed claim is restated in own words with what the doc should now say"
+        needs: [history-periods]
+        source: {file: references/passes.md, section: 7. Docs against code}
+      - id: dead-code-and-config
+        when: "the audit lists unused code and settings"
+        do: "Search every reader of each config key and every reference to each source file, and label each unused entry as a candidate, confirm before deletion."
+        check: "no listed file is imported or referenced anywhere"
+        needs: [history-periods]
+        source: {file: references/passes.md, section: 8. Dead code and dead config}
+  - id: grade
+    type: VERIFY
+    goal: "Give each finding an evidence-backed severity."
+    entry_conditions: ["the passes produced candidate findings"]
+    exit_conditions: ["each finding is critical, moderate, cosmetic or runtime impact unconfirmed"]
+    steps:
+      - id: grade-findings
+        when: "candidate findings exist"
+        do: "Rate each finding by the severity table, never rate a style-only difference critical, and write runtime impact unconfirmed when evidence cannot settle it."
+        check: "each finding names real files, a concrete failure and its severity"
+        needs: [pattern-drift, names-and-duplicates, fallbacks-and-transforms, ordering-pass, unit-pass, docs-against-code, dead-code-and-config]
+        source: {file: SKILL.md, section: Severity}
+  - id: report
+    type: FINALIZE
+    goal: "Return the report and, only on request, the saved record."
+    entry_conditions: ["the findings are graded"]
+    exit_conditions: ["the report is in the reply, and a record exists only when requested"]
+    steps:
+      - id: write-report
+        when: "the findings are graded"
+        do: "Return the report in the reply with the layout of references/report-format.md and suggest a next step per critical or confirmed finding."
+        check: "the report holds findings, responsibilities, unused entries, doc claims, the ordering list, the cleanup order and next steps"
+        needs: [grade-findings]
+        source: {file: references/report-format.md}
+      - id: save-record
+        when: "only if the requester asks for a saved record"
+        do: "Write the drift record at the place the requester named. In a fleet, propose a place to the orchestrator and wait for its answer when none was named."
+        check: "the record is the only file written and keeps finding ids stable"
+        needs: [write-report]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/recheck-and-record.md, section: Saved record}
+      - id: recheck
+        when: "only if an earlier audit exists and new commits landed"
+        do: "Confirm resolved findings stay resolved, keep open a finding whose fix reached 1 side only, and run the ordering and unit passes over the changed files again."
+        check: "no finding is marked resolved before every side of it changed"
+        needs: [history-periods]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/recheck-and-record.md, section: Re-check after new commits}
+findings: []
