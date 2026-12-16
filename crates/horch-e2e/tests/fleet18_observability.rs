@@ -779,14 +779,7 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
             "claude",
         ],
     );
-    let scheduled = ok(
-        &h,
-        &[
-            "ledger",
-            "progress",
-            &handoff_note(&h),
-        ],
-    );
+    let scheduled = ok(&h, &["ledger", "progress", &handoff_note(&h)]);
     assert!(scheduled.contains("scheduled"), "{scheduled}");
     let again = ok(&h, &["compact", "sonnet-1"]);
     assert!(again.contains("already running"), "{again}");

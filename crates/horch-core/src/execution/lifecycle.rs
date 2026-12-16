@@ -984,11 +984,8 @@ pub fn child_env(
         "HORCH_WORKSPACE_ID".into(),
         mailbox.workspace_id().to_string(),
     ));
-    let handoff = crate::compaction::policy::handoff_path(
-        state_root,
-        mailbox.workspace_id(),
-        &brief.role,
-    );
+    let handoff =
+        crate::compaction::policy::handoff_path(state_root, mailbox.workspace_id(), &brief.role);
     env.push((
         "HORCH_HANDOFF".into(),
         handoff.to_string_lossy().into_owned(),

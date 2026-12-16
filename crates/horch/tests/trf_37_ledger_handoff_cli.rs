@@ -89,10 +89,7 @@ fn trf_37_handoff_requeues_the_task_and_the_next_claim_reads_the_handoff_first()
     let first = w.hire();
     w.ok(Some(&first), &["ledger", "claim"]);
 
-    let file = w
-        .tmp
-        .path()
-        .join("state/handoffs/none/dev-1-whats-next.md");
+    let file = w.tmp.path().join("state/handoffs/none/dev-1-whats-next.md");
     let arg = file.to_str().unwrap();
     let (code, _, err) = w.run(Some(&first), &["ledger", "handoff", arg]);
     assert_ne!(code, 0);

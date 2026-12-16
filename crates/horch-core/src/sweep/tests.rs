@@ -777,7 +777,10 @@ fn incomplete_worker_holds(ledger: &Path, handoff: &Path) {
                     ..Default::default()
                 },
             )?;
-            tx.execute("UPDATE workers SET status = 'working' WHERE worker_id = ?1", [&id])?;
+            tx.execute(
+                "UPDATE workers SET status = 'working' WHERE worker_id = ?1",
+                [&id],
+            )?;
             workers::hand_off(tx, &id, &handoff.to_string_lossy())
         })
         .unwrap();

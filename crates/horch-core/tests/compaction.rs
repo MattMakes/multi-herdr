@@ -11,7 +11,8 @@ use horch_core::compaction::jobfile::{
 };
 use horch_core::compaction::policy::{
     already_asked, asked_at, classify, compact_line, count_compactions, handoff_fresh,
-    handoff_path, legacy_handoff_path, legacy_is_newer, should_warn, watch_base, HandoffProblem, JobLiveness, RowInputs, RowState,
+    handoff_path, legacy_handoff_path, legacy_is_newer, should_warn, watch_base, HandoffProblem,
+    JobLiveness, RowInputs, RowState,
 };
 use horch_core::compaction::window::{
     decide, fleet_window, headroom, native_trigger, threshold, OperatorWindow, WindowSource,

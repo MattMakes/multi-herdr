@@ -517,7 +517,10 @@ The task ledger holds the work. You queue tasks. Workers claim them.
 
 fn state_root_handoff_worker_block(was: String) -> String {
     assert!(was.contains("ai_docs/handoffs/r-1-whats-next.md"));
-    was.replace("ai_docs/handoffs/r-1-whats-next.md", prompts::HANDOFF_ENV_TEXT)
+    was.replace(
+        "ai_docs/handoffs/r-1-whats-next.md",
+        prompts::HANDOFF_ENV_TEXT,
+    )
 }
 
 fn state_root_handoff_orchestrator_block(was: String) -> String {
@@ -880,7 +883,10 @@ fn ctx_16_orchestrator_briefing_names_the_fresh_route() {
 fn ctx_18_orchestrator_briefing_has_self_compaction() {
     for (name, p) in orchestrator_briefings() {
         assert!(p.contains("horch compact orchestrator"), "{name}");
-        assert!(p.contains("Write the file that $HORCH_HANDOFF names."), "{name}");
+        assert!(
+            p.contains("Write the file that $HORCH_HANDOFF names."),
+            "{name}"
+        );
         assert!(!p.contains("ai_docs/handoffs"), "{name}");
     }
 }
