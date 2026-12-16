@@ -755,3 +755,95 @@ fn hcb_10_sweep_removes_an_unrecorded_folder_no_host_lists() {
     );
     assert_eq!(plan.counts().get(&Kind::Registry), Some(&1));
 }
+
+fn incomplete_worker_holds(ledger: &Path, handoff: &Path) {
+    use crate::taskledger::{runs, store::Store, workers};
+    let mut store = Store::open(ledger).unwrap();
+    store
+        .immediate(|tx| {
+            let run = runs::create(
+                tx,
+                ledger.parent().unwrap(),
+                &runs::NewRun {
+                    slug: "r1".into(),
+                    ..Default::default()
+                },
+            )?;
+            let id = workers::insert(
+                tx,
+                &workers::NewWorker {
+                    run_id: run.run_id,
+                    persona: "dev".into(),
+                    ..Default::default()
+                },
+            )?;
+            tx.execute("UPDATE workers SET status = 'working' WHERE worker_id = ?1", [&id])?;
+            workers::hand_off(tx, &id, &handoff.to_string_lossy())
+        })
+        .unwrap();
+}
+
+fn handoff_plan(w: &World, ledger: Option<PathBuf>) -> Plan {
+    let state = w.state();
+    let hosts = SweepHosts {
+        all_installed_answer: true,
+        hosts: vec![HostView {
+            backend: Backend::Herdr,
+            listed: Some(w.listed()),
+            client: &w.herdr,
+        }],
+    };
+    let mut scan = Scanner {
+        scope: Scope {
+            state_root: &state,
+            temp_root: None,
+        },
+        hosts: &hosts,
+        now: SystemTime::now() + 2 * SETTLE,
+        deadline: Instant::now() + Duration::from_secs(60),
+        plan: Plan::default(),
+        task_ledger: ledger,
+    };
+    let (db, _) = crate::execution::store::session_files(&state);
+    let records = Records::read_in(&state, &db, None);
+    scan.handoffs(&records, &BTreeSet::new());
+    scan.plan
+}
+
+fn handoff_paths(plan: &Plan) -> Vec<PathBuf> {
+    plan.items
+        .iter()
+        .filter(|i| i.kind == Kind::Handoff)
+        .map(|i| i.path.clone())
+        .collect()
+}
+
+#[test]
+fn fu_a19_a_handoff_folder_goes_only_when_its_workspace_is_terminal() {
+    let w = World::new();
+    w.record("done-1", "opus-1", "w1", "p1");
+    w.finish("done-1");
+    w.record("live-2", "opus-2", "w2", "p2");
+    let done = touch(&w.state().join("handoffs/w1/opus-1-whats-next.md"));
+    touch(&w.state().join("handoffs/w2/opus-2-whats-next.md"));
+    touch(&w.state().join("handoffs/w9/x-whats-next.md"));
+    let ledger = w.tmp.path().join("ledger.sqlite3");
+
+    let plan = handoff_plan(&w, Some(ledger));
+
+    assert_eq!(handoff_paths(&plan), [done.parent().unwrap()]);
+    assert_eq!(Kind::Handoff.label(), "handoff dirs");
+}
+
+#[test]
+fn fu_a19_an_incomplete_worker_keeps_its_handoff_folder() {
+    let w = World::new();
+    w.record("done-1", "opus-1", "w1", "p1");
+    w.finish("done-1");
+    let file = touch(&w.state().join("handoffs/w1/opus-1-whats-next.md"));
+    let ledger = w.tmp.path().join("ledger.sqlite3");
+    incomplete_worker_holds(&ledger, &file);
+
+    assert!(handoff_paths(&handoff_plan(&w, Some(ledger))).is_empty());
+    assert!(handoff_paths(&handoff_plan(&w, None)).is_empty());
+}
