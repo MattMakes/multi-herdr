@@ -3220,11 +3220,11 @@ fn a_closed_run_frees_the_project_for_the_next_run() {
     assert!(text(&o).contains("T-1 (queued)"), "{}", text(&o));
 
     ok(&h, &["ledger", "cancel", "T-1", "not needed"]);
-    let o = h.run(&["ledger", "run", "close"]);
-    assert!(!o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("has no gate on its tip"), "{}", text(&o));
-    ok(&h, &["ledger", "run", "gate", "--check", "true"]);
     let closed = ok(&h, &["ledger", "run", "close"]);
+    assert!(
+        closed.contains("NOTE: no commits landed on fleet/a beyond main"),
+        "{closed}"
+    );
     assert!(closed.contains("Run a closed as done."), "{closed}");
     ok(&h, &["ledger", "run", "new", "b"]);
     let o = h.run(&["ledger", "status"]);
@@ -3245,6 +3245,96 @@ fn a_closed_run_frees_the_project_for_the_next_run() {
         .map(|r| (r["slug"].as_str().unwrap(), r["status"].as_str().unwrap()))
         .collect();
     assert_eq!(status, [("a", "active"), ("b", "done"), ("a", "done")]);
+}
+
+fn world_with_bare_origin(name: &str) -> (Harness, PathBuf) {
+    let h = world(name);
+    let bare = h.root.join("origin.git");
+    let root = h.root.clone();
+    git_in(
+        &h,
+        &root,
+        &["init", "--quiet", "--bare", &bare.to_string_lossy()],
+    );
+    git_in(
+        &h,
+        &h.project.clone(),
+        &["remote", "add", "origin", &bare.to_string_lossy()],
+    );
+    (h, bare)
+}
+
+fn land_a_local_task(h: &Harness, name: &str) {
+    queue(h, name, "opus", &["--check", "true"]);
+    let w = worker_new(h, "opus");
+    ok_as(h, &w, &["ledger", "claim"]);
+    let wt = ok_as(h, &w, &["ledger", "worktree", "new", name]);
+    let path = PathBuf::from(wt.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
+    std::fs::write(path.join(format!("{name}.txt")), "work\n").unwrap();
+    git_in(h, &path, &["add", "."]);
+    git_in(
+        h,
+        &path,
+        &["commit", "--quiet", "--no-gpg-sign", "-m", name],
+    );
+    pr_note(h, &w);
+    let (code, r) = finish_json(h, &w);
+    assert_eq!(code, Some(0), "{r}");
+    assert!(!path.exists(), "{name}: cleanup removed the worktree");
+    ok_as(h, &w, &["ledger", "done", &format!("{name} landed.")]);
+}
+
+#[test]
+fn fu_a08_a_no_push_run_lands_and_closes_without_a_push() {
+    let (h, bare) = world_with_bare_origin("tl-no-push");
+    ok(
+        &h,
+        &[
+            "ledger",
+            "run",
+            "new",
+            "local",
+            "--no-push",
+            "--steps",
+            "check,land,cleanup",
+        ],
+    );
+    let status = ok(&h, &["ledger", "status"]);
+    assert!(status.contains("Remote: none (local only)."), "{status}");
+    land_a_local_task(&h, "01-a");
+    land_a_local_task(&h, "02-b");
+    assert_eq!(git_in(&h, &bare, &["for-each-ref"]), "");
+
+    let tip = git_in(&h, &h.project.clone(), &["rev-parse", "fleet/local"]);
+    ok(&h, &["ledger", "run", "gate", "--check", "true"]);
+    let closed = ok(&h, &["ledger", "run", "close"]);
+    assert!(
+        closed.contains(&format!(
+            "NOTE: run local is local only and pushed nothing. Its result is the local branch fleet/local at {tip}."
+        )),
+        "{closed}"
+    );
+    assert!(closed.contains("Run local closed as done."), "{closed}");
+    assert_eq!(git_in(&h, &bare, &["for-each-ref"]), "");
+}
+
+#[test]
+fn fu_a09_run_new_refuses_a_remote_that_is_a_path() {
+    let (h, bare) = world_with_bare_origin("tl-bad-remote");
+    let o = h.run(&[
+        "ledger",
+        "run",
+        "new",
+        "r",
+        "--remote",
+        &bare.to_string_lossy(),
+    ]);
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("git remote add <name> <url>"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]
