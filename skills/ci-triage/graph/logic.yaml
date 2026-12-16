@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ci-triage
-source_digest: "sha256:50df68addfd94d9a32169d0f395c79cdbe53f763333d90185ef751faa900d67a"
+source_digest: "sha256:2a51884a5c317ad452c31ae0486a1d23eb8e7c8d3124c03f15349408c6b31d4c"
 kind: procedure
 intent: >-
   Triage a red CI run: collect the run, SHA and first error, sort the failure
@@ -11,11 +11,11 @@ intent: >-
   OS you do not run can show.
 triggers:
   - phrase: "a CI job or pipeline run is red"
-    when: "a build, test or check job of a push or a pull request failed"
+    when: "a build, test or check job failed"
     depth: 0
     source: {file: SKILL.md}
   - phrase: "CI fails on 1 OS only"
-    when: "a job fails on 1 runner or OS and passes on the others or on your host"
+    when: "a job fails on 1 OS and passes on the others or on your host"
     depth: 0
     source: {file: SKILL.md}
   - phrase: "CI passes on a rerun"

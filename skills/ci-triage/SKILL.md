@@ -1,6 +1,6 @@
 ---
 name: ci-triage
-description: "Use when a CI job, pipeline run or merge check is red, fails on 1 OS only, passes on a rerun, times out, or stops before the project code runs, and you must find the cause. It sorts the failure into regression, environment drift, flake, resource limit or workflow error, reproduces it with the exact CI command, and verifies the fix."
+description: "Use when a CI job, pipeline run or status check is red, fails on 1 OS only, passes on a rerun, times out, or stops before the project code runs. It sorts the failure into regression, environment drift, flake, resource limit or workflow error and reproduces it with the exact CI command."
 ---
 
 # CI triage
