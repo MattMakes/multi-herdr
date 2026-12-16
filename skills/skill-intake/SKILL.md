@@ -68,10 +68,17 @@ run (acquire, discover, scan, triage) -> auditor -> triage = GATE 1
 9. Start 1 **writer** per skill (`--skill S`), then 1 fresh **reviewer** per
    skill (`--skill S`). S is the new output skill name: a plain name that
    describes the skill. S differs from every source skill name and the repo
-   name. Use the same S for the reviewer.
-10. Run each `verification` argv of `K/review.json` through
-    `intake cr verify --task T -- <argv>`. Run only argv entries from
-    `K/review.json`, and never run one in your own shell. `cr verify` runs
+   name. Use the same S for the reviewer. With 2 or more skills handed off,
+   give each writer and reviewer `--spec <spec id>` for each spec of its
+   skill. A writer brief without `--spec` then exits 2 and lists the spec
+   ids. Each writer writes `K/reports/S.json` and each reviewer
+   `K/reviews/S.json`. A task with 1 skill can leave out `--spec` and use
+   `K/report.json` and `K/review.json`.
+10. Run each `verification` argv of each review file (`K/review.json` or
+    `K/reviews/S.json`) through `intake cr verify --task T -- <argv>`. Run
+    only argv entries from a review file, and never run one in your own
+    shell. `cr verify` replaces a literal `$TMPDIR` in the argv with its own
+    temp folder. `cr verify` runs
     it offline in the sandbox and refuses an argv that points into `C` or
     `D`. The writer and reviewer cannot read `C`, so they run their tests in
     their own sandbox and record argv and `exit_code` for each run. A role
@@ -98,7 +105,8 @@ missing licence passes with a flag.
 
 **GATE 2** (`intake verify`) aborts on a critical or high finding that is
 `unresolved`, a new high+ hit outside a declared capability, a leakage
-failure, a missing reviewer `pass` verdict, a failed or missing script test,
+failure, a missing reviewer `pass` verdict, a spec or an output folder that
+no writer report claims or that 2 claim, a failed or missing script test,
 a target-rule failure, or a domain incident. A medium unresolved finding
 does not abort. The report lists it.
 
@@ -120,7 +128,8 @@ When verify finds a fixable gap, send it back in 1 of 3 ways only:
 
 - a medium+ rule hit or an overlap hit (the list in `K/fixes.json` is not
   empty): a writer fix run, `intake spawn writer --task T --fix` (plain:
-  `intake brief writer --task T --fix`). The brief names `K/fixes.json`, and
+  `intake brief writer --task T --fix`; with 2 or more skills, 1 per skill
+  with the `--skill` and `--spec` of step 9). The brief names `K/fixes.json`, and
   the writer rewrites only those lines in new words. Then a fresh reviewer
   run, `cr verify` and `intake verify` again. `--fix` exits 2 when
   `K/fixes.json` is missing, invalid or empty;

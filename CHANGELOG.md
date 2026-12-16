@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- skill-intake builds several skills in 1 task. `intake brief` and
+  `intake spawn` take `--spec <spec id>` (repeatable) for the writer and the
+  reviewer. Each writer writes `K/reports/<skill>.json` and each reviewer
+  `K/reviews/<skill>.json`, and GATE 2 judges all of them. GATE 2 also fails
+  a persona with 2 teammate bodies, and it accepts a sandboxed script pass
+  from the verify log on a host with no sandbox. `cr verify` replaces a
+  literal `$TMPDIR` in argv. `role-result` fails a review argv that cannot run.
 - `horch teammates --check` accepts a flag with 1 value in the `args:` of a
   harness default for every harness except codex, for example
   `args: ["--mcp-config", "<json>"]` for claude. A 2nd value or a word at the

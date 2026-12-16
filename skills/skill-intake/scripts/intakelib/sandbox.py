@@ -7,7 +7,9 @@ Ported from clean-room crlib/sandbox.py and changed for skill-intake:
   the run is logged as `unverified`;
 - cwd is K/out/; writes are allowed only there and in a throwaway temp dir;
   reads of every task's C and D roots and of credential folders are denied;
-- each run is appended to K/verify-log/log.json.
+- each run is appended to K/verify-log/log.json;
+- argv runs without a shell, so a literal `$TMPDIR` or `${TMPDIR}` in it is
+  replaced by the run's temp dir; the log keeps the argv as given.
 
 No container images, so nothing is pulled from any registry.
 """
@@ -15,6 +17,7 @@ No container images, so nothing is pulled from any registry.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +33,7 @@ PASS_ENV = ("PATH", "LANG", "LC_ALL", "TERM")
 OUTPUT_TAIL = 4000
 UNVERIFIED = 13  # exit code: no sandbox, nothing ran
 PROBE_TIMEOUT = 10
+TMPDIR_VAR = re.compile(r"\$(?:\{TMPDIR\}|TMPDIR(?![A-Za-z0-9_]))")
 
 
 def _q(path: str) -> str:
@@ -164,7 +168,8 @@ def run(task: Task, argv: list[str], timeout: int = 600) -> tuple[int, dict]:
         env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache", PIP_NO_INDEX="1",
                    npm_config_offline="true", PYTHONDONTWRITEBYTECODE="1")
         try:
-            proc = subprocess.run(_wrap(sandbox, argv, out, tmp, _hidden(task)), cwd=out, env=env,
+            real = [TMPDIR_VAR.sub(lambda _: tmp, a) for a in argv]
+            proc = subprocess.run(_wrap(sandbox, real, out, tmp, _hidden(task)), cwd=out, env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   timeout=timeout, errors="replace")
             code, output = proc.returncode, proc.stdout

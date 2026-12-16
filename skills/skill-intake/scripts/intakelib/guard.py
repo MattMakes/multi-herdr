@@ -51,10 +51,12 @@ def state_path() -> Path:
     return default_base() / "active-role.json"
 
 
-def set_role(task: Task, role: str) -> None:
+def set_role(task: Task, role: str, files: list[Path] = ()) -> None:
+    """Mark `role` active. `files` are the exact extra files this 1 run may write."""
     if role not in ROLES:
         raise ValueError(f"unknown role '{role}'; roles: {', '.join(ROLES)}")
-    write_json(state_path(), {"task_dir": str(task.c), "role": role, "set_at": now()})
+    write_json(state_path(), {"task_dir": str(task.c), "role": role, "set_at": now(),
+                              "files": [str(f) for f in files]})
 
 
 def clear_role() -> None:
@@ -116,7 +118,7 @@ def decide(event: dict, state: dict | None) -> str | None:
         return None
     if tool in WRITE_TOOLS:
         path = target(WRITE_TOOLS[tool])
-        if not allowed(path, task, rules["write"]):
+        if not allowed(path, task, rules["write"]) and path not in {resolve(f) for f in state.get("files", [])}:
             return f"{role} may only write: {', '.join(rules['write'])} ({path})"
         return None
     if tool == "Bash":

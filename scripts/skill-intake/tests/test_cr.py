@@ -6,10 +6,12 @@ import copy
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from base import IntakeTestCase
 
@@ -593,3 +595,43 @@ class CliTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TmpdirArgvTests(Base):
+    """cr verify runs argv without a shell, so it replaces a literal $TMPDIR itself."""
+
+    def ran_argv(self, argv: list[str]) -> tuple[list[str], dict]:
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "")
+        with mock.patch.object(sandbox, "kind", return_value="bwrap"), \
+                mock.patch.object(sandbox.subprocess, "run", side_effect=fake_run):
+            _, entry = quiet(sandbox.run, self.task, argv, 60)
+        return calls[0], entry
+
+    def test_tmpdir_in_argv_becomes_the_run_temp_dir(self):
+        cmd, entry = self.ran_argv(["python3", "t.py", "--out", "$TMPDIR/a", "${TMPDIR}/b", "$TMPDIRX"])
+        tmp = cmd[cmd.index("--bind", cmd.index("--bind") + 1) + 1]
+        self.assertEqual(cmd[-5:], ["t.py", "--out", f"{tmp}/a", f"{tmp}/b", "$TMPDIRX"])
+        self.assertEqual(entry["argv"], ["python3", "t.py", "--out", "$TMPDIR/a", "${TMPDIR}/b", "$TMPDIRX"])
+
+
+class GuardRunFileTests(Base):
+    """In plain mode the guard lets a --spec run write exactly the report file of its skill."""
+
+    def decide_write(self, role: str, path: Path) -> str | None:
+        files = [str(self.task.k / ("reports" if role == "writer" else "reviews") / "line-total.json")]
+        state = {"task_dir": str(self.task.c), "role": role, "files": files}
+        event = {"tool_name": "Write", "tool_input": {"file_path": str(path)}, "cwd": str(self.task.k / "out"),
+                 "agent_id": "a1"}
+        return guard.decide(event, state)
+
+    def test_the_report_file_of_the_run_is_allowed(self):
+        self.assertIsNone(self.decide_write("writer", self.task.k / "reports" / "line-total.json"))
+        self.assertIsNone(self.decide_write("reviewer", self.task.k / "reviews" / "line-total.json"))
+
+    def test_the_report_file_of_another_skill_is_refused(self):
+        self.assertIn("may only write", self.decide_write("writer", self.task.k / "reports" / "word-total.json"))
+        self.assertIn("may only write", self.decide_write("reviewer", self.task.k / "reviews" / "word-total.json"))

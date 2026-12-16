@@ -14,8 +14,8 @@
 | 7 | specs | analyst, 1 per unit | `D/drafts/spec-*.json` | - |
 | 8 | scan, sanitize | `intake cr scan`, sanitizer | `D/drafts/`, `D/quarantine-cr/`, `C/leaks/` (`--locate`) | at most 2 sanitizer passes per draft; at most 3 analyst rounds per spec |
 | 9 | handoff | `intake cr handoff` | `K/handoff/` | hashes recorded |
-| 10 | write | writer, 1 per skill | `K/out/<skill>/`, `K/report.json`, `K/persona.md` | - |
-| 11 | review | reviewer, 1 fresh per skill | `K/out/<skill>/`, `K/review.json` (a `persona` verdict when `K/persona.md` exists) | - |
+| 10 | write | writer, 1 per skill | `K/out/<skill>/`, `K/reports/<skill>.json` (1 skill: `K/report.json`), `K/persona.md` | - |
+| 11 | review | reviewer, 1 fresh per skill | `K/out/<skill>/`, `K/reviews/<skill>.json` (1 skill: `K/review.json`; a `persona` verdict when `K/persona.md` exists) | - |
 | 12 | verify | `intake cr verify`, `intake verify` | `K/verify-log/log.json`, `C/verify.json`, `K/fixes.json` | GATE 2 |
 | 13 | install | `intake install` | the target | collision rules |
 | 14 | report | `intake report` | `C/report.md` | - |
@@ -37,9 +37,32 @@ Then `intake spawn analyst --task T --unit U --retry <draft>` (plain:
 `intake brief`) writes a brief that names that file. Only an analyst brief
 takes `--retry`. At most 3 analyst rounds per spec.
 
-GATE 2 also checks `K/persona.md` when it exists. It fails on an INJ or SCR
-hit of medium or higher, on overlap with the source, or when a reviewer
-`persona` verdict is missing or not `pass`. `C/verify.json` records the
+Several skills in 1 task: each writer and reviewer brief takes `--skill S`
+and `--spec <spec id>` for each spec of S. The brief names each spec id, and
+its read list holds only those files of `K/handoff/`. The writer writes
+`K/reports/S.json` and the reviewer `K/reviews/S.json`. The domain snapshot
+and the plain guard allow that 1 file of the run, not the folder. With 2 or
+more skills handed off, a writer brief without `--spec` exits 2 and lists
+the spec ids. `intake verify` reads every per-skill file; when there is
+none, it reads `K/report.json` and `K/review.json`. Each `K/reports/S.json`
+claims 1 output folder, `S`. GATE 2 fails when 2 reports claim 1 spec or 1
+folder, when no report claims a spec or a folder, and when a report has no
+review of the same name or the reverse. A review verdict counts only for the
+specs that the report of the same skill claims, so a declared capability is
+accepted only in the folder of its own spec.
+
+GATE 2 also checks `K/persona.md` when it exists. A task has 1 persona with
+1 teammate body: each writer merges its skill into it. GATE 2 fails on an
+INJ or SCR hit of medium or higher, on overlap with the source, on 2 or more
+`You are the fleet's` lines, or when a reviewer `persona` verdict is missing
+or not `pass`.
+
+`intake verify` judges a script by `K/verify-log/log.json`: a sandboxed pass
+counts even when the host that runs verify has no usable sandbox. A script
+with no run is `unverified` on such a host. `intake role-result` fails a
+reviewer whose review file has a `verification` argv that cannot run: an
+empty argv, a program that is not on `PATH` or under `K/out`, or a
+placeholder such as `<script>` or `...`. `C/verify.json` records the
 persona sha256, and install refuses a persona that does not match it.
 
 `intake verify` also writes `K/fixes.json` on every run (schema
@@ -68,17 +91,17 @@ different things in different commands (for example 14).
 | `candidates` | ok | - |
 | `cr init`, `cr index`, `cr handoff` | ok | 1 a draft rejected (`handoff`); 2 bad input, or GATE 1 is not pass |
 | `cr scan` | every file clean | 1 a leak; 2 a path in `C` or outside `D` and `K` |
-| `cr verify` | the command passed | its own exit code; 2 GATE 1 is not pass, or an argv into `C` or `D`; 13 no usable sandbox, nothing ran (`unverified`) |
+| `cr verify` | the command passed (a literal `$TMPDIR` in argv becomes the run's temp folder) | its own exit code; 2 GATE 1 is not pass, or an argv into `C` or `D`; 13 no usable sandbox, nothing ran (`unverified`) |
 | `cr status`, `cr validate` | ok | 1 a handoff integrity failure or an invalid artifact |
 | `cr role set` | ok | 10 refused in fleet mode |
 | `verify` | GATE 2 pass | 2 GATE 1 is not pass, or bad input; 5 GATE 2 abort |
 | `install` | installed | 2 bad input, or GATE 2 is not pass; 7 a name collision no rule resolves; 15 the repo is on its default branch, nothing written |
 | `report` | ok | - |
 | `mode` | prints `fleet` or `plain`; `fleet` needs `HORCH_ROLE`, `HORCH_RECORD_ID`, `HERDR_PANE_ID` or `HC_TERMINAL_ID`, and `horch --version` exit 0 | - |
-| `brief` | prints `{"brief", "status_file"}` | 2 bad input, or `--fix` for a role that is not the writer, or with a missing, invalid or empty `K/fixes.json`, or `--retry` for a role that is not the analyst, or for a draft outside `D/drafts` or with no `C/leaks` file; 9 a clean brief failed the leakage scan |
-| `spawn` | role worker started | 2 bad input (the `--fix` and `--retry` rules of `brief` apply); 8 the role stage aborted (a brief was lost twice); 9 brief leak; 10 not in fleet mode; 11 `horch spawn` failed; 14 another role of the task is active |
+| `brief` | prints `{"brief", "status_file"}` | 2 bad input, or `--fix` for a role that is not the writer, or with a missing, invalid or empty `K/fixes.json`, or `--retry` for a role that is not the analyst, or for a draft outside `D/drafts` or with no `C/leaks` file, or `--spec` for a role that is not the writer or the reviewer, for a spec that is not handed off or without `--skill`, or a writer brief without `--spec` when 2 or more skills are handed off; 9 a clean brief failed the leakage scan |
+| `spawn` | role worker started | 2 bad input (the `--fix`, `--retry` and `--spec` rules of `brief` apply); 8 the role stage aborted (a brief was lost twice); 9 brief leak; 10 not in fleet mode; 11 `horch spawn` failed; 14 another role of the task is active |
 | `roles` | lists role workers | 2 bad input; with `--lost`: 8 the brief is lost a second time, abort; 10 not in fleet mode; 11 `horch spawn` failed |
-| `role-result` | the result | 12 a bad status file, a missing status file (the role stays `running`), or a domain incident |
+| `role-result` | the result | 12 a bad status file, a missing status file (the role stays `running`), a domain incident, or a reviewer `verification` argv that cannot run |
 | `subagent-prompt` | prints the prompt | 2 bad input or no role file; 8 aborted; 10 in fleet mode; 14 another role is active |
 | `hook-config` | prints the snippet | 10 in fleet mode |
 | `guard` | allows the tool call | 2 blocks it |
@@ -130,8 +153,8 @@ line aborts GATE 1. OPQ-06 data files default to `remove`.
 | auditor | 1 per task | contaminated | - |
 | analyst | 1 per unit | contaminated | `--unit U` |
 | sanitizer | 1 fresh per pass | source-blind | - |
-| writer | 1 per skill | clean | `--skill S` |
-| reviewer | 1 fresh per skill | clean | `--skill S` |
+| writer | 1 per skill | clean | `--skill S`, and `--spec ID` per spec of S with 2 or more skills |
+| reviewer | 1 fresh per skill | clean | `--skill S`, and the `--spec` of its writer |
 
 `S` is the new output skill name, a plain name that describes the skill. `S`
 must differ from every source skill name and the repo name, or the brief

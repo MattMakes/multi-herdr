@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-intake
-source_digest: "sha256:c9418b1708469f9e50ea243ded82f11d2bed42d71a1e2330a188f093a5bfef0d"
+source_digest: "sha256:143570c0c033ce4ff15d354b4ea4a66b8016f4f8f96465ff4683c89a2659d7bf"
 kind: workflow
 category: fleet
 intent: >-
@@ -168,14 +168,14 @@ scenes:
         source: {file: SKILL.md, section: Pipeline}
       - id: write-skills
         when: "the handoff is done"
-        do: "Run intake cr context --target repo|standalone, then start 1 writer per skill (--skill S) with S different from every source name."
-        check: "K/out/<skill>/ and K/report.json exist"
+        do: "Run intake cr context --target repo|standalone, then start 1 writer per skill (--skill S) with S different from every source name; with 2 or more skills add --spec <spec id> for each spec of S."
+        check: "K/out/<skill>/ and K/reports/<skill>.json (1 skill: K/report.json) exist"
         needs: [handoff-specs]
         source: {file: SKILL.md, section: Pipeline}
       - id: review-skills
         when: "a writer is done"
-        do: "Start 1 fresh reviewer per skill with the same S."
-        check: "K/review.json holds a verdict for each requirement"
+        do: "Start 1 fresh reviewer per skill with the same S and the same --spec ids as its writer."
+        check: "K/reviews/<skill>.json (1 skill: K/review.json) holds a verdict for each requirement"
         needs: [write-skills]
         source: {file: SKILL.md, section: Pipeline}
   - id: gate-2
@@ -185,7 +185,7 @@ scenes:
     exit_conditions: ["intake verify exits 0 or the run is aborted and reported"]
     steps:
       - id: cr-verify
-        when: "K/review.json lists verification argv entries"
+        when: "a review file lists verification argv entries"
         do: "Run each argv through intake cr verify --task T -- <argv>; never in your own shell."
         check: "K/verify-log/log.json records each run"
         needs: [review-skills]

@@ -11,6 +11,7 @@ import json
 import tempfile
 import os
 import runpy
+import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -686,3 +687,143 @@ class PythonVersionTest(RolesCase):
         code, err = self.run_old()
         self.assertEqual(code, 2)
         self.assertEqual(err.strip(), "intake needs Python 3.11 or later; found 3.10.4")
+
+
+MULTI = {"spec-words": "word-total", "spec-lines": "line-total", "spec-bytes": "byte-total"}
+
+
+def hand_off(t: tasklib.Task, skills: dict[str, str]) -> None:
+    """K/handoff with 1 spec per entry of `skills` (spec id -> skill name)."""
+    items = []
+    for sid, name in skills.items():
+        write_json(t.k / "handoff" / f"{sid}.json", {"spec_id": sid, "skill": {"name": name}, "behaviors": []})
+        items.append({"spec_id": sid, "file": f"{sid}.json", "sha256": "0" * 64})
+    write_json(t.k / "handoff" / "package.json", {"task_id": t.id, "created": "x", "items": items})
+
+
+def brief_reads(text: str) -> list[str]:
+    part = text.split("## Read only these paths\n\n", 1)[1].split("\n\n", 1)[0]
+    return [ln[2:] for ln in part.splitlines()]
+
+
+class SpecBriefTest(RolesCase):
+    """FU-A36: a writer or reviewer brief names its specs and reads only their files."""
+
+    def multi_task(self) -> tasklib.Task:
+        t = self.task()
+        hand_off(t, MULTI)
+        return t
+
+    def brief(self, t, role: str, *extra: str):
+        return self.fleet("brief", role, "--task", str(t.c), *extra)
+
+    def test_a_writer_brief_with_specs_reads_only_those_spec_files(self):
+        t = self.multi_task()
+        r = self.brief(t, "writer", "--skill", "line-total", "--spec", "spec-lines", "--spec", "spec-bytes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = Path(json.loads(r.stdout)["brief"]).read_text()
+        self.assertIn("- Spec: spec-lines\n- Spec: spec-bytes\n", text)
+        reads = brief_reads(text)
+        self.assertEqual([p for p in reads if "/handoff" in p],
+                         [str(t.k / "handoff" / "spec-lines.json"), str(t.k / "handoff" / "spec-bytes.json")])
+        self.assertIn(str(t.k / "reports" / "line-total.json"), text)
+        self.assertNotIn(str(t.k / "report.json"), text)
+
+    def test_a_reviewer_brief_reads_the_writer_report_of_its_skill_and_writes_its_review(self):
+        t = self.multi_task()
+        r = self.brief(t, "reviewer", "--skill", "line-total", "--spec", "spec-lines")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = Path(json.loads(r.stdout)["brief"]).read_text()
+        self.assertIn(str(t.k / "reports" / "line-total.json"), brief_reads(text))
+        self.assertIn(f"- {t.k / 'reviews' / 'line-total.json'}\n", text.split("## Write only these paths", 1)[1])
+
+    def test_a_writer_brief_without_spec_is_refused_with_2_or_more_skills(self):
+        t = self.multi_task()
+        r = self.brief(t, "writer", "--skill", "line-total")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("the spec ids: spec-bytes, spec-lines, spec-words", r.stderr)
+        self.assertFalse((t.k / "briefs").exists() and list((t.k / "briefs").iterdir()))
+
+    def test_a_writer_brief_without_spec_is_allowed_with_1_skill(self):
+        t = self.task()
+        hand_off(t, {"spec-words": "word-total", "spec-script": "word-total"})
+        r = self.brief(t, "writer", "--skill", "word-total")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_an_unknown_spec_is_refused_and_lists_the_spec_ids(self):
+        t = self.multi_task()
+        r = self.brief(t, "writer", "--skill", "line-total", "--spec", "spec-ghost")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("spec-ghost is not a handed-off spec", r.stderr)
+
+    def test_spec_needs_skill(self):
+        t = self.multi_task()
+        r = self.brief(t, "reviewer", "--spec", "spec-lines")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("--spec needs --skill", r.stderr)
+
+    def test_spec_is_for_the_clean_roles_only(self):
+        t = self.multi_task()
+        r = self.brief(t, "analyst", "--spec", "spec-lines")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("--spec is for the writer and the reviewer only", r.stderr)
+
+    def test_spawn_takes_spec(self):
+        t = self.multi_task()
+        out = self.spawn(t, "writer", "--skill", "line-total", "--spec", "spec-lines")
+        self.assertIn("- Spec: spec-lines", Path(out["brief"]).read_text())
+        start = json.loads((t.c / "roles.jsonl").read_text().splitlines()[0])
+        self.assertEqual((start["skill"], start["specs"]), ("line-total", ["spec-lines"]))
+
+
+class SpecRoleResultTest(RolesCase):
+    """FU-A36: a run with --spec may write exactly the report file of its own skill."""
+
+    def run_writer(self, report: str) -> tuple[tasklib.Task, subprocess.CompletedProcess]:
+        t = self.task()
+        hand_off(t, MULTI)
+        w = self.spawn(t, "writer", "--skill", "line-total", "--spec", "spec-lines")
+        out = t.k / "reports" / report
+        write_json(out, {})
+        self.status(w["status_file"], role="writer", status="ok", outputs=[str(out)], error=None)
+        return t, self.run_intake("role-result", w["status_file"])
+
+    def test_the_report_of_its_own_skill_passes(self):
+        t, r = self.run_writer("line-total.json")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.roles(t)[0]["state"], "done")
+
+    def test_the_report_of_another_skill_fails_with_an_incident(self):
+        t, r = self.run_writer("word-total.json")
+        self.assertEqual(r.returncode, roles.BAD_RESULT, r.stdout + r.stderr)
+        self.assertIn("reports/word-total.json", r.stderr)
+        self.assertIn("domain incident", r.stderr)
+
+
+class ReviewArgvTest(RolesCase):
+    """A reviewer result fails when a verification argv cannot run as it is."""
+
+    def review_with(self, argv) -> subprocess.CompletedProcess:
+        t = self.task()
+        w = self.spawn(t, "reviewer", "--skill", "clean-fixture")
+        fixtures.build(t.k / "out", {"clean-fixture/run_tests.sh": "true\n"})
+        review = t.k / "review.json"
+        write_json(review, {"role": "reviewer", "status": "complete", "spec_ids": [], "changed_files": [],
+                            "verification": [{"argv": argv, "exit_code": 0}]})
+        self.status(w["status_file"], role="reviewer", status="ok", outputs=[str(review)], error=None)
+        return self.run_intake("role-result", w["status_file"])
+
+    def test_a_runnable_argv_passes(self):
+        for argv in (["python3", "-m", "unittest", "discover", "-s", "clean-fixture"],
+                     ["clean-fixture/run_tests.sh"]):
+            with self.subTest(argv=argv):
+                r = self.review_with(argv)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_placeholder_argv_fails(self):
+        for argv in ([], ["<run the tests>"], ["run the tests"], ["python3", "<script>"], ["python3", "..."],
+                     ["no-such-program-xyz"]):
+            with self.subTest(argv=argv):
+                r = self.review_with(argv)
+                self.assertEqual(r.returncode, roles.BAD_RESULT, r.stdout + r.stderr)
+                self.assertIn("K/review.json verification entry 1 is not a runnable argv", r.stderr)

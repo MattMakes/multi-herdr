@@ -9,14 +9,17 @@ Steps, each one check row in C/verify.json:
    sha256, file name or 12+ character string of its artifact is in K/out/.
 3. handoff-integrity and overlap: the leakage checks that run at verify (6.10).
 4. review-coverage: every spec requirement (behavior) and every
-   `replace_or_remove` item has a reviewer `pass` verdict in K/review.json,
-   and every SUP and OPQ item of mitigation.json has a `replace_or_remove` item.
+   `replace_or_remove` item has a reviewer `pass` verdict in K/review.json, or
+   in the K/reviews/<skill>.json of the skill whose K/reports/<skill>.json
+   claims the spec, and every SUP and OPQ item of mitigation.json has a
+   `replace_or_remove` item.
 5. scripts: every rewritten script has a test run through `intake cr verify`.
+   The log decides, not the sandbox of the host that runs verify.
 6. target-rules (7.3), read from K/context.json.
 7. domain-snapshot: no domain incident was recorded (6.10).
 8. persona, when K/persona.md exists: no INJ or SCR hit of medium or higher
-   (SCR runs on every line, prose included), no overlap with the source, and
-   every reviewer `persona` verdict is `pass`. verify.json records its sha256.
+   (SCR runs on every line, prose included), no overlap with the source, 1
+   teammate body, and every reviewer `persona` verdict is `pass`. verify.json records its sha256.
 
 GATE 2 aborts when any check fails. Failing conditions: a critical or high
 finding unresolved; a new high+ hit outside a declared capability; a leakage
@@ -74,26 +77,74 @@ def load_specs(t: task.Task) -> list[dict]:
     return specs
 
 
-def load_review(t: task.Task) -> tuple[dict | None, list[str]]:
-    """(review, problems). The review must be a valid reviewer report."""
-    path = t.k / "review.json"
-    if not path.is_file():
-        return None, ["no K/review.json"]
+REPORTS = {"writer": ("reports", "report.json"), "reviewer": ("reviews", "review.json")}
+
+
+def report_paths(t: task.Task, role: str) -> list[Path]:
+    """The report files of `role`: every K/<reports|reviews>/<skill>.json when
+    there is one, else the single K/<report|review>.json of a 1-skill task."""
+    folder, single = REPORTS[role]
+    d = t.k / folder
+    per_skill = sorted(p for p in d.glob("*.json") if p.is_file() and not p.is_symlink()) if d.is_dir() else []
+    if per_skill:
+        return per_skill
+    return [t.k / single] if (t.k / single).is_file() else []
+
+
+def read_report(t: task.Task, path: Path, role: str) -> tuple[dict | None, str | None]:
+    """(report, problem). The report must be a valid report of `role`."""
+    label = "K/" + evidence.escape(str(path.relative_to(t.k)))
     try:
-        review = task.read_json(path)
+        doc = task.read_json(path)
     except ValueError:
-        return None, ["K/review.json is not JSON"]
-    errors = schema.validate(review, schema.load_schema("report"))
+        return None, f"{label} is not JSON"
+    errors = schema.validate(doc, schema.load_schema("report"))
     if errors:
-        return None, ["K/review.json: " + evidence.escape(errors[0])]
-    if review["role"] != "reviewer":
-        return None, ["K/review.json is not a reviewer report"]
-    return review, []
+        return None, f"{label}: " + evidence.escape(errors[0])
+    if doc["role"] != role:
+        return None, f"{label} is not a {role} report"
+    return doc, None
 
 
-def passed_items(review: dict | None) -> set[tuple[str, str]]:
-    """The (spec id, item) pairs with a reviewer `pass` verdict."""
-    return {(v["spec_id"], v["item"]) for v in (review or {}).get("verdicts", []) if v["result"] == "pass"}
+def load_reports(t: task.Task, role: str) -> tuple[dict[str, dict], list[str]]:
+    """({label: report}, problems) of every report file of `role`. The label of a
+    per-skill file is its skill name, of the single file ''."""
+    docs, problems = {}, []
+    for path in report_paths(t, role):
+        doc, problem = read_report(t, path, role)
+        if problem:
+            problems.append(problem)
+        else:
+            docs[path.stem if path.parent.name == REPORTS[role][0] else ""] = doc
+    return docs, problems
+
+
+def load_reviews(t: task.Task) -> tuple[dict[str, dict], list[str]]:
+    reviews, problems = load_reports(t, "reviewer")
+    if not reviews and not problems:
+        problems.append("no K/review.json and no K/reviews/<skill>.json")
+    return reviews, problems
+
+
+def pairing_problems(reports: dict[str, dict], reviews: dict[str, dict]) -> list[str]:
+    """Each per-skill writer report needs the review of the same skill, and the reverse."""
+    shown = evidence.escape
+    problems = [f"no K/reviews/{shown(s)}.json for K/reports/{shown(s)}.json" for s in reports if s and s not in reviews]
+    problems += [f"no K/reports/{shown(s)}.json for K/reviews/{shown(s)}.json" for s in reviews if s and s not in reports]
+    return problems
+
+
+def passed_items(reviews: dict[str, dict], reports: dict[str, dict]) -> set[tuple[str, str]]:
+    """The (spec id, item) pairs with a reviewer `pass` verdict. A per-skill review
+    counts only for the specs that the writer report of its skill claims."""
+    passed = set()
+    for label, review in reviews.items():
+        if label and label not in reports:
+            continue
+        mine = set(reports[label]["spec_ids"]) if label else None
+        passed |= {(v["spec_id"], v["item"]) for v in review.get("verdicts", [])
+                   if v["result"] == "pass" and (mine is None or v["spec_id"] in mine)}
+    return passed
 
 
 def out_skills(out: Path) -> list[str]:
@@ -104,36 +155,89 @@ def skill_of_hit(hit: dict) -> str:
     return hit["file"].split("/", 1)[0]
 
 
-def writer_record(t: task.Task) -> tuple[list[str], set[str]]:
-    """(spec ids, K/out folders) of the writer's K/report.json: the specs it
-    implemented and the output folders of its changed files. Empty without a
-    valid writer report."""
-    path = t.k / "report.json"
-    try:
-        rep = task.read_json(path) if path.is_file() else None
-    except ValueError:
-        rep = None
-    if not rep or schema.validate(rep, schema.load_schema("report")) or rep["role"] != "writer":
-        return [], set()
+def report_folders(t: task.Task, rep: dict) -> set[str]:
+    """The K/out folders of the changed files of 1 writer report."""
     out = task.resolve(t.k / "out")
     folders = set()
     for f in rep["changed_files"]:
         p = task.resolve(f if Path(f).is_absolute() else t.k / f)
         if p != out and task.is_within(p, out):
             folders.add(p.relative_to(out).parts[0])
-    return rep["spec_ids"], folders
+    return folders
 
 
-def spec_map(t: task.Task, specs: list[dict], folders: list[str]) -> tuple[dict[str, list[dict]], list[str]]:
-    """(output folder -> its specs, problems). A spec maps to the folder of its
+def writer_record(reports: dict[str, dict], t: task.Task) -> tuple[list[str], set[str]]:
+    """(spec ids, K/out folders) of the single K/report.json. Empty without one."""
+    rep = reports.get("")
+    return (rep["spec_ids"], report_folders(t, rep)) if rep else ([], set())
+
+
+def _claim_folder(label: str, folders: set[str], owners: dict[str, str]) -> tuple[str | None, list[str]]:
+    """The 1 output folder of the per-skill report `label`, and its problems."""
+    shown = evidence.escape(label)
+    if len(folders) != 1:
+        return None, [f"K/reports/{shown}.json names {len(folders)} output folders, not 1"]
+    (folder,) = folders
+    problems = [] if folder == label else [f"K/reports/{shown}.json claims output {evidence.escape(folder)}"]
+    if folder in owners:
+        problems.append(f"K/reports/{evidence.escape(owners[folder])}.json and K/reports/{shown}.json "
+                        f"both claim output {evidence.escape(folder)}")
+    owners.setdefault(folder, label)
+    return folder, problems
+
+
+def _claim_specs(label: str, ids: list[str], by_id: dict[str, dict], owners: dict[str, str]) -> list[str]:
+    """Record `label` as the owner of each of its spec ids; the problems of its claim."""
+    shown = evidence.escape(label)
+    problems = []
+    for i in ids:
+        if i not in by_id:
+            problems.append(f"K/reports/{shown}.json names spec {evidence.escape(i)}, which is not handed off")
+        elif i in owners:
+            problems.append(f"K/reports/{evidence.escape(owners[i])}.json and K/reports/{shown}.json "
+                            f"both claim spec {evidence.escape(i)}")
+        else:
+            owners[i] = label
+    names = sorted({by_id[i]["skill"]["name"] for i in ids if i in by_id})
+    if len(names) > 1:
+        problems.append(f"K/reports/{shown}.json claims the specs of {len(names)} skills: {', '.join(names)}")
+    return problems
+
+
+def per_skill_map(t: task.Task, reports: dict[str, dict], specs: list[dict],
+                  folders: list[str]) -> tuple[dict[str, list[dict]], list[str]]:
+    """(output folder -> its specs, problems) from the K/reports/<skill>.json files.
+    Each report claims 1 folder, its own skill name. 2 reports that claim 1 spec or
+    1 folder fail, and so does a spec or a folder that no report claims."""
+    by_id = {s["spec_id"]: s for s in specs}
+    spec_owner: dict[str, str] = {}
+    folder_owner: dict[str, str] = {}
+    mapped: dict[str, list[dict]] = {}
+    problems = []
+    for label, rep in sorted(reports.items()):
+        folder, bad = _claim_folder(label, report_folders(t, rep), folder_owner)
+        problems += bad + _claim_specs(label, rep["spec_ids"], by_id, spec_owner)
+        if folder:
+            mapped.setdefault(folder, []).extend(by_id[i] for i in rep["spec_ids"] if spec_owner.get(i) == label)
+    problems += [f"spec {i} is claimed by no writer report" for i in sorted(by_id) if i not in spec_owner]
+    problems += [f"output {evidence.escape(f)} is claimed by no writer report" for f in folders if f not in folder_owner]
+    return {k: v for k, v in mapped.items() if v}, problems
+
+
+def spec_map(t: task.Task, specs: list[dict], folders: list[str],
+             reports: dict[str, dict]) -> tuple[dict[str, list[dict]], list[str]]:
+    """(output folder -> its specs, problems). With per-skill writer reports,
+    per_skill_map decides. Else a spec maps to the folder of its
     skill name, unless K/report.json names exactly 1 output folder: then its
     spec_ids map to that folder (the writer brief can force a new name). The
     record fails when it names a spec not handed off, specs of 2 skills, a
     skill that has its own output folder, or a folder another spec is named for."""
+    if any(reports):
+        return per_skill_map(t, reports, specs, folders)
     by_name: dict[str, list[dict]] = {}
     for s in specs:
         by_name.setdefault(s["skill"]["name"], []).append(s)
-    ids, claimed = writer_record(t)
+    ids, claimed = writer_record(reports, t)
     if not ids or len(claimed) != 1:
         return by_name, []
     (folder,) = claimed
@@ -390,14 +494,14 @@ def script_status(t: task.Task, scripts: list[str], box: str | None) -> list[dic
     rows = []
     for rel in scripts:
         mine = [r["status"] for r in runs if covers(r["argv"], rel, out)]
-        if box is None:
-            status, why = "unverified", "no usable sandbox on this host"
-        elif "pass" in mine:
+        if "pass" in mine:
             status, why = "pass", ""
         elif "fail" in mine:
             status, why = "fail", "its test run failed"
         elif mine:
             status, why = "unverified", "its test ran without a sandbox"
+        elif box is None:
+            status, why = "unverified", "no usable sandbox on this host"
         else:
             status, why = "fail", "no test run through intake cr verify"
         row = {"path": evidence.escape(rel), "status": status}
@@ -436,7 +540,10 @@ def persona_hits(text: str) -> list[dict]:
     return sweep.finish(hits)
 
 
-def persona_check(t: task.Task, src: Path, review: dict | None) -> tuple[dict, dict] | None:
+BODY_START = re.compile(r"^You are the fleet's ", re.MULTILINE)
+
+
+def persona_check(t: task.Task, src: Path, reviews: dict[str, dict]) -> tuple[dict, dict] | None:
     """(check row, verify.json record) for K/persona.md, or None when there is none."""
     p = t.k / PERSONA
     if not p.is_file() or p.is_symlink():
@@ -451,7 +558,10 @@ def persona_check(t: task.Task, src: Path, review: dict | None) -> tuple[dict, d
         fails += [f"{h['rule']} {h['severity']} at line {h['line']}" for h in hits if h["severity"] in PERSONA_FAIL]
         overlaps = overlap_hits(src, [], [("K/persona.md", text)])
         fails += sorted({f"shares {h['kind']} text with {h['source']}" for h in overlaps})
-    verdicts = [v["result"] for v in (review or {}).get("verdicts", []) if v["item"] == "persona"]
+        bodies = len(BODY_START.findall(text))
+        if bodies > 1:
+            fails.append(f"K/persona.md holds {bodies} teammate bodies, not 1")
+    verdicts = [v["result"] for r in reviews.values() for v in r.get("verdicts", []) if v["item"] == "persona"]
     if not verdicts:
         fails.append("no reviewer persona verdict")
     elif any(r != "pass" for r in verdicts):
@@ -469,13 +579,17 @@ def run(t: task.Task, target: str, budget_exempt: dict[str, str]) -> dict:
     findings = task.read_json(c / "sweep" / "findings.json")["findings"]
     entries = {e["finding"]: e for e in task.read_json(c / "mitigation.json")["entries"]}
     specs = load_specs(t)
-    review, review_problems = load_review(t)
-    passed = passed_items(review)
+    reports, report_problems = load_reports(t, "writer")
+    reviews, review_problems = load_reviews(t)
+    review_problems += pairing_problems(reports, reviews)
+    passed = passed_items(reviews, reports)
     removed = targets.drop_harness_folder(out)
     out_files = [(rel, p.read_bytes()) for rel, p in sweep.walk(out)] if out.is_dir() else []
     checks = []
 
-    by_skill, map_problems = spec_map(t, specs, out_skills(out))
+    by_skill, map_problems = spec_map(t, specs, out_skills(out), reports)
+    if any(p.parent.name == "reports" for p in report_paths(t, "writer")):
+        map_problems = report_problems + map_problems
     checks.append(_check("spec-map", not map_problems, _join(map_problems)))
     rs = resweep(out, by_skill, passed)
     severe_new = [h for h in rs["new"] if h["severity"] in SEVERE]
@@ -548,7 +662,7 @@ def run(t: task.Task, target: str, budget_exempt: dict[str, str]) -> dict:
             incidents.append(inc["incident_id"])
     checks.append(_check("domain-snapshot", not incidents, _join(incidents)))
 
-    persona = persona_check(t, src, review)
+    persona = persona_check(t, src, reviews)
     if persona:
         checks.append(persona[0])
 

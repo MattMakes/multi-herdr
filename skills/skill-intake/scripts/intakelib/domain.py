@@ -71,14 +71,16 @@ def changes(before: dict, after: dict) -> list[tuple[str, str]]:
     return sorted(out, key=lambda c: c[1])
 
 
-def compare(task: Task, role: str, before: dict, after: dict) -> dict | None:
-    """Check the changes between 2 snapshots against `role`'s write set.
-    Return None when every change is in the write set (or the controller's set).
-    Else write an incident and return it."""
+def compare(task: Task, role: str, before: dict, after: dict, run: tuple[str, ...] = ()) -> dict | None:
+    """Check the changes between 2 snapshots against `role`'s write set and `run`,
+    the exact extra files of this 1 run (a K/reports/<skill>.json or a
+    K/reviews/<skill>.json). Return None when every change is in the write set
+    (or the controller's set). Else write an incident and return it."""
     if role not in WRITE_SETS:
         raise ValueError(f"unknown role {role!r}; known: {', '.join(WRITE_SETS)}")
     allowed = WRITE_SETS[role] + CONTROLLER
-    outside = [(c, p) for c, p in changes(before, after) if not _allowed(p, allowed)]
+    run_files = set(run)
+    outside = [(c, p) for c, p in changes(before, after) if not (_allowed(p, allowed) or p in run_files)]
     if not outside:
         return None
     inc_id = "inc-" + secrets.token_hex(4)
