@@ -19,7 +19,7 @@ The helper `check` command parses this file. Keep this layout exactly:
 
 - Idea: ...
 - Riskiest belief: ...
-- Evidence so far: ...
+- Evidence so far: none | <observed behavior>; source: <file, link or record that holds it>
 - Project kind: weekend experiment | funded build | forming team
 - Native Apple client: no | iPhone | iPad | Mac (list each)
 - Customers to talk to: yes | no
@@ -59,10 +59,13 @@ Rules:
 - A row with Gate `yes` never holds `skipped`.
 - Stage 3 always has Gate `yes`.
 - Set Gate `no` on stage 1 only when the intake line Evidence so far names
-  behavioral evidence for the idea already. `none` or `hunch` is not evidence.
-- While stage 1 has Gate `yes` and is not `done`, every later stage is
-  `pending`, `deferred` or `skipped`. While stage 3 is not `done`, no later
-  stage is `done`.
+  behavioral evidence and a `source:` where it is recorded. A line without a
+  source is not evidence.
+- While stage 1 has Gate `yes`, it is open until it is `done` and the last
+  decisions row of stage 1 that starts with `Verdict:` reads
+  `Verdict: go on`. While it is open, every later stage is `pending`,
+  `deferred` or `skipped`. While stage 3 is not `done`, no later stage is
+  `done`.
 - An inserted optional stage gets its own row with a label such as `O1` in the
   `#` column.
 - Decision rows use the date format YYYY-MM-DD.

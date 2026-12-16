@@ -14,7 +14,7 @@
 
 **Skip heuristics:**
 
-- Include 09 only when answer 4 names a platform.
+- Include 09 only when answer 4 names a platform, and then run the planner with `--include 09`: it leaves a conditional phase out without that flag.
 - Skip 02 and 03 together, and only when the core flow is trivial or already tested with real users.
 - Never skip 01 while the idea has no behavioral evidence.
 
@@ -25,7 +25,7 @@
 | 01 | Riskiest assumption and MVP scope | product | `product-lead`, `opus` | `book-lean-startup`, `product-requirements` | `docs/PRODUCT.md`, `docs/EXPERIMENTS.md` | artifact | `test -s docs/PRODUCT.md && grep -qi 'threshold' docs/EXPERIMENTS.md` | | operator: Confirm target problem, riskiest assumption, and MVP boundary? | always |
 | 02 | Core flow prototype and session script | design | `designer`, `opus` | `book-lean-ux`, `book-continuous-discovery` | `docs/DESIGN.md`, `docs/EXPERIMENTS.md` | artifact | `test -s docs/DESIGN.md && grep -qi 'session script' docs/EXPERIMENTS.md` | 01 | operator: Does docs/EXPERIMENTS.md hold a go-on verdict for the phase 01 experiment, or did the intake show behavioral evidence? | always |
 | 03 | Prototype session verdict | design | `designer`, `opus` | `book-lean-ux`, `book-continuous-discovery` | `docs/EXPERIMENTS.md` | artifact | `grep -q 'Prototype verdict: holds' docs/EXPERIMENTS.md` | 02 | operator: Are the notes of real user sessions on the prototype in docs/EXPERIMENTS.md? | always |
-| 04 | Clean architecture boundaries | general | `staff-engineer`, `opus` | `book-clean-architecture`, `architecture-review` | `docs/ARCHITECTURE.md` | artifact | `test -s docs/ARCHITECTURE.md` | 03 | | always |
+| 04 | Clean architecture boundaries | general | `staff-engineer`, `opus` | `book-clean-architecture`, `architecture-review` | `docs/ARCHITECTURE.md` | artifact | `test -s docs/ARCHITECTURE.md` | 03 | operator: Does docs/EXPERIMENTS.md hold a go-on verdict for the phase 01 experiment, or did the intake show behavioral evidence? | always |
 | 05 | Domain language and contexts | ddd | `ddd-decompose`, `opus` | `ddd-understand`, `ddd-decompose` | `docs/app/05-domain.md` | artifact | `test -s docs/app/05-domain.md` | 04 | | always |
 | 06 | Tested implementation plan and core slice | general | `staff-engineer`, `opus` | `tdd`, `complexity-sweep`, `create-plan` | `docs/TESTING.md` | scope | `{repo_check}` | 05 | | always |
 | 07 | Engineering habits and test oracle audit | general | `qa-engineer`, `sonnet` | `book-pragmatic-programmer`, `test-oracle-audit` | `docs/app/07-habits.md` | scope | `{repo_check}` | 06 | | always |
@@ -53,7 +53,7 @@
 
 ### 04: Clean architecture boundaries
 - Purpose: Arrange the layers so every source dependency points at the business rules.
-- Rule: The business rules import no web framework, database driver or UI library.
+- Rule: Start only when the phase 01 card has a go-on verdict, or the intake records behavioral evidence. The business rules import no web framework, database driver or UI library.
 - Done when: `docs/ARCHITECTURE.md` holds the system context, the layer map and a violation table with owner and priority.
 
 ### 05: Domain language and contexts

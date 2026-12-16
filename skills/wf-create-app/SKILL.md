@@ -27,7 +27,8 @@ material, say so and continue from the built-in notes.
   `references/workflow.md`; add `--out <dir>` to write `MAP.md` and the
   tickets. It needs the answers to the intake questions of that file, a
   repository with a `docs/` folder, and an operator who answers the gate
-  questions of phases 01, 02 and 03.
+  questions of phases 01 to 04. Add `--include 09` when a native Apple
+  client ships.
 
 ## Files
 
@@ -100,7 +101,7 @@ at intake.
 ## Step 4: Run a stage
 
 0. Entry check. While stage 1 is a gate, no later stage starts until stage 1
-   is `done` with a written verdict that says go on. No stage after stage 3
+   is `done` and its decisions row says `Verdict: go on`. No stage after stage 3
    is `done` until stage 3 is `done`; a combined weekend pass closes stage 3
    before it writes the stage 4 to 6 sections. When a gate is open, name it
    and offer to run it. Do not start the stage.
@@ -120,8 +121,10 @@ at intake.
    status to `awaiting-evidence` and end your turn. Do not play the users and do
    not contact anyone. Talking to people is the human's job. When the requester comes
    back without notes, keep the status and ask for the notes. When notes
-   arrive, score them, write the verdict in `docs/EXPERIMENTS.md` and
-   continue. A stage that needed users is never `done` without that verdict.
+   arrive, score them and draft the verdict for `docs/EXPERIMENTS.md` as
+   part of the step 5 draft. A stage that needed users is never `done`
+   without that verdict. Stage 1 logs it in the decisions table as
+   `Verdict: go on` or `Verdict: change direction`.
 5. Draft the document content and show it. Wait for approval.
    - Rejected: write nothing, revise, ask again.
    - Approved: write it under the rules below, then set the stage status, add

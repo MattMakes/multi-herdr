@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-create-app
-source_digest: "sha256:380259902988fd485ce6d48e85c18030351e25ca756ea7a874b823898b9940b5"
+source_digest: "sha256:86cc632b261b63026099f1d9694a3cbfc12cdd948de5c49be05408e50b4ff770"
 kind: workflow
 category: product
 intent: >-
@@ -118,7 +118,7 @@ scenes:
         source: {file: SKILL.md, section: "Step 4: Run a stage"}
       - id: check-entry
         when: "the requester says go ahead"
-        do: "Confirm that stage 1 is done with a go-on verdict while it is a gate, and that stage 3 is done before a later stage closes; else name the open gate and do not start the stage."
+        do: "Confirm that stage 1 is done with a decisions row Verdict: go on while it is a gate, and that stage 3 is done before a later stage closes; else name the open gate and do not start the stage."
         check: "no gate stage before this stage is open, or the stage did not start"
         needs: [announce-stage]
         source: {file: SKILL.md, section: "Step 4: Run a stage"}
@@ -138,8 +138,8 @@ scenes:
         source: {file: SKILL.md, section: "Step 4: Run a stage"}
       - id: score-evidence
         when: "the requester brings notes from real customers or test users"
-        do: "Score the notes and write the verdict in docs/EXPERIMENTS.md; without notes keep awaiting-evidence and ask for them."
-        check: "docs/EXPERIMENTS.md holds a verdict scored from real notes"
+        do: "Score the notes and draft the verdict for docs/EXPERIMENTS.md as part of the stage draft; without notes keep awaiting-evidence and ask for them."
+        check: "the stage draft holds a verdict scored from real notes, and no planning document changed yet"
         needs: [await-evidence]
         optional: true
         report_skip_reason: true
@@ -147,7 +147,7 @@ scenes:
       - id: approve-draft
         when: "the stage work is done, and for a stage that needed users the verdict is written"
         do: "Show the drafted content and wait for approval; on a rejection write nothing, revise and ask again."
-        check: "the requester approved this draft, and a stage that needed users has its verdict"
+        check: "the requester approved this draft, and the draft of a stage that needed users holds its verdict"
         needs: [stage-work, score-evidence]
         source: {file: SKILL.md, section: "Step 4: Run a stage"}
       - id: write-sections

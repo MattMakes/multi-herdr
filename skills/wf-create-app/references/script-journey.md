@@ -11,8 +11,10 @@ Commands:
 
 - `python3 -I journey.py check docs/JOURNEY-PLAN.md`
   Checks the Stages table of the progress file: the status values, stage 3
-  as a gate, Gate `no` on stage 1 only with behavioral evidence in the
-  intake, and no stage started while a gate stage before it is open. Exit 0:
+  as a gate, Gate `no` on stage 1 only when the intake line Evidence so far
+  names a `source:`, and no stage started while a gate stage before it is
+  open. Gate stage 1 is open until it is `done` and its last `Verdict:`
+  row in the Decisions table reads `Verdict: go on`. Exit 0:
   valid. Exit 1: it prints one line per problem with the line number. Exit 2:
   the file or its Stages table cannot be read, and it says which.
 - `python3 -I journey.py capacity --dau 4320 --actions 20 --requests-per-action 8 --record-bytes 2000 --retention-days 365`
@@ -30,7 +32,6 @@ from pathlib import Path
 PLAIN = {"done", "pending", "awaiting-evidence", "in-progress"}
 WITH_REASON = {"deferred", "skipped"}
 SECONDS_PER_DAY = 86400
-NO_EVIDENCE = {"", "none", "no", "hunch", "..."}
 STARTED = {"in-progress", "awaiting-evidence", "done"}
 GATE_ORDER = [("1", 2, STARTED), ("3", 4, {"done"})]
 
@@ -67,7 +68,7 @@ def run_check(path):
     if len(rows) < 2:
         print(f"unreadable: the Stages section after line {start} has no table")
         return 2
-    problems, fatal = check_rows(rows, has_evidence(lines))
+    problems, fatal = check_rows(rows, has_evidence(lines), stage_one_verdict(lines))
     if fatal:
         print(f"unreadable: {fatal}")
         return 2
@@ -101,11 +102,20 @@ def has_evidence(lines):
     for line in lines:
         key, colon, value = line.strip().lstrip("-").partition(":")
         if colon and key.strip().lower() == "evidence so far":
-            return value.strip().lower() not in NO_EVIDENCE
+            return re.search(r"\bsource:\s*\S", value, re.IGNORECASE) is not None
     return False
 
 
-def check_rows(rows, evidence):
+def stage_one_verdict(lines):
+    verdict = None
+    for line in lines:
+        cells = split_row(line) if line.strip().startswith("|") else []
+        if len(cells) == 4 and cells[1] == "1" and cells[2].startswith("Verdict:"):
+            verdict = cells[2].partition(":")[2].strip().lower()
+    return verdict
+
+
+def check_rows(rows, evidence, verdict):
     header = split_row(rows[0][1])
     wanted = ["#", "Stage", "Gate", "Status"]
     if [cell.lower() for cell in header] != [cell.lower() for cell in wanted]:
@@ -125,7 +135,7 @@ def check_rows(rows, evidence):
     for core in range(1, 11):
         if str(core) not in stages:
             problems.append(f"stage {core} has no row")
-    problems.extend(order_problems(stages))
+    problems.extend(order_problems(stages, verdict))
     return problems, None
 
 
@@ -144,17 +154,23 @@ def row_problems(number, cells, evidence):
     return problems
 
 
-def order_problems(stages):
+def order_problems(stages, verdict):
     problems = []
     for gate_label, first, blocked in GATE_ORDER:
         gate_row = stages.get(gate_label)
-        if gate_row is None or gate_row[1] != "yes" or gate_row[2] == "done":
+        if gate_row is None or gate_row[1] != "yes" or gate_passed(gate_label, gate_row[2], verdict):
             continue
         for label in range(first, 11):
             row = stages.get(str(label))
             if row and row[2] in blocked:
                 problems.append(f"line {row[0]}: stage {label} is {row[2]} but gate stage {gate_label} is not done")
     return problems
+
+
+def gate_passed(label, status, verdict):
+    if label == "1":
+        return status == "done" and verdict == "go on"
+    return status == "done"
 
 
 def split_row(line):
@@ -233,6 +249,8 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("journey.py")
 
 HEADER = "| # | Stage | Gate | Status |\n|---|---|---|---|\n"
+DECISIONS = "| Date | Stage | Decision | Reason |\n|---|---|---|---|\n"
+GO_ON = "| 2026-01-05 | 1 | Verdict: go on | 31 of 40 paid |\n"
 
 
 class CheckTests(unittest.TestCase):
@@ -317,7 +335,31 @@ class CheckTests(unittest.TestCase):
     def test_stage_one_without_gate_passes_with_evidence(self):
         rows = default_rows()
         rows[0] = (1, "no", "pending")
-        code, out = run("check", self.write(plan(rows, evidence="40 paid pre-orders")))
+        evidence = "40 paid pre-orders; source: docs/EXPERIMENTS.md"
+        code, out = run("check", self.write(plan(rows, evidence=evidence)))
+        self.assertEqual(code, 0, out)
+
+    def test_stage_one_evidence_without_source_fails(self):
+        rows = default_rows()
+        rows[0] = (1, "no", "pending")
+        code, out = run("check", self.write(plan(rows, evidence="no user behavior yet")))
+        self.assertEqual(code, 1)
+        self.assertIn("behavioral evidence", out)
+
+    def test_stage_one_done_without_go_on_verdict_keeps_gate_open(self):
+        rows = default_rows()
+        rows[0] = (1, "yes", "done")
+        rows[1] = (2, "no", "in-progress")
+        verdict = "| 2026-01-05 | 1 | Verdict: change direction | 2 of 40 paid |\n"
+        code, out = run("check", self.write(plan(rows, decisions=verdict)))
+        self.assertEqual(code, 1)
+        self.assertIn("stage 1 is not done", out)
+
+    def test_stage_one_done_with_go_on_verdict_opens_later_stages(self):
+        rows = default_rows()
+        rows[0] = (1, "yes", "done")
+        rows[1] = (2, "no", "in-progress")
+        code, out = run("check", self.write(plan(rows, decisions=GO_ON)))
         self.assertEqual(code, 0, out)
 
     def test_stage_cannot_start_while_stage_one_gate_is_open(self):
@@ -333,7 +375,7 @@ class CheckTests(unittest.TestCase):
         rows[0] = (1, "yes", "done")
         rows[2] = (3, "yes", "in-progress")
         rows[3] = (4, "no", "done")
-        code, out = run("check", self.write(plan(rows)))
+        code, out = run("check", self.write(plan(rows, decisions=GO_ON)))
         self.assertEqual(code, 1)
         self.assertIn("stage 3 is not done", out)
 
@@ -376,10 +418,11 @@ def run(*args):
     return done.returncode, done.stdout
 
 
-def plan(rows, evidence="none"):
+def plan(rows, evidence="none", decisions=""):
     body = "".join(f"| {n} | Stage {n} | {g} | {s} |\n" for n, g, s in rows)
     intake = f"- Idea: x\n- Evidence so far: {evidence}\n"
-    return "# Journey plan\n\n## Intake\n\n" + intake + "\n## Stages\n\n" + HEADER + body + "\n## Decisions\n"
+    log = DECISIONS + decisions
+    return "# Journey plan\n\n## Intake\n\n" + intake + "\n## Stages\n\n" + HEADER + body + "\n## Decisions\n\n" + log
 
 
 def default_rows():
