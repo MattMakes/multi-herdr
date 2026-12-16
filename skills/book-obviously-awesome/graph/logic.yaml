@@ -1,0 +1,133 @@
+schema_version: 1
+skill: book-obviously-awesome
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+intent: >-
+  Define, repair or review product positioning through 5 decisions in a fixed
+  order: competitive alternatives, unique attributes, value themes, best-fit
+  customers and market category. The result is a 10-row canvas, a statement
+  and a headline. It also rates current positioning out of 10, runs a
+  6-question diagnostic, handles the do-nothing alternative and category
+  changes, and plans a team session that settles a deadlock.
+triggers:
+  - phrase: "define or fix product positioning"
+    when: "prospects are confused about what the offer is or how it differs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose a market category or create a new one"
+    when: "the task picks, narrows or changes the category the product competes in"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rate current positioning out of 10"
+    when: "current positioning exists and needs a score"
+    depth: 1
+    source: {file: references/scoring.md, section: The 0 to 10 scale}
+  - phrase: "competitive alternatives and the do-nothing option"
+    when: "the task lists what buyers would do without the product"
+    depth: 1
+    source: {file: references/alternatives.md, section: [5 kinds of alternative, The do-nothing option]}
+  - phrase: "best-fit customer segment"
+    when: "the target is everybody or the segment fails its validation checks"
+    depth: 1
+    source: {file: references/customers.md, section: 6 validation checks}
+  - phrase: "positioning workshop for the team"
+    when: "several people must agree on the positioning"
+    depth: 1
+    source: {file: references/workshop.md}
+skill_links:
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["the positioning feeds a product scope"]
+    reason: "product-requirements scopes the work for the best-fit customers the canvas names."
+  - type: composes_with
+    target: brainstorm
+    class: informational
+    when: ["the team needs options before a decision"]
+    reason: "brainstorm widens the options that the 5 decisions then narrow."
+  - type: composes_with
+    target: book-storybrand-messaging
+    class: informational
+    when: ["the canvas is done and messaging is next"]
+    reason: "positioning comes first; book-storybrand-messaging builds the message from the canvas."
+  - type: composes_with
+    target: landing-page
+    class: informational
+    when: ["the positioning goes onto a page"]
+    reason: "landing-page uses the statement and headline of the canvas."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Find the starting point."
+    entry_conditions: ["a product is named"]
+    exit_conditions: ["the current score or the diagnostic result is written down"]
+    steps:
+      - id: score-current
+        when: "current positioning exists"
+        do: "Rate it on the 0 to 10 scale and list the changes that lead to 10, or run the 6-question diagnostic when the weak spot is unknown."
+        check: "the score line has the form Current score: N/10"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scoring.md, section: [The 0 to 10 scale, 6-question diagnostic]}
+  - id: decide
+    type: REASON
+    goal: "Make the 5 decisions in order."
+    entry_conditions: ["the starting point is known"]
+    exit_conditions: ["each decision is filled, or marked TODO or unproven"]
+    steps:
+      - id: list-alternatives
+        when: "the decisions start"
+        do: "List what buyers would do if the product did not exist, group into 3 to 5 alternatives and treat doing nothing as a row when it is common."
+        check: "every alternative comes from what customers said"
+        source: {file: references/alternatives.md, section: [Questions, Grouping and ranking]}
+      - id: pick-attributes
+        when: "the alternatives are listed"
+        do: "Keep only attributes that no listed alternative shares and that evidence confirms, then score and cluster them."
+        check: "no false or shared attribute remains"
+        needs: [list-alternatives]
+        source: {file: references/attributes.md, section: [Keep or drop, Scoring]}
+      - id: derive-value
+        when: "the attributes are kept"
+        do: "Turn each attribute into a buyer outcome with the so-what chain and group the outcomes into 2 or 3 themes."
+        check: "each theme has proof or is marked unproven"
+        needs: [pick-attributes]
+        source: {file: references/value.md, section: ["The \"so what\" chain", Themes]}
+      - id: define-customers
+        when: "the value themes exist"
+        do: "Describe the best-fit buyers with traits that can be found before first contact and run the 6 validation checks."
+        check: "every criterion is observable before contact"
+        needs: [derive-value]
+        source: {file: references/customers.md, section: [Usable criteria, 6 validation checks]}
+      - id: choose-category
+        when: "the best-fit customers are defined"
+        do: "Pick an existing, narrowed or new category with the 3 questions and the 30-second test."
+        check: "a new category is chosen only with a budget to teach the market"
+        needs: [define-customers]
+        source: {file: references/category.md, section: [3 options, Choosing]}
+  - id: write-canvas
+    type: ACT
+    goal: "Record the decisions on 1 page."
+    entry_conditions: ["the 5 decisions are made"]
+    exit_conditions: ["the canvas passes its review checks"]
+    steps:
+      - id: fill-canvas
+        when: "the 5 decisions are made"
+        do: "Write the 10 components in order, then the statement and 1 headline."
+        check: "the review checks in canvas.md pass"
+        needs: [choose-category]
+        source: {file: references/canvas.md, section: [Statement shape, Review checks]}
+  - id: align
+    type: FINALIZE
+    goal: "Get the team behind the result."
+    entry_conditions: ["several people must agree"]
+    exit_conditions: ["the agenda and the follow-up table exist"]
+    steps:
+      - id: plan-session
+        when: "several people must agree on the positioning"
+        do: "Write the pre-work list, the timed agenda and the follow-up table with owner and deadline."
+        check: "each follow-up row has an owner and a deadline"
+        needs: [fill-canvas]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/workshop.md, section: ["Pre-work, 1 to 2 weeks ahead", Deadlock, Follow-up]}
+findings: []

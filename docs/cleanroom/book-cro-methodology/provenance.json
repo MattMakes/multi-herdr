@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005059-9bf0fa",
+  "fetched_at": "2026-12-16T00:50:59+00:00",
+  "source": {
+    "kind": "local",
+    "name": "marketing-1",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "b883de9083d5fea713544428f83928088576f71f8c3262f6ea80cd655b6e9791",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-cro-methodology",
+      "renamed_from": null,
+      "sha256": "862f80e24d34cac2b7ef4c9a36c556bea2d4e61c450621744efc02d2867d9b41"
+    },
+    {
+      "name": "book-obviously-awesome",
+      "renamed_from": null,
+      "sha256": "432bbe2d7e5d5a43629cb71827a20b1099d443c3faf9ce008d41c8ae9da9a26d"
+    },
+    {
+      "name": "book-storybrand-messaging",
+      "renamed_from": null,
+      "sha256": "01cf13879d3a7195aefcc93164764e860039f704250c48ea800129d824cc9275"
+    }
+  ],
+  "gate2": "pass"
+}

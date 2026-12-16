@@ -1,0 +1,160 @@
+schema_version: 1
+skill: book-cro-methodology
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+intent: >-
+  Diagnose why a page, sign-up flow, cart or checkout does not convert and
+  plan honest split tests: a 7-check scorecard, a funnel map with leak ranking
+  and money value, a visitor research plan, an objection table, a proof audit,
+  copy fixes, and a test plan with hypotheses, priority scores, sample size,
+  duration and a fixed stop rule. It refuses invented proof, invented
+  objections, early stops and reruns until a test wins.
+triggers:
+  - phrase: "landing page does not convert"
+    when: "a page, sign-up flow, cart or checkout converts poorly and the cause is unknown"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan an A/B test or split test"
+    when: "the task writes test hypotheses, prioritizes experiments or sizes a test"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "find the biggest leak in a funnel"
+    when: "per-step counts exist and the task ranks where visitors drop"
+    depth: 1
+    source: {file: references/funnel.md, section: Building the map}
+  - phrase: "visitor objections and the proof that answers them"
+    when: "the task builds an objection table or audits the proof on a page"
+    depth: 1
+    source: {file: references/objections.md, section: Shape}
+  - phrase: "stop a test early because the dashboard shows a winner"
+    when: "a running test is asked to stop before its planned sample and end date"
+    depth: 1
+    source: {file: references/testing.md, section: Stopping and honesty}
+  - phrase: "survey, interview and usability research plan"
+    when: "there is no research on why visitors leave"
+    depth: 1
+    source: {file: references/research.md, section: Order of methods}
+skill_links:
+  - type: composes_with
+    target: landing-page
+    class: informational
+    when: ["the audit leads to a rebuilt page"]
+    reason: "book-cro-methodology finds the leaks and the tests; landing-page builds the page that fixes them."
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["the test backlog becomes product work"]
+    reason: "product-requirements turns the ranked fixes into scoped requirements."
+  - type: composes_with
+    target: book-storybrand-messaging
+    class: informational
+    when: ["the scorecard fails on clarity or the copy is brand-centred"]
+    reason: "book-storybrand-messaging rewrites the message that the copy fix needs."
+  - type: composes_with
+    target: book-obviously-awesome
+    class: informational
+    when: ["visitors cannot tell what the offer is or how it differs"]
+    reason: "book-obviously-awesome settles the positioning that the page copy rests on."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Agree the conversion goal and score the page."
+    entry_conditions: ["the page or flow to audit is known"]
+    exit_conditions: ["the goal and the scorecard result are written down"]
+    steps:
+      - id: agree-goal
+        when: "the task starts"
+        do: "Name the 1 action that counts as a conversion and the business metric it feeds."
+        check: "the goal and the metric are stated"
+        source: {file: SKILL.md, section: Workflow}
+      - id: score-page
+        when: "a page is under review"
+        do: "Run the 7-check scorecard and report the score, the band, each failing check and its fix."
+        check: "the score has 1 decimal and each failed check has 1 fix"
+        needs: [agree-goal]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scorecard.md, section: Bands}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Get the numbers and the reasons behind the drop."
+    entry_conditions: ["the goal is agreed"]
+    exit_conditions: ["the funnel table exists, or the missing counts were asked of the orchestrator"]
+    steps:
+      - id: map-funnel
+        when: "per-step counts are available"
+        do: "List each step with its people count, compute step rates, compare them with reference rates, rank leaks by lost conversions and value each fix."
+        check: "the funnel table has stage, people, rate, reference, lost and rank columns"
+        needs: [agree-goal]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/funnel.md, section: [Building the map, Putting a value on a fix]}
+      - id: plan-research
+        when: "the reasons for the drop are not researched"
+        do: "Plan the research methods in order, with survey and interview questions."
+        check: "the plan lists methods from cheap to deep and keeps consent and anonymity"
+        needs: [agree-goal]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/research.md, section: [Order of methods, Surveys, Interviews]}
+  - id: reason
+    type: REASON
+    goal: "Turn research into objections, proof and copy fixes."
+    entry_conditions: ["research data exists, or the objection table is marked unverified"]
+    exit_conditions: ["the objection table, the proof inventory and the copy fixes are written"]
+    steps:
+      - id: build-objection-table
+        when: "visitor worries are needed"
+        do: "Pair each researched worry with the evidence that settles it and where it goes on the page."
+        check: "every row starts from research, or the table is labelled unverified"
+        needs: [agree-goal]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/objections.md, section: [Shape, Completeness check, Placement]}
+      - id: audit-proof
+        when: "the page needs proof"
+        do: "Sort the proof into 5 groups, rank it by strength and list what to collect next."
+        check: "no proof item is invented and each missing item has a priority"
+        needs: [agree-goal]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/proof.md, section: [Inventory, Collection list, Strength order]}
+      - id: fix-copy
+        when: "the headline, body or call to action needs work"
+        do: "Rewrite the headline, body, proof placement and call to action."
+        check: "the call to action says what the visitor gets"
+        needs: [agree-goal]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/copy.md}
+  - id: plan-tests
+    type: ACT
+    goal: "Plan tests that can give a trustworthy answer."
+    entry_conditions: ["at least 1 hypothesis comes from research"]
+    exit_conditions: ["the test backlog and the test plan are written"]
+    steps:
+      - id: write-backlog
+        when: "test ideas exist"
+        do: "Write 1-sentence hypotheses with primary, secondary and guardrail metrics, score impact, confidence and ease, and sort the backlog."
+        check: "cosmetic ideas sit at the bottom and every hypothesis names its research finding"
+        needs: [agree-goal]
+        source: {file: references/testing.md, section: [Hypotheses, Scoring ideas]}
+      - id: size-test
+        when: "a test is chosen"
+        do: "Compute the sample size per variant, the minimum run time, the split and the stop rule before launch."
+        check: "the sample size formula is shown and the stop rule is fixed"
+        needs: [write-backlog]
+        source: {file: references/testing.md, section: Statistics}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the result and carry the learning forward."
+    entry_conditions: ["a test finished, or the audit is complete"]
+    exit_conditions: ["the report and the learnings log row exist"]
+    steps:
+      - id: report-result
+        when: "a test finished or the audit is complete"
+        do: "Report counts, rates, the confidence interval and the decision, add a learnings log row, and say where else the insight applies."
+        check: "the result of the planned test is reported unchanged"
+        needs: [write-backlog]
+        source: {file: references/testing.md, section: Reporting a finished test}
+findings: []
