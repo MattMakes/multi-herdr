@@ -105,7 +105,7 @@ list of changes that reach 10.
 
 - `references/audit.md`: scoring rules, bands, report layout, a worked
   example.
-- `references/layout-type-color.md`: safe areas, margins, bar heights, text
+- `references/layout-type-color.md`: safe areas, margins, system bars, text
   styles, semantic color, contrast ratios.
 - `references/navigation-controls.md`: tab bars, push stacks, sheets, iPad
   split views, search, buttons, lists, menus, confirm versus undo.

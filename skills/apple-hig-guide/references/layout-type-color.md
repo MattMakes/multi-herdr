@@ -1,31 +1,25 @@
 # Layout, type and color
 
-Values below come from Apple's guidelines unless marked *(unsourced)*. If the
-current Apple guidelines give a different number, say so and use Apple's.
+Values below come from Apple's Human Interface Guidelines unless a line names
+another standard. If the current guidelines give a different number, say so and
+use Apple's.
 
 ## Layout
 
-- Design for the narrowest common iPhone first: 375 pt wide. Then check the
-  widest.
+- Design first for the smallest width the app supports. Find it from the
+  project's deployment target and device families. Then check the widest.
 - Keep buttons, text and anything tappable inside the safe area. Let only
   backgrounds, images used as decoration, and color fills run under the status
   bar, the Dynamic Island or notch, and the home indicator. In SwiftUI, apply
   `.ignoresSafeArea()` to the background view only, never to the content.
-- Side margins: 16-20 pt.
-- Spacing scale: steps of 8, 16 and 24 pt *(unsourced)*.
+- Side margins: use the system margins (`.padding()` with no value, or
+  `layoutMarginsGuide` in UIKit).
+- Spacing: reuse the project's spacing values. Do not add a one-off value.
 - Rows and tap targets: 44 pt tall or more.
-
-Typical system heights *(unsourced: measured values that change between
-devices; check them in the Simulator)*:
-
-| Element | Height |
-|---------|--------|
-| Tab bar | about 49 pt |
-| Home indicator inset at the bottom | about 34 pt |
-| Navigation bar | about 44 pt |
-| Extra for a large title | about 52 pt |
-| Status bar, older iPhones | 20 pt |
-| Status bar, Dynamic Island iPhones | 44-54 pt |
+- System bars and insets change between devices. Let system bars size
+  themselves, and read insets from the safe area. Never hard-code a bar height.
+  To check a layout, run it in the Simulator on the smallest and largest
+  supported devices.
 
 ## Typography
 
@@ -34,8 +28,8 @@ devices; check them in the Simulator)*:
   fixed point sizes. Text styles track the size the user picked in Settings.
 - Reference sizes at the default setting: large title 34 pt bold, body 17 pt
   regular, caption about 12-13 pt. Never go below 11 pt.
-- Line height: 1.3 x the font size or more *(unsourced)*.
-- Line length on iPhone: roughly 35-50 characters *(unsourced)*.
+- Keep the line spacing that the text style gives.
+- Text must wrap without clipping or overlap at the smallest supported width.
 - Align text left. Do not justify it.
 - Build hierarchy with weight and color first. Avoid large jumps in size.
 - When a custom dimension (an icon size, a padding) must grow with text,
