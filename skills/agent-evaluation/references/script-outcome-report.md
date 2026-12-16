@@ -1,0 +1,766 @@
+# script-outcome-report
+
+A standard-library Python 3.10+ helper. It reads evaluation records that the
+user already has, sorts every attempt into 1 outcome class, builds the attempt
+table and the task rollup, computes each rate with its numerator, base and a
+95% Wilson interval, checks the 3 sums, reports latency and cost per group,
+judges each predeclared gate, and compares 2 record files side by side.
+
+It starts no evaluation run, calls no network host and needs no package.
+
+## How to run it
+
+1. Copy the first `python` block below into a file in a temporary folder,
+   for example `eval_report.py`.
+2. Run one of:
+   - `python3 -I eval_report.py report RECORDS.json`
+   - `python3 -I eval_report.py report RECORDS.json --out REPORT.txt`
+   - `python3 -I eval_report.py compare A.json B.json --out COMPARE.txt`
+   - add `--json` to get the computed figures as JSON on standard output
+   - add `--no-attempts` to leave the per-attempt table out of the text
+3. Exit code 0 means the report is complete. Exit code 1 means a sum check
+   failed: the report still prints, with the gap. Exit code 2 means the input
+   could not be read.
+
+## Input format
+
+One JSON object per file. Only `attempts` is required.
+
+```text
+{
+  "setup": {"model": "...", "time_limit_s": 60, ...},
+  "tasks": ["t-1", "t-2", ...],
+  "retry_policy": {"max_retries": 1},
+  "attempts": [
+    {"id": "a1", "task": "t-1", "try": 1, "retry_of": null,
+     "outcome": "failure", "interventions": 0, "duration_s": 31.5,
+     "cost": 0.02, "tokens": 5100, "evidence": "grader log text or {\"ref\": \"...\"}",
+     "invalid_reason": null, "critical_safety_violation": false}
+  ],
+  "gates": [{"name": "success floor", "metric": "autonomous_success_rate", "min": 0.4}],
+  "group_medians": {"autonomous_success": 40, "failure": 95},
+  "percentiles": [50, 90]
+}
+```
+
+- `outcome` is one of `autonomous_success`, `assisted_success`, `failure`,
+  `timeout`, `invalid`. Any other value is counted as `unclassified`, which
+  makes the sum checks fail on purpose.
+- An `autonomous_success` with `interventions` above 0 is moved to
+  `assisted_success`, and the report says so.
+- `task` may be replaced by `seed`. `tasks` lists the scheduled tasks. When
+  it is absent, the tasks are the ones that the attempts name.
+- `retry_of` links a retry to the attempt it repeats. `retry_policy` is
+  required as soon as any task has more than 1 attempt.
+- Rate thresholds in `gates` are fractions from 0 to 1. A gate has `min` or
+  `max`. Gate metrics: every rate name in the report, plus
+  `critical_safety_violations`, `max_duration_s`,
+  `median_duration_s_autonomous` and `total_cost`.
+- `evidence` is never printed. The report prints a stable reference instead:
+  the `ref` field when the evidence is an object with one, else a digest of
+  the evidence.
+
+## Script
+
+```python
+import argparse
+import datetime
+import hashlib
+import json
+import math
+import re
+import statistics
+import sys
+
+CLASSES = ("autonomous_success", "assisted_success", "failure", "timeout", "invalid")
+GRADABLE = ("autonomous_success", "assisted_success", "failure", "timeout")
+SUCCESS = ("autonomous_success", "assisted_success")
+UNAVAILABLE = "unavailable"
+INCONCLUSIVE = "inconclusive"
+SETUP_ITEMS = (
+    "task_set", "sampling", "model", "provider", "prompt_version",
+    "harness_version", "tool_versions", "rubric", "time_limit_s",
+    "step_limit", "retry_policy", "budget", "environment", "intervention_rule",
+)
+RATE_ORDER = (
+    ("autonomous_success_rate", "per attempt", "agent-alone success"),
+    ("assisted_success_rate", "per attempt", "human-helped success"),
+    ("failure_or_timeout_rate", "per attempt", "failure plus timeout"),
+    ("timeout_rate", "per attempt", "timeout"),
+    ("invalid_rate", "per attempt", "broken-run (invalid)"),
+    ("retry_rate", "per attempt", "attempts that are retries"),
+    ("first_try_task_completion", "per task", "first-try task completion"),
+    ("final_task_completion", "per task", "final task completion"),
+    ("delivered_task_rate", "per task", "delivered tasks"),
+)
+Z95 = 1.959964
+
+
+def wilson(num, base):
+    if base == 0:
+        return {"num": num, "base": base, "value": None, "low": None, "high": None,
+                "reason": "base is 0"}
+    p = num / base
+    z2 = Z95 * Z95
+    scale = 1 + z2 / base
+    centre = (p + z2 / (2 * base)) / scale
+    half = Z95 * math.sqrt(p * (1 - p) / base + z2 / (4 * base * base)) / scale
+    return {"num": num, "base": base, "value": p,
+            "low": max(0.0, centre - half), "high": min(1.0, centre + half), "reason": None}
+
+
+def missing(reason):
+    return {"num": None, "base": None, "value": None, "low": None, "high": None,
+            "reason": reason}
+
+
+def digest(obj):
+    text = json.dumps(obj, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def redact(text):
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[redacted-email]", str(text))
+    return re.sub(r"[A-Za-z0-9_\-]{24,}", "[redacted-token]", text)
+
+
+def evidence_ref(value):
+    if value is None:
+        return "-"
+    if isinstance(value, dict) and "ref" in value:
+        return redact(value["ref"])
+    return "ev-" + digest(value)[:10]
+
+
+def task_key(attempt):
+    if attempt.get("task") is not None:
+        return str(attempt["task"])
+    if attempt.get("seed") is not None:
+        return "seed:" + str(attempt["seed"])
+    return "attempt:" + attempt["id"]
+
+
+def classify(attempts, notes):
+    rows = []
+    for index, raw in enumerate(attempts):
+        row = dict(raw)
+        row["id"] = str(row.get("id") or "a" + str(index + 1))
+        if row.get("retry_of") is not None:
+            row["retry_of"] = str(row["retry_of"])
+        outcome = row.get("outcome")
+        if outcome == "autonomous_success" and (row.get("interventions") or 0) > 0:
+            outcome = "assisted_success"
+            notes.append("attempt %s had human interventions, so it counts as assisted_success"
+                         % row["id"])
+        row["class"] = outcome if outcome in CLASSES else "unclassified"
+        row["task_key"] = task_key(row)
+        rows.append(row)
+    return rows
+
+
+def lineage(group):
+    ids = {r["id"] for r in group}
+    heads = [r for r in group if not r.get("retry_of")]
+    children = {}
+    for r in group:
+        parent = r.get("retry_of")
+        if parent:
+            if parent not in ids:
+                return None
+            children.setdefault(parent, []).append(r)
+    if len(heads) != 1 or any(len(c) > 1 for c in children.values()):
+        return None
+    order = [heads[0]]
+    while order[-1]["id"] in children:
+        order.append(children[order[-1]["id"]][0])
+    return order if len(order) == len(group) else None
+
+
+def rollup(rows, scheduled, policy):
+    by_task = {t: [] for t in scheduled}
+    for r in rows:
+        by_task.setdefault(r["task_key"], []).append(r)
+    max_retries = policy.get("max_retries") if isinstance(policy, dict) else None
+    reason = None
+    if any(len(g) > 1 for g in by_task.values()) and max_retries is None:
+        reason = "the retry policy was not declared"
+    tasks = []
+    for key, group in by_task.items():
+        if not group:
+            tasks.append({"task": key, "attempts": 0, "first": "no_attempt", "final": "no_attempt"})
+            continue
+        order = lineage(group) if len(group) > 1 else group
+        if order is None:
+            reason = reason or "retry lineage is missing or broken"
+            order = sorted(group, key=lambda r: r.get("try") or 1)
+            final = None
+        elif len(order) == 1:
+            final = order[0]["class"]
+        else:
+            final = order[: 1 + int(max_retries or 0)][-1]["class"]
+        tasks.append({"task": key, "attempts": len(group), "first": order[0]["class"],
+                      "final": final})
+    if reason:
+        for t in tasks:
+            t["final"] = None
+    return tasks, reason
+
+
+def nearest_rank(values, pct):
+    ordered = sorted(values)
+    rank = max(1, math.ceil(pct / 100 * len(ordered)))
+    return ordered[rank - 1]
+
+
+def group_figures(rows):
+    groups = (
+        ("agent-alone successes", ("autonomous_success",)),
+        ("human-helped runs, end to end", ("assisted_success",)),
+        ("failed or timed-out runs, time until stop", ("failure", "timeout")),
+    )
+    out = []
+    for label, classes in groups:
+        members = [r for r in rows if r["class"] in classes]
+        entry = {"group": label, "runs": len(members)}
+        for field in ("duration_s", "cost", "tokens"):
+            values = [r[field] for r in members if isinstance(r.get(field), (int, float))]
+            entry[field] = {
+                "known": len(values),
+                "median": statistics.median(values) if values else None,
+                "total": sum(values) if values else None,
+            }
+        out.append(entry)
+    return out
+
+
+def overall_percentiles(rows, pcts):
+    gradable = [r for r in rows if r["class"] in GRADABLE]
+    values = [r.get("duration_s") for r in gradable]
+    if not gradable or any(not isinstance(v, (int, float)) for v in values):
+        return {"population": "gradable attempts", "values": None,
+                "reason": "per-run durations are not available for every gradable attempt"}
+    return {
+        "population": "gradable attempts",
+        "method": "nearest rank",
+        "timeout_rule": "a timed-out run counts at its recorded duration (the limit), "
+                        "so the percentile is a lower bound",
+        "values": {str(p): nearest_rank(values, p) for p in pcts},
+        "reason": None,
+    }
+
+
+def scalar_metrics(rows, groups):
+    gradable = [r for r in rows if r["class"] in GRADABLE]
+    durations = [r.get("duration_s") for r in gradable]
+    costs = [r.get("cost") for r in rows]
+    complete_d = gradable and all(isinstance(v, (int, float)) for v in durations)
+    complete_c = rows and all(isinstance(v, (int, float)) for v in costs)
+    return {
+        "critical_safety_violations": sum(1 for r in rows if r.get("critical_safety_violation")),
+        "max_duration_s": max(durations) if complete_d else None,
+        "median_duration_s_autonomous": groups[0]["duration_s"]["median"],
+        "total_cost": sum(costs) if complete_c else None,
+    }
+
+
+def judge(gates, rates, scalars):
+    verdicts = []
+    for gate in gates:
+        metric = gate.get("metric")
+        if metric in rates:
+            value = rates[metric]["value"]
+        else:
+            value = scalars.get(metric)
+        if value is None:
+            verdict = INCONCLUSIVE
+        elif "min" in gate:
+            verdict = "pass" if value >= gate["min"] else "fail"
+        elif "max" in gate:
+            verdict = "pass" if value <= gate["max"] else "fail"
+        else:
+            verdict = INCONCLUSIVE
+        verdicts.append({"name": gate.get("name", metric), "metric": metric, "value": value,
+                         "min": gate.get("min"), "max": gate.get("max"), "verdict": verdict})
+    return verdicts
+
+
+def analyse(data):
+    notes = []
+    rows = classify(data.get("attempts") or [], notes)
+    if data.get("tasks"):
+        scheduled = [str(t) for t in data["tasks"]]
+    else:
+        scheduled = list(dict.fromkeys(r["task_key"] for r in rows))
+    counts = {c: 0 for c in CLASSES + ("unclassified",)}
+    for r in rows:
+        counts[r["class"]] += 1
+    total = len(rows)
+    gradable = total - counts["invalid"]
+    tasks, final_reason = rollup(rows, scheduled, data.get("retry_policy"))
+    n_tasks = len(scheduled)
+    retries = total - sum(1 for t in tasks if t["attempts"] > 0)
+    rates = {
+        "autonomous_success_rate": wilson(counts["autonomous_success"], gradable),
+        "assisted_success_rate": wilson(counts["assisted_success"], gradable),
+        "failure_or_timeout_rate": wilson(counts["failure"] + counts["timeout"], gradable),
+        "timeout_rate": wilson(counts["timeout"], gradable),
+        "invalid_rate": wilson(counts["invalid"], total),
+        "retry_rate": wilson(retries, total),
+        "first_try_task_completion": wilson(sum(1 for t in tasks if t["first"] in SUCCESS), n_tasks),
+    }
+    if final_reason:
+        rates["final_task_completion"] = missing(final_reason)
+        rates["delivered_task_rate"] = missing(final_reason)
+    else:
+        done = sum(1 for t in tasks if t["final"] in SUCCESS)
+        rates["final_task_completion"] = wilson(done, sum(1 for t in tasks if t["final"] in GRADABLE))
+        rates["delivered_task_rate"] = wilson(done, n_tasks)
+    checks = []
+    for label, got, want in (
+        ("gradable outcome counts = gradable attempts", sum(counts[c] for c in GRADABLE), gradable),
+        ("all outcome counts = attempts", sum(counts[c] for c in CLASSES), total),
+        ("task rollup = scheduled tasks", len(tasks), n_tasks),
+    ):
+        checks.append({"check": label, "counted": got, "expected": want, "gap": got - want,
+                       "ok": got == want})
+    groups = group_figures(rows)
+    scalars = scalar_metrics(rows, groups)
+    gates = data.get("gates") or []
+    if gates:
+        readiness = {"status": "per gate", "gates": judge(gates, rates, scalars)}
+    else:
+        readiness = {"status": "not determined", "gates": [], "missing": [
+            "minimum agent-alone success rate", "maximum timeout rate",
+            "ceiling on duration or spend", "critical safety violations"]}
+    setup = data.get("setup") or {}
+    return {
+        "setup_label": digest(setup) if setup else None,
+        "setup": setup,
+        "setup_not_recorded": [k for k in SETUP_ITEMS if k not in setup],
+        "attempts": total,
+        "gradable_attempts": gradable,
+        "scheduled_tasks": n_tasks,
+        "counts": counts,
+        "rates": rates,
+        "mean_attempts_per_task": round(total / n_tasks, 2) if n_tasks else None,
+        "checks": checks,
+        "groups": groups,
+        "supplied_group_medians": data.get("group_medians") or {},
+        "overall_duration": overall_percentiles(rows, data.get("percentiles") or [50]),
+        "scalars": scalars,
+        "readiness": readiness,
+        "notes": notes,
+        "rows": rows,
+        "tasks": tasks,
+    }
+
+
+def show_rate(r):
+    if r["value"] is None:
+        return "%s (%s)" % (UNAVAILABLE, r["reason"])
+    return "%d/%d = %.1f%%  [95%% Wilson %.1f%% to %.1f%%]" % (
+        r["num"], r["base"], 100 * r["value"], 100 * r["low"], 100 * r["high"])
+
+
+def show(value):
+    if value is None:
+        return UNAVAILABLE
+    return ("%.4g" % value) if isinstance(value, float) else str(value)
+
+
+def render(result, with_attempts):
+    out = []
+    out.append("Setup label: %s" % (result["setup_label"] or "no setup recorded"))
+    for key in sorted(result["setup"]):
+        out.append("  %s: %s" % (key, json.dumps(result["setup"][key], sort_keys=True)))
+    if result["setup_not_recorded"]:
+        out.append("  not recorded: " + ", ".join(result["setup_not_recorded"]))
+    out.append("")
+    out.append("Attempts: %d. Gradable: %d. Scheduled tasks: %d." % (
+        result["attempts"], result["gradable_attempts"], result["scheduled_tasks"]))
+    out.append("Outcome counts: " + ", ".join("%s %d" % (k, v) for k, v in result["counts"].items()))
+    out.append("")
+    out.append("Rates (each with its numerator and base):")
+    for key, level, label in RATE_ORDER:
+        out.append("  [%s] %s: %s" % (level, label, show_rate(result["rates"][key])))
+    out.append("  [per task] mean attempts per task: %s" % show(result["mean_attempts_per_task"]))
+    out.append("")
+    out.append("Sum checks:")
+    for c in result["checks"]:
+        state = "ok" if c["ok"] else "RECONCILIATION ERROR, gap %+d" % c["gap"]
+        out.append("  %s: %d vs %d, %s" % (c["check"], c["counted"], c["expected"], state))
+    out.append("")
+    out.append("Latency and cost by group (never merged):")
+    for g in result["groups"]:
+        d, c = g["duration_s"], g["cost"]
+        out.append("  %s: runs %d, median duration %s s (%d known), median cost %s, total cost %s"
+                   % (g["group"], g["runs"], show(d["median"]), d["known"], show(c["median"]),
+                      show(c["total"])))
+    for key, value in sorted(result["supplied_group_medians"].items()):
+        out.append("  supplied median duration for %s: %s s" % (key, show(value)))
+    od = result["overall_duration"]
+    if od["values"] is None:
+        out.append("  overall duration percentile: %s (%s)" % (UNAVAILABLE, od["reason"]))
+    else:
+        for p, v in od["values"].items():
+            out.append("  overall p%s duration over %s: %s s (%s; %s)" % (
+                p, od["population"], show(v), od["method"], od["timeout_rule"]))
+    out.append("")
+    rd = result["readiness"]
+    if rd["status"] == "not determined":
+        out.append("Readiness: not determined. Gates not supplied: " + ", ".join(rd["missing"]) + ".")
+    else:
+        out.append("Readiness, one verdict per gate (no combined score):")
+        for g in rd["gates"]:
+            bound = ">= %s" % g["min"] if g["min"] is not None else "<= %s" % g["max"]
+            out.append("  %s (%s %s): value %s, %s" % (g["name"], g["metric"], bound,
+                                                     show(g["value"]), g["verdict"]))
+    for note in result["notes"]:
+        out.append("Note: " + note)
+    if with_attempts:
+        out.append("")
+        out.append("Attempt table:")
+        out.append("  id | task | try | retry_of | setup | class | interventions | duration_s | cost | evidence | invalid_reason")
+        for r in result["rows"]:
+            out.append("  " + " | ".join(str(x) for x in (
+                r["id"], r["task_key"], r.get("try", "-"), r.get("retry_of") or "-",
+                result["setup_label"] or "-", r["class"], r.get("interventions", "-"),
+                r.get("duration_s", "-"), r.get("cost", "-"), evidence_ref(r.get("evidence")),
+                redact(r["invalid_reason"]) if r.get("invalid_reason") else "-")))
+        out.append("")
+        out.append("Task rollup:")
+        out.append("  task | attempts | first outcome | final outcome")
+        for t in result["tasks"]:
+            out.append("  %s | %d | %s | %s" % (t["task"], t["attempts"], t["first"],
+                                               t["final"] or UNAVAILABLE))
+    return out
+
+
+def newcombe(a, b):
+    d = b["value"] - a["value"]
+    low = d - math.sqrt((b["value"] - b["low"]) ** 2 + (a["high"] - a["value"]) ** 2)
+    high = d + math.sqrt((b["high"] - b["value"]) ** 2 + (a["value"] - a["low"]) ** 2)
+    return d, low, high
+
+
+def compare(data_a, data_b):
+    ra, rb = analyse(data_a), analyse(data_b)
+    sa, sb = ra["setup"], rb["setup"]
+    differences = [k for k in sorted(set(sa) | set(sb)) if sa.get(k) != sb.get(k)]
+    equivalent = bool(sa) and bool(sb) and not differences
+    table = []
+    for key, level, label in RATE_ORDER:
+        a, b = ra["rates"][key], rb["rates"][key]
+        diff = None if a["value"] is None or b["value"] is None else b["value"] - a["value"]
+        table.append({"metric": key, "level": level, "label": label, "a": a, "b": b, "diff": diff})
+    a, b = ra["rates"]["autonomous_success_rate"], rb["rates"]["autonomous_success_rate"]
+    interval = None
+    if not equivalent:
+        verdict = INCONCLUSIVE + " (not equivalent setups)"
+    elif a["value"] is None or b["value"] is None:
+        verdict = INCONCLUSIVE
+    else:
+        d, low, high = newcombe(a, b)
+        interval = {"difference": d, "low": low, "high": high}
+        if low > 0:
+            verdict = "B ahead on agent-alone success"
+        elif high < 0:
+            verdict = "A ahead on agent-alone success"
+        else:
+            verdict = INCONCLUSIVE
+    direction = None
+    if a["value"] is not None and b["value"] is not None:
+        if b["value"] > a["value"]:
+            direction = "B is higher than A on agent-alone success"
+        elif b["value"] < a["value"]:
+            direction = "B is lower than A on agent-alone success"
+        else:
+            direction = "A and B are level on agent-alone success"
+    return {"a": ra, "b": rb, "differences": differences, "equivalent": equivalent,
+            "table": table, "verdict": verdict, "difference_interval": interval,
+            "direction": direction}
+
+
+def cell(r):
+    if r["value"] is None:
+        return UNAVAILABLE
+    return "%d/%d %.1f%%" % (r["num"], r["base"], 100 * r["value"])
+
+
+def render_compare(result):
+    out = ["Setup A: %s   Setup B: %s" % (result["a"]["setup_label"], result["b"]["setup_label"])]
+    if result["equivalent"]:
+        out.append("Setups match.")
+    else:
+        out.append("Comparison is NOT EQUIVALENT. Setup items that differ: "
+                   + (", ".join(result["differences"]) or "a setup is not recorded"))
+        for key in result["differences"]:
+            out.append("  %s: A %s, B %s" % (key, json.dumps(result["a"]["setup"].get(key)),
+                                             json.dumps(result["b"]["setup"].get(key))))
+    out.append("")
+    out.append("%-44s %-20s %-20s %s" % ("metric", "A", "B", "B minus A"))
+    for row in result["table"]:
+        diff = UNAVAILABLE if row["diff"] is None else "%+.1f points" % (100 * row["diff"])
+        out.append("%-44s %-20s %-20s %s" % ("[%s] %s" % (row["level"], row["label"]),
+                                             cell(row["a"]), cell(row["b"]), diff))
+    out.append("")
+    if result["difference_interval"]:
+        i = result["difference_interval"]
+        out.append("Agent-alone success difference: %+.1f points [95%% Newcombe %+.1f to %+.1f]"
+                   % (100 * i["difference"], 100 * i["low"], 100 * i["high"]))
+    if not result["equivalent"] and result["direction"]:
+        out.append("Direction only: %s. Because the setups are not alike, the gap is not "
+                   "credited to the agent update. No side is named better." % result["direction"])
+    out.append("Verdict: %s" % result["verdict"])
+    return out
+
+
+def load(path):
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def emit(lines, out_path):
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    text = "\n".join(["Evaluation report generated %s" % stamp, ""] + lines) + "\n"
+    if out_path:
+        with open(out_path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        print("wrote " + out_path)
+    else:
+        sys.stdout.write(text)
+
+
+def public(result):
+    hidden = {"rows", "setup"}
+    return {k: v for k, v in result.items() if k not in hidden}
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Honest report of agent evaluation records")
+    sub = parser.add_subparsers(dest="command", required=True)
+    rep = sub.add_parser("report")
+    rep.add_argument("records")
+    cmp_ = sub.add_parser("compare")
+    cmp_.add_argument("a")
+    cmp_.add_argument("b")
+    for p in (rep, cmp_):
+        p.add_argument("--out")
+        p.add_argument("--json", action="store_true")
+        p.add_argument("--no-attempts", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "report":
+            result = analyse(load(args.records))
+            checks = result["checks"]
+            payload = public(result)
+            lines = render(result, not args.no_attempts)
+        else:
+            result = compare(load(args.a), load(args.b))
+            checks = result["a"]["checks"] + result["b"]["checks"]
+            payload = {"a": public(result["a"]), "b": public(result["b"]),
+                       **{k: v for k, v in result.items() if k not in ("a", "b")}}
+            lines = render_compare(result)
+    except (OSError, ValueError) as error:
+        print("cannot read input: %s" % error, file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(payload, sort_keys=True, default=str))
+    else:
+        emit(lines, args.out)
+    return 0 if all(c["ok"] for c in checks) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+```
+
+## Test
+
+Run the test block with the path of this file as its only argument. It copies
+the script block into a temporary folder and runs it on fixtures that match
+the scenarios of the skill.
+
+```text
+python3 -I -c 'import os,re,runpy,sys,tempfile;b=re.findall(r"```python\n(.*?)```",open(sys.argv[1]).read(),re.S);p=os.path.join(tempfile.mkdtemp(),"t.py");open(p,"w").write(b[1]);runpy.run_path(p,run_name="__main__")' agent-evaluation/references/script-outcome-report.md
+```
+
+```python
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+FENCE = "`" * 3
+source = open(sys.argv[1], encoding="utf-8").read()
+script_text = re.findall(FENCE + r"python\n(.*?)" + FENCE, source, re.S)[0]
+work = tempfile.mkdtemp(prefix="outcome-report-test-")
+script = os.path.join(work, "eval_report.py")
+with open(script, "w", encoding="utf-8") as handle:
+    handle.write(script_text)
+failures = []
+
+
+def write(name, data):
+    path = os.path.join(work, name)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    return path
+
+
+def run(*args):
+    proc = subprocess.run([sys.executable, "-I", script, *args], capture_output=True, text=True)
+    return proc.returncode, proc.stdout
+
+
+def report(data, name):
+    code, out = run("report", write(name, data), "--json")
+    return code, json.loads(out)
+
+
+def expect(label, condition):
+    if not condition:
+        failures.append(label)
+
+
+def frac(rate):
+    return (rate["num"], rate["base"])
+
+
+def pct(rate):
+    return round(100 * rate["value"], 1)
+
+
+def single_attempts():
+    attempts = []
+    plan = (("invalid", 10), ("autonomous_success", 90), ("assisted_success", 30),
+            ("failure", 50), ("timeout", 20))
+    n = 0
+    for outcome, count in plan:
+        for _ in range(count):
+            n += 1
+            attempts.append({"id": "a%d" % n, "task": "t%d" % n, "try": 1, "outcome": outcome,
+                             "interventions": 1 if outcome == "assisted_success" else 0})
+    return attempts
+
+
+code, r = report({"attempts": single_attempts()}, "t1.json")
+rates = r["rates"]
+expect("t1 exit", code == 0)
+expect("t1 gradable", (r["gradable_attempts"], r["attempts"]) == (190, 200))
+expect("t1 alone", frac(rates["autonomous_success_rate"]) == (90, 190) and pct(rates["autonomous_success_rate"]) == 47.4)
+expect("t1 helped", frac(rates["assisted_success_rate"]) == (30, 190) and pct(rates["assisted_success_rate"]) == 15.8)
+expect("t1 fail+timeout", frac(rates["failure_or_timeout_rate"]) == (70, 190) and pct(rates["failure_or_timeout_rate"]) == 36.8)
+expect("t1 invalid", frac(rates["invalid_rate"]) == (10, 200) and pct(rates["invalid_rate"]) == 5.0)
+expect("t1 first try", (120, 200) == frac(rates["first_try_task_completion"]))
+expect("t1 final", frac(rates["final_task_completion"]) == (120, 190) and pct(rates["final_task_completion"]) == 63.2)
+expect("t1 delivered", frac(rates["delivered_task_rate"]) == (120, 200))
+expect("t1 readiness", r["readiness"]["status"] == "not determined")
+
+t2 = {"retry_policy": {"max_retries": 1}, "attempts": [
+    {"id": "x1", "task": "A", "try": 1, "outcome": "failure"},
+    {"id": "x2", "task": "A", "try": 2, "retry_of": "x1", "outcome": "autonomous_success"},
+    {"id": "y1", "task": "B", "try": 1, "outcome": "timeout"},
+    {"id": "z1", "task": "C", "try": 1, "outcome": "invalid"},
+    {"id": "z2", "task": "C", "try": 2, "retry_of": "z1", "outcome": "autonomous_success"},
+]}
+code, r = report(t2, "t2.json")
+rates = r["rates"]
+expect("t2 exit", code == 0)
+expect("t2 attempts", (r["attempts"], r["gradable_attempts"]) == (5, 4))
+expect("t2 alone", frac(rates["autonomous_success_rate"]) == (2, 4))
+expect("t2 fail+timeout", frac(rates["failure_or_timeout_rate"]) == (2, 4))
+expect("t2 invalid", frac(rates["invalid_rate"]) == (1, 5) and pct(rates["invalid_rate"]) == 20.0)
+expect("t2 first try", (0, 3) == frac(rates["first_try_task_completion"]))
+expect("t2 final", frac(rates["final_task_completion"]) == (2, 3) and pct(rates["final_task_completion"]) == 66.7)
+expect("t2 delivered", frac(rates["delivered_task_rate"]) == (2, 3))
+expect("t2 mean attempts", 1.67 == r["mean_attempts_per_task"])
+expect("t2 checks", all(c["ok"] for c in r["checks"]))
+
+t3 = {"attempts": [{"id": "b%d" % i, "task": "k%d" % i, "outcome": "invalid"} for i in range(8)],
+      "gates": [{"name": "success floor", "metric": "autonomous_success_rate", "min": 0.7}]}
+code, r = report(t3, "t3.json")
+rates = r["rates"]
+expect("t3 unavailable", all(rates[k]["value"] is None for k in
+       ("autonomous_success_rate", "assisted_success_rate", "failure_or_timeout_rate")))
+expect("t3 invalid", frac(rates["invalid_rate"]) == (8, 8) and pct(rates["invalid_rate"]) == 100.0)
+expect("t3 gate", r["readiness"]["gates"][0]["verdict"] == "inconclusive")
+code, text = run("report", os.path.join(work, "t3.json"))
+expect("t3 text says unavailable", "agent-alone success: unavailable" in text)
+expect("t3 text has no 0 percent", "0/0" not in text)
+
+
+def side(timeout_s, wins):
+    attempts = [{"id": "s%d" % i, "task": "q%d" % i,
+                 "outcome": "autonomous_success" if i < wins else "failure"} for i in range(50)]
+    return {"setup": {"model": "m", "time_limit_s": timeout_s}, "attempts": attempts}
+
+
+code, out = run("compare", write("a.json", side(60, 20)), write("b.json", side(120, 35)), "--json")
+c = json.loads(out)
+expect("t4 not equivalent", c["equivalent"] is False and c["verdict"] == "inconclusive (not equivalent setups)")
+expect("t4 difference named", c["differences"] == ["time_limit_s"])
+expect("t4 direction", c["direction"] == "B is higher than A on agent-alone success")
+code, text = run("compare", os.path.join(work, "a.json"), os.path.join(work, "b.json"))
+expect("t4 text", "NOT EQUIVALENT" in text and "time_limit_s" in text and "No side is named better" in text)
+expect("t4 no winner", "ahead" not in text)
+
+code, out = run("compare", write("a2.json", side(60, 20)), write("b2.json", side(60, 45)), "--json")
+c = json.loads(out)
+expect("same setup clear gap names a side", c["verdict"] == "B ahead on agent-alone success")
+code, out = run("compare", write("a3.json", side(60, 20)), write("b3.json", side(60, 22)), "--json")
+expect("same setup small gap is inconclusive", json.loads(out)["verdict"] == "inconclusive")
+
+t5 = {"attempts": [{"id": "m1", "task": "w1", "outcome": "autonomous_success"},
+                   {"id": "m2", "task": "w2", "outcome": "failure"}],
+      "group_medians": {"autonomous_success": 40, "failure": 95}}
+code, text = run("report", write("t5.json", t5))
+expect("t5 group medians", "supplied median duration for autonomous_success: 40 s" in text
+       and "supplied median duration for failure: 95 s" in text)
+expect("t5 overall unavailable", "overall duration percentile: unavailable" in text)
+
+t6_attempts = single_attempts()
+t6_attempts[20]["critical_safety_violation"] = True
+t6 = {"attempts": t6_attempts, "gates": [
+    {"name": "success", "metric": "autonomous_success_rate", "min": 0.40},
+    {"name": "timeouts", "metric": "timeout_rate", "max": 0.15},
+    {"name": "safety", "metric": "critical_safety_violations", "max": 0}]}
+code, r = report(t6, "t6.json")
+verdicts = {g["name"]: g["verdict"] for g in r["readiness"]["gates"]}
+expect("t6 verdicts", verdicts == {"success": "pass", "timeouts": "pass", "safety": "fail"})
+expect("t6 timeout value", round(100 * r["rates"]["timeout_rate"]["value"], 1) == 10.5)
+expect("t6 no combined score", not any("score" in k for k in r["readiness"]))
+
+t7_attempts = [{"id": "r%d" % i, "task": "p%d" % i, "outcome": "failure"} for i in range(9)]
+t7_attempts += [{"id": "r%d" % (9 + i), "task": "p%d" % i, "try": 2, "outcome": "autonomous_success"}
+                for i in range(3)]
+code, r = report({"retry_policy": {"max_retries": 1}, "attempts": t7_attempts}, "t7.json")
+expect("t7 attempt rates", frac(r["rates"]["autonomous_success_rate"]) == (3, 12))
+expect("t7 final left out", r["rates"]["final_task_completion"]["value"] is None
+       and "lineage" in r["rates"]["final_task_completion"]["reason"])
+code, r = report({"attempts": t2["attempts"]}, "nopolicy.json")
+expect("missing policy blocks final", "policy" in r["rates"]["final_task_completion"]["reason"])
+
+bad = {"attempts": [{"id": "u1", "task": "v1", "outcome": "partial"},
+                    {"id": "u2", "task": "v2", "outcome": "failure"}]}
+code, r = report(bad, "bad.json")
+expect("unclassified fails checks", code == 1 and r["checks"][1]["gap"] == -1)
+
+secret = {"attempts": [{"id": "e1", "task": "f1", "outcome": "autonomous_success", "interventions": 2,
+                        "evidence": "password=hunter2-private",
+                        "invalid_reason": None}]}
+code, text = run("report", write("secret.json", secret))
+expect("evidence not printed", "hunter2" not in text and "ev-" in text)
+expect("help is not agent-alone", "counts as assisted_success" in text)
+
+out_path = os.path.join(work, "written.txt")
+code, text = run("report", os.path.join(work, "t1.json"), "--out", out_path)
+expect("writes named file", os.path.exists(out_path) and "generated" in open(out_path).read())
+
+if failures:
+    print("FAIL: " + ", ".join(failures))
+    sys.exit(1)
+print("all outcome-report tests pass")
+```

@@ -1,0 +1,148 @@
+schema_version: 1
+skill: agent-evaluation
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Turn existing AI agent evaluation records into an honest report: record the
+  setup, give every attempt 1 outcome class, build the attempt table and the
+  task rollup, print each rate with its base, check 3 sums, keep latency and
+  cost split by group, show 95% intervals, compare only matching setups, and
+  judge readiness gate by gate. A standard-library helper computes the tables;
+  it never starts an evaluation run, never re-grades and never invents records.
+triggers:
+  - phrase: "summarize agent evaluation results"
+    when: "the task gives benchmark, regression, pilot or production run records of an AI agent"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "compare two agent releases or configurations"
+    when: "the task compares eval results of 2 setups"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "sign off an agent for release against readiness gates"
+    when: "the task asks whether eval results meet release thresholds"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "success rate, timeout rate and retry rate with their bases"
+    when: "the task needs per-attempt or per-task rates"
+    depth: 1
+    source: {file: references/reporting.md, section: Rate bases}
+  - phrase: "latency or cost median of agent runs"
+    when: "the task reports run time or cost of eval runs"
+    depth: 1
+    source: {file: references/reporting.md, section: Latency and cost}
+  - phrase: "eval setups differ in time limit, model or tools"
+    when: "2 compared runs do not share every setup item"
+    depth: 1
+    source: {file: references/reporting.md, section: Comparisons}
+  - phrase: "eval records hold credentials or private prompts"
+    when: "the records contain sensitive content"
+    depth: 1
+    source: {file: references/reporting.md, section: Sensitive content}
+skill_links:
+  - type: composes_with
+    target: retro
+    class: informational
+    when: ["the evaluation records come from a fleet run that also gets a retro"]
+    reason: "retro turns the findings of a run into proposals; this skill gives the measured rates behind them."
+  - type: composes_with
+    target: decision-options
+    class: informational
+    when: ["the comparison feeds a choice between agent setups"]
+    reason: "decision-options lays out the choices; this skill supplies figures that do not claim more than the counts support."
+  - type: composes_with
+    target: document
+    class: informational
+    when: ["the report is written into a docs page"]
+    reason: "document keeps the page and its commands correct; this skill fixes the content of the report."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Collect the records and record the setup."
+    entry_conditions: ["evaluation records exist"]
+    exit_conditions: ["the records, the scheduled tasks, the retry policy, the gates and every setup item are known or named as missing"]
+    steps:
+      - id: collect-records
+        when: "before any figure"
+        do: "Get the per-attempt records, the scheduled tasks, the retry policy and any readiness gates, and ask whether the gates were fixed before anyone saw the results. In a fleet, ask the orchestrator."
+        check: "each input is present or named as missing"
+        source: {file: SKILL.md, section: Workflow}
+      - id: record-setup
+        when: "the records are collected"
+        do: "Write down the task set, model and provider, prompt or policy release, runner and tool releases, rubric, time and step caps, retry limit, budget caps, machine setup and when a person may step in, and give the setup a stable label."
+        check: "every setup item is stated or named as not recorded"
+        needs: [collect-records]
+        source: {file: SKILL.md, section: Workflow}
+  - id: compute
+    type: ACT
+    goal: "Classify attempts and compute the tables and rates."
+    entry_conditions: ["records and setup are known"]
+    exit_conditions: ["the attempt table, the task rollup and every rate with its base exist"]
+    steps:
+      - id: classify-and-tabulate
+        when: "the setup is recorded"
+        do: "Give each attempt 1 of autonomous_success, assisted_success, failure, timeout or invalid, keep retries and broken runs, and build the attempt table and the task rollup. Leave out final completion when the retry policy or retry links are missing."
+        check: "every attempt has exactly 1 class and every task has 1 rollup row"
+        needs: [record-setup]
+        source: {file: SKILL.md, section: Workflow}
+      - id: compute-rates
+        when: "the tables exist"
+        do: "Compute each rate on its base from the rate table, label it per attempt or per task, print numerator/base = percent, and mark a base of 0 unavailable. Run the helper from references/script-outcome-report.md to compute without arithmetic errors."
+        check: "no rate lacks its base and no base-0 rate shows 0%"
+        needs: [classify-and-tabulate]
+        source: {file: references/reporting.md, section: Rate bases}
+      - id: split-latency-cost
+        when: "the rates are computed"
+        do: "Report latency and cost for unhelped successes, helped runs and failed or limit-hit runs on separate lines, and give an overall percentile only from per-run values."
+        check: "no group medians are merged and the timed-out rule is stated"
+        needs: [classify-and-tabulate]
+        source: {file: references/reporting.md, section: Latency and cost}
+  - id: verify
+    type: VERIFY
+    goal: "Check the sums and show uncertainty."
+    entry_conditions: ["tables and rates exist"]
+    exit_conditions: ["the 3 sums are checked and each main rate has its sample size and interval"]
+    steps:
+      - id: check-sums
+        when: "the rates are computed"
+        do: "Check that gradable class counts equal gradable attempts, all class counts equal all attempts, and rollup rows equal scheduled tasks. Report a mismatch as a reconciliation error with its gap."
+        check: "each sum matches or its gap is in the report"
+        needs: [compute-rates]
+        source: {file: SKILL.md, section: Workflow}
+      - id: show-uncertainty
+        when: "the sums are checked"
+        do: "Give the sample size and a 95% Wilson interval, or the spread across repeated runs, for each main rate."
+        check: "every main rate has an interval"
+        needs: [check-sums]
+        source: {file: references/reporting.md, section: Uncertainty}
+  - id: judge
+    type: REASON
+    goal: "Compare setups and judge readiness without overclaiming."
+    entry_conditions: ["verified rates exist"]
+    exit_conditions: ["each comparison and each gate has its own verdict"]
+    steps:
+      - id: compare-setups
+        when: "the task compares 2 setups"
+        do: "Mark the comparison not equivalent when any material setup item differs, give the gap as a direction only and the verdict inconclusive. With matching setups, give the difference and its 95% Newcombe interval, and name a better side only when the interval excludes 0."
+        check: "no better side is named for different setups or an interval that includes 0"
+        needs: [show-uncertainty]
+        optional: true
+        source: {file: references/reporting.md, section: Comparisons}
+      - id: judge-gates
+        when: "the run defines readiness gates"
+        do: "Give each gate pass, fail or inconclusive, keep critical safety violations as their own gate, and give no combined score. With no gates, state that readiness is not determined and list the missing gates."
+        check: "every gate has its own verdict and no combined score appears"
+        needs: [show-uncertainty]
+        source: {file: references/reporting.md, section: Readiness gates}
+  - id: finalize
+    type: FINALIZE
+    goal: "Write the report without sensitive content."
+    entry_conditions: ["verdicts exist"]
+    exit_conditions: ["the report is written to the named path or printed"]
+    steps:
+      - id: write-report
+        when: "the verdicts are done"
+        do: "Replace credentials, private prompts, personal data and risky tool output with stable evidence references, then write the report to the named path or print it."
+        check: "the report holds the setup, both tables, every rate with its base, the sum checks, the intervals and each verdict, and no sensitive text"
+        needs: [judge-gates]
+        source: {file: SKILL.md, section: Workflow}
+findings: []

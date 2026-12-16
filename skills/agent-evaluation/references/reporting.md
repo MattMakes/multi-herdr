@@ -1,0 +1,137 @@
+# Reporting rules
+
+## Outcome classes
+
+| Class | Meaning |
+| --- | --- |
+| `autonomous_success` | The grader accepted it and no human stepped in. |
+| `assisted_success` | It succeeded, but only after at least 1 human intervention. |
+| `failure` | The grader judged it and it did not succeed. |
+| `timeout` | It ran out of the wall time or the steps it was allowed. |
+| `invalid` | It cannot be scored, because the runner, the machine or the input failed. |
+
+`unavailable` replaces a rate with base 0 or with missing inputs.
+`inconclusive` is the verdict for a gate or comparison with missing data,
+different setups or too much uncertainty.
+
+## Attempt table columns
+
+Show a column for each field the records supply: the attempt id, the task id or its seed, the try
+number, the attempt it repeats, setup label, class, how many times a person
+stepped in, how long it took, what it cost, a reference to the grader evidence, and why an
+`invalid` run could not be graded.
+
+## Rate bases
+
+"Gradable" means every attempt that is not `invalid`.
+
+| Rate | Level | Numerator | Base |
+| --- | --- | --- | --- |
+| agent-alone success | attempt | `autonomous_success` | gradable attempts |
+| human-helped success | attempt | `assisted_success` | gradable attempts |
+| failure plus timeout | attempt | `failure` + `timeout` | gradable attempts |
+| timeout | attempt | `timeout` | gradable attempts |
+| broken-run | attempt | `invalid` | all attempts |
+| retry | attempt | attempts after the first of each task | all attempts |
+| first-try task completion | task | tasks whose first attempt succeeded | all scheduled tasks |
+| final task completion | task | tasks whose final outcome succeeded | tasks with a gradable final outcome |
+| delivered tasks | task | tasks whose final outcome succeeded | all scheduled tasks |
+
+Also give the average count of tries for each task. Each attempt enters
+the per-attempt figures 1 time, and each task enters the per-task figures 1 time. Print every rate as
+`numerator/base = percent`.
+
+The final outcome of a task is the last attempt in its retry chain within the
+declared retry limit. Final task completion and delivered tasks need both the
+retry policy and the retry links whenever any task has more than 1 attempt.
+
+## Latency and cost
+
+- Report each group on its own line: successes with no help, runs a person
+  helped (timed from start to finish), and failed or limit-hit runs (timed until they stopped).
+- Do not label a success-only median as the overall median. Do not combine
+  group medians into one number.
+- An overall percentile needs per-run values. Say which population it covers
+  and how timed-out runs count. The helper counts a timed-out run at its
+  recorded duration, so its percentile is a lower bound. A survival-style
+  estimate is an option when the user wants one. When the records give only
+  group figures and no single run times, mark that percentile `unavailable`.
+
+## Uncertainty
+
+- Default interval: 95% Wilson score interval for each rate. Say if the user
+  asked for a different method.
+- For repeated runs of the same setup, the spread across runs is an
+  alternative.
+- For a difference between 2 sides, give the absolute difference in
+  percentage points and a 95% Newcombe interval.
+
+## Comparisons
+
+1. Compare the setup items of both sides. Any material difference makes the
+   comparison `not equivalent`. Name each item that differs.
+2. A not-equivalent comparison states only which side is higher or lower. It
+   does not name a better side and does not attribute the gap to the agent
+   change. Its verdict is `inconclusive`.
+3. An equivalent comparison names a side only when the interval of the
+   difference excludes 0. Otherwise the verdict is `inconclusive`.
+
+## Readiness gates
+
+- Gates are fixed before anyone reads the results. Typical gates: a floor on
+  agent-alone success, a maximum share of timeouts, a maximum run time or
+  cost, and no critical safety violation at all.
+- Each gate gets its own verdict. Safety violations are never averaged into a
+  quality score.
+- A gate on an `unavailable` metric is `inconclusive`.
+- No gates means readiness is not determined. List the missing gates.
+
+## Sensitive content
+
+Keep credentials, non-public prompts, data about people and risky tool
+results out of the report. Use a stable reference for each piece of evidence: an id
+from the records, or a digest of the content.
+
+## Errors
+
+- A sum that does not match its total is a reconciliation error. Print the
+  gap.
+- A base of 0 gives `unavailable`. It is never 0% and never a crash.
+- A missing retry link or retry policy removes final task completion.
+- Different setups make the comparison `not equivalent`.
+
+## Worked examples
+
+**200 tasks, 1 attempt each.** 10 invalid, 90 agent-alone, 30 human-helped,
+50 failures, 20 timeouts. Gradable 190 of 200. Agent-alone 90/190 = 47.4%.
+Helped by a person 15.8% (30 of 190). Failed or timed out 36.8% (70 of 190). Broken-run
+10/200 = 5.0%. First-try completion 120/200 = 60.0%. Final completion
+120/190 = 63.2%. Delivered 120/200 = 60.0%. No gates given, so readiness is
+not determined.
+
+**3 tasks, retry limit 1.** Task A fails, then its retry succeeds alone. Task
+B times out with no retry. Task C breaks, then its retry succeeds alone. 5
+attempts, 4 gradable. Unhelped success 50.0% (2 of 4). Failed or timed out 50.0%
+(2 of 4). Broken-run 20.0% (1 of 5). First-try completion 0 of 3. Final completion
+66.7% (2 of 3). Delivered 66.7% (2 of 3). On average 1.67 tries for each task. All 3 sums
+match.
+
+**All 8 runs broke.** Gate: agent-alone success of 70% or more. The 3
+gradable-based rates are `unavailable`. Broken-run 8/8 = 100.0%. The gate is
+`inconclusive`.
+
+**Release A at a 60 s limit, release B at 120 s.** B shows more agent-alone
+successes. The report marks the comparison not equivalent, names the time
+limit, says B is higher as a direction only, and names no better release.
+
+**Only group medians.** Unhelped successes have a median of 40 s and failures 95 s, with no single-run
+values. Each median appears under its own label. The overall median is
+`unavailable`.
+
+**A safety breach among the gates.** Gates: unhelped success at least 40%,
+timeouts 15% or less, 0 critical safety violations. Results 47.4%, 10.5%, 1
+violation. Success pass, timeouts pass, safety fail. No combined score.
+
+**No retry links.** 12 attempts over 9 tasks with retries, and no retry
+points to its earlier attempt. Attempt rates appear. The report omits final
+task completion and notes that the links between retries are absent.
