@@ -731,8 +731,41 @@ fn g50_legacy_orchestrator_and_host_load_are_advisory() {
 #[test]
 fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     let (mut h, pane) = compact_world("g53-auto", true);
-    ok(&h, &["ledger", "run", "new", "compact"]);
-    let worker = ok(&h, &["ledger", "worker", "new", "--persona", "sonnet"])
+    let (worker, db) = compacting_ledger_worker(&mut h);
+    let warning = ok(&h, &["ledger", "progress", "starting work"]);
+    assert!(warning.contains("Context warning"), "{warning}");
+    assert!(!ok(&h, &["ledger", "progress", "still working"]).contains("Context warning"));
+    fake_compact_transcript(&mut h);
+    let handoff = h.state.join("handoffs/w1/sonnet-1-whats-next.md");
+    std::fs::create_dir_all(handoff.parent().unwrap()).unwrap();
+    std::fs::write(&handoff, "# Handoff\ncontinue\n").unwrap();
+    pane_state(&h, &pane, "working");
+    let scheduled = ok(&h, &["ledger", "progress", &handoff_note(&h)]);
+    assert!(scheduled.contains("scheduled"), "{scheduled}");
+    let again = ok(&h, &["compact", "sonnet-1"]);
+    assert!(again.contains("already running"), "{again}");
+    pane_state(&h, &pane, "idle");
+    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    wait("completed compaction", || {
+        ledger
+            .get("r-compact")
+            .ok()?
+            .history
+            .iter()
+            .any(|e| e.event == "compacted")
+            .then_some(())
+    });
+    assert_one_compaction_resumes_from(&h, &handoff);
+    let (source, text): (String, String) = wait("task-ledger compaction progress", || {
+        db.conn().query_row("SELECT w.last_progress_source,e.text FROM workers w JOIN events e ON e.worker_id=w.worker_id WHERE w.worker_id=?1 AND e.text LIKE 'compaction completed:%'",[&worker],|r|Ok((r.get(0)?,r.get(1)?))).ok()
+    });
+    assert_eq!(source, "transcript");
+    assert!(text.contains("1201"));
+}
+
+fn compacting_ledger_worker(h: &mut Harness) -> (String, horch_core::taskledger::Store) {
+    ok(h, &["ledger", "run", "new", "compact"]);
+    let worker = ok(h, &["ledger", "worker", "new", "--persona", "sonnet"])
         .trim()
         .to_string();
     h.set("HORCH_WORKER_ID", &worker);
@@ -743,9 +776,10 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
             [&worker],
         )
         .unwrap();
-    let warning = ok(&h, &["ledger", "progress", "starting work"]);
-    assert!(warning.contains("Context warning"), "{warning}");
-    assert!(!ok(&h, &["ledger", "progress", "still working"]).contains("Context warning"));
+    (worker, db)
+}
+
+fn fake_compact_transcript(h: &mut Harness) {
     let transcript = horch_core::usage::Locations::from_context(
         &horch_core::runtime::RuntimeContext::from_env(
             &horch_core::runtime::MapEnv::new(&h.project).with("HOME", &h.home.to_string_lossy()),
@@ -764,47 +798,24 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         "HORCH_FAKE_COMPACT_TRANSCRIPT",
         transcript.to_string_lossy(),
     );
-    let handoff = h.state.join("handoffs/w1/sonnet-1-whats-next.md");
-    std::fs::create_dir_all(handoff.parent().unwrap()).unwrap();
-    std::fs::write(&handoff, "# Handoff\ncontinue\n").unwrap();
+}
+
+fn pane_state(h: &Harness, pane: &str, status: &str) {
     herdr(
-        &h,
+        h,
         &[
             "pane",
             "test-state",
-            &pane,
+            pane,
             "--status",
-            "working",
+            status,
             "--agent",
             "claude",
         ],
     );
-    let scheduled = ok(&h, &["ledger", "progress", &handoff_note(&h)]);
-    assert!(scheduled.contains("scheduled"), "{scheduled}");
-    let again = ok(&h, &["compact", "sonnet-1"]);
-    assert!(again.contains("already running"), "{again}");
-    herdr(
-        &h,
-        &[
-            "pane",
-            "test-state",
-            &pane,
-            "--status",
-            "idle",
-            "--agent",
-            "claude",
-        ],
-    );
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
-    wait("completed compaction", || {
-        ledger
-            .get("r-compact")
-            .ok()?
-            .history
-            .iter()
-            .any(|e| e.event == "compacted")
-            .then_some(())
-    });
+}
+
+fn assert_one_compaction_resumes_from(h: &Harness, handoff: &std::path::Path) {
     let calls = h.calls_of("herdr");
     let lines: Vec<_> = calls
         .iter()
@@ -837,11 +848,6 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         1,
         "{lines:?}"
     );
-    let (source, text): (String, String) = wait("task-ledger compaction progress", || {
-        db.conn().query_row("SELECT w.last_progress_source,e.text FROM workers w JOIN events e ON e.worker_id=w.worker_id WHERE w.worker_id=?1 AND e.text LIKE 'compaction completed:%'",[&worker],|r|Ok((r.get(0)?,r.get(1)?))).ok()
-    });
-    assert_eq!(source, "transcript");
-    assert!(text.contains("1201"));
 }
 
 #[test]

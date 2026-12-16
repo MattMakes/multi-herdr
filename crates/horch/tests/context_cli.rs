@@ -493,10 +493,20 @@ impl<'de> serde::Deserialize<'de> for Keys {
 #[test]
 fn ctx_24_json_has_every_key_and_nulls() {
     let w = World::new();
-    let ledger =
-        horch_core::execution::records::SessionLedger::for_project(w.root.join("state"), PROJECT);
-    let mut records: Vec<serde_json::Value> =
-        serde_json::from_str(&std::fs::read_to_string(ledger.path()).unwrap()).unwrap();
+    w.add_record(pi_record());
+    let out = w.stdout(&["context", "--json"], &[]);
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap();
+    assert_every_key(&out);
+    assert_roles_and_handoffs(&w, &rows, &out);
+    let row = |role: &str| rows.iter().find(|r| r["role"] == role).unwrap();
+    assert_sonnet_1(row("sonnet-1"));
+    assert_opus_1(row("opus-1"));
+    assert_pi_1(row("pi-1"));
+    assert_sonnet_2(row("sonnet-2"));
+    assert_codex(row("codex-sol-1"));
+}
+
+fn pi_record() -> serde_json::Value {
     let mut pi = record(
         "rec-pi",
         "pi-1",
@@ -505,12 +515,11 @@ fn ctx_24_json_has_every_key_and_nulls() {
         "aaaaaaaa-0000-4000-8000-000000000002",
     );
     pi["model"] = "ollama/qwen3.8".into();
-    records.push(pi);
-    std::fs::write(ledger.path(), serde_json::to_string(&records).unwrap()).unwrap();
+    pi
+}
 
-    let out = w.stdout(&["context", "--json"], &[]);
-    let keys: Vec<Keys> = serde_json::from_str(&out).unwrap();
-    let rows: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap();
+fn assert_every_key(out: &str) {
+    let keys: Vec<Keys> = serde_json::from_str(out).unwrap();
     let want = [
         "role",
         "record_id",
@@ -539,6 +548,16 @@ fn ctx_24_json_has_every_key_and_nulls() {
         "handoff",
         "mode",
     ];
+    for k in &keys {
+        assert_eq!(k.0, want, "{out}");
+        if let Some(mark) = &k.1 {
+            assert_eq!(mark, &["at", "trigger", "pre_tokens", "post_tokens"]);
+        }
+    }
+    assert_eq!(keys.iter().filter(|k| k.1.is_some()).count(), 3, "{out}");
+}
+
+fn assert_roles_and_handoffs(w: &World, rows: &[serde_json::Value], out: &str) {
     let roles: Vec<&str> = rows.iter().map(|r| r["role"].as_str().unwrap()).collect();
     assert_eq!(
         roles,
@@ -552,15 +571,7 @@ fn ctx_24_json_has_every_key_and_nulls() {
         ],
         "{out}"
     );
-    for k in &keys {
-        assert_eq!(k.0, want, "{out}");
-        if let Some(mark) = &k.1 {
-            assert_eq!(mark, &["at", "trigger", "pre_tokens", "post_tokens"]);
-        }
-    }
-    assert_eq!(keys.iter().filter(|k| k.1.is_some()).count(), 3, "{out}");
-    let row = |role: &str| rows.iter().find(|r| r["role"] == role).unwrap();
-    for r in &rows {
+    for r in rows {
         assert_eq!(r["pane"], serde_json::Value::Null, "{r}");
         assert_eq!(r["pane_status"], serde_json::Value::Null, "{r}");
         let handoff = w.root.join(format!(
@@ -569,66 +580,68 @@ fn ctx_24_json_has_every_key_and_nulls() {
         ));
         assert_eq!(r["handoff"], handoff.to_str().unwrap(), "{r}");
     }
+}
 
-    let s1 = row("sonnet-1");
-    assert_eq!(s1["record_id"], "rec-s1");
-    assert_eq!(s1["harness"], "claude");
-    assert_eq!(s1["session_id"], OVER);
-    assert!(s1["transcript"]
+fn assert_sonnet_1(r: &serde_json::Value) {
+    assert_eq!(r["record_id"], "rec-s1");
+    assert_eq!(r["harness"], "claude");
+    assert_eq!(r["session_id"], OVER);
+    assert!(r["transcript"]
         .as_str()
         .unwrap()
         .ends_with(&format!("{OVER}.jsonl")));
-    assert_eq!(s1["tokens"], 311_225);
-    assert_eq!(s1["provisional"], false);
-    assert_eq!(s1["pending"], false);
-    assert_eq!(s1["window"], 1_000_000);
-    assert_eq!(s1["native_trigger"], 467_000);
-    assert_eq!(s1["native_setting"], 500_000);
-    assert_eq!(s1["native_source"], "operator");
-    assert!(s1["native_detail"]
+    assert_eq!(r["tokens"], 311_225);
+    assert_eq!(r["provisional"], false);
+    assert_eq!(r["pending"], false);
+    assert_eq!(r["window"], 1_000_000);
+    assert_eq!(r["native_trigger"], 467_000);
+    assert_eq!(r["native_setting"], 500_000);
+    assert_eq!(r["native_source"], "operator");
+    assert!(r["native_detail"]
         .as_str()
         .unwrap()
         .ends_with("/.claude/settings.json"));
-    assert_eq!(s1["threshold"], 300_000);
-    assert_eq!(s1["last_compaction"], serde_json::Value::Null);
-    assert_eq!(s1["state"], "over");
-    assert_eq!(s1["reason"], serde_json::Value::Null);
-    assert_eq!(s1["route"], "in-place");
+    assert_eq!(r["threshold"], 300_000);
+    assert_eq!(r["last_compaction"], serde_json::Value::Null);
+    assert_eq!(r["state"], "over");
+    assert_eq!(r["reason"], serde_json::Value::Null);
+    assert_eq!(r["route"], "in-place");
+}
 
-    let o1 = row("opus-1");
-    assert_eq!(o1["tokens"], 10_486);
-    assert_eq!(o1["provisional"], true);
-    assert_eq!(o1["pending"], true);
-    assert_eq!(o1["last_compaction"]["at"], "2026-09-20T10:05:00.000Z");
-    assert_eq!(o1["last_compaction"]["post_tokens"], 10_486);
+fn assert_opus_1(r: &serde_json::Value) {
+    assert_eq!(r["tokens"], 10_486);
+    assert_eq!(r["provisional"], true);
+    assert_eq!(r["pending"], true);
+    assert_eq!(r["last_compaction"]["at"], "2026-09-20T10:05:00.000Z");
+    assert_eq!(r["last_compaction"]["post_tokens"], 10_486);
+}
 
-    let pi = row("pi-1");
-    assert_eq!(pi["harness"], "pi");
-    assert_eq!(pi["tokens"], serde_json::Value::Null);
-    assert_eq!(pi["pending"], true);
-    assert_eq!(pi["provisional"], false);
-    assert_eq!(pi["last_compaction"]["pre_tokens"], 201_500);
-    assert_eq!(pi["last_compaction"]["trigger"], serde_json::Value::Null);
+fn assert_pi_1(r: &serde_json::Value) {
+    assert_eq!(r["harness"], "pi");
+    assert_eq!(r["tokens"], serde_json::Value::Null);
+    assert_eq!(r["pending"], true);
+    assert_eq!(r["provisional"], false);
+    assert_eq!(r["last_compaction"]["pre_tokens"], 201_500);
+    assert_eq!(r["last_compaction"]["trigger"], serde_json::Value::Null);
+    assert_eq!(r["last_compaction"]["post_tokens"], serde_json::Value::Null);
+    assert_eq!(r["route"], "fresh");
+}
+
+fn assert_sonnet_2(r: &serde_json::Value) {
+    assert_eq!(r["state"], "no-transcript");
+    assert_eq!(r["transcript"], serde_json::Value::Null);
+    assert_eq!(r["tokens"], serde_json::Value::Null);
+    assert_eq!(r["provisional"], serde_json::Value::Null);
+    assert_eq!(r["pending"], serde_json::Value::Null);
+    assert_eq!(r["last_compaction"], serde_json::Value::Null);
+    assert_eq!(r["reason"], "no transcript found");
+}
+
+fn assert_codex(r: &serde_json::Value) {
+    assert_eq!(r["native_setting"], 200_000);
+    assert_eq!(r["native_source"], "fleet");
     assert_eq!(
-        pi["last_compaction"]["post_tokens"],
-        serde_json::Value::Null
-    );
-    assert_eq!(pi["route"], "fresh");
-
-    let s2 = row("sonnet-2");
-    assert_eq!(s2["state"], "no-transcript");
-    assert_eq!(s2["transcript"], serde_json::Value::Null);
-    assert_eq!(s2["tokens"], serde_json::Value::Null);
-    assert_eq!(s2["provisional"], serde_json::Value::Null);
-    assert_eq!(s2["pending"], serde_json::Value::Null);
-    assert_eq!(s2["last_compaction"], serde_json::Value::Null);
-    assert_eq!(s2["reason"], "no transcript found");
-
-    let codex = row("codex-sol-1");
-    assert_eq!(codex["native_setting"], 200_000);
-    assert_eq!(codex["native_source"], "fleet");
-    assert_eq!(
-        codex["native_detail"],
+        r["native_detail"],
         "context-policy windows codex/gpt-6.2-sol"
     );
 }

@@ -418,6 +418,24 @@ fn g63_warning_is_one_line_and_offers_finish_when_done() {
 
 #[test]
 fn g57_compacting_orchestrator_types_its_command_card() {
+    let (h, ledger) = compacting_orchestrator_world();
+    let response = ok(&h, &["compact", "orchestrator"]);
+    assert!(response.contains("scheduled"), "{response}");
+    horch_e2e::harness::wait_for("orchestrator compaction", || {
+        ledger
+            .get("r-orchestrator")
+            .ok()?
+            .history
+            .iter()
+            .any(|e| e.event == "compacted")
+            .then_some(())
+    });
+    let lines = typed_prompts(&h);
+    assert_orchestrator_compact_line(&h, &lines);
+    assert_one_command_card(&lines);
+}
+
+fn compacting_orchestrator_world() -> (Harness, horch_core::execution::records::SessionLedger) {
     use horch_core::execution::records::SessionLedger;
     let mut h = Harness::new("g57-compact").with_git();
     h.set("HORCH_WORKSPACE_ID", "w1");
@@ -506,19 +524,11 @@ fn g57_compacting_orchestrator_types_its_command_card() {
         "# Handoff\nRun slug: resume\nRead ai_docs/plans/resume/decisions.md.\n",
     )
     .unwrap();
-    let response = ok(&h, &["compact", "orchestrator"]);
-    assert!(response.contains("scheduled"), "{response}");
-    horch_e2e::harness::wait_for("orchestrator compaction", || {
-        ledger
-            .get("r-orchestrator")
-            .ok()?
-            .history
-            .iter()
-            .any(|e| e.event == "compacted")
-            .then_some(())
-    });
-    let calls = h.calls_of("herdr");
-    let lines: Vec<_> = calls
+    (h, ledger)
+}
+
+fn typed_prompts(h: &Harness) -> Vec<String> {
+    h.calls_of("herdr")
         .iter()
         .filter_map(|c| c["argv"].as_array())
         .filter(|a| {
@@ -526,7 +536,11 @@ fn g57_compacting_orchestrator_types_its_command_card() {
                 && a.get(1).and_then(|v| v.as_str()) == Some("prompt")
         })
         .filter_map(|a| a.get(3).and_then(|v| v.as_str()))
-        .collect();
+        .map(str::to_string)
+        .collect()
+}
+
+fn assert_orchestrator_compact_line(h: &Harness, lines: &[String]) {
     let compact_lines: Vec<_> = lines
         .iter()
         .filter(|l| l.starts_with("/compact "))
@@ -545,6 +559,9 @@ fn g57_compacting_orchestrator_types_its_command_card() {
             compact_lines[0]
         );
     }
+}
+
+fn assert_one_command_card(lines: &[String]) {
     let cards: Vec<_> = lines
         .iter()
         .filter(|l| l.contains("Command card:"))
