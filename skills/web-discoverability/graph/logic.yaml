@@ -1,0 +1,184 @@
+schema_version: 1
+skill: web-discoverability
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Audit 1 website for AI crawler access, model readability and agent task
+  flows, then return a scorecard, supporting tables and a phased fix plan.
+  The access layer (robots.txt, llms.txt, sitemap) always runs first; crawler
+  policy stays the owner's choice through the orchestrator; agent flows and
+  classic SEO work run only on request; live side effects need consent for 1
+  named run. WebMCP markup is out of scope while no browser ships it.
+triggers:
+  - phrase: "can AI crawlers and language models read my site"
+    when: "a task asks whether AI tools can reach, parse or cite a website"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review robots.txt rules for AI bots"
+    when: "a task asks to check or draft robots.txt groups for AI user agents"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write or check an llms.txt file"
+    when: "a site needs an llms.txt or llms-full.txt drafted or its status checked"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "pages too long for a model context window"
+    when: "a task worries that pages exceed a token budget"
+    depth: 1
+    source: {file: references/token-budget.md, section: Default ceilings}
+  - phrase: "content only visible after JavaScript runs"
+    when: "main content may be missing from the raw HTML"
+    depth: 1
+    source: {file: references/readability-and-schema.md, section: Script-free rendering}
+  - phrase: "schema markup for FAQ, how-to, article or product pages"
+    when: "structured data on eligible pages needs a review"
+    depth: 1
+    source: {file: references/readability-and-schema.md, section: Structured data}
+  - phrase: "let a browser agent finish a booking or checkout flow"
+    when: "the task wants agents to complete tasks on the site"
+    depth: 1
+    source: {file: SKILL.md, section: "5. Browser agent actions (only when the user wants agents to finish tasks)"}
+  - phrase: "technical SEO pass, keyword cannibalisation or hreflang"
+    when: "the task asks for classic search work"
+    depth: 1
+    source: {file: SKILL.md, section: "6. Classic search work (only when the user asks)"}
+  - phrase: "bot challenge or login wall blocks agents"
+    when: "a flow step stops agents at a protection control"
+    depth: 2
+    source: {file: references/agent-actions.md, section: Friction map}
+  - phrase: "did the discoverability fixes work"
+    when: "the owner asks to verify changes after the fix plan"
+    depth: 1
+    source: {file: SKILL.md, section: "8. Verification (when the user asks if the changes worked)"}
+skill_links:
+  - type: composes_with
+    target: landing-page
+    when: ["the audited page is a landing page under construction"]
+    reason: "landing-page builds the page; this skill checks that crawlers, models and agents can reach and read it."
+  - type: composes_with
+    target: web-platform-guides
+    when: ["an agent flow needs browser API or form guidance"]
+    reason: "this skill maps agent task flows; web-platform-guides holds the native form and page-tool guides."
+  - type: composes_with
+    target: web-accessibility-audit
+    when: ["agent task flows fail on unlabeled or script-only forms"]
+    reason: "labelled, keyboard-operable native forms serve both agents and assistive technology; web-accessibility-audit rates the form barriers."
+  - type: composes_with
+    target: writing-for-interfaces
+    when: ["titles, headings or meta descriptions need new wording after the keyword overlap check"]
+    reason: "this skill finds the overlap and the owner page; writing-for-interfaces owns the copy."
+scenes:
+  - id: access-layer
+    type: ACQUIRE
+    goal: "Record crawler access and the summary files before any other advice."
+    entry_conditions: ["the task names a website"]
+    exit_conditions: ["robots.txt, llms.txt, llms-full.txt and sitemap.xml each have a recorded status"]
+    steps:
+      - id: fetch-robots
+        when: "the audit starts"
+        do: "Fetch /robots.txt and classify every known AI user agent."
+        check: "each agent has exactly 1 status, or the fetch failure is recorded and dependent checks are unknown"
+        source: {file: SKILL.md, section: "1. Access and readability layer (always first)"}
+      - id: fetch-summary-files
+        when: "the audit starts"
+        do: "Request /llms-full.txt and /llms.txt and give each a status."
+        check: "each file is present, missing, stale or unknown"
+        source: {file: SKILL.md, section: "1. Access and readability layer (always first)"}
+      - id: fetch-sitemap
+        when: "the audit starts"
+        do: "Fetch /sitemap.xml to build the page inventory."
+        check: "the inventory exists, or the failure is recorded"
+        source: {file: SKILL.md, section: "1. Access and readability layer (always first)"}
+  - id: key-pages
+    type: REASON
+    goal: "Measure and grade the key pages."
+    entry_conditions: ["the access layer is recorded"]
+    exit_conditions: ["each key page has a token count, a rendering check, an outline check and a tier"]
+    steps:
+      - id: get-key-pages
+        when: "the access layer is recorded"
+        do: "Get the key pages from the orchestrator, or propose sitemap candidates for it to confirm."
+        check: "a confirmed key page list exists"
+        needs: [fetch-sitemap]
+        source: {file: SKILL.md, section: "2. Key pages"}
+      - id: measure-pages
+        when: "the key pages are confirmed"
+        do: "Count tokens per page against its ceiling, check script-free rendering and the heading outline, give a tier and review schema markup."
+        check: "each estimated count is marked ~ and each page has a tier"
+        needs: [get-key-pages]
+        source: {file: SKILL.md, section: "2. Key pages"}
+  - id: owner-decisions
+    type: ACT
+    goal: "Draft the crawler rules and the summary file."
+    entry_conditions: ["the access layer is recorded"]
+    exit_conditions: ["a rules draft exists for each decided group, and llms.txt is drafted when it was missing"]
+    steps:
+      - id: crawler-policy
+        when: "the access layer is recorded"
+        do: "Show the allow and block options per crawler group to the orchestrator, then draft rules only for decided groups."
+        check: "no final rules file exists for a group without an owner decision"
+        needs: [fetch-robots]
+        source: {file: SKILL.md, section: "3. Crawler policy decision"}
+      - id: draft-llms
+        when: "llms.txt is missing and the important pages are named"
+        do: "Draft llms.txt with the layout of references/llms-summary.md."
+        check: "the draft uses only facts from the named pages"
+        needs: [fetch-summary-files]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "4. Summary file draft"}
+  - id: agent-flows
+    type: ACT
+    goal: "Map agent task flows and their friction."
+    entry_conditions: ["the task wants agents to finish tasks on the site"]
+    exit_conditions: ["each flow has a row in the flow table and the friction map"]
+    steps:
+      - id: map-flows
+        when: "the task wants agents to finish tasks on the site"
+        do: "Map the high-value flows, plan safe tests with consent, check native labelled forms and map friction without removing controls."
+        check: "no live side effect runs without consent for that named run"
+        needs: [measure-pages]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "5. Browser agent actions (only when the user wants agents to finish tasks)"}
+  - id: classic-search
+    type: ACT
+    goal: "Do classic search work on request."
+    entry_conditions: ["the task asks for SEO work"]
+    exit_conditions: ["the keyword overlap check ran before any title, heading or description change"]
+    steps:
+      - id: seo-pass
+        when: "the task asks for SEO work"
+        do: "Run the keyword overlap check first, then the on-page checklist and the language tag review."
+        check: "each query has 1 owner page"
+        needs: [measure-pages]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "6. Classic search work (only when the user asks)"}
+  - id: report
+    type: FINALIZE
+    goal: "Deliver the scorecard and the fix plan."
+    entry_conditions: ["the in-scope steps are done"]
+    exit_conditions: ["the scorecard, score line and phased fix plan are written"]
+    steps:
+      - id: write-scorecard
+        when: "the in-scope steps are done"
+        do: "Fill the scorecard and score line, then write the fix plan in phases ending with a scorecard rerun."
+        check: "every finding names its fix target"
+        needs: [measure-pages, crawler-policy]
+        source: {file: SKILL.md, section: "7. Scorecard and fix plan"}
+  - id: verify-changes
+    type: VERIFY
+    goal: "Check that the owner's changes worked."
+    entry_conditions: ["the owner asks whether the changes worked"]
+    exit_conditions: ["the public files are fetched again and each offered check ran only after the orchestrator agreed"]
+    steps:
+      - id: refetch
+        when: "the owner asks whether the changes worked"
+        do: "Fetch robots.txt, llms.txt, llms-full.txt, the sitemap and the changed pages again."
+        check: "each file has a new status"
+        needs: [write-scorecard]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "8. Verification (when the user asks if the changes worked)"}
+findings: []

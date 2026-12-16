@@ -1,0 +1,165 @@
+schema_version: 1
+skill: web-accessibility-audit
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Review front-end code against WCAG 2.2 levels A and AA, rate each barrier
+  HIGH, MEDIUM or LOW, and end with Block or Approve; fix code only when the
+  orchestrator authorizes it. The review reads every file in scope across 9
+  areas, runs a bundled offline markup checker with 16 rules, separates
+  findings from recommendations, marks every rendered check Not verified
+  without an approved browser tool, and writes 1 table row per root cause.
+triggers:
+  - phrase: "accessibility review of front-end code"
+    when: "a task asks to audit HTML, JSX, TSX, Vue, Svelte or CSS for WCAG 2.2 A or AA barriers"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "keyboard, focus ring or tab order problem"
+    when: "a ticket reports focus that cannot be seen, a wrong tab order or a mouse-only control"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "missing control name, ARIA misuse or unlabeled field"
+    when: "a ticket names a control with no accessible name, wrong ARIA or a field without a label"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fix accessibility findings"
+    when: "the orchestrator authorizes code changes after a review"
+    depth: 1
+    source: {file: SKILL.md, section: "9. Fix (only on request)"}
+  - phrase: "run the offline accessibility markup checker"
+    when: "the scope has markup, component or style files to scan"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Run the local checker"}
+  - phrase: "small touch target or 2.5.8 exception"
+    when: "a target is under 24 CSS px and the spacing or another exception may apply"
+    depth: 2
+    source: {file: references/review-rules.md, section: "6. Targets and pointer gestures"}
+  - phrase: "screen reader does not announce a toast or status"
+    when: "dynamic content changes while focus stays put"
+    depth: 2
+    source: {file: references/review-rules.md, section: "4. Announcements of dynamic content"}
+  - phrase: "modal dialog focus trap and return"
+    when: "a dialog opens or closes and focus handling is in question"
+    depth: 2
+    source: {file: references/review-rules.md, section: "Modal dialogs"}
+  - phrase: "reduced motion, zoom or reflow at 320 CSS px"
+    when: "animation ignores prefers-reduced-motion or content breaks at 200% text or narrow width"
+    depth: 2
+    source: {file: references/review-rules.md, section: ["7. Motion, flashing and timing", "8. Zoom and reflow"]}
+  - phrase: "manual keyboard and screen-reader session"
+    when: "the orchestrator approved a browser tool for the review"
+    depth: 2
+    source: {file: references/review-rules.md, section: "Manual keyboard and screen-reader session"}
+skill_links:
+  - type: composes_with
+    target: web-platform-guides
+    when: ["the fix needs a native HTML, CSS or browser API pattern"]
+    reason: "this skill finds and rates the barrier; web-platform-guides holds the native implementation guides for dialogs, forms and error announcements."
+  - type: composes_with
+    target: ui-taste
+    when: ["a failure needs a palette, type scale or spacing decision"]
+    reason: "this skill reports such failures as outside its scope; ui-taste decides the look."
+  - type: composes_with
+    target: writing-for-interfaces
+    when: ["labels, error text or button text need new wording"]
+    reason: "this skill finds unclear names and errors; writing-for-interfaces owns interface copy."
+  - type: composes_with
+    target: ui-prop-tester
+    when: ["a rendered keyboard or focus check must run in a browser"]
+    reason: "this skill marks rendered checks Not verified without a browser tool; ui-prop-tester exercises the live UI."
+  - type: similar_to
+    target: swiftui-accessibility-auditor
+    reason: "both audit accessibility; swiftui-accessibility-auditor covers SwiftUI code and this skill covers web front-end code."
+scenes:
+  - id: scope
+    type: PREPARE
+    goal: "Fix the files in scope and the mode."
+    entry_conditions: ["a task asks for an accessibility review or fix"]
+    exit_conditions: ["the readable files in scope and the mode (review or fix) are known, or the orchestrator is asked for a scope"]
+    steps:
+      - id: fix-scope
+        when: "the task starts"
+        do: "List the files, components or pages the request covers and choose review or fix mode."
+        check: "at least 1 file in scope is readable, or the orchestrator is asked for a usable scope and no report is written"
+        source: {file: SKILL.md, section: "1. Fix the scope"}
+  - id: inspect
+    type: ACQUIRE
+    goal: "Collect candidate barriers from the code and the checker."
+    entry_conditions: ["the scope is fixed"]
+    exit_conditions: ["every file in scope is read and the checker hits are confirmed or dismissed"]
+    steps:
+      - id: read-code
+        when: "the scope is fixed"
+        do: "Read every file in scope, with its style sheets, through the 9 areas of references/review-rules.md."
+        check: "each area has a note, even when it has no candidate"
+        needs: [fix-scope]
+        source: {file: SKILL.md, section: "2. Read the code"}
+      - id: run-checker
+        when: "the scope holds markup, component or style files"
+        do: "Copy the first python block of references/script-markup-check.md to a temp file and run it with python3 -I on the scope."
+        check: "each hit is confirmed in the code, and each NOT CHECKED file is named in the report"
+        needs: [fix-scope]
+        source: {file: SKILL.md, section: "3. Run the local checker"}
+  - id: judge
+    type: REASON
+    goal: "Turn candidates into rated findings and recommendations."
+    entry_conditions: ["candidates are collected"]
+    exit_conditions: ["each finding cites an A or AA criterion or a blocked task and has 1 severity"]
+    steps:
+      - id: classify
+        when: "candidates are collected"
+        do: "Make a candidate a finding only when it fails an A or AA criterion or blocks a real task; make the rest recommendations."
+        check: "no recommendation is rated HIGH"
+        needs: [read-code, run-checker]
+        source: {file: SKILL.md, section: "4. Classify"}
+      - id: rate
+        when: "a finding exists"
+        do: "Rate each finding HIGH, MEDIUM or LOW, with the fixed HIGH cases."
+        check: "each finding has exactly 1 severity"
+        needs: [classify]
+        source: {file: SKILL.md, section: "5. Rate severity"}
+  - id: confirm
+    type: VERIFY
+    goal: "Verify what source can show and mark the rest."
+    entry_conditions: ["findings are rated"]
+    exit_conditions: ["each check is done or marked Not verified, and the final-pass list is searched"]
+    steps:
+      - id: verify-checks
+        when: "findings are rated"
+        do: "Check labels, reduced motion, focus styles, key handlers and names from source; run the browser checks only with an approved browser tool."
+        check: "every rendered check without a tool is marked Not verified"
+        needs: [rate]
+        source: {file: SKILL.md, section: "6. Verify"}
+      - id: final-pass
+        when: "the checks are done"
+        do: "Search the scope for each pattern of the final-pass list and add new hits."
+        check: "each pattern of the list was searched"
+        needs: [verify-checks]
+        source: {file: SKILL.md, section: "7. Final pass"}
+  - id: report
+    type: FINALIZE
+    goal: "Write the report and the verdict."
+    entry_conditions: ["the final pass is done"]
+    exit_conditions: ["the report follows references/report-format.md and ends with Block or Approve"]
+    steps:
+      - id: write-report
+        when: "the final pass is done"
+        do: "Write 1 section per principle, 1 row per root cause, then recommendations, verification and the verdict."
+        check: "the verdict is Block while any HIGH finding is open, else Approve"
+        needs: [final-pass]
+        source: {file: SKILL.md, section: "8. Write the report"}
+  - id: fix
+    type: ACT
+    goal: "Fix findings inside the authorized scope."
+    entry_conditions: ["the orchestrator authorized fixes"]
+    exit_conditions: ["the changed files pass the checker again and the report and verdict are updated"]
+    steps:
+      - id: apply-fixes
+        when: "the orchestrator authorized fixes"
+        do: "Edit only files in scope, in the project's own styling system, then rerun the checker and update the report."
+        check: "the checker rerun is clean for the fixed rules, and the verdict is updated"
+        needs: [write-report]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "9. Fix (only on request)"}
+findings: []
