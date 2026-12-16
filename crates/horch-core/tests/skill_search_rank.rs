@@ -386,7 +386,11 @@ fn fu_b14_the_real_fixture_holds_101_labelled_tasks_51_to_tune_and_50_held_out()
 fn fu_b15_specialist_category_membership_meets_085_on_the_held_out_tasks() {
     let tuning = selection(&real_split(false));
     let holdout = selection(&real_split(true));
-    let report = format!("{} | {}", shown("tuning", tuning), shown("holdout", holdout));
+    let report = format!(
+        "{} | {}",
+        shown("tuning", tuning),
+        shown("holdout", holdout)
+    );
     assert!(
         holdout.membership() >= MIN_CATEGORY_MEMBERSHIP,
         "{report}: specialist category membership below {MIN_CATEGORY_MEMBERSHIP}"
