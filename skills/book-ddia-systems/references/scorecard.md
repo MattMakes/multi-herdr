@@ -65,6 +65,6 @@ About 3 passes, so a score near 4. Fixes:
 
 - Look up and record the engine's actual default isolation level.
 - The count-then-insert seat check is exposed to write skew: two bookings can both see a free seat. Guard it with a unique constraint on (event, seat) or lock the rows that the check reads.
-- Measure p99 latency on successful calls and set each timeout near double that figure (an unsourced rule of thumb).
+- Measure latency on successful calls, agree how long a failed call may take to be detected, and set each timeout above the healthy tail and inside that budget.
 - Write a failover drill plan (stopped primary, expected promotion, damage limit, stop condition, staging first, named owner approves).
 - Write down why SQL with async followers was chosen over the alternatives.

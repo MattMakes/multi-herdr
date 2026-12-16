@@ -10,7 +10,7 @@
 
 - Hardware: largely random and independent of each other.
 - Software: one bug usually strikes all nodes simultaneously, which makes them more dangerous.
-- People: configuration mistakes cause most outages. Counter them with safe defaults, config validation, dry runs, quick rollback and blameless post-incident reviews.
+- People: configuration mistakes can take a whole service down. Counter them with safe defaults, config validation, dry runs, quick rollback and blameless post-incident reviews.
 
 ## Detecting dead nodes
 
@@ -18,7 +18,7 @@ Detection uses timeouts and heartbeats.
 
 - A timeout that is too short marks slow but healthy nodes as dead and triggers needless failovers.
 - A timeout that is too long keeps routing requests to nodes that are gone.
-- Set it from data: measure p99 latency of healthy responses, then use about 2 x p99 (an unsourced rule of thumb), or p99 plus a fixed margin. An adaptive (phi accrual style) detector is another option.
+- Set it from a measured failure-detection budget: agree how long a dead node may keep receiving requests, measure heartbeat delay on healthy nodes (including pauses and peak load), and pick a timeout above that delay and inside the budget. If no value fits both, report it. An adaptive (phi accrual style) detector is another option.
 
 ## Safety and liveness
 
