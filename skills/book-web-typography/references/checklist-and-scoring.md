@@ -16,15 +16,28 @@ Each item is pass, fail or unverified. The score is the number of passes.
 | # | Item | Passes when |
 |---|---|---|
 | 1 | Body size | Body copy is 16px (1rem) or larger. |
-| 2 | Measure | Lines of body text stay under 75 characters, for example a `max-width` in `ch`. |
+| 2 | Measure | Rendered body lines hold at most 75 characters, counted with real copy in each target script. |
 | 3 | Body leading | `line-height` on body copy is 1.4 or more. |
 | 4 | Level contrast | Each type level is clearly different from its neighbor (size, weight or color). |
 | 5 | Real-world test | The type was checked at its real sizes on real screens. |
 | 6 | Font bytes | All font files together weigh less than 200 KB. |
-| 7 | Fallback | Every `font-family` stack ends with local fonts, then a generic keyword. |
-| 8 | Zoom | The page still works when zoomed to 200%. |
+| 7 | Fallback | Every web-font stack ends with local fonts, then a generic keyword; `system-ui` alone passes. |
+| 8 | Zoom | Text reaches 200% size with no lost content or function. |
 | 9 | Heading orphans | No heading ends with one lonely word on its last line. |
-| 10 | Links | Links look different from plain text, not by color alone if possible. |
+| 10 | Links | Links in text differ by more than color, or have 3:1 contrast with the text around them plus a non-color cue on hover and focus. |
+
+## Blockers
+
+Check these 3 beside the items, with evidence:
+
+- text contrast is at least 4.5:1, or 3:1 for large text (about 24 px regular
+  or 19 px bold);
+- item 8 passes;
+- content reflows at 320 CSS px wide without two-way scrolling, except where
+  two-dimensional layout is needed.
+
+A failed blocker caps the score at 3 and its fix goes first. An unverified
+blocker caps the score at 8.
 
 ### Unverified items
 
@@ -56,11 +69,13 @@ Unverified:
 
 Passing:
 - <item list>
+
+Blockers: <failed or unverified ones>, or none
 ```
 
 Every review gives the current score and names every failing item. Put
-fixes in priority order: body size, measure and leading first, because
-they change every paragraph.
+fixes in priority order: blockers, then body size, measure and leading,
+because they change every paragraph.
 
 ## Worked example: weak blog stylesheet
 
@@ -70,7 +85,7 @@ weight files, 90 KB apiece.
 
 - Item 1 fails: 14px is below 16px. Fix: 18px body for a reading site.
 - Item 2 fails: a 1400px column at 14px holds far more than 75 characters.
-  Fix: `max-width: 65ch` on the text column.
+  Fix: start with `max-width: 65ch`, then count the rendered characters.
 - Item 3 fails: 1.2 is cramped for prose. Fix: `line-height: 1.6`.
 - Item 6 fails: 4 x 90 KB is 360 KB. Fix: one variable WOFF2 file that
   covers the weights in use, subset to the needed characters.
@@ -78,6 +93,7 @@ weight files, 90 KB apiece.
   face and a generic family.
 - Items 4, 5, 8, 9 and 10 are unverified: the description says nothing
   about heading styles, device tests, zoom, heading wraps or link styling.
+- Blockers: contrast, zoom and reflow are unverified.
 
 Score: 0/10, with 5 failures and 5 unverified items. That is in the
 3-or-less band.

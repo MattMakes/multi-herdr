@@ -35,16 +35,16 @@ files.
 
 | Value | Use |
 |---|---|
-| `swap` | Body copy. Fallback text appears at once and swaps when the font arrives. |
-| `block` | Display text where a visible swap would jar. Keep the block short. |
+| `swap` | The default for body and headings. Fallback text appears at once and swaps when the font arrives. |
+| `block` | Only where fallback glyphs would be meaningless, as in an icon font. It hides text while loading and can still swap later. |
 | `fallback` | A speed compromise: short block, short swap window, then the fallback stays. |
 | `optional` | The strongest speed compromise: the font is used only if it is ready almost at once. |
 | `auto` | Avoid. It leaves the choice to the browser, which often hides text. |
 
 ## Fallback stacks
 
-- End every stack with local fonts, then a generic keyword (`serif`,
-  `sans-serif`, `monospace`, `system-ui`).
+- End every web-font stack with local fonts, then a generic keyword
+  (`serif`, `sans-serif`, `monospace`, `system-ui`).
 - Prefer installed fallbacks whose metrics are close to the custom face.
 - Adjust a `local()` fallback face with these descriptors:
   - `size-adjust`
@@ -52,9 +52,9 @@ files.
   - `ascent-override`
   - `descent-override`
 
-  The fallback then takes the same space as the custom face, and the page
-  does not shift on swap.
-- `system-ui` alone is a zero-download option.
+  They reduce the shift on swap. Glyph widths and line wraps can still
+  differ, so measure the layout shift.
+- A stack of `system-ui` alone is valid and downloads nothing.
 
 ```css
 @font-face {
@@ -90,5 +90,5 @@ before the type appears. Plan:
 2. Preload the 2 or 3 files visible on first paint.
 3. Convert every file to WOFF2.
 4. Subset to the characters the page uses.
-5. Add a metric-matched local fallback with the override descriptors, so
-   the swap does not move the layout.
+5. Add a metric-matched local fallback with the override descriptors, then
+   measure the layout shift that remains.

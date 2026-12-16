@@ -19,8 +19,9 @@ maximum text size for a wide screen width. Then:
 1. slope = (large size - small size) / (large viewport - small viewport)
 2. `vw` part = slope x 100
 3. intercept = small size - slope x small viewport
-4. `rem` part = intercept / 16
-5. Write `clamp(small rem, intercept rem + slope vw, large rem)`.
+4. `rem` part = intercept / 16, which assumes the 16px reference size
+5. Write `clamp(small rem, vw part + rem part, large rem)`, with each size
+   divided by 16.
 
 ### Worked case: 16px at 360px, 20px at 1280px
 
@@ -40,7 +41,15 @@ Check: at 360px the middle term is 14.435 + 1.565 = 16px. At 1280px it is
 14.435 + 5.565 = 20px. Outside that range, the 1rem floor and 1.25rem
 ceiling hold.
 
-The same method works for fluid padding and margins.
+## Check text resizing
+
+Zoom narrows the viewport, so the `vw` part shrinks while you zoom. From a
+1280px window, the case above renders at about 34.4px at 200% page zoom, not
+40px. Test each fluid size in a browser: it must reach twice its 100% size
+with the zoom controls at every width you support. When it cannot, set `rem`
+sizes and change them at breakpoints.
+
+The `clamp` method also works for fluid padding and margins.
 
 ## Breakpoints and order
 

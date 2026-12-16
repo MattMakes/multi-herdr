@@ -4,7 +4,7 @@
 
 | Feature | Where |
 |---|---|
-| Standard ligatures | On for prose. Off for code, where every character must stay separate. |
+| Standard ligatures | On for prose. In code, turn off only the optional ones that merge characters; never disable shaping a script needs. |
 | Old-style figures | Running text, where numbers sit among lowercase letters. |
 | Tabular lining figures | Tables, prices, quantities: digits of equal width line up in columns. |
 | Small caps | Acronyms, with the real small-cap glyphs of the font. |
@@ -12,7 +12,10 @@
 
 Prefer `font-variant-*` properties where one exists. Use
 `font-feature-settings` only for a feature with no high-level property.
-Wrap feature use in a `@supports` query.
+A `@supports` query shows only that the browser reads a property, not that
+the font has the glyphs. Check the font's feature list (`smcp` and `c2sc` for
+all small caps). Where real small caps are required, disable synthesis, or
+the browser may fake them.
 
 ```css
 p {
@@ -21,7 +24,7 @@ p {
 }
 
 code, pre {
-  font-variant-ligatures: none;
+  font-variant-ligatures: no-common-ligatures no-contextual;
 }
 
 table {
@@ -30,12 +33,11 @@ table {
 
 abbr {
   font-variant-caps: all-small-caps;
+  font-synthesis-small-caps: none;
 }
 
-@supports (font-variant-numeric: diagonal-fractions) {
-  .amount {
-    font-variant-numeric: diagonal-fractions;
-  }
+.amount {
+  font-variant-numeric: diagonal-fractions;
 }
 ```
 

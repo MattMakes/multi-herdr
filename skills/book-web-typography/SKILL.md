@@ -37,7 +37,8 @@ Pick the outputs that fit the request:
    - Review a page: run the 10-item checklist in
      `references/checklist-and-scoring.md`. Report the score, each failing
      item and its fix. Mark an item `unverified` when you cannot see the fact
-     it needs. An unverified item never counts as a pass.
+     it needs. An unverified item never counts as a pass. Apply its blockers:
+     text contrast, text resize and reflow.
    - Choose a face: start from what the text must do and the voice of the
      content, not from fashion. Confirm that every weight and italic you
      need ships in the family. See `references/choosing-faces.md`.
@@ -63,12 +64,14 @@ Pick the outputs that fit the request:
 ## Hard rules
 
 - Never propose more than 2 typefaces unless the user gives a clear reason.
-  If the user asks for 3 or more, explain the risk and offer 1 or 2.
+  If the user asks for 3 or more, explain the risk and offer 1 or 2. Fallback
+  fonts that only supply missing glyphs do not count.
 - Every review states the score now and lists every failing item.
 - A high-contrast face (hairline thin strokes) goes on large display text
   only. Its thin strokes vanish at body sizes.
 - Body copy stays at 16px or larger. On phones keep it at 17 to 18px.
-- Every font stack ends with local fonts, then a generic family keyword.
+- Every web-font stack ends with local fonts, then a generic family keyword.
+  `system-ui` alone is a valid stack.
 - Never use small or faint text to hide a fee, a disclaimer or an opt-out.
 - Name books by title, author and publisher in plain text, with no link.
 - General interface design, beyond type, is a separate topic: use `ui-taste`

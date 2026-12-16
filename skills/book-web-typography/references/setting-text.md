@@ -4,9 +4,10 @@
 
 Use this to explain reading fatigue to the user.
 
-- Eyes do not glide along a line. They jump in short hops of about 7 to 9
-  characters and stop briefly to take in words.
-- Practiced readers recognize the outline of a whole word, not each letter.
+- Eyes do not glide along a line. They jump in short hops and stop briefly.
+  Hop length varies with the script, the text and the reader.
+- Readers recognize the letters of a word in parallel. Choose faces whose
+  letters are easy to tell apart, not for distinct word shapes.
 - **Legibility** is whether letters can be told apart. It belongs to the
   typeface.
 - **Readability** is whether a person can keep reading for an hour without
@@ -19,7 +20,7 @@ Use this to explain reading fatigue to the user.
 | Setting | Value |
 |---|---|
 | Size | 16px minimum. About 18px for reading-heavy pages and on phones. |
-| Measure | Lines between 45 and 75 characters long, with 65 as the target. Limit them with a `ch`-based `max-width`. |
+| Measure | Lines between 45 and 75 characters long, with 65 as the target. Start with a `ch`-based `max-width` (`ch` is the width of "0", not a character count), then count rendered copy in each target script. |
 | Leading, body | 1.4 to 1.8. Longer lines need the upper end. |
 | Leading, interface text | 1.3-1.4. |
 | Leading, headings | 1.1-1.25. |

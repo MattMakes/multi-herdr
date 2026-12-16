@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-web-typography
-source_digest: "sha256:9ebeec1412d3163b467bfe3d693680a08c8366805369b1fa2ede730a767d88e2"
+source_digest: "sha256:2fc5388a741d07cd010ef658db43547158bb2eb86869bbda02f4a2083356fdbb"
 kind: workflow
 category: design
 intent: >-
@@ -82,16 +82,16 @@ scenes:
     steps:
       - id: review-page
         when: "only if a review is asked"
-        do: "Run the 10-item checklist, mark an item unverified when its fact is not visible, and report the score, each failing item and its fix."
-        check: "every item is pass, fail or unverified, and no unverified item counts as a pass"
+        do: "Run the 10-item checklist, mark an item unverified when its fact is not visible, apply the contrast, resize and reflow blockers, and report the score, each failing item and its fix."
+        check: "every item is pass, fail or unverified, no unverified item counts as a pass, and the score respects the blocker caps"
         needs: [sort-text-by-job]
         optional: true
         report_skip_reason: true
         source: {file: references/checklist-and-scoring.md, section: [The 10 items, Report format]}
       - id: choose-faces
         when: "only if a face or a pair is asked"
-        do: "Pick from what the text must do, at most 2 faces, body face first, and confirm the weights and italics ship."
-        check: "each face has a job and a reason, and there are at most 2"
+        do: "Pick from what the text must do, body face first, at most 2 faces unless the user gives a clear reason, and confirm the weights and italics ship."
+        check: "each face has a job and a reason, and any face past 2 has the user's reason"
         needs: [sort-text-by-job]
         optional: true
         report_skip_reason: true
