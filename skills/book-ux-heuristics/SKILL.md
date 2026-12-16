@@ -7,8 +7,10 @@ description: Use when a page, a multi-step journey or an app needs a usability r
 
 Our own skills and the project's rules win when this book says something else.
 
-This skill is advice in text form. It runs no program, opens no file apart from
-its own references, and uses no network.
+This skill is advice in text form. Inspect the evidence the task provides:
+screenshots, descriptions, markup, code or a running product. Change nothing in
+it. A check that needs a scanner, a screen reader or a live session that you
+cannot run is `not checked`, never passed.
 
 ## Before you score
 
@@ -24,7 +26,7 @@ its own references, and uses no network.
 
 ## Workflow
 
-1. **Quick pass.** Answer the 10 yes/no questions in
+1. **Quick pass.** Answer the 10 questions in
    `references/quick-diagnostic.md`. Each "no" becomes at least 1 problem.
 2. **Self-evidence and wording.** Look for anything that forces a reader to
    decode it. See `references/self-evidence-and-orientation.md`.
@@ -33,8 +35,10 @@ its own references, and uses no network.
    `references/nielsen-heuristics.md`, about 5 checks each.
 5. **Deceptive design.** Always run `references/deceptive-design.md` on
    sign-up, plan, payment, consent, data-sharing and cancellation journeys.
-6. **Accessibility baseline** when asked, or when the quick pass shows a
-   barrier: `references/accessibility.md`.
+6. **Accessibility.** Always check essential access on core flows: keyboard
+   operation, visible focus, programmatic names and errors in text. Run the
+   whole baseline in `references/accessibility.md` when asked, or when a
+   barrier shows.
 7. **Localization** for products aimed at more than one language or market:
    `references/localization.md`.
 8. **Rate and score.** Give each problem 1 severity and compute the score with
@@ -50,26 +54,28 @@ its own references, and uses no network.
 | 1 | Small cosmetic irritation | Fix when there is time |
 | 2 | Slows people or annoys them | Plan a fix |
 | 3 | Many people fail the task | Fix soon |
-| 4 | Nobody can finish the task | Fix now |
+| 4 | Nobody, or a whole affected group, can finish the task | Fix now |
 
 Pick the level from 3 factors: how many people meet it, how much damage it
 does to them, and whether it is a one-off hurdle or a cost on every visit.
-Every problem gets exactly 1 level.
+Rate a blocker by the group it shuts out, such as screen reader users, however
+small. Every problem gets exactly 1 level.
 
 ## Score (summary)
 
-Start at 10. For each failed quick-pass question, deduct roughly 2 when the
-worst problem behind it is level 3 or higher, and roughly 1 when it is level 1
-or 2. Then apply the caps: an open level 4 problem holds the score at 5 or
-lower; an open level 3 problem holds it at 8 or lower. So a 9 or a 10 is
-impossible while any level 3 or 4 problem remains. Details and bands:
+Start at 10. For each broken rule with a confirmed problem, from any pass,
+deduct 2 when its worst problem is level 3 or 4 and 1 when it is level 1 or 2.
+Floor at 0. Then apply the caps: an open level 4 problem holds the score at 5
+or lower; an open level 3 problem, or an unknown quick-pass question or
+essential access check, holds it at 8 or lower. Details and bands:
 `references/severity-and-score.md`.
 
 ## Report format
 
 Every review states all 3 parts, in this order:
 
-1. **Score now: N/10**, with 1 sentence on why.
+1. **Score now: N/10**, with 1 sentence on why, and every unknown or
+   unchecked item.
 2. **Worst problems first.** Level 4, then level 3. For each: where it occurs,
    the rule it breaks, its level, and a specific fix.
 3. **Path to 10.** The concrete change list that lifts the score to 10. Put

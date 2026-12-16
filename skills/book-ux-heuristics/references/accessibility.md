@@ -1,21 +1,31 @@
 # Accessibility baseline: WCAG 2.1 AA
 
-The target is conformance with W3C WCAG 2.1, level AA. Check at least:
+The target is W3C WCAG 2.1, level AA. These checks are a sample of its
+criteria, so passing them cannot establish conformance. Mark each pass, fail
+or not checked. Numbers are success criteria.
 
-- Images have text alternatives (decorative images have empty alt text).
-- Contrast: at least 4.5:1 for normal text; at least 3:1 for large text
-  (about 24 px regular or 19 px bold) and for interface parts such as input
-  borders, icons and focus rings.
-- The keyboard focus is always visible.
-- Everything works by keyboard alone, and focus never gets stuck.
-- A skip link leads past repeated navigation to the main content.
-- Each page has a descriptive title.
-- Every form field has a label that is programmatically tied to it.
-- Colour is never the only carrier of meaning (add text, icons or patterns).
-- The page language is declared.
-- Link text makes sense out of context.
-- The layout still works at 200% zoom and in a 320 px wide viewport.
-- Tap areas measure 44 x 44 px or more.
+- Images have text alternatives; decorative images have empty alt (1.1.1).
+- Text contrast is at least 4.5:1, or 3:1 for large text (about 24 px regular
+  or 19 px bold). Inactive, decorative and logo text is exempt (1.4.3).
+- Controls, their states and needed graphics have 3:1 contrast. Inactive
+  controls and unmodified browser styles are exempt (1.4.11).
+- The keyboard focus is visible (2.4.7).
+- Everything works by keyboard alone, and focus never gets stuck (2.1.1,
+  2.1.2).
+- Repeated blocks can be bypassed, by a skip link, headings or landmarks
+  (2.4.1).
+- Each page has a descriptive title (2.4.2).
+- Every form field has a label tied to it in code, and every control has a
+  name and role (1.3.1, 3.3.2, 4.1.2).
+- Colour is never the only carrier of meaning (1.4.1).
+- The page language is declared (3.1.1).
+- Link purpose is clear from its text, or with its sentence, list item or
+  table cell (2.4.4).
+- Text resizes to 200% without loss, and content reflows at 320 CSS px wide,
+  except where two-dimensional layout is needed (1.4.4, 1.4.10).
+
+Targets of 44 x 44 CSS px are level AAA (2.5.5): advise them, but do not fail
+an AA page for them.
 
 ## Contrast arithmetic
 
@@ -31,4 +41,5 @@ lightest neutral grey that passes. `#595959` gives about 7:1 for more margin.
 
 Start with an automated scanner for a fast first pass. Such tools catch only a
 minority of issues. Always add manual checks: keyboard-only use, a screen
-reader, zoom, and a colour-blindness simulation.
+reader, zoom, and a colour-blindness simulation. A check that you cannot run is
+not checked.

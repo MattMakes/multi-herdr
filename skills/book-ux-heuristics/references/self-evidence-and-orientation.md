@@ -25,8 +25,10 @@ Cut words that nobody reads:
 
 Shrink long messages to the issue plus the way to fix it.
 Before: "Unfortunately, it appears that something may have gone wrong while
-we were processing your request. Please try again later." After: "Payment
-failed: your card was declined. Try another card."
+we were processing your request. Please try again later." After, when the
+decline is confirmed: "Payment failed: your card was declined. Try another
+card." When the payment status is unknown: "We cannot confirm your payment.
+Check your orders before you pay again."
 
 ## Trunk test
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-ux-heuristics
-source_digest: "sha256:82eb63a804617695d55078eed4f9f7ac14768e2a5f01a5c13c65aec8d6fd84b6"
+source_digest: "sha256:52bd2d913b0f24250861af3abbd995121cbb1736106ac2b215c0e01c35aa2077"
 kind: workflow
 category: design
 intent: >-
@@ -80,8 +80,8 @@ scenes:
     steps:
       - id: quick-pass
         when: "the users are known"
-        do: "Answer the 10 yes or no questions of the quick diagnostic; each no becomes at least 1 problem."
-        check: "all 10 answers are recorded"
+        do: "Answer the 10 questions of the quick diagnostic with yes, no, unknown or n/a; each no becomes at least 1 problem."
+        check: "all 10 answers are recorded and each yes names its evidence"
         needs: [know-users]
         source: {file: references/quick-diagnostic.md}
       - id: self-evidence
@@ -107,12 +107,10 @@ scenes:
         report_skip_reason: true
         source: {file: references/deceptive-design.md}
       - id: accessibility-pass
-        when: "only if the task asks for it or the quick pass shows a barrier"
-        do: "Run the WCAG 2.1 AA baseline."
-        check: "each baseline item is pass, fail or not checked"
+        when: "the quick pass is done"
+        do: "Check essential access on core flows; run the whole WCAG 2.1 AA baseline when asked or when a barrier shows."
+        check: "each checked item is pass, fail or not checked"
         needs: [quick-pass]
-        optional: true
-        report_skip_reason: true
         source: {file: references/accessibility.md}
       - id: localization-pass
         when: "only if the product targets more than 1 language or market"
@@ -124,8 +122,8 @@ scenes:
         source: {file: references/localization.md}
       - id: rate-and-score
         when: "the checks are done"
-        do: "Give each problem 1 level from 0 to 4, deduct per failed quick-pass question, and apply the caps for open level 3 and 4 problems."
-        check: "each problem has exactly 1 level and the score respects the caps"
+        do: "Give each problem 1 level from 0 to 4, deduct per broken rule across all applicable passes, floor at 0, then apply the caps."
+        check: "each problem has exactly 1 level and the score equals the weights and caps"
         needs: [self-evidence]
         source: {file: references/severity-and-score.md, section: [Severity levels, Computing the score]}
   - id: act
@@ -149,7 +147,7 @@ scenes:
       - id: check-caps
         when: "the report is written"
         do: "Compare the score with the open problems and the parts not assessed."
-        check: "the score is 5 or lower with an open level 4, 8 or lower with an open level 3, and each part not assessed is named"
+        check: "the score is 5 or lower with an open level 4, 8 or lower with an open level 3 or an unknown quick-pass or essential access item, and each part not assessed is named"
         needs: [write-report]
         source: {file: SKILL.md, section: Score (summary)}
   - id: finalize

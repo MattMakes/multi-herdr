@@ -22,6 +22,9 @@ Do the inspection first, so user tests are not spent on obvious faults.
 
 ## Reading the signals
 
-- A wrong click: the label is confusing.
-- A pause: the choice is unclear.
-- An immediate jump to search: the navigation is weak.
+Each signal is a hypothesis. Confirm it with more observation or a follow-up
+question, since a pause can be reading or an interruption.
+
+- A wrong click: the label may confuse.
+- A pause: the choice may be unclear.
+- An immediate jump to search: the navigation may be weak.
