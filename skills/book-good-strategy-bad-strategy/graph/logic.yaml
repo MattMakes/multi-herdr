@@ -1,0 +1,151 @@
+schema_version: 1
+skill: book-good-strategy-bad-strategy
+source_digest: "sha256:TBD"
+kind: workflow
+intent: >-
+  Build or audit a business strategy as a kernel of 1 diagnosis, 1 guiding
+  policy and coherent funded actions. It also scores a plan with 8 checks
+  mapped to a fixed band, tests text for the 4 marks of bad strategy, picks
+  sources of power such as leverage, proximate objectives and weakest links,
+  and writes shift briefs for an industry change or a stuck incumbent.
+triggers:
+  - phrase: "is this plan a real strategy or just a list of targets"
+    when: "someone asks whether a company, product or team plan is a strategy"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "grade our strategy doc"
+    when: "a strategy document or slide section needs a score or an audit"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "draft a diagnosis, guiding policy and coherent actions"
+    when: "a team needs a new strategy kernel written"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "score this plan from 0 to 10"
+    when: "the requester wants a numeric strategy score"
+    depth: 1
+    source: {file: references/scoring.md, section: The 8 checks}
+  - phrase: "our strategy is fluff and goals"
+    when: "the text may hold fluff, a dodged challenge, goals posing as strategy or bad objectives"
+    depth: 1
+    source: {file: references/audit.md, section: ["Mark 1: fluff", "Mark 2: dodging the challenge", "Mark 3: goals posing as strategy", "Mark 4: bad strategic objectives"]}
+  - phrase: "where should we push for leverage"
+    when: "the requester wants a source of power, a proximate objective or the weakest link"
+    depth: 1
+    source: {file: references/power.md, section: [The 6 sources, Proximate objectives, Weakest-link systems]}
+  - phrase: "an industry shift and an incumbent stuck in inertia"
+    when: "the requester faces a market change or wants to attack an incumbent"
+    depth: 1
+    source: {file: references/shifts.md, section: [Shift brief, Inertia, Attacking an incumbent]}
+skill_links:
+  - type: composes_with
+    target: ddd-strategize
+    reason: "ddd-strategize charts core and supporting subdomains; the kernel names the obstacle and the policy that decide where the core investment goes."
+  - type: composes_with
+    target: product-requirements
+    reason: "product-requirements turns the coherent actions of a kernel into scoped, testable requirements."
+  - type: composes_with
+    target: grill
+    reason: "grill stress-tests a finished kernel, as step 5 of the kernel build asks."
+  - type: similar_to
+    target: decision-options
+    reason: "both weigh options; decision-options returns a short menu for 1 decision, this skill builds or audits a whole strategy."
+  - type: composes_with
+    target: book-monetizing-innovation
+    reason: "a pricing policy is a guiding policy; book-monetizing-innovation designs the price and packaging that carry it out."
+  - type: composes_with
+    target: book-crossing-the-chasm
+    reason: "the choice of 1 beachhead segment is a guiding policy that rules out other segments."
+scenes:
+  - id: intake
+    type: PREPARE
+    goal: "Know which job the request is and have enough material for it."
+    entry_conditions: ["a request about a plan or a strategy"]
+    exit_conditions: ["the job is picked and a plan or business facts are in hand"]
+    steps:
+      - id: pick-job
+        when: "a request arrives"
+        do: "Match the request to 1 row of the job table: score, full audit, fluff test, new strategy, sources of power, industry shift or reading."
+        check: "exactly 1 job is named"
+        source: {file: SKILL.md, section: Pick the job}
+      - id: get-material
+        when: "the requester gave neither a plan nor business facts, or gave only targets"
+        do: "Ask for the plan or a short summary of the business, its figures and its main problems. Give no score and no draft until it arrives. A fleet worker asks the orchestrator."
+        check: "a plan or business facts are in hand"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Before you start}
+  - id: build
+    type: ACT
+    goal: "Write a 1-page kernel."
+    entry_conditions: ["the job is a new strategy"]
+    exit_conditions: ["the page holds diagnosis, policy, actions, stop list and review trigger"]
+    steps:
+      - id: diagnose
+        when: "the job is a new strategy"
+        do: "Collect a raw problem list, cluster it by shared cause, rate each cluster, choose 1 and write a falsifiable diagnosis paragraph that names a cause."
+        check: "1 diagnosis paragraph names a cause, not a symptom"
+        needs: [get-material]
+        optional: true
+        source: {file: references/kernel.md, section: "Step 1: diagnosis"}
+      - id: set-policy
+        when: "the diagnosis is written"
+        do: "Draft 3 to 5 policy candidates. Each rules out at least 3 serious options. Keep exactly 1."
+        check: "1 policy is kept and lists what it excludes"
+        needs: [diagnose]
+        optional: true
+        source: {file: references/kernel.md, section: "Step 2: guiding policy"}
+      - id: design-actions
+        when: "the policy is kept"
+        do: "Draw 3 to 5 actions from the policy, resolve clashes, give each an owner, budget, start date and done test, and list what stops."
+        check: "every action has owner, resources, date and done test"
+        needs: [set-policy]
+        optional: true
+        source: {file: references/kernel.md, section: "Step 3: coherent actions"}
+      - id: check-kernel
+        when: "the actions are designed"
+        do: "Run the completeness checklist and the stress test. Label anything that fails as a draft."
+        check: "each checklist item is pass or the page says draft"
+        needs: [design-actions]
+        optional: true
+        source: {file: references/kernel.md, section: ["Step 4: completeness check", "Step 5: stress test before commitment"]}
+  - id: audit
+    type: VERIFY
+    goal: "Audit and score an existing document."
+    entry_conditions: ["the job is a score, a full audit or a fluff test"]
+    exit_conditions: ["a report with score, quoted findings and rewrite steps exists"]
+    steps:
+      - id: label-and-test
+        when: "the job is a full audit or a fluff test"
+        do: "Label each section, find the diagnosis, test the policy by negation and a rival swap, test the actions, and run the 4 bad-strategy marks with quotes."
+        check: "each finding quotes the document"
+        needs: [get-material]
+        optional: true
+        source: {file: references/audit.md, section: Full audit procedure}
+      - id: score
+        when: "the job is a score or a full audit"
+        do: "Count the 8 checks that pass and map the count to its band. Never adjust the score by feel."
+        check: "the score equals the band of the pass count"
+        needs: [get-material]
+        optional: true
+        source: {file: references/scoring.md, section: [The 8 checks, Map passes to a score]}
+      - id: rewrite-path
+        when: "the audit or the score is done"
+        do: "Report the dodged challenge, the score, the findings, what to keep and numbered rewrite steps that start with the diagnosis paragraph."
+        check: "step 1 of the rewrite path is the diagnosis paragraph"
+        needs: [score]
+        optional: true
+        source: {file: SKILL.md, section: Audit a document (summary)}
+  - id: deliver
+    type: FINALIZE
+    goal: "Hand the result over in the reply."
+    entry_conditions: ["a kernel page, an audit report or a power or shift brief is ready"]
+    exit_conditions: ["the reply holds the deliverable and no file changed"]
+    steps:
+      - id: reply
+        when: "the deliverable is ready"
+        do: "Put the page or report in the reply. A kernel page ends with a review trigger: a date or a metric that sends the team back to the diagnosis."
+        check: "the reply holds the deliverable and names a review trigger for a kernel"
+        source: {file: SKILL.md, section: Build a kernel (summary)}
+findings: []

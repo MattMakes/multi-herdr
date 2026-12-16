@@ -1,0 +1,157 @@
+schema_version: 1
+skill: book-monetizing-innovation
+source_digest: "sha256:TBD"
+kind: workflow
+intent: >-
+  Set, audit and repair the price and packaging of a product from measured
+  willingness to pay. It plans WTP research before scope is fixed, reads the
+  data and its quality flags, diagnoses a monetization failure in a fixed
+  order, labels features and builds tiers and a free tier, picks a charging
+  model and price metric, plans a price change or launch checkpoints, and
+  scores the current state from 0 to 10.
+triggers:
+  - phrase: "what should we charge for this product"
+    when: "a team needs a price for a product or service"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "design pricing tiers and a pricing page"
+    when: "a team designs tiers, bundles, add-ons or a pricing page"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "subscription, usage-based or freemium pricing model"
+    when: "a team chooses a charging model"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan willingness to pay interviews"
+    when: "a team wants price interviews, a survey or a choice study"
+    depth: 1
+    source: {file: references/research.md, section: [Start at the concept stage, The interview plan, Sample sizes]}
+  - phrase: "customers never push back on our price"
+    when: "a pricing symptom such as no pushback or weak free-to-paid conversion"
+    depth: 1
+    source: {file: references/diagnosis.md, section: [Ask in this order, Signs for each type]}
+  - phrase: "raise prices for existing customers"
+    when: "a team plans a price rise or a model change"
+    depth: 1
+    source: {file: references/charging.md, section: Price increase or model change}
+  - phrase: "free tier limit and paid conversion"
+    when: "a team reviews a free tier or its conversion"
+    depth: 1
+    source: {file: references/packaging.md, section: Free tier}
+skill_links:
+  - type: composes_with
+    target: product-requirements
+    reason: "WTP research decides what to build; product-requirements turns the chosen package into scoped requirements."
+  - type: composes_with
+    target: book-crossing-the-chasm
+    reason: "book-crossing-the-chasm sets mainstream price tiers for 1 segment; this skill measures WTP and designs the full package."
+  - type: composes_with
+    target: book-good-strategy-bad-strategy
+    reason: "a price model carries out a guiding policy; the kernel says which customers the price serves."
+  - type: similar_to
+    target: decision-options
+    reason: "both compare options; decision-options returns a menu for 1 choice, this skill recommends a charging model from value evidence."
+scenes:
+  - id: situate
+    type: PREPARE
+    goal: "Know which pricing case applies."
+    entry_conditions: ["a pricing or packaging request"]
+    exit_conditions: ["1 case of the workflow is named"]
+    steps:
+      - id: find-situation
+        when: "a request arrives"
+        do: "Ask which case applies: no price yet, research data, a revenue miss, packaging, a charging model, a change or launch, or a grade. A fleet worker asks the orchestrator."
+        check: "exactly 1 case is named"
+        source: {file: SKILL.md, section: Workflow}
+  - id: evidence
+    type: ACQUIRE
+    goal: "Get or read willingness-to-pay evidence."
+    entry_conditions: ["the case is a concept with no price or research data to read"]
+    exit_conditions: ["a question plan exists or the data is read with its flags"]
+    steps:
+      - id: plan-research
+        when: "the product has no price yet"
+        do: "Frame a value study, describe the concept by results and use 3 or more methods. Set the sample size per segment."
+        check: "the plan has 3 or more methods and a sample size per segment"
+        needs: [find-situation]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/research.md, section: [The interview plan, Sample sizes]}
+      - id: read-data
+        when: "research data is given"
+        do: "Read purchase-likelihood scores and the acceptance curve, and apply the data-quality flags."
+        check: "every flag that applies is named and no averaged price spans 2 clusters"
+        needs: [find-situation]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/research.md, section: [Reading purchase-likelihood scores, Reading an acceptance curve, Data-quality flags]}
+  - id: design
+    type: REASON
+    goal: "Diagnose, package and choose the charging model."
+    entry_conditions: ["the case is a revenue miss, packaging or a charging model"]
+    exit_conditions: ["a failure type with remedy, a feature matrix or a model recommendation exists"]
+    steps:
+      - id: diagnose
+        when: "the product misses its revenue targets"
+        do: "Ask the 4 diagnostic questions in their fixed order and give the remedy of the failure type found."
+        check: "the failure type and its remedy are named"
+        needs: [find-situation]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/diagnosis.md, section: [Ask in this order, Remedies]}
+      - id: package
+        when: "the case is packaging, tiers, a free tier or a pricing page"
+        do: "Write the segment table, label every feature per segment, build at most 4 tiers from the centre out, and review the free tier and the pricing page."
+        check: "a feature matrix exists and no tier drops security, privacy or data export"
+        needs: [find-situation]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/packaging.md, section: [Segments first, Label every feature per segment, Tier design]}
+      - id: choose-model
+        when: "the case is the choice of a charging model"
+        do: "Test the price metric, match the model to how value builds up and list failure modes with safeguards."
+        check: "the recommendation names the metric, the model and its safeguards"
+        needs: [find-situation]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/charging.md, section: ["Step 1: choose the price metric", "Step 2: match the model to how value builds up", "Step 3: name failure modes and safeguards"]}
+  - id: change
+    type: ACT
+    goal: "Plan a price change or a launch."
+    entry_conditions: ["the case is a price rise, a model change or a launch"]
+    exit_conditions: ["a migration plan or launch checkpoints exist"]
+    steps:
+      - id: plan-change
+        when: "a price rise, a model change or a launch is coming"
+        do: "Write the migration plan, or agree the post-launch review dates and what each checks."
+        check: "the plan names its checkpoints"
+        needs: [find-situation]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/charging.md, section: [Price increase or model change, Launch checkpoints]}
+  - id: grade
+    type: VERIFY
+    goal: "Score the current state."
+    entry_conditions: ["the requester asks for a grade"]
+    exit_conditions: ["a 0 to 10 score with its change list exists"]
+    steps:
+      - id: score
+        when: "the requester asks for an overall grade"
+        do: "Grade from 0 to 10 with the bands, run the 8-question checklist and list the changes that reach 10."
+        check: "the score matches its band and each no answer has a change"
+        needs: [find-situation]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scoring.md, section: [Bands, The 8-question checklist]}
+  - id: deliver
+    type: FINALIZE
+    goal: "Hand the output over."
+    entry_conditions: ["the output of the case is ready"]
+    exit_conditions: ["the reply holds the output and no price is stated as fact without WTP data"]
+    steps:
+      - id: reply
+        when: "the output of the case is ready"
+        do: "Give the output that fits the step. Without WTP data, call any price a hypothesis and name the research that tests it."
+        check: "the reply holds the output and every price without WTP data is a hypothesis"
+        source: {file: SKILL.md, section: [Workflow, Rules that always apply]}
+findings: []

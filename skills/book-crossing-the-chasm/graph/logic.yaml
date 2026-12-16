@@ -1,0 +1,159 @@
+schema_version: 1
+skill: book-crossing-the-chasm
+source_digest: "sha256:TBD"
+kind: workflow
+intent: >-
+  Advise a technical product on the move from visionary early buyers to
+  pragmatist mainstream buyers. It places the product on the adoption curve,
+  picks exactly 1 beachhead segment with a weighted scorecard, fills the
+  complete offer, positions for pragmatists, plans launch, sales and pricing,
+  covers self-serve products, checks domination before expansion, and runs a
+  7-check readiness score or a 12-sign stall diagnosis.
+triggers:
+  - phrase: "how do we cross the chasm to mainstream buyers"
+    when: "the requester names the chasm or the adoption lifecycle"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "pick a beachhead segment for our tech product"
+    when: "a team must choose its first target segment"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "growth stalled after the early adopters"
+    when: "sales stalled after the first visionary customers"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what does a complete offer need for mainstream buyers"
+    when: "the requester asks what the offer lacks for pragmatists"
+    depth: 1
+    source: {file: references/complete-offer.md, section: [4 layers, The gap table]}
+  - phrase: "positioning statement for pragmatist buyers"
+    when: "the requester wants positioning for the mainstream"
+    depth: 1
+    source: {file: references/positioning.md, section: [The 6-part statement, 2 reference points, Word check]}
+  - phrase: "expand into the next segment"
+    when: "the team plans expansion from a dominated segment"
+    depth: 1
+    source: {file: references/expansion.md, section: ["Readiness: domination signals", Mapping neighbors, Scoring neighbors]}
+  - phrase: "freemium product stuck at individual users"
+    when: "a self-serve or product-led product does not spread to teams"
+    depth: 1
+    source: {file: references/self-serve.md, section: [Where the gap sits, Where to put the paid line]}
+skill_links:
+  - type: composes_with
+    target: book-monetizing-innovation
+    reason: "this skill sets mainstream price tiers for 1 segment; book-monetizing-innovation measures willingness to pay and designs the full package."
+  - type: composes_with
+    target: book-good-strategy-bad-strategy
+    reason: "the beachhead choice is a guiding policy; the kernel audit checks that it rules out the other segments."
+  - type: composes_with
+    target: product-requirements
+    reason: "product-requirements turns the gaps of the complete offer into scoped requirements."
+  - type: similar_to
+    target: decision-options
+    reason: "both rank options; decision-options returns a menu for 1 choice, this skill scores segments with fixed weights and names 1."
+scenes:
+  - id: intake
+    type: PREPARE
+    goal: "Have the product and customer facts and check that the model fits."
+    entry_conditions: ["a request about adoption, segments or mainstream growth"]
+    exit_conditions: ["the 4 facts are in hand and the fit is stated"]
+    steps:
+      - id: get-facts
+        when: "the requester has not given product or customer facts"
+        do: "Ask for the product category, the current customers, how they came to buy and the typical sale length. A fleet worker asks the orchestrator."
+        check: "all 4 facts are in hand before any placement or score"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Before you start}
+      - id: check-fit
+        when: "the facts are in hand"
+        do: "Say whether the product is a technology that organizations buy or must learn. For a weak fit, offer only the parts that still apply."
+        check: "the reply states the fit"
+        source: {file: SKILL.md, section: When the model fits}
+  - id: locate
+    type: REASON
+    goal: "Place the product and choose 1 segment."
+    entry_conditions: ["the model fits"]
+    exit_conditions: ["a buyer group and exactly 1 named segment exist"]
+    steps:
+      - id: place-product
+        when: "the requester wants the lifecycle position"
+        do: "Place the current customers in 1 of the 5 buyer groups with the evidence of 3 signals."
+        check: "1 group is named with each signal and what it showed"
+        needs: [check-fit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/buyer-groups.md, section: How to place a product}
+      - id: choose-segment
+        when: "the requester needs a target segment"
+        do: "Build 20 or more candidates, score them with the weighted scorecard showing the arithmetic, read the bands, deep-check the top 3 and name exactly 1."
+        check: "exactly 1 segment is named and every weighted total shows its arithmetic"
+        needs: [check-fit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/segment-selection.md, section: ["Step 1: build the candidate list", "Step 2: score each candidate", "Step 3: read the bands", "Step 4: deep-check the top 3"]}
+  - id: plan
+    type: ACT
+    goal: "Plan the crossing for the chosen segment."
+    entry_conditions: ["1 segment is named"]
+    exit_conditions: ["the gap table, positioning and launch plan that the request needs exist"]
+    steps:
+      - id: complete-offer
+        when: "the requester asks about the offer"
+        do: "Walk the 4 offer layers, fill the gap table and rank each gap with a fill strategy and a priority."
+        check: "every gap has a strategy and a priority"
+        needs: [choose-segment]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/complete-offer.md, section: [4 layers, The gap table, Fill strategy, Priority]}
+      - id: position
+        when: "the requester asks for positioning"
+        do: "Draft the 6-part statement, name 2 reference points, swap hype words for proof words and propose a test."
+        check: "all 6 parts and 2 reference points exist and the word check ran"
+        needs: [choose-segment]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/positioning.md, section: [The 6-part statement, 2 reference points, Word check, Testing the statement]}
+      - id: launch
+        when: "the requester asks for launch, sales or pricing"
+        do: "Plan the sales motion shift, the segment sales kit, the 3-phase launch and mainstream price tiers. For a self-serve product, use the team-standard view of the gap."
+        check: "the plan names each phase and its exit"
+        needs: [choose-segment]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/launch-and-pricing.md, section: [Sales motion shift, Segment sales kit, 3-phase launch, Mainstream pricing]}
+      - id: expand
+        when: "the requester plans expansion"
+        do: "Check the domination signals and red flags first. Score neighbor segments only when the signals hold."
+        check: "no expansion is endorsed while a signal is unmet or a red flag holds"
+        needs: [check-fit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/expansion.md, section: ["Readiness: domination signals", "Readiness: red flags", Verdict, Scoring neighbors]}
+  - id: score
+    type: VERIFY
+    goal: "Score readiness or diagnose a stall."
+    entry_conditions: ["the requester asks for a score or reports a stall"]
+    exit_conditions: ["a score with failed checks and fixes, or a stall diagnosis with recovery steps"]
+    steps:
+      - id: readiness-or-stall
+        when: "the requester asks for a readiness score or a stall diagnosis"
+        do: "Run the 7-check readiness score, marking missing inputs unknown, or the 12-sign stall diagnosis with its 5-step recovery."
+        check: "the score lists each failed or unknown check with 1 fix"
+        needs: [check-fit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scoring-and-stalls.md, section: ["Readiness score: 7 checks", From yes count to score, "Stall diagnosis: 12 signs", 5-step recovery]}
+  - id: deliver
+    type: FINALIZE
+    goal: "Hand the analysis over in the fixed output shapes."
+    entry_conditions: ["the analysis of the request is ready"]
+    exit_conditions: ["the reply uses the output shapes and no file changed"]
+    steps:
+      - id: reply
+        when: "the analysis is ready"
+        do: "Write the result in the output shapes so that runs can be compared."
+        check: "each result uses its output shape"
+        needs: [check-fit]
+        source: {file: SKILL.md, section: Output shapes}
+findings: []
