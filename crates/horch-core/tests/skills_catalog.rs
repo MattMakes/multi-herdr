@@ -112,6 +112,8 @@ const REPO_ORIGINAL: &[&str] = &[
     "video-storyboard",
     "video-webgl",
     "web-platform-guides",
+    "wf-release-readiness",
+    "wf-trust-the-tests",
 ];
 
 const PHASES: [Option<Phase>; 5] = [

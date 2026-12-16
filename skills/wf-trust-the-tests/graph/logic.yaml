@@ -1,0 +1,117 @@
+schema_version: 1
+skill: wf-trust-the-tests
+source_digest: "sha256:156a3f3347fb6c02166c5f6c37a9775b3e6f45deb2993fa0fafd2e638a6229a8"
+kind: workflow
+intent: >-
+  A 4-phase workflow that proves a test suite catches real faults before a
+  team leans on it: audit the test oracles, run mutation tests and triage the
+  survivors, pin the survivors with characterization and property tests, then
+  verify the suite and record a regression floor that the operator accepts.
+  The orchestrator answers the intake questions, plans 1 ticket per phase,
+  replaces {repo_check} with the test command, and holds the operator gate
+  before phase 04 closes.
+triggers:
+  - phrase: "prove the test suite catches real faults before a refactor"
+    when: "a refactor, a rewrite or an upgrade will rely on the suite"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "trust the tests workflow with mutation floor"
+    when: "the team wants a stated regression floor for its suite"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "coverage is high and bugs still escape the test suite"
+    when: "defects reach users although coverage is high"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "accept remaining unkilled mutants and regression floor"
+    when: "the suite is hardened and the operator must accept the survivors"
+    depth: 1
+    source: {file: references/workflow.md, section: "04: Verify final suite and mutation floor"}
+  - phrase: "plan the trust the tests phases into tickets"
+    when: "the orchestrator turns the phase table into tickets"
+    depth: 1
+    source: {file: SKILL.md, section: "How the orchestrator runs it"}
+skill_links:
+  - type: composes_with
+    target: test-oracle-audit
+    class: informational
+    when: ["phase 01 or phase 04 audits the existing tests"]
+    reason: "test-oracle-audit judges existing tests; the workflow runs it in phase 01 and again in phase 04."
+  - type: composes_with
+    target: mutation-testing
+    class: informational
+    when: ["phase 02 runs or triages mutants"]
+    reason: "mutation-testing gives the mutation and triage method that phase 02 applies."
+scenes:
+  - id: intake
+    type: PREPARE
+    goal: "Answer the intake questions that gate the phases."
+    entry_conditions: ["the workflow is chosen for a repository"]
+    exit_conditions: ["each intake question has an answer or an open question to the operator"]
+    steps:
+      - id: answer-intake
+        when: "the workflow starts"
+        do: "Answer each question of ## Intake from the repository; send each question the repository cannot answer to the operator."
+        check: "each intake question has an answer, or an open question names the phases it gates"
+        source: {file: references/workflow.md, section: Intake}
+  - id: plan
+    type: REASON
+    goal: "Turn the phase table into 1 ticket per phase."
+    entry_conditions: ["the intake answers exist"]
+    exit_conditions: ["4 tickets exist with persona, skills, artifact, check, blocked-by ids and brief"]
+    steps:
+      - id: plan-phases
+        when: "the intake answers exist"
+        do: "Run horch workflow plan wf-trust-the-tests --dry-run and then with --out where it exists; otherwise write 1 ticket per row of ## Phases with the brief of its phase."
+        check: "4 tickets exist and each names its persona, skills, artifact, check, blocked-by ids and brief"
+        needs: [answer-intake]
+        source: {file: SKILL.md, section: "How the orchestrator runs it"}
+      - id: replace-repo-check
+        when: "a ticket check holds {repo_check}"
+        do: "Replace {repo_check} with the test command from the intake."
+        check: "no ticket holds the text {repo_check}"
+        needs: [plan-phases]
+        source: {file: SKILL.md, section: "How the orchestrator runs it"}
+  - id: run
+    type: ACT
+    goal: "Run the phases in order under the shared rules."
+    entry_conditions: ["the tickets exist"]
+    exit_conditions: ["phases 01 to 03 have written their artifacts"]
+    steps:
+      - id: run-phases
+        when: "the tickets exist"
+        do: "Run phases 01, 02 and 03 in order; each phase follows its brief and the rules for every phase, and writes its artifact even with 0 findings."
+        check: "docs/testing/01-oracle-audit.md, docs/testing/02-mutants.md and docs/testing/03-hardening.md exist and each check passes"
+        needs: [replace-repo-check]
+        source: {file: SKILL.md, section: ["Phases", "Rules for every phase"]}
+  - id: gate
+    type: VERIFY
+    goal: "Verify the suite and get the operator to accept the floor."
+    entry_conditions: ["phase 03 has landed"]
+    exit_conditions: ["the operator accepted the floor"]
+    steps:
+      - id: verify-floor
+        when: "phase 03 has landed"
+        do: "Run phase 04: run the suite and the mutation run again and write docs/TESTING.md with the floor and the survivors."
+        check: "docs/TESTING.md holds the test command, the scores before and after, the floor and the survivors, and the check passes"
+        needs: [run-phases]
+        source: {file: references/workflow.md, section: "04: Verify final suite and mutation floor"}
+      - id: operator-gate
+        when: "docs/TESTING.md is written"
+        do: "Send the gate question to the operator with the survivor table of phase 02 and the hardening record of phase 03."
+        check: "the operator answer is recorded"
+        needs: [verify-floor]
+        source: {file: SKILL.md, section: "How the orchestrator runs it"}
+  - id: close
+    type: FINALIZE
+    goal: "Report the outputs of the workflow."
+    entry_conditions: ["the operator accepted the floor"]
+    exit_conditions: ["the report names each output path"]
+    steps:
+      - id: report-outputs
+        when: "the operator accepted the floor"
+        do: "Report the 4 output files and the accepted regression floor."
+        check: "the report names each output path and the floor"
+        needs: [operator-gate]
+        source: {file: SKILL.md, section: Outputs}
+findings: []

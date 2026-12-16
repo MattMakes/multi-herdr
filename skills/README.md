@@ -67,6 +67,8 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | [skill-creator](skill-creator/SKILL.md) | verbatim |
 | [tdd](tdd/SKILL.md) | adapted |
 | [trace](trace/SKILL.md) | adapted |
+| [wf-release-readiness](wf-release-readiness/SKILL.md) | own text |
+| [wf-trust-the-tests](wf-trust-the-tests/SKILL.md) | own text |
 
 ## Design skills
 

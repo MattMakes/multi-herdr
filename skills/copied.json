@@ -2586,6 +2586,16 @@
       "budget_exempt": "211 platform guides, read 1 at a time"
     },
     {
+      "name": "wf-release-readiness",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-trust-the-tests",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "widgets",
       "copied_files": [
         "SKILL.md",

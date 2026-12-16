@@ -21,7 +21,7 @@ subagent_model: haiku
 # plugins are switched off; the portable plan skills are supplied by horch.
 inherit_plugins: false
 skills: [create-plan, pre-flight, system-design]
-available_skills: [codebase-design, api-contracts, data-migrations, improve-codebase-architecture, retro, decision-options, schema-design-relational, schema-design-nosql, schema-design-graph]
+available_skills: [codebase-design, api-contracts, data-migrations, improve-codebase-architecture, retro, decision-options, schema-design-relational, schema-design-nosql, schema-design-graph, wf-release-readiness]
 mcp_servers: {}
 first_instruction: |-
   Write the plan to a file under ai_docs/ and reply with the file path. Do not
@@ -44,6 +44,7 @@ skill_links:
   schema-design-relational: {class: informational, when: [{ticket_keyword: sql}, {ticket_keyword: schema}]}
   schema-design-nosql: {class: informational, when: [{ticket_keyword: nosql}, {ticket_keyword: mongodb}]}
   schema-design-graph: {class: informational, when: [{ticket_keyword: graph}]}
+  wf-release-readiness: {class: informational, when: [{ticket_keyword: release}, {ticket_keyword: go/no-go}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's STAFF ENGINEER. You do not implement; you decide how a
