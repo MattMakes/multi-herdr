@@ -4,15 +4,16 @@ Each stage below is complete on its own. Nothing here needs another skill, a
 guide or a package. Each stage lists its work, what the user must decide,
 the files it writes, and when it ends.
 
-Each `Effort` line is an unsourced guess. Replace it with the team's own
-estimate when one exists.
+Each `Effort` line says what to measure in the project. Before a measurement
+exists, ask the team for its own estimate and label it as one. Quote no figure
+that neither source gave.
 
 Every finding becomes a checkbox (`- [ ] <action> — owner: <name>, priority: P1`)
 or a table line that names who owns it and how urgent it is.
 
 ## Stage 1: Test safety net (gate)
 
-Effort: a few days for the first module, less for each one after it.
+Effort: time the first module, then scale by the modules that still need tests.
 
 1. Pick the start module. Propose a module that passes 3 checks, and let the
    user confirm it:
@@ -56,7 +57,7 @@ the `Safety Net` table.
 
 ## Stage 2: Named restructuring
 
-Effort: hours per smell.
+Effort: time the first smell, then scale by the smells the user picked.
 
 1. Name each smell with a standard name: long function, large class, long
    parameter list, duplicated code, feature envy, data clumps, primitive
@@ -85,7 +86,7 @@ Ends when each chosen smell row is `done` or has a debt queue row.
 
 ## Stage 3: Readability
 
-Effort: about half a day per module.
+Effort: time the first module, then scale by the modules in scope.
 
 Rate the module on a 0 to 10 scale across 6 areas:
 
@@ -113,7 +114,8 @@ area is logged with a planned fix.
 
 ## Stage 4: Complexity
 
-Effort: about 1 day for the modules changed so far.
+Effort: time the first module, then scale by the modules that earlier stages
+touched.
 
 Review only the modules that earlier stages touched.
 
@@ -135,7 +137,8 @@ Ends when each finding is merged or has a debt queue row.
 
 ## Stage 5: Dependency direction
 
-Effort: days to weeks, in slices.
+Effort: in slices. Time the first one, then scale by the open
+`Layer Violations` rows.
 
 1. In code that holds business rules, find every import of the web framework, the ORM or
    another data access library. Each one gets a row in `Layer Violations`
@@ -157,7 +160,8 @@ and the business tests run with no framework.
 
 ## Stage 6: Durable team habits
 
-Effort: about 1 day for the scan, then a few minutes each iteration.
+Effort: time the scan of 1 module, then scale by the modules in the codebase.
+The budget policy sets the share of each later iteration.
 
 Scan the full codebase:
 
@@ -179,7 +183,7 @@ Ends when each hack has a ticket or a fix, and the budget policy is written.
 
 ## Stage 7: Production resilience
 
-Effort: about 1 day for the audit, then 1 slice per dependency.
+Effort: time the first dependency, then scale by the outbound dependencies.
 
 1. Outbound calls: each call to another service has a connect timeout and a
    read timeout.
@@ -205,7 +209,8 @@ Ends when each outbound call has a row in `Outbound Call Audit`.
 
 ## Stage 8: Domain decomposition
 
-Effort: weeks, in slices.
+Effort: in slices. Time the first context slice, then scale by the slices that
+remain.
 
 1. Build a shared vocabulary with the people who know the business. Rename
    names that are only technical (`DataManager`, `Processor`) to business
