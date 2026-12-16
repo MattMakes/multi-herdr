@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+- `horch ledger hold T-n "<reason>"` holds a queued or running task for the
+  operator. A running task's worker is stopped. The task leaves startable,
+  `plan-workers` and the heartbeat until `horch ledger requeue` releases it.
+- The heartbeat and the "Tasks can start" wake repeat an unchanged message
+  after 30 min, 1 h, 2 h, then every 4 h. "Tasks can start" now changes only
+  when the ready tasks or the spawn plan change.
+- `horch ledger stop` takes several workers (`horch ledger stop w1 w2
+  "<reason>"`) and sends 1 "Tasks can start" wake for the final state.
+
 ## v0.7.9 - 2026-12-15
 
 - `horch skills search`, `horch teammates search` and `LOAD FIRST` find the
