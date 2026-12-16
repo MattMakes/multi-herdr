@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 
-pub const VERSION: i64 = 12;
+pub const VERSION: i64 = 13;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -483,6 +483,13 @@ CREATE INDEX skill_steps_by_step ON skill_steps(skill_id, step_id);",
     )
 }
 
+fn v13() -> String {
+    format!(
+        "ALTER TABLE tasks ADD COLUMN category TEXT {};",
+        crate::skill_graph::Category::check("category")
+    )
+}
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
 }
@@ -633,6 +640,10 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
     if current < 12 {
         tx.execute_batch(&v12())
             .context("adding the skill step reports")?;
+    }
+    if current < 13 {
+        tx.execute_batch(&v13())
+            .context("adding the category of a task")?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
@@ -1094,7 +1105,7 @@ mod v7_tests {
         assert_eq!(n, 1);
     }
 
-    fn file_at(path: &std::path::Path, version: i64) {
+    pub(super) fn file_at(path: &std::path::Path, version: i64) {
         let conn = Connection::open(path).unwrap();
         let steps = [
             v1(),
@@ -1109,6 +1120,7 @@ mod v7_tests {
             V10.into(),
             V11.into(),
             v12(),
+            v13(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {
@@ -1190,5 +1202,68 @@ mod v7_tests {
                 "{name}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::v7_tests::file_at;
+    use super::*;
+
+    fn version_12_file_with_a_task(path: &std::path::Path) {
+        file_at(path, 12);
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO runs (run_id, project_id, slug, status, started_at)
+                VALUES ('r1', 'p', 's', 'active', 'now');
+             INSERT INTO tasks (task_id, run_id, seq, title, task_file, primary_persona,
+                claimable_by, status, created_at, updated_at)
+                VALUES ('t1', 'r1', 1, 'old', 'a.md', 'dev', 'dev', 'queued', 'now', 'now');",
+        )
+        .unwrap();
+    }
+
+    fn set_category(conn: &Connection, word: &str) -> rusqlite::Result<usize> {
+        conn.execute(
+            "UPDATE tasks SET category = ?1 WHERE task_id = 't1'",
+            [word],
+        )
+    }
+
+    #[test]
+    fn fu_b04_version_12_migrates_to_13_with_a_checked_nullable_category() {
+        assert_eq!(VERSION, 13);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        version_12_file_with_a_task(&path);
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let conn = store.conn();
+        let old: Option<String> = conn
+            .query_row("SELECT category FROM tasks WHERE task_id = 't1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(old, None);
+        for c in crate::skill_graph::Category::ALL {
+            assert_eq!(set_category(conn, c.as_str()).unwrap(), 1, "{c}");
+        }
+        assert!(set_category(conn, "cooking").is_err());
+    }
+
+    #[test]
+    fn fu_b04_a_fresh_ledger_refuses_an_unknown_category() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            sql.contains(&crate::skill_graph::Category::check("category")),
+            "{sql}"
+        );
     }
 }

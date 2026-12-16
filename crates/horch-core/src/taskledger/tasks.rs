@@ -15,6 +15,7 @@ use super::sql_words::{self, word};
 use super::store::optional;
 use super::util::{self, About};
 use super::workers::{self, Worker};
+use crate::skill_graph::Category;
 use crate::skills::SkillCatalog;
 
 pub const RETRY_PRIORITY_BOOST: i64 = 1000;
@@ -59,6 +60,7 @@ pub struct Task {
     pub ticket_sha: Option<String>,
     pub check_none: bool,
     pub skills: Vec<String>,
+    pub category: Option<String>,
 }
 
 impl Task {
@@ -137,6 +139,7 @@ impl Task {
             ticket_sha: r.get("ticket_sha")?,
             check_none: r.get::<_, i64>("check_none")? != 0,
             skills: util::parse_json_list(Some(&r.get::<_, String>("skills")?)),
+            category: r.get("category")?,
         })
     }
 }
@@ -165,6 +168,7 @@ pub struct NewTask {
     pub ticket_snapshot: Option<String>,
     pub check_none: bool,
     pub skills: Vec<String>,
+    pub category: Option<Category>,
 }
 
 impl NewTask {
@@ -192,6 +196,7 @@ impl NewTask {
             ticket_snapshot: None,
             check_none: false,
             skills: Vec::new(),
+            category: None,
         }
     }
 }
@@ -504,9 +509,9 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
         "INSERT INTO tasks (task_id, run_id, seq, title, task_file, issue_url, spec_ref,
             primary_persona, fallback_persona, claimable_by, phase, parallel, priority, wave,
             worktree_mode, land_check, kind, parent_task_id, status, origin, created_at, updated_at,
-            work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills)
+            work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, category)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
         params![
             id,
             run.run_id,
@@ -534,6 +539,7 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             new.ticket_snapshot.as_deref().map(ticket_sha),
             new.check_none as i64,
             util::json_list(&new.skills),
+            new.category.map(Category::as_str),
         ],
     )?;
     for (paths, mode) in [
@@ -1935,6 +1941,31 @@ mod tests {
             ["tdd", "trace"],
             "the target is reserved"
         );
+    }
+
+    #[test]
+    fn fu_b04_a_task_stores_its_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let mut new = NewTask::work("a", "tickets/a.md", "dev");
+        new.category = Some(crate::skill_graph::Category::GameDesign);
+        let with = store
+            .immediate(|tx| add(tx, &run, &new, Actor::Orchestrator))
+            .unwrap();
+        assert_eq!(with.category.as_deref(), Some("game-design"));
+        let json = serde_json::to_value(&with).unwrap();
+        assert_eq!(json["category"], "game-design");
+        let without = store
+            .immediate(|tx| {
+                add(
+                    tx,
+                    &run,
+                    &NewTask::work("b", "tickets/b.md", "dev"),
+                    Actor::Orchestrator,
+                )
+            })
+            .unwrap();
+        assert_eq!(without.category, None);
     }
 
     #[test]

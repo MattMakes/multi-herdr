@@ -5,12 +5,15 @@ use anyhow::{bail, Context, Result};
 
 use super::model::{ReviewMode, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
 use super::tasks::NewTask;
-use crate::skills::SkillCatalog;
+use crate::skill_graph::schema::{LogicGraph, LOGIC_FILE};
+use crate::skill_graph::Category;
+use crate::skills::{reading, SkillCatalog};
 
 #[derive(Debug, Clone)]
 pub struct MapItem {
     pub key: String,
     pub task: NewTask,
+    pub category_defaulted: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +166,7 @@ pub struct TicketFacts {
     pub no_touch: Vec<String>,
     pub version: Option<String>,
     pub kind: Option<WorkKind>,
+    pub category: Option<Category>,
     pub review: Option<ReviewMode>,
     pub check_none: bool,
     pub skills: Vec<String>,
@@ -244,6 +248,9 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
         if lower.starts_with("**kind:**") {
             f.kind = WorkKind::parse(field_word(&lower, "**kind:**")).ok();
         }
+        if lower.starts_with(CATEGORY_PREFIX) {
+            f.category = Category::parse(field_word(&lower, CATEGORY_PREFIX)).ok();
+        }
         if lower.starts_with("**review:**") {
             f.review = ReviewMode::parse(field_word(&lower, "**review:**")).ok();
         }
@@ -260,9 +267,10 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
     f
 }
 
-const FIELDS: [&str; 7] = [
+const FIELDS: [&str; 8] = [
     "Persona",
     "Kind",
+    "Category",
     "Review",
     "Check",
     "Skills",
@@ -271,7 +279,57 @@ const FIELDS: [&str; 7] = [
 ];
 const PERSONA: usize = 0;
 const KIND: usize = 1;
-const OWN: usize = 5;
+const OWN: usize = 6;
+const CATEGORY_PREFIX: &str = "**category:**";
+
+fn category_problem(line: &str) -> Option<String> {
+    let lower = line.to_lowercase();
+    Category::parse(field_word(&lower, CATEGORY_PREFIX))
+        .err()
+        .map(|e| e.to_string())
+}
+
+fn category_line_problem(text: &str) -> Option<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .find(|(_, l)| l.trim().to_lowercase().starts_with(CATEGORY_PREFIX))
+        .and_then(|(i, l)| category_problem(l.trim()).map(|p| (i + 1, p)))
+}
+
+pub fn derive_category(named: &[Option<Category>]) -> Option<Category> {
+    let known: Vec<Category> = named.iter().flatten().copied().collect();
+    let first = *known.first()?;
+    let mut counts: BTreeMap<Category, usize> = BTreeMap::new();
+    for c in &known {
+        *counts.entry(*c).or_default() += 1;
+    }
+    let majority = counts
+        .into_iter()
+        .find(|&(_, n)| n * 2 > known.len())
+        .map(|(c, _)| c);
+    Some(majority.unwrap_or(first))
+}
+
+pub fn skill_category(catalog: &SkillCatalog, id: &str) -> Option<Category> {
+    let bytes = reading::read(catalog, id, LOGIC_FILE).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    serde_yaml::from_str::<LogicGraph>(&text).ok()?.category
+}
+
+fn ticket_category(facts: &TicketFacts, catalog: &SkillCatalog) -> (Category, bool) {
+    if let Some(c) = facts.category {
+        return (c, false);
+    }
+    let named: Vec<Option<Category>> = facts
+        .skills
+        .iter()
+        .map(|id| skill_category(catalog, id))
+        .collect();
+    match derive_category(&named) {
+        Some(c) => (c, false),
+        None => (Category::General, true),
+    }
+}
 
 fn field_name(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("**")?;
@@ -327,6 +385,7 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
                 .err()
                 .map(|_| not_one_of("Kind", &w, &all))
         }
+        "Category" => category_problem(line),
         "Review" => {
             let w = word("**review:**");
             let all: Vec<&str> = ReviewMode::ALL.iter().map(|k| k.as_str()).collect();
@@ -587,6 +646,7 @@ fn c1_problems(text: &str, facts: &TicketFacts, ctx: &RowContext) -> Vec<(usize,
             skills_problem(&facts.skills, ctx.catalog)
                 .map(|p| (at.map_or(1, |i| i + 1), p))
                 .into_iter()
+                .chain(category_line_problem(text))
                 .collect()
         }
     }
@@ -673,6 +733,7 @@ fn map_item(
             .starts_with("no"),
         None => facts.parallel.unwrap_or(true),
     };
+    let (category, category_defaulted) = ticket_category(&facts, ctx.catalog);
     let task = NewTask {
         title,
         task_file: file,
@@ -696,9 +757,15 @@ fn map_item(
         ticket_snapshot: Some(text),
         check_none: facts.check_none,
         skills: facts.skills.clone(),
+        category: Some(category),
     };
     let blockers = blocker_tokens(&cell(row.cells, cols.blocked));
-    Some((MapItem { key, task }, blockers))
+    let item = MapItem {
+        key,
+        task,
+        category_defaulted,
+    };
+    Some((item, blockers))
 }
 
 fn blocker_key(
@@ -1350,5 +1417,71 @@ mod tests {
         assert!(t.check_none);
         assert_eq!(t.land_check, None);
         assert_eq!(t.ticket_snapshot.as_deref(), Some(text.as_str()));
+    }
+
+    #[test]
+    fn fu_b04_category_follows_kind_and_must_be_known() {
+        let with = |word: &str| {
+            c1(&GOOD.replace("**Check:**", &format!("**Category:** {word}\n**Check:**")))
+        };
+        let good = with("game-design");
+        assert_eq!(ticket_problems(&good), Vec::<(usize, String)>::new());
+        assert_eq!(ticket_facts(&good).category, Some(Category::GameDesign));
+        let got = ticket_problems(&with("cooking"));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, 6, "{got:?}");
+        assert!(got[0].1.contains("'cooking' is not a category"), "{got:?}");
+        let early = c1(&GOOD.replace("**Kind:** feature", "**Category:** rust\n**Kind:** feature"));
+        let got = ticket_problems(&early);
+        assert!(got[0].1.contains("field 'Kind' is out of order"), "{got:?}");
+    }
+
+    #[test]
+    fn fu_b04_add_map_and_dry_run_refuse_an_unknown_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let c1_bad = c1(&GOOD.replace("**Check:**", "**Category:** cooking\n**Check:**"));
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", &c1_bad)]);
+        let problems = check(&p, dir.path()).unwrap().1;
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].problem.contains("'cooking'"), "{problems:?}");
+        let err = format!("{:#}", read(&p, dir.path()).err().unwrap());
+        assert!(err.contains("'cooking' is not a category"), "{err}");
+        let old = "# 01: A\n\n**Persona:** primary `dev`\n**Category:** cooking\n";
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", old)]);
+        let err = format!("{:#}", read(&p, dir.path()).err().unwrap());
+        assert!(err.contains("a.md:4: 'cooking' is not a category"), "{err}");
+    }
+
+    #[test]
+    fn fu_b04_a_named_category_is_stored_on_the_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = c1(&GOOD.replace("**Check:**", "**Category:** web\n**Check:**"));
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", &text)]);
+        let item = read(&p, dir.path()).unwrap().items.remove(0);
+        assert_eq!(item.task.category, Some(Category::Web));
+        assert!(!item.category_defaulted);
+    }
+
+    #[test]
+    fn fu_b04_category_comes_from_the_strict_majority_of_the_skills() {
+        use Category::{Rust, Web};
+        assert_eq!(
+            derive_category(&[Some(Rust), Some(Web), Some(Web)]),
+            Some(Web)
+        );
+        assert_eq!(derive_category(&[Some(Rust), Some(Web)]), Some(Rust));
+        assert_eq!(derive_category(&[None, Some(Web), Some(Rust)]), Some(Web));
+        assert_eq!(derive_category(&[None, Some(Web)]), Some(Web));
+        assert_eq!(derive_category(&[None, None]), None);
+        assert_eq!(derive_category(&[]), None);
+    }
+
+    #[test]
+    fn fu_b04_a_ticket_without_category_or_categorized_skills_is_general() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", &c1(GOOD))]);
+        let item = read(&p, dir.path()).unwrap().items.remove(0);
+        assert_eq!(item.task.category, Some(Category::General));
+        assert!(item.category_defaulted);
     }
 }
