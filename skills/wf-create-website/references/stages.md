@@ -131,8 +131,12 @@ Aim: find and fix what blocks or confuses visitors.
    - use plain labels on buttons
    - validate a field when it loses focus
    - mark the optional fields
-   - make each tap target at least 44 x 44 px (WCAG 2.2, success criterion
-     2.5.5)
+   - meet WCAG 2.2 level AA: audit each AA success criterion that applies
+     to the page, among them 2.5.8 Target Size (Minimum), which asks for
+     targets of at least 24 by 24 CSS px or enough spacing, with exceptions
+     for inline links in text, an equivalent control, browser default
+     controls and an essential size. 44 by 44 CSS px (2.5.5, level AAA)
+     is enhanced guidance, not an AA failure
    - show saving and loading states
 5. Fix severity 4 issues first. The user decides which fixes must ship
    before launch.

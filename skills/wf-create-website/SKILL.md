@@ -19,10 +19,12 @@ Every piece of journey state is kept under `docs/` in the project. The plan file
 - Guided journey: 1 user plans a new site with you, stage by stage. Follow
   step 0 and the stage loop below.
 - Fleet workflow: an orchestrator splits the journey into tickets for workers.
-  `horch workflow plan wf-create-website` makes the tickets from
-  `references/workflow.md`. It needs the answers to the intake questions of
-  that file, a repository with a `docs/` folder, and an operator who answers
-  the gate questions of phases 01 and 10.
+  `horch workflow plan wf-create-website --out <dir>` writes `MAP.md` and the
+  tickets from `references/workflow.md` into `<dir>`; without `--out` it only
+  prints the plan. Add `--check <cmd>` when the repository has no stack check
+  it can detect. It needs the answers to the intake questions of that file, a
+  repository with a `docs/` folder, and an operator who answers the gate
+  questions of phases 01 and 12.
 
 ## Who answers the questions
 
@@ -100,8 +102,8 @@ Do these steps for each stage that the user opens.
    the document it produces, and a rough effort (small, medium or large).
    Offer 3 choices: go ahead, skip, postpone.
    - Go ahead: mark the stage `in-progress` in its plan file row.
-   - Skip: set `skipped: <reason>`. Stage 10 is a gate. Refuse to skip it and
-     offer to postpone it.
+   - Skip: set `skipped: <reason>`. Stage 6 is required and stage 10 is a
+     gate. Refuse to skip either one and offer to postpone it.
    - Postpone: set `deferred: <reason>` with the user's reason.
    - The stage needs evidence the user has not supplied yet: mark it `awaiting-evidence`.
 2. **Work.** Follow the stage method in `references/stages.md`.
@@ -109,8 +111,8 @@ Do these steps for each stage that the user opens.
    recommendation, then wait. Log what was chosen, why, and on which day in the
    plan file's decision log. Any decision taken while the user is left out
    is a defect.
-4. **Show the draft.** Show the full draft to the user before you write any
-   file. If the user rejects it, write nothing, revise it and show it again.
+4. **Show the draft.** Check the draft against the guard rails below, then
+   show the full draft to the user before you write any file. If the user rejects it, write nothing, revise it and show it again.
 5. **Write.** After approval, write the documents with the write rules below.
    Then update the plan file: status `done`, the date, the new decisions and
    the new next actions.
@@ -162,7 +164,8 @@ When every stage is `done` or `skipped: <reason>`, check the exit list:
 
 - [ ] Positioning is the same in every document and on every page.
 - [ ] `docs/WEBSITE.md` is complete.
-- [ ] `docs/DESIGN.md` is complete and the usability audit passed.
+- [ ] `docs/DESIGN.md` is complete, its tokens and components are approved,
+      and the usability audit passed.
 - [ ] The launch review says ready to launch, and its cuts are applied.
 - [ ] Every proof claim on the site is true.
 

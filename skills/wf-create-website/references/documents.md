@@ -13,7 +13,7 @@ also when a section is still empty.
 | `awaiting-evidence` | Paused until the user supplies proof or figures that are real. |
 | `done` | The stage documents are approved and written. |
 | `deferred: <reason>` | The user postponed the stage. The reason follows the colon. |
-| `skipped: <reason>` | The user decided to leave this stage out, with a reason after the colon. Never used for stage 10. |
+| `skipped: <reason>` | The user decided to leave this stage out, with a reason after the colon. Never used for stage 6 or stage 10. |
 
 ## docs/CREATE-WEBSITE-PLAN.md
 
@@ -34,15 +34,15 @@ also when a section is still empty.
 
 | Stage | Method | Status | Document | Date |
 |-------|--------|--------|----------|------|
-| 1. Audience and goal | segment scoring and page jobs | pending | docs/MARKETING.md | |
-| 2. Core message | visitor-centered narrative | pending | docs/POSITIONING.md | |
+| 1. Audience and goal | segment scoring and page jobs | pending | docs/MARKETING.md, docs/CUSTOMER.md | |
+| 2. Core message | visitor-centered narrative | pending | docs/POSITIONING.md, docs/WEBSITE.md | |
 | 3. Memorability | six-factor recall check | pending | docs/POSITIONING.md | |
 | 4. Visual direction | strongest-screen-first art direction | pending | docs/DESIGN.md | |
 | 5. Typography | type pairing and scale | pending | docs/DESIGN.md | |
 | 6. Design system | tokens and components | pending | docs/DESIGN.md | |
 | 7. Usability | heuristic audit | pending | docs/DESIGN.md | |
-| 8. Conversion | objection table and proof ranking | pending | docs/WEBSITE.md | |
-| 9. Lead quiz | scored quiz funnel | pending | docs/WEBSITE.md | |
+| 8. Conversion | objection table and proof ranking | pending | docs/WEBSITE.md, docs/EXPERIMENTS.md | |
+| 9. Lead quiz | scored quiz funnel | pending | docs/WEBSITE.md, docs/MARKETING.md | |
 | 10. Launch review | first-visit gate review | pending | docs/WEBSITE.md | |
 
 ## Decision log

@@ -19,9 +19,11 @@ Problems that `check` reports:
 - a core stage is missing or out of order
 - a status that is not one of the 6 allowed values
 - a `deferred:` or `skipped:` status with no reason
-- stage 10 with a `skipped:` status
-- a stage that is `done` but whose document does not exist (a warning: ask
-  the user whether to rebuild it from its skeleton)
+- stage 6 or stage 10 with a `skipped:` status
+- a stage that is `done` but names no document, or one of whose documents
+  does not exist. The documents of a core stage are the ones its method
+  writes, also when the Document cell is blank. Ask the user whether to
+  rebuild a missing one from its skeleton.
 
 ```python
 import re
@@ -29,18 +31,20 @@ import sys
 from pathlib import Path
 
 STAGES = [
-    ("1. Audience and goal", "segment scoring and page jobs", "docs/MARKETING.md"),
-    ("2. Core message", "visitor-centered narrative", "docs/POSITIONING.md"),
-    ("3. Memorability", "six-factor recall check", "docs/POSITIONING.md"),
-    ("4. Visual direction", "strongest-screen-first art direction", "docs/DESIGN.md"),
-    ("5. Typography", "type pairing and scale", "docs/DESIGN.md"),
-    ("6. Design system", "tokens and components", "docs/DESIGN.md"),
-    ("7. Usability", "heuristic audit", "docs/DESIGN.md"),
-    ("8. Conversion", "objection table and proof ranking", "docs/WEBSITE.md"),
-    ("9. Lead quiz", "scored quiz funnel", "docs/WEBSITE.md"),
-    ("10. Launch review", "first-visit gate review", "docs/WEBSITE.md"),
+    ("1. Audience and goal", "segment scoring and page jobs", ("docs/MARKETING.md", "docs/CUSTOMER.md")),
+    ("2. Core message", "visitor-centered narrative", ("docs/POSITIONING.md", "docs/WEBSITE.md")),
+    ("3. Memorability", "six-factor recall check", ("docs/POSITIONING.md",)),
+    ("4. Visual direction", "strongest-screen-first art direction", ("docs/DESIGN.md",)),
+    ("5. Typography", "type pairing and scale", ("docs/DESIGN.md",)),
+    ("6. Design system", "tokens and components", ("docs/DESIGN.md",)),
+    ("7. Usability", "heuristic audit", ("docs/DESIGN.md",)),
+    ("8. Conversion", "objection table and proof ranking", ("docs/WEBSITE.md", "docs/EXPERIMENTS.md")),
+    ("9. Lead quiz", "scored quiz funnel", ("docs/WEBSITE.md", "docs/MARKETING.md")),
+    ("10. Launch review", "first-visit gate review", ("docs/WEBSITE.md",)),
 ]
+DECLARED = {name: docs for name, _, docs in STAGES}
 GATE = "10. Launch review"
+NEVER_SKIPPED = {"6. Design system", GATE}
 PLAIN = {"done", "pending", "awaiting-evidence", "in-progress"}
 WITH_REASON = re.compile(r"^(deferred|skipped):\s*(.*)$")
 
@@ -74,11 +78,9 @@ def check(path):
     rows = parse_rows(section_lines(text, "Stage status"))
     problems = order_problems(rows)
     problems += [p for p in (status_problem(row) for row in rows) if p]
-    root = path.resolve().parent.parent
+    problems += missing_documents(rows, path.resolve().parent.parent)
     for line in summarize(rows):
         print(line)
-    for warning in missing_documents(rows, root):
-        print("warning: " + warning)
     for problem in problems:
         print("problem: " + problem)
     return 1 if problems else 0
@@ -122,6 +124,8 @@ def status_problem(row):
         return f"{row['stage']}: '{match.group(1)}' needs a reason"
     if match.group(1) == "skipped" and row["stage"] == GATE:
         return f"{row['stage']}: the gate stage cannot be skipped, postpone it"
+    if match.group(1) == "skipped" and row["stage"] in NEVER_SKIPPED:
+        return f"{row['stage']}: this stage cannot be skipped, postpone it"
     return None
 
 
@@ -137,12 +141,16 @@ def order_problems(rows):
 
 
 def missing_documents(rows, root):
-    warnings = []
+    problems = []
     for row in rows:
-        doc = row["document"]
-        if row["status"] == "done" and doc and not (root / doc).is_file():
-            warnings.append(f"{row['stage']}: document {doc} is missing")
-    return warnings
+        if row["status"] != "done":
+            continue
+        named = [doc.strip() for doc in row["document"].split(",") if doc.strip()]
+        docs = list(DECLARED.get(row["stage"], ())) + [d for d in named if d not in DECLARED.get(row["stage"], ())]
+        if not docs:
+            problems.append(f"{row['stage']}: the done stage names no document")
+        problems += [f"{row['stage']}: document {doc} is missing" for doc in docs if not (root / doc).is_file()]
+    return problems
 
 
 def summarize(rows):
@@ -168,8 +176,8 @@ def render_plan():
     lines += ["", "## Stage status", ""]
     lines.append("| Stage | Method | Status | Document | Date |")
     lines.append("|-------|--------|--------|----------|------|")
-    for name, method, doc in STAGES:
-        lines.append(f"| {name} | {method} | pending | {doc} | |")
+    for name, method, docs in STAGES:
+        lines.append(f"| {name} | {method} | pending | {', '.join(docs)} | |")
     lines += ["", "## Decision log", ""]
     lines.append("| Date | Stage | Decision | Reason |")
     lines.append("|------|-------|----------|--------|")
@@ -231,21 +239,55 @@ class PlanCheckerTest(unittest.TestCase):
         for stage in ("1. Audience and goal", "2. Core message", "3. Memorability"):
             self.set_status(stage, "done")
         self.set_status("4. Visual direction", "in-progress")
-        (self.root / "docs" / "MARKETING.md").write_text("# Marketing\n")
-        (self.root / "docs" / "POSITIONING.md").write_text("# Positioning\n")
+        for name in ("MARKETING", "CUSTOMER", "POSITIONING", "WEBSITE"):
+            (self.root / "docs" / f"{name}.md").write_text(f"# {name}\n")
         self.write(self.fresh)
         code, out = run("check", str(self.plan))
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 0, out)
         self.assertIn("done 3", out)
         self.assertIn("in progress: 4. Visual direction", out)
-        self.assertNotIn("warning:", out)
+        self.assertNotIn("problem:", out)
 
-    def test_missing_document_is_a_warning(self):
+    def test_missing_document_is_a_problem(self):
         self.set_status("1. Audience and goal", "done")
         self.write(self.fresh)
         code, out = run("check", str(self.plan))
-        self.assertEqual(code, 0)
-        self.assertIn("warning: 1. Audience and goal: document docs/MARKETING.md is missing", out)
+        self.assertEqual(code, 1)
+        self.assertIn("problem: 1. Audience and goal: document docs/MARKETING.md is missing", out)
+
+    def test_second_declared_document_is_required(self):
+        self.set_status("1. Audience and goal", "done")
+        (self.root / "docs" / "MARKETING.md").write_text("# Marketing\n")
+        self.write(self.fresh)
+        code, out = run("check", str(self.plan))
+        self.assertEqual(code, 1)
+        self.assertIn("document docs/CUSTOMER.md is missing", out)
+
+    def test_blank_document_cell_still_checks_declared_outputs(self):
+        self.set_status("3. Memorability", "done")
+        old = next(line for line in self.fresh.splitlines() if line.startswith("| 3. Memorability |"))
+        cells = old.split("|")
+        cells[4] = " "
+        self.write(self.fresh.replace(old, "|".join(cells)))
+        code, out = run("check", str(self.plan))
+        self.assertEqual(code, 1)
+        self.assertIn("document docs/POSITIONING.md is missing", out)
+
+    def test_done_optional_stage_needs_a_document(self):
+        row = "| 8. Conversion |"
+        line = next(line for line in self.fresh.splitlines() if line.startswith(row))
+        extra = "| Optional: Form flow review | form review | done | | |"
+        self.write(self.fresh.replace(line, line + "\n" + extra))
+        code, out = run("check", str(self.plan))
+        self.assertEqual(code, 1)
+        self.assertIn("names no document", out)
+
+    def test_design_system_cannot_be_skipped(self):
+        self.set_status("6. Design system", "skipped: no time")
+        self.write(self.fresh)
+        code, out = run("check", str(self.plan))
+        self.assertEqual(code, 1)
+        self.assertIn("6. Design system: this stage cannot be skipped", out)
 
     def test_gate_cannot_be_skipped(self):
         self.set_status("10. Launch review", "skipped: launch tomorrow")
