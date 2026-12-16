@@ -16,12 +16,15 @@ Dual writes (application code that sends one update to both stores) drift apart 
 
 ## Making each message count once
 
-The effect of a message is applied exactly once when any of these holds:
+A crash can cause any message to be processed again. The effect is applied exactly once only when both of these hold:
 
-- The operation is idempotent. Setting a value is; incrementing it is not.
-- The receiver remembers processed message ids and skips repeats.
-- The output and the consumer offset are committed in one transaction.
-- State is checkpointed, and processing resumes from the checkpoint.
+1. **Replay-safe input**: the source can redeliver from a known position, and processing a redelivered message gives the same result.
+2. **Repeat-safe output**, by one of these:
+   - The write is idempotent. Setting a value is; incrementing it is not.
+   - The output is committed in the same transaction (or a coordinated commit) as the consumer offset or checkpoint.
+   - The receiver records the message id atomically with the effect, and skips ids it has already recorded.
+
+A checkpoint or a list of seen ids is not enough on its own: a crash after an external write but before the checkpoint or id is saved repeats the write.
 
 ## Windows
 
