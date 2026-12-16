@@ -18,7 +18,7 @@ When the facts fit one of these, name it and its consequence:
 
 | Pattern | Sign | Consequence |
 |---|---|---|
-| Weakest link | One stage is far below par and caps the whole chain | Fix that stage first, gains elsewhere are wasted |
+| Weakest link | One stage is far below par and caps the whole chain (a verified capacity limit) | Fix that stage first, gains elsewhere are wasted |
 | Industry shift | Costs or rules are moving for everyone | Position for the end state, see `shifts.md` |
 | Internal disorder | Overlapping products, drifting prices, unclear owners | Clean up before you reposition, see `shifts.md` |
 | Head-on fight | You attack where the rival is strongest | Move to ground where your edge counts |
@@ -93,7 +93,7 @@ Input: a 9-person company sells booking software to physiotherapy clinics and ha
 - Policy: Become the default booking tool for independent physio clinics and grow through clinic-to-clinic referral. Asymmetry: existing referral pull and features built for treatment plans. Rules out: salon sales, a general-purpose booking product, paid ads to cold audiences.
 - Actions:
   - A1: referral program for current clinics. Owner: founder. 1 person, small budget. Starts next week. Done when 20 referrals are logged.
-  - A2: physio-only onboarding. Owner: product lead. 2 people. Starts in 2 weeks. Done when setup takes under 30 minutes.
-  - A3: case pages from 5 clinics. Owner: marketing. 1 person. Starts in 3 weeks. Done when 5 pages are live.
+  - A2: physio-only onboarding. Owner: product lead. 2 people, no extra spend. Starts in 2 weeks. Done when setup takes under 30 minutes.
+  - A3: case pages from 5 clinics. Owner: marketing. 1 person, no extra spend. Starts in 3 weeks. Done when 5 pages are live.
 - Stop doing: salon trials, salon feature requests, generic ad spend. These free 2 people and the ad budget.
 - Review trigger: if referred signups are under 10 per month by month 3, reopen the diagnosis.

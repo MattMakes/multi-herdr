@@ -9,7 +9,7 @@ If a strategy names no source of power, it is only effort without insight. Good 
    - pivot point: find the spot where a small push gets a large effect
    - concentration: put enough effort in one place to pass the level where results become visible
 2. **Proximate objectives.** Near-term targets sized to how much is still unknown (below).
-3. **Weakest-link systems.** In a chain of stages, the worst stage sets the result (below).
+3. **Weakest-link systems.** In a chain capped by capacity, the worst stage sets the result (below).
 4. **Design.** Parts chosen on purpose to fit and strengthen each other, so a rival cannot copy one piece and get the effect.
 5. **Focus.** Aim at a small segment with a set of coordinated policies that a wide-market rival cannot equal.
 6. **Using an existing advantage.** See "Using an asymmetry" below.
@@ -39,11 +39,11 @@ Apply this when every area works hard but the outcome stays poor.
 1. Map the stages, from first contact to retained value.
 2. For each stage, set a good-enough level from the best rival or from what users expect.
 3. Measure each stage against its level.
-4. Check that improving the strong stages left the total metric flat.
-5. Repair the weak stages in sequence, 1 at a time.
-6. Expect the total metric to trail. Judge progress by it only after the final weak stage is repaired.
+4. Verify the constraint model. In a capacity chain, one bottleneck caps output, so improving other stages does nothing. In a serial conversion funnel the stage rates multiply, so a gain at any stage can raise the total; pick the stage with the most gain for the effort.
+5. Change 1 stage at a time and measure both that stage and the total after each change.
+6. If the total does not move, revisit the model.
 
-Example (invented): an online course platform tripled email sends and enrolments rose, but course completions did not move. Only 9% of enrolled learners finish lesson 1. Lesson 1 is the weak link. Fix it before you spend more on acquisition, and expect overall completions to lag the fix.
+Example (invented): an online course platform tripled email sends and enrolments rose, but course completions did not move. Only 9% of enrolled learners finish lesson 1. Completion is a serial funnel, so lesson 1 is the largest loss, not a hard cap. Fix it first and check completions after the change.
 
 ## Using an asymmetry
 

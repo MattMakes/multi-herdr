@@ -10,11 +10,11 @@
 4. **Test the actions.** For each action: does it follow from the policy, does it fit with the other actions, and does it have an owner, people, money and a date?
 5. **Run the 4 bad-strategy checks** below. Support each finding with a line quoted from the text.
 6. **Score** with `scoring.md`.
-7. **Write the rewrite path.** Numbered steps. Step 1 is always "write the diagnosis paragraph".
+7. **Write the rewrite path.** Numbered steps. When the document has no supported diagnosis, step 1 is "write the diagnosis paragraph".
 
 Report layout:
 
-1. The challenge the document avoids, as you see it, written as a draft diagnosis paragraph.
+1. The diagnosis the document supports. If it has none, a replacement hypothesis as a draft paragraph, labelled with the evidence still missing.
 2. Score and pass count.
 3. Findings per bad-strategy mark, each with its quote.
 4. What to keep.
@@ -40,14 +40,14 @@ Example (invented): "We will unlock transformational, customer-centric innovatio
 
 ## Mark 2: dodging the challenge
 
-Check whether the document contains any of these:
+The document passes only when it explains the material obstacle and backs the explanation with evidence. These are clues, not a pass on their own:
 
-- a part that states the true obstacle
+- a part that names an obstacle
 - an explanation of why results are what they are
 - named competitors and the reason they win
-- at least 1 fact that makes the authors look bad
+- a fact that makes the authors look bad
 
-If none of these is present, flag the document for dodging its challenge. Then write the diagnosis it should have contained.
+When the explanation is missing or unsupported, flag the document for dodging its challenge. Then offer a replacement hypothesis and say what evidence it still needs.
 
 ## Mark 3: goals posing as strategy
 

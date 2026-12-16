@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-good-strategy-bad-strategy
-source_digest: "sha256:df4c39b9faf364e8a6fcdf13b82b181ef6bc25b381f5a272a8f4a55436ac12b0"
+source_digest: "sha256:6c84790b0de7214453068ed757cb688c7b2e6b714196a027cb5e221631c7cbc0"
 kind: workflow
 category: product
 intent: >-
@@ -127,14 +127,14 @@ scenes:
       - id: score
         when: "the job is a score or a full audit"
         do: "Count the 8 checks that pass and map the count to its band. Never adjust the score by feel."
-        check: "the score equals the band of the pass count"
+        check: "the score equals the band of the pass count and the kernel is called complete only when C1 to C3 pass"
         needs: [get-material]
         optional: true
         source: {file: references/scoring.md, section: [The 8 checks, Map passes to a score]}
       - id: rewrite-path
         when: "the audit or the score is done"
-        do: "Report the dodged challenge, the score, the findings, what to keep and numbered rewrite steps that start with the diagnosis paragraph."
-        check: "step 1 of the rewrite path is the diagnosis paragraph"
+        do: "Report the supported diagnosis or a replacement hypothesis with its evidence gap, the score, the findings, what to keep and numbered rewrite steps."
+        check: "without a supported diagnosis, step 1 of the rewrite path is to write it"
         needs: [score]
         optional: true
         source: {file: SKILL.md, section: Audit a document (summary)}

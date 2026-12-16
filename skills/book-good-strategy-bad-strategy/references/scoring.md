@@ -22,16 +22,20 @@ Mark each check pass or fail. Quote the line of the document that earns a pass. 
 | Passes | Score | What the band means |
 |---|---|---|
 | 8 | 9 to 10 | Full kernel, aimed at a high-leverage point, with a stop list. |
-| 6 to 7 | 7 to 8 | The kernel is there, but 1 of its 3 parts is thin. |
+| 6 to 7 | 7 to 8 | Strong on most checks; name what is thin. |
 | 4 to 5 | 5 to 6 | The obstacle is identified, yet the actions are unrelated projects. |
 | 2 to 3 | 3 to 4 | Mostly goals and vision. No real diagnosis. |
 | 0 to 1 | 0 to 2 | Buzzwords, long objective lists, and denial of the actual challenge. |
 
 Inside a band, the pass count alone picks the number: 0 passes give 0, 1 gives 2, 2 gives 3, 3 gives 4, 4 gives 5, 5 gives 6, 6 gives 7, 7 gives 8 and 8 give 10.
 
+## Kernel verdict
+
+The kernel is complete only when C1, C2 and C3 all pass. If one fails, say the kernel is incomplete whatever the count and band say. Report the verdict apart from the raw score.
+
 ## What to report
 
-1. The score and the pass count, for example "4/8 checks, score 5".
+1. The score and the pass count, for example "4/8 checks, score 5", and the kernel verdict.
 2. A table of the 8 checks with pass or fail and the quote or the missing element.
 3. For every failed check, the concrete change that would make it pass. Together these are the path to 10. Put the diagnosis change first when C1 fails.
 

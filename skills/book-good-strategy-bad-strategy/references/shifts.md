@@ -49,7 +49,7 @@ Apply this when ownership, prices or product lines have lost their shape.
 3. List recent discounts and exceptions.
 4. Redraw a clean structure with 1 owner per line.
 
-Ask: would this problem still exist with zero competitors? If yes, it is internal disorder. Recommend cleanup, not repositioning.
+Call it internal disorder only with evidence that ownership, prices or product lines are the cause, for example 2 teams owning one line or unexplained price exceptions. A problem that would exist without competitors is not enough: a new regulation or a supplier outage would too. With that evidence, recommend cleanup, not repositioning.
 
 ## Attacking an incumbent
 

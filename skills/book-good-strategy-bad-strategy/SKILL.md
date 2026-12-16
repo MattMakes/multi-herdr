@@ -13,7 +13,7 @@ A plan is a strategy only when it holds a kernel of 3 parts:
 
 Goals, visions, slogans and initiative lists are not strategy. This skill turns them into a kernel, or audits a document and shows how to fix it.
 
-This skill draws on *Good Strategy Bad Strategy* by Richard Rumelt. Our own skills and the project's rules win when this book says something else. When a step asks the user for input or a choice, a fleet worker asks the orchestrator.
+Our own skills and the project's rules win when this skill says something else. When a step asks the user for input or a choice, a fleet worker asks the orchestrator.
 
 ## Pick the job
 
@@ -52,16 +52,16 @@ Deliver a single page: the diagnosis paragraph, the policy with the options it e
 6. Score with the 8 checks.
 7. Write the rewrite path.
 
-Report order: open with the challenge you believe the document dodged, then the score, the findings with quotes, what is worth keeping, and numbered rewrite steps. Step 1 of every rewrite path is to write the diagnosis paragraph.
+Report order: open with the diagnosis the document supports, or, if none, your replacement hypothesis with its evidence gap. Then give the score, the findings with quotes, what is worth keeping, and numbered rewrite steps. When the document has no supported diagnosis, step 1 of the rewrite path is to write one.
 
 ## Rules that never bend
 
-- The score is the 8-check pass count mapped to a band. The same text gets the same score every time. Never adjust it by feel.
+- The score is the 8-check pass count mapped to a band. The same text gets the same score every time. Never adjust it by feel. A kernel is complete only when C1, C2 and C3 pass; report that verdict apart from the score.
 - A kernel has 1 diagnosis and 1 guiding policy. If the user wants 2 policies, say that 2 policies mean nobody chose, show what each one would rule out, and ask the user to pick.
 - A policy that rules out nothing is a platitude. Flag it and ask what it excludes.
 - An action with no owner or no resources is a hope. Flag it and ask for the owner, budget and date.
 - Name internal causes in the diagnosis when the facts show them. Do not soften a diagnosis to spare anyone.
-- Close each audit with a draft diagnosis and the steps to rewrite. Do not stop at critique.
+- Close each audit with the diagnosis, supported or hypothesised, and the steps to rewrite. Do not stop at critique.
 - Copy barriers must come from value that customers get, never from lock-in built only to trap them.
 - Shift advice serves a new need better. Never sell by stoking fear of the old option.
 - A simulated expert panel exists to find flaws, not to bless a decision already taken.
