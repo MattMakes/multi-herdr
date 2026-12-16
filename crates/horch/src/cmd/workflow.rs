@@ -318,7 +318,12 @@ fn write(
         let ticket = workflow::render_ticket(&a.id, p);
         fsx::write_atomic(&dir.join(p.ticket_name()), ticket.as_bytes(), 0o644)?;
     }
-    let (_, problems) = map::check(&map_path, repo, catalog)?;
+    let selector = map::Selector::new(
+        catalog.clone(),
+        super::load_roster_unwarned(ctx, None)?,
+        Some(horch::project::project_facts(repo)),
+    )?;
+    let (_, problems) = map::check(&map_path, repo, &selector)?;
     if !problems.is_empty() {
         let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
         bail!("the written map fails the map check:\n{}", lines.join("\n"));

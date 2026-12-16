@@ -1009,6 +1009,15 @@ mod tests {
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::{map, tasks, Store};
 
+    fn selector() -> map::Selector {
+        map::Selector::new(
+            SkillCatalog::bundled().unwrap(),
+            crate::roster::Roster::builtin().unwrap(),
+            None,
+        )
+        .unwrap()
+    }
+
     const HEADER: &str = "| Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |\n|---|---|---|---|---|---|---|---|---|---|---|\n";
 
     const ROWS: [&str; 4] = [
@@ -1429,8 +1438,7 @@ mod tests {
             ..opts()
         };
         let map_path = write_plan(dir.path(), &workflow(), &o);
-        let (m, problems) =
-            map::check(&map_path, dir.path(), &SkillCatalog::bundled().unwrap()).unwrap();
+        let (m, problems) = map::check(&map_path, dir.path(), &selector()).unwrap();
         assert_eq!(problems, Vec::new());
         assert_eq!(
             m.spec_ref.as_deref(),
@@ -1460,7 +1468,7 @@ mod tests {
             ..opts()
         };
         let map_path = write_plan(dir.path(), &wf, &o);
-        let m = map::read(&map_path, dir.path(), &SkillCatalog::bundled().unwrap()).unwrap();
+        let m = map::read(&map_path, dir.path(), &selector()).unwrap();
         let items: Vec<(String, tasks::NewTask)> =
             m.items.into_iter().map(|i| (i.key, i.task)).collect();
         let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
@@ -1506,7 +1514,7 @@ mod tests {
             ..opts()
         };
         let map_path = write_plan(dir.path(), &wf, &o);
-        let m = map::read(&map_path, dir.path(), &SkillCatalog::bundled().unwrap()).unwrap();
+        let m = map::read(&map_path, dir.path(), &selector()).unwrap();
         let items: Vec<(String, tasks::NewTask)> = m
             .items
             .into_iter()
