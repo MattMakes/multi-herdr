@@ -161,9 +161,11 @@ Effort: about 1 day for the scan, then a few minutes each iteration.
 
 Scan the full codebase:
 
-1. Duplicated knowledge: the same business rule in 2 places, for example a
-   validation in the client and again in the server. Code that only looks the
-   same by accident is not duplication. Leave it.
+1. Duplicated knowledge: the same business rule written by hand in 2 places,
+   so that the copies can drift apart. A server check that repeats a client
+   check is needed, because the server cannot trust the client: keep it, and
+   give both checks one source where the stack allows it. Code that only looks
+   the same by accident is not duplication. Leave it.
 2. Hacks and loose `TODO` or `FIXME` notes with no ticket.
 3. Boundaries that need a precondition check that fails early with a clear
    message.
