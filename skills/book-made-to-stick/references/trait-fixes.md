@@ -66,10 +66,14 @@ Outside proof, from sources the audience trusts:
 Inside proof, carried by the message itself:
 
 - A vivid detail that is true and would be odd to invent.
-- A statistic turned into human scale (illustrative: "one in every
-  classroom" in place of "4 percent").
-- One standout case that answers the main doubt: if it works there, it works
-  anywhere.
+- A statistic turned into human scale, with its denominator (illustrative:
+  "4 in every 100 students" in place of "4 percent"). Name a group such as a
+  classroom only when its size is known.
+- One standout case that answers the main doubt, stated with the conditions
+  it held under.
+
+Social proof counts only with evidence the user supplies: who, how many,
+or what they did.
 - An invitation to check the claim first-hand ("try it on your own file").
 
 Inside proof usually persuades more, because the audience checks it with

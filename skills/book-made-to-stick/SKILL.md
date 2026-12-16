@@ -22,31 +22,34 @@ Our own skills and the project's rules win when this book says something else.
 
 ## Before you start
 
-If the task gives no message, do not score anything. Ask the orchestrator for
-the draft. If there is no draft yet, ask it for the one point the audience
-must take away.
+If the task gives no message, ask the orchestrator for the draft. If there is
+no draft yet, agree a brief (audience, the one point they must take away, the
+action and the known facts), write a first draft from it and score that.
 
 ## Workflow
 
 1. **Find the core.** Say in one sentence what the message wants the
-   audience to understand or do. If you cannot, that is the first finding.
+   audience to understand or do. If you cannot, that is the first finding:
+   still score the text, and mark the rewrite conditional on the core you
+   assume.
 2. **Score the six traits.** Give each trait a whole number from 1 to 10.
    Anchor each mark with `references/scoring.md`. Add up the six marks with
    no weighting. The result always lands from 6 to 60.
-3. **State the band** for the total:
+3. **State the band** for the total. It is a rubric score; judge whether the
+   message does its job from the traits it needs.
 
-   | Total | Band | Overall feel |
-   |-------|------|--------------|
-   | 50 to 60 | Very strong | 9 or 10 out of 10 |
-   | 35 to 49 | Strong | 7 or 8 out of 10 |
-   | 20 to 34 | Forgettable | 4 to 6 out of 10 |
-   | 6 to 19 | Will not be remembered | 1, 2 or 3 out of 10 |
+   | Total | Band |
+   |-------|------|
+   | 50 to 60 | Very high |
+   | 35 to 49 | High |
+   | 20 to 34 | Middle |
+   | 6 to 19 | Very low |
 
 4. **Check for the expert blind spot.** Look for insider terms, skipped
    background, abstraction, no reason to care, and features with no outcome.
    See `references/expert-blind-spot.md`.
-5. **Fix the weakest traits.** Name the lowest-scoring traits (usually 2 or
-   3) and give one specific fix for each. Use the fix patterns in
+5. **Fix the weakest traits.** Among the traits the message needs, name the
+   lowest-scoring (usually 2 or 3) and give one specific fix for each. Use the fix patterns in
    `references/trait-fixes.md`.
 6. **Rewrite.** Offer a new draft of the whole text or of the weak parts,
    and set the old wording beside the new wording.

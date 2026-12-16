@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-made-to-stick
-source_digest: "sha256:1f7f8b89194e8dcaba6157fdced410e87f3a2e72ea36db78f758917f66292a93"
+source_digest: "sha256:139e88c294b243994611b23f26b1ae3231df90b44cd8be43b490d1d3d0a33667"
 kind: procedure
 category: product
 intent: >-
@@ -53,13 +53,13 @@ scenes:
     steps:
       - id: get-draft
         when: "coaching starts"
-        do: "Take the draft from the task, or ask the orchestrator for it or for the one point the audience must keep."
-        check: "a draft or a core point is in hand"
+        do: "Take the draft from the task or ask the orchestrator for it; with no draft, agree a brief (audience, point, action, known facts) and write a first draft from it."
+        check: "a draft is in hand, given or written from the agreed brief"
         source: {file: SKILL.md, section: Before you start}
       - id: find-core
         when: "the draft is in hand"
         do: "State in one sentence what the audience must understand or do."
-        check: "the core idea is one sentence, or its absence is the first finding"
+        check: "the core idea is one sentence, or its absence is the first finding and the rewrite is marked conditional"
         needs: [get-draft]
         source: {file: SKILL.md, section: Workflow}
   - id: score
@@ -76,8 +76,8 @@ scenes:
         source: {file: references/scoring.md, section: [Anchors, Bands]}
       - id: check-blind-spot
         when: "the traits are scored"
-        do: "Flag insider words, skipped steps, abstraction, no reason to care and features without outcomes, quoting the exact words."
-        check: "each flag cites words from the message, or the report says none"
+        do: "Flag insider words, skipped steps, abstraction, no reason to care and features without outcomes, quoting the exact words, or for a skipped step the place where the context belongs."
+        check: "each flag cites words or a place in the message, or the report says none"
         needs: [score-traits]
         source: {file: references/expert-blind-spot.md, section: Flags}
   - id: fix
@@ -88,7 +88,7 @@ scenes:
     steps:
       - id: fix-weakest
         when: "the scores are known"
-        do: "Name the lowest traits, up to 3 on a tie, and give one specific fix for each with the words to change."
+        do: "Among the traits the message needs, name the lowest, up to 3 on a tie, and give one specific fix for each with the words to change; a trait low on purpose gets no fix."
         check: "every listed trait has a fix quoting the message"
         needs: [score-traits]
         source: {file: references/trait-fixes.md}

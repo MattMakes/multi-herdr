@@ -35,8 +35,9 @@ Pick the closest anchor, then move 1 up or down for clear strengths or gaps.
 
 ### Believability
 
-- 1 to 3: Claims with no support, or claims that sound inflated.
-- 4 to 6: Some support, but generic ("trusted by many").
+- 1 to 3: Claims with no support ("trusted by many"), or claims that sound
+  inflated.
+- 4 to 6: Real support that is general or hard to check.
 - 7 to 8: Support the audience can check, or a vivid true detail.
 - 9 to 10: A claim each reader can try out personally, or a single case that
   answers the main doubt.
@@ -61,24 +62,27 @@ Pick the closest anchor, then move 1 up or down for clear strengths or gaps.
 
 | Total | Band |
 |-------|------|
-| 50 to 60 | Very strong (feels like 9 or 10 out of 10) |
-| 35 to 49 | Strong (7 or 8) |
-| 20 to 34 | Forgettable (4 to 6) |
-| 6 to 19 | Will not be remembered (overall 1 to 3) |
+| 50 to 60 | Very high |
+| 35 to 49 | High |
+| 20 to 34 | Middle |
+| 6 to 19 | Very low |
+
+The band places the total on this rubric. It does not say whether the message
+does its job: judge that from the traits the message needs.
 
 Each range includes both of its end values. Check the edges:
 
-- 9 + 9 + 8 + 8 + 8 + 8 = 50: Very strong.
-- 6 + 6 + 6 + 6 + 6 + 5 = 35: Strong.
-- 4 + 3 + 3 + 3 + 3 + 3 = 19: Will not be remembered.
-- 49: Strong. 34: Forgettable. 20: Forgettable.
+- 9 + 9 + 8 + 8 + 8 + 8 = 50: Very high.
+- 6 + 6 + 6 + 6 + 6 + 5 = 35: High.
+- 4 + 3 + 3 + 3 + 3 + 3 = 19: Very low.
+- 49: High. 34: Middle. 20: Middle.
 
 ## Weakest traits
 
-Name the traits that scored lowest. On a tie, name every tied
-trait, up to 3. Give one fix for each listed trait. If a low trait matters
-little for this message (for example Story in a 4-word tagline), still give
-the fix, and mark it optional.
+Among the traits this message needs, name those that scored lowest. On a tie,
+name every tied trait, up to 3. Give one fix for each listed trait. A low
+trait that serves no purpose here (for example Story in a 4-word tagline)
+gets no fix; say it is low on purpose.
 
 ## Rescore
 

@@ -7,7 +7,7 @@ else.
 ## Flags
 
 Check the message for each flag. Report each one you find, with the exact
-words.
+words, or for a skipped step the place where the context belongs.
 
 | Flag | What to look for | Fix |
 |------|------------------|-----|
@@ -21,10 +21,11 @@ words.
 
 Recommend this test to the user:
 
-1. Show the message to people outside the team, with no explanation.
-2. Have each of them restate the central point, phrased however they like.
-3. Note where they stall, guess or repeat a term without understanding it.
-4. Revise those parts and test again with new people.
+1. Name the audience and the pass mark: how many testers from it must
+   restate the point correctly, for example all of them.
+2. Show the message to those testers, with no explanation.
+3. Have each of them restate the central point, phrased however they like.
+4. Note where they stall, guess or repeat a term without understanding it.
+5. Revise those parts and test again with new people.
 
-Finish once a reader who is new to the subject can retell the point to you
-correctly.
+Finish once a round meets the pass mark.

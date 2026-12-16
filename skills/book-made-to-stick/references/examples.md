@@ -9,7 +9,8 @@ Message: "A distributed, synergistic orchestration layer, AI-enabled, for
 the telemetry of garden sensors."
 
 ```
-Core idea: unclear. Probably "know when your plants need water".
+Core idea: unclear (first finding). The text does not say what the gardener
+gets from the sensors.
 
 | Trait | Score | Why |
 |-------|-------|-----|
@@ -20,20 +21,20 @@ Core idea: unclear. Probably "know when your plants need water".
 | Feeling | 2/10 | No clear reason for a gardener to care |
 | Story | 2/10 | No character or change |
 
-Total: 10/60 - Will not be remembered
+Total: 10/60 - Very low
 Weakest: Simplicity, Concreteness
 Blind-spot flags: insider words ("orchestration layer", "telemetry",
 "synergistic"), features with no outcome
 
 Fixes:
-- Simplicity: keep one outcome, the plant gets water in time, and drop
-  "orchestration" and "distributed".
-- Concreteness: name the thing a gardener sees, for example a wilted plant
-  and a phone alert.
+- Simplicity: replace "orchestration layer" with the one outcome the gardener
+  gets.
+- Concreteness: say what the gardener sees or does with a sensor reading.
 
 Before: A distributed, synergistic orchestration layer, AI-enabled, for
         the telemetry of garden sensors.
-After:  Your garden texts you before it gets thirsty.
+After (conditional on the bracket):
+        Your garden sensors tell you [what the gardener learns].
 ```
 
 ## Credibility with no data
@@ -60,10 +61,10 @@ Plot shape: Obstacle.
 ```
 Before: Backlog of tickets reduced through a new triage process.
 After:  In [month], [support lead] faced [number] open tickets and
-        customers waiting [days] for a reply. The team first tried
-        [first attempt], which did not help. Then they sorted every new
-        ticket by [triage rule] in the first hour. By [date] the queue was
-        down to [number], and [customer or team member] said
+        customers waiting [days] for a reply. [Earlier attempt and its
+        result, if there was one.] Then the team sorted new tickets by
+        [triage rule] [when they sort them]. By [date] the queue was down
+        to [number], and [customer or team member] said
         [real quote, if one exists].
 ```
 
