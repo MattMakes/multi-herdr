@@ -220,10 +220,13 @@ ledger row.
 
 Goal: know the real load before spending on scaling.
 
-1. Collect: daily active users, actions per user per day, records written
-   per day, record size, retention.
+1. Collect: daily active users, actions per user per day, server requests
+   per action over the action mix (from request logs, or counted per
+   action type and weighted by its share), records written per day, record
+   size, retention.
 2. Run `references/script-load-estimate.md`:
-   - average requests per second = users x actions / 86400,
+   - average requests per second = users x actions x requests per action
+     / 86400,
    - peak = average x 2 at the low end, average x 5 at the high end (an
      unsourced rule of thumb: use a measured peak when one exists),
    - storage per year = records per day x size x 365.
@@ -238,7 +241,7 @@ Goal: know the real load before spending on scaling.
 5. Apply or defer each candidate step. For each deferred step, write the
    utilization that triggers it into `System context and load`.
 
-Example: 4000 users, 20 actions each, 4000 records of 2 kB per day, kept 3
+Example: 4000 users, 20 actions each, 1 request per action, 4000 records of 2 kB per day, kept 3
 years. The mean is near 0.93 requests each second, the peak falls between 1.9 and 4.6, and
 3 years of data take near 8.8 GB. With no measured capacity, the script
 answers `measure` for every step, so recommend none yet.

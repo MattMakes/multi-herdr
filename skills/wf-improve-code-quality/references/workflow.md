@@ -12,6 +12,10 @@
 6. Which outside services does the app call in production (payments, mail, queues, other APIs)? [gates: 07]
 7. Which modules are in scope for this run, and which are frozen? [gates: all]
 
+**Skip heuristics:**
+
+- Include 09 when answer 4 names a data store or persistence layer, and then run the planner with `--include 09`: it leaves a conditional phase out without that flag.
+
 ## Phases
 
 | Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |
@@ -55,7 +59,7 @@
 
 ### 06: Engineering habits and patch-around audit
 - Purpose: Find patch-arounds, duplicated business rules and untracked hacks, and agree a debt budget so new debt does not pile up.
-- Rule: Each habit rule is backed by an existing lint or CI check, and each hack gets a ticket or a fix.
+- Rule: Each habit rule is backed by an existing lint or CI check. Each hack gets a ticket, or a fix after a test pins the behavior that the fix changes: write and run that test before the source edit.
 - Done when: `docs/quality/06-habits.md` holds the audit and the agreed budget, and `{repo_check}` passes.
 
 ### 07: Production resilience patterns

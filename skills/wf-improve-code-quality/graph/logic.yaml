@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-code-quality
-source_digest: "sha256:65c2e223a540e14c278239d234fad5d7e623bf904fda7dcd1765b096a9fb78ea"
+source_digest: "sha256:64568865a54ef5db785f5d920c793463a58e2deae52e626d3dcf6a8a5a385483"
 kind: workflow
 category: general
 intent: >-
