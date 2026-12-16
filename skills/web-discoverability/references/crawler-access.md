@@ -7,37 +7,49 @@ set and add agents the owner cares about.
 
 | Token | Operator | Main purpose | Group |
 | --- | --- | --- | --- |
-| `GPTBot` | Chat assistant vendor | Model training and browsing | Training |
-| `ClaudeBot` | Chat assistant vendor | Crawling for its assistant | Training |
-| `PerplexityBot` | Answer engine | Live retrieval with cited answers | Retrieval |
-| `Google-Extended` | Search company | Controls model-training use only. Normal search indexing is not affected | Training |
+| `GPTBot` | Chat assistant vendor A | Collects pages for model training | Training |
+| `OAI-SearchBot` | Chat assistant vendor A | Builds the index for its search answers | Search |
+| `ChatGPT-User` | Chat assistant vendor A | Fetches a page when a user asks | User request |
+| `ClaudeBot` | Chat assistant vendor B | Collects pages for model training | Training |
+| `Claude-SearchBot` | Chat assistant vendor B | Builds the index for its search answers | Search |
+| `Claude-User` | Chat assistant vendor B | Fetches a page when a user asks | User request |
+| `PerplexityBot` | Answer engine | Builds the index for its cited answers | Search |
+| `Perplexity-User` | Answer engine | Fetches a page when a user asks | User request |
+| `Google-Extended` | Search company | Controls use for model training and for grounding answers in some of its AI products. Does not control Google Search, which `Googlebot` governs | Training and grounding |
 | `Applebot-Extended` | Device maker | Controls model-training use only | Training |
 | `CCBot` | Open web dataset project | Bulk dataset collection, used by many downstream groups | Dataset |
 | `Bytespider` | Training data collector | Training data collection | Dataset |
 
 Groups:
 
-- Retrieval: fetches pages live to answer a user, often with a citation and a
-  link back.
+- Search: indexes pages so an AI search product can cite them and link back.
+- User request: fetches 1 page live because a user asked for it.
 - Training: collects pages to train models.
+- Training and grounding: 1 token covers both training and answer grounding.
+  Blocking it removes the site from both uses. Present it as its own group.
 - Dataset: collects pages in bulk for datasets that other parties reuse.
 
-Some vendors run more than one agent with different purposes. When the owner
-wants fine control, look up the vendor's current agent list and add the
-extra tokens.
+Vendors add and rename agents. Before the report, check each vendor's
+current agent list and add tokens the table lacks.
 
 ## Classify each agent
 
-Read the file group by group. For each agent in the table, record exactly
-one status:
+First apply the RFC 9309 matching rules:
+
+1. Merge every group that names the agent into 1 rule set. If no group names
+   it, use the merged `*` groups.
+2. For each path, the rule with the longest matching path wins. On a tie,
+   `Allow` wins.
+
+Then record exactly 1 status per agent:
 
 | Status | Meaning |
 | --- | --- |
-| allowed | A group names the agent and allows the path, or only the wildcard group exists and it allows the path |
-| blocked-explicit | A group that names the agent disallows `/` |
-| blocked-wildcard | No group names the agent, and the `*` group disallows `/` |
-| not-mentioned | No group names the agent, and no wildcard block applies |
-| partial | Some paths are disallowed, others allowed. List the blocked paths |
+| allowed | No path of the site is disallowed for the agent |
+| blocked-explicit | A group that names the agent disallows `/`, and no `Allow` reopens a path |
+| blocked-wildcard | No group names the agent, the `*` rules disallow `/`, and no `Allow` reopens a path |
+| not-mentioned | No group names the agent, and the `*` rules block no path |
+| partial | Some paths are disallowed and others allowed. List the blocked and reopened paths |
 
 A group that names the agent replaces the `*` group for that agent. The
 agent does not also follow the `*` rules.
@@ -53,8 +65,10 @@ per group. Do not draft a final file before the owner answers.
 
 | Group | If allowed | If blocked |
 | --- | --- | --- |
-| Retrieval | The site can appear in AI answers with citations and send referral visits | Fewer or no AI citations. Content is not fetched live |
-| Training | Content may shape future models. Possible brand recall in model answers | Content is kept out of training by vendors that honor the token. No direct traffic is lost |
+| Search | The site can appear in AI search answers with citations and send referral visits | Fewer or no AI search citations |
+| User request | An assistant can open a page that a user asks about | Assistants cannot read the page for a user who asks |
+| Training | Content may shape future models. Possible brand recall in model answers | Vendors that honor the token leave future crawls out of training. Data already collected, or obtained another way, falls under each vendor's own policy. No direct traffic is lost |
+| Training and grounding | Content may train models and ground answers in that vendor's AI products | Both uses stop for that vendor's honored token. Its classic search is not affected |
 | Dataset | Content enters public datasets that many parties reuse | Content stays out of new snapshots. Past snapshots are not affected |
 
 Both choices are valid. Present them with equal weight. Rules files are a
@@ -65,21 +79,31 @@ request, not an enforcement: a crawler that ignores them is not stopped.
 Sort the bots into blocks by what they do. Open the file with a comment that
 carries today's date. Each block gets exactly the owner's decision for it, with no extras.
 
-Example for "allow retrieval, refuse training, block dataset collectors":
+Example for "allow search and user requests, refuse training and grounding,
+block dataset collectors":
 
 ```
 # AI crawler policy, set by the site owner on YYYY-MM-DD
-# Retrieval: allowed. Training: blocked. Dataset collection: blocked.
+# Search: allowed. User request: allowed. Training: blocked.
+# Training and grounding: blocked. Dataset collection: blocked.
 
-# Live retrieval agents
+# AI search and user-request agents
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: Claude-SearchBot
+User-agent: Claude-User
 User-agent: PerplexityBot
+User-agent: Perplexity-User
 Allow: /
 
 # Model training agents
 User-agent: GPTBot
 User-agent: ClaudeBot
-User-agent: Google-Extended
 User-agent: Applebot-Extended
+Disallow: /
+
+# Training and grounding
+User-agent: Google-Extended
 Disallow: /
 
 # Bulk dataset collectors

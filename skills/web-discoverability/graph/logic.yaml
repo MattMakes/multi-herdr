@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-discoverability
-source_digest: "sha256:062a774c5bb8c00d26e4164d8c1011b3aae93f70862625d30d9354766d76c763"
+source_digest: "sha256:b8d218a7bca368b74b38d49c4397accc03b22231b08dd12950f515e7d3ba8e88"
 kind: procedure
 category: web
 intent: >-
@@ -9,7 +9,8 @@ intent: >-
   The access layer (robots.txt, llms.txt, sitemap) always runs first; crawler
   policy stays the owner's choice through the orchestrator; agent flows and
   classic SEO work run only on request; live side effects need consent for 1
-  named run. WebMCP markup is out of scope while no browser ships it.
+  named run. WebMCP support is reported per browser and build, and its markup
+  stays optional unless the target browser requires it.
 triggers:
   - phrase: "can AI crawlers and language models read my site"
     when: "a task asks whether AI tools can reach, parse or cite a website"
@@ -73,7 +74,7 @@ scenes:
     type: ACQUIRE
     goal: "Record crawler access and the summary files before any other advice."
     entry_conditions: ["the task names a website"]
-    exit_conditions: ["robots.txt, llms.txt, llms-full.txt and sitemap.xml each have a recorded status"]
+    exit_conditions: ["robots.txt, llms.txt, llms-full.txt and the sitemaps each have a recorded status"]
     steps:
       - id: fetch-robots
         when: "the audit starts"
@@ -87,8 +88,9 @@ scenes:
         source: {file: SKILL.md, section: "1. Access and readability layer (always first)"}
       - id: fetch-sitemap
         when: "the audit starts"
-        do: "Fetch /sitemap.xml to build the page inventory."
+        do: "Build the page inventory from the on-site sitemaps that robots.txt declares, following sitemap indexes; try /sitemap.xml only when none is declared."
         check: "the inventory exists, or the failure is recorded"
+        needs: [fetch-robots]
         source: {file: SKILL.md, section: "1. Access and readability layer (always first)"}
   - id: key-pages
     type: REASON
@@ -165,8 +167,8 @@ scenes:
       - id: write-scorecard
         when: "the in-scope steps are done"
         do: "Fill the scorecard and score line, then write the fix plan in phases ending with a scorecard rerun."
-        check: "every finding names its fix target"
-        needs: [measure-pages, crawler-policy]
+        check: "every finding names its fix target, each in-scope flow or SEO check is done or recorded as unavailable, and the verdict is withheld while a required check is unknown"
+        needs: [measure-pages, crawler-policy, map-flows, seo-pass]
         source: {file: SKILL.md, section: "7. Scorecard and fix plan"}
   - id: verify-changes
     type: VERIFY

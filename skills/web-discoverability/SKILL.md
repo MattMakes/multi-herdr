@@ -46,7 +46,9 @@ any advice on content, citations or agent actions.
   `references/crawler-access.md`.
 - Request `/llms-full.txt` and `/llms.txt`, then give each a status: present, missing
   or stale. See `references/llms-summary.md`.
-- Fetch `/sitemap.xml` to build the page inventory.
+- Build the page inventory from each on-site `Sitemap:` URL that
+  `robots.txt` declares, and follow sitemap indexes to their child sitemaps.
+  Try `/sitemap.xml` only when `robots.txt` declares none.
 - If a fetch fails, record the URL and the status (or the error), and mark the
   checks that depend on it `unknown`, not `fail`.
 
@@ -95,6 +97,8 @@ any advice on content, citations or agent actions.
 
 ### 7. Scorecard and fix plan
 
+- Start only when each in-scope step of steps 5 and 6 is done or recorded
+  as unavailable.
 - Fill the scorecard and the score line. Templates in
   `references/report-templates.md`.
 - Write the fix plan in phases, in this order: access and discovery, publish

@@ -6,10 +6,11 @@ on the site.
 ## Declared agent actions
 
 WebMCP is a draft of the W3C Web Machine Learning Community Group that lets a
-page declare actions for browser agents. As of 2026-06, no browser ships it
-enabled by default, so this skill recommends no WebMCP markup and does not
-score a site for its absence. The checks below help any agent that operates
-the page like a person.
+page declare actions for browser agents. Support differs by browser and
+build: check the current state for each browser the target users run, and
+record the browser and build in the report. WebMCP markup is optional and
+does not score unless the owner names a target browser that requires it.
+The checks below help any agent that operates the page like a person.
 
 ## Flow audit
 
@@ -35,15 +36,21 @@ build` in the row. That is not a site failure.
 Reservations, orders, account creation and outgoing messages change the world. For such
 flows:
 
-- Offer a choice: a pre-production clone, a dummy login, or a dry run that
-  halts on the last screen without pressing the confirm button.
+- Offer a choice: an isolated pre-production clone that the owner approves,
+  or a partial run on production that stops before the first step with a
+  side effect.
+- A dummy login or a stop before the last screen is not safe by itself: an
+  earlier step can hold a slot, create an account or send a message. Before
+  a production run, confirm for each step that it changes nothing, from the
+  owner or from the request the step sends. Stop before the first step you
+  cannot confirm.
 - Get a clear yes from the orchestrator before a run that would really finish
   the job in production or transmit someone's personal details. That yes
   covers one named run only.
 
 Example: someone wants an agent to reserve a genuine dentist slot on the
-public site. Send the orchestrator the 3 harmless choices and ask which to
-take. Book nothing until the orchestrator confirms consent to a live booking.
+public site. Send the orchestrator the 2 choices and ask which to take. Book
+nothing until the orchestrator confirms consent to a live booking.
 
 ## Forms that agents can operate
 

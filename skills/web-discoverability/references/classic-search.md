@@ -23,6 +23,10 @@ With search analytics access (granted or supplied by the user):
 
 1. Export page and query data.
 2. Find queries where 2 or more pages get impressions.
+3. Keep a query as overlap only when the pages serve the same intent in the
+   same locale, and the data shows harm: the pages alternate in rank for the
+   query over the period. Pages with distinct intents or locales are not
+   overlap.
 
 Without analytics access:
 
@@ -64,11 +68,15 @@ Overlap report:
 
 If one page mixes 2 languages without language tags:
 
-1. Give each language its own URL.
-2. Set the `lang` attribute on the `<html>` element of each version.
-3. Add `hreflang` alternate links on every version that point to every
+1. Set the `lang` attribute on the `<html>` element to the main language.
+2. Mark each span in another language with its own `lang` attribute.
+
+If the site has separate localized versions of a page:
+
+1. Set the `lang` attribute on the `<html>` element of each version.
+2. Add `hreflang` alternate links on every version that point to every
    version, itself included, so the set is complete and reciprocal.
-4. Add an `x-default` entry for the fallback version.
+3. Add an `x-default` entry for the fallback version.
 
 ```html
 <link href="https://example.com/en/page" rel="alternate" hreflang="en">

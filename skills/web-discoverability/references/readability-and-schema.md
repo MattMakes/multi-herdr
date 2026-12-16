@@ -39,10 +39,16 @@ Check JSON-LD (or microdata) on the pages where it applies:
 
 | Page kind | schema.org type |
 | --- | --- |
-| Questions and answers | `FAQPage` |
+| Fixed questions and answers written by the site | `FAQPage` |
+| 1 question with answers from users | `QAPage` |
 | Step guide | `HowTo` |
 | Article or blog post | `Article` |
 | Product | `Product` |
+
+The type describes the page for any reader. Search rich results are a
+separate matter: before you name one, check that the search engine still
+supports it for this type and kind of site. Do not promise a rich result
+for a type the engine has limited or dropped.
 
 For each type, report:
 

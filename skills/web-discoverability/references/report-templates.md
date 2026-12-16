@@ -6,6 +6,14 @@ Score each check: pass = 2 points, partial = 1, fail = 0. A check with
 status `unknown` (fetch failed) scores nothing and is left out of the
 points possible. List it under the table with the URL and status.
 
+Required checks: `robots.txt` reachable, AI agents classified, and every
+in-scope Parsability check. While a required check is `unknown`, or the
+points possible are 0, write `verdict withheld` in place of the target
+verdict.
+
+Optional checks, such as `llms-full.txt`, score only when the owner selects
+them. Otherwise list them under the table with their status and no points.
+
 ### Discovery
 
 | Check | Status | Detail |
@@ -14,7 +22,7 @@ points possible. List it under the table with the URL and status.
 | AI agents classified, no accidental block | | |
 | `sitemap.xml` present and listed in `robots.txt` | | |
 | `llms.txt` present and current | | |
-| `llms-full.txt` present and current | | |
+| `llms-full.txt` present and current (optional) | | |
 
 ### Parsability
 
@@ -41,7 +49,7 @@ browser agent work, and say so.
 ## Score line
 
 ```
-Score: <earned> / <possible> points (<percent>%). 30-day target: <ceil(possible × 0.75)> points (75%).
+Score: <earned> / <possible> points (<percent>%). Coverage: <scored checks> of <in-scope checks> checks. 30-day target: <ceil(possible × 0.75)> points (75%), or verdict withheld.
 ```
 
 The point values, the 30-day length and the 75% target are this skill's

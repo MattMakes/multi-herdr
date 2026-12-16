@@ -42,9 +42,12 @@ standard sets them. Tell the user they can change them.
 
 ## Table
 
-| Content type | Ceiling | Measured average | Status | Proposed action |
-| --- | --- | --- | --- | --- |
-| Step guide | 20,000 | ~31,000 | over | Split into 2 or 3 smaller guides, or add a summary block at the top and trim the examples |
+One row per key page. The status rests on the page's own count, never on an
+average across pages.
+
+| URL | Content type | Ceiling | Tokens | Status | Proposed action |
+| --- | --- | --- | --- | --- | --- |
+| /guides/setup | Step guide | 20,000 | ~31,000 | over | Split into 2 or 3 smaller guides, or add a summary block at the top and trim the examples |
 
 Status values: `ok` (at most 80% of the ceiling), `near` (above 80%, at most
 100%), `over` (above the ceiling). The 80% band is this skill's default, not a
