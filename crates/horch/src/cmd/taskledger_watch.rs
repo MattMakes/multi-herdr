@@ -281,6 +281,9 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
     if c.nudge {
         taskledger_wake::nudge_idle(ctx, run, who);
     }
+    if let Some(wake) = watchdog::permission_wake(c) {
+        taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
+    }
     match c.verdict.as_str() {
         "dead" => reap_dead(ctx, store, run, c),
         "no_progress" if c.first_stall => taskledger_wake::wake(
@@ -852,6 +855,37 @@ mod reconcile_tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    fn waiting_at(command: &str) -> watchdog::Checked {
+        watchdog::Checked {
+            worker_id: "w-1".into(),
+            role: Some("rust-developer-3".into()),
+            task: Some("T-11".into()),
+            verdict: "progress".into(),
+            round: 0,
+            note: String::new(),
+            changed: false,
+            first_stall: false,
+            pane_id: Some("p-4".into()),
+            nudge: false,
+            permission: Some(command.into()),
+        }
+    }
+
+    #[test]
+    fn fu_a29_a_permission_prompt_wakes_the_orchestrator_once_per_prompt() {
+        let (_dir, ctx, mut store, run) = world();
+        for _ in 0..3 {
+            act_on(&ctx, &mut store, &run, &waiting_at("cargo build"));
+        }
+        let r = rows(&store, &run, "question");
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(r[0].contains("rust-developer-3 on T-11"), "{r:?}");
+        assert!(r[0].contains("cargo build"), "{r:?}");
+
+        act_on(&ctx, &mut store, &run, &waiting_at("cargo test"));
+        assert_eq!(rows(&store, &run, "question").len(), 2);
     }
 
     #[test]

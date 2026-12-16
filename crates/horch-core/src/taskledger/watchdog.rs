@@ -73,6 +73,7 @@ pub struct Checked {
     pub first_stall: bool,
     pub pane_id: Option<String>,
     pub nudge: bool,
+    pub permission: Option<String>,
 }
 
 const HERDR_ONLY: &str = "herdr shows working";
@@ -230,6 +231,7 @@ fn check_worker(
     let nudge = record_check(store, &look, verdict, &note, source, round)?;
     let mut c = checked(w, p.as_ref(), task, verdict, note, round);
     c.nudge = nudge;
+    c.permission = o.screen.as_deref().and_then(permission_prompt);
     Ok(Some(c))
 }
 
@@ -252,7 +254,57 @@ fn checked(
         changed: p.is_none_or(|p| p.verdict != verdict.as_str()),
         pane_id: w.pane_id.clone(),
         nudge: false,
+        permission: None,
     }
+}
+
+const PERMISSION_QUESTIONS: [&str; 2] = [
+    "Do you want to proceed?",
+    "Would you like to run the following command?",
+];
+
+pub fn permission_prompt(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().map(bare).collect();
+    let asked = lines
+        .iter()
+        .rposition(|l| PERMISSION_QUESTIONS.iter().any(|q| l.contains(q)))?;
+    let after = &lines[asked + 1..];
+    if !after.iter().any(|l| is_first_choice(l)) {
+        return None;
+    }
+    let command = after
+        .iter()
+        .find_map(|l| l.strip_prefix("$ "))
+        .or_else(|| bash_command(&lines[..asked]))
+        .unwrap_or(lines[asked]);
+    Some(command.trim().to_string())
+}
+
+fn bare(line: &str) -> &str {
+    line.trim_matches(|c: char| c.is_whitespace() || "│┃╭╮╰╯─".contains(c))
+}
+
+fn is_first_choice(line: &str) -> bool {
+    line.trim_start_matches(['❯', '›', '>', ' '])
+        .starts_with("1. Yes")
+}
+
+fn bash_command<'a>(before: &[&'a str]) -> Option<&'a str> {
+    let header = before.iter().rposition(|l| *l == "Bash command")?;
+    before[header + 1..].iter().find(|l| !l.is_empty()).copied()
+}
+
+pub fn permission_wake(c: &Checked) -> Option<Wake> {
+    let command = c.permission.as_deref()?;
+    let who = c.role.as_deref().unwrap_or(&c.worker_id);
+    let text = format!(
+        "[horch] NOTE: {who} on {} waits at a permission prompt in pane {}: {command}. \
+         Answer it in the pane, or tell {who} what to do instead.",
+        c.task.as_deref().unwrap_or("its task"),
+        c.pane_id.as_deref().unwrap_or("(none)"),
+    );
+    let subject = format!("permission:{}", c.worker_id);
+    Some(Wake::new(OutboxEvent::Question, subject, text).on_board(command.to_string()))
 }
 
 fn since(w: &Worker, p: Option<&Prev>, now: &str) -> String {
@@ -1499,6 +1551,90 @@ mod tests {
         let now = pass_time(s, w, 600);
         let obs = Script(RefCell::new(vec![o]));
         check_run_at(s, run, &obs, false, now).unwrap().remove(0)
+    }
+
+    const CLAUDE_PROMPT: &str = "\
+╭──────────────────────────────────────────────╮
+│ Bash command                                 │
+│                                              │
+│   cargo build --workspace                    │
+│   Build every crate                          │
+│                                              │
+│ Do you want to proceed?                      │
+│ ❯ 1. Yes                                     │
+│   2. No, and tell Claude what to do (esc)    │
+╰──────────────────────────────────────────────╯
+";
+
+    const CODEX_PROMPT: &str = "\
+Would you like to run the following command?
+
+  Reason: run the tests
+
+  $ cargo test -p horch-core
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently (esc)
+";
+
+    #[test]
+    fn fu_a29_a_permission_prompt_names_its_command() {
+        assert_eq!(
+            permission_prompt(CLAUDE_PROMPT).as_deref(),
+            Some("cargo build --workspace")
+        );
+        assert_eq!(
+            permission_prompt(CODEX_PROMPT).as_deref(),
+            Some("cargo test -p horch-core")
+        );
+        let unnamed = "Reads outside the working directories are blocked. Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
+        assert_eq!(
+            permission_prompt(unnamed).as_deref(),
+            Some("Reads outside the working directories are blocked. Do you want to proceed?")
+        );
+    }
+
+    #[test]
+    fn fu_a29_a_screen_without_a_choice_is_not_a_permission_prompt() {
+        for screen in [
+            "• Working (3m 00s • esc to interrupt)\n",
+            "The doc asks: Do you want to proceed?\n› \n",
+            "",
+        ] {
+            assert_eq!(permission_prompt(screen), None, "{screen}");
+        }
+    }
+
+    #[test]
+    fn fu_a29_the_permission_wake_names_the_worker_task_and_command_once() {
+        let (_d, mut s, run, w) = setup();
+        s.conn()
+            .execute(
+                "UPDATE workers SET role = 'builder', pane_id = 'p-7' WHERE worker_id = ?1",
+                [&w],
+            )
+            .unwrap();
+        let c = one_check(&mut s, &run, &w, pane("blocked", 1, CLAUDE_PROMPT));
+        assert_eq!(c.permission.as_deref(), Some("cargo build --workspace"));
+
+        let wake = permission_wake(&c).expect("a wake for the prompt");
+        assert_eq!(
+            wake.text,
+            "[horch] NOTE: builder on T-1 waits at a permission prompt in pane p-7: \
+             cargo build --workspace. Answer it in the pane, or tell builder what to do instead."
+        );
+        let written = |s: &mut Store, wake: &Wake| {
+            s.immediate(|tx| outbox::write(tx, &run.run_id, wake))
+                .unwrap()
+                .is_some()
+        };
+        assert!(written(&mut s, &wake));
+        assert!(!written(&mut s, &permission_wake(&c).unwrap()));
+        let mut other = c.clone();
+        other.permission = Some("cargo test".into());
+        assert!(written(&mut s, &permission_wake(&other).unwrap()));
+        other.permission = None;
+        assert_eq!(permission_wake(&other), None);
     }
 
     #[test]
