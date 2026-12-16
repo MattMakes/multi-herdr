@@ -26,7 +26,7 @@ Request: the smallest working slice, through all layers, for a new booking featu
 
 ## When a slice misses its goal
 
-Run a short loop: build, demonstrate, learn, adjust, and go again. Expect 2 or 3 rounds.
+Run a short loop: build, demonstrate, learn, adjust, and go again. Stop when the evidence answers the open question or the agreed budget runs out.
 
 | What was wrong | Adjustment |
 | --- | --- |

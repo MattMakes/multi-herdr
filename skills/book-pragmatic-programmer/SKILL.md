@@ -47,8 +47,8 @@ Never give a score without the list of failed questions and their fixes.
 - Invalid data is never patched over. Do not suggest a silent fallback or an invented default value.
 - Stay inside the scope the user asked for. When you see a defect outside it, describe the defect and suggest a repair. Change it only when the user approves, or when the repair falls inside the requested work. Never refactor uninvited, never bundle a refactor into every change, and never keep a task open to wait for an unrelated repair.
 - A delivery plan stops at a non-production environment. Shipping to production requires a clear go-ahead from the project owner or the operator. When the requester tells the agent to put a slice live, get that go-ahead first and do not ship without it. The same holds for any experiment in production.
-- Estimates are ranges with a confidence, never 1 bare number. When the requester wants one figure, still give the range and explain that 1 figure claims a precision the work does not have.
-- In a three-point estimate, a pessimistic value below the optimistic value is an input error. Ask for corrected inputs and compute nothing.
+- Estimates are ranges, never 1 bare number. When the requester wants one figure, still give the range and explain that 1 figure claims a precision the work does not have. Label a three-point range as heuristic. State a numeric confidence only from the observed coverage of past ranges.
+- In a three-point estimate, each value must be a finite duration of 0 or more, with optimistic <= most likely <= pessimistic. Otherwise it is an input error. Ask for corrected inputs and compute nothing.
 
 ## Answer shape
 

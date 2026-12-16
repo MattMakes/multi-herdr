@@ -4,12 +4,7 @@ Typical symptoms: tests that are skipped, workarounds, code nothing calls, absen
 
 ## For each defect
 
-Repair it when it lies inside the current task. When it does not, or the repair is not possible now, leave a marker that others can see:
-
-- a ticket in the tracker,
-- a tidy wrapper around the bad part,
-- the feature switched off, or
-- a test that fails today and documents the intended result.
+Repair it when it lies inside the current task. When it does not, or the repair is not possible now, report it in a ticket or in your report. A code change for it, such as a wrapper around the bad part or a switched-off feature, needs an authorized ticket that names its scope, and it must leave the mainline green.
 
 ## Order of repair
 

@@ -83,7 +83,7 @@ topics:
   - id: decay
     title: "Decay"
     triggers: ["broken code left in place", "repair order", "out-of-scope defect"]
-    summary: "Repair inside the task or leave a visible marker, repair in a fixed order, and report out-of-scope defects."
+    summary: "Repair inside the task, else report the defect in a ticket or the report; a code change for it needs an authorized ticket with its scope and a green mainline; repair in a fixed order."
     source: {file: references/decay.md}
   - id: reversibility
     title: "Reversibility"
@@ -93,11 +93,11 @@ topics:
   - id: estimation
     title: "Estimation"
     triggers: ["three-point estimate", "range and confidence", "calibrate estimates"]
-    summary: "Give a range with a confidence, show the arithmetic, reject a pessimistic value below the optimistic one, and calibrate from history."
+    summary: "Give a heuristic range, show the arithmetic, reject values that are not finite, negative or out of order O <= M <= P, and take a numeric confidence only from the observed coverage of past ranges."
     source: {file: references/estimation.md}
   - id: learning
     title: "Learning"
     triggers: ["keep skills current"]
-    summary: "Split learning time across the core area, neighboring skills and speculative topics."
+    summary: "Learn on a weekly schedule and give the most time to the knowledge gap that blocks the most work."
     source: {file: references/learning.md}
 findings: []

@@ -8,8 +8,8 @@
 | Q2 | Does at least 1 narrow path run end to end through every layer today? | Get 1 thin end-to-end slice working before adding breadth. |
 | Q3 | Is every business rule stated in exactly 1 place? | Choose the single authoritative definition and delete the other copies. |
 | Q4 | Would someone new to the code call it tidy? | Reserve scheduled time for repair work (see `decay.md`). |
-| Q5 | Do estimates come as ranges with a stated confidence? | Move to range or three-point estimates (see `estimation.md`). |
-| Q6 | Can a release be undone in less than 5 minutes? | Add runtime feature switches and a release method that runs old and new environments side by side. |
+| Q5 | Do estimates come as ranges, with a numeric confidence only where past coverage backs it? | Move to range or three-point estimates (see `estimation.md`). |
+| Q6 | Can a release be undone within the service's recovery objective, with a verified rollback that keeps the data? | Set a recovery objective for the service, add runtime feature switches and a release method that runs old and new environments side by side, and test that rollback loses no data. |
 | Q7 | Does the person pick up a new skill or idea every week? | Book weekly learning time and track that it happens (see `learning.md`). |
 
 Answer each with yes, no or unknown. An unknown scores as no. For each unknown, name the fact that would turn it into yes or no.
@@ -33,7 +33,7 @@ Score = yes count x 10 / 7, rounded to a whole number.
 
 | Score | Band |
 | --- | --- |
-| 8 to 10 | Sound. The principles hold. A 9 or a 10 means every principle holds. |
+| 8 to 10 | Sound. A 10 means every principle holds. A 9 means 1 question did not get yes. |
 | 4 to 7 | Strained. 1 or 2 violations make change measurably costly. |
 | 0 to 3 | Eroded. Copies of the same knowledge are spread around, mutable global state is shared, or decay has built up. |
 
@@ -54,7 +54,7 @@ Input, a ticketing service:
 - Each rule has 1 definition.
 - The code reads cleanly.
 - Every estimate is a range.
-- Reverting a release needs 2 minutes.
+- Reverting a release meets the service's recovery objective, and a rollback test lost no data.
 - The owner studies something new every week.
 
 - Q1 no: queries sit inside the handlers, so a storage change touches the rules.

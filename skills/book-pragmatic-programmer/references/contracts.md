@@ -8,7 +8,7 @@ Name 3 things:
 - Postconditions: what the routine promises when it returns.
 - Invariants: what stays true from one call to the next.
 
-Check preconditions at the top, before any side effect. Make each failure message carry the actual values that broke the rule. Never repair bad input silently.
+Check preconditions at the top, before any side effect. Make each failure message name the field, the rule and its bounds. Include a value only when it is safe to log, and redact credentials and personal data. Never repair bad input silently.
 
 ## Assert or handle?
 
@@ -28,6 +28,6 @@ One routine polls a distant sensor for the current temperature, and that call ca
 
 ## Removing assertions in production
 
-- Keep every assertion that protects data integrity.
-- Measure the cost of a check before you remove it.
-- When measurement shows a real cost, replace the check with a cheaper, approximate one. Do not drop it.
+- Keep every assertion that protects data integrity, or a check that gives the same protection.
+- Measure the cost of any other check before you remove it.
+- Replace a check with a cheaper, approximate one only when it is an optional diagnostic check.
