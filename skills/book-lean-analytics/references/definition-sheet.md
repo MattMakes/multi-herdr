@@ -16,7 +16,7 @@ Fill in 1 sheet for each metric that goes on a shared dashboard:
 | Owner | 1 named person |
 | Guard metric | The number that would expose gaming |
 | Baseline | Current measured value and its date |
-| Target | Number, date, hit response, miss response |
+| Target | Number, date, hit response, miss response, guard limit and breach response |
 | Review rhythm | How often it is read and by whom |
 
 The owner looks after the definition and keeps it stable. The owner does not

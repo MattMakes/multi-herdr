@@ -32,6 +32,9 @@ and send the user to the `book-lean-startup` skill for the rest.
 
 ## Workflow
 
+A request for one thing (an audit of a list, a benchmark, a cohort reading)
+ends when that thing is delivered. Steps 3 to 8 belong to a full review.
+
 ### 1. Collect the facts
 
 Ask for the current metric list or dashboard, what the product sells and to
@@ -41,9 +44,9 @@ evidence, ask for it, or state the assumption you make, before you suggest
 a focus metric. A fleet worker sends every question of this skill to the
 orchestrator.
 
-If the team disagrees about the model or the stage, stop the metric work.
-Say that the argument is really about which business risk matters most,
-and that the team must settle it first.
+If the team disagrees about the model or the stage, stop before any focus
+metric, target or grade. Say that the argument is really about which
+business risk matters most, and that the team must settle it first.
 
 ### 2. Audit each metric
 
@@ -55,9 +58,10 @@ Put every metric through 4 checks:
 4. Decisive: a named decision changes with its value.
 
 Retire anything with 2 failed checks or more. A failed check 4 is enough
-on its own to retire it. For each cumulative or audience count, keep the raw
-data but replace the metric with an activity or conversion rate. Detail and
-examples: `references/audit-and-scoring.md`.
+on its own to retire it. Replace a cumulative total with an activity or
+conversion rate, and keep the raw data. A count over equal periods that
+drives a named decision stays. Detail and examples:
+`references/audit-and-scoring.md`.
 
 ### 3. Name the business model
 
@@ -66,8 +70,10 @@ store, ad-funded content site, free mobile app, two-sided marketplace, or a
 community built on user posts. For a hybrid, the primary model is the one whose
 failure would kill the company. The secondary model feeds only the
 supporting numbers and the guard. Then list the standard ratios of that model, each with its
-formula. Model tables and the online store repeat-rate rule:
-`references/models.md`.
+formula. If the offer is unknown, say so. If none of the 6 fits (a
+usage-priced API, say), say it is outside them and derive the ratios from
+how the business earns money and its stage. Model tables and the online
+store repeat-buying rule: `references/models.md`.
 
 ### 4. Find the growth stage
 
@@ -79,7 +85,7 @@ missing. That stage is the current one.
 3. User-driven referral (skip it when users are unlikely to recruit
    others)
 4. Unit economics
-5. Expansion
+5. Expansion (no exit: it is the stage once 1 to 4 are passed or skipped)
 
 Time spent, the funding round reached and the fact of some revenue are not
 proof of any stage. Exit proof per stage and what to measure there:
@@ -91,25 +97,27 @@ Read the candidate from the pairing of model and stage. Adjust its core
 action to the moment the user really gets value, not a login. Run it
 through the 4 checks. Then ask how a team could push the number up while it
 hurts the business, and choose the number that would reveal that as the
-guard. In problem validation the focus metric for every model is the
-number of interviewees who confirm the pain, its frequency and their
-readiness to spend money on a fix. At the expansion stage it is the unit economics of each channel together with
-operating health, for every model. Detail:
-`references/focus-guard-target.md`.
+guard. The focus metric is 1 number; others go in the guard or the
+supporting numbers. In problem validation, for every model, it is the share
+of interviewees in the named segment who made a real commitment. At the
+expansion stage it is months to recover acquisition cost on the channel
+being grown. Detail: `references/focus-guard-target.md`.
 
 ### 6. Write the target
 
-Every target has 4 parts, fixed before work starts: a number, a date, what
-the team does on a hit and what it does on a miss. A target that lacks the
-date or the miss response is incomplete; say so. Base the number on the
-baseline the team has measured, an outside benchmark used only as a starting estimate, and the value
-that the company must reach to enter the next stage. If they conflict, the business
+Every target has 5 parts, fixed before work starts: a number, a date, what
+the team does on a hit, what it does on a miss, and a guard limit with what
+it does on a breach. A target that lacks any part is incomplete; say which.
+Base the number on the baseline the team has measured, a cited and
+comparable benchmark if one exists, and the value that the company must
+reach to enter the next stage. If they conflict, the business
 need wins. Leave room for 2 to 3 experiment cycles before the date.
 
 ### 7. Answer follow-ups
 
-- Benchmarks: share approximate figures, mark each one as unsourced, and request
-  the baseline the user has measured. `references/benchmarks.md`.
+- Benchmarks: this skill holds no sourced figure. Ask for the measured
+  baseline, and use an outside figure only when it is cited and comparable.
+  `references/benchmarks.md`.
 - Cohorts, segments and correlation: `references/cohorts-and-segments.md`.
 - Metric definition sheet and dashboard layout:
   `references/definition-sheet.md`.
@@ -124,7 +132,7 @@ Give a whole number from 0 to 10 with these bands:
 
 | Score | What the setup looks like |
 |---|---|
-| 9-10 | 1 focus metric that fits model and stage, a guard, a target with a date and a miss response, data cut by cohort and segment |
+| 9-10 | 1 focus metric that fits model and stage, a guard, a target with all 5 parts, data cut by cohort and segment |
 | 7-8 | Mostly sound ratios, but no target, thin cohorts, or too many key numbers |
 | 5-6 | Sound and flattering numbers mixed, model and stage unnamed |
 | 3-4 | Flattering totals lead, or metrics borrowed from other companies |
@@ -137,7 +145,8 @@ After the score, list the specific steps that would bring the setup to 10.
 1. Score `N/10` and the changes that lead to 10.
 2. Business model and stage, and the proof behind each.
 3. Focus metric: plain definition, comparison frame, guard metric.
-4. Target: number, date, action on a hit, action on a miss.
+4. Target: number, date, hit action, miss action, guard limit and breach
+   action.
 5. Each flattering total with its ratio replacement.
 6. On request: a definition sheet, a reading of a cohort table, or a
    checklist of exit proof for the stage.
@@ -148,8 +157,8 @@ Leave out a part the material does not reach, and say so in 1 line.
 
 - A company, or a team inside it, gets only 1 focus metric at any moment.
 - Set a guard beside each focus metric, without exception.
-- No target is complete without its number, its date and both responses
-  (hit and miss).
+- No target is complete without its number, its date, both responses (hit
+  and miss) and its guard limit with a breach response.
 - Prefer rates and ratios to running totals.
 - Never turn the focus metric into a personal quota for a staff member.
 - When a cohort or a segment is too small, call the ratio noise and ask for
@@ -171,7 +180,7 @@ referral multiplier or a value-to-cost ratio is done in the reply.
 - `references/models.md`: the 6 models and their ratios
 - `references/stages.md`: the 5 stages, exit proof, what to measure
 - `references/focus-guard-target.md`: focus metric, guard, target, swaps
-- `references/benchmarks.md`: rough reference values
+- `references/benchmarks.md`: when an outside figure may be used
 - `references/cohorts-and-segments.md`: cohort tables, segment splits,
   correlation tests
 - `references/definition-sheet.md`: definition fields and dashboard layout

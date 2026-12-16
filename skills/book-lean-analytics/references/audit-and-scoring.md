@@ -17,12 +17,15 @@ Retiring means it leaves the main view. The raw data stays in storage.
 
 ## Turning totals into ratios
 
-A total or an audience count only climbs, so it never tells the team to act.
-Keep the raw count, and report a rate built from it instead:
+A cumulative total only climbs, so it never tells the team to act. Keep the
+raw data, and report a rate built from it instead. A count over equal
+periods that drives a named decision stays. Give every user the same
+observation window, and use only cohorts old enough to have completed it (or
+mark them partial):
 
 | Flattering total | Decision-grade replacement |
 |---|---|
-| Total accounts | Share of accounts created this month that did the core action in the past 7 days |
+| Total accounts | Share of each signup cohort that did the core action within 7 days of signup |
 | Total downloads or installs | Day-7 retention of each install cohort |
 | Page loads or page views | Share of visitors who come back within 30 days |
 | Followers | Share of followers who click through or convert in a period |
@@ -36,7 +39,7 @@ wants to see, and measure that action directly.
 
 | Score | Setup |
 |---|---|
-| 9-10 | 1 focus metric suited to the model and the stage, a guard, a target with a date and a miss response, cohort and segment cuts |
+| 9-10 | 1 focus metric suited to the model and the stage, a guard, a target with all 5 parts (number, date, hit, miss, guard limit with breach response), cohort and segment cuts |
 | 7-8 | Ratios mostly sound; the target, the cohorts or the short list is weak |
 | 5-6 | Good ratios mixed with vanity numbers; no model or stage named |
 | 3-4 | Vanity totals lead, or the list was borrowed from another company |
@@ -63,5 +66,6 @@ social follower count and average session length.
    target exists.
 7. Steps toward 10: state the business model and the growth stage, pick a single focus metric
    (for example weekly share of members who post or comment), pair a guard
-   such as spam rate, write a target with a number, date, hit response and
-   miss response, and cut every ratio by signup cohort and by segment.
+   such as spam rate, write a target with a number, date, hit response,
+   miss response and guard limit with its breach response, and cut every
+   ratio by signup cohort and by segment.

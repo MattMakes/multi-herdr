@@ -46,6 +46,10 @@ ratio. Write a target with a number, a date and both responses.
 
 Skip this stage when users are unlikely to recruit other users.
 
+Exit: after real attempts over several invite rounds, the team has measured
+the factor and decided whether referral stays a channel. Either decision
+passes the stage.
+
 Measure:
 
 - Referral factor = invites sent per user x share of invites accepted.
@@ -54,9 +58,9 @@ Measure:
 Advise cutting the cycle time before trying to lift the factor. A factor
 under 1 does not grow on its own, but it still amplifies every paid or
 organic user: total users per acquired user = 1 / (1 - factor). Check that
-referred users stay as well as users who arrived organically. When real
-attempts cannot lift the factor past roughly 0.2 to 0.3, recommend a move to
-paid channels or growth driven by content.
+referred users stay as well as users who arrived organically. When repeated
+attempts leave referrals too few to change the payback of the other
+channels, recommend a move to paid channels or growth driven by content.
 
 Worked example: a user sends 1.5 invites, and 1 invite in 5 becomes a new
 user.
@@ -74,15 +78,19 @@ Exit proof:
 
 - Each customer is profitable at a realistic volume, not only in a small
   pilot.
-- Acquisition cost comes back within the cash runway. For software, about
-  12 months is a common rule of thumb.
-- Lifetime value is 3 or more times acquisition cost.
+- Acquisition cost comes back before the cash runs out, by the team's own
+  measured payback and runway.
+- Lifetime value exceeds acquisition cost by enough to pay overhead, even at
+  the pessimistic end of the churn estimate.
 - The team has tested its price on purpose at least once.
 - Losing any one customer or channel would not, by itself, sink the
   company.
 - Margins survive once support, hosting and discounts are counted.
 
 ## 5. Expansion
+
+This stage has no exit proof. When stages 1 to 4 are passed or skipped,
+report expansion and its measures.
 
 Measure:
 

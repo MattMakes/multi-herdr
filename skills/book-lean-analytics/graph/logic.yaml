@@ -1,14 +1,14 @@
 schema_version: 1
 skill: book-lean-analytics
-source_digest: "sha256:fdf01ce57cad55b93e2564c6131030189751b8553b0bc5da5712261e0920386b"
+source_digest: "sha256:dfbbdb20364dc088e0c1c964e5354127c9787b0efb94b4c9fe798f32ca24d008"
 kind: procedure
 category: product
 intent: >-
   Keep only the startup and product metrics that change a decision. It audits
   each metric with 4 checks, names the business model and growth stage, picks
   1 focus metric with a guard, writes a dated target with hit and miss
-  responses, and grades the setup from 0 to 10. Follow-ups cover unsourced
-  benchmarks, cohorts and segments, the definition sheet and focus metric swaps.
+  responses and a guard limit, and grades the setup from 0 to 10. Follow-ups
+  cover benchmarks, cohorts and segments, the definition sheet and focus metric swaps.
 triggers:
   - phrase: "which KPIs should our startup track"
     when: "someone asks what a startup or a feature should measure"
@@ -38,12 +38,6 @@ skill_links:
   - type: composes_with
     target: book-lean-startup
     reason: "book-lean-startup covers the experiment loop and the change of direction; this skill covers only what to measure."
-  - type: composes_with
-    target: book-mom-test
-    reason: "book-mom-test runs the interviews that the problem validation stage counts."
-  - type: composes_with
-    target: product-requirements
-    reason: "product-requirements uses the focus metric and guard as success signals of a requirement set."
 scenes:
   - id: acquire
     type: ACQUIRE
@@ -58,8 +52,8 @@ scenes:
         source: {file: SKILL.md, section: 1. Collect the facts}
       - id: stop-on-disagreement
         when: "only if the team disagrees about the model or the stage"
-        do: "Stop the metric work and say the team must first settle which business risk matters most."
-        check: "no focus metric is proposed before the disagreement is settled"
+        do: "Stop before any focus metric, target or grade and say the team must first settle which business risk matters most."
+        check: "no focus metric, target or grade is given before the disagreement is settled"
         needs: [collect-facts]
         optional: true
         report_skip_reason: true
@@ -68,7 +62,7 @@ scenes:
     type: REASON
     goal: "Audit the metrics and choose the focus metric, guard and target."
     entry_conditions: ["the facts are collected"]
-    exit_conditions: ["the audit, model, stage, focus metric, guard and target exist"]
+    exit_conditions: ["a full review has the audit, model, stage, focus metric, guard and target; a single request has its one answer"]
     steps:
       - id: audit-metrics
         when: "a metric list exists"
@@ -78,13 +72,13 @@ scenes:
         source: {file: SKILL.md, section: 2. Audit each metric}
       - id: name-model
         when: "the offer is known"
-        do: "Assign 1 of the 6 models, choose the primary model of a hybrid by which failure would kill the company, and list its standard ratios."
-        check: "1 primary model is named"
+        do: "Assign 1 of the 6 models, choose the primary model of a hybrid by which failure would kill the company, and list its standard ratios. If none fits, say so and derive ratios from how the business earns money."
+        check: "1 primary model is named, or the business is stated to be outside the 6"
         needs: [collect-facts]
         source: {file: SKILL.md, section: 3. Name the business model}
       - id: find-stage
         when: "the model is named"
-        do: "Walk the 5 stages in order and stop at the first one whose exit proof is missing."
+        do: "Walk the 5 stages in order and stop at the first one whose exit proof is missing. Skip referral when users are unlikely to recruit others; when stages 1 to 4 are passed or skipped, the stage is expansion."
         check: "the stage rests on exit proof, not on time, funding or some revenue"
         needs: [name-model]
         source: {file: SKILL.md, section: 4. Find the growth stage}
@@ -96,14 +90,14 @@ scenes:
         source: {file: SKILL.md, section: 5. Choose the focus metric and its guard}
       - id: write-target
         when: "the focus metric is chosen"
-        do: "Write a number, a date, the hit response and the miss response, based on the measured baseline, an unsourced benchmark and the business need."
-        check: "the target has all 4 parts"
+        do: "Write a number, a date, the hit response, the miss response and a guard limit with its breach response, based on the measured baseline, a cited comparable benchmark if any and the business need."
+        check: "the target has all 5 parts"
         needs: [choose-focus-and-guard]
         source: {file: SKILL.md, section: 6. Write the target}
       - id: answer-follow-ups
         when: "only if the user asks about benchmarks, cohorts, the definition sheet or a focus metric swap"
         do: "Answer from the matching reference file, and refuse a swap whose only reason is a bad value near the deadline."
-        check: "each benchmark is marked unsourced"
+        check: "each outside benchmark is cited and comparable"
         needs: [collect-facts]
         optional: true
         report_skip_reason: true
@@ -115,15 +109,19 @@ scenes:
     exit_conditions: ["the review lists each part or says in 1 line why it is left out"]
     steps:
       - id: grade-setup
-        when: "the reasoning steps are done"
+        when: "a full review or a grade was asked for and no disagreement is open"
         do: "Give a whole number from 0 to 10 by the bands and list the steps that bring the setup to 10."
         check: "the score is an integer from 0 to 10 with steps to 10"
-        needs: [write-target]
+        needs: [collect-facts]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: 8. Grade the setup}
       - id: write-review
         when: "the setup is graded"
         do: "Give the score, model and stage with proof, focus metric with guard, the target, and each vanity total with its replacement."
         check: "each part is present or its absence is stated in 1 line"
         needs: [grade-setup]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Output of a full review}
 findings: []
