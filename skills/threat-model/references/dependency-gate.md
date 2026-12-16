@@ -30,7 +30,9 @@ Start nothing without a request or consent for the audit. First explain:
 package, version, severity, advisory id, fixed version (or none),
 description. There is 1 finding per advisory: an npm package entry with
 several advisories gives several findings, and each is judged and
-suppressed on its own.
+suppressed on its own. An npm `via` link to another package is judged
+through that package's own entry. A link to a package the report does not
+list becomes a finding at the entry's severity.
 
 Severity map to 4 levels:
 
@@ -97,8 +99,10 @@ The scan is incomplete when:
 - a report fails to parse as JSON, or its structure differs from what the
   gate expects, including a missing required field (an npm `via` list or
   `fixAvailable`, a pip-audit `vulns` list, advisory `id` or
-  `fix_versions`),
+  `fix_versions`, or an `aliases` entry that is not text),
 - a Python project has `pyproject.toml` but no `requirements.txt`,
+- the pip-audit report leaves out a package that `requirements.txt` names
+  (the reason names that package),
 - a severity value falls outside the mapping table,
 - the tool reports a package it did not audit (the reason names that package),
 - no supported manifest is found,

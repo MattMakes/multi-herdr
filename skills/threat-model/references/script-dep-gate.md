@@ -31,6 +31,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -128,17 +129,17 @@ def npm_advisory(item, entry_level, name):
     return ids, level, item.get("title") or ""
 
 
-def npm_entry_findings(name, entry):
+def npm_entry_findings(name, entry, names):
     level = map_level(entry.get("severity"), "npm", name)
     base = {"ecosystem": "node", "package": name, "version": entry.get("range") or "unknown", "fixed_version": npm_fix(entry["fixAvailable"])}
-    items = [item for item in entry["via"] if isinstance(item, dict)]
-    if not items:
-        ids = [f"via {item}" for item in entry["via"]] or ["unknown"]
-        return [{**base, "severity": level, "advisory": ids[0], "advisories": ids, "description": ""}]
     findings = []
-    for item in items:
-        ids, item_level, title = npm_advisory(item, level, name)
-        findings.append({**base, "severity": item_level, "advisory": ids[0], "advisories": ids, "description": title})
+    for item in entry["via"] or ["unknown"]:
+        if isinstance(item, dict):
+            ids, item_level, title = npm_advisory(item, level, name)
+            findings.append({**base, "severity": item_level, "advisory": ids[0], "advisories": ids, "description": title})
+        elif not isinstance(item, str) or item not in names:
+            ids = [f"via {item}"]
+            findings.append({**base, "severity": level, "advisory": ids[0], "advisories": ids, "description": ""})
     return findings
 
 
@@ -152,11 +153,25 @@ def npm_findings(report):
     for name, entry in vulns.items():
         if not isinstance(entry, dict) or not isinstance(entry.get("via"), list) or "fixAvailable" not in entry:
             raise Incomplete(f"npm audit entry for {name} has an unexpected shape")
-        findings += npm_entry_findings(name, entry)
+        findings += npm_entry_findings(name, entry, vulns)
     return findings
 
 
-def pip_findings(report):
+def canonical(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def requirement_names(path):
+    names = set()
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            match = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+            if match:
+                names.add(canonical(match.group(1)))
+    return names
+
+
+def pip_findings(report, required):
     deps = report.get("dependencies") if isinstance(report, dict) else report
     if not isinstance(deps, list):
         raise Incomplete("pip-audit report has no dependency list")
@@ -176,7 +191,8 @@ def pip_findings(report):
             if not isinstance(vuln, dict) or not isinstance(vuln.get("id"), str) or not vuln["id"]:
                 raise Incomplete(f"pip-audit entry for {name} has an advisory with no id")
             fixes = vuln.get("fix_versions")
-            if not isinstance(fixes, list) or not isinstance(vuln.get("aliases", []), list):
+            aliases = vuln.get("aliases", [])
+            if not isinstance(fixes, list) or not isinstance(aliases, list) or not all(isinstance(a, str) and a for a in aliases):
                 raise Incomplete(f"pip-audit advisory {vuln['id']} for {name} has an unexpected shape")
             raw = vuln.get("severity")
             level = "high" if raw in (None, "") else map_level(raw, "pip-audit", name)
@@ -186,12 +202,15 @@ def pip_findings(report):
                 "version": dep.get("version") or "unknown",
                 "severity": level,
                 "advisory": vuln["id"],
-                "advisories": [vuln["id"], *vuln.get("aliases", [])],
+                "advisories": [vuln["id"], *aliases],
                 "fixed_version": fixes[0] if fixes else None,
                 "description": vuln.get("description") or "",
             })
     if skipped:
         raise Incomplete("pip-audit skipped " + ", ".join(skipped))
+    missing = sorted(required - {canonical(str(dep["name"])) for dep in deps})
+    if missing:
+        raise Incomplete("pip-audit report leaves out " + ", ".join(missing))
     return findings
 
 
@@ -217,7 +236,7 @@ def audit(project):
                 findings += npm_findings(run_tool(["npm", "audit", "--json"], project))
             elif has_requirements:
                 argv = ["pip-audit", "--format", "json", "--requirement", "requirements.txt"]
-                findings += pip_findings(run_tool(argv, project))
+                findings += pip_findings(run_tool(argv, project), requirement_names(os.path.join(project, "requirements.txt")))
             else:
                 raise Incomplete("pyproject.toml has no resolved requirements.txt; pip-audit would check the active environment, not the project")
         except Incomplete as err:
@@ -243,14 +262,14 @@ def load_suppressions(path, today):
     if not isinstance(entries, list):
         raise Incomplete("suppression file has no suppressions list")
     entries = [entry if isinstance(entry, dict) else {} for entry in entries]
-    well_formed = [e["advisory"] for e in entries if not missing_fields(e)]
+    named = [e["advisory"] for e in entries if isinstance(e.get("advisory"), str)]
     for entry in entries:
         advisory = entry.get("advisory")
         missing = missing_fields(entry)
         if missing:
             rejected.append({"advisory": advisory, "status": "invalid", "reason": "missing or not text: " + ", ".join(missing)})
             continue
-        if well_formed.count(advisory) > 1:
+        if named.count(advisory) > 1:
             rejected.append({"advisory": advisory, "status": "invalid", "reason": "duplicate advisory"})
             continue
         try:
@@ -326,14 +345,14 @@ def fake_tool(bin_dir, name, payload, status):
     os.chmod(tool_path, 0o755)
 
 
-def run_gate(manifest, tools, suppressions=None, today="2026-03-01"):
+def run_gate(manifest, tools, suppressions=None, today="2026-03-01", requirements=""):
     case = tempfile.mkdtemp(dir=WORK)
     project = os.path.join(case, "project")
     bin_dir = os.path.join(case, "bin")
     os.makedirs(project)
     os.makedirs(bin_dir)
     with open(os.path.join(project, manifest), "w", encoding="utf-8") as handle:
-        handle.write("{}\n" if manifest == "package.json" else "example==1.0\n")
+        handle.write("{}\n" if manifest == "package.json" else requirements)
     for name, (payload, status) in tools.items():
         fake_tool(bin_dir, name, payload, status)
     argv = [sys.executable, "-I", GATE, "--project", project, "--today", today]
@@ -491,6 +510,38 @@ class GateTests(unittest.TestCase):
         code, out = run_gate("requirements.txt", {"pip-audit": (BETA_CRITICAL, 1)}, [suppression, suppression])
         self.assertEqual((code, out["outcome"]), (1, "fail"))
         self.assertEqual([r["reason"] for r in out["rejected_suppressions"]], ["duplicate advisory", "duplicate advisory"])
+
+    def test_malformed_duplicate_rejects_the_valid_suppression(self):
+        suppression = {**BETA_SUPPRESSION, "expires": "2026-12-31"}
+        code, out = run_gate("requirements.txt", {"pip-audit": (BETA_CRITICAL, 1)}, [suppression, {**suppression, "approver": 1}])
+        self.assertEqual((code, out["outcome"]), (1, "fail"))
+        self.assertEqual([r["status"] for r in out["rejected_suppressions"]], ["invalid", "invalid"])
+        self.assertEqual(out["suppressed"], [])
+
+    def test_unresolved_transitive_link_of_a_mixed_npm_entry_blocks(self):
+        entry = npm_entry("mixed", "high", True, "GHSA-low")
+        entry["via"][0]["severity"] = "low"
+        entry["via"] += ["child", "ghost"]
+        report = npm_report({"mixed": entry, "child": npm_entry("child", "low", True, "GHSA-child")})
+        code, out = run_gate("package.json", {"npm": (report, 1)})
+        self.assertEqual((code, out["outcome"]), (1, "fail"))
+        self.assertEqual([v["advisory"] for v in out["violations"]], ["via ghost"])
+
+    def test_requirement_missing_from_the_report_is_incomplete(self):
+        code, out = run_gate("requirements.txt", {"pip-audit": (pip_report([]), 0)}, requirements="# pinned\nExample_Pkg[extra]==1.0 ; python_version>'3'\n")
+        self.assertEqual((code, out["outcome"]), (2, "incomplete"))
+        self.assertIn("example-pkg", out["incomplete_reasons"][0])
+
+    def test_requirement_covered_by_the_report_passes(self):
+        report = pip_report([{"name": "example-pkg", "version": "1.0", "vulns": []}])
+        code, out = run_gate("requirements.txt", {"pip-audit": (report, 0)}, requirements="example.pkg==1.0\n")
+        self.assertEqual((code, out["outcome"]), (0, "pass"))
+
+    def test_alias_that_is_not_text_is_incomplete(self):
+        report = pip_report([{"name": "fastcsv", "version": "1.0", "vulns": [{"id": "beta", "fix_versions": [], "aliases": [["GHSA-x"]], "severity": "high"}]}])
+        code, out = run_gate("requirements.txt", {"pip-audit": (report, 1)})
+        self.assertEqual((code, out["outcome"]), (2, "incomplete"))
+        self.assertIn("beta", out["incomplete_reasons"][0])
 
 
 result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(GateTests))

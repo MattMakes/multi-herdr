@@ -1,6 +1,6 @@
 schema_version: 1
 skill: threat-model
-source_digest: "sha256:f71c50b6f7db8b4df586a9f4055384bdb10588747ed2f9b597a0399c1514ff3e"
+source_digest: "sha256:2f8f7a4e62936ffe621283b47be29b1e9b802b4d156c40ec0430a04593fa94fa"
 kind: reference
 category: general
 intent: >-
