@@ -1,0 +1,124 @@
+schema_version: 1
+skill: book-37signals-way
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Coach product work that fixes the time and lets the scope bend: grade a
+  plan from 0 to 10 with the changes that reach 10, answer estimate
+  requests with an appetite, shape a pitch, plan cycles, cooldowns and a
+  betting table, track hill charts, cut features and settings, answer
+  feature requests, and rewrite interface copy. It stays out of generic
+  speed or small-team requests.
+triggers:
+  - phrase: "how long will this feature take"
+    when: "the request asks for an estimate"
+    depth: 0
+    source: {file: references/shaping-and-pitches.md, section: 'Answering "how long will it take?"'}
+  - phrase: "shape a pitch with appetite, rabbit holes and no-gos"
+    when: "an idea must be made ready for a team"
+    depth: 0
+    source: {file: references/shaping-and-pitches.md, section: [From raw idea to shaped work, The pitch]}
+  - phrase: "replace the backlog and roadmap with cycles and betting"
+    when: "the request is about a backlog, a roadmap or a cycle calendar"
+    depth: 0
+    source: {file: references/cycles-and-betting.md, section: [Instead of a backlog or a long roadmap, The cycle calendar]}
+  - phrase: "grade our product process"
+    when: "the request wants a rating of how a team plans and builds"
+    depth: 0
+    source: {file: references/grading-and-diagnostic.md}
+  - phrase: "which features or settings to cut"
+    when: "the request asks to audit features, settings or a feature request"
+    depth: 1
+    source: {file: references/cutting-and-defaults.md}
+  - phrase: "rewrite error, empty screen or button text"
+    when: "the request is about interface copy or screen layout"
+    depth: 1
+    source: {file: references/interface-text-and-layout.md}
+  - phrase: "the cycle ended and the work is not done"
+    when: "a team asks for more time at the end of a cycle"
+    depth: 1
+    source: {file: references/cycles-and-betting.md, section: When the cycle ends and the work is not done}
+skill_links:
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["a shaped pitch must become a requirement set"]
+    reason: "product-requirements writes the scoped requirements; this skill sets the appetite and the no-gos."
+  - type: composes_with
+    target: create-plan
+    class: informational
+    when: ["a bet pitch needs an implementation plan"]
+    reason: "create-plan turns the shaped pitch into a build plan for the team."
+  - type: composes_with
+    target: writing-for-interfaces
+    class: informational
+    when: ["the request is about interface copy"]
+    reason: "writing-for-interfaces holds the project's copy rules; this skill adds the plain-words view."
+  - type: composes_with
+    target: brainstorm
+    class: informational
+    when: ["the rough solution needs options before shaping"]
+    reason: "brainstorm widens the options that shaping then narrows to fit the appetite."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Confirm the request belongs to the method and get the facts."
+    entry_conditions: ["a product planning, scope or copy request"]
+    exit_conditions: ["the request type is known", "the facts needed to answer are known"]
+    steps:
+      - id: check-scope
+        when: "always"
+        do: "Check that the request is about this method or a practice it names; help with a generic speed or small-team request as normal work."
+        check: "a generic speed request gets no method advice"
+        source: {file: SKILL.md, section: When to act}
+      - id: pick-reference
+        when: "the request belongs to the method"
+        do: "Match the request to a row of the workflow table and open that reference."
+        check: "exactly the matching reference is open"
+        needs: [check-scope]
+        source: {file: SKILL.md, section: Workflow}
+      - id: get-facts
+        when: "headcount, the time limit or how work gets picked is missing"
+        do: "Ask for the missing facts before any grade; in a fleet, ask the orchestrator."
+        check: "no grade is given on a guess"
+        needs: [pick-reference]
+        optional: true
+        report_skip_reason: false
+        source: {file: references/grading-and-diagnostic.md, section: Before you grade}
+  - id: reason
+    type: REASON
+    goal: "Answer in the shape the reference gives."
+    entry_conditions: ["the reference is open"]
+    exit_conditions: ["a grade, pitch, breadboard, cycle plan, audit table, copy or check list exists"]
+    steps:
+      - id: answer
+        when: "always"
+        do: "Produce the answer shape of the reference: a grade with fixes, a pitch, a flow sketch, a cycle plan, an audit table, rewritten copy, or a yes/no check list."
+        check: "the answer follows the reference's shape"
+        needs: [pick-reference]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Check the answer against the hard limits."
+    entry_conditions: ["an answer is drafted"]
+    exit_conditions: ["the hard limits hold"]
+    steps:
+      - id: check-limits
+        when: "always"
+        do: "Check that only 2 appetites appear, the end date stays fixed, pitches with open rabbit holes are held back, teams stay at 3 or fewer, and no-gos are concrete."
+        check: "every hard limit holds"
+        needs: [answer]
+        source: {file: SKILL.md, section: Hard limits}
+  - id: finalize
+    type: FINALIZE
+    goal: "Close with the first change."
+    entry_conditions: ["the limits hold"]
+    exit_conditions: ["the answer ends with the first change to make"]
+    steps:
+      - id: first-change
+        when: "always"
+        do: "End the answer with the first change the user should make."
+        check: "the last line names 1 change"
+        needs: [check-limits]
+        source: {file: SKILL.md, section: Workflow}
+findings: []

@@ -1,0 +1,137 @@
+schema_version: 1
+skill: book-blue-ocean-strategy
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Coach a product or business away from head-to-head competition toward an
+  offer that raises buyer value while it lowers cost, and score the strategy
+  from 0 to 10 with the moves that raise it. The references cover the
+  strategy canvas, the eliminate-reduce-raise-create grid, the six paths and
+  the three tiers of non-buyers, the four ordered gates (value, price, cost,
+  adoption), a team workshop with a rollout plan, and worked cases.
+triggers:
+  - phrase: "find uncontested market space instead of fighting rivals"
+    when: "the request asks how to stop competing on the same terms as rivals"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "strategy canvas or value curve against competitors"
+    when: "the request wants rivals rated on buying factors"
+    depth: 0
+    source: {file: references/canvas-and-grid.md, section: Build the canvas}
+  - phrase: "eliminate reduce raise create grid"
+    when: "the request wants factors sorted into the four actions"
+    depth: 0
+    source: {file: references/canvas-and-grid.md, section: The four actions grid}
+  - phrase: "reach non-customers who never buy in the category"
+    when: "the request asks why people stay out of a market"
+    depth: 1
+    source: {file: references/discovery.md, section: The three tiers of non-buyers}
+  - phrase: "set a strategic price and a cost target"
+    when: "the request asks how to price a new offer or what it may cost"
+    depth: 1
+    source: {file: references/validation-gates.md, section: ["Gate 2: price band", "Gate 3: cost target"]}
+  - phrase: "run a four actions workshop with a team"
+    when: "the request asks for a team session or a rollout plan"
+    depth: 1
+    source: {file: references/workshop-and-rollout.md, section: [Four actions workshop, Rollout]}
+skill_links:
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["the new offer must become a requirement set"]
+    reason: "product-requirements turns the chosen offer into scoped, testable requirements."
+  - type: composes_with
+    target: brainstorm
+    class: informational
+    when: ["the grid needs more factors to cut or create"]
+    reason: "brainstorm widens the options before the four actions grid sorts them."
+  - type: composes_with
+    target: decision-options
+    class: informational
+    when: ["the operator must pick between candidate offers"]
+    reason: "decision-options frames the choice between offers for the operator."
+  - type: composes_with
+    target: book-cold-start-problem
+    class: informational
+    when: ["the new offer is a networked product"]
+    reason: "book-cold-start-problem plans the launch of an offer that needs other users to be useful."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the buyers, the market scope and the rivals."
+    entry_conditions: ["a strategy question"]
+    exit_conditions: ["buyers, scope and rivals are known", "the scope is one defined market"]
+    steps:
+      - id: get-facts
+        when: "the buyers, the market or the rivals are missing"
+        do: "Ask for the missing facts before any rating; in a fleet, ask the orchestrator."
+        check: "no rating or score is given before the 3 facts arrive"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Before you start}
+      - id: fix-scope
+        when: "the scope is a whole sector or a single firm"
+        do: "Ask for a scope that is one defined market."
+        check: "the scope names a market of buyers, not a sector or a company"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Before you start}
+  - id: reason
+    type: REASON
+    goal: "Map the market and shape the new offer."
+    entry_conditions: ["the scope is set"]
+    exit_conditions: ["a canvas, a balanced grid and the non-buyer tiers exist as the request needs"]
+    steps:
+      - id: build-canvas
+        when: "the request needs a canvas or a full review"
+        do: "List the buying factors, rate every player and the proposed offer from 1 to 5, and name the pattern."
+        check: "every factor has a rating for every player and the pattern is named"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/canvas-and-grid.md, section: [Build the canvas, Read the pattern]}
+      - id: four-actions
+        when: "the request needs a grid or a full review"
+        do: "Put each factor in eliminate, reduce, raise or create, check the balance, flag cuts tied to safety, accessibility or law, and give each created factor a reason."
+        check: "the cuts fund the additions and no created factor rests only on what rivals do"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/canvas-and-grid.md, section: [The four actions grid, Balance check, Cuts that need care, Justify each created factor]}
+      - id: search-wider
+        when: "the request needs new demand or a full review"
+        do: "Walk the six paths and sort non-buyers into 3 tiers with their shared barrier and an offer that removes it."
+        check: "each path has 1 opportunity and the shared barrier is named"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/discovery.md}
+  - id: verify
+    type: VERIFY
+    goal: "Test the offer against the gates and score it."
+    entry_conditions: ["an offer exists"]
+    exit_conditions: ["the gates are run up to the first failure", "a whole-number score names its failed checks"]
+    steps:
+      - id: run-gates
+        when: "the request needs validation or a full review"
+        do: "Run value, price, cost and adoption in that order and stop at the first gate that fails."
+        check: "no later gate is assessed after a failure and the price is never built from cost"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/validation-gates.md}
+      - id: score
+        when: "the request needs a score or a full review"
+        do: "Answer the 5 checks yes or no and turn them into a whole number from 0 to 10."
+        check: "the score is a whole number and every failed check is named"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The 5 checks and the score}
+  - id: finalize
+    type: FINALIZE
+    goal: "Give the answer in the review shape."
+    entry_conditions: ["the needed steps are done"]
+    exit_conditions: ["the answer lists the next moves"]
+    steps:
+      - id: report
+        when: "always"
+        do: "Give the score, canvas, grid, non-buyers and gates as the request needs, then the next moves that raise the score."
+        check: "the answer has no store link, referral code or tracking tag"
+        source: {file: SKILL.md, section: [Output shape for a full review, Rules that always apply]}
+findings: []
