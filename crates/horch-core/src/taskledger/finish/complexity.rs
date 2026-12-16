@@ -998,7 +998,7 @@ pub fn claimed_scope(
     let run = runs::get(conn, &task.run_id)?;
     let root = PathBuf::from(&run.project_root);
     let wt = worktree_of(conn, &task.task_id)?;
-    require_worktree(&task, wt.as_ref())?;
+    require_worktree(conn, &task, wt.as_ref())?;
     let dir = work_dir(wt.as_ref(), &root);
     let cx = Ctx {
         tools,

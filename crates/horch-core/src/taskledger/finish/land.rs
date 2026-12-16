@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
-use super::{set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
+use super::{cleaned_worktree_of, set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{self, Reply, Request};
 use crate::taskledger::git::{dir_bytes, Git, Out};
 use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
@@ -1558,7 +1558,10 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return Ok(o);
     }
     let Some(wt) = worktree_of(store.conn(), &cx.task.task_id)? else {
-        return Ok(Outcome::not_applicable("the task has no worktree"));
+        return Ok(match cleaned_worktree_of(store.conn(), &cx.task.task_id)? {
+            Some(gone) => Outcome::pass("removed", None, &format!("{} is gone", gone.path)),
+            None => Outcome::not_applicable("the task has no worktree"),
+        });
     };
     if let Some(socket) = &cx.tools.broker {
         return cleanup_by_broker(&cx.tools.git, &wt, socket);
@@ -2404,6 +2407,26 @@ mod tests {
         assert_eq!(retried.len(), 1);
         assert_eq!(retried[0].1.status, StepStatus::Passed, "{retried:?}");
         assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fu_a25_finish_after_the_watchdog_cleaned_the_worktree_completes() {
+        let mut w = World::new("true");
+        w.set_steps(&[StepName::Land, StepName::Cleanup]);
+        let row = w.row();
+        git(&w.root, &["worktree", "lock", &row.path]);
+        let r = w.finish();
+        assert_eq!(r.stopped_at.as_deref(), Some("cleanup"), "{r:?}");
+        git(&w.root, &["worktree", "unlock", &row.path]);
+        let retried = retry_cleanup(&mut w.store, &w.tools.git).unwrap();
+        assert_eq!(retried[0].1.status, StepStatus::Passed, "{retried:?}");
+
+        let r = finish::finish(&mut w.store, &w.tools, &w.worker).unwrap();
+
+        assert!(r.complete, "{r:?}");
+        let cleanup = r.steps.iter().find(|s| s.name == "cleanup").unwrap();
+        assert_eq!(cleanup.status, "passed", "{cleanup:?}");
     }
 
     #[cfg(unix)]

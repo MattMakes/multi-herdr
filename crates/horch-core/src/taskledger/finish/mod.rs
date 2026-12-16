@@ -226,6 +226,19 @@ pub fn worktree_of(conn: &Connection, task_id: &str) -> Result<Option<WorktreeRo
     ))
 }
 
+pub fn cleaned_worktree_of(conn: &Connection, task_id: &str) -> Result<Option<WorktreeRow>> {
+    optional(conn.query_row(
+        &format!(
+            "SELECT {WORKTREE_COLUMNS} FROM worktrees
+             WHERE task_id = ?1 AND status = {cleaned}
+             ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            cleaned = sql_words::word(WorktreeStatus::Cleaned)
+        ),
+        [task_id],
+        WorktreeRow::from_row,
+    ))
+}
+
 pub fn worktree(conn: &Connection, id: &str) -> Result<WorktreeRow> {
     conn.query_row(
         &format!("SELECT {WORKTREE_COLUMNS} FROM worktrees WHERE worktree_id = ?1"),
@@ -568,8 +581,12 @@ fn work_dir(wt: Option<&WorktreeRow>, root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.to_path_buf())
 }
 
-fn require_worktree(task: &Task, wt: Option<&WorktreeRow>) -> Result<()> {
-    if task.uses_worktree() && wt.is_none() && !task.allows_no_worktree() {
+fn require_worktree(conn: &Connection, task: &Task, wt: Option<&WorktreeRow>) -> Result<()> {
+    if task.uses_worktree()
+        && wt.is_none()
+        && !task.allows_no_worktree()
+        && cleaned_worktree_of(conn, &task.task_id)?.is_none()
+    {
         bail!(
             "{} has no worktree. Make it with horch ledger worktree new <name>, work and commit there, then run finish",
             task.short()
@@ -591,7 +608,7 @@ impl<'a> Attempt<'a> {
         let names = run.steps()?;
         let root = PathBuf::from(&run.project_root);
         let wt = worktree_of(store.conn(), &task.task_id)?;
-        require_worktree(&task, wt.as_ref())?;
+        require_worktree(store.conn(), &task, wt.as_ref())?;
         let dir = work_dir(wt.as_ref(), &root);
         let evidence_dir = tools.evidence_root.join(&task.task_id).join(&w.worker_id);
         std::fs::create_dir_all(&evidence_dir)?;
