@@ -1,0 +1,130 @@
+schema_version: 1
+skill: book-clean-code
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Rate code for readability from 0 to 10 and give located fixes, each with
+  its principle, and change code only inside the requested scope. The
+  reference files cover names, functions (1 job, 1 level of abstraction,
+  parameters, side effects, newspaper order), error handling, unit test
+  design and a table of smells with their fixes.
+triggers:
+  - phrase: "clean up or simplify this code"
+    when: "the task asks for a readability pass over code or a diff"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a function mixes jobs or levels of detail"
+    when: "a function does more than 1 job or mixes levels of abstraction"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rename unclear variables and functions"
+    when: "names hide intent or mislead"
+    depth: 1
+    source: {file: references/naming.md}
+  - phrase: "swallowed exception or null return"
+    when: "error handling drops, hides or misplaces an error"
+    depth: 1
+    source: {file: references/error-handling.md}
+  - phrase: "weak or order-dependent unit tests"
+    when: "the task judges the design of unit tests"
+    depth: 1
+    source: {file: references/testing.md}
+  - phrase: "flag argument or boolean mode parameter"
+    when: "a parameter picks between 2 behaviors"
+    depth: 1
+    source: {file: references/functions.md, section: Parameters}
+skill_links:
+  - type: composes_with
+    target: code-review
+    class: informational
+    when: ["the review judges readability of a diff"]
+    reason: "code-review runs the review; book-clean-code adds the readability rating and the smell table."
+  - type: composes_with
+    target: complexity-sweep
+    class: informational
+    when: ["an analyzer flags a function"]
+    reason: "complexity-sweep holds the numeric limits; book-clean-code says where to extract a named job."
+  - type: composes_with
+    target: characterization-tests
+    class: informational
+    when: ["code without tests must change"]
+    reason: "characterization-tests pins current behavior before a readability refactor."
+  - type: composes_with
+    target: tdd
+    class: informational
+    when: ["the question is about test-first work"]
+    reason: "tdd runs the red-green-refactor cycle that testing.md describes."
+  - type: composes_with
+    target: book-software-design-philosophy
+    class: informational
+    when: ["the review also judges module depth or interfaces"]
+    reason: "book-software-design-philosophy judges depth across modules; book-clean-code judges the code inside them."
+  - type: composes_with
+    target: book-clean-architecture
+    class: informational
+    when: ["the review also judges layers or dependency direction"]
+    reason: "book-clean-architecture grades the dependency rule."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Have the code and know the areas in play."
+    entry_conditions: ["a readability question"]
+    exit_conditions: ["the code is in hand", "the areas are chosen"]
+    steps:
+      - id: get-code
+        when: "the requester gives no code and no account of it"
+        do: "Ask the requester for the code or the exact question; in a fleet, ask the orchestrator."
+        check: "no rating is given before the code arrives"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Before you start}
+      - id: pick-areas
+        when: "the code is in hand"
+        do: "Note the language and pick the areas in play among naming, functions, error handling, tests and smells; open only their files."
+        check: "only the files of the chosen areas are open"
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Rate the code."
+    entry_conditions: ["the areas are chosen"]
+    exit_conditions: ["the quick check is done and the rating has its band"]
+    steps:
+      - id: quick-check
+        when: "always"
+        do: "Ask each quick-check question and note the action for each no."
+        check: "each no has a location"
+        needs: [pick-areas]
+        source: {file: SKILL.md, section: Quick check}
+      - id: rate
+        when: "always"
+        do: "Give a whole number from 0 to 10, name its band, and list what would raise it to 10."
+        check: "the number sits beside the list"
+        needs: [quick-check]
+        source: {file: SKILL.md, section: Rating bands}
+  - id: act
+    type: ACT
+    goal: "Change only the requested part."
+    entry_conditions: ["the requester asked for changes"]
+    exit_conditions: ["the requested part is rewritten", "other findings are suggestions"]
+    steps:
+      - id: rewrite-scope
+        when: "the requester asked for changes"
+        do: "Add characterization tests if the code has none, then refactor in small steps inside the requested part only."
+        check: "tests pass after each step and no code outside the scope changed"
+        needs: [rate]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Scope rules}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report."
+    entry_conditions: ["the rating exists"]
+    exit_conditions: ["each fix has a location and a principle", "out-of-scope findings are under Suggestions"]
+    steps:
+      - id: report
+        when: "always"
+        do: "List each fix with its place and principle; put every other finding under Suggestions."
+        check: "every recommendation names a principle and a location"
+        needs: [rate]
+        source: {file: SKILL.md, section: [Workflow, Rules for every answer]}
+findings: []

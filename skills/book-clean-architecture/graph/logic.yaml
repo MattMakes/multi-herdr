@@ -1,0 +1,121 @@
+schema_version: 1
+skill: book-clean-architecture
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Grade the architecture of a module or system with 7 yes/no checks of the
+  dependency rule and give 1 located fix for each failed check.
+  layered-architecture.md holds the rings, the 4 repair steps for an outward
+  reference, the boundary kinds, SOLID and the anti-patterns.
+  component-metrics.md holds component cohesion and coupling, the
+  instability, abstractness and distance formulas, and the rules for missing
+  or undefined inputs.
+triggers:
+  - phrase: "which layer owns this business logic"
+    when: "the task must place logic in a ring or layer"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "keep business rules free of the database or web framework"
+    when: "the task isolates rules from a framework, a store or a transport"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "cut a dependency cycle between packages"
+    when: "2 or more packages import each other"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "compute instability abstractness and distance of a component"
+    when: "the task asks for component metrics"
+    depth: 1
+    source: {file: references/component-metrics.md, section: Metrics}
+  - phrase: "an inner ring imports an outer ring"
+    when: "a source reference points outward"
+    depth: 1
+    source: {file: references/layered-architecture.md, section: Repairing an outward reference}
+  - phrase: "full or partial boundary for a hard-to-test edge"
+    when: "the task decides how much boundary a seam needs"
+    depth: 1
+    source: {file: references/layered-architecture.md, section: Boundaries}
+skill_links:
+  - type: composes_with
+    target: book-software-design-philosophy
+    class: informational
+    when: ["the review also judges module depth or interface design"]
+    reason: "book-clean-architecture judges layers and dependency direction; book-software-design-philosophy judges the depth of each module."
+  - type: composes_with
+    target: book-clean-code
+    class: informational
+    when: ["the review also judges readability inside a module"]
+    reason: "book-clean-code covers names, functions, errors and tests at the code level."
+  - type: composes_with
+    target: architecture-review
+    class: informational
+    when: ["the task reviews the module structure of a change"]
+    reason: "architecture-review runs the review; book-clean-architecture adds the 7 dependency-rule checks and the component metrics."
+  - type: composes_with
+    target: system-design
+    class: informational
+    when: ["a new system design needs layers and boundaries"]
+    reason: "system-design shapes the system; book-clean-architecture checks that its references point inward."
+  - type: composes_with
+    target: seams-and-dependency-breaking
+    class: informational
+    when: ["an outward reference must be cut in code that has no tests"]
+    reason: "seams-and-dependency-breaking makes the seam that the 4 repair steps need."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Have the material to grade."
+    entry_conditions: ["a review or design question about layers or components"]
+    exit_conditions: ["code, a diff or a design sketch is in hand"]
+    steps:
+      - id: get-material
+        when: "the requester gives neither code nor a design sketch"
+        do: "Ask the requester for the module, interface, diff or change; in a fleet, ask the orchestrator."
+        check: "the material is in hand, or the question is sent and no grade is given"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Workflow}
+      - id: pick-file
+        when: "the material is in hand"
+        do: "Open layered-architecture.md for layers and dependency direction, or component-metrics.md for package grouping and metrics."
+        check: "the file that matches the request is open"
+        source: {file: SKILL.md, section: Pick the file}
+  - id: reason
+    type: REASON
+    goal: "Settle the 7 checks and grade."
+    entry_conditions: ["the reference file is open"]
+    exit_conditions: ["each check is pass, fail or unknown with a location", "the grade or grade range is computed"]
+    steps:
+      - id: run-checks
+        when: "always"
+        do: "Answer the 7 checks; tie each fail to a file, package, class or import; mark a check without evidence unknown and ask for the fact."
+        check: "every check has a result"
+        needs: [pick-file]
+        source: {file: references/layered-architecture.md, section: The 7 checks}
+      - id: compute-metrics
+        when: "the request asks for instability, abstractness or distance"
+        do: "Compute I, A and D from Ca, Ce, Nc and Na; name a missing count and do not divide by zero."
+        check: "each number has its inputs, or the undefined value is named"
+        needs: [pick-file]
+        optional: true
+        report_skip_reason: false
+        source: {file: references/component-metrics.md, section: Metrics}
+      - id: grade
+        when: "every check has a result"
+        do: "Map the count of passes to the grade table; give a range when unknowns remain."
+        check: "the grade sits beside the list of failures"
+        needs: [run-checks]
+        source: {file: SKILL.md, section: Grade}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report fixes inside the scope."
+    entry_conditions: ["the grade exists"]
+    exit_conditions: ["each failure has 1 located fix", "out-of-scope fixes are optional follow-ups", "the limits of the review are stated"]
+    steps:
+      - id: report-fixes
+        when: "always"
+        do: "Write 1 fix per failure with its principle and place; split fixes into in-scope and optional follow-ups; state what you could not see."
+        check: "no edit outside the requested part"
+        needs: [grade]
+        source: {file: SKILL.md, section: [Workflow, Rules for every review]}
+findings: []
