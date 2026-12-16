@@ -39,8 +39,9 @@ program reads it. Keep a comment only when it is one of these 6:
 4. A Rust `// SAFETY:` note that says why an `unsafe` block or `unsafe impl`
    upholds its invariants. `clippy::undocumented_unsafe_blocks` requires it.
 5. A `--help` string or other text that the program prints.
-6. A doc comment on a public API, only when the project requires public API
-   docs (for example `#![deny(missing_docs)]` or a rule in its `AGENTS.md`).
+6. A doc comment on a public API (Rust `///` and `//!`, GDScript `##`), only
+   when the project requires public API docs (for example
+   `#![deny(missing_docs)]` or a rule in its `AGENTS.md`).
 
 The project's own rules can widen this list. A note on an external fact
 (a vendor, a protocol, a platform, a third-party library) is not on it:

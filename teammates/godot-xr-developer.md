@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-xr-development]
+skills: [code-standard, godot-library, godot-build-verify, godot-xr-development]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-scene-files, godot-debug-levers, godot-input-handling, godot-physics-system, godot-3d-essentials, godot-optimization, godot-mobile-development, godot-export-pipeline, godot-animation-system]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
   godot-build-verify: {class: gating, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
   godot-xr-development: {class: gating, when: [{ticket_keyword: XR}, {ticket_keyword: OpenXR}, {ticket_keyword: VR}, {ticket_keyword: headset}]}

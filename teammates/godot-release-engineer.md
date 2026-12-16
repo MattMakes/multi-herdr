@@ -26,7 +26,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-export-pipeline]
+skills: [code-standard, godot-library, godot-build-verify, godot-export-pipeline]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-release-and-store, godot-mobile-development, godot-assets-pipeline, godot-responsive-ui, godot-game-audio, godot-dedicated-server, godot-optimization, godot-testing]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -41,6 +41,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "read references/version-ledger.md once per task and the matching shelf before a design"}
   godot-build-verify: {class: gating, when: [{event: before DONE}, {file_glob: "project.godot"}], note: "the project-wide parse check that DONE names"}
   godot-export-pipeline: {class: gating, when: [{file_glob: "export_presets.cfg"}, {ticket_keyword: export}, {ticket_keyword: preset}]}

@@ -182,8 +182,9 @@ teammate and `ue-qa-engineer` carry `ue-build-verify`. `ue-technical-artist`
 and `ue-tools-engineer` also may load `ue-editor-scripting`, and so they may
 change an asset through editor Python or a commandlet. The others never
 touch `.uasset` or `.umap` files and list the asset change for a human.
-Each teammate expects at most 3 skills. `available_skills:` names the related
-skills that a task may load.
+Each teammate expects at most 3 domain skills. `code-standard` does not count
+against that cap, and every implementation teammate and `ue-qa-engineer` also
+expect it. `available_skills:` names the related skills that a task may load.
 
 Each persona carries the same six standing rules: read
 `.agents/ue-project-context.md` first, never write asset bytes, check APIs in
@@ -259,8 +260,10 @@ every seat that edits scenes carries or may load `godot-scene-files` (only
 `Edit`, `Write` and `NotebookEdit`, the same as `ue-code-reviewer`.
 `godot-release-engineer` builds export artifacts and never uploads them (no
 `butler push`, no store upload); like `app-release-preparer`, it ends at a
-plan for the orchestrator. Each teammate expects at most 3 skills, and
-`available_skills:` names the related ones.
+plan for the orchestrator. Each teammate expects at most 3 domain skills, and
+`available_skills:` names the related ones. `code-standard` does not count
+against that cap, and every implementation teammate and `godot-qa-engineer`
+also expect it.
 
 `godot-cutscene-director` carries the own-text `godot-cutscenes` skill. A
 game cutscene must give control back in a known state, so the skill builds

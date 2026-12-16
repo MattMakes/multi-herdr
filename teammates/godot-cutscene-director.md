@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-cutscenes]
+skills: [code-standard, godot-library, godot-build-verify, godot-cutscenes]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-scene-files, godot-animation-system, godot-camera-system, godot-phantom-camera, godot-visual-verification, godot-tween-animation, godot-dialogue-system, godot-particles-vfx, godot-shader-basics, godot-audio-system, godot-localization, godot-testing, godot-dialogue-manager, game-juice]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "version ledger and the shelves for the role"}
   godot-build-verify: {class: gating, when: [{file_glob: "project.godot"}, {event: before DONE}], note: "the project-wide parse check that DONE names"}
   godot-cutscenes: {class: gating, when: [always], note: "sequencer, staging, timing, audio sync, subtitles, capture and verification"}

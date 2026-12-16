@@ -24,7 +24,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [ue-ai-navigation, ue-state-trees, ue-build-verify]
+skills: [code-standard, ue-ai-navigation, ue-state-trees, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-mass-entity, ue-async-threading, ue-actor-component-architecture, ue-gameplay-framework, ue-gameplay-tags-messaging]
 # No MCP servers: the engine headers, not a docs server, are the API source.
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   ue-ai-navigation: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: navmesh}, {ticket_keyword: behavior tree}]}
   ue-state-trees: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: state tree}]}
   ue-build-verify: {class: gating, when: [{file_glob: "*.uproject"}, {event: before DONE}]}

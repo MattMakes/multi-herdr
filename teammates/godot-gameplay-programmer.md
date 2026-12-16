@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-gdscript-patterns]
+skills: [code-standard, godot-library, godot-build-verify, godot-gdscript-patterns]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-debug-levers, godot-player-controller, godot-combat-system, godot-gameplay-loops, godot-state-machine, godot-component-system, godot-input-handling, godot-physics-system, godot-scene-files, godot-animation-system, godot-camera-system, godot-math-essentials, godot-sound-design, godot-bot-balance-loop, godot-feature-seams-and-saves, godot-game-audio]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], body_source: persona_body, note: "the shelves for the role; read version-ledger.md once per task"}
   godot-build-verify: {class: gating, when: [always, {event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
   godot-gdscript-patterns: {class: gating, when: [{file_glob: "*.gd"}, {ticket_keyword: gdscript}]}

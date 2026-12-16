@@ -24,7 +24,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [ue-networking-replication, ue-gameplay-framework, ue-build-verify]
+skills: [code-standard, ue-networking-replication, ue-gameplay-framework, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-gameplay-abilities, ue-character-movement, ue-mover, ue-actor-component-architecture, ue-cpp-foundations, ue-physics-collision]
 # No MCP servers: the engine headers, not a docs server, are the API source.
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   ue-networking-replication: {class: gating, when: [always], note: "replication, RPCs and net modes are the whole job"}
   ue-gameplay-framework: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: ownership}, {ticket_keyword: authority}]}
   ue-build-verify: {class: gating, when: [{event: before DONE}, {ticket_keyword: build}]}

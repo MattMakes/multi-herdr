@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-scene-files]
+skills: [code-standard, godot-library, godot-build-verify, godot-scene-files]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-2d-essentials, godot-3d-essentials, godot-procedural-generation, godot-physics-system, godot-phantom-camera, godot-camera-system, godot-math-essentials, godot-optimization, godot-multithreading, godot-perf-measure, godot-debug-levers]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "read version-ledger.md once per task and the shelf that matches the change"}
   godot-build-verify: {class: gating, when: [{event: before DONE}, {file_glob: "project.godot"}], note: "the project-wide parse check that a DONE names"}
   godot-scene-files: {class: gating, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], note: "scene and resource files are text but need care"}

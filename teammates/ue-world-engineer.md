@@ -24,7 +24,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [ue-world-level-streaming, ue-procedural-generation, ue-build-verify]
+skills: [code-standard, ue-world-level-streaming, ue-procedural-generation, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-physics-collision, ue-serialization-savegames, ue-networking-replication, ue-data-assets-tables, ue-actor-component-architecture]
 # No MCP servers: the engine headers, not a docs server, are the API source.
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   ue-world-level-streaming: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: streaming}, {ticket_keyword: World Partition}], note: "every streamed-out reference needs a plan for the moment its target unloads"}
   ue-procedural-generation: {class: gating, when: [{ticket_keyword: PCG}, {ticket_keyword: procedural}]}
   ue-build-verify: {class: gating, when: [{event: before DONE}, {event: the orchestrator assigns the build}], note: "compiles is not done: name the target, configuration and automation filter"}

@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-multiplayer-basics]
+skills: [code-standard, godot-library, godot-build-verify, godot-multiplayer-basics]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-scene-files, godot-multiplayer-sync, godot-dedicated-server, godot-input-handling, godot-save-security, godot-physics-system, godot-state-machine, godot-export-pipeline, godot-event-bus, godot-debug-levers]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], body_source: persona_body, note: "read the version ledger once per task, and the shelf that matches the change"}
   godot-build-verify: {class: gating, when: [always, {event: before DONE}], body_source: persona_body, note: "the project-wide parse check that DONE names"}
   godot-multiplayer-basics: {class: gating, when: [{ticket_keyword: multiplayer}, {ticket_keyword: rpc}, {ticket_keyword: authority}]}

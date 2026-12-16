@@ -22,7 +22,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, ue-testing-debugging, ue-build-verify]
+skills: [code-standard, tdd, ue-testing-debugging, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [check, debug, ue-module-build-system, ue-cpp-foundations]
 # No MCP servers: there is no page to look at, and the engine headers are the
@@ -33,6 +33,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [{phase: validation}, {ticket_keyword: bug}, {ticket_keyword: crash}], note: "reproduce the bug with a failing automation test first"}
   ue-testing-debugging: {class: gating, when: [{ticket_keyword: test}, {ticket_keyword: crash}, {ticket_keyword: profile}, {file_glob: "*.uproject"}]}
   ue-build-verify: {class: gating, when: [{ticket_keyword: build}, {event: before DONE}, {file_glob: "*.uproject"}], note: "a DONE names the target, the configuration and the automation filter run"}

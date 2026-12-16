@@ -24,7 +24,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [ue-cpp-foundations, ue-actor-component-architecture, ue-build-verify]
+skills: [code-standard, ue-cpp-foundations, ue-actor-component-architecture, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-gameplay-framework, ue-gameplay-abilities, ue-gameplay-tags-messaging, ue-blueprint-cpp-interop, ue-data-assets-tables, ue-physics-collision, ue-async-threading, ue-game-features, ue-networking-replication]
 # No MCP servers: the engine headers, not a docs server, are the API source.
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   ue-cpp-foundations: {class: gating, when: [{file_glob: "*.uproject"}, {file_glob: "Source/**/*.cpp"}], note: "UObject, UPROPERTY and UFUNCTION rules for every gameplay class"}
   ue-actor-component-architecture: {class: gating, when: [{ticket_keyword: actor}, {ticket_keyword: component}], note: "state placement and component-over-subclass design"}
   ue-build-verify: {class: gating, when: [{event: the orchestrator assigns the build}, {event: before DONE}], note: "DONE names the target, configuration and automation filter"}

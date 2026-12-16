@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-gdextension]
+skills: [code-standard, godot-library, godot-build-verify, godot-gdextension]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-multithreading, godot-math-essentials, rust-cargo-workspace, rust-unsafe-review, rust-testing, godot-export-pipeline, godot-optimization, godot-csharp-godot, godot-addon-development]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -43,6 +43,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "version ledger and shelves before a design change"}
   godot-build-verify: {class: gating, when: [{event: after a native build}, {event: before DONE}], note: "godot-check.sh imports the project headless"}
   godot-gdextension: {class: gating, when: [always, {file_glob: "*.gdextension"}], note: "read references/rust-gdext.md before a crate change"}
