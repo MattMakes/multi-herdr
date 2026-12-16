@@ -130,28 +130,40 @@ def cmd_validate(a) -> int:
     return 1 if failed else 0
 
 
+def _scan_target(t, p: str) -> Path:
+    path = resolve(p)
+    if is_within(path, t.c) or not (is_within(path, t.d) or is_within(path, t.k)):
+        raise tasklib.TaskError(f"cr scan checks files in the drafts or clean root only: {path}")
+    return path
+
+
+def _finding(f: scan.Finding, locate: bool) -> dict:
+    out = {"check": f.check, "severity": f.severity}
+    return out if locate else {**out, "detail": evidence.escape(f.detail)}
+
+
+def _scan_one(t, path: Path, locate: bool) -> dict:
+    findings = scan.scan_file(path, t)
+    result = {"path": str(path), "passed": scan.passed(findings), "findings": [_finding(f, locate) for f in findings]}
+    if locate:
+        leaks, result["located"] = scan.write_leaks(path, t)
+        result["leaks"] = str(leaks)
+    return result
+
+
+def _verdict(r: dict) -> str:
+    located = f", {r['located']} located" if "located" in r else ""
+    return f"{r['path']}: {'clean' if r['passed'] else 'LEAK'}{located}"
+
+
 def cmd_scan(a) -> int:
     t = tasklib.load(a.task)
-    results, bad = [], 0
+    results = []
     for p in a.paths:
-        path = resolve(p)
-        if is_within(path, t.c) or not (is_within(path, t.d) or is_within(path, t.k)):
-            raise tasklib.TaskError(f"cr scan checks files in the drafts or clean root only: {path}")
-        findings = scan.scan_file(path, t)
-        ok = scan.passed(findings)
-        verdict = "clean" if ok else "LEAK"
-        if a.locate:
-            leaks, located = scan.write_leaks(path, t)
-            results.append({"path": str(path), "passed": ok, "located": located, "leaks": str(leaks),
-                            "findings": [{"check": f.check, "severity": f.severity} for f in findings]})
-            verdict += f", {located} located"
-        else:
-            results.append({"path": str(path), "passed": ok, "findings": [
-                {"check": f.check, "severity": f.severity, "detail": evidence.escape(f.detail)} for f in findings]})
-        _err(f"{path}: {verdict}")
-        bad += not ok
+        results.append(_scan_one(t, _scan_target(t, p), a.locate))
+        _err(_verdict(results[-1]))
     _out({"results": results})
-    return 1 if bad else 0
+    return 0 if all(r["passed"] for r in results) else 1
 
 
 def cmd_handoff(a) -> int:

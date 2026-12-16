@@ -20,6 +20,7 @@ import json
 import os
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import domain, evidence, guard, scan, schema
@@ -52,6 +53,19 @@ class RoleError(TaskError):
     def __init__(self, code: int, message: str):
         super().__init__(message)
         self.code = code
+
+
+@dataclass(frozen=True)
+class Claim:
+    role: str
+    unit: str | None = None
+    skill: str | None = None
+    fix: bool = False
+    retry: str | None = None
+
+    @classmethod
+    def of(cls, args) -> Claim:
+        return cls(args.role, args.unit, args.skill, args.fix, args.retry)
 
 
 def side_root(t: Task, role: str) -> Path:
@@ -90,45 +104,62 @@ def _next_number(t: Task, role: str) -> int:
     return max(used, default=0) + 1
 
 
-def render(t: Task, role: str, n: int, unit: str | None, skill: str | None, controller: str | None,
-           fix: bool = False, retry: Path | None = None) -> str:
-    """The fixed brief template of `role`; `fix` adds the fix list section (writer only),
-    `retry` the rejected draft and its leaks file (analyst only)."""
-    reads, writes = _io(t, role, skill)
-    if retry:
-        reads = reads + [leaks_path(t, retry)]
-    status = status_path(t, role, f"{role}-{n}")
-    lines = [f"# Brief {role}-{n}", "", f"- Role: {role}", f"- Task: {t.id}",
+def _header(t: Task, c: Claim, n: int, controller: str | None) -> list[str]:
+    lines = [f"# Brief {c.role}-{n}", "", f"- Role: {c.role}", f"- Task: {t.id}",
              f"- Controller: {controller or 'none (plain session)'}"]
-    if unit:
-        lines.append(f"- Unit: {unit}")
-    if skill:
-        lines.append(f"- Skill: {skill}")
-    lines += ["", "## Read only these paths", ""] + [f"- {p}" for p in reads]
-    lines += ["", "## Write only these paths", ""] + [f"- {p}" for p in writes] + [f"- {status}"]
-    if retry:
-        lines += ["", "## Retry", "", f"- Rejected draft: {retry}", f"- Leaks file: {leaks_path(t, retry)}", "",
-                  "The leakage scan rejected the draft. Read the leaks file first.",
-                  "Each line names a field and a run of tokens or an identifier that it shares with the source.",
-                  "Follow the Retry section of your role prompt."]
-    if fix:
-        lines += ["", "## Fix list", "", f"- {t.k / FIXES}", "",
-                  "intake verify found lines in your output that must change. Read the fix list.",
-                  "Each entry names a file (relative to K), a line range [start, end] and the reason:",
-                  "overlap (the wording is too close to text you must not copy) or rule (the scanner rule id).",
-                  "Rewrite only the lines it names, in new words, and keep the behavior.",
-                  "Change no other line. List each file you changed in report.json changed_files."]
-    lines += ["", "## Status file", "", f"- {status}", "",
-              'Write it as JSON with exactly these keys: "role" ("' + role + '"), "status" ("ok" or "error"),'
-              ' "outputs" (a list of the absolute paths you wrote), "error" (null, or 1 line).',
-              "Put no source text in it.", "", "## When you finish", ""]
-    if controller:
-        lines += ["1. Write the status file.",
-                  "2. Inside a ledger run, run horch ledger progress after each unit of work.",
-                  f'3. Run: horch tell {controller} "[<your role>] DONE: {status}"',
-                  f'4. Run: horch done "{role} <status> {status}"']
-    else:
-        lines += ["1. Write the status file.", "2. Stop. The controller reads the status file."]
+    lines += [f"- Unit: {c.unit}"] if c.unit else []
+    return lines + ([f"- Skill: {c.skill}"] if c.skill else [])
+
+
+def _paths(t: Task, c: Claim, status: Path, draft: Path | None) -> list[str]:
+    reads, writes = _io(t, c.role, c.skill)
+    reads = reads + ([leaks_path(t, draft)] if draft else [])
+    return (["", "## Read only these paths", ""] + [f"- {p}" for p in reads]
+            + ["", "## Write only these paths", ""] + [f"- {p}" for p in writes + [status]])
+
+
+def _retry_section(t: Task, draft: Path | None) -> list[str]:
+    if not draft:
+        return []
+    return ["", "## Retry", "", f"- Rejected draft: {draft}", f"- Leaks file: {leaks_path(t, draft)}", "",
+            "The leakage scan rejected the draft. Read the leaks file first.",
+            "Each line names a field and a run of tokens or an identifier that it shares with the source.",
+            "Follow the Retry section of your role prompt."]
+
+
+def _fix_section(t: Task, fix: bool) -> list[str]:
+    if not fix:
+        return []
+    return ["", "## Fix list", "", f"- {t.k / FIXES}", "",
+            "intake verify found lines in your output that must change. Read the fix list.",
+            "Each entry names a file (relative to K), a line range [start, end] and the reason:",
+            "overlap (the wording is too close to text you must not copy) or rule (the scanner rule id).",
+            "Rewrite only the lines it names, in new words, and keep the behavior.",
+            "Change no other line. List each file you changed in report.json changed_files."]
+
+
+def _status_section(role: str, status: Path) -> list[str]:
+    return ["", "## Status file", "", f"- {status}", "",
+            'Write it as JSON with exactly these keys: "role" ("' + role + '"), "status" ("ok" or "error"),'
+            ' "outputs" (a list of the absolute paths you wrote), "error" (null, or 1 line).',
+            "Put no source text in it.", "", "## When you finish", ""]
+
+
+def _finish_section(role: str, status: Path, controller: str | None) -> list[str]:
+    if not controller:
+        return ["1. Write the status file.", "2. Stop. The controller reads the status file."]
+    return ["1. Write the status file.",
+            "2. Inside a ledger run, run horch ledger progress after each unit of work.",
+            f'3. Run: horch tell {controller} "[<your role>] DONE: {status}"',
+            f'4. Run: horch done "{role} <status> {status}"']
+
+
+def render(t: Task, c: Claim, n: int, controller: str | None, draft: Path | None = None) -> str:
+    """The fixed brief template of `c.role`; `c.fix` adds the fix list section (writer only),
+    `draft` the rejected draft and its leaks file (analyst only)."""
+    status = status_path(t, c.role, f"{c.role}-{n}")
+    lines = (_header(t, c, n, controller) + _paths(t, c, status, draft) + _retry_section(t, draft)
+             + _fix_section(t, c.fix) + _status_section(c.role, status) + _finish_section(c.role, status, controller))
     return "\n".join(lines) + "\n"
 
 
@@ -171,44 +202,55 @@ def leaks_path(t: Task, draft: Path) -> Path:
     return t.c / "leaks" / f"{draft.stem}.txt"
 
 
-def _require_retry(t: Task, role: str, retry: str) -> Path:
-    """A retry brief is an analyst brief for a draft in D/drafts whose leaks file exists."""
-    if role != "analyst":
-        raise TaskError(f"--retry is for the analyst only, not the {role}: no other role reads C/leaks")
+def _retry_draft(t: Task, retry: str) -> Path:
+    """A retry draft is a file in D/drafts whose leaks file exists."""
     draft = resolve(retry)
-    if not is_within(draft, t.d / "drafts") or not draft.is_file() or not NAME.fullmatch(draft.stem):
+    if not (is_within(draft, t.d / "drafts") and draft.is_file() and NAME.fullmatch(draft.stem)):
         raise TaskError(f"--retry needs a draft file in {t.d / 'drafts'}: {evidence.escape(retry)}")
     if not leaks_path(t, draft).is_file():
         raise TaskError(f"--retry needs {leaks_path(t, draft)}: run intake cr scan --locate first")
     return draft
 
 
-def brief(t: Task, role: str, unit: str | None = None, skill: str | None = None, fix: bool = False,
-          retry: str | None = None) -> dict:
-    """Write the next brief of `role`. Returns {"brief", "status_file"}. Exit 9 when a
-    clean-side brief fails the leakage checks; nothing is written then. `fix` makes a
-    writer fix brief, which needs a non-empty K/fixes.json."""
-    if role not in ROLES:
-        raise TaskError(f"unknown role {role!r}; roles: {', '.join(ROLES)}")
-    _plain_name("--unit", unit)
-    _plain_name("--skill", skill)
-    if fix:
-        _require_fixes(t, role)
+def _validate(t: Task, c: Claim) -> None:
+    if c.role not in ROLES:
+        raise TaskError(f"unknown role {c.role!r}; roles: {', '.join(ROLES)}")
+    _plain_name("--unit", c.unit)
+    _plain_name("--skill", c.skill)
+    if c.fix:
+        _require_fixes(t, c.role)
+    if c.retry is not None and c.role != "analyst":
+        raise TaskError(f"--retry is for the analyst only, not the {c.role}: no other role reads C/leaks")
+
+
+def _controller() -> str | None:
     controller = os.environ.get("HORCH_ROLE") if tasklib.fleet_mode() else None
     _plain_name("HORCH_ROLE", controller)
-    n = _next_number(t, role)
-    draft = _require_retry(t, role, retry) if retry is not None else None
-    text = render(t, role, n, unit, skill, controller, fix, draft)
-    if SIDE[role] == "clean":
-        problems = _check_clean(t, text, render(t, role, n, None, None, controller, fix))
-        if problems:
-            hint = " Use a new output skill name for --skill." if skill else ""
-            raise RoleError(BRIEF_LEAK, "the clean brief failed the leakage checks: " + "; ".join(problems) + "." + hint)
-    root = side_root(t, role)
-    path = root / "briefs" / f"{role}-{n}.md"
+    return controller
+
+
+def _require_clean(t: Task, c: Claim, text: str, template: str) -> None:
+    problems = _check_clean(t, text, template)
+    if problems:
+        hint = " Use a new output skill name for --skill." if c.skill else ""
+        raise RoleError(BRIEF_LEAK, "the clean brief failed the leakage checks: " + "; ".join(problems) + "." + hint)
+
+
+def brief(t: Task, c: Claim) -> dict:
+    """Write the next brief of `c.role`. Returns {"brief", "status_file"}. Exit 9 when a
+    clean-side brief fails the leakage checks; nothing is written then. `c.fix` makes a
+    writer fix brief, which needs a non-empty K/fixes.json."""
+    _validate(t, c)
+    controller = _controller()
+    n = _next_number(t, c.role)
+    draft = _retry_draft(t, c.retry) if c.retry is not None else None
+    text = render(t, c, n, controller, draft)
+    if SIDE[c.role] == "clean":
+        _require_clean(t, c, text, render(t, Claim(c.role, fix=c.fix), n, controller))
+    path = side_root(t, c.role) / "briefs" / f"{c.role}-{n}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    return {"brief": str(path), "status_file": str(status_path(t, role, f"{role}-{n}"))}
+    return {"brief": str(path), "status_file": str(status_path(t, c.role, f"{c.role}-{n}"))}
 
 
 def _log(t: Task) -> Path:
@@ -293,15 +335,13 @@ def _require_fleet(what: str) -> None:
         raise RoleError(WRONG_MODE, f"refused: {what} runs in fleet mode only (intake mode prints plain)")
 
 
-def spawn(t: Task, role: str, unit: str | None = None, skill: str | None = None, fix: bool = False,
-          retry: str | None = None) -> dict:
+def spawn(t: Task, c: Claim) -> dict:
     """Brief + domain snapshot + horch spawn; records the start (spec 6.5)."""
     _require_fleet("intake spawn")
     _require_idle(t)
-    b = Path(brief(t, role, unit, skill, fix, retry)["brief"])
+    b = Path(brief(t, c)["brief"])
     snap = _snapshot(t, b)
-    worker = _run_spawn(role, b)
-    return _start(t, role, worker, b, "fleet", 1, snap)
+    return _start(t, c.role, _run_spawn(c.role, b), b, "fleet", 1, snap)
 
 
 def mark_lost(t: Task, worker_id: str) -> dict:

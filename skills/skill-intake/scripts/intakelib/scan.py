@@ -139,49 +139,54 @@ def passed(findings: list[Finding]) -> bool:
     return not any(f.severity == "block" for f in findings)
 
 
+def _children(data, path: str) -> list[tuple[str, object]]:
+    if isinstance(data, dict):
+        return [(f"{path}.{k}" if path else str(k), v) for k, v in data.items()]
+    if isinstance(data, list):
+        return [(f"{path}[{i}]", v) for i, v in enumerate(data)]
+    return []
+
+
 def fields_of(data, path: str = "") -> list[tuple[str, str]]:
     if isinstance(data, str):
         return [(path or "text", data)]
-    if isinstance(data, dict):
-        return [p for k, v in data.items() for p in fields_of(v, f"{path}.{k}" if path else k)]
-    if isinstance(data, list):
-        return [p for i, v in enumerate(data) for p in fields_of(v, f"{path}[{i}]")]
-    return []
+    return [p for key, v in _children(data, path) for p in fields_of(v, key)]
 
 
 def _run_key(toks: list[str]) -> bytes:
     return hashlib.blake2b(" ".join(toks).encode(), digest_size=8).digest()
 
 
+def _windows(toks: list[str]) -> list[bytes]:
+    return [_run_key(toks[i:i + index.SHINGLE_K]) for i in range(len(toks) - index.SHINGLE_K + 1)]
+
+
 def source_runs(task: Task) -> set[bytes]:
-    runs: set[bytes] = set()
-    k = index.SHINGLE_K
-    for path in index.walk(index.source_root(task)):
-        text = index.read_text(path)
-        if text is not None:
-            toks = index.tokens(text)
-            runs.update(_run_key(toks[i:i + k]) for i in range(len(toks) - k + 1))
-    return runs
+    texts = (index.read_text(p) or "" for p in index.walk(index.source_root(task)))
+    return {key for text in texts for key in _windows(index.tokens(text))}
+
+
+def _spans(hits: list[int]) -> list[list[int]]:
+    spans: list[list[int]] = []
+    for i in hits:
+        if spans and i <= spans[-1][1]:
+            spans[-1][1] = i + index.SHINGLE_K
+        else:
+            spans.append([i, i + index.SHINGLE_K])
+    return spans
+
+
+def _run_line(words: list[tuple[str, str]], start: int, end: int) -> str:
+    first, last = words[start][1], words[end - 1][1]
+    where = first if first == last else f"{first} to {last}"
+    return f"{where}: run of {end - start} tokens: " + " ".join(w for w, _ in words[start:end])
 
 
 def shared_runs(pairs: list[tuple[str, str]], runs: set[bytes]) -> list[str]:
     words = [(w, field) for field, text in pairs for w in index.TOKEN_RE.findall(text)]
-    low = [w.lower() for w, _ in words]
-    k = index.SHINGLE_K
-    spans: list[list[int]] = []
-    for i in range(len(words) - k + 1):
-        if _run_key(low[i:i + k]) not in runs:
-            continue
-        if spans and i <= spans[-1][1]:
-            spans[-1][1] = i + k
-        else:
-            spans.append([i, i + k])
-    lines = []
-    for start, end in spans:
-        first, last = words[start][1], words[end - 1][1]
-        where = first if first == last else f"{first} to {last}"
-        lines.append(f"{where}: run of {end - start} tokens: " + " ".join(w for w, _ in words[start:end]))
-    return lines
+    keys = _windows([w.lower() for w, _ in words])
+    hits = [i for i, key in enumerate(keys) if key in runs]
+    return [_run_line(words, start, end) for start, end in _spans(hits)]
 
 
 def shared_identifiers(pairs: list[tuple[str, str]], task: Task, allowed: set[str]) -> list[str]:
@@ -193,15 +198,17 @@ def shared_identifiers(pairs: list[tuple[str, str]], task: Task, allowed: set[st
             for name in sorted(set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{5,}", text)) & known)]
 
 
-def locate(path: Path, task: Task) -> list[str]:
-    raw = path.read_text(encoding="utf-8")
+def _parsed(raw: str):
     try:
-        data = json.loads(raw)
+        return json.loads(raw)
     except json.JSONDecodeError:
-        pairs, allowed = [("text", raw)], set()
-    else:
-        pairs, allowed = fields_of(data), public_names(data)
-    return shared_runs(pairs, source_runs(task)) + shared_identifiers(pairs, task, allowed)
+        return raw
+
+
+def locate(path: Path, task: Task) -> list[str]:
+    data = _parsed(path.read_text(encoding="utf-8"))
+    pairs = fields_of(data)
+    return shared_runs(pairs, source_runs(task)) + shared_identifiers(pairs, task, public_names(data))
 
 
 def write_leaks(path: Path, task: Task) -> tuple[Path, int]:

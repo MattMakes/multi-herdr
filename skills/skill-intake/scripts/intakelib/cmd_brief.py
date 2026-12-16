@@ -28,7 +28,7 @@ def add_arguments(p) -> None:
 
 def run(args) -> int:
     try:
-        out = roles.brief(task.load(args.task), args.role, args.unit, args.skill, args.fix, args.retry)
+        out = roles.brief(task.load(args.task), roles.Claim.of(args))
     except roles.RoleError as e:
         print(f"intake: {e}", file=sys.stderr)
         return e.code
