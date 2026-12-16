@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{PermissionMode, Phase, Requirement};
 use crate::harness::HarnessKind;
+use crate::skill_graph::Category;
 
 pub(crate) const ORCHESTRATOR_TIERS: [(&str, &str); 2] =
     [("fable", "opus"), ("astra", "codex-sol")];
@@ -135,6 +136,8 @@ pub struct Teammate {
     pub compact_window: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<Category>,
     #[serde(skip)]
     pub persona: String,
 }
@@ -189,6 +192,7 @@ impl Default for Teammate {
             harness_defaults: Vec::new(),
             compact_window: None,
             compact_at: None,
+            categories: Vec::new(),
             persona: String::new(),
         }
     }
@@ -564,6 +568,11 @@ pub(crate) mod testing {
             }],
             compact_window: Some(if on { 100_000 } else { 200_000 }),
             compact_at: Some(if on { 80_000 } else { 160_000 }),
+            categories: if on {
+                vec![Category::Rust, Category::Backend]
+            } else {
+                vec![Category::Godot]
+            },
             persona: format!("{tag} persona"),
         }
     }
@@ -595,7 +604,7 @@ mod tests {
             horch_access, spawn_only, mcp_servers, mcp_config_files, args, env,
             trains_on_input, first_instruction, system_prompt, system_prompt_text, fallbacks,
             offer_when, skills_when, skill_links, requires, harness_defaults, compact_window,
-            compact_at,
+            compact_at, categories,
         );
         let defaulted: Vec<&str> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
         assert!(defaulted.is_empty(), "set to the default: {defaulted:?}");
@@ -603,5 +612,29 @@ mod tests {
         assert!(lost.is_empty(), "lost in the JSON round trip: {lost:?}");
         assert!(!sent.persona.is_empty());
         assert_eq!(back.persona, "", "the persona does not cross JSON");
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+    use crate::skill_graph::Category;
+
+    fn teammate_with(categories: &str) -> Result<Teammate, serde_yaml::Error> {
+        serde_yaml::from_str(&format!(
+            "name: a\nbrief_description: b\nagent: claude\ncategories: {categories}\n"
+        ))
+    }
+
+    #[test]
+    fn fu_b01_a_teammate_takes_every_category_and_refuses_an_unknown_one() {
+        let words: Vec<&str> = Category::ALL.iter().map(|c| c.as_str()).collect();
+        let t = teammate_with(&format!("[{}]", words.join(", "))).unwrap();
+        assert_eq!(t.categories, Category::ALL.to_vec());
+        assert!(teammate_with("[rust, cooking]").is_err());
+        let none: Teammate =
+            serde_yaml::from_str("name: a\nbrief_description: b\nagent: claude\n").unwrap();
+        assert!(none.categories.is_empty());
+        assert!(!serde_json::to_string(&none).unwrap().contains("categories"));
     }
 }

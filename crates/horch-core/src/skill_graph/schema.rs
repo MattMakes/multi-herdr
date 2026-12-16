@@ -14,6 +14,8 @@ pub struct LogicGraph {
     pub source_digest: String,
     pub kind: SkillKind,
     pub intent: String,
+    #[serde(default)]
+    pub category: Option<Category>,
     pub triggers: Vec<Trigger>,
     #[serde(default)]
     pub skill_links: Vec<SkillEdge>,
@@ -28,6 +30,107 @@ pub struct LogicGraph {
 impl LogicGraph {
     pub fn steps(&self) -> impl Iterator<Item = &Step> {
         self.scenes.iter().flat_map(|s| s.steps.iter())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Category {
+    Godot,
+    Unreal,
+    Blender,
+    Apple,
+    Video,
+    Ddd,
+    Rust,
+    Backend,
+    Web,
+    Design,
+    Art,
+    GameDesign,
+    Audio,
+    Product,
+    Fleet,
+    General,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownCategory(pub String);
+
+impl std::fmt::Display for UnknownCategory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let words: Vec<&str> = Category::ALL.iter().map(|c| c.as_str()).collect();
+        write!(
+            f,
+            "'{}' is not a category; expected one of: {}",
+            self.0,
+            words.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for UnknownCategory {}
+
+impl Category {
+    pub const ALL: [Category; 16] = [
+        Category::Godot,
+        Category::Unreal,
+        Category::Blender,
+        Category::Apple,
+        Category::Video,
+        Category::Ddd,
+        Category::Rust,
+        Category::Backend,
+        Category::Web,
+        Category::Design,
+        Category::Art,
+        Category::GameDesign,
+        Category::Audio,
+        Category::Product,
+        Category::Fleet,
+        Category::General,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Category::Godot => "godot",
+            Category::Unreal => "unreal",
+            Category::Blender => "blender",
+            Category::Apple => "apple",
+            Category::Video => "video",
+            Category::Ddd => "ddd",
+            Category::Rust => "rust",
+            Category::Backend => "backend",
+            Category::Web => "web",
+            Category::Design => "design",
+            Category::Art => "art",
+            Category::GameDesign => "game-design",
+            Category::Audio => "audio",
+            Category::Product => "product",
+            Category::Fleet => "fleet",
+            Category::General => "general",
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Category, UnknownCategory> {
+        Category::ALL
+            .into_iter()
+            .find(|c| c.as_str() == text)
+            .ok_or_else(|| UnknownCategory(text.to_owned()))
+    }
+
+    pub fn check(column: &str) -> String {
+        let words: Vec<String> = Category::ALL
+            .iter()
+            .map(|c| format!("'{}'", c.as_str()))
+            .collect();
+        format!("CHECK ({column} IN ({}))", words.join(", "))
+    }
+}
+
+impl std::fmt::Display for Category {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -250,4 +353,69 @@ pub fn is_kebab_id(id: &str) -> bool {
     id.split('-').all(|part| {
         !part.is_empty() && part.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9'))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WORDS: [&str; 16] = [
+        "godot",
+        "unreal",
+        "blender",
+        "apple",
+        "video",
+        "ddd",
+        "rust",
+        "backend",
+        "web",
+        "design",
+        "art",
+        "game-design",
+        "audio",
+        "product",
+        "fleet",
+        "general",
+    ];
+
+    fn graph_with(category: Option<&str>) -> String {
+        let line = category.map_or(String::new(), |c| format!("category: {c}\n"));
+        format!(
+            "schema_version: 1\nskill: a\nsource_digest: x\nkind: procedure\nintent: i\n{line}triggers: []\n"
+        )
+    }
+
+    #[test]
+    fn fu_b01_every_category_word_parses_and_round_trips() {
+        let words: Vec<&str> = Category::ALL.iter().map(|c| c.as_str()).collect();
+        assert_eq!(words, WORDS);
+        for word in WORDS {
+            let parsed = Category::parse(word).unwrap();
+            assert_eq!(parsed.as_str(), word);
+            let logic: LogicGraph = serde_yaml::from_str(&graph_with(Some(word))).unwrap();
+            assert_eq!(logic.category, Some(parsed), "{word}");
+            let yaml: Category = serde_yaml::from_str(word).unwrap();
+            assert_eq!(yaml, parsed);
+        }
+    }
+
+    #[test]
+    fn fu_b01_an_unknown_category_fails_and_an_omitted_one_is_none() {
+        assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("cooking"))).is_err());
+        assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("Rust"))).is_err());
+        let logic: LogicGraph = serde_yaml::from_str(&graph_with(None)).unwrap();
+        assert_eq!(logic.category, None);
+        let err = Category::parse("cooking").unwrap_err();
+        assert_eq!(err, UnknownCategory("cooking".into()));
+        assert!(err.to_string().contains("game-design"), "{err}");
+    }
+
+    #[test]
+    fn fu_b01_check_lists_every_category_word() {
+        let quoted: Vec<String> = WORDS.iter().map(|w| format!("'{w}'")).collect();
+        assert_eq!(
+            Category::check("category"),
+            format!("CHECK (category IN ({}))", quoted.join(", "))
+        );
+    }
 }

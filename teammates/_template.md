@@ -169,6 +169,11 @@ skills_when: {}
 #     audio-review: {when: [always], body_source: persona_body}
 skill_links: {}
 
+# categories names the work areas of this teammate. Each value is 1 of:
+# godot, unreal, blender, apple, video, ddd, rust, backend, web, design, art,
+# game-design, audio, product, fleet, general. An unknown value fails parsing.
+categories: []
+
 # operator_skills copies skills from a directory on the operator's machine
 # into the launch bundle, on every harness that exposes skills. They are
 # never compiled in and never copied into this repo. Example, for skills that

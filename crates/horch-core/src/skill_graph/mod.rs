@@ -9,7 +9,7 @@ pub mod validate;
 pub use gaps::{build_gap_report, GapEntry, GapKind, GapReport, TelemetrySummary};
 pub use graph::{assemble, LinkType, Origin, SkillGraph, Strength};
 pub use loader::{Inputs, SkillsFrom, TeammatesFrom};
-pub use schema::{LinkClass, Severity};
+pub use schema::{Category, LinkClass, Severity, UnknownCategory};
 pub use validate::{check, CheckReport, Targets};
 
 #[derive(Debug, Clone)]
