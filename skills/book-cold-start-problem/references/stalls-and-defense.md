@@ -27,5 +27,5 @@ Recommend:
 1. Give extra service to the densest niches, the ones a rival is most likely to target.
 2. When a rival offers more to your best contributors, offer the same before they begin working on both platforms.
 3. Track the share of top contributors active on both platforms. A rise is an early warning.
-4. Keep contributors with fair methods: reputation that builds over time, insurance, payout guarantees, better tools.
+4. Keep contributors with fair methods: reputation that builds over time, insurance, reliable payouts, better tools.
 5. Do not rely on punitive exclusivity contracts or penalties for leaving.

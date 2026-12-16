@@ -52,7 +52,7 @@ Pick the references that match the question:
 ## Rules that apply to every answer
 
 - Honesty. Never propose fake users, fake profiles, fake reviews, fake activity, invented waitlists or invented scarcity. If the user asks for such a tactic, decline it clearly and give an honest way to reach the same goal. Details are in `references/honesty.md`.
-- Incentives are temporary. Whenever you suggest payments, bonuses or subsidies, say that they step down over time and tell the user to publish the step-down plan before it starts.
+- Incentives are temporary. Base earnings are not incentives. Whenever you suggest bonuses, guarantees or subsidies, say that they step down over time and tell the user to publish the step-down plan before it starts.
 - Contributor complaints get fixed at the cause. Do not suggest public relations to cover them up.
 - Metrics are per sub-network. Every metric you suggest is measured for each group (city, campus, team, community) and not only as 1 product-wide total.
 - Numbers are examples. Any threshold or figure you give is a starting point. Tell the user to set their own thresholds from their own data.

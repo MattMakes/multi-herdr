@@ -7,7 +7,7 @@ Recommend these moves once the first group works:
 1. Write a launch kit. It records what worked in the first group: how members were found, what the founders did by hand, and which numbers showed success.
 2. Expand into adjacent groups: the next campus, the next neighbourhood, the next team in the same company.
 3. Gate access by invitation, and admit whole clusters at once (a whole team, a whole dorm), not scattered individuals.
-4. Sign up the supply side in the new group before demand can enter.
+4. Seed the hard side, or a whole cluster with both sides, in the new group first. Open wider access only once its requests get matched at your threshold.
 5. Limit demand by area or by a real waitlist so that the fill rate stays high.
 
 Warn against:

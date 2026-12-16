@@ -24,7 +24,7 @@ Track the share of listings and sales that come from this manual work, with a ta
 
 ## Incentives
 
-Present every payment, bonus or subsidy as temporary. Tell the user to publish the step-down schedule before the incentive starts, so that participants can plan.
+Base earnings for work or goods are ordinary pay, not an incentive. Present every acquisition bonus, guarantee or subsidy on top of them as temporary. Tell the user to publish the step-down schedule before the incentive starts, so that participants can plan.
 
 ## Complaints
 

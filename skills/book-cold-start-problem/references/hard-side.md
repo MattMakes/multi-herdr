@@ -1,10 +1,10 @@
 # The hard side
 
-In most networked products, a minority of participants creates most of the value: sellers, drivers, hosts, creators, moderators, or the 1 person who sets up the team workspace. This minority is the hard side. It is scarce, and the product fails without it.
+The hard side is the side that limits matching now. It is often a minority that creates most of the value: sellers, drivers, hosts, creators, moderators, or the 1 person who sets up the team workspace. Not always: when supply is plentiful, buyers are the hard side.
 
 ## Steps
 
-1. Name the hard side of the product.
+1. Name the hard side from data: the cost and conversion to acquire each side, how much of the supply is used, and the share of requests and offers that find a match. Without data, state the assumption and test it.
 2. Split it into segments (for example part-time and full-time drivers, hobby and professional sellers).
 3. For each segment, ask what motivates it most: money, recognition, or a tool that saves work.
 4. Build for the hard side first. Open the other side only after the hard side is in place.

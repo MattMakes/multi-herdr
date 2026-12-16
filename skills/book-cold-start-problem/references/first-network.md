@@ -28,14 +28,15 @@ Work backward from what 1 user needs to see.
 
 1. Ask for the core interaction (a question gets answers, a ride request gets a driver).
 2. Ask what the user needs from their point of view: how many responses, and within what wait.
-3. Ask what share of members is active on a typical day.
-4. Divide the responses needed by the daily active share. That is the minimum count of members.
-5. Add headroom for passive members, who read or watch but never respond.
-6. If the result is more people than the founders can recruit by hand, recommend a change: narrow the group, lower the need (fewer responses, longer wait) or add value that does not need other people.
+3. Estimate the chance that an eligible member responds to 1 request within that wait. Daily activity is not this chance.
+4. Divide the responses needed by that chance. That is the minimum count of eligible members.
+5. Check capacity: members times the requests each can answer in the window must cover all the requests in the window times the responses each needs.
+6. Test in a live group that the share of requests that meet the target reaches the level you set.
+7. If the result is more people than the founders can recruit by hand, recommend a change: narrow the group, lower the need (fewer responses, longer wait) or add value that does not need other people.
 
 Show the arithmetic in the answer.
 
-Example: in a local question-and-answer app, each question should get roughly 4 answers within 2 hours, and about 1 member in 20 answers on a given day. 4 divided by 0.05 is 80. So the group needs about 80 members, before the margin for passive members. If the founders cannot gather that many by hand, narrow the area or give each user something useful alone. The figures are illustrative. The user must check them against their own data.
+Example: in a local question-and-answer app, each question should get roughly 4 answers within 2 hours, and the chance that a member answers a question in that time is 1 in 40. 4 divided by 0.025 is 160 members. If 30 questions arrive in 2 hours and a member can answer 1, 160 members cover the 120 answers needed. If the founders cannot gather that many by hand, narrow the area or give each user something useful alone. The figures are illustrative. The user must check them against their own data.
 
 ## The value moment and the empty state
 
@@ -45,7 +46,7 @@ Example for a shared household grocery list: when 1 member of the household adds
 
 Then ask for the opposite: the empty state where the product fails. For the grocery list, that is a list that no other household member opens. Other examples are a feed with no new posts or a search that returns nothing. Recommend measuring how often a session ends in an empty state.
 
-Measure activation per group, not per user. A group is active when it reaches the value moment often enough. Do not expand until a stated share of the launched groups is active. The user sets that share from their own data.
+Measure user activation in each group: the share of its new users who reach the value moment within a set time. Separately, give each group an operating status: it is active when it reaches the value moment often enough. Do not expand until a stated share of the launched groups is active. The user sets these numbers from their own data.
 
 ## Filling an empty side
 

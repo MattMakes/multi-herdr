@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-cold-start-problem
-source_digest: "sha256:0dfe49d04ba5ed5e6c965c03d544c86fd402450d6a87ef847c648f46e3c1abcf"
+source_digest: "sha256:e3f8e5120469d305c2a6e312530679127a12ed1c23738453eb1aa6ec50a28e33"
 kind: procedure
 category: product
 intent: >-
@@ -28,7 +28,7 @@ triggers:
     depth: 1
     source: {file: references/first-network.md, section: [Pick 1 small group, How big the first group must be]}
   - phrase: "win sellers, drivers, hosts or creators"
-    when: "the request is about the scarce side that creates most of the value"
+    when: "the request is about the scarce side that limits matching"
     depth: 1
     source: {file: references/hard-side.md}
   - phrase: "a mature networked product stopped growing"
@@ -84,7 +84,7 @@ scenes:
       - id: score-plan
         when: "the request is a review or a score"
         do: "Check the 7 criteria, pick the band, and give 1 whole number with the changes to reach 10."
-        check: "the score is 1 whole number and each failed criterion has 1 change"
+        check: "the score is 1 whole number and each failed or thin criterion has 1 change"
         needs: [get-plan]
         optional: true
         report_skip_reason: true
@@ -105,7 +105,7 @@ scenes:
     steps:
       - id: check-rules
         when: "always"
-        do: "Check that no fake users or activity are proposed, incentives step down, complaints are fixed at the cause, metrics are per group, and no link is present."
+        do: "Check that no fake users or activity are proposed, temporary incentives step down, complaints are fixed at the cause, metrics are per group, and no link is present."
         check: "every rule in the list holds"
         source: {file: SKILL.md, section: Rules that apply to every answer}
   - id: finalize

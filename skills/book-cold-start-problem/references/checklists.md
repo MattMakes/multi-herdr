@@ -20,7 +20,7 @@ Give the user the checklist that matches their phase. Each item is a yes or no q
 - [ ] Does the current group meet its thresholds without founder help?
 - [ ] Is the launch kit written down?
 - [ ] Is the next group adjacent to the current one?
-- [ ] Is supply signed up there before demand opens?
+- [ ] Is the hard side, or a whole cluster, seeded there and matching before access opens wider?
 - [ ] Is access gated by invitation, by whole clusters?
 - [ ] Do you cap demand through an area limit or a waitlist so the fill rate stays high?
 - [ ] Does each sub-network report its own metrics and carry a status (active, forming, inactive)?
