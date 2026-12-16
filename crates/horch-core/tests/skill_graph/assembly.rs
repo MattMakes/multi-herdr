@@ -492,15 +492,123 @@ fn fu_a22_an_unlinked_prose_mention_is_a_gap_and_a_url_is_not() {
     );
 }
 
-const WORKFLOW_MD: &str = "<!-- horch-workflow: 1 -->\n# Flow\n\n## Phases\n\n\
+const WORKFLOW_HEAD: &str = "<!-- horch-workflow: 1 -->\n# Flow\n\n## Intake\n\n\
+1. Is the work in scope? [gates: all]\n\n## Phases\n\n\
 | Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |\n\
-|---|---|---|---|---|---|---|---|---|---|---|\n\
-| 01 | Do it | general | `qa-engineer`, `opus` | `beta`, `gamma` | `a.md` | artifact | `true` | | | always |\n\n\
-## Phase briefs\n\nUse `delta` here.\n";
+|---|---|---|---|---|---|---|---|---|---|---|\n";
+
+const GOOD_ROW: &str =
+    "| 01 | Do it | general | `worker` | `beta` | `a.md` | artifact | `true` | | | always |";
+
+fn workflow_text(rows: &[(&str, &str)]) -> String {
+    let table: Vec<&str> = rows.iter().map(|(_, row)| *row).collect();
+    let briefs: String = rows
+        .iter()
+        .map(|(id, _)| {
+            format!("### {id}: Phase {id}\n- Purpose: Do {id}.\n- Rule: Keep {id} small.\n- Done when: {id} passes.\n\n")
+        })
+        .collect();
+    format!(
+        "{WORKFLOW_HEAD}{}\n\n## Phase briefs\n\n{briefs}",
+        table.join("\n")
+    )
+}
+
+fn workflow_path(f: &Fixture) -> PathBuf {
+    f.skills.join("alpha/references/workflow.md")
+}
+
+fn alpha_with_workflow(text: &str) -> Fixture {
+    let f = Fixture::standard();
+    f.teammate("planner", "permission_mode: plan\n");
+    f.teammate("writer", "tools: [Read, Write]\n");
+    f.teammate("closed", "disallowed_tools: [Write]\n");
+    std::fs::write(workflow_path(&f), text).unwrap();
+    f.write_logic("alpha", ALPHA_LOGIC);
+    f
+}
+
+fn workflow_messages(f: &Fixture, targets: &Targets) -> Vec<String> {
+    let report = f.check_with(targets);
+    let path = workflow_path(f);
+    let others: Vec<_> = report.problems.iter().filter(|p| p.file != path).collect();
+    assert!(others.is_empty(), "{others:#?}");
+    report.problems.iter().map(|p| p.message.clone()).collect()
+}
+
+fn assert_each_named(messages: &[String], words: &[&str]) {
+    assert_eq!(messages.len(), words.len(), "{messages:#?}");
+    for word in words {
+        assert!(
+            messages.iter().any(|m| m.contains(word)),
+            "{word:?} not in {messages:#?}"
+        );
+    }
+}
+
+#[test]
+fn fu_c07_a_valid_workflow_has_no_problem() {
+    let f = alpha_with_workflow(&workflow_text(&[("01", GOOD_ROW)]));
+    assert!(workflow_messages(&f, &Targets::default()).is_empty());
+}
+
+#[test]
+fn fu_c07_a_bad_category_persona_skill_or_blocker_is_a_workflow_problem() {
+    let f = alpha_with_workflow(&workflow_text(&[
+        ("01", "| 01 | One | nope | `worker` | `beta` | `a.md` | artifact | `true` | | | always |"),
+        ("02", "| 02 | Two | general | `ghost`, `worker` | `missing` | `b.md` | artifact | `true` | 09 | | always |"),
+        ("03", "| 03 | Three | general | `worker` | `beta` | `c.md` | artifact | `true` | 04 | | always |"),
+        ("04", "| 04 | Four | general | `worker` | `beta` | `d.md` | artifact | `true` | 03 | | always |"),
+    ]));
+    let words = ["'nope'", "'ghost'", "'missing'", "'09'", "'04'"];
+    assert_each_named(&workflow_messages(&f, &Targets::default()), &words);
+    let alpha = Targets {
+        skills: vec!["alpha".into()],
+        ..Targets::default()
+    };
+    assert_each_named(&workflow_messages(&f, &alpha), &words);
+}
+
+#[test]
+fn fu_c07_a_persona_without_write_fails_and_scope_also_needs_edit() {
+    let f = alpha_with_workflow(&workflow_text(&[
+        ("01", "| 01 | One | general | `planner` | `beta` | `a.md` | artifact | `true` | | | always |"),
+        ("02", "| 02 | Two | general | `writer` | `beta` | `b.md` | scope | `true` | | | always |"),
+        ("03", "| 03 | Three | general | `writer` | `beta` | `c.md` | artifact | `true` | | | always |"),
+        ("04", "| 04 | Four | general | `closed` | `beta` | `d.md` | artifact | `true` | | | always |"),
+    ]));
+    assert_each_named(
+        &workflow_messages(&f, &Targets::default()),
+        &[
+            "'planner' cannot use Write",
+            "'writer' cannot use Edit",
+            "'closed' cannot use Write",
+        ],
+    );
+}
+
+#[test]
+fn fu_c07_an_unknown_edits_value_is_a_problem_at_its_line() {
+    let row = "| 01 | Do it | general | `worker` | `beta` | `a.md` | maybe | `true` | | | always |";
+    let f = alpha_with_workflow(&workflow_text(&[("01", row)]));
+    let report = f.check();
+    let line = line_of(&workflow_path(&f), "| maybe |", 0);
+    assert_one_problem(&report, &workflow_path(&f), line, &["maybe"]);
+}
+
+#[test]
+fn fu_c07_a_workflow_kind_without_a_workflow_file_is_not_read_as_a_workflow() {
+    let f = Fixture::standard();
+    f.write_logic(
+        "alpha",
+        &ALPHA_LOGIC.replace("kind: procedure", "kind: workflow"),
+    );
+    assert!(f.check().problems.is_empty());
+}
 
 fn workflow_alpha(class: &str) -> Fixture {
     let f = Fixture::standard();
-    std::fs::write(f.skills.join("alpha/references/workflow.md"), WORKFLOW_MD).unwrap();
+    std::fs::write(workflow_path(&f), workflow_text(&[("01", GOOD_ROW)])).unwrap();
     f.write_logic(
         "alpha",
         &ALPHA_LOGIC.replace(

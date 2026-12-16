@@ -15,7 +15,8 @@ use super::search::check_word_lists;
 use super::search::findability::{Findability, Finder, Verdict};
 use super::search::Searcher;
 use super::SkillGraphValidationError;
-use crate::skills::reading;
+use crate::roster::Roster;
+use crate::skills::{reading, workflow};
 
 const WORKFLOW_FILE: &str = "references/workflow.md";
 
@@ -154,7 +155,9 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
     let (graph, mut problems) = assemble_checked(inputs);
     let known: BTreeSet<&str> = inputs.skills.iter().map(|s| s.id.as_str()).collect();
     let mut logic_warnings = Vec::new();
+    let roster = parsed_roster(inputs);
     for source in &inputs.skills {
+        problems.extend(workflow_problems(inputs, &roster, source));
         if let Some(logic) = graph.skills.get(&source.id).and_then(|n| n.logic.as_ref()) {
             let phases = workflow_phase_skills(inputs, &source.id);
             let c = logic_problems(logic, source, &known, &phases);
@@ -200,7 +203,10 @@ fn narrow(mut report: CheckReport, graph: &SkillGraph, targets: &Targets) -> Che
     let files: BTreeSet<PathBuf> = targets
         .skills
         .iter()
-        .map(|s| skill_path(graph, s))
+        .flat_map(|s| {
+            let logic = skill_path(graph, s);
+            [workflow_path(&logic), logic]
+        })
         .chain(targets.teammates.iter().map(|t| teammate_path(graph, t)))
         .collect();
     report.problems.retain(|p| files.contains(&p.file));
@@ -214,6 +220,46 @@ fn skill_path(graph: &SkillGraph, id: &str) -> PathBuf {
         || Path::new("skills").join(id).join(LOGIC_FILE),
         |n| n.logic_path.clone(),
     )
+}
+
+fn workflow_path(logic_path: &Path) -> PathBuf {
+    logic_path
+        .ancestors()
+        .nth(Path::new(LOGIC_FILE).components().count())
+        .unwrap_or(Path::new(""))
+        .join(WORKFLOW_FILE)
+}
+
+fn parsed_roster(inputs: &Inputs) -> Roster {
+    let mut roster = Roster::default();
+    for source in &inputs.teammates {
+        if let Ok(t) = crate::roster::parser::parse_teammate(&source.name, &source.text) {
+            roster.teammates.insert(source.name.clone(), t);
+        }
+    }
+    roster
+}
+
+fn workflow_problems(
+    inputs: &Inputs,
+    roster: &Roster,
+    source: &SkillSource,
+) -> Vec<ValidationProblem> {
+    if !source.files.iter().any(|f| f == WORKFLOW_FILE) {
+        return Vec::new();
+    }
+    let path = workflow_path(&source.logic_path);
+    let text = match reading::read(&inputs.catalog, &source.id, WORKFLOW_FILE) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => return vec![ValidationProblem::new(&path, 1, format!("{e:#}"))],
+    };
+    match workflow::parse(&text) {
+        Err(e) => vec![ValidationProblem::new(&path, e.line, e.problem)],
+        Ok(wf) => workflow::validate_workflow(&wf, roster, &inputs.catalog, &[])
+            .into_iter()
+            .map(|message| ValidationProblem::new(&path, 1, message))
+            .collect(),
+    }
 }
 
 fn teammate_path(graph: &SkillGraph, name: &str) -> PathBuf {
