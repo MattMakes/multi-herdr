@@ -552,6 +552,21 @@ build work:
    then makes the run and queues it with `horch ledger add-map`. The ledger
    starts each ticket when its blockers are done.
 
+You review the spec, and then `MAP.md`, on a local web page. The
+orchestrator prints a command for you to run:
+
+```sh
+horch review docs/specs/<slug>.md            # opens http://127.0.0.1:<port>/
+horch review docs/tickets/<slug>/MAP.md --no-open --port 8765
+```
+
+The page walks you through the steps of the walkthrough that the writer
+saves beside the file (`<slug>.walk.yaml`; `horch review check <file>`
+validates it), or through each `## ` section when there is none. Your notes
+go to `ai_docs/plans/<slug>/review-<spec|map>-<n>.md`, and their `Result:`
+line (approved, annotated or dismissed) tells the orchestrator what to do
+next. The page listens on `127.0.0.1` only.
+
 Both writers report only file paths, and only once the file is complete. They
 run on the `google` pool, which horch reads with `agy -p /usage` (no model
 turn). When Argon's bucket is empty, or `agy` is not installed, `horch spawn`
@@ -1214,6 +1229,13 @@ run. horch respawns a dead orchestrator (at most 1 time in 10 min and 3
 times in a run); `horch fleet stop` records a deliberate stop. See
 [docs/specs/task-ledger.md](docs/specs/task-ledger.md).
 
+**Local-only runs.** A run pushes its run branch to `origin` when that remote
+exists. `horch ledger run new <slug> --no-push` keeps the run on your
+machine: land never pushes, the run has no `pr` finish step, and
+`run close` needs no PR. A project with no remote gets a local-only run
+without the flag. `horch ledger status` prints `Remote: none (local only).`
+for it.
+
 Workers may create a worktree with `horch ledger worktree new <name> --from
 <ref>`, or a disposable one with `horch ledger worktree scratch <name>`.
 `horch ledger worktree drop <name> --reason "<why>"` abandons a clean tree and
@@ -1268,6 +1290,38 @@ when the project has a matching file (`offer_when`). Skills are bundled
 team, how to refresh a copied skill and what `horch agent-list` shows. [docs/README.md](docs/README.md) is the
 contributor handbook, including the gate rules: never run the gate under
 `git rebase -x`, and run it through the slot wrapper when other gates run.
+
+**Skill groups.** Besides the craft skills, the bundle has these groups:
+
+- `code-standard`: the fleet's code rules. The project's own `AGENTS.md`
+  and linters win over it, and it wins over the craft skills and the books.
+- Book skills (`book-*`, 33 of them): the method of 1 engineering, design,
+  product or marketing book as steps and checks. A teammate offers them only
+  in `available_skills`, and they lose every conflict with `code-standard`,
+  our own skills and the project's rules.
+- Workflow skills (`wf-*`, 10 of them): a multi-phase project, such as
+  `wf-create-app` or `wf-release-readiness`, planned as a fleet run.
+
+**Workflows.** A workflow skill ships `references/workflow.md` with intake
+questions, a table of phases and a brief for each phase:
+
+```sh
+horch workflow list
+horch workflow plan wf-create-app                 # print the intake and the phases
+horch workflow plan wf-create-app --out ai_docs/plans/my-app --include 09
+horch workflow plan wf-create-app --next          # the state of each phase of the active run
+```
+
+`--out` writes `MAP.md` and 1 ticket for each phase. Then queue it with
+`horch ledger add-map`. A phase with a `Gate` question waits for you until
+the orchestrator runs `horch ledger requeue` with your answer.
+
+**Categories.** Each skill (`category:` in `graph/logic.yaml`), teammate
+(`categories:`) and ticket (`**Category:**`) carries 1 of 16 categories,
+such as `godot`, `apple`, `web`, `product` or `general`. A category names
+the field of the work, and the work kind stays in `**Kind:**`. Search uses
+it to rank teammates, and `add-map` warns when a ticket's category falls
+back to `general`. `horch skills show <id>` prints the category of a skill.
 
 ## ui-prop-tester: property testing for web and terminal UIs
 

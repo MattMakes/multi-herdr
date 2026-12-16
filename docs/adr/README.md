@@ -29,6 +29,15 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0218](0218-teammate-search-names-the-teammates-to-start-together-by-a-share-of-the-first-score.md) Teammate search names the teammates to start together by a share of the first score
 - [0219](0219-teammate-search-ranks-a-ticket-on-its-title-and-goal-and-damps-by-category.md) Teammate search ranks a ticket on its title and Goal, and damps by category
 - [0220](0220-category-damping-applies-only-to-categories-outside-general-software-work.md) Category damping applies only to categories outside general software work
+- [0221](0221-operator-holds-and-workflow-gates-use-held-reason-prefixes.md) Operator holds and workflow gates use held_reason prefixes, not new task statuses
+- [0222](0222-a-run-with-no-remote-never-pushes.md) A run with no remote never pushes
+- [0223](0223-compaction-handoffs-live-under-the-state-root.md) Compaction handoffs live under the state root
+- [0224](0224-skill-bundles-close-over-explicit-gating-edges.md) Skill bundles close over explicit gating edges only
+- [0225](0225-skills-and-teammates-use-a-closed-category-axis.md) Skills and teammates use a closed 16-value category axis
+- [0226](0226-book-skills-load-lazily-and-lose-conflicts.md) Book skills load lazily and lose every conflict
+- [0227](0227-workflows-are-marked-by-references-workflow-md.md) Workflows are marked by references/workflow.md
+- [0228](0228-code-standard-is-the-single-code-authority.md) code-standard is the single fleet authority for code rules
+- [0229](0229-horch-review-serves-a-local-review-page.md) horch review serves a local review page
 
 ## Across subsystems
 

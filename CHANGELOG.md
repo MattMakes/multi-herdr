@@ -25,8 +25,50 @@
 - `horch review <file>` opens the review on a local web page in place of the
   terminal tool. It prints `http://127.0.0.1:<port>/` and opens the browser.
   `--no-open` only prints the address, and `--port <PORT>` sets the port.
-- 53 new clean-room skills: 33 book skills (engineering, design, product and
-  marketing), 8 workflow skills `wf-*`, and `agent-evaluation`,
+- `horch review check <file>` checks the walkthrough sidecar
+  (`<spec>.walk.yaml`) that the spec and ticket writers now write, and the
+  review page walks through its steps. `horch review answer` answers an
+  operator question in an active review thread. The `ratatui` and
+  `crossterm` dependencies are gone.
+- `horch ledger run new --no-push` makes a local-only run: land never pushes,
+  the `pr` finish step is dropped, and `run close` needs no PR. `--remote`
+  must name a configured git remote. `horch ledger status` prints the
+  `Remote:` of a run, and `horch worktree triage` offers no PR action for a
+  local-only run.
+- A run whose tasks landed no commit closes without a run gate.
+- Compaction handoff files moved from `<project>/ai_docs/handoffs/` to
+  `<state root>/handoffs/<workspace>/<role>-whats-next.md`. A worker reads
+  the path from `HORCH_HANDOFF`, and `horch doctor` removes the folder of a
+  workspace that nothing holds. For 1 release horch still reads a newer file
+  at the old path. After that release you can delete the old
+  `ai_docs/handoffs/` folder of each project: horch no longer reads it.
+- `horch workflow list` lists the workflow skills, and `horch workflow plan
+  <id>` prints the intake and the phases of 1 workflow. `--out <dir>` writes
+  `MAP.md` and 1 ticket for each phase, `--include` and `--skip` choose the
+  optional phases, and `--next` prints the state of each phase of the active
+  run.
+- A `MAP.md` row can have a `Gate` cell with an operator question. Its task
+  waits at that gate until `horch ledger requeue` opens it, and the watchdog
+  asks the orchestrator when its blockers are done.
+- A ticket can set `**Category:**` after `**Kind:**`, and the task ledger
+  stores it (schema version 13). Without it, `add-map` takes the category
+  from the ticket's skills and warns when it falls back to `general`.
+- `horch ledger set-check T-n "<command>" --reason "<why>"` replaces the check
+  of a task, or sets it to `none`. `horch ledger refresh T-n` reads the
+  edited ticket of a queued or held task again. A ticket's `Check: none`
+  now wins over the run's default check, and a report task finishes without
+  a worktree.
+- A worker's skill bundle now also holds each skill that a bundled skill
+  links with `class: gating`, staged as offered.
+- New skill `code-standard`: the fleet's code rules and the order of
+  authority (the project's `AGENTS.md` and linters, then `code-standard`,
+  then the craft skills, then the books). The code teammates, reviewers and
+  platform builders link it, and the craft skills point to it in place of
+  their own copies of its rules.
+- New skill `ci-triage` for `qa-engineer` and `opus-hardening`, and new
+  teammate `technical-writer`.
+- 55 new clean-room skills: 33 book skills (engineering, design, product and
+  marketing), 10 workflow skills `wf-*`, and `agent-evaluation`,
   `apple-hig-guide`, `dev-docs-style`, `drift-audit`, `finish-gate-review`,
   `incident-runbooks`, `perf-triage`, `property-testing`,
   `service-observability`, `threat-model`, `web-accessibility-audit` and
