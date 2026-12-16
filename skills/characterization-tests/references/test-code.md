@@ -2,7 +2,7 @@
 
 This file covers the shape of the test code that holds the characterization tests. Sources are chapters 5, 7 and 18 of the book.
 
-Before you add any test tool, library or framework, obey the dependency rules of the project. Use the harness the project already has. Where the project forbids or restricts new dependencies, write the small helpers in this file by hand. Obey the comment and dead-code rules of the project for test code too.
+Before you add any test tool, library or framework, obey the dependency rules of the project. Use the harness the project already has. Where the project forbids or restricts new dependencies, write the small helpers in this file by hand. Test code follows the project's rules and `code-standard`, the same as product code.
 
 ## 1. Harness structure (WELC ch 5)
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: comment-pruning
-source_digest: "sha256:65c5cf2fe6d3b73b7dd6823aa92a44959fa354539091952724e0a54fd8613536"
+source_digest: "sha256:34310be7f874ca7bdfa1cbe7727eac18dbde4ff43cb70d59369f949755fda578"
 kind: workflow
 intent: >-
   Run only on an explicit request by name. Set the scope (named files, a diff,
@@ -165,8 +165,8 @@ scenes:
         source: {file: references/audit-and-fixes.md, section: Audit checklist}
       - id: trace-thin-evidence
         when: "a loud comment was deleted or kept on thin evidence"
-        do: "Trace the symbol to its definition and users and read the history; doubt ends in deletion and only proof of an external fact keeps a comment."
-        check: "each loud comment ends as deleted or as kept with proof of an external fact"
+        do: "Trace the symbol to its definition and users and read the history; doubt ends in deletion and only proof of a keep-list case keeps a comment."
+        check: "each loud comment ends as deleted or as kept with proof of a keep-list case"
         needs: [compare-report-and-diff]
         optional: true
         report_skip_reason: true

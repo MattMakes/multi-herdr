@@ -1,6 +1,6 @@
 schema_version: 1
 skill: test-oracle-audit
-source_digest: "sha256:51a1a88cbb77ce0db62db6a04357ea348648627425aaf358cef8adc76fe65c3b"
+source_digest: "sha256:4ee9ac77800e7448a9fdb5315526670cfc27a565b36789aa88d50c68b215cf46"
 kind: procedure
 intent: >-
   Audit existing tests for a weak oracle: ask which fault in the production

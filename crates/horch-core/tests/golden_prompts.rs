@@ -1309,8 +1309,8 @@ operator. An answer to your question arrives as
         r###"== Scope ==
 - Read your ticket in full before you act.
 - Edit only the files the ticket names.
-- Report what you notice outside your scope in your horch done summary. Do
-  not fix it.
+- Change size follows code-standard rule 9. Report what you notice outside
+  your scope in your horch done summary.
 - Never run horch spawn unless the ticket grants it.
 - Do not use subagents or the Agent tool. Do all work in this session.
 "###,
@@ -1412,8 +1412,8 @@ horch context shows your row state with an id. Do this for each id:
 - Never clear a finding with a suppression, a threshold raise, a skipped or
   deleted test, an inline lambda that hides branches, or a helper with no
   distinct job.
-- Use the complexity-sweep skill to reduce complexity. Commit, then run
-  finish again.
+- Use the complexity-sweep skill to reduce complexity. Shape the code by
+  code-standard. Commit, then run finish again.
 "###,
     ),
     (
@@ -2301,8 +2301,8 @@ const GRILL_NEW_CLOSE: &str = r###"After horch ledger run close, tell the operat
 this run is available: now on request, or from the first question of the
 next session (see "Retro").
 A closed run stops its watchdog and frees its slug."###;
-const FRICTION_SCOPE: &str = r###"- Report what you notice outside your scope in your horch done summary. Do
-  not fix it.
+const FRICTION_SCOPE: &str = r###"- Change size follows code-standard rule 9. Report what you notice outside
+  your scope in your horch done summary.
 "###;
 const FRICTION_RULE: &str = r###"- When you hit durable friction, record it at once: horch note "FRICTION
   <blocker|major|minor>: <title>. <what happened, what you wanted, how to

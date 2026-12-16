@@ -1,6 +1,6 @@
 schema_version: 1
 skill: complexity-sweep
-source_digest: "sha256:6a21a45e90632ca0f46478dacd1bd03618a4877dfe57c8bd79e233ca1438011b"
+source_digest: "sha256:bea79f303b7833bc97769b015e7f708204223afceccab9dce6094a440a6add22"
 kind: workflow
 intent: >-
   Clear every complexity finding on a change by refactoring to a named shape

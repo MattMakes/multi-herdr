@@ -47,7 +47,7 @@ Use this when a loud comment was deleted or kept on thin grounds.
   known about the symbol.
 
 Doubt after tracing always ends in deletion. A keep needs positive proof
-that the matter is external to the project.
+that a keep-list case covers the comment.
 
 ## Rejecting
 

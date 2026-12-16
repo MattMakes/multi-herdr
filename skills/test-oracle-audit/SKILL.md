@@ -7,7 +7,7 @@ description: Use when auditing existing tests for ones that cannot fail, when co
 
 The oracle of a test is the part that decides pass or fail: its assertions and its expected values. A test with a weak oracle runs the code and checks nothing that matters. It adds coverage, it passes, and it would pass with the code broken.
 
-The audit asks one question of each test: **which fault in the production code would make this test fail?** If you cannot name one, and cannot produce one, the test is vacuous.
+The audit asks one question of each test: **which fault in the production code would make this test fail?** If you cannot name one, and cannot produce one, the test is vacuous. This is `code-standard` rule 8 (tests) applied to a suite that exists. This skill gives the procedure that proves it.
 
 ## When to use
 

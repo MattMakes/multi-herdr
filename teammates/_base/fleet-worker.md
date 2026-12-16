@@ -162,8 +162,8 @@ work. These commands are on your PATH:
 - Never clear a finding with a suppression, a threshold raise, a skipped or
   deleted test, an inline lambda that hides branches, or a helper with no
   distinct job.
-- Use the complexity-sweep skill to reduce complexity. Commit, then run
-  finish again.
+- Use the complexity-sweep skill to reduce complexity. Shape the code by
+  code-standard. Commit, then run finish again.
 - horch ledger done "<summary>" - run it when finish prints that every step
   passed. It reports to the orchestrator and closes your pane. horch done
   does the same for a ledger task.
@@ -177,8 +177,8 @@ work. These commands are on your PATH:
 == Scope ==
 - Read your ticket in full before you act.
 - Edit only the files the ticket names.
-- Report what you notice outside your scope in your horch done summary. Do
-  not fix it.
+- Change size follows code-standard rule 9. Report what you notice outside
+  your scope in your horch done summary.
 - When you hit durable friction, record it at once: horch note "FRICTION
   <blocker|major|minor>: <title>. <what happened, what you wanted, how to
   reproduce it, what it cost, what you already checked, the files>".

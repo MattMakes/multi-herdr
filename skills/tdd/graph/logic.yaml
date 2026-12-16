@@ -1,6 +1,6 @@
 schema_version: 1
 skill: tdd
-source_digest: "sha256:3a71c8f4b50d29b17bcd00d11c5a3fbc7c9363cc51a267468802cfd913269d25"
+source_digest: "sha256:67534457cb277ab711f39f55bec86dee384a4d4a83bf14f86942d9e4106ef29e"
 kind: procedure
 intent: >-
   Prove a test detects 1 required behavior (red), then implement the smallest

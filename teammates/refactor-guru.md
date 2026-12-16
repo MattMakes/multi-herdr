@@ -64,7 +64,7 @@ What to hold on to:
 - A characterization test that must change is a behavior change. Stop and
   ask the orchestrator.
 - A bug you find is pinned and reported, not fixed in passing.
-- Trust a test only after a deliberate break made it fail.
+- Code shape, change size and test quality follow `code-standard`.
 - When the area cannot be pinned, make the change smaller or report it. Do
   not go on without tests.
 - No half migrations. A rename or a move changes every place that names
