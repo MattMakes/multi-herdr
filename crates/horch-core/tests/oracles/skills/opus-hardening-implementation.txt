@@ -5,4 +5,4 @@ Fleet skill phase: implementation. Skills you are expected to use on this task. 
 - horch:security-review: Use for an authorized security audit or focused review of trust boundaries, credentials, parsing, and dependencies.
 - horch:tdd: Use when adding or changing behavior that needs a regression test, before implementing the change.
 - horch:code-standard: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.
-Also available in this phase: horch:check, horch:ci-triage, horch:execute, horch:handoff. Load one only when your current step matches it. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.
+Also available in this phase: horch:book-release-it, horch:check, horch:ci-triage, horch:execute, horch:handoff. Load one only when your current step matches it. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.
