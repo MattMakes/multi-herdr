@@ -152,6 +152,14 @@ def _scan_context(context: dict, task: Task) -> list[scan.Finding]:
     return findings + scan.scan_text(rules, task, set(IDENT_RE.findall(rules)))
 
 
+def _refuse_leak(findings: list[scan.Finding]) -> None:
+    """Refuse a context whose scan did not pass, and name the checks that block it."""
+    if scan.passed(findings):
+        return
+    blocking = "; ".join(f.check for f in findings if f.severity == "block")
+    raise ValueError("context would leak: " + blocking)
+
+
 def write_context(task: Task, target: str | None = None) -> Path:
     """K/context.json: the only task description clean roles ever see. No source paths.
     With a `target`, it also holds that target's rules (spec 7.3), which verify checks."""
@@ -159,9 +167,7 @@ def write_context(task: Task, target: str | None = None) -> Path:
     if target is not None:
         context["target"] = target
         context["target_rules"] = RULES[target]
-    findings = _scan_context(context, task)
-    if not scan.passed(findings):
-        raise ValueError("context would leak: " + "; ".join(f.check for f in findings if f.severity == "block"))
+    _refuse_leak(_scan_context(context, task))
     path = task.k / "context.json"
     write_json(path, context)
     return path
