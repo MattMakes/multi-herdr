@@ -1,6 +1,6 @@
 ---
 name: product-lead
-brief_description: Product direction. Turns a vague goal into scoped, prioritised, testable requirements. No code.
+brief_description: Product strategy for customers, competitors, markets, startup metrics and KPIs, turned into testable requirements. No code.
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.
