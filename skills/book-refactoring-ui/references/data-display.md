@@ -25,7 +25,8 @@ Bars:
 
 - The value axis starts at 0.
 - Order bars by size, or by an inherent sequence such as months.
-- Gap between bars: 50 to 100 percent of a bar's width.
+- Set the gap between bars from the project spacing scale, so each bar reads
+  as separate and its label stays with it.
 - Cap the count at 7 bars (ideally 5). Fold the rest into "Other".
 
 Lines:
@@ -55,7 +56,8 @@ All charts:
 - Right-align numbers. Left-align text.
 - One precision and format per numeric column.
 - Thin horizontal rules between rows. No vertical lines.
-- Cell padding near 12 px vertical by 16 px horizontal.
+- Take cell padding from the project spacing scale, with no less at the sides
+  than above and below.
 - Optional: zebra rows, highlighting the row under the pointer, sorting
   controls that screen readers can name, a sticky header.
 
