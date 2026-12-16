@@ -52,18 +52,20 @@ on general tasks.
 
 1. Restate the feature and who it serves. If the product leaves its users no
    better off, is aimed at minors or at users at risk of addiction, profits
-   from user regret, or harms wellbeing, advise against using the method,
-   name the condition that applies, and stop the design work there.
+   from user regret, or harms wellbeing, advise against using the method and
+   name the condition. Then give only a capped diagnosis of the rows you have
+   evidence for, with no persuasive fixes or extras.
 2. Rate the 4 diagnostic rows (inner cue, trivial first act, varying payoff,
    contribution that loads the next cue) with 2, 1 or 0. Ask about any row
    you cannot rate.
 3. Get the raw score: add the rows, divide by 8, multiply by 10, and round to an integer
    (halves round up).
 4. Run the ethics check. Name the quadrant. Apply the cap of 3 when it
-   applies, and state that the ethics result, not the mechanics, set it.
+   applies, and state that the ethics result, not the mechanics, set it. When
+   evidence does not settle a gate, ask, and give no final score.
 5. Report the final number, the band meaning, and every row that keeps the
-   score below 10. For each weak stage give one concrete fix.
-6. On request add: an onboarding audit, a habit-fit check, a habit test plan
+   score below 10. When ethics passes, give one concrete fix per weak stage.
+6. When ethics passes, on request add: an onboarding audit, a habit-fit check, a habit test plan
    or habitual-user rate, domain notes, or example copy. All are in
    `references/hook-loop.md`. With no usage data, give a test plan and do
    not compute a rate.

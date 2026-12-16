@@ -20,8 +20,9 @@ several times in a row about the use until you reach a feeling. Interview
 users about the moment just before they opened the product: what were they
 feeling, and what were they doing?
 
-Warning sign: if use still depends on sent cues roughly a month in, no inner
-cue has formed (a rule of thumb, not a measured limit).
+Warning sign: if use still follows sent cues roughly a month in, an inner
+cue may not have formed (a rule of thumb, not a measured limit). Confirm it
+in the interviews.
 
 Never fire a cue on depression, grief, addiction or a similar vulnerable
 state.
@@ -59,8 +60,11 @@ limit:
 |----------|---------------|--------------------|
 | Fixed count of acts | Bursts of activity, then a pause after each reward | Fine when the reward has real value. Do not stack counts to keep people grinding. |
 | Unpredictable count of acts | High, steady activity that is slow to fade | Strongest pull, and closest to gambling. Use only for real value (new content, real replies). Never sell random prizes. |
-| Fixed time span | Little activity until the time nears, then a rise | Fine for real schedules. Do not invent deadlines. |
-| Unpredictable time | Moderate, steady checking | Can drive compulsive checking. Give natural stop points and let users mute it. |
+| First act after a fixed time span | Little activity until the time nears, then a rise | Fine for real schedules. Do not invent deadlines. |
+| First act after an unpredictable time span | Moderate, steady checking | Can drive compulsive checking. Give natural stop points and let users mute it. |
+
+The two time schedules reward a response made after the interval. Content
+that arrives on a timer whether or not the user acts is not one of them.
 
 Advice: link the payoff to the need that brought the user in, keep the user
 in control, and mix the three kinds.
@@ -95,19 +99,23 @@ streak freeze. Word the warning as a plain fact ("1 lesson today keeps your
 
 ## Habit fit: frequency x perceived value
 
+Treat both as evidence of degree, not as pass or fail.
+
 | | High perceived value | Low perceived value |
 |---|---|---|
-| Frequent use | Habit Zone: habit is possible | Fails |
-| Rare use | Viable, but growth depends on marketing | Fails |
+| Frequent use | Habit Zone: habit is most likely | At risk: find out why they return |
+| Rare use | Viable, but growth depends on marketing | Habit is unlikely |
 
 ## Did a habit form?
 
 1. Ask the requester what counts as habitual use for this kind of product,
    e.g. N unprompted uses a day or a week. A fleet worker asks the
    orchestrator.
-2. Habit rate = habitual users / active users x 100.
-3. Interpret the percent. Below 5 means no habit yet, from 5 up to 15 counts as emerging, from 15 up to 30 as strong,
-   over 30 = very habitual (rules of thumb).
+2. Habit rate = habitual users / active users x 100. Count both in the same
+   cohort over the same window. With no active users, there is no rate.
+3. Report it as an observed proxy for habit. Below 5: few users meet the bar,
+   which does not show that no user has a habit. 5 to under 15: emerging.
+   15 to under 30: strong. 30 and over: very habitual (rules of thumb).
 4. Then ask: who are these users, what sequence of actions separates them
    from casual users (the Habit Path), and what feeling or situation
    precedes each session?
@@ -115,8 +123,9 @@ streak freeze. Word the warning as a plain fact ("1 lesson today keeps your
    stage.
 
 Example: a user counts as habitual at 3+ sessions a week with no prompt;
-20,000 users are active and 1,200 of them meet the bar, so the rate is 6 percent (1,200 divided by 20,000, times 100), an emerging
-habit. Next, study those 1,200: who they are, what they do, and why they
+in one 4-week window 20,000 users of a cohort are active and 1,200 of them
+meet the bar, so the rate is 6 percent (1,200 divided by 20,000, times 100),
+an emerging habit. Next, study those 1,200: who they are, what they do, and why they
 return.
 
 With no usage data, do not compute a rate. Give a test plan instead: the

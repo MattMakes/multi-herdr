@@ -39,7 +39,8 @@ materially improve the user's life?
 Any one of these also caps the score at 3, and you advise against applying
 the method at all, naming which condition holds:
 
-- the product leaves its users no better off
+- the product leaves its users no better off: no practical benefit and no
+  enjoyment they endorse afterwards
 - it is aimed at minors or at users at risk of addiction
 - it makes money from user regret
 - it works against user wellbeing
@@ -49,28 +50,27 @@ the method at all, naming which condition holds:
 final = min(raw, 3) when the product is a Dealer or meets a no-go
 condition; otherwise final = raw. Always run this check before stating the
 final number. When the cap applies, show the raw number, the capped number
-and the reason.
+and the reason. Each gate clears only on evidence. When the users, the
+benefit or a no-go answer is unknown and no cap applies, label the number
+raw, ask, and give no final score.
 
 ## Bands
 
-- **9 to 10**: complete loop. The inner cue is known and the ethics result is
-  clean.
-- **5 to 6**: the loop runs but leans on sent reminders or on payoffs users
-  can predict.
+- **10**: every row is 2 and the ethics result is clean.
+- **4 to 9**: the loop runs. Describe it by the rows below 2.
 - **3 or below**: the loop is broken, or it exploits users.
-- 4, 7 and 8 sit between these bands. Describe them by the rows that are
-  weak.
 
 Always list each row below 2 as a blocker of a perfect score.
 
 ## Worked checks
 
 - Recipe app, opened when dinner feels dull, 1-tap save, daily varied
-  suggestions, saves improve tomorrow's list, founders cook with it weekly:
-  rows 2, 2, 2, 2, sum 8, score 10. Facilitator, no cap, no blockers.
-- Team task board reached only through email reminders, 4 screens to add a
-  task, the same tick each time, history improves search: R1=0, R2=1,
-  R3=0 or 1, R4=2. Sum 3 gives 4, sum 4 gives 5. Blockers: cue, act, payoff.
+  suggestions, saves shape tomorrow's list, which users open at the next dull
+  dinner, founders cook with it weekly: rows 2, 2, 2, 2, sum 8, score 10.
+  Facilitator, no cap, no blockers.
+- Team task board reached only through email reminders (R1=0), 4 screens to
+  add a task (R2=0), the same tick each time (R3=0), history improves search
+  but gives no next cue (R4=1): sum 1, raw 1. Blockers: all 4 rows.
 - A coin game that its own makers never play, selling loot boxes to teens,
   all 4 rows rated 2 on mechanics, so raw is 10 and final is 3. A Dealer with a
   vulnerable target group. Advise against the method.

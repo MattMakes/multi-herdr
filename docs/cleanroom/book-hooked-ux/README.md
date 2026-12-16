@@ -7,6 +7,8 @@ These specs are the only thing that crossed from the source to the writer of `bo
 - **Writer side:** a writer role worker that never opened the source built the skills from these files alone. A reviewer checked the skills against them.
 - **Sweep:** [sweep.md](sweep.md) lists every security finding and what happened to it. [provenance.json](provenance.json) records the source.
 
+The public book behind `book-hooked-ux` is *Hooked* by Nir Eyal (co-written with Ryan Hoover): the source of the Hook Model, the Manipulation Matrix, the Habit Zone and the Habit Path. The habit-rate bands, the 30-day cue point and the 60-second first act are rules of thumb with no source.
+
 | Spec | What it covers |
 | --- | --- |
 | [1-habit-loop-design.md](1-habit-loop-design.md) | Habit loop design and scoring guide for product teams |

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-hooked-ux
-source_digest: "sha256:c756c74c567387c221cb66d2516ad2c1165df02a39f507bd74fc64a5565df329"
+source_digest: "sha256:3d789dc6eb01311783457edec44d8fad3e05909aaf6a68076237a043a0580f6e"
 kind: procedure
 category: design
 intent: >-
@@ -57,18 +57,18 @@ scenes:
     type: PREPARE
     goal: "Know the feature, who it serves and whether the method applies."
     entry_conditions: ["a feature or product is named"]
-    exit_conditions: ["the feature and its users are restated, or a no-go condition stops the work"]
+    exit_conditions: ["the feature and its users are restated, and each no-go condition that holds is named"]
     steps:
       - id: restate-feature
         when: "a feature or product is named"
-        do: "Restate the feature and who it serves; test the 4 no-go conditions and stop the design work with the named condition when one holds."
-        check: "the answer names the users, or names the no-go condition that stopped it"
+        do: "Restate the feature and who it serves; test the 4 no-go conditions; when one holds, name it, advise against the method and give only a capped diagnosis."
+        check: "the answer names the users, and each no-go condition that holds"
         source: {file: SKILL.md, section: Workflow}
   - id: reason
     type: REASON
     goal: "Rate the loop and apply the ethics gate."
-    entry_conditions: ["the feature is restated and no no-go condition stopped the work"]
-    exit_conditions: ["each row has 2, 1 or 0, and the final score has its quadrant"]
+    entry_conditions: ["the feature is restated"]
+    exit_conditions: ["each row with evidence has 2, 1 or 0, and ethics is pass, fail or unknown"]
     steps:
       - id: rate-rows
         when: "the feature is restated"
@@ -84,25 +84,25 @@ scenes:
         source: {file: references/hook-scoring-ethics.md, section: Raw score}
       - id: ethics-gate
         when: "the raw score exists"
-        do: "Place the product in the Manipulation Matrix and test the no-go conditions; cap the final score at 3 for a Dealer or a no-go condition and say that ethics set the cap."
-        check: "the answer names the quadrant, and a capped score shows raw, capped and the reason"
+        do: "Place the product in the Manipulation Matrix and test the no-go conditions; cap the final score at 3 for a Dealer or a no-go condition and say that ethics set the cap; when evidence does not settle a gate, ask and give no final score."
+        check: "each gate rests on evidence or is marked unknown, a capped score shows raw, capped and the reason, and an unknown result has no final score"
         needs: [compute-raw]
         source: {file: references/hook-scoring-ethics.md, section: [Manipulation Matrix, No-go conditions, Final score]}
   - id: act
     type: ACT
     goal: "Give fixes and the extras the request asks for."
-    entry_conditions: ["the final score exists"]
+    entry_conditions: ["the ethics check passed"]
     exit_conditions: ["each weak stage has 1 concrete fix, and each risky pattern carries its risk and condition"]
     steps:
       - id: fix-weak-stages
-        when: "a row is below 2"
+        when: "a row is below 2 and the ethics check passed"
         do: "Give 1 concrete fix per weak stage from the stage advice, and mark each risky pattern with its risk and the condition that makes it acceptable."
         check: "each row below 2 has a fix, and no risky pattern stands without its condition"
         needs: [ethics-gate]
         optional: true
         source: {file: references/hook-loop.md, section: ["Stage 1: Cue", "Stage 2: Act", "Stage 3: Variable payoff", "Stage 4: Contribution", "Risky patterns: always paired with their condition"]}
       - id: add-extras
-        when: "only if the request asks for an onboarding audit, habit fit, habit rate, domain notes or message copy"
+        when: "only if the ethics check passed and the request asks for an onboarding audit, habit fit, habit rate, domain notes or message copy"
         do: "Add the asked extras from the references; with no usage data give a habit test plan, not a rate."
         check: "each extra follows its reference section, and no rate is computed without data"
         needs: [ethics-gate]
@@ -111,12 +111,12 @@ scenes:
   - id: finalize
     type: FINALIZE
     goal: "Report the score first."
-    entry_conditions: ["the final score exists"]
-    exit_conditions: ["the answer leads with the score and its blockers"]
+    entry_conditions: ["the ethics check ran"]
+    exit_conditions: ["the answer leads with the score, or the open ethics question, and its blockers"]
     steps:
       - id: report-score
-        when: "the final score and any fixes exist"
-        do: "Lead with the final score, the band and every row that blocks a 10; then the per-stage reading, the fixes and the ethics notes."
+        when: "the ethics result and any fixes exist"
+        do: "Lead with the final score and band, or with ethics unknown and its question, and every row that blocks a 10; then the per-stage reading, the fixes and the ethics notes."
         check: "the first lines hold the score and the blocking rows"
         needs: [ethics-gate]
         source: {file: SKILL.md, section: Output shape}
