@@ -19,7 +19,9 @@
 ### Sign-off checklist
 
 - [ ] Every meaningful image has a label.
-- [ ] Every target is 44 x 44 pt or more.
+- [ ] Every target has a hit region of 44 x 44 pt or more. This is Apple's
+      default control size and its button guidance. Apple's general minimum for
+      a control is 28 x 28 pt (see `audit.md`).
 - [ ] Text scales with Dynamic Type.
 - [ ] Contrast meets the minimums (see `layout-type-color.md`).
 - [ ] Motion can be reduced.

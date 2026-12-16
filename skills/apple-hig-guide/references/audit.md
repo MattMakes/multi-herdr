@@ -16,11 +16,24 @@ Answer each with yes, no, or not checked. A yes earns 1 point.
 | # | Question | What a yes looks like |
 |---|----------|-----------------------|
 | A1 | Safe areas | Interactive content stays inside the safe area on the smallest and largest iPhone. Only backgrounds run under the status bar, Dynamic Island, notch or home indicator. |
-| A2 | Tap size | Each button, row and icon control is at least 44 x 44 pt. |
+| A2 | Tap size | Each button, row and icon control has a hit region of at least 44 x 44 pt. See "Tap size figures" below. |
 | A3 | Dark Mode | Nothing disappears or clashes in the dark appearance. No color assumes a white or black page. |
 | A4 | Dynamic Type | Text uses text styles and grows up to the largest accessibility size without clipping. |
 | A5 | VoiceOver | Every control has a spoken label, and a VoiceOver user can reach the end of every task. |
 | A6 | Navigation | Structure uses a tab bar, push stack or sheet. No drawer, top tabs or floating action button. |
+
+### Tap size figures
+
+Apple's Human Interface Guidelines give 3 different things. Do not mix them.
+
+- Default control size on iOS and iPadOS: 44 x 44 pt.
+- General control minimum on iOS and iPadOS: 28 x 28 pt.
+- Button guidance: a button needs a hit region of at least 44 x 44 pt. The hit
+  region can be larger than the drawn glyph.
+
+A2 uses 44 pt for every control. When a control that is not a button measures
+28 pt or more but less than 44 pt, mark `fail` and say in the reason that it
+meets Apple's general minimum and misses this audit's bar.
 
 ## Part B: native style (4 points)
 

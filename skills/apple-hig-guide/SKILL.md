@@ -57,7 +57,7 @@ Core questions, 1 point each:
 
 1. The layout keeps clear of the home indicator, the Dynamic Island and the notch on both the
    smallest and the largest supported iPhone.
-2. Every tap target measures 44 x 44 pt or more.
+2. Every tap target has a hit region of 44 x 44 pt or more.
 3. Every screen works in Dark Mode.
 4. Text follows the Dynamic Type size the user chose.
 5. A VoiceOver user can complete every task.
