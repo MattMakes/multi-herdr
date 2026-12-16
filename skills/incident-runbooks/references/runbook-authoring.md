@@ -33,7 +33,8 @@ Expected result: <what the operator should see>
 - <check that proves the task worked>
 
 ## Rollback
-1. <step that returns to the recorded original state>
+1. <preconditions that must hold, then the step that returns to the recorded state>
+2. <for a change that cannot be reversed: the forward recovery and who to escalate to>
 
 ## Troubleshooting
 | Symptom | Likely cause | Fix |
@@ -70,7 +71,10 @@ For each such step:
 3. Add a step just before it that records the original state (current
    replica counts, current DNS target, current primary) in the incident log,
    so that the change can be reversed.
-4. Say in the rollback section how to return to that recorded state.
+4. In the rollback section, give each reversible change its reversal and
+   the preconditions to verify before it runs. For a change that cannot be
+   reversed (a promotion, a deletion), give a forward recovery and the
+   escalation contact instead.
 
 ## Review checklist
 
@@ -80,7 +84,9 @@ Content:
 - [ ] Each step has a reason, a command and an expected result
 - [ ] Production changes are marked and use placeholders
 - [ ] Original state is recorded before each production change
-- [ ] Rollback and verification are complete
+- [ ] Each reversal names its preconditions; each irreversible change has a
+      forward recovery and an escalation contact
+- [ ] Verification is complete
 - [ ] No secrets, tokens or live host names in the text
 
 Usability:

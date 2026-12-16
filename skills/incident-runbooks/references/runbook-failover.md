@@ -36,11 +36,15 @@ Scale the writing applications to zero, or switch them to read-only mode:
 
     <scale command> --namespace <NAMESPACE> <DEPLOYMENT> --replicas 0
 
-Expected result: no new write connections on `<OLD_PRIMARY>`.
+Then set `<OLD_PRIMARY>` to reject new commits with the team's approved
+read-only setting, and end or wait out each open write transaction.
+
+Expected result: `<OLD_PRIMARY>` shows no open write transaction and
+rejects a test write.
 
 ### Step 4: Confirm the replica holds the final writes
-Read the last durable write position on `<OLD_PRIMARY>`, after writes have
-stopped. Wait until `<REPLICA>` reports that it has received and replayed up
+Read the last durable write position on `<OLD_PRIMARY>`, after step 3
+shows that it rejects commits. Wait until `<REPLICA>` reports that it has received and replayed up
 to that same position.
 
 Expected result: both positions are equal.
@@ -76,9 +80,11 @@ live so you know when clients see the change.
 
 ### Step 8: Restore application writes
 **PRODUCTION CHANGE: needs approval from the incident commander.**
-First confirm that a test write on `<REPLICA>` through `<SERVICE_DNS_NAME>`
-succeeds. Then return each writing application to the write mode and the
-count recorded in step 1:
+First wait out the time to live from step 7. From the network of the
+writing applications, confirm that `<SERVICE_DNS_NAME>` resolves to
+`<REPLICA>` and that a test write through it succeeds and appears on
+`<REPLICA>`. Then return each writing application to the write mode and
+the count recorded in step 1:
 
     <scale command> --namespace <NAMESPACE> <DEPLOYMENT> --replicas <RECORDED_COUNT>
 
@@ -91,8 +97,9 @@ count recorded in step 1:
 
 Before step 6 (no promotion yet):
 
-- If `<OLD_PRIMARY>` is not fenced, return each writing application to the
-  write mode and count recorded in step 1, on `<OLD_PRIMARY>`.
+- If `<OLD_PRIMARY>` is not fenced, remove its step 3 read-only setting,
+  then return each writing application to the write mode and count
+  recorded in step 1, on `<OLD_PRIMARY>`.
 - If the fence in step 5 ran, writes stay stopped. Removing the fence needs a
   plan approved by a database administrator.
 
@@ -101,7 +108,7 @@ From step 6 on (the replica is promoted):
 - A promotion cannot be undone by restoring a backup. Restoring would lose
   the writes taken since promotion.
 - Applications stay on the new primary. Return them to the recorded write
-  mode and counts only after a test write on the new primary succeeds.
+  mode and counts only after the step 8 routing check passes.
   Until then, keep them stopped or read-only.
 - Bringing the old primary back as a replica, or failing back, needs a plan
   approved by a database administrator.

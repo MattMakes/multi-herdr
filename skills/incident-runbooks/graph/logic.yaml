@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incident-runbooks
-source_digest: "sha256:2ec2a92794a358f2fa670858a7741eb69e1c3d63af2f70db3a1a3762273db988"
+source_digest: "sha256:f357eddce177f2a286004021813d0084b369b7ce8ff2cd3000a24ae370784a75"
 kind: workflow
 category: backend
 intent: >-

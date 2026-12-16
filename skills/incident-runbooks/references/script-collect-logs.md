@@ -10,15 +10,17 @@ Behavior:
   digits, `-` and `_`. Any other id stops the script with exit code 2 before
   it writes anything. This blocks ids such as `../x` or `a/b`.
 - Targets: the user sets each approved target of this incident explicitly:
-  `KUBE_CONTEXT`, `KUBE_NAMESPACE`, `APP_SELECTOR`, `PGHOST` and
-  `PGDATABASE`. A missing one stops the script with exit code 2 before it
+  `KUBE_CONTEXT`, `KUBE_NAMESPACE`, `APP_SELECTOR`, `PGHOST`,
+  `PGDATABASE`, `PLATFORM_HOST` and `PLATFORM_UNIT`. A missing one stops the script with exit code 2 before it
   writes anything. The script never falls back to a default cluster context
   or database.
 - It makes a new temporary folder that only the current user can read.
 - It collects, each into its own file:
   - application logs of the last 30 minutes (`kubectl logs` in the named
     context and namespace, filtered by `APP_SELECTOR`)
-  - platform logs of the last 30 minutes (`journalctl`)
+  - platform logs of the last 30 minutes (`journalctl`), only for the unit
+    `PLATFORM_UNIT` and only when the script runs on `PLATFORM_HOST`;
+    on any other host it skips them and records why in `notes.txt`
   - a resource snapshot (`kubectl get` and `kubectl top`, same context and
     namespace)
   - the busy database connections (`psql` on `PGHOST` and `PGDATABASE`)
@@ -38,7 +40,7 @@ explicit targets, the private folder, the 30 minute window, the column list
 and the status.
 
 Save the first block as `collect_logs.sh` and run
-`KUBE_CONTEXT=<CONTEXT> KUBE_NAMESPACE=<NAMESPACE> APP_SELECTOR=<LABEL_SELECTOR> PGHOST=<DB_HOST> PGDATABASE=<DB_NAME> sh collect_logs.sh <INCIDENT_ID>`.
+`KUBE_CONTEXT=<CONTEXT> KUBE_NAMESPACE=<NAMESPACE> APP_SELECTOR=<LABEL_SELECTOR> PGHOST=<DB_HOST> PGDATABASE=<DB_NAME> PLATFORM_HOST=<HOST> PLATFORM_UNIT=<UNIT> sh collect_logs.sh <INCIDENT_ID>`.
 
 ```sh
 #!/bin/sh
@@ -52,7 +54,7 @@ case "$incident_id" in
     ;;
 esac
 
-for name in KUBE_CONTEXT KUBE_NAMESPACE APP_SELECTOR PGHOST PGDATABASE; do
+for name in KUBE_CONTEXT KUBE_NAMESPACE APP_SELECTOR PGHOST PGDATABASE PLATFORM_HOST PLATFORM_UNIT; do
   eval "value=\${$name:-}"
   if [ -z "$value" ]; then
     echo "error: set $name to the approved target of this incident" >&2
@@ -84,7 +86,13 @@ collect() {
 }
 
 collect app-logs.txt kubectl --context "$KUBE_CONTEXT" --namespace "$KUBE_NAMESPACE" logs --selector "$APP_SELECTOR" --since=30m --all-containers=true --prefix=true
-collect platform-logs.txt journalctl --since "$window" --no-pager
+this_host=$(hostname 2>/dev/null || true)
+if [ "$this_host" = "$PLATFORM_HOST" ]; then
+  collect platform-logs.txt journalctl --unit "$PLATFORM_UNIT" --since "$window" --no-pager
+else
+  echo "platform logs skipped: this host is $this_host, not the approved host $PLATFORM_HOST" >> "$work/notes.txt"
+  failed=$((failed + 1))
+fi
 collect resources.txt kubectl --context "$KUBE_CONTEXT" --namespace "$KUBE_NAMESPACE" get pods,nodes -o wide
 collect resources.txt kubectl --context "$KUBE_CONTEXT" --namespace "$KUBE_NAMESPACE" top pods
 collect db-sessions.txt psql -X -A -h "$PGHOST" -d "$PGDATABASE" -c "$activity_sql"
@@ -138,6 +146,9 @@ for name in ("kubectl", "journalctl", "psql"):
             '#!/bin/sh\ncase " ${STUB_FAIL:-} " in *" ' + name + ' "*) exit 1;; esac\necho "' + name + ' $*"\n'
         )
     os.chmod(path, 0o755)
+with open(os.path.join(stubs, "hostname"), "w") as handle:
+    handle.write("#!/bin/sh\necho app-host-1\n")
+os.chmod(os.path.join(stubs, "hostname"), 0o755)
 
 scratch = os.path.join(base, "scratch")
 os.mkdir(scratch)
@@ -147,6 +158,8 @@ targets = {
     "APP_SELECTOR": "app=checkout",
     "PGHOST": "db.internal.test",
     "PGDATABASE": "orders",
+    "PLATFORM_HOST": "app-host-1",
+    "PLATFORM_UNIT": "checkout.service",
 }
 env = dict(os.environ, PATH=stubs + os.pathsep + os.environ["PATH"], TMPDIR=scratch, **targets)
 
@@ -192,7 +205,9 @@ with tarfile.open(archive) as packed:
     assert "--context prod-east" in app_logs and "--namespace shop" in app_logs, app_logs
     assert "--selector app=checkout" in app_logs, app_logs
     assert "--context prod-east" in read("resources.txt")
-    assert "30 min ago" in read("platform-logs.txt")
+    platform_logs = read("platform-logs.txt")
+    assert "30 min ago" in platform_logs
+    assert "--unit checkout.service" in platform_logs, platform_logs
     sessions = read("db-sessions.txt")
     assert "pg_stat_activity" in sessions and "wait_event" in sessions
     assert "-h db.internal.test" in sessions and "-d orders" in sessions, sessions
@@ -204,6 +219,13 @@ assert "status: partial" in result.stdout, result.stdout
 with tarfile.open(archive_of(result)) as packed:
     notes = [m for m in packed.getmembers() if os.path.basename(m.name) == "notes.txt"]
     assert "collector failed: psql" in packed.extractfile(notes[0]).read().decode()
+
+result = run("INC-4", PLATFORM_HOST="other-host")
+assert result.returncode == 3, (result.returncode, result.stdout)
+with tarfile.open(archive_of(result)) as packed:
+    names = {os.path.basename(m.name): m for m in packed.getmembers() if m.isfile()}
+    assert "platform-logs.txt" not in names, set(names)
+    assert "not the approved host other-host" in packed.extractfile(names["notes.txt"]).read().decode()
 
 result = run("INC-3", STUB_FAIL="kubectl journalctl psql")
 assert result.returncode == 1, (result.returncode, result.stdout)
