@@ -20,17 +20,22 @@ aspiration, the product can make it easy, and it can repeat.
 | Repeated habit | Check the budget each morning | Must work when drive is low |
 | Unwanted | Doom-scrolling a feed | Take away its cue, or add friction to that path |
 
+What follows depends on the type. A repeated habit gets sections 4 to 8.
+A one-off is judged by whether the person completes it: use sections 4 to
+6, with no habit formula and no growth plan. An unwanted behavior gets a
+removal design only: which cue to take away and which friction to add,
+with no Starter Step, formula, growth or score.
+
 ## 3. Lens order
 
-Check the three lenses one at a time, in this order, and stop to record
-a finding at each:
+Triage in this order. Rate any lens you have evidence for, whatever the
+others show, and mark the rest skipped or unknown:
 
 1. **Cue.** Does anything remind the person at the moment the action
    makes sense? No cue means no action, whatever the drive.
 2. **Ease.** Can the person do it with the time, money, effort, focus,
    social comfort and routine they have right now? Run the audit below.
-3. **Drive.** Only after cue and ease pass, ask whether the person wants
-   the result enough.
+3. **Drive.** Does the person want the result enough?
 
 In practice the first two explain most drop-off. Teams often jump to
 drive (rewards, copy, gamification) because it feels like the obvious
@@ -40,8 +45,9 @@ Place the action against the Action Line: with the current drive and
 ease, would a well-timed cue produce the action? If not, the cue is
 wasted until ease or drive moves.
 
-## 4. Friction audit (Ability Chain)
+## 4. Friction audit (adapted Ability Chain)
 
+These 6 factors are this skill's audit, adapted from Fogg's Ability Chain.
 Rate each factor from 1 to 5. 1 = major friction. 5 = no friction.
 
 | Factor | Question to ask |
@@ -104,15 +110,15 @@ Sort each existing cue into one kind:
 
 Good cues fire on a real event (a payment arrived), a state (the plan
 for tomorrow is empty) or a threshold (80 percent of budget spent).
-Flag these as noise: reminders on a fixed timer, and generic "we miss
-you" or "come back" messages.
+A routine reminder at a time the person chose stays while it is useful to
+them. Flag these as noise: timer reminders the person did not ask for, and
+generic "we miss you" or "come back" messages.
 
 Before a product message goes out, ask three questions:
 
 1. Does this person already have the drive and the ease to act now?
 2. Would they be glad to get it at this moment?
-3. Does it help their current task, or does it only move a company
-   number?
+3. Does it help their current task?
 
 Any "no" removes the message. For people who are fading, send fewer
 messages, not more.
@@ -127,21 +133,22 @@ for people who do not respond.
 
 Write one sentence:
 
-> After I <existing routine>, I will <tiny action>, and then <instant
-> feedback>.
+> After I <existing routine>, I will <tiny action>, and then <my
+> celebration>.
 
 - The routine must be specific and already happen every time, for
   example "close a job ticket", "pour my first coffee".
 - The action is the Starter Step.
-- The feedback arrives in about 1 second: a check mark, a sound, a
-  short animation, a visible total.
+- The celebration is the person's own: a word, a gesture, a moment of
+  "done". Product feedback is separate and arrives in about 1 second: a
+  check mark, a sound, a short animation, a visible total.
 
 Reject anchors that are not routines: a clock time ("at 9 a.m."), a
 mood ("when I feel motivated"), a vague period ("in the evening").
 
 Worked example (technicians forget to log parts): "After I close a job
-ticket, I will tap the 1 part I used, and then the part shows a green
-check and the van stock updates." A time-of-day anchor such as "at
+ticket, I will tap the 1 part I used, and then I say 'logged'." The app
+also shows a green check and updates the van stock. A time-of-day anchor such as "at
 the end of the day" is rejected because nothing fixed happens then.
 
 ## 8. Growth
@@ -156,8 +163,12 @@ the end of the day" is rejected because nothing fixed happens then.
 
 ## 9. Drop-off timing map
 
-| When people leave | Most likely cause |
-|-------------------|-------------------|
+A timing pattern gives a hypothesis, not a cause, even with cohort data.
+First check that the events are logged correctly, and look for other causes
+such as crashes, billing failures or a release.
+
+| When people leave | Hypothesis to test |
+|-------------------|--------------------|
 | Weak activation | First action is too hard |
 | After day 1 | Cue is missing or arrives at the wrong time |
 | Around day 7 | Drive fades while the action is still hard |

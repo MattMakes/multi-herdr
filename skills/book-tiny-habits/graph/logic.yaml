@@ -1,10 +1,10 @@
 schema_version: 1
 skill: book-tiny-habits
-source_digest: "sha256:1b916acd7e44e7fa7a84091fa947606b34221d6e5dc3b15fb72c490264e0412b"
+source_digest: "sha256:90e676e7f6b6f0814574e7c216c745aece76dfc1bfcd1371b2941243f8c0c267"
 kind: procedure
 category: design
 intent: >-
-  Find why new users stop doing 1 key product behavior: read cue, then ease,
+  Find why new users stop doing 1 key product behavior: triage cue, then ease,
   then drive, rate the 6 ease factors to find the bottleneck, shrink the
   behavior to a Starter Step, anchor it in a habit formula, and score the
   design from 0 to 10 with the failed checks named. Branches cover the
@@ -22,7 +22,7 @@ triggers:
   - phrase: "find the friction bottleneck of a key behavior"
     when: "the 6 ease factors must be rated from 1 to 5"
     depth: 2
-    source: {file: references/diagnosis.md, section: 4. Friction audit (Ability Chain)}
+    source: {file: references/diagnosis.md, section: 4. Friction audit (adapted Ability Chain)}
   - phrase: "people leave around day 7 or day 30"
     when: "the user says when people drop off and asks for the likely cause"
     depth: 2
@@ -79,20 +79,20 @@ scenes:
     steps:
       - id: read-lenses
         when: "the key behavior is typed"
-        do: "Read cue first, ease second and drive only after both pass; place the behavior against the Action Line."
-        check: "the answer rates cue, ease and drive apart, in that order"
+        do: "Triage cue, then ease, then drive; rate each lens that has evidence, mark the others skipped or unknown, and place the behavior against the Action Line."
+        check: "cue, ease and drive each show a rating, skipped or unknown"
         needs: [state-goal-behavior]
         source: {file: references/diagnosis.md, section: 3. Lens order}
       - id: audit-friction
         when: "the lenses are read"
-        do: "Rate the 6 Ability Chain factors from 1 to 5, mark the lowest as the bottleneck and give its fix first."
-        check: "the friction table has 6 rows and 1 marked bottleneck with a fix"
+        do: "Rate the 6 friction factors from 1 to 5, mark the lowest as the bottleneck and give its fix first; for an unwanted behavior, choose the friction to add instead."
+        check: "a friction table of 6 rows with 1 marked bottleneck and fix, or the friction to add"
         needs: [read-lenses]
-        source: {file: references/diagnosis.md, section: 4. Friction audit (Ability Chain)}
+        source: {file: references/diagnosis.md, section: 4. Friction audit (adapted Ability Chain)}
       - id: map-drop-off
         when: "only if the user says when people leave"
-        do: "Map the drop-off time to its likely cause, and call the day markers rules of thumb; without timing data, list the questions that settle it."
-        check: "each time-based cause is marked as a rule of thumb or an assumption"
+        do: "Turn the drop-off time into a hypothesis, check instrumentation and other causes first, and call the day markers rules of thumb; without timing data, list the questions that settle it."
+        check: "each time-based cause is stated as a hypothesis to test"
         needs: [read-lenses]
         optional: true
         source: {file: references/diagnosis.md, section: [9. Drop-off timing map, No timing data]}
@@ -100,10 +100,10 @@ scenes:
     type: ACT
     goal: "Design the smaller behavior, its cue and its growth."
     entry_conditions: ["the bottleneck is known"]
-    exit_conditions: ["the Starter Step, the habit formula and the cue changes exist"]
+    exit_conditions: ["the design for the behavior type and the cue changes exist"]
     steps:
       - id: shrink-behavior
-        when: "the key behavior is too big for a tired person in about 30 seconds"
+        when: "a wanted behavior is too big for a tired person in about 30 seconds"
         do: "Find the Starter Step and add presets, prefilled values, templates and later questions."
         check: "the Starter Step passes the tired-day test"
         needs: [audit-friction]
@@ -111,13 +111,14 @@ scenes:
         source: {file: references/diagnosis.md, section: 5. Shrink the action}
       - id: judge-cues
         when: "the bottleneck is known"
-        do: "Sort each cue as inner, surroundings or product message; keep cues on a real event, state or threshold, and remove timer nudges and messages that serve only a business number."
-        check: "each recommended cue rests on an event, a state or a routine"
+        do: "Sort each cue as inner, surroundings or product message; keep cues on a real event, state or threshold and useful reminders the person asked for, and remove unasked timer nudges and messages that do not help the current task; for an unwanted behavior, remove its cue."
+        check: "each recommended cue rests on an event, a state, a routine or a time the person chose"
         needs: [audit-friction]
         source: {file: references/diagnosis.md, section: 6. Cues}
       - id: write-habit-formula
-        when: "the cues are judged"
-        do: "Write 1 sentence: after a dependable existing routine, the tiny behavior, then feedback in about 1 second; reject a clock time or a feeling as anchor; plan growth at the person's pace."
+        when: "only if the behavior is a repeating habit"
+        optional: true
+        do: "Write 1 sentence: after a dependable existing routine, the tiny behavior, then the person's celebration; list product feedback apart; reject a clock time or a feeling as anchor; plan growth at the person's pace."
         check: "the anchor is a routine that happens every time"
         needs: [judge-cues]
         source: {file: references/diagnosis.md, section: [7. Habit formula, 8. Growth]}
@@ -131,31 +132,32 @@ scenes:
   - id: verify
     type: VERIFY
     goal: "Score the design and check the ethics notes."
-    entry_conditions: ["the habit formula exists"]
-    exit_conditions: ["the score, failed checks and band are printed, and each risky tactic has its note"]
+    entry_conditions: ["the cues are judged"]
+    exit_conditions: ["the score block is printed unless the behavior is unwanted, and the ethics notes or none are written"]
     steps:
       - id: score-design
-        when: "the habit formula exists"
-        do: "Start at 10, subtract the cost of each failed check Q1 to Q6, and print the exact score, the failed checks by name and the band together."
-        check: "the score block has Score, Failed and Band lines"
-        needs: [write-habit-formula]
+        when: "the behavior is a one-off or a repeating habit and its design exists"
+        optional: true
+        do: "Mark Q1 to Q6 pass, fail, unknown or N/A; start at 10, subtract each failed cost, and print score, failed checks and band together; with an unknown check, print Score: incomplete and the unknown checks."
+        check: "the score block has Score and Failed lines, with Band when complete or Unknown when not"
+        needs: [judge-cues]
         source: {file: references/scoring.md, section: [Scoring, Bands]}
       - id: write-ethics-notes
-        when: "a recommended tactic relies on fear, comparison or switching cost"
-        do: "Give each such tactic a note: what it is, why it is honest here, and when the team must stop; decline invented losses, fake activity and traps with an honest option."
-        check: "no fear, comparison or switching-cost tactic lacks a note"
-        needs: [score-design]
+        when: "the design exists"
+        do: "Write none when no tactic relies on fear, comparison or switching cost; give each such tactic a note: what it is, why it is honest here, and when the team must stop; decline invented losses, fake activity and traps with an honest option."
+        check: "each fear, comparison or switching-cost tactic has a note, or the notes say none"
+        needs: [judge-cues]
         source: {file: references/ethics.md, section: [Tactics to decline, Ethics notes in the output]}
   - id: finalize
     type: FINALIZE
     goal: "Give the answer in the fixed order."
-    entry_conditions: ["the score and the ethics notes exist"]
-    exit_conditions: ["the answer holds the 7 parts in order"]
+    entry_conditions: ["the ethics notes exist"]
+    exit_conditions: ["the answer holds the parts its behavior type gets, in order"]
     steps:
       - id: write-output
-        when: "the score and the ethics notes exist"
+        when: "the ethics notes exist"
         do: "Give goal and behavior, the 3 lens readings, the friction table, the habit formula, the cue changes, the score block and the ethics notes; tune to the product category when one is named."
-        check: "the answer holds the 7 parts in the order of the Output section"
+        check: "the answer holds the parts its type gets, in the order of the Output section"
         needs: [write-ethics-notes]
         source: {file: SKILL.md, section: Output}
 findings: []

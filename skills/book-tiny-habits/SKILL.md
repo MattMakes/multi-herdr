@@ -20,7 +20,8 @@ Terms used below:
 - **Cue**: prompt. What reminds them at that moment.
 - **Action Line**: the curved threshold of the model. When drive and
   ease put the person over it, a cue works. Under it, cues are wasted.
-- **Ability Chain**: the 6 ease factors. The weakest one sets the limit.
+- **Friction factors**: 6 ease factors, this skill's adaptation of Fogg's
+  Ability Chain. The weakest one sets the limit.
 - **Starter Step**: the smallest first form of the behavior that still
   counts.
 - **Tiny Habits**: the method that attaches a very small behavior to a
@@ -51,10 +52,13 @@ Terms used below:
    check), or unwanted (the team wants less of it). A one-off may lean
    on a short spike of drive. A repeating habit may not. For an unwanted
    behavior, take its cue away or put friction on that path.
-4. **Read the lenses in order.** Cue first: does anything remind the
-   person at all? Ease second. Drive only after both pass. Most failures
-   come from a missing cue or poor ease.
-5. **Audit friction.** Give each of the 6 Ability Chain factors a rating
+   Steps 6, 8 and 9 and the score depend on the type
+   (`references/diagnosis.md`, section "Action type").
+4. **Triage the lenses.** Cue first: does anything remind the person at
+   all? Ease second, drive third. Rate each lens you have evidence for;
+   mark the others skipped or unknown. Most failures come from a missing
+   cue or poor ease.
+5. **Audit friction.** Give each of the 6 friction factors a rating
    from 1 (heavy friction) to 5 (none). The lowest is the bottleneck.
    Fix it before anything else, even when another factor draws more
    attention. Factor questions are in `references/diagnosis.md`.
@@ -64,26 +68,29 @@ Terms used below:
    values filled in for them, templates, and move questions to later.
 7. **Sort and judge cues.** Place each current cue in one of three
    kinds: inner, surroundings, product message. Keep cues that fire on
-   a real event, a state or a threshold. Mark timer-based nudges and
-   generic "come back" messages as noise. A product message goes out
+   a real event, a state or a threshold, and useful reminders at a time
+   the person chose. Mark unasked timer nudges and generic "come back"
+   messages as noise. A product message goes out
    only if the person can already act and would be glad to get it right
    then. Remove any message that moves a business number without helping
    the person's task.
 8. **Write the habit formula.** One sentence in three parts: "After I
    <dependable existing routine>, I will <tiny behavior>, and then
-   <feedback in about 1 second>." Do not accept a clock time or a
-   feeling as the anchor.
+   <my celebration>." The product's own feedback, in about 1 second, is a
+   separate item. Do not accept a clock time or a feeling as the anchor.
 9. **Plan growth.** The behavior grows when the person chooses. Send
    fewer messages as visits without a message go up. Keep the small
    version open for good. Do not lock value behind the full version or
    a forced upgrade.
-10. **Map timing to cause** when the user says when people leave. The
-    table is in `references/diagnosis.md`.
+10. **Form timing hypotheses** when the user says when people leave.
+    Check instrumentation and other causes first. The table is in
+    `references/diagnosis.md`.
 11. **Score.** Follow `references/scoring.md`. Print the score, the
-    failed checks by name, and the band, always together.
-12. **Write ethics notes.** Every recommended tactic based on fear,
-    comparison or the cost of switching gets a note. Rules are in
-    `references/ethics.md`.
+    failed checks by name, and the band, always together. With an unknown
+    check, print no score or band.
+12. **Check ethics**, always. Every recommended tactic based on fear,
+    comparison or the cost of switching gets a note; with none, write
+    "Ethics notes: none". Rules are in `references/ethics.md`.
 13. **Fit the category** when the user names one. Cite each book with
     its title and author, nothing more. See `references/categories-and-reading.md`.
 
@@ -98,22 +105,25 @@ useful visit such as a quick look at status. Booster rules are in
 
 ## Output
 
-Give these parts in this order:
+Give these parts in this order, leaving out those the type does not get:
 
 1. The person's goal, the key behavior and its type.
-2. The three lens readings: cue, ease and drive, each rated alone.
-3. The friction table, with the bottleneck marked and its fix.
+2. The three lens readings: cue, ease and drive, each rated alone,
+   skipped or unknown.
+3. The friction table, with the bottleneck marked and its fix; for an
+   unwanted behavior, the friction to add.
 4. The habit formula sentence.
 5. Cue changes, each linked to something that truly happens: an event,
-   a state or a routine.
+   a state, a routine or a time the person chose.
 6. The score out of 10, the failed checks by name, and the band.
-7. An ethics note for each fear, comparison or switching-cost tactic.
+7. An ethics note for each fear, comparison or switching-cost tactic, or
+   "none".
 
 ## Rules that always hold
 
 - Ease is the first lever to pull. Drive is the last.
 - Each cue you recommend rests on an event, a state or a routine that
-  actually occurs.
+  actually occurs, or on a time the person chose.
 - A fear or loss message is used only for a genuine loss of something
   the person owns.
 - Never suggest making it harder to leave as time goes on.
