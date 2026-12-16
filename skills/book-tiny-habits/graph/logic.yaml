@@ -1,0 +1,160 @@
+schema_version: 1
+skill: book-tiny-habits
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Find why new users stop doing 1 key product behavior: read cue, then ease,
+  then drive, rate the 6 ease factors to find the bottleneck, shrink the
+  behavior to a Starter Step, anchor it in a habit formula, and score the
+  design from 0 to 10 with the failed checks named. Branches cover the
+  drop-off timing map, requests for more drive, ethics notes for fear,
+  comparison or switching-cost tactics, and advice per product category.
+triggers:
+  - phrase: "why do new users stop using the product"
+    when: "sign-ups do not become regular users, or people leave after day 1"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "weak activation or onboarding friction"
+    when: "someone shares retention numbers, a cohort curve or a churn question"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "find the friction bottleneck of a key behavior"
+    when: "the 6 ease factors must be rated from 1 to 5"
+    depth: 2
+    source: {file: references/diagnosis.md, section: 4. Friction audit (Ability Chain)}
+  - phrase: "people leave around day 7 or day 30"
+    when: "the user says when people drop off and asks for the likely cause"
+    depth: 2
+    source: {file: references/diagnosis.md, section: [9. Drop-off timing map, No timing data]}
+  - phrase: "the team wants more motivation, rewards or streaks"
+    when: "the request asks for more drive instead of more ease"
+    depth: 1
+    source: {file: SKILL.md, section: When the team asks for more drive}
+  - phrase: "make leaving harder or add fear of loss"
+    when: "a tactic based on fear, comparison or switching cost is proposed"
+    depth: 2
+    source: {file: references/ethics.md, section: [Switching cost, Tactics to decline, Ethics notes in the output]}
+  - phrase: "retention score out of 10"
+    when: "the design must be scored with its failed checks and band"
+    depth: 2
+    source: {file: references/scoring.md, section: [Scoring, Bands]}
+skill_links:
+  - type: composes_with
+    target: book-hooked-ux
+    when: ["the whole return loop must be designed or rated, not 1 behavior"]
+    reason: "book-hooked-ux designs and rates the full return loop; this skill diagnoses why 1 key behavior fails."
+  - type: composes_with
+    target: addictive-game-design-review
+    when: ["the product is an incremental or idle game"]
+    reason: "addictive-game-design-review ranks findings in a built game; this skill explains why new players leave."
+  - type: composes_with
+    target: product-requirements
+    when: ["a fix becomes a requirement"]
+    reason: "product-requirements turns the bottleneck fix and cue changes into a scoped requirement set."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the product, the person's goal and the key behavior."
+    entry_conditions: ["a product or a drop-off question is given"]
+    exit_conditions: ["the goal, 1 key behavior and its type are stated"]
+    steps:
+      - id: ask-missing-context
+        when: "only if the request names no product or no behavior"
+        do: "Ask what the product is for and which behavior the team wants more often; a fleet worker asks the orchestrator. Give no score before the answer."
+        check: "the product and the behavior are known before any score"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Before you start}
+      - id: state-goal-behavior
+        when: "the product is known"
+        do: "State the end user's own goal, list 3 to 5 candidate behaviors, choose 1 key behavior with the reason, and type it as one-off, repeating habit or unwanted."
+        check: "the goal is not a business metric, and the key behavior has a type"
+        source: {file: references/diagnosis.md, section: [1. Goal and candidate actions, 2. Action type]}
+  - id: reason
+    type: REASON
+    goal: "Find the lens that fails and the friction bottleneck."
+    entry_conditions: ["the key behavior is typed"]
+    exit_conditions: ["each lens has a reading and the bottleneck has a fix"]
+    steps:
+      - id: read-lenses
+        when: "the key behavior is typed"
+        do: "Read cue first, ease second and drive only after both pass; place the behavior against the Action Line."
+        check: "the answer rates cue, ease and drive apart, in that order"
+        needs: [state-goal-behavior]
+        source: {file: references/diagnosis.md, section: 3. Lens order}
+      - id: audit-friction
+        when: "the lenses are read"
+        do: "Rate the 6 Ability Chain factors from 1 to 5, mark the lowest as the bottleneck and give its fix first."
+        check: "the friction table has 6 rows and 1 marked bottleneck with a fix"
+        needs: [read-lenses]
+        source: {file: references/diagnosis.md, section: 4. Friction audit (Ability Chain)}
+      - id: map-drop-off
+        when: "only if the user says when people leave"
+        do: "Map the drop-off time to its likely cause, and call the day markers rules of thumb; without timing data, list the questions that settle it."
+        check: "each time-based cause is marked as a rule of thumb or an assumption"
+        needs: [read-lenses]
+        optional: true
+        source: {file: references/diagnosis.md, section: [9. Drop-off timing map, No timing data]}
+  - id: act
+    type: ACT
+    goal: "Design the smaller behavior, its cue and its growth."
+    entry_conditions: ["the bottleneck is known"]
+    exit_conditions: ["the Starter Step, the habit formula and the cue changes exist"]
+    steps:
+      - id: shrink-behavior
+        when: "the key behavior is too big for a tired person in about 30 seconds"
+        do: "Find the Starter Step and add presets, prefilled values, templates and later questions."
+        check: "the Starter Step passes the tired-day test"
+        needs: [audit-friction]
+        optional: true
+        source: {file: references/diagnosis.md, section: 5. Shrink the action}
+      - id: judge-cues
+        when: "the bottleneck is known"
+        do: "Sort each cue as inner, surroundings or product message; keep cues on a real event, state or threshold, and remove timer nudges and messages that serve only a business number."
+        check: "each recommended cue rests on an event, a state or a routine"
+        needs: [audit-friction]
+        source: {file: references/diagnosis.md, section: 6. Cues}
+      - id: write-habit-formula
+        when: "the cues are judged"
+        do: "Write 1 sentence: after a dependable existing routine, the tiny behavior, then feedback in about 1 second; reject a clock time or a feeling as anchor; plan growth at the person's pace."
+        check: "the anchor is a routine that happens every time"
+        needs: [judge-cues]
+        source: {file: references/diagnosis.md, section: [7. Habit formula, 8. Growth]}
+      - id: handle-drive-request
+        when: "only if the team asks for more drive"
+        do: "Ask first whether the behavior can get easier, describe the enthusiasm curve as a rule of thumb, and prefer hope and true social proof over fear."
+        check: "no fear, streak threat or ranking is scheduled in the lowest-drive weeks"
+        needs: [audit-friction]
+        optional: true
+        source: {file: references/ethics.md, section: [When the team asks for more drive, Boosters]}
+  - id: verify
+    type: VERIFY
+    goal: "Score the design and check the ethics notes."
+    entry_conditions: ["the habit formula exists"]
+    exit_conditions: ["the score, failed checks and band are printed, and each risky tactic has its note"]
+    steps:
+      - id: score-design
+        when: "the habit formula exists"
+        do: "Start at 10, subtract the cost of each failed check Q1 to Q6, and print the exact score, the failed checks by name and the band together."
+        check: "the score block has Score, Failed and Band lines"
+        needs: [write-habit-formula]
+        source: {file: references/scoring.md, section: [Scoring, Bands]}
+      - id: write-ethics-notes
+        when: "a recommended tactic relies on fear, comparison or switching cost"
+        do: "Give each such tactic a note: what it is, why it is honest here, and when the team must stop; decline invented losses, fake activity and traps with an honest option."
+        check: "no fear, comparison or switching-cost tactic lacks a note"
+        needs: [score-design]
+        source: {file: references/ethics.md, section: [Tactics to decline, Ethics notes in the output]}
+  - id: finalize
+    type: FINALIZE
+    goal: "Give the answer in the fixed order."
+    entry_conditions: ["the score and the ethics notes exist"]
+    exit_conditions: ["the answer holds the 7 parts in order"]
+    steps:
+      - id: write-output
+        when: "the score and the ethics notes exist"
+        do: "Give goal and behavior, the 3 lens readings, the friction table, the habit formula, the cue changes, the score block and the ethics notes; tune to the product category when one is named."
+        check: "the answer holds the 7 parts in the order of the Output section"
+        needs: [write-ethics-notes]
+        source: {file: SKILL.md, section: Output}
+findings: []

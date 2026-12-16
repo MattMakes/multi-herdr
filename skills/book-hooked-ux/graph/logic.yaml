@@ -1,0 +1,125 @@
+schema_version: 1
+skill: book-hooked-ux
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Rate the loop that brings people back to a product feature: 4 rows (inner
+  cue, trivial first act, varying payoff, contribution that loads the next
+  cue) give a score out of 10, and an ethics gate against manipulation caps
+  it at 3 for an exploitative product. On request it adds an onboarding audit,
+  a habit-fit check, a habit-rate reading or test plan, domain notes and
+  honest message drafts.
+triggers:
+  - phrase: "design or critique an engagement loop"
+    when: "a team wants a feature to become a habit, or asks why new accounts go quiet"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "is this engagement technique fair to users"
+    when: "a streak, notification, re-engagement email, progress bar or badge is proposed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "score the hook loop out of 10"
+    when: "the 4 rows must be rated and the raw score computed"
+    depth: 2
+    source: {file: references/hook-scoring-ethics.md, section: [The 4 diagnostic rows, Raw score]}
+  - phrase: "manipulation matrix and no-go conditions"
+    when: "the product may exploit users, target minors or profit from regret"
+    depth: 2
+    source: {file: references/hook-scoring-ethics.md, section: [Manipulation Matrix, No-go conditions, Final score]}
+  - phrase: "variable rewards, streaks, infinite scroll or expiring offers"
+    when: "a risky persuasive pattern is recommended and needs its risk and condition"
+    depth: 2
+    source: {file: references/hook-loop.md, section: "Risky patterns: always paired with their condition"}
+  - phrase: "habit rate of active users"
+    when: "the team has usage data and asks if a habit formed"
+    depth: 2
+    source: {file: references/hook-loop.md, section: Did a habit form?}
+  - phrase: "audit the first-run onboarding flow"
+    when: "the first cue, act, payoff and contribution of a new user must be checked"
+    depth: 2
+    source: {file: references/hook-loop.md, section: Onboarding audit (check in this order)}
+skill_links:
+  - type: composes_with
+    target: book-tiny-habits
+    when: ["the drop-off point is known and the cause among cue, ease and drive is not"]
+    reason: "book-tiny-habits diagnoses why 1 key behavior fails; this skill designs and rates the whole return loop."
+  - type: composes_with
+    target: addictive-game-design-review
+    when: ["the product is an incremental or idle game"]
+    reason: "both refuse coercive loops; addictive-game-design-review ranks findings in a built game, this skill rates its loop and ethics."
+  - type: composes_with
+    target: product-requirements
+    when: ["a loop fix becomes a requirement"]
+    reason: "product-requirements turns the fixes of the weakest stage into a scoped requirement set."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the feature, who it serves and whether the method applies."
+    entry_conditions: ["a feature or product is named"]
+    exit_conditions: ["the feature and its users are restated, or a no-go condition stops the work"]
+    steps:
+      - id: restate-feature
+        when: "a feature or product is named"
+        do: "Restate the feature and who it serves; test the 4 no-go conditions and stop the design work with the named condition when one holds."
+        check: "the answer names the users, or names the no-go condition that stopped it"
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Rate the loop and apply the ethics gate."
+    entry_conditions: ["the feature is restated and no no-go condition stopped the work"]
+    exit_conditions: ["each row has 2, 1 or 0, and the final score has its quadrant"]
+    steps:
+      - id: rate-rows
+        when: "the feature is restated"
+        do: "Rate inner cue, trivial first act, varying payoff and contribution with 2, 1 or 0; ask 1 short question for a row that lacks detail, through the orchestrator in a fleet."
+        check: "4 rows have a value, and no value is a guess"
+        needs: [restate-feature]
+        source: {file: references/hook-scoring-ethics.md, section: The 4 diagnostic rows}
+      - id: compute-raw
+        when: "the 4 rows have values"
+        do: "Compute raw = round(sum / 8 x 10) with halves up; give both results when a row sits between 2 values."
+        check: "the raw score matches the sum table"
+        needs: [rate-rows]
+        source: {file: references/hook-scoring-ethics.md, section: Raw score}
+      - id: ethics-gate
+        when: "the raw score exists"
+        do: "Place the product in the Manipulation Matrix and test the no-go conditions; cap the final score at 3 for a Dealer or a no-go condition and say that ethics set the cap."
+        check: "the answer names the quadrant, and a capped score shows raw, capped and the reason"
+        needs: [compute-raw]
+        source: {file: references/hook-scoring-ethics.md, section: [Manipulation Matrix, No-go conditions, Final score]}
+  - id: act
+    type: ACT
+    goal: "Give fixes and the extras the request asks for."
+    entry_conditions: ["the final score exists"]
+    exit_conditions: ["each weak stage has 1 concrete fix, and each risky pattern carries its risk and condition"]
+    steps:
+      - id: fix-weak-stages
+        when: "a row is below 2"
+        do: "Give 1 concrete fix per weak stage from the stage advice, and mark each risky pattern with its risk and the condition that makes it acceptable."
+        check: "each row below 2 has a fix, and no risky pattern stands without its condition"
+        needs: [ethics-gate]
+        optional: true
+        source: {file: references/hook-loop.md, section: ["Stage 1: Cue", "Stage 2: Act", "Stage 3: Variable payoff", "Stage 4: Contribution", "Risky patterns: always paired with their condition"]}
+      - id: add-extras
+        when: "only if the request asks for an onboarding audit, habit fit, habit rate, domain notes or message copy"
+        do: "Add the asked extras from the references; with no usage data give a habit test plan, not a rate."
+        check: "each extra follows its reference section, and no rate is computed without data"
+        needs: [ethics-gate]
+        optional: true
+        source: {file: references/hook-loop.md, section: ["Habit fit: frequency x perceived value", Did a habit form?, Onboarding audit (check in this order), Domain notes, Example copy]}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the score first."
+    entry_conditions: ["the final score exists"]
+    exit_conditions: ["the answer leads with the score and its blockers"]
+    steps:
+      - id: report-score
+        when: "the final score and any fixes exist"
+        do: "Lead with the final score, the band and every row that blocks a 10; then the per-stage reading, the fixes and the ethics notes."
+        check: "the first lines hold the score and the blocking rows"
+        needs: [ethics-gate]
+        source: {file: SKILL.md, section: Output shape}
+findings:
+  - code: near_duplicate
+    severity: low
+    detail: "The description and book-tiny-habits both cover new accounts that go quiet after sign-up, and neither SKILL.md says when to use the other. The skill_links reasons state the split."
