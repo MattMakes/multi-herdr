@@ -5,12 +5,11 @@ description: Use when code must be cleaned up, simplified or reviewed for readab
 
 # Readable code review
 
-`code-standard` and the project's own rules win when this book says something
+`code-standard` and the project's own rules win when this skill says something
 else.
 
-This skill applies *Clean Code* by Robert C. Martin where it completes our
-code standard: names, newspaper order, 1 level of abstraction in each
-function, error handling and test design. It gives 1 repeatable way to judge
+This skill completes our code standard on names, newspaper order, 1 level of
+abstraction in each function, error handling and test design. It gives 1 repeatable way to judge
 how easy code is to read and change, to explain each fix by the principle it
 serves, and to change code only where the requester asked.
 
