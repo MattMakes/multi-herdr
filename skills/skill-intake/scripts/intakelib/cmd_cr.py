@@ -139,9 +139,16 @@ def cmd_scan(a) -> int:
             raise tasklib.TaskError(f"cr scan checks files in the drafts or clean root only: {path}")
         findings = scan.scan_file(path, t)
         ok = scan.passed(findings)
-        results.append({"path": str(path), "passed": ok, "findings": [
-            {"check": f.check, "severity": f.severity, "detail": evidence.escape(f.detail)} for f in findings]})
-        _err(f"{path}: {'clean' if ok else 'LEAK'}")
+        verdict = "clean" if ok else "LEAK"
+        if a.locate:
+            leaks, located = scan.write_leaks(path, t)
+            results.append({"path": str(path), "passed": ok, "located": located, "leaks": str(leaks),
+                            "findings": [{"check": f.check, "severity": f.severity} for f in findings]})
+            verdict += f", {located} located"
+        else:
+            results.append({"path": str(path), "passed": ok, "findings": [
+                {"check": f.check, "severity": f.severity, "detail": evidence.escape(f.detail)} for f in findings]})
+        _err(f"{path}: {verdict}")
         bad += not ok
     _out({"results": results})
     return 1 if bad else 0
@@ -246,7 +253,10 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     s = task_cmd("role", cmd_role, "set, clear or show the active role for the guard hook (plain mode)", required=False)
     s.add_argument("action", choices=["set", "clear", "show"])
     s.add_argument("role", nargs="?", choices=list(guard.ROLES))
-    task_cmd("scan", cmd_scan, "leakage-scan files headed for the clean side").add_argument("paths", nargs="+")
+    s = task_cmd("scan", cmd_scan, "leakage-scan files headed for the clean side")
+    s.add_argument("--locate", action="store_true",
+                   help="also write C/leaks/<stem>.txt: each field that shares a run or an identifier with the source")
+    s.add_argument("paths", nargs="+")
     task_cmd("handoff", cmd_handoff, "move approved drafts from D/drafts to K/handoff").add_argument("drafts", nargs="+")
     task_cmd("context", cmd_context, "write K/context.json from the preflight").add_argument(
         "--target", choices=targets.TARGETS, help="add the target rules the writer follows (spec 7.3)")

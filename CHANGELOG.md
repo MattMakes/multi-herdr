@@ -46,6 +46,11 @@
   after the watchdog cleaned the worktree.
 - The watchdog sends the orchestrator 1 `NOTE:` when a worker waits at a
   permission prompt. The note names the worker, its task and the command.
+- `skill-intake`: `intake cr scan --locate` writes `C/leaks/<draft>.txt`,
+  with each field of a rejected draft that copies a run of the source or a
+  source identifier. Its output shows only the count. A retry analyst brief
+  (`--retry <draft>`) names that file, so the analyst fixes the draft in 1
+  round.
 
 ## v0.7.9 - 2026-12-15
 

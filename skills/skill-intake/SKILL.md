@@ -58,7 +58,9 @@ run (acquire, discover, scan, triage) -> auditor -> triage = GATE 1
 4. `intake cr init --task T`, then `intake cr index --task T`. It prints the units.
 5. Start 1 **analyst** per unit (`--unit U`).
 6. `intake cr scan --task T <each draft in D/drafts>`. Then start 1
-   fresh **sanitizer** per pass, at most 2 passes per draft.
+   fresh **sanitizer** per pass, at most 2 passes per draft. On a leak, run
+   `intake cr scan --task T --locate <draft>`, then start a new analyst
+   with `--retry <draft>`. At most 3 analyst rounds per spec.
 7. `intake cr handoff --task T <approved drafts>`. A rejected draft goes to
    `D/quarantine-cr/` with an incident. Send it back once through a new
    analyst and sanitizer, then let the gate decide.

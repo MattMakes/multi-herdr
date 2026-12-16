@@ -91,9 +91,12 @@ def _next_number(t: Task, role: str) -> int:
 
 
 def render(t: Task, role: str, n: int, unit: str | None, skill: str | None, controller: str | None,
-           fix: bool = False) -> str:
-    """The fixed brief template of `role`; `fix` adds the fix list section (writer only)."""
+           fix: bool = False, retry: Path | None = None) -> str:
+    """The fixed brief template of `role`; `fix` adds the fix list section (writer only),
+    `retry` the rejected draft and its leaks file (analyst only)."""
     reads, writes = _io(t, role, skill)
+    if retry:
+        reads = reads + [leaks_path(t, retry)]
     status = status_path(t, role, f"{role}-{n}")
     lines = [f"# Brief {role}-{n}", "", f"- Role: {role}", f"- Task: {t.id}",
              f"- Controller: {controller or 'none (plain session)'}"]
@@ -103,6 +106,11 @@ def render(t: Task, role: str, n: int, unit: str | None, skill: str | None, cont
         lines.append(f"- Skill: {skill}")
     lines += ["", "## Read only these paths", ""] + [f"- {p}" for p in reads]
     lines += ["", "## Write only these paths", ""] + [f"- {p}" for p in writes] + [f"- {status}"]
+    if retry:
+        lines += ["", "## Retry", "", f"- Rejected draft: {retry}", f"- Leaks file: {leaks_path(t, retry)}", "",
+                  "The leakage scan rejected the draft. Read the leaks file first.",
+                  "Each line names a field and a run of tokens or an identifier that it shares with the source.",
+                  "Follow the Retry section of your role prompt."]
     if fix:
         lines += ["", "## Fix list", "", f"- {t.k / FIXES}", "",
                   "intake verify found lines in your output that must change. Read the fix list.",
@@ -159,7 +167,24 @@ def _require_fixes(t: Task, role: str) -> None:
             raise TaskError(f"--fix: {path} has a bad entry: {evidence.escape(json.dumps(e))}")
 
 
-def brief(t: Task, role: str, unit: str | None = None, skill: str | None = None, fix: bool = False) -> dict:
+def leaks_path(t: Task, draft: Path) -> Path:
+    return t.c / "leaks" / f"{draft.stem}.txt"
+
+
+def _require_retry(t: Task, role: str, retry: str) -> Path:
+    """A retry brief is an analyst brief for a draft in D/drafts whose leaks file exists."""
+    if role != "analyst":
+        raise TaskError(f"--retry is for the analyst only, not the {role}: no other role reads C/leaks")
+    draft = resolve(retry)
+    if not is_within(draft, t.d / "drafts") or not draft.is_file() or not NAME.fullmatch(draft.stem):
+        raise TaskError(f"--retry needs a draft file in {t.d / 'drafts'}: {evidence.escape(retry)}")
+    if not leaks_path(t, draft).is_file():
+        raise TaskError(f"--retry needs {leaks_path(t, draft)}: run intake cr scan --locate first")
+    return draft
+
+
+def brief(t: Task, role: str, unit: str | None = None, skill: str | None = None, fix: bool = False,
+          retry: str | None = None) -> dict:
     """Write the next brief of `role`. Returns {"brief", "status_file"}. Exit 9 when a
     clean-side brief fails the leakage checks; nothing is written then. `fix` makes a
     writer fix brief, which needs a non-empty K/fixes.json."""
@@ -172,7 +197,8 @@ def brief(t: Task, role: str, unit: str | None = None, skill: str | None = None,
     controller = os.environ.get("HORCH_ROLE") if tasklib.fleet_mode() else None
     _plain_name("HORCH_ROLE", controller)
     n = _next_number(t, role)
-    text = render(t, role, n, unit, skill, controller, fix)
+    draft = _require_retry(t, role, retry) if retry is not None else None
+    text = render(t, role, n, unit, skill, controller, fix, draft)
     if SIDE[role] == "clean":
         problems = _check_clean(t, text, render(t, role, n, None, None, controller, fix))
         if problems:
@@ -267,11 +293,12 @@ def _require_fleet(what: str) -> None:
         raise RoleError(WRONG_MODE, f"refused: {what} runs in fleet mode only (intake mode prints plain)")
 
 
-def spawn(t: Task, role: str, unit: str | None = None, skill: str | None = None, fix: bool = False) -> dict:
+def spawn(t: Task, role: str, unit: str | None = None, skill: str | None = None, fix: bool = False,
+          retry: str | None = None) -> dict:
     """Brief + domain snapshot + horch spawn; records the start (spec 6.5)."""
     _require_fleet("intake spawn")
     _require_idle(t)
-    b = Path(brief(t, role, unit, skill, fix)["brief"])
+    b = Path(brief(t, role, unit, skill, fix, retry)["brief"])
     snap = _snapshot(t, b)
     worker = _run_spawn(role, b)
     return _start(t, role, worker, b, "fleet", 1, snap)
