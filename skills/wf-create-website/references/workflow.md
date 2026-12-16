@@ -19,6 +19,7 @@
 - Skip 01 only when earlier documents already settle the segment, the customer profile and the differentiator.
 - Include 09 only when the conversion goal is a quiz lead or the user asks for a lead quiz.
 - Include 10 only when answer 8 says the site must be found.
+- Run the planner with `--include` and each included id, for example `--include 09,10`: it leaves a conditional phase out without that flag.
 
 ## Phases
 

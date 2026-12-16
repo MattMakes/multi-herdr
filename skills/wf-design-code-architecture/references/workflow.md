@@ -16,7 +16,7 @@
 **Skip heuristics:**
 
 - When year-1 load is far below any scaling limit, phase 04 records that 1 indexed database is enough and postpones the rest.
-- Include 03 only when 2 or more teams own the app.
+- Include 03 only when 2 or more teams own the app, and then run the planner with `--include 03`: it leaves a conditional phase out without that flag.
 
 ## Phases
 

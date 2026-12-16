@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-design-code-architecture
-source_digest: "sha256:eb024e2fb8434218b0f824fbf72ac61b0c7ecbb884ce0846c59c8450918378aa"
+source_digest: "sha256:32089297f03e9e6a88368caa087b3aa6baea9bb9f919e3d3a2b5ad4f8ccbb3ef"
 kind: workflow
 category: general
 intent: >-

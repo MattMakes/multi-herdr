@@ -14,7 +14,7 @@
 
 **Skip heuristics:**
 
-- Skip 07 when the app has no paywall, upsell or retention prompt.
+- Include 07 only when the app has a paywall, upsell or retention prompt, and then run the planner with `--include 07`: it leaves a conditional phase out without that flag.
 - Skip 08 when no part of the app runs in a browser and users report no slow screen.
 - Never skip 01: every later phase cites its findings.
 

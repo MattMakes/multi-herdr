@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-create-website
-source_digest: "sha256:a100818105f5fa1ef7b703bebd16f5dc0f7da7f7617c23c3cfe9ba3a34faa3db"
+source_digest: "sha256:e1e77f3093e0f0279e01b492a6d85d2d17218d5a4f8140a58ef33e207901d373"
 kind: workflow
 category: web
 intent: >-

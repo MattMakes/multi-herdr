@@ -12,6 +12,10 @@
 6. Is a rewrite off the table, or are bounded-context splits acceptable later? [gates: 05, 08]
 7. Which modules are in scope for this run, and which are frozen? [gates: all]
 
+**Skip heuristics:**
+
+- Include 08 only when domain boundaries are entangled across teams or modules, and then run the planner with `--include 08`: it leaves a conditional phase out without that flag.
+
 ## Phases
 
 | Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |
