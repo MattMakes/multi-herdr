@@ -1,6 +1,6 @@
 schema_version: 1
 skill: design-system
-source_digest: "sha256:772822a25c0b7cc503a5f70832cb80244e3d036deb9d3045ea3d287430e124e5"
+source_digest: "sha256:bf4fbcc7ea2878c2a7e2a6dbf99b889968daa0689962d517ed46c2e8d09a5961"
 kind: workflow
 intent: >-
   Build 1 source of truth for visual decisions in code and prove it holds:

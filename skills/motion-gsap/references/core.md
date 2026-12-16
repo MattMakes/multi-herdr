@@ -77,10 +77,12 @@ GSAP applies transform aliases in a fixed order (translate, scale, rotationX/Y, 
 
 ## Relative and function-based values
 
+Relative values also take `"*=2"` and `"/=2"`. GSAP calls a function value once per target on first render, and evaluates a `random()` string per target:
+
 ```javascript
-gsap.to(".a", { x: "+=20", rotation: "-=30" });       // also "*=2" and "/=2"
-gsap.to(".item", { x: (i, el, all) => i * 50, stagger: 0.1 }); // called once per target on first render
-gsap.to(".dot", { x: "random(-100, 100, 5)" });          // evaluated per target
+gsap.to(".a", { x: "+=20", rotation: "-=30" });
+gsap.to(".item", { x: (i, el, all) => i * 50, stagger: 0.1 });
+gsap.to(".dot", { x: "random(-100, 100, 5)" });
 ```
 
 ## Stagger
@@ -107,10 +109,10 @@ const open = gsap.fromTo(".menu", { yPercent: -10, autoAlpha: 0 }, { yPercent: 0
 
 For a panel that opens to the height of its content, use CSS, not a `height: "auto"` tween: guide `css/animate-to-intrinsic-sizes` in `skills/web-platform-guides/references/css.md`.
 
-Use only these names. For any other curve, register CustomEase (see `plugins.md`):
+Use only these names. For any other curve, register CustomEase (see `plugins.md`) with cubic-bezier values:
 
 ```javascript
-const ease = CustomEase.create("brand", ".17,.67,.83,.67");   // cubic-bezier values
+const ease = CustomEase.create("brand", ".17,.67,.83,.67");
 gsap.to(".item", { x: 100, ease });
 ```
 
@@ -135,6 +137,8 @@ Put the motion tokens here or in timeline `defaults`.
 
 `gsap.matchMedia()` (3.11+) runs a setup function while a media query matches. When it stops matching, GSAP reverts every animation and ScrollTrigger created in that run. It creates its own context and passes it to the handler, so you do not need a `gsap.context()` inside it.
 
+In the sample, the reduced-motion branch returns early: no movement and no scroll-linked effects. The handler can also return a cleanup function. The 3rd argument, `containerEl`, is an optional scope for selector text. Call `mm.revert()` later, for example on unmount:
+
 ```javascript
 const mm = gsap.matchMedia();
 
@@ -148,15 +152,13 @@ mm.add(
     const { isDesktop, reduceMotion } = context.conditions;
     if (reduceMotion) {
       gsap.from(".hero > *", { autoAlpha: 0, duration: 0.3, stagger: 0 });
-      return;                                   // no movement, no scroll-linked effects
+      return;
     }
     gsap.from(".hero > *", { autoAlpha: 0, y: isDesktop ? 40 : 20, stagger: 0.08 });
-    return () => { /* optional custom cleanup */ };
   },
-  containerEl                                   // optional scope for selector text
+  containerEl
 );
 
-// later, for example on unmount:
 mm.revert();
 ```
 

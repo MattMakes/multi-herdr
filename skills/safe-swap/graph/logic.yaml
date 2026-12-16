@@ -1,6 +1,6 @@
 schema_version: 1
 skill: safe-swap
-source_digest: "sha256:1715f464f0010bc8ef8eac51a1c70a23b172c5ac6356d7fc29d0ce19bd00bb7a"
+source_digest: "sha256:3acc6f9ca78dd69b5c6486789d56c792231050907ce32d54fb25cd7d7fca0edc"
 kind: procedure
 intent: >-
   Make the change itself in legacy code while the characterization tests stay

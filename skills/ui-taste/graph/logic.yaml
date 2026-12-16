@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ui-taste
-source_digest: "sha256:0da678fbf7aa0009ce533bee367e516b43a58f1627b11fde4569d2eae6c9e07a"
+source_digest: "sha256:6279ac9f0953e67a65e621a6d5da9d1ea0cbe200d8f7798b5a33d15da021a6bd"
 kind: workflow
 intent: >-
   Build or review a web interface so it does not look generic or AI-generated.

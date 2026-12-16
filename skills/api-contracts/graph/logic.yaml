@@ -1,6 +1,6 @@
 schema_version: 1
 skill: api-contracts
-source_digest: "sha256:f12fb2dc3395cdb1ec380360c5297cdbaf3b61e13506444203d74fa83bd23f57"
+source_digest: "sha256:6a712e8c10a561a6f2cb72a91597cce8eca2ce20604967767deb5515d0042537"
 kind: workflow
 intent: >-
   Define and test service boundary contracts using existing repository conventions.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-code-audit
-source_digest: "sha256:4650608c677d82debd2c3912febe93f53faca142a4984212d4da5227136417d1"
+source_digest: "sha256:d6a8a6bf190d891f61919f3d4862639ec1f3ebf6b605d3f3913e09dc274846f6"
 kind: procedure
 intent: >-
   Audit an iOS or macOS Swift codebase without changing code: scope it, capture
@@ -133,7 +133,7 @@ scenes:
         source: {file: references/pass-checklists.md, section: "Pass A — Concurrency & API modernity"}
       - id: pass-b
         when: "Pass A findings are recorded"
-        do: "Run Pass B for dead code, duplication, oversized files, markers and magic constants and record findings."
+        do: "Run Pass B for dead code, duplication, files with poor cohesion or depth, markers and magic constants and record findings."
         check: "Pass B findings each hold Location, What, Why, Action and Severity"
         needs: [pass-a]
         source: {file: references/pass-checklists.md, section: "Pass B — Dead code, duplication, refactor candidates"}

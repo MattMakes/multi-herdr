@@ -32,7 +32,7 @@ Score each item 0 (fails), 1 (weak) or 2 (good). Weight 3 items are blockers: a 
 |---|---|---|---|
 | 1 | Message clarity | 3 | Headline plus CTA say what it is and what happens next, without the rest of the page |
 | 2 | Hero fit | 3 | CTA visible in the first viewport at 390 and 1440 px; headline at most 2 lines at 1440 px |
-| 3 | Honest content | 3 | No invented proof; every placeholder marked `TODO` and listed |
+| 3 | Honest content | 3 | No invented proof; every placeholder visibly marked on the page and listed in the report |
 | 4 | Accessibility | 3 | Measurements in section 4 pass; focus visible; keyboard reaches every control |
 | 5 | Responsive integrity | 3 | No overflow, clipping or overlap at 320, 390, 768, 1440 px |
 | 6 | Hierarchy and flow | 2 | Each section has one job; proof sits before each CTA; the eye path is obvious |
@@ -50,36 +50,37 @@ Total = sum of (score x weight). Maximum: 2 x 33 = 66. Pass: no item at 0 and a 
 
 ## 4. Measurement snippets
 
-Run in the browser console or through the browser tool's JavaScript evaluation, at each width.
+Run in the browser console or through the browser tool's JavaScript evaluation, at each width. The snippet returns these keys:
+
+- `overflow`: elements wider than the viewport (horizontal overflow).
+- `h1Count` and `skippedLevels`: one `h1`, no skipped heading levels.
+- `noAlt`, `noSize` and `eagerBelowFold`: images with no `alt`, no dimensions, or eager loading below the fold.
+- `smallTargets`: links and buttons under 24 x 24 px.
+- `dashes` and `banned`: visible dash characters and banned words.
+- `ctaAboveFold`: the primary CTA in the first viewport. Mark it with `data-cta="primary"`.
+- `cls` and `lcpMs`: layout shift and LCP so far.
 
 ```js
 (() => {
   const vw = document.documentElement.clientWidth, vh = innerHeight;
   const out = {};
-  // Horizontal overflow: elements wider than the viewport.
   out.overflow = [...document.querySelectorAll('body *')]
     .filter(e => e.getBoundingClientRect().right > vw + 1)
     .slice(0, 10).map(e => e.tagName + '.' + (e.getAttribute('class') || ''));
-  // Headings: one h1, no skipped levels.
   const hs = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => +h.tagName[1]);
   out.h1Count = hs.filter(l => l === 1).length;
   out.skippedLevels = hs.some((l, i) => i && l - hs[i - 1] > 1);
-  // Images: missing alt or missing dimensions; eager images below the fold.
   const imgs = [...document.images];
   out.noAlt = imgs.filter(i => !i.hasAttribute('alt')).length;
   out.noSize = imgs.filter(i => !i.getAttribute('width') && getComputedStyle(i).aspectRatio === 'auto').length;
   out.eagerBelowFold = imgs.filter(i => i.loading !== 'lazy' && i.getBoundingClientRect().top > vh).length;
-  // Small targets: links and buttons under 24 x 24 px.
   out.smallTargets = [...document.querySelectorAll('a,button,input,select,textarea,[role=button]')]
     .filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.width < 24 || r.height < 24); }).length;
-  // Visible dash characters and banned words.
   const text = document.body.innerText;
   out.dashes = (text.match(/[–—]/g) || []).length;
   out.banned = (text.match(/elevate|seamless|unleash|empower|revolutioni[sz]e|next-gen|supercharge|cutting-edge/gi) || []);
-  // Primary CTA in the first viewport: mark it with data-cta="primary".
   const cta = document.querySelector('[data-cta="primary"]');
   out.ctaAboveFold = cta ? cta.getBoundingClientRect().bottom <= vh : 'no [data-cta=primary]';
-  // Layout shift and LCP so far.
   out.cls = performance.getEntriesByType('layout-shift').reduce((s, e) => s + (e.hadRecentInput ? 0 : e.value), 0);
   const lcp = performance.getEntriesByType('largest-contentful-paint').pop();
   out.lcpMs = lcp ? Math.round(lcp.startTime) : 'n/a';
@@ -89,14 +90,14 @@ Run in the browser console or through the browser tool's JavaScript evaluation, 
 
 Some browsers expose `layout-shift` and `largest-contentful-paint` only to a `PerformanceObserver` with `buffered: true`; use one if the entries are empty.
 
-Contrast check for one pair of colors (WCAG relative luminance):
+Contrast check for one pair of colors (WCAG relative luminance). A pass is 4.5 or more for body text, and 3 or more for large text and UI parts:
 
 ```js
 const L = h => { const c = h.match(/\w\w/g).map(x => parseInt(x, 16) / 255)
   .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 const ratio = (a, b) => { const [x, y] = [L(a), L(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-ratio('#1f2937', '#ffffff'); // 4.5 or more for body text, 3 or more for large text and UI parts
+ratio('#1f2937', '#ffffff');
 ```
 
 Check at least: body text on each background, CTA label on CTA fill, CTA fill on page background (3:1), placeholder and helper text, focus ring on its background (3:1), text over hero imagery (sample the darkest and lightest area behind the text).

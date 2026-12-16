@@ -1,11 +1,11 @@
 # gsap.utils
 
-Pure helpers; no registration. Most take the input value last. Omit it to get a reusable function, which is the efficient form in handlers that run often:
+Pure helpers; no registration. Most take the input value last. Omit it to get a reusable function, which is the efficient form in handlers that run often. In the sample, `clamp(0, 100, 150)` returns 100, and the reusable `clamp(-10)` returns 0:
 
 ```javascript
-gsap.utils.clamp(0, 100, 150);        // 100
+gsap.utils.clamp(0, 100, 150);
 const clamp = gsap.utils.clamp(0, 100);
-clamp(-10);                           // 0
+clamp(-10);
 ```
 
 Exception: `random()` returns a function only when you pass `true` as the last argument.
@@ -58,17 +58,24 @@ Config: `base` (start value), `amount` (total spread) or `each` (step per target
 
 An index helper is not a carousel: build the carousel from the guide `ui-components/carousel` in `skills/web-platform-guides/references/ui-components.md`.
 
+Pointer position to rotation, reused on every event:
+
 ```javascript
-// Pointer position to rotation, reused on every event
 const toRot = gsap.utils.mapRange(0, innerWidth, -15, 15);
 const rotTo = gsap.quickTo(".card", "rotationY", { duration: 0.4, ease: "power3" });
 addEventListener("pointermove", (e) => rotTo(toRot(e.clientX)));
+```
 
-// Infinite carousel index
+Infinite carousel index:
+
+```javascript
 const wrapIndex = gsap.utils.wrap(0, slides.length);
 goTo(wrapIndex(current + 1));
+```
 
-// Scroll progress to a stepped value
+Scroll progress to a stepped value:
+
+```javascript
 ScrollTrigger.create({ trigger: ".steps", onUpdate: (self) => setStep(gsap.utils.snap(0.25, self.progress)) });
 ```
 
