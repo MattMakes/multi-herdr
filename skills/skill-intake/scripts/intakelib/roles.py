@@ -604,15 +604,21 @@ def role_result(status_path: str) -> dict:
     path = resolve(status_path)
     t = _status_task(path)
     w = _running(t, path)
+    doc, problems = _checked(t, w, path)
+    if problems:
+        raise RoleError(BAD_RESULT, "bad role result: " + "; ".join(problems))
+    return _outcome(w, doc)
+
+
+def _checked(t: Task, w: dict, path: Path) -> tuple[dict | None, list[str]]:
+    """Compare the domain snapshot, release the plain guard, check the status file, record the end."""
     incident = _compare(t, w)
     if w["mode"] == "plain":
         guard.clear_role()
     doc, problems = _result_problems(t, w, path)
     problems += _incident_problems(incident)
     _end(t, w, problems, doc, incident)
-    if problems:
-        raise RoleError(BAD_RESULT, "bad role result: " + "; ".join(problems))
-    return _outcome(w, doc)
+    return doc, problems
 
 
 def _incident_problems(incident: dict | None) -> list[str]:
