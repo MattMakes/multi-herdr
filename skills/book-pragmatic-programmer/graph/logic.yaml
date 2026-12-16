@@ -1,0 +1,102 @@
+schema_version: 1
+skill: book-pragmatic-programmer
+source_digest: "sha256:a45ba8c755ef4fd093805ff75596b91e3c37d38463ec6d30faf345aa7dec4534"
+kind: reference
+intent: >-
+  Advise on software craft: a 7-question diagnostic with a score, a band and 1
+  fix per failed question, or 1 mode for a single principle (duplication,
+  coupling, slices and experiments, contracts, decay repair, reversible
+  choices, three-point estimates, learning). It gives advice only and edits
+  nothing.
+triggers:
+  - phrase: "score this design on craft principles"
+    when: "the task asks to rate a system, codebase or design"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "are these 2 code blocks duplication"
+    when: "the task asks whether 2 look-alike blocks are the same knowledge"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "three-point estimate with a range"
+    when: "the task asks for a time estimate or calibration from past estimates"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "keep a vendor or database choice reversible"
+    when: "the task locks in a database, framework or vendor"
+    depth: 1
+    source: {file: references/reversibility.md}
+  - phrase: "assert or handle an error"
+    when: "the task places preconditions, invariants or assertions"
+    depth: 1
+    source: {file: references/contracts.md, section: Assert or handle?}
+  - phrase: "stop codebase decay across a team"
+    when: "the task is about workarounds, skipped tests or team-level decay"
+    depth: 1
+    source: {file: references/decay.md}
+  - phrase: "thin slice or throwaway experiment"
+    when: "the task starts uncertain work or a slice missed its goal"
+    depth: 1
+    source: {file: references/slices-and-experiments.md}
+skill_links:
+  - type: composes_with
+    target: codebase-design
+    class: informational
+    when: ["the coupling check finds modules that change together"]
+    reason: "codebase-design gives the deepening rules that act on a coupling finding."
+  - type: composes_with
+    target: decision-options
+    class: informational
+    when: ["a costly-to-reverse choice has unclear evidence"]
+    reason: "decision-options compares the options that the reversibility mode names."
+  - type: composes_with
+    target: book-refactoring-patterns
+    class: informational
+    when: ["the diagnostic finds duplication or decay in named code"]
+    reason: "book-refactoring-patterns names the smell and the refactoring for the fix."
+topics:
+  - id: full-diagnostic
+    title: "Full diagnostic"
+    triggers: ["craft score", "7 questions", "score band"]
+    summary: "Answer 7 questions, count unknown as no, convert to a score with the table, state the band and give 1 fix per failed question."
+    source: {file: references/diagnostic.md, section: [Questions and fixes, Score, Bands]}
+  - id: duplication
+    title: "Duplication"
+    triggers: ["same knowledge", "look-alike blocks", "kinds of duplication"]
+    summary: "2 blocks are 1 fact only when they must always change together; 4 kinds of duplication each have a remedy."
+    source: {file: references/duplication-and-coupling.md, section: [Are 2 look-alike blocks the same knowledge?, Kinds of duplication]}
+  - id: coupling
+    title: "Coupling"
+    triggers: ["how coupled", "modules edited per change"]
+    summary: "Count the modules 1 plausible change edits, and apply the listed remedies."
+    source: {file: references/duplication-and-coupling.md, section: How coupled is a design?}
+  - id: slices-and-experiments
+    title: "Slices and experiments"
+    triggers: ["thin slice", "throwaway prototype", "walking skeleton"]
+    summary: "Choose a slice or an experiment by uncertainty, deliver a slice to a non-production environment, and react when it misses."
+    source: {file: references/slices-and-experiments.md}
+  - id: contracts
+    title: "Contracts"
+    triggers: ["preconditions", "invariants", "assertion in production"]
+    summary: "Name pre- and postconditions and invariants, assert on programming mistakes, handle external failures, never patch bad input."
+    source: {file: references/contracts.md}
+  - id: decay
+    title: "Decay"
+    triggers: ["broken code left in place", "repair order", "out-of-scope defect"]
+    summary: "Repair inside the task or leave a visible marker, repair in a fixed order, and report out-of-scope defects."
+    source: {file: references/decay.md}
+  - id: reversibility
+    title: "Reversibility"
+    triggers: ["vendor lock-in", "configuration or code"]
+    summary: "Insulate a costly choice behind 1 interface and decide what belongs in configuration."
+    source: {file: references/reversibility.md}
+  - id: estimation
+    title: "Estimation"
+    triggers: ["three-point estimate", "range and confidence", "calibrate estimates"]
+    summary: "Give a range with a confidence, show the arithmetic, reject a pessimistic value below the optimistic one, and calibrate from history."
+    source: {file: references/estimation.md}
+  - id: learning
+    title: "Learning"
+    triggers: ["keep skills current"]
+    summary: "Split learning time across the core area, neighboring skills and speculative topics."
+    source: {file: references/learning.md}
+findings: []

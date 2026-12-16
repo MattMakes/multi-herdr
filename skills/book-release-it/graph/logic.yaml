@@ -1,0 +1,92 @@
+schema_version: 1
+skill: book-release-it
+source_digest: "sha256:ce11ee9902eff19bf6f474109c3c2a15a2595acb4059d08aa662c81114370000"
+kind: reference
+intent: >-
+  Review or plan a networked service for production resilience: score 8
+  checks, audit each remote dependency, map outage symptoms to failure
+  patterns, give starting values for breakers, timeouts, retries and pools,
+  and write capacity, rollout, schema-change, telemetry and failure-experiment
+  plans. It advises and plans only, and never acts on a real system.
+triggers:
+  - phrase: "production-readiness or resilience review"
+    when: "the task asks to review a service for resilience"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "tune circuit breaker, timeout and retry settings"
+    when: "the task sets a breaker, timeout, retry or bulkhead value"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "cascading outage or retry storm"
+    when: "the task analyses outage symptoms"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "zero-downtime rollout or live schema migration"
+    when: "the task plans a release or a schema change on a running service"
+    depth: 1
+    source: {file: references/rollout.md}
+  - phrase: "size a thread or connection pool"
+    when: "the task sizes a pool or plans a load or stress test"
+    depth: 1
+    source: {file: references/capacity.md}
+  - phrase: "SLO, error budget and alerts"
+    when: "the task designs health checks, SLOs or alerts"
+    depth: 1
+    source: {file: references/observability.md}
+  - phrase: "chaos experiment or game day plan"
+    when: "the task asks for a failure experiment"
+    depth: 1
+    source: {file: references/failure-experiments.md}
+skill_links:
+  - type: composes_with
+    target: observability
+    class: informational
+    when: ["the review needs logs, metrics or traces added"]
+    reason: "observability adds the telemetry that the telemetry plan names."
+  - type: composes_with
+    target: system-design
+    class: informational
+    when: ["the review is part of a new service design"]
+    reason: "system-design sets the structure; this skill checks it survives failures and peaks."
+  - type: composes_with
+    target: data-migrations
+    class: informational
+    when: ["the rollout includes a live schema change"]
+    reason: "data-migrations writes the migration; this skill gives the expand-and-contract order."
+topics:
+  - id: scorecard
+    title: "Resilience scorecard"
+    triggers: ["resilience score", "8 checks", "unknown check"]
+    summary: "Score 8 checks, count unknown as no point with a question, state the band and give 1 fix per failed check."
+    source: {file: references/scorecard.md}
+  - id: failure-patterns
+    title: "Failure patterns"
+    triggers: ["dependency audit", "outage triage", "cascading failure"]
+    summary: "Audit each remote call for its failure modes, and map outage symptoms to named patterns."
+    source: {file: references/failure-patterns.md, section: [Dependency audit, Outage triage]}
+  - id: stability-patterns
+    title: "Stability countermeasures"
+    triggers: ["circuit breaker", "timeout value", "retry budget", "bulkhead"]
+    summary: "Starting values and arithmetic for breakers, timeouts, retries, bulkheads, growing resources and load shedding."
+    source: {file: references/stability-patterns.md}
+  - id: capacity
+    title: "Capacity"
+    triggers: ["load test", "stress test", "pool sizing", "bottleneck"]
+    summary: "Test types, a bottleneck and capacity model, sublinear scaling, and pool sizing from measured concurrency."
+    source: {file: references/capacity.md}
+  - id: rollout
+    title: "Rollout and change safety"
+    triggers: ["canary", "feature flag", "expand and contract"]
+    summary: "Separate deploy from release, gate a canary on rollback thresholds, and change a live schema in expand-and-contract steps."
+    source: {file: references/rollout.md}
+  - id: observability
+    title: "Observability"
+    triggers: ["health endpoint", "error budget", "alert"]
+    summary: "Logs, metrics, traces, health endpoints, signals, an error budget policy, alerts and dashboards."
+    source: {file: references/observability.md}
+  - id: failure-experiments
+    title: "Failure experiments and game days"
+    triggers: ["chaos experiment", "game day", "blast radius"]
+    summary: "A written plan with a safeguard note beside each fault step, a blast radius that grows in stages, and game days."
+    source: {file: references/failure-experiments.md}
+findings: []

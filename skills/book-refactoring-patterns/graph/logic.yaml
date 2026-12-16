@@ -1,0 +1,153 @@
+schema_version: 1
+skill: book-refactoring-patterns
+source_digest: "sha256:00b1be82edeaf43e74713613fd31e36f2353f550922c36c34002232c659a8f6e"
+kind: procedure
+intent: >-
+  Refactor named code without changing its behavior: fix the scope, score the
+  structure on 8 checks with a severe-smell cap, name each smell with its
+  family and a primary and secondary refactoring, plan small steps, and edit
+  only on request in a green-test loop that undoes a failed step by hand. A
+  request that only asks whether to refactor goes to the strategy rules first.
+triggers:
+  - phrase: "refactor this function or class"
+    when: "the task names a file, function, class or module to refactor"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which code smells does this code have"
+    when: "the task asks for a smell diagnosis of named code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "extract function or replace conditional with polymorphism"
+    when: "the task names a catalogued refactoring for named code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "should this code be refactored at all"
+    when: "the task asks whether to refactor, not how"
+    depth: 1
+    source: {file: references/strategy.md, section: Should this code be refactored?}
+  - phrase: "rename a method with many call sites"
+    when: "the change touches a component or interface with many users"
+    depth: 1
+    source: {file: references/strategy.md, section: Large changes to widely used code}
+  - phrase: "duplicated decision or look-alike code"
+    when: "2 places look alike and the task must decide whether to merge them"
+    depth: 1
+    source: {file: references/smell-catalog.md, section: Same decision or same shape}
+  - phrase: "the test suite is red before refactoring"
+    when: "the existing tests fail or no tests cover the code in scope"
+    depth: 1
+    source: {file: references/safe-edit-loop.md, section: Before the first edit}
+skill_links:
+  - type: composes_with
+    target: characterization-tests
+    class: informational
+    when: ["the code in scope has no tests"]
+    reason: "characterization-tests pins what the code does now before a refactoring step."
+  - type: composes_with
+    target: safe-swap
+    class: informational
+    when: ["the refactoring changes legacy code in single-kind commits"]
+    reason: "safe-swap carries the change while the pins stay green; this skill names the smell and the refactoring."
+  - type: composes_with
+    target: complexity-sweep
+    class: informational
+    when: ["the project's analyzer flags a function or a class"]
+    reason: "complexity-sweep gives the analyzer findings that the size-based smells use."
+scenes:
+  - id: assess
+    type: REASON
+    goal: "Fix the scope, score the code and name each smell."
+    entry_conditions: ["the user named code to examine"]
+    exit_conditions: ["each smell has a name, family, location and 2 refactorings"]
+    steps:
+      - id: fix-scope
+        when: "the task names code"
+        do: "Write down the files and symbols in scope; everything else becomes a suggestion."
+        check: "the scope list names only what the user named"
+        source: {file: SKILL.md, section: Workflow}
+      - id: score-structure
+        when: "the scope is fixed"
+        do: "Answer the 8 checks, convert to a score with the table and apply the severe-smell cap."
+        check: "the score matches the table and the cap"
+        needs: [fix-scope]
+        source: {file: references/scoring.md, section: [The 8 checks, From checks to score, Severe-smell cap]}
+      - id: diagnose-smells
+        when: "the score is known"
+        do: "Record each smell with its family, location and a primary and secondary refactoring from the catalogue."
+        check: "no smell lacks a family or a refactoring"
+        needs: [score-structure]
+        source: {file: references/smell-catalog.md}
+  - id: plan
+    type: REASON
+    goal: "Order the refactorings into small steps toward a score of 10."
+    entry_conditions: ["the smells are named"]
+    exit_conditions: ["a step list exists, enabling steps first"]
+    steps:
+      - id: plan-steps
+        when: "the smells are named"
+        do: "Order the refactorings into small steps; put steps that make later steps easier first."
+        check: "each step is 1 structural change"
+        needs: [diagnose-smells]
+        source: {file: SKILL.md, section: Workflow}
+  - id: edit
+    type: ACT
+    goal: "Apply the plan in a green-test loop, only on request."
+    entry_conditions: ["the user asked for edits"]
+    exit_conditions: ["each step is kept green or undone by hand"]
+    steps:
+      - id: green-suite-first
+        when: "the user asked for edits"
+        do: "Run the existing tests; stop on a red suite and propose characterization tests when none exist."
+        check: "the suite is green before the first edit"
+        needs: [plan-steps]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/safe-edit-loop.md, section: Before the first edit}
+      - id: step-loop
+        when: "the suite is green"
+        do: "Make 1 structural change, run the tests, keep it on green, undo your own lines on red and cut the step smaller."
+        check: "the tests pass after each kept step"
+        needs: [green-suite-first]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/safe-edit-loop.md, section: [The loop, Undoing a failed step]}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm behavior is unchanged."
+    entry_conditions: ["the edits are done, or only a diagnosis was asked for"]
+    exit_conditions: ["the tests pass on the final state"]
+    steps:
+      - id: final-test-run
+        when: "edits were made"
+        do: "Run the project's test command on the final state."
+        check: "every test that passed before still passes"
+        needs: [step-loop]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/safe-edit-loop.md, section: The loop}
+  - id: report
+    type: FINALIZE
+    goal: "Report the score, smells, plan, edits and suggestions."
+    entry_conditions: ["the diagnosis or the edits are done"]
+    exit_conditions: ["the report follows the format"]
+    steps:
+      - id: write-report
+        when: "the diagnosis or the edits are done"
+        do: "Report the score, failed checks, smells, plan, edits, uncommitted files with a commit message, and suggestions outside the request."
+        check: "every section of the report format is present"
+        needs: [plan-steps]
+        source: {file: SKILL.md, section: Report format}
+  - id: failure
+    type: RECOVER
+    goal: "Stop safely when a step cannot be completed."
+    entry_conditions: ["a reduced step still breaks a test, or a bug is found"]
+    exit_conditions: ["own steps are undone and the stop is reported"]
+    steps:
+      - id: undo-and-report
+        when: "a reduced step still breaks a test, or a bug is found"
+        do: "Undo all your own steps for that refactoring, report the smell and the refactoring that could not be done, and stop."
+        check: "the files match their state before that refactoring"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Failure handling}
+findings: []
