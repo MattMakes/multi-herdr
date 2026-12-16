@@ -21,9 +21,9 @@ The helper `check` command parses this file. Keep this layout exactly:
 - Riskiest belief: ...
 - Evidence so far: ...
 - Project kind: weekend experiment | funded build | forming team
-- Native Apple client: yes | no
+- Native Apple client: no | iPhone | iPad | Mac (list each)
 - Customers to talk to: yes | no
-- Load estimate: <DAU> DAU x <actions> actions/day = <n> req/s average
+- Load estimate: <DAU> DAU x <actions> actions/day x <requests> requests/action = <n> req/s average
 - Builders and release owner: ...
 
 ## Stages
@@ -37,7 +37,7 @@ The helper `check` command parses this file. Keep this layout exactly:
 | 5 | Readable code and tests | no | pending |
 | 6 | Lasting habits | no | pending |
 | 7 | Capacity estimate | no | pending |
-| 8 | Native Apple mobile feel | no | skipped: no native Apple mobile client |
+| 8 | Native Apple feel | no | skipped: no native Apple client |
 | 9 | Fixed-time release rhythm | no | pending |
 | 10 | Complexity review | no | pending |
 
@@ -57,8 +57,12 @@ Rules:
   `in-progress`, `deferred: <reason>`, `awaiting-evidence`.
 - `deferred` and `skipped` always carry a reason after the colon.
 - A row with Gate `yes` never holds `skipped`.
-- Set Gate `no` on stage 1 only when the intake shows behavioral evidence for
-  the idea already.
+- Stage 3 always has Gate `yes`.
+- Set Gate `no` on stage 1 only when the intake line Evidence so far names
+  behavioral evidence for the idea already. `none` or `hunch` is not evidence.
+- While stage 1 has Gate `yes` and is not `done`, every later stage is
+  `pending`, `deferred` or `skipped`. While stage 3 is not `done`, no later
+  stage is `done`.
 - An inserted optional stage gets its own row with a label such as `O1` in the
   `#` column.
 - Decision rows use the date format YYYY-MM-DD.

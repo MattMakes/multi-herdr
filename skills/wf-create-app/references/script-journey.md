@@ -10,12 +10,16 @@ the second block as `test_journey.py` in the same folder and run
 Commands:
 
 - `python3 -I journey.py check docs/JOURNEY-PLAN.md`
-  Checks the Stages table of the progress file. Exit 0: valid. Exit 1: it
-  prints one line per problem with the line number. Exit 2: the file or its
-  Stages table cannot be read, and it says which.
-- `python3 -I journey.py capacity --dau 4320 --actions 20 --record-bytes 2000 --retention-days 365`
-  Prints average and peak requests per second and storage for the retention
-  period. `--records-per-action` defaults to 1. Sizes use 1 KB = 1000 bytes.
+  Checks the Stages table of the progress file: the status values, stage 3
+  as a gate, Gate `no` on stage 1 only with behavioral evidence in the
+  intake, and no stage started while a gate stage before it is open. Exit 0:
+  valid. Exit 1: it prints one line per problem with the line number. Exit 2:
+  the file or its Stages table cannot be read, and it says which.
+- `python3 -I journey.py capacity --dau 4320 --actions 20 --requests-per-action 8 --record-bytes 2000 --retention-days 365`
+  Prints actions and requests per day, average and peak requests per second
+  and storage for the retention period. `--requests-per-action` is the
+  number of server requests 1 user action makes, counted per action type.
+  `--records-per-action` defaults to 1. Sizes use 1 KB = 1000 bytes.
 
 ```python
 import argparse
@@ -26,6 +30,9 @@ from pathlib import Path
 PLAIN = {"done", "pending", "awaiting-evidence", "in-progress"}
 WITH_REASON = {"deferred", "skipped"}
 SECONDS_PER_DAY = 86400
+NO_EVIDENCE = {"", "none", "no", "hunch", "..."}
+STARTED = {"in-progress", "awaiting-evidence", "done"}
+GATE_ORDER = [("1", 2, STARTED), ("3", 4, {"done"})]
 
 
 def main(argv):
@@ -36,6 +43,7 @@ def main(argv):
     load = commands.add_parser("capacity")
     load.add_argument("--dau", type=non_negative, required=True)
     load.add_argument("--actions", type=non_negative, required=True)
+    load.add_argument("--requests-per-action", type=non_negative, required=True)
     load.add_argument("--record-bytes", type=non_negative, required=True)
     load.add_argument("--records-per-action", type=non_negative, default=1)
     load.add_argument("--retention-days", type=non_negative, required=True)
@@ -59,7 +67,7 @@ def run_check(path):
     if len(rows) < 2:
         print(f"unreadable: the Stages section after line {start} has no table")
         return 2
-    problems, fatal = check_rows(rows)
+    problems, fatal = check_rows(rows, has_evidence(lines))
     if fatal:
         print(f"unreadable: {fatal}")
         return 2
@@ -89,31 +97,64 @@ def find_stage_table(lines):
     return start, rows
 
 
-def check_rows(rows):
-    problems = []
+def has_evidence(lines):
+    for line in lines:
+        key, colon, value = line.strip().lstrip("-").partition(":")
+        if colon and key.strip().lower() == "evidence so far":
+            return value.strip().lower() not in NO_EVIDENCE
+    return False
+
+
+def check_rows(rows, evidence):
     header = split_row(rows[0][1])
     wanted = ["#", "Stage", "Gate", "Status"]
     if [cell.lower() for cell in header] != [cell.lower() for cell in wanted]:
         return None, f"line {rows[0][0]}: Stages header must be | # | Stage | Gate | Status |"
-    seen = set()
+    problems = []
+    stages = {}
     for number, line in rows[2:]:
         cells = split_row(line)
         if len(cells) != 4:
             problems.append(f"line {number}: expected 4 cells, found {len(cells)}")
             continue
-        label, name, gate, status = cells
-        if label in seen:
+        label = cells[0]
+        if label in stages:
             problems.append(f"line {number}: stage {label} appears twice")
-        seen.add(label)
-        if gate not in {"yes", "no"}:
-            problems.append(f"line {number}: Gate must be yes or no")
-        problem = status_problem(status, gate)
-        if problem:
-            problems.append(f"line {number}: stage {label} ({name}): {problem}")
+        stages[label] = (number, cells[2], cells[3])
+        problems.extend(row_problems(number, cells, evidence))
     for core in range(1, 11):
-        if str(core) not in seen:
+        if str(core) not in stages:
             problems.append(f"stage {core} has no row")
+    problems.extend(order_problems(stages))
     return problems, None
+
+
+def row_problems(number, cells, evidence):
+    label, name, gate, status = cells
+    problems = []
+    if gate not in {"yes", "no"}:
+        problems.append(f"line {number}: Gate must be yes or no")
+    if label == "3" and gate != "yes":
+        problems.append(f"line {number}: stage 3 is a gate; set Gate to yes")
+    if label == "1" and gate == "no" and not evidence:
+        problems.append(f"line {number}: stage 1 Gate no needs behavioral evidence under Evidence so far")
+    problem = status_problem(status, gate)
+    if problem:
+        problems.append(f"line {number}: stage {label} ({name}): {problem}")
+    return problems
+
+
+def order_problems(stages):
+    problems = []
+    for gate_label, first, blocked in GATE_ORDER:
+        gate_row = stages.get(gate_label)
+        if gate_row is None or gate_row[1] != "yes" or gate_row[2] == "done":
+            continue
+        for label in range(first, 11):
+            row = stages.get(str(label))
+            if row and row[2] in blocked:
+                problems.append(f"line {row[0]}: stage {label} is {row[2]} but gate stage {gate_label} is not done")
+    return problems
 
 
 def split_row(line):
@@ -136,8 +177,10 @@ def status_problem(status, gate):
 
 
 def run_capacity(args):
-    result = capacity(args.dau, args.actions, args.record_bytes,
-                      args.records_per_action, args.retention_days)
+    result = capacity(args.dau, args.actions, args.requests_per_action,
+                      args.record_bytes, args.records_per_action,
+                      args.retention_days)
+    print(f"actions per day: {result['actions_per_day']}")
     print(f"requests per day: {result['requests_per_day']}")
     print(f"average: {result['average_rps']:.2f} req/s")
     print(f"peak: {result['peak_low_rps']:.2f} to {result['peak_high_rps']:.2f} req/s")
@@ -145,11 +188,14 @@ def run_capacity(args):
     return 0
 
 
-def capacity(dau, actions, record_bytes, records_per_action, retention_days):
-    requests_per_day = dau * actions
+def capacity(dau, actions, requests_per_action, record_bytes,
+             records_per_action, retention_days):
+    actions_per_day = dau * actions
+    requests_per_day = actions_per_day * requests_per_action
     average = requests_per_day / SECONDS_PER_DAY
-    storage = requests_per_day * records_per_action * record_bytes * retention_days
+    storage = actions_per_day * records_per_action * record_bytes * retention_days
     return {
+        "actions_per_day": actions_per_day,
         "requests_per_day": requests_per_day,
         "average_rps": average,
         "peak_low_rps": average * 2,
@@ -202,7 +248,7 @@ class CheckTests(unittest.TestCase):
 
     def test_apple_stage_skipped_with_reason_passes(self):
         rows = default_rows()
-        rows[7] = (8, "no", "skipped: no native Apple mobile client")
+        rows[7] = (8, "no", "skipped: no native Apple client")
         code, out = run("check", self.write(plan(rows)))
         self.assertEqual(code, 0, out)
 
@@ -254,19 +300,64 @@ class CheckTests(unittest.TestCase):
         code, out = run("check", str(Path(tempfile.mkdtemp()) / "absent.md"))
         self.assertEqual(code, 2)
 
+    def test_stage_three_must_be_a_gate(self):
+        rows = default_rows()
+        rows[2] = (3, "no", "skipped: no time")
+        code, out = run("check", self.write(plan(rows)))
+        self.assertEqual(code, 1)
+        self.assertIn("stage 3 is a gate", out)
+
+    def test_stage_one_without_gate_needs_evidence(self):
+        rows = default_rows()
+        rows[0] = (1, "no", "pending")
+        code, out = run("check", self.write(plan(rows, evidence="none")))
+        self.assertEqual(code, 1)
+        self.assertIn("behavioral evidence", out)
+
+    def test_stage_one_without_gate_passes_with_evidence(self):
+        rows = default_rows()
+        rows[0] = (1, "no", "pending")
+        code, out = run("check", self.write(plan(rows, evidence="40 paid pre-orders")))
+        self.assertEqual(code, 0, out)
+
+    def test_stage_cannot_start_while_stage_one_gate_is_open(self):
+        rows = default_rows()
+        rows[0] = (1, "yes", "awaiting-evidence")
+        rows[2] = (3, "yes", "in-progress")
+        code, out = run("check", self.write(plan(rows)))
+        self.assertEqual(code, 1)
+        self.assertIn("stage 1 is not done", out)
+
+    def test_stage_cannot_be_done_while_stage_three_is_open(self):
+        rows = default_rows()
+        rows[0] = (1, "yes", "done")
+        rows[2] = (3, "yes", "in-progress")
+        rows[3] = (4, "no", "done")
+        code, out = run("check", self.write(plan(rows)))
+        self.assertEqual(code, 1)
+        self.assertIn("stage 3 is not done", out)
+
 
 class CapacityTests(unittest.TestCase):
     def test_worked_example(self):
         code, out = run("capacity", "--dau", "4320", "--actions", "20",
+                        "--requests-per-action", "8",
                         "--record-bytes", "2000", "--retention-days", "365")
         self.assertEqual(code, 0)
-        self.assertIn("requests per day: 86400", out)
-        self.assertIn("average: 1.00 req/s", out)
-        self.assertIn("peak: 2.00 to 5.00 req/s", out)
+        self.assertIn("actions per day: 86400", out)
+        self.assertIn("requests per day: 691200", out)
+        self.assertIn("average: 8.00 req/s", out)
+        self.assertIn("peak: 16.00 to 40.00 req/s", out)
         self.assertIn("storage over 365 days: 63.1 GB", out)
+
+    def test_requests_per_action_is_required(self):
+        code, _ = run("capacity", "--dau", "1", "--actions", "1",
+                      "--record-bytes", "1", "--retention-days", "1")
+        self.assertEqual(code, 2)
 
     def test_records_per_action_multiplies_storage(self):
         code, out = run("capacity", "--dau", "1000", "--actions", "1",
+                        "--requests-per-action", "1",
                         "--record-bytes", "1000", "--records-per-action", "3",
                         "--retention-days", "1")
         self.assertEqual(code, 0)
@@ -274,6 +365,7 @@ class CapacityTests(unittest.TestCase):
 
     def test_negative_input_is_refused(self):
         code, _ = run("capacity", "--dau", "-1", "--actions", "1",
+                      "--requests-per-action", "1",
                       "--record-bytes", "1", "--retention-days", "1")
         self.assertEqual(code, 2)
 
@@ -284,9 +376,10 @@ def run(*args):
     return done.returncode, done.stdout
 
 
-def plan(rows):
+def plan(rows, evidence="none"):
     body = "".join(f"| {n} | Stage {n} | {g} | {s} |\n" for n, g, s in rows)
-    return "# Journey plan\n\n## Intake\n\n- Idea: x\n\n## Stages\n\n" + HEADER + body + "\n## Decisions\n"
+    intake = f"- Idea: x\n- Evidence so far: {evidence}\n"
+    return "# Journey plan\n\n## Intake\n\n" + intake + "\n## Stages\n\n" + HEADER + body + "\n## Decisions\n"
 
 
 def default_rows():

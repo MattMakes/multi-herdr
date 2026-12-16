@@ -24,9 +24,10 @@ material, say so and continue from the built-in notes.
   steps 1 to 4 below.
 - Fleet workflow: an orchestrator splits the journey into tickets for workers.
   `horch workflow plan wf-create-app` makes the tickets from
-  `references/workflow.md`. It needs the answers to the intake questions of
-  that file, a repository with a `docs/` folder, and an operator who answers
-  the gate questions of phases 01 and 02.
+  `references/workflow.md`; add `--out <dir>` to write `MAP.md` and the
+  tickets. It needs the answers to the intake questions of that file, a
+  repository with a `docs/` folder, and an operator who answers the gate
+  questions of phases 01, 02 and 03.
 
 ## Files
 
@@ -64,10 +65,12 @@ Ask these 7 questions, then wait for the answers:
 2. Is there observed behavior behind the idea yet, or is it a hunch?
 3. What kind of project is it: a weekend experiment, a funded build, or a team
    that is still forming?
-4. Will a native Apple mobile client (iPhone or iPad app) ship?
+4. Will a native Apple client (iPhone, iPad or Mac app) ship, and on which
+   platforms?
 5. Do you have customers you can talk to now?
-6. For the first months, how many daily active users do you expect, and how
-   many actions does each one take in a day?
+6. For the first months, how many daily active users do you expect, how
+   many actions does each one take in a day, and how many server requests
+   does each kind of action make?
 7. Does one person build it or a team, and who owns the release rhythm?
 
 If the answers show the product already exists and has paying users, say that
@@ -79,7 +82,7 @@ Propose a status for every stage with these rules:
 
 - Stage 2 is `skipped: core flow trivial` or `skipped: core flow already
   tested` when that is true.
-- Stage 8 is `skipped: no native Apple mobile client` unless answer 4 is yes.
+- Stage 8 is `skipped: no native Apple client` unless answer 4 is yes.
   When it is skipped, never enter it.
 - Always write the load estimate from answer 6 into the progress file. Stage 7
   may be skipped only when that load is clearly small, and the reason names the
@@ -96,6 +99,11 @@ at intake.
 
 ## Step 4: Run a stage
 
+0. Entry check. While stage 1 is a gate, no later stage starts until stage 1
+   is `done` with a written verdict that says go on. No stage after stage 3
+   is `done` until stage 3 is `done`; a combined weekend pass closes stage 3
+   before it writes the stage 4 to 6 sections. When a gate is open, name it
+   and offer to run it. Do not start the stage.
 1. First explain the purpose of this stage, which decision the requester
    must make, which document gets filled and how big the job is. Reply options: go
    ahead, skip, or postpone.
@@ -112,7 +120,8 @@ at intake.
    status to `awaiting-evidence` and end your turn. Do not play the users and do
    not contact anyone. Talking to people is the human's job. When the requester comes
    back without notes, keep the status and ask for the notes. When notes
-   arrive, score them and continue.
+   arrive, score them, write the verdict in `docs/EXPERIMENTS.md` and
+   continue. A stage that needed users is never `done` without that verdict.
 5. Draft the document content and show it. Wait for approval.
    - Rejected: write nothing, revise, ask again.
    - Approved: write it under the rules below, then set the stage status, add

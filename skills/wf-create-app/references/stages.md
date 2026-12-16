@@ -127,7 +127,10 @@ Conventions.
 
 Method:
 
-- Average load in requests per second = DAU x actions_per_user_per_day / 86400.
+- Actions per second = DAU x actions_per_user_per_day / 86400.
+- Average load in requests per second = actions per second x requests per
+  action. Count the requests of each action type in the prototype, or
+  measure them.
 - Peak load: 2 to 5 times the average.
 - Data stored = daily record count x bytes per record x days kept.
 - Do this arithmetic yourself. The requester can repeat it by hand with the
@@ -136,9 +139,10 @@ Method:
   them: a bigger machine, read replicas, a cache, partitioning.
 - Add a cache or a queue only when a number from this stage calls for it.
 
-Worked example: 4320 DAU x 20 actions = 86400 requests a day, so 1 request per
-second on average and 2 to 5 at peak. With 1 record of 2 KB per action kept
-365 days, storage is 86400 x 2000 B x 365, about 63 GB a year.
+Worked example: 4320 DAU x 20 actions = 86400 actions a day, so 1 action per
+second. At 8 requests per action that is 8 requests per second on average and
+16 to 40 at peak. With 1 record of 2 KB per action kept 365 days, storage is
+86400 x 2000 B x 365, about 63 GB a year.
 
 Fills: `ARCHITECTURE.md` Storage choices, and one Decision log row for each
 deferred scaling step (date, decision, reason, revisit when).
@@ -148,14 +152,25 @@ holds the estimate.
 
 ### Stage 8: Apple platform feel (only when a native Apple client ships)
 
-Method: review the key screens for:
+Method: review the key screens of each platform that ships. On every
+platform:
+
+- system colors that follow dark mode;
+- system text styles that follow the user's text size;
+- each control carries its own accessibility label.
+
+On iPhone and iPad:
 
 - content kept inside the safe areas;
 - tap targets of 44 by 44 points or more (Apple Human Interface Guidelines);
-- system colors that follow dark mode;
-- system text styles that follow the user's text size;
-- the platform's tab bar and navigation stack, not a side drawer;
-- each control carries its own accessibility label.
+- the platform's tab bar and navigation stack, not a side drawer.
+
+On Mac:
+
+- every command sits in the menu bar, with the standard keyboard shortcuts;
+- windows resize and keep their size and place;
+- the toolbar and sidebar follow the platform layout, and every control
+  works from the keyboard.
 
 Requester choices: which screens are in scope, and approval of each place that
 departs from the platform conventions.
