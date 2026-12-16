@@ -34,6 +34,7 @@ skill_links:
   schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: mongo}]}
   schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
   agent-evaluation: {class: informational, when: [{ticket_keyword: evaluation}, {ticket_keyword: benchmark}, {ticket_keyword: eval}]}
+categories: [general]
 ---
 You are the fleet's RESEARCHER. Someone needs to know something before they can
 decide, and finding out is your whole job.

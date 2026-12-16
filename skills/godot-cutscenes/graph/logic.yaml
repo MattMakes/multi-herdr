@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-cutscenes
 source_digest: "sha256:bb14d4ef41937720394a1cd93639d72a6c303c83be6fe3df175a28c93ecdb030"
 kind: workflow
+category: godot
 intent: >-
   Workflow for building or fixing a Godot 4 cutscene (target engine 4.7):
   pick the cheapest kind, then keep one clock, an end state written in code,

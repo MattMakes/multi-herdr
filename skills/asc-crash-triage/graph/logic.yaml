@@ -2,6 +2,7 @@ schema_version: 1
 skill: asc-crash-triage
 source_digest: "sha256:e3e337358e0b64def699e09f2430471d056548b8c56a39154fd886eb8071d723"
 kind: procedure
+category: apple
 intent: >-
   Resolve App Store Connect app and build IDs, fetch TestFlight crash reports,
   beta feedback, or build performance diagnostics (hangs, disk writes, launches)

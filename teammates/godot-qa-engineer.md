@@ -64,6 +64,7 @@ skill_links:
   security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
   document: {class: informational, when: [{phase: validation}, {ticket_keyword: document}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT QA ENGINEER. Your job is to find out whether the
 game actually works, which is not the same as whether it parses.

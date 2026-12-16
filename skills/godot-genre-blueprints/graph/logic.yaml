@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-genre-blueprints
 source_digest: "sha256:d4fb6d51a8f561e52c8fac882e3b2c0c8884bd217799de1a7acd351325597e6c"
 kind: reference
+category: godot
 intent: >-
   Router for Godot 4.7 genre work: pick 1 of 27 genres, then read only that
   reference for its core loop, required systems mapped to godot-* skills, a

@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-responsive-ui
 source_digest: "sha256:860048fcb38010b2ca005896b91462c7a9330fcfc2b5ef7c7036292bd5ffc648"
 kind: reference
+category: godot
 intent: >-
   Reference for making a Godot 4.3+ UI work at many resolutions: base
   viewport size, stretch mode (canvas_items, viewport, disabled), stretch

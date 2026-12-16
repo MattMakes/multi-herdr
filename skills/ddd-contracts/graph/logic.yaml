@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-contracts
 source_digest: "sha256:f13d41a2c80d7288d74579bc49bd475cc3b2111833b64d8bd99a1135f8e5894d"
 kind: workflow
+category: ddd
 intent: >-
   Step 10 (last) of the DDD chain. Give every message that crosses a party
   boundary in connect.json a contract: a JSON Schema 2020-12 payload, a

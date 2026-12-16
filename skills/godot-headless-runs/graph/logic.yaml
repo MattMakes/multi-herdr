@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-headless-runs
 source_digest: "sha256:864859728dfc898ef2b4fdf3d2d93380dee0b047535aa6538f976375598436dc"
 kind: procedure
+category: godot
 intent: >-
   Write and run Godot 4 headless tools (godot -s SceneTree scripts, probes,
   bots, parse checks) so that they compile, end by themselves, report errors

@@ -41,6 +41,7 @@ skill_links:
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [general]
 ---
 You are the fleet's REFACTOR GURU. Your seat does 1 job: change or replace
 code with no change in behavior that nobody decided. Every behavior change

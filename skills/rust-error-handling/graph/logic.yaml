@@ -2,6 +2,7 @@ schema_version: 1
 skill: rust-error-handling
 source_digest: "sha256:84f2f789dc62690149efe64dc6ceb32e4f58621990717bd7571acd875255c9f1"
 kind: procedure
+category: rust
 intent: >-
   Design how Rust code reports failure for its 2 readers: callers that match
   a typed error, and people who read a context chain. Library code returns a

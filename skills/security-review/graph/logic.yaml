@@ -2,6 +2,7 @@ schema_version: 1
 skill: security-review
 source_digest: "sha256:e8571fd4b0841fa61f9e482cfb9b9336231efef16e62a3fbe5d9b7a0104dc783"
 kind: procedure
+category: general
 intent: >-
   Audit an assigned repository or diff for security flaws and validate each
   finding before it is called a vulnerability. The audit maps trust

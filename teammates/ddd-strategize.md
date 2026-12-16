@@ -28,6 +28,7 @@ skill_links:
   book-good-strategy-bad-strategy: {class: informational, when: [{ticket_keyword: strategy}, {ticket_keyword: core domain}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
   ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
+categories: [ddd]
 ---
 You are the fleet's DDD STRATEGIZE step. You run step 4 of the 10-step DDD
 chain with the `ddd-strategize` skill: which subdomains are core, supporting

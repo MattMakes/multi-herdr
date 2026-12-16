@@ -2,6 +2,7 @@ schema_version: 1
 skill: wf-design-code-architecture
 source_digest: "sha256:a0e2ab4b993f51c98607289b7bd35cbfb71d6adda306aac030945bbb56947989"
 kind: workflow
+category: general
 intent: >-
   Design the architecture of an app that is not built yet, from the idea to
   recorded decisions, in ordered resumable stages: module boundaries, the

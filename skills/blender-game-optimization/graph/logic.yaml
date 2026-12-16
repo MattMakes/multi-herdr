@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-game-optimization
 source_digest: "sha256:500a6f6c52211d7f247c268c3aad99cfc77533403fd9c2805e2ef177320ce730"
 kind: procedure
+category: blender
 intent: >-
   Measure, clean, reduce, and validate Blender assets against real-time engine
   budgets (mobile, Roblox, web, VR, console, PC, UE5 Nanite) using mesh_stats.py

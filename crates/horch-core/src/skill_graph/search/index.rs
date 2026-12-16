@@ -373,7 +373,7 @@ impl UnnamedDomains<'_> {
             .skills
             .get(id)
             .and_then(|node| node.logic.as_ref())
-            .and_then(|logic| logic.category);
+            .map(|logic| logic.category);
         match category {
             Some(category) => category != Category::General && !query.holds_all(category.as_str()),
             None => self.prefixes.contains(domain_of(id)),

@@ -2,6 +2,7 @@ schema_version: 1
 skill: asc-metadata-sync
 source_digest: "sha256:ff5d84e01b42295614758ba67e7c93df059e472e035b7fab8885dd0342dda3b6"
 kind: workflow
+category: apple
 intent: >-
   Pull, edit, validate and preview App Store metadata without live writes;
   send the apply command and evidence to the orchestrator. Cover review

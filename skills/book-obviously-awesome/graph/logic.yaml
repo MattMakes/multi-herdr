@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-obviously-awesome
 source_digest: "sha256:5c6fe0cc2fbbeaf6733ecfed2a20b8653f0cec50afe66354f690ba6c43ea3821"
 kind: workflow
+category: product
 intent: >-
   Define, repair or review product positioning through 5 decisions in a fixed
   order: competitive alternatives, unique attributes, value themes, best-fit

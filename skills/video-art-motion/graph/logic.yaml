@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-art-motion
 source_digest: "sha256:9a197573f74988a5a7465de924cae5d184ad58c70e889b53f1c538c4c5015374"
 kind: workflow
+category: video
 intent: >-
   Build a video scene that looks painted or hand-drawn and moves, as Canvas 2D
   code with no image model. Two families: a living painting (a block-in pass,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: design-imagery
 source_digest: "sha256:96b4bfc028c7b6613817b4b2a7c9270abfc298d092071fb17e23d1adfc0df7ad"
 kind: workflow
+category: design
 intent: >-
   Use images as the design source of truth: generate or receive 1 reference
   image for each web section, mobile screen, brand board or logo direction,

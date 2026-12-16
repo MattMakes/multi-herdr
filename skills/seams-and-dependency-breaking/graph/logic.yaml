@@ -2,6 +2,7 @@ schema_version: 1
 skill: seams-and-dependency-breaking
 source_digest: "sha256:94f697686870a08b78d47eb47cecdc88d1e7bf4e5800a4a86907087811bb4fe3"
 kind: procedure
+category: general
 intent: >-
   Get code into a test harness with no behavior change: try the smallest test,
   name the need (separation or sensing), match the blocker to a technique,

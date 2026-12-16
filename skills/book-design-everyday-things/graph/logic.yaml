@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-design-everyday-things
 source_digest: "sha256:d571937005ba89ad2cadf3b1cffda27bb57220d8ff2304866b5b4a03d80f14a8"
 kind: workflow
+category: design
 intent: >-
   Review a physical or digital design for usability and treat each error as a
   design fault. The review restates the design and the task, scores 5 checks of

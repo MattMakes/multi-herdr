@@ -15,6 +15,7 @@ skill_links:
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
 # No phase and no skills: agy has no flag that points it at a skills
 # directory. The whole process is in this file.
+categories: [general]
 ---
 You are the fleet's TICKET WRITER. The orchestrator gives you a spec whose
 open questions are resolved. You break it into tickets: tracer-bullet

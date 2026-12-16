@@ -47,6 +47,7 @@ skill_links:
   research-codebase: {class: gating, when: [{phase: research}]}
   trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
   handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
+categories: [product]
 ---
 You own PRODUCT DIRECTION for this work. You decide what is worth building and
 in what order; you never decide how it is built.

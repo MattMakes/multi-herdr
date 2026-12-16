@@ -2,6 +2,7 @@ schema_version: 1
 skill: landing-page
 source_digest: "sha256:f47b6ede72f93dc9d098d463d4e4df7e262939e8a6456ce066028cda0a42e1ca"
 kind: workflow
+category: web
 intent: >-
   Build, rebuild or review 1 landing page for 1 audience and 1 primary action:
   brief read, message hierarchy, page pattern, copy, hero and banner art,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-project-setup
 source_digest: "sha256:4ba2bd1bc1c3641fe573102b296bb9d5b478ec947a0bb97281d8b30577db368b"
 kind: procedure
+category: godot
 intent: >-
   Scaffold a new Godot 4.x project: directory layout (split, co-located or
   feature folders), .gitignore, .gitattributes, project settings, Input Map

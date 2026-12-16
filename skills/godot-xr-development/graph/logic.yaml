@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-xr-development
 source_digest: "sha256:7a4308cf9bf50fa0011c759edcf1f4466156514f767ee19984e3727f7eeed998"
 kind: reference
+category: godot
 intent: >-
   Reference for VR, AR and XR apps in Godot 4.3+: OpenXR setup, the XROrigin3D
   scene, controllers, hand tracking, grabbing, in-world UI, passthrough and

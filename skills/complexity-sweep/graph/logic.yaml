@@ -2,6 +2,7 @@ schema_version: 1
 skill: complexity-sweep
 source_digest: "sha256:bea79f303b7833bc97769b015e7f708204223afceccab9dce6094a440a6add22"
 kind: workflow
+category: general
 intent: >-
   Clear every complexity finding on a change by refactoring to a named shape
   per metric, then rerun horch ledger complexity and the tests until both

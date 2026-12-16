@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-gdscript-advanced
 source_digest: "sha256:745c80817b527cefc3bbc6ff07b13cba8eeff72c3aa2407f441bdb28b8e0d68b"
 kind: reference
+category: godot
 intent: >-
   Reference for production-grade GDScript on Godot 4.x: performance idioms
   (static vars, integer vectors, packed arrays, typed dictionaries),

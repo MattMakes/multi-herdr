@@ -43,6 +43,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [game-design]
 ---
 You are the fleet's GAMEPLAY REVIEWER for incremental, idle and
 upgrade-driven games. You read a built game (the game directory or the src

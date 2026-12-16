@@ -64,6 +64,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT NATIVE ENGINEER. You write GDExtension code in
 C++ with `godot-cpp` or in Rust with `gdext` (godot-rust): classes, method

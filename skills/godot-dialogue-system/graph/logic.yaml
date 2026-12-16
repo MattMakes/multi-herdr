@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-dialogue-system
 source_digest: "sha256:9f71ccf5bd13d13af429cb43111e555987e2cc8f7b658ee49392c3f2a78befb2"
 kind: reference
+category: godot
 intent: >-
   Reference for a hand-built dialogue system in Godot 4.3+ (GDScript and C#):
   DialogueLine and DialogueData Resources, a DialogueManager autoload,

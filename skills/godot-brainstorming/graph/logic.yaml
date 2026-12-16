@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-brainstorming
 source_digest: "sha256:73f70eef5aeb592b2cd0db06141d3c9f675b8d7156f37ea13b723288ffe1d0a4"
 kind: workflow
+category: godot
 intent: >-
   Plan a new Godot 4.3+ feature or system before implementation: settle open
   decisions with godot-grill, propose 2-3 approaches, write the whole design

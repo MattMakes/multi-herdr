@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-ai-navigation
 source_digest: "sha256:aa66bf16c961861a8443df531157e1158a5f82512b41d1b7ceae86ca62f9c862"
 kind: reference
+category: godot
 intent: >-
   Reference for AI movement in Godot 4.3+: NavigationRegion setup and baking,
   NavigationAgent2D/3D usage, steering behaviors, patrol loops, a lightweight

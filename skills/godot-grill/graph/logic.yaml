@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-grill
 source_digest: "sha256:59fa8b2f5a31a6784694b2e5e03f87a8bceba430a9d98d2d77844a18b3c9fe35"
 kind: procedure
+category: godot
 intent: >-
   Settle the decisions only the operator knows before any Godot design or
   code: read existing decision records, walk a seeded dependency tree with

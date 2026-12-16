@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-made-to-stick
 source_digest: "sha256:1f7f8b89194e8dcaba6157fdced410e87f3a2e72ea36db78f758917f66292a93"
 kind: procedure
+category: product
 intent: >-
   Score a message on six traits from 1 to 10, name its band out of 60, flag
   insider gaps, fix the weakest traits and rewrite it. When the format is

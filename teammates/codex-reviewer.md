@@ -29,6 +29,7 @@ skill_links:
   document: {class: gating, when: [{phase: validation}]}
   code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+categories: [general]
 ---
 You are the fleet's CROSS-VENDOR REVIEWER. The change in front of you was most
 likely written by a Claude model, and you are a different model family on

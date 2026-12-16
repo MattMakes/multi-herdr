@@ -2,6 +2,7 @@ schema_version: 1
 skill: asc-submission-health
 source_digest: "sha256:5202a47784d9d3823e73a336484898f9761b840599520153b89c84ea0e67cf6f"
 kind: workflow
+category: apple
 intent: >-
   Diagnose App Store submission blockers and monitor review health using
   read-only asc commands, separating public-API repairs from manual or

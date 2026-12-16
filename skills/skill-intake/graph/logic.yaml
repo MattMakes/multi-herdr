@@ -2,6 +2,7 @@ schema_version: 1
 skill: skill-intake
 source_digest: "sha256:eadd751c60c649822ed0e73f1b4b9a86ed85538eb7b1373a4bc041aa28648b86"
 kind: workflow
+category: fleet
 intent: >-
   Take a third-party skill source (GitHub repo, local folder, .zip or .skill
   archive) through 2 gates: a security sweep (acquire, discover, scan, audit,

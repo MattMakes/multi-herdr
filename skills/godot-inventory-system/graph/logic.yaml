@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-inventory-system
 source_digest: "sha256:c273ba708f97ca27e3ed11f909624659b1cd1b2773f2d89204b1c4e137744c51"
 kind: reference
+category: godot
 intent: >-
   Reference for inventory systems in Godot 4.3+: the three core decisions
   (Resource items, RefCounted slots, leftover-int add_item), the slot array

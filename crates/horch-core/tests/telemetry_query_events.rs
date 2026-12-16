@@ -583,6 +583,7 @@ schema_version: 1
 skill: tdd
 source_digest: abc
 kind: procedure
+category: general
 intent: Write the failing test first.
 triggers:
   - {phrase: write a test, when: a behavior changes, depth: 0, source: {file: SKILL.md}}
@@ -604,6 +605,7 @@ schema_version: 1
 skill: check
 source_digest: abc
 kind: reference
+category: general
 intent: Check the work.
 triggers:
   - {phrase: before done, when: work ends, depth: 0, source: {file: SKILL.md}}
@@ -787,7 +789,7 @@ topics:
     fn fu_b13_the_views_carry_the_skill_category_and_the_teammate_categories() {
         let mut g = graph();
         let tdd = g.skills.get_mut("tdd").unwrap().logic.as_mut().unwrap();
-        tdd.category = Some(horch_core::skill_graph::Category::Rust);
+        tdd.category = horch_core::skill_graph::Category::Rust;
         g.teammates.get_mut("sonnet").unwrap().categories =
             vec![horch_core::skill_graph::Category::Rust];
         let view = teammate(&g, &telemetry(), "sonnet", &day()).unwrap();
@@ -800,7 +802,7 @@ topics:
         assert_eq!(
             categories,
             [
-                ("check", None),
+                ("check", Some(horch_core::skill_graph::Category::General)),
                 ("tdd", Some(horch_core::skill_graph::Category::Rust))
             ]
         );
@@ -809,7 +811,7 @@ topics:
         assert_eq!(json["category"], "rust");
         let json =
             serde_json::to_value(skill(&g, &telemetry(), &[], "check", &day()).unwrap()).unwrap();
-        assert_eq!(json["category"], serde_json::Value::Null);
+        assert_eq!(json["category"], "general");
     }
 
     #[test]

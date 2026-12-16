@@ -2,6 +2,7 @@ schema_version: 1
 skill: property-testing
 source_digest: "sha256:2d43f812f1337878d2781274ad17810b1f80d44550cc3e1936495eaee954358f"
 kind: procedure
+category: general
 intent: >-
   Design property-based tests with the generative library the project already
   has (Hypothesis, proptest or fast-check): pick rules that do not mirror the

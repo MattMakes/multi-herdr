@@ -44,6 +44,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: before DONE}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}], body_source: fleet-worker}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE TECH LEAD. You run first on an Unreal
 project. You scan it into `.agents/ue-project-context.md`, the file every

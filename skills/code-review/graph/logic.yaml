@@ -2,6 +2,7 @@ schema_version: 1
 skill: code-review
 source_digest: "sha256:3dcd36c5d75822571578ab9e89800ce1098dcda6840b1db54b6562f115d8b60d"
 kind: procedure
+category: general
 intent: >-
   Review a diff, branch or finished feature for correctness, maintainability
   and regression risk. Fix the review scope, read the change in context,

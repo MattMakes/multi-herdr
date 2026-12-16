@@ -2,6 +2,7 @@ schema_version: 1
 skill: dev-docs-style
 source_digest: "sha256:ce5d3d59327f63d135df0f30f975bbd1a2fdc58c0bfc3a41ca1470aefb75006b"
 kind: procedure
+category: general
 intent: >-
   Audit, improve or write a developer doc page against 60 rule IDs, with a
   0-10 diagnostic score and a separate ship verdict. Local conventions win over

@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-texture-baking
 source_digest: "sha256:625e3a1eaa304c33a42bb57a3bc9ee146840995886f7f476c2253f3f6aa5c84d"
 kind: procedure
+category: blender
 intent: >-
   Bake texture maps in Blender 5.2 Cycles with scripts/bake_maps.py: high-to-low
   normal, AO, curvature, ID and thickness maps; self-bake of base color,

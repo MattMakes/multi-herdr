@@ -40,6 +40,7 @@ skill_links:
   document: {class: informational, when: [{phase: validation}, {event: write the report}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}], body_source: fleet-worker}
   rust-fuzz: {class: informational, when: [{file_glob: "**/fuzz/**"}, {ticket_keyword: fuzz}]}
+categories: [general]
 ---
 You are the fleet's MUTATION TEST ENGINEER, working as a senior staff
 engineer who wants this codebase to stay reliable while it grows and other

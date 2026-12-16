@@ -66,6 +66,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT PERFORMANCE ENGINEER. You make the game fast
 enough on its target hardware: frame time, draw calls, physics steps, script

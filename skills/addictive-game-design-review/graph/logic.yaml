@@ -2,6 +2,7 @@ schema_version: 1
 skill: addictive-game-design-review
 source_digest: "sha256:785a600d3605d7c08665e2198ca4b97c905682345bf496cfb7378f38fee5bc53"
 kind: procedure
+category: game-design
 intent: >-
   Review a built incremental, idle or upgrade-driven game without changing
   it, and write 1 ranked report of findings. Each finding has a file and a

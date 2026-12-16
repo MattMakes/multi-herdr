@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-save-load
 source_digest: "sha256:4af5f4f44bc4c6d1d3ce15cbd24a88724996c6f1ac3aaa09bb679c770c1ae987"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot 4.3+ save and load systems: pick ConfigFile for
   settings, JSON for game saves, and avoid Resource files for player data.

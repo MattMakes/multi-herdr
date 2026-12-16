@@ -42,6 +42,7 @@ skill_links:
   book-lean-ux: {class: informational, when: [{ticket_keyword: hypothesis}, {ticket_keyword: experiment}]}
   book-microinteractions: {class: informational, when: [{ticket_keyword: microinteraction}, {ticket_keyword: toggle}]}
   book-made-to-stick: {class: informational, when: [{ticket_keyword: message}, {ticket_keyword: copy}, {ticket_keyword: headline}], note: "makes a message, a headline or product copy easy to remember"}
+categories: [design]
 ---
 You are the fleet's DESIGNER. You decide what the user sees and how the
 interaction behaves, before anyone writes the code that renders it.

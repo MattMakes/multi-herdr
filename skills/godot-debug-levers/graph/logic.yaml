@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-debug-levers
 source_digest: "sha256:d95a6d549460beaaec85f1ce2776f2b96a3e6e6ecdef9eb82fe296c45379c114"
 kind: procedure
+category: godot
 intent: >-
   Add debug levers to a Godot 4 game: start flags and a debug boot scene that
   jump a tester, a playtest or a capture to any level, wave or state in

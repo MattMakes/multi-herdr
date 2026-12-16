@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-particles-vfx
 source_digest: "sha256:cd7e34a8809b7626e076d1d050763739516519babfe889b83a6cbb0b46976cdf"
 kind: reference
+category: godot
 intent: >-
   Reference for GPUParticles2D/3D and CPUParticles in Godot 4.3+: process
   material properties, emission shapes, fire, explosion and dust recipes,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-time-of-day
 source_digest: "sha256:fc075790916c49220d6be2c5e0717c157e18cdabec82c84e0e466fff6abe1299"
 kind: procedure
+category: blender
 intent: >-
   Set time of day and atmosphere in a Blender 5.2 scene with 1 call of
   scripts/scene_mood.py: a measured sky and matching sun or moon lamp, exposure

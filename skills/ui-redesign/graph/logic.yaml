@@ -2,6 +2,7 @@ schema_version: 1
 skill: ui-redesign
 source_digest: "sha256:a0fce962ee674f0005e49f467792c95e0a54fd0713def061b66e615b267cfc4d"
 kind: workflow
+category: design
 intent: >-
   Upgrade an existing website or app UI in small reversible increments while
   keeping routes, form fields, analytics, legal text, brand and accessibility,

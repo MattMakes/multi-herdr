@@ -2,6 +2,7 @@ schema_version: 1
 skill: uikit-accessibility-auditor
 source_digest: "sha256:53a40b8d3c86d7a3bb761c71fc09d5f2d17c955514cdcf32f508e1e2528aeb62"
 kind: procedure
+category: apple
 intent: >-
   Audit UIKit code on iOS and iPadOS for accessibility issues and return
   P0/P1/P2 findings with patch-ready fixes and manual test steps. The audit

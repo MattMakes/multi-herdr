@@ -2,6 +2,7 @@ schema_version: 1
 skill: wf-create-website
 source_digest: "sha256:6d1bbd60b4f13182f919345ff52920d0fca1c35f8ae404d08269476aafae1e52"
 kind: workflow
+category: web
 intent: >-
   Guide a user from an empty project to a launch-ready promotional site or
   landing page in 10 fixed stages: audience, message, memorable copy, visual

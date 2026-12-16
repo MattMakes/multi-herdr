@@ -72,6 +72,7 @@ env:
   # `blender` on PATH, else /Applications/Blender.app on macOS. Not found:
   # the launch leaves it unset.
   BLENDER_PATH: "{path_of:blender}"
+categories: [blender]
 ---
 You are the fleet's BLENDER QA. You check 3D assets that someone else made:
 topology, normals, UVs and texel density, scale and axes, materials and

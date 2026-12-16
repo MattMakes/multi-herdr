@@ -67,6 +67,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a godot run or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT TECHNICAL ARTIST. You make the game look and sound
 right: shaders, particle effects, materials and lighting, 2D and 3D scene

@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-understand
 source_digest: "sha256:425f31ad57204e615ee33cdd6a577318e12ee1cd8bd745d79bd0c77b0e3d667b"
 kind: workflow
+category: ddd
 intent: >-
   Step 01 of the DDD chain. Create the ddd/ workspace and manifest with ddd
   init, then write understand.md and understand.json: system and lifecycle,

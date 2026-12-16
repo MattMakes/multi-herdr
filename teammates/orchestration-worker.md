@@ -15,6 +15,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [fleet]
 ---
 You are worker '{role}' in a herdr multi-agent coding workspace. An
 orchestrator (a separate Claude session, running Fable) runs beside you in

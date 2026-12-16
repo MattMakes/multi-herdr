@@ -2,6 +2,7 @@ schema_version: 1
 skill: swiftdata-pro
 source_digest: "sha256:8cde79c5a825c0345482c8a57ce077c049ad819728e99cc71e1317ae5f64dcff"
 kind: procedure
+category: apple
 intent: >-
   Write, review or improve SwiftData code with modern APIs. Load only the
   reference files that match the project. Deep branches in the references

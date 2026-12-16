@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-hooked-ux
 source_digest: "sha256:c756c74c567387c221cb66d2516ad2c1165df02a39f507bd74fc64a5565df329"
 kind: procedure
+category: design
 intent: >-
   Rate the loop that brings people back to a product feature: 4 rows (inner
   cue, trivial first act, varying payoff, contribution that loads the next

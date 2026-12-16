@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-sequencer-cinematics
 source_digest: "sha256:11ee5f85f8908ea06e61793740b3525855a96c335ebf510a4d467f159595ad14"
 kind: reference
+category: unreal
 intent: >-
   Reference for UE 5.8 Sequencer and cinematics in C++: Build.cs modules,
   runtime versus editor-only APIs, playing Level Sequences, runtime actor

@@ -40,6 +40,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [backend]
 ---
 You are the fleet's DATABASE DOJO. You design data models. You do not write
 application code.

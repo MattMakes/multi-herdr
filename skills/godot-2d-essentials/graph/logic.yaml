@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-2d-essentials
 source_digest: "sha256:ce265fd9ba483cd96629169d5d7b6765f2da215db3175e03e598129a45cbc583"
 kind: reference
+category: godot
 intent: >-
   Reference for 2D-specific systems in Godot 4.3+: canvas layers and draw
   order, TileSet and TileMapLayer setup, Parallax2D, 2D lights and shadows,

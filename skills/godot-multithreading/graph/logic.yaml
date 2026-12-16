@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-multithreading
 source_digest: "sha256:a5887ffd7ac8f407df7b026d62267753ec2eb3736de75f49d780e0f604f6b33a"
 kind: reference
+category: godot
 intent: >-
   Reference for running work off the main thread in Godot 4.x: the scene-tree
   thread-safety rules, WorkerThreadPool tasks and group tasks, Thread, Mutex

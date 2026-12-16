@@ -2,6 +2,7 @@ schema_version: 1
 skill: swift-focusengine-pro
 source_digest: "sha256:8830741507279baadbbf2cd1a1af48f0a59f7f218db8e5c5064d36e797411f48"
 kind: reference
+category: apple
 intent: >-
   Review, write and fix focus management code on tvOS, iOS/iPadOS, watchOS,
   visionOS and macOS in SwiftUI, UIKit, AppKit and RealityKit. SKILL.md holds

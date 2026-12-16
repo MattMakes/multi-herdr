@@ -2,6 +2,7 @@ schema_version: 1
 skill: rust-perf
 source_digest: "sha256:73fda4c5da9fb46377c8eb33d0e03be6f11aa2fc2ab57e11b7750d6ae04972e5"
 kind: procedure
+category: rust
 intent: >-
   Make Rust code faster or lighter by measurement: state a numeric goal, build
   a repeatable benchmark with a saved baseline, profile CPU and allocations,

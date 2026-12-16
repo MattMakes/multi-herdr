@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-connect
 source_digest: "sha256:c6b3d4ff583a7da393ca5c176713a4366f489662b523de7598275d9e7b5a2eba"
 kind: workflow
+category: ddd
 intent: >-
   Step 05 of the DDD chain. Decide how bounded contexts talk: pick scenarios
   for the depth budget, draw numbered message flows with kind, sync and via

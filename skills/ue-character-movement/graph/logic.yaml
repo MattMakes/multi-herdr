@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-character-movement
 source_digest: "sha256:18d2a44331662da5a0d76f5406584fe8d52cb7079b05602edc42ddd35ba809cf"
 kind: reference
+category: unreal
 intent: >-
   Reference for UCharacterMovementComponent (CMC) and ACharacter on UE 5.8:
   movement modes, the 5.8 movement-base rework (FMovementBaseInterfaceData),

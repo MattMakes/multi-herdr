@@ -2,6 +2,7 @@ schema_version: 1
 skill: swift-testing-pro
 source_digest: "sha256:642b9110e307f9dbf897c2eb8815c3e76a04ae1efabac6f9aa75a3240ce3a960"
 kind: reference
+category: apple
 intent: >-
   Write and review Swift Testing code (Swift 6.2+) with modern APIs. SKILL.md
   holds a 5-step review order, the run commands and the review output format;

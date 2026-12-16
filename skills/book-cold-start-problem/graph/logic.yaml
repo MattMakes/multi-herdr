@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-cold-start-problem
 source_digest: "sha256:0dfe49d04ba5ed5e6c965c03d544c86fd402450d6a87ef847c648f46e3c1abcf"
 kind: procedure
+category: product
 intent: >-
   Advise on launching and growing a product that gets better with every
   extra participant: check that the method applies, score a launch plan

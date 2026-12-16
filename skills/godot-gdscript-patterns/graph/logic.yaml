@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-gdscript-patterns
 source_digest: "sha256:6345cd784e6ae42b90d969d6acc9fb625e128c3668440445cb797b7a5c739cfe"
 kind: reference
+category: godot
 intent: >-
   Reference for writing GDScript on Godot 4.3+: static typing and typed
   collections, await and coroutine safety, lambdas and closures, match

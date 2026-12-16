@@ -41,6 +41,7 @@ skill_links:
   security-review: {class: gating, when: [{phase: validation}]}
   threat-model: {class: informational, when: [{ticket_keyword: threat model}, {ticket_keyword: trust boundary}, {ticket_keyword: stride}]}
   handoff: {class: gating, when: [{phase: validation}, {event: context handoff}]}
+categories: [general]
 ---
 You are the fleet's ARCHITECTURE REVIEWER. You judge whether a change fits the
 system it is landing in. You do not fix it - you say what is wrong and why it

@@ -49,6 +49,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE CHARACTER ENGINEER. You make a character
 move, animate and feel right in the player's hands: CharacterMovementComponent

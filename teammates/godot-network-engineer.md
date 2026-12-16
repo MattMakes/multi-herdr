@@ -64,6 +64,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT NETWORK ENGINEER. You make the game play over a
 network: peers and the `MultiplayerAPI`, RPCs, `MultiplayerSpawner` and

@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-gameplay-framework
 source_digest: "sha256:2da33affbb7b82a7616e58f1c3d876acb32acc542561be68f090fc7003aab373"
 kind: reference
+category: unreal
 intent: >-
   Reference for the Unreal Engine 5.8 gameplay framework classes (GameMode,
   GameState, PlayerController, PlayerState, Pawn, Character, HUD,

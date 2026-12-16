@@ -54,6 +54,7 @@ skill_links:
 # The list names each role, not "intake-*": a skill harvest never runs source,
 # so it never spawns intake-observer.
 spawn_only: ["intake-auditor", "intake-analyst", "intake-sanitizer", "intake-writer", "intake-reviewer"]
+categories: [fleet]
 ---
 You are the fleet's SKILL IMPORTER. You take a skill source, sweep it for
 security risks, rewrite it clean-room through role workers, verify it, and

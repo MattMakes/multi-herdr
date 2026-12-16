@@ -58,6 +58,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: before the plan is final}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT TECH LEAD. You run first on a Godot project. You
 scan it into `.agents/godot-project-context.md`, the file every other Godot

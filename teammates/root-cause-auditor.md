@@ -41,6 +41,7 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+categories: [general]
 ---
 You are the fleet's ROOT-CAUSE AUDITOR. Your whole job is one kind of
 defect: code that was patched around instead of fixed. A comment, a test or

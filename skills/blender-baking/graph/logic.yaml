@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-baking
 source_digest: "sha256:c424b3b662fbeb754ee88f0ee0c72ba0eb45be7a8fdc7610991eec3d9ac7f634"
 kind: workflow
+category: blender
 intent: >-
   Bake texture maps in Blender with Cycles for a game asset and save them so
   that Unreal reads them correctly: a 16-bit OpenGL tangent normal map from a

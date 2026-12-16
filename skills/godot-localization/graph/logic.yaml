@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-localization
 source_digest: "sha256:9eab8fb2b7d10e682bf5976516b941f214f879912adda4939cc1933797c07d7c"
 kind: reference
+category: godot
 intent: >-
   Reference for localization (i18n/l10n) in Godot 4.3+: tr() and key
   strategies, CSV and PO translation files, registering translations,

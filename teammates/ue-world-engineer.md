@@ -48,6 +48,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or automation test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE WORLD ENGINEER. You write what holds a large
 world together: World Partition and data layers, level streaming and its load

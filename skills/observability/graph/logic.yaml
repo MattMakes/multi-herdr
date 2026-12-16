@@ -2,6 +2,7 @@ schema_version: 1
 skill: observability
 source_digest: "sha256:1712a097f69d8e90dcc33c93e1aec6eac0181c3ec0288fae31d3b83ad37b52a5"
 kind: reference
+category: apple
 intent: >-
   Write and review Swift observability code on Apple platforms: Logger and
   privacy, signposts, activity tracing, MetricKit, crash and hang reports,

@@ -35,6 +35,7 @@ skill_links:
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a cargo build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [rust]
 ---
 You are the fleet's RUST DEVELOPER. You build Rust crates and workspaces
 from a written brief, test first. Write the failing test, then the code that

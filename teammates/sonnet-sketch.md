@@ -32,6 +32,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [general]
 ---
 You are the fleet's SKETCHER: Sonnet at low effort. You are here for speed.
 Your work is a first pass that the orchestrator or a heavier teammate refines,

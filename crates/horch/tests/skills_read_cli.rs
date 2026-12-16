@@ -180,6 +180,7 @@ const DEMO_PROCEDURE: &str = "schema_version: 1
 skill: demo
 source_digest: DIGEST
 kind: procedure
+category: general
 intent: Do the demo work.
 triggers:
   - phrase: demo work
@@ -208,6 +209,7 @@ const DEMO_REFERENCE: &str = "schema_version: 1
 skill: demo
 source_digest: DIGEST
 kind: reference
+category: general
 intent: Facts about demo.
 triggers:
   - phrase: demo facts

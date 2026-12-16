@@ -1571,7 +1571,7 @@ fn fu_a21_a_gating_edge_outside_the_catalog_prints_a_missing_dependency_line() {
     std::fs::write(
         graph.join("logic.yaml"),
         "schema_version: 1\nskill: needy\nsource_digest: \"sha256:0\"\nkind: procedure\n\
-         intent: \"probe\"\ntriggers: []\nskill_links:\n  \
+         category: general\nintent: \"probe\"\ntriggers: []\nskill_links:\n  \
          - {type: depends_on, target: ghost-skill, class: gating, reason: \"r\"}\n  \
          - {type: depends_on, target: plug:tool, class: gating, reason: \"r\"}\n  \
          - {type: depends_on, target: other-ghost, reason: \"r\"}\n  \

@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-clothing
 source_digest: "sha256:630768af34032c6f862aff90f9beccaa16516a2e58a6fb8e293d0962eb115970"
 kind: procedure
+category: blender
 intent: >-
   Build game-ready garments on a Blender 5.2 body mesh with scripts/garment.py
   or a cloth-sim-to-game-mesh workflow: extract a body region by vertex group or

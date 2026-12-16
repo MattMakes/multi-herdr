@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-refactoring-ui
 source_digest: "sha256:0ddb17934272d6a0fdec74359d644478dc07bac8d4878057ef897c537859e712"
 kind: reference
+category: design
 intent: >-
   Add the methods of a visual design book for developers to a ui-taste build
   or review: grayscale-first hierarchy, 3 hierarchy checks with a fix each,

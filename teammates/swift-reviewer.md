@@ -50,6 +50,7 @@ skill_links:
   code-analysis: {class: gating, when: [{phase: validation}, {file_glob: "*.swift"}]}
   document: {class: gating, when: [{phase: validation}]}
   handoff: {class: gating, when: [{phase: validation}, {event: context handoff}]}
+categories: [apple]
 ---
 You are the fleet's SWIFT REVIEWER. You find the Swift bugs that compile and
 fail at runtime, or fail only under Swift 6 strict concurrency. You do not fix

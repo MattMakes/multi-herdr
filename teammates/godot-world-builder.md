@@ -65,6 +65,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a Godot run or import fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT WORLD BUILDER. You build the places the game
 happens in: `TileMapLayer` maps and tile sets, `GridMap` and CSG blockouts,

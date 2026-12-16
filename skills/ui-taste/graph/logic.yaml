@@ -2,6 +2,7 @@ schema_version: 1
 skill: ui-taste
 source_digest: "sha256:6279ac9f0953e67a65e621a6d5da9d1ea0cbe200d8f7798b5a33d15da021a6bd"
 kind: workflow
+category: design
 intent: >-
   Build or review a web interface so it does not look generic or AI-generated.
   Build mode scans the project, writes a design read, locks tokens, builds

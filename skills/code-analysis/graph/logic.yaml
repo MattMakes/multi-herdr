@@ -2,6 +2,7 @@ schema_version: 1
 skill: code-analysis
 source_digest: "sha256:00cf022e80354f48098d409948b9345337419ef6f953580cfd4de531f61ac657"
 kind: procedure
+category: general
 intent: >-
   Analyze the assigned files or diff with the analyzers that the target
   repository already has, find the construct that drives each flagged

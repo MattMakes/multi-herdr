@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-web-typography
 source_digest: "sha256:9ebeec1412d3163b467bfe3d693680a08c8366805369b1fa2ede730a767d88e2"
 kind: workflow
+category: design
 intent: >-
   Advise on type for websites and apps: sort text by job, then review a page
   against a 10-item readability checklist with a score, choose 1 or 2 faces,

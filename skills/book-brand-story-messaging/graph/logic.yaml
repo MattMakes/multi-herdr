@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-brand-story-messaging
 source_digest: "sha256:12ab7a28787cf9c8f7fd7151e4b4c6a88031d42345a58b12bae20520762d83d0"
 kind: workflow
+category: product
 intent: >-
   Make a brand message clear by telling it as a short story where the customer
   is the hero and the brand is the guide: 7 story parts, a one-line pitch,

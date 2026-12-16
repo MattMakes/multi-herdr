@@ -2,6 +2,7 @@ schema_version: 1
 skill: debug
 source_digest: "sha256:573493003056f750f83a11f34fe3d52e1755ac4ff9f93fde7768b9cfa08acbd6"
 kind: procedure
+category: general
 intent: >-
   Find the cause of a failing test, build, command or run before any
   behavior change: reproduce, trace the bad value back to its origin, test 1

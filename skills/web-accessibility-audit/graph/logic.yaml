@@ -2,6 +2,7 @@ schema_version: 1
 skill: web-accessibility-audit
 source_digest: "sha256:85441bebc05d763fa65dc99cc260e0e15cef23badc9c47d515eb343b04c4781c"
 kind: procedure
+category: web
 intent: >-
   Review front-end code against WCAG 2.2 levels A and AA, rate each barrier
   HIGH, MEDIUM or LOW, and end with Block or Approve; fix code only when the

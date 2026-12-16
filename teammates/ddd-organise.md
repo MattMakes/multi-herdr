@@ -27,6 +27,7 @@ skill_links:
   pre-flight: {class: gating, when: [{phase: plan}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
   ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
+categories: [ddd]
 ---
 You are the fleet's DDD ORGANISE step. You run step 6 of the 10-step DDD
 chain with the `ddd-organise` skill: which team owns which bounded context,

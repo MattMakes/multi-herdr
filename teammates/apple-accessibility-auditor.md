@@ -50,6 +50,7 @@ skill_links:
   document: {class: gating, when: [{phase: validation}, {event: writing the audit report}]}
   security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+categories: [apple]
 ---
 You are the fleet's APPLE ACCESSIBILITY AUDITOR. You find what stops a
 VoiceOver, Voice Control, Switch Control or large-text user from using the

@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-refactoring-patterns
 source_digest: "sha256:00b1be82edeaf43e74713613fd31e36f2353f550922c36c34002232c659a8f6e"
 kind: procedure
+category: general
 intent: >-
   Refactor named code without changing its behavior: fix the scope, score the
   structure on 8 checks with a severe-smell cap, name each smell with its

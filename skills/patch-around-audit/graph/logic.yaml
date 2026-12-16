@@ -2,6 +2,7 @@ schema_version: 1
 skill: patch-around-audit
 source_digest: "sha256:47737a474e2b069d62c3901608e56ed481c64583c14accde0fb6ed4b409d265e"
 kind: workflow
+category: general
 intent: >-
   Find sites where a codebase was patched around instead of fixed (1 anchor,
   such as a comment, test or core block, plus the patches layered beside it),

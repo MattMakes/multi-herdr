@@ -2,6 +2,7 @@ schema_version: 1
 skill: wf-remove-technical-debt
 source_digest: "sha256:38eee6ea55ccd206c2eababfe61129ce4425de0f126acc53a23b8fa171281434"
 kind: workflow
+category: general
 intent: >-
   Pay down technical debt in an old production codebase in 8 ordered stages
   with no rewrite: a test safety net first, then named restructuring,

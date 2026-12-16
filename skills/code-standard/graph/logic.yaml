@@ -2,6 +2,7 @@ schema_version: 1
 skill: code-standard
 source_digest: "sha256:b8df522cd92c891985b227cecaae69b99873ed25d59bdb3684b64264b88e1d13"
 kind: reference
+category: general
 intent: >-
   State the 9 fleet code rules and the order of authority: the project's own
   AGENTS.md and linters first, then code-standard, then the craft skills, then

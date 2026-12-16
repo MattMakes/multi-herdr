@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-game-features
 source_digest: "sha256:e18e0ce6c5b9abee5d63a8ca556e90e01cb05c219a5dc1c0c524243b8ec7d40d"
 kind: reference
+category: unreal
 intent: >-
   Reference for Unreal Engine 5.8 Game Feature plugins and Modular Gameplay:
   plugin layout and .uplugin keys, UGameFeatureData, plugin states and

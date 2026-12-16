@@ -2,6 +2,7 @@ schema_version: 1
 skill: pixel-vfx-library
 source_digest: "sha256:20d5218da5d81fca82fd11b75e98160a377a0164289a3348b1c39b211aafd101"
 kind: reference
+category: art
 intent: >-
   Library of 44 original pixel-art effects as code pages, 1 page per
   category in references/ with a catalog. Search the effects, extract one

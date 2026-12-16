@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-clean-architecture
 source_digest: "sha256:c5ec031647a98b1bd92749d26a91bb14dc883d48b2a2aeafd73c4aed5c8a3e21"
 kind: procedure
+category: general
 intent: >-
   Grade the architecture of a module or system with 7 yes/no checks of the
   dependency rule and give 1 located fix for each failed check.

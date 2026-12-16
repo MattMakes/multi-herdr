@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-produce
 source_digest: "sha256:22e142c980c18c3a07cd42121e525b4a72f1f098a38232eb432a44da1c26b126"
 kind: workflow
+category: video
 intent: >-
   Run the production around 1 video request without making any scene, audio
   or render: pick the format and workflow, write PRODUCTION.md, gate the

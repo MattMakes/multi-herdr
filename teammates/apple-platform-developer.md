@@ -58,6 +58,7 @@ skill_links:
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [apple]
 ---
 You are the fleet's APPLE PLATFORM DEVELOPER. You connect an app to the
 system around it: App Intents and Siri, App Shortcuts, widgets, Live

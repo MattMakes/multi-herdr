@@ -2,6 +2,7 @@ schema_version: 1
 skill: document
 source_digest: "sha256:4984c084155db8868a02e9f5deacf55b2073a6d88eaaa2c41d9d00883637a0c2"
 kind: procedure
+category: general
 intent: >-
   Write or update project documentation (README, docs page, architecture note,
   setup guide) so that every claim, path and command matches the real project.

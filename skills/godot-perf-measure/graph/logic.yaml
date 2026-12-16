@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-perf-measure
 source_digest: "sha256:31889845d53b4dee2bae5fd58d880116ecc4ec6add7e8614ad729173bbe40edd"
 kind: procedure
+category: godot
 intent: >-
   Prove a Godot 4.7 frame-cost change or find a frame-cost cause with numbers
   that survive a noisy shared machine: per-part milliseconds in a real window,

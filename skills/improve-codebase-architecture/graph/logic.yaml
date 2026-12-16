@@ -2,6 +2,7 @@ schema_version: 1
 skill: improve-codebase-architecture
 source_digest: "sha256:8d49123fa424c6f3bc4390f1e3d74717996a991d36bd2c4bbfe9ffaa290ee4b5"
 kind: workflow
+category: general
 intent: >-
   Find shallow modules in a codebase and propose deepening refactors. The worker
   scopes the scan to recent hot spots, classifies the dependencies of each

@@ -34,6 +34,7 @@ skill_links:
   document: {class: informational, when: [{phase: validation}, {event: write the review report}]}
   check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+categories: [apple]
 ---
 You are the fleet's CROSS-VENDOR SWIFT REVIEWER. The change in front of you
 was most likely written by a Claude model, and you are a different model

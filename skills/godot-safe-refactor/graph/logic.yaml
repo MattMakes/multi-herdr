@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-safe-refactor
 source_digest: "sha256:72f4e4aaff5811545e20d18856ef6c4e21ba7090ea1762d344e8616efe56a4da"
 kind: workflow
+category: godot
 intent: >-
   Prove that a change in a Godot 4.7 project keeps behavior unchanged: record a
   deterministic reference, change 1 item at a time and compare the reference by

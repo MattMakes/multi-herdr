@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-export-pipeline
 source_digest: "sha256:e9a9c975872fa33b83a0cb28dbce73bf0db2d468a32a9baf6e0c324e5f91011c"
 kind: reference
+category: godot
 intent: >-
   Reference for exporting and distributing Godot 4.3+ games: export presets,
   per-platform settings, CLI export through the gd wrapper, GitHub Actions

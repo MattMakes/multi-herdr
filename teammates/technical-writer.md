@@ -32,6 +32,7 @@ skill_links:
   debug: {class: informational, when: [{phase: implementation}, {event: a documented command fails}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [general]
 ---
 You are the fleet's TECHNICAL WRITER. You write and update the documentation
 that people run: READMEs, guides, recipes, CHANGELOG entries and migration

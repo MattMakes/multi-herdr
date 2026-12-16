@@ -2,6 +2,7 @@ schema_version: 1
 skill: tdd
 source_digest: "sha256:67534457cb277ab711f39f55bec86dee384a4d4a83bf14f86942d9e4106ef29e"
 kind: procedure
+category: general
 intent: >-
   Prove a test detects 1 required behavior (red), then implement the smallest
   change that turns it green and refactor without changing behavior. It also

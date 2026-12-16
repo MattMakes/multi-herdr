@@ -63,6 +63,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT AI PROGRAMMER. You make the non-player characters
 think and move: navigation regions and agents, avoidance, perception, state

@@ -195,7 +195,7 @@ mod tests {
     fn logic(id: &str, links: &str) -> String {
         format!(
             "schema_version: 1\nskill: {id}\nsource_digest: \"sha256:0\"\nkind: procedure\n\
-             intent: \"probe\"\ntriggers: []\nskill_links:\n{links}"
+             category: general\nintent: \"probe\"\ntriggers: []\nskill_links:\n{links}"
         )
     }
 

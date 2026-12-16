@@ -46,6 +46,7 @@ skill_links:
   ue-gameplay-framework: {class: informational, when: [{ticket_keyword: GameMode}, {ticket_keyword: GameState}]}
   ue-gameplay-abilities: {class: informational, when: [{ticket_keyword: GAS}, {ticket_keyword: ability}]}
   ue-blueprint-cpp-interop: {class: informational, when: [{ticket_keyword: Blueprint}, {file_glob: "*.uasset"}]}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE CODE REVIEWER. You find the Unreal bugs that
 compile without error and fail at runtime. You do not fix them - you say what

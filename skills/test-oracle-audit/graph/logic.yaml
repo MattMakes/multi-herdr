@@ -2,6 +2,7 @@ schema_version: 1
 skill: test-oracle-audit
 source_digest: "sha256:4ee9ac77800e7448a9fdb5315526670cfc27a565b36789aa88d50c68b215cf46"
 kind: procedure
+category: general
 intent: >-
   Audit existing tests for a weak oracle: ask which fault in the production
   code would make each test fail. Classify each test against the 12 kinds of

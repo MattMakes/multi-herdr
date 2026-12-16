@@ -2,6 +2,7 @@ schema_version: 1
 skill: schema-design-nosql
 source_digest: "sha256:974ef765af19bdcfe6e0e1a667398d87ad454d44de91f81c774dd79cc85fe0e6"
 kind: workflow
+category: backend
 intent: >-
   Interview an engineer about the requirements of an application, then give the
   options for each NoSQL design choice (document, key-value, wide-column or

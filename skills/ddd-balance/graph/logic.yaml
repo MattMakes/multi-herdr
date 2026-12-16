@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-balance
 source_digest: "sha256:3b953ebfa85daed2a64dc5687c90a79c00ebc0b5a21e7342ee8240d069e30ce0"
 kind: workflow
+category: ddd
 intent: >-
   Step 07 of the DDD chain. Rate every cross-context integration on strength,
   distance and volatility with Khononov's balanced coupling rule and give a

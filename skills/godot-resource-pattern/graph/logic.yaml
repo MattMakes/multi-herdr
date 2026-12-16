@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-resource-pattern
 source_digest: "sha256:66d1171a967ac63f0e3424d38baf59506a6a64c1816110177ab4a734e96c8fc0"
 kind: reference
+category: godot
 intent: >-
   Reference for custom Resources in Godot 4.3+: data containers for config,
   items and stats, Inspector integration, shared versus unique copies,

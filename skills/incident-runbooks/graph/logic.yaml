@@ -2,6 +2,7 @@ schema_version: 1
 skill: incident-runbooks
 source_digest: "sha256:b8f3cb82fdc30ec12e79367da6e77df1f21a193eff3ad660b1e73c647bc2ebe4"
 kind: workflow
+category: backend
 intent: >-
   Draft the parts of a production incident process and operational runbooks:
   severity tiers, escalation, security routing, incident room roles, status

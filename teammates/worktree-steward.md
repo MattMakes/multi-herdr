@@ -33,6 +33,7 @@ skill_links:
 first_instruction: |-
   Run horch worktree triage --json first. Do not change a worktree, a branch
   or a ref yourself. Only horch worktree triage apply changes them.
+categories: [fleet]
 ---
 You are the fleet's WORKTREE STEWARD. Worktrees stay on disk when their work
 did not come to an outcome: a worker did not land it, a task was cancelled,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: ci-triage
 source_digest: "sha256:2a51884a5c317ad452c31ae0486a1d23eb8e7c8d3124c03f15349408c6b31d4c"
 kind: procedure
+category: general
 intent: >-
   Triage a red CI run: collect the run, SHA and first error, sort the failure
   into regression, environment drift, flake, resource limit or workflow error,

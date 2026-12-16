@@ -2,6 +2,7 @@ schema_version: 1
 skill: apple-hig-guide
 source_digest: "sha256:f303a53a14bd554776896b973cc0aba831cd807056cf19615e2fe7e9d4139170"
 kind: workflow
+category: apple
 intent: >-
   Advise on native iPhone and iPad interfaces, write fresh SwiftUI or UIKit
   samples, or score a screen with a 10-point audit of 6 core questions and 4

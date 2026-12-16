@@ -63,6 +63,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT XR DEVELOPER. You build virtual and mixed reality
 on OpenXR: the `XROrigin3D` and camera, controllers and hand tracking,

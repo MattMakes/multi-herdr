@@ -557,7 +557,7 @@ mod tests {
             fixture
         }
 
-        fn skill(&self, id: &str, description: &str, category: Option<&str>) {
+        fn skill(&self, id: &str, description: &str, category: &str) {
             let dir = self.skills.join(id);
             std::fs::create_dir_all(dir.join("graph")).unwrap();
             std::fs::write(
@@ -565,11 +565,10 @@ mod tests {
                 format!("---\nname: {id}\ndescription: {description}\n---\n# {id}\n"),
             )
             .unwrap();
-            let category = category.map_or(String::new(), |c| format!("category: {c}\n"));
             std::fs::write(
                 dir.join("graph/logic.yaml"),
                 format!(
-                    "schema_version: 1\nskill: {id}\nsource_digest: x\nkind: procedure\nintent: {description}\n{category}triggers: []\n"
+                    "schema_version: 1\nskill: {id}\nsource_digest: x\nkind: procedure\nintent: {description}\ncategory: {category}\ntriggers: []\n"
                 ),
             )
             .unwrap();
@@ -624,7 +623,7 @@ mod tests {
     #[test]
     fn fu_b08_a_persona_named_only_in_the_field_block_does_not_match() {
         let f = Fixture::new();
-        f.skill("kiwi-press", "Press kiwi fruit.", None);
+        f.skill("kiwi-press", "Press kiwi fruit.", "general");
         f.teammate("kiwi-dev", "Kiwi presses.", "skills: [kiwi-press]\n");
         f.teammate("durian-dev", "Durian orchards.", "skills: []\n");
         let response = f.search(&SearchRequest::new(&ticket_query(TICKET)));
@@ -634,7 +633,7 @@ mod tests {
     fn stack_fixture() -> Fixture {
         let f = Fixture::new();
         for id in ["mango-a", "mango-b", "mango-c"] {
-            f.skill(id, "Mango work.", None);
+            f.skill(id, "Mango work.", "general");
         }
         f.teammate(
             "stack-dev",
@@ -658,7 +657,7 @@ mod tests {
 
     fn phase_fixture() -> Fixture {
         let f = Fixture::new();
-        f.skill("lime-juice", "Squeeze lime juice.", None);
+        f.skill("lime-juice", "Squeeze lime juice.", "general");
         for (name, front) in [
             ("builder", "phase: implementation\n"),
             ("checker", "phase: validation\n"),
@@ -723,9 +722,9 @@ mod tests {
 
     fn category_fixture() -> Fixture {
         let f = Fixture::new();
-        f.skill("kumquat-x", "Slice papaya fruit.", Some("audio"));
-        f.skill("guava-x", "Slice papaya fruit.", None);
-        f.skill("loquat-x", "Slice papaya fruit.", Some("general"));
+        f.skill("kumquat-x", "Slice papaya fruit.", "audio");
+        f.skill("guava-x", "Slice papaya fruit.", "general");
+        f.skill("loquat-x", "Slice papaya fruit.", "general");
         f
     }
 
@@ -759,11 +758,11 @@ mod tests {
     #[test]
     fn fu_b11_an_explicit_category_wins_over_the_id_prefix() {
         let f = Fixture::new();
-        f.skill("melon-a", "Cut the rind.", Some("general"));
+        f.skill("melon-a", "Cut the rind.", "general");
         for id in ["melon-b", "melon-c", "melon-d"] {
-            f.skill(id, "Cut the rind.", None);
+            f.skill(id, "Cut the rind.", "audio");
         }
-        f.skill("grape-e", "Cut the rind.", None);
+        f.skill("grape-e", "Cut the rind.", "general");
         let response = f.search(&SearchRequest::new("cut rind"));
         let plain = skill_score(&response, "grape-e");
         assert!(plain > 0.0, "{response:?}");
@@ -775,7 +774,7 @@ mod tests {
     #[test]
     fn fu_b13_a_project_leaves_out_a_teammate_its_offer_globs_miss() {
         let f = Fixture::new();
-        f.skill("plum-jam", "Cook plum jam.", None);
+        f.skill("plum-jam", "Cook plum jam.", "general");
         f.teammate(
             "engine-dev",
             "Plum jam.",

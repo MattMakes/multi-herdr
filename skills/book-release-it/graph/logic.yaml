@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-release-it
 source_digest: "sha256:ce11ee9902eff19bf6f474109c3c2a15a2595acb4059d08aa662c81114370000"
 kind: reference
+category: backend
 intent: >-
   Review or plan a networked service for production resilience: score 8
   checks, audit each remote dependency, map outage symptoms to failure

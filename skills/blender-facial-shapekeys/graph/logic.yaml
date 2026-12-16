@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-facial-shapekeys
 source_digest: "sha256:2079bd3f626b910ab6cda79a84db1f80989dba628bd6f5203cf308d6c13646df"
 kind: procedure
+category: blender
 intent: >-
   Build a facial shape-key rig in Blender: create ARKit 52 or viseme keys,
   sculpt them, split symmetric keys into Left/Right, mirror keys, report

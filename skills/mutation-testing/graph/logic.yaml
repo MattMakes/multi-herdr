@@ -2,6 +2,7 @@ schema_version: 1
 skill: mutation-testing
 source_digest: "sha256:4302b8eee3fbba724374fd696c81c34c7aa0ccc8c44f191c18316e77d64f5b40"
 kind: procedure
+category: general
 intent: >-
   Prove that a test can fail: apply 1 small deliberate fault (a mutation) to
   production code, see the new test fail at an assertion about the changed

@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-gameplay-cameras
 source_digest: "sha256:c80686de03a185f27da7da7494a2809f6761cc618d2b9d23810712ae5ec451ae"
 kind: reference
+category: unreal
 intent: >-
   Write and fix Unreal Engine 5.8 camera code on 2 stacks: the classic stack
   (APlayerCameraManager, spring arm, view targets, modifiers, shakes, cine

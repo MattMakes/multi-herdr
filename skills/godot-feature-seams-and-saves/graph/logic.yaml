@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-feature-seams-and-saves
 source_digest: "sha256:1febacb61d2df68d4ebfc952ced64ed45a81bfaad679298a57985c08666e1113"
 kind: procedure
+category: godot
 intent: >-
   Add content, variants and whole modes to a Godot game through tested data
   seams and off-by-default flags, and keep saves and settings safe across

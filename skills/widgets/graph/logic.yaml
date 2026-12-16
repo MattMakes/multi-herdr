@@ -2,6 +2,7 @@ schema_version: 1
 skill: widgets
 source_digest: "sha256:b481fa96495cd3023e24ed714ee01f0bf06ea53a82597a63d4807030f04dd87c"
 kind: reference
+category: apple
 intent: >-
   Write and review SwiftUI WidgetKit code for Home Screen, Lock Screen,
   StandBy, watch, Control Center, Live Activity and Dynamic Island surfaces.

@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-multiplayer-basics
 source_digest: "sha256:c49a2bc104be50fd57301d9005545426306e3a7529ce634ce95faafa41922c0b"
 kind: reference
+category: godot
 intent: >-
   Reference for high-level multiplayer in Godot 4.3+: the MultiplayerAPI
   client-server model, ENetMultiplayerPeer setup, WebSocketMultiplayerPeer

@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-manim
 source_digest: "sha256:b81acca644422848a0d29ee6310f679df82e8f66f87a03eb4c616ee2e6286fe6"
 kind: procedure
+category: video
 intent: >-
   Animate a mathematics, algorithm, formula, graph or geometry scene with
   Manim Community and deliver it as a frame-exact plate for the film

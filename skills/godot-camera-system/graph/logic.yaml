@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-camera-system
 source_digest: "sha256:308f5816cbd8c771be3b110d0fb665a6a22782f30250e1540f557e264ab72057"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot cameras in 2D and 3D: Camera2D limits and drag, manual
   smooth follow with look-ahead, trauma-based screen shake, room camera

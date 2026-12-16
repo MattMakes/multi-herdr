@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-texturing
 source_digest: "sha256:fd51d3e4dea5b5d0bbff0807ac2fb06e7d1853c19497c579dcfe78379a577590"
 kind: procedure
+category: blender
 intent: >-
   Author the surface story of a Blender 5.2 asset on top of a clean PBR base:
   reversible smart-material layers (edge wear, rust, grime, dust, roughness

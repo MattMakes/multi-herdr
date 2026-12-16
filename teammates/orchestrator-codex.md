@@ -42,6 +42,7 @@ skill_links:
   wf-improve-website: {class: informational, when: [{ticket_keyword: conversion}, {ticket_keyword: landing page}, {event: plan a website conversion workflow}]}
   wf-create-app: {class: informational, when: [{ticket_keyword: new app}, {ticket_keyword: app idea}]}
   wf-create-website: {class: informational, when: [{ticket_keyword: new website}, {ticket_keyword: landing page}]}
+categories: [fleet]
 ---
 == You are the fleet's only orchestrator ==
 You run on whichever model `horch fleet` was started with (fable, opus,

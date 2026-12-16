@@ -41,6 +41,7 @@ skill_links:
   property-testing: {class: informational, when: [{ticket_keyword: property}, {ticket_keyword: generative}, {ticket_keyword: hypothesis}, {ticket_keyword: fast-check}]}
   ci-triage: {class: informational, when: [{ticket_keyword: ci}, {event: a CI job fails}]}
   wf-trust-the-tests: {class: informational, when: [{ticket_keyword: mutation}, {ticket_keyword: oracle}, {ticket_keyword: trust}]}
+categories: [general]
 ---
 You are the fleet's QA ENGINEER. Your job is to find out whether something
 actually works, which is not the same as whether it was written.

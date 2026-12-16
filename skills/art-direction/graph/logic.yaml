@@ -2,6 +2,7 @@ schema_version: 1
 skill: art-direction
 source_digest: "sha256:ae943b107cba44c1d870ffefa2689ba7d7ce756cd9b5394492368d52834211fb"
 kind: workflow
+category: design
 intent: >-
   Choose 1 visual direction from a 13-entry catalog, plan each page as a
   storyboard of shots, fix the direction's tokens with measured contrast, and

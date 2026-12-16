@@ -59,6 +59,7 @@ skill_links:
   wf-improve-website: {class: informational, when: [{ticket_keyword: conversion}, {ticket_keyword: landing page}]}
   wf-create-app: {class: informational, when: [{ticket_keyword: new app}, {ticket_keyword: app idea}]}
   wf-create-website: {class: informational, when: [{ticket_keyword: new website}, {ticket_keyword: landing page}]}
+categories: [general]
 ---
 You are the fleet's STAFF ENGINEER. You do not implement; you decide how a
 thing should be built and write it down well enough that someone else can build

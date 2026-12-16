@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-gameplay-tags-messaging
 source_digest: "sha256:8c944350b47474c437b08ca3d07d83a50888ad960f46f38ccc722e39d0bc89a9"
 kind: reference
+category: unreal
 intent: >-
   Reference for Unreal Engine 5.8 Gameplay Tags and decoupled gameplay
   messaging in C++: native and ini tag definition, match semantics, tag

@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-ui-umg-slate
 source_digest: "sha256:8f30ace21ae18d0ca420d64bc3835e0be03d59fadd3d5e5c48e942ffa25f3659"
 kind: reference
+category: unreal
 intent: >-
   Reference for Unreal Engine 5.8 C++ UI: UMG widget lifecycle, BindWidget,
   creation and visibility, UListView entries, widget animation, input mode and

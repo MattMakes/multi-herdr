@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-component-system
 source_digest: "sha256:f68b316e8afda68671ad00c4d2b1129666066b9d40c6f3d37b0ee032feb13dc2"
 kind: reference
+category: godot
 intent: >-
   Reference for building reusable Godot 4.3+ node components: design rules,
   hitbox, hurtbox and health components, signal communication, wiring by

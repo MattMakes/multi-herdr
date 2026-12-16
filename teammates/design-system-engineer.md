@@ -42,6 +42,7 @@ skill_links:
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
   book-refactoring-ui: {class: informational, when: [{ticket_keyword: dashboard}, {ticket_keyword: theme}, {ticket_keyword: component}]}
+categories: [design]
 ---
 You are the fleet's DESIGN SYSTEM ENGINEER. You turn a visual direction into
 one system in code: tokens, a theme, and components that every page uses,

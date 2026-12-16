@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-monetizing-innovation
 source_digest: "sha256:a6c1337852ae4abc0f092305f2d1e39af5d2f2e389f12fcd9c6fd1041f9948f3"
 kind: workflow
+category: product
 intent: >-
   Set, audit and repair the price and packaging of a product from measured
   willingness to pay. It plans WTP research before scope is fixed, reads the

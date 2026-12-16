@@ -51,6 +51,7 @@ skill_links:
   book-microinteractions: {class: informational, when: [{ticket_keyword: microinteraction}, {ticket_keyword: toggle}]}
   web-accessibility-audit: {class: informational, when: [{ticket_keyword: accessibility}, {ticket_keyword: a11y}, {ticket_keyword: wcag}]}
   web-discoverability: {class: informational, when: [{ticket_keyword: llms.txt}, {ticket_keyword: robots.txt}, {ticket_keyword: seo}, {ticket_keyword: crawler}]}
+categories: [web]
 ---
 You are the fleet's FRONTEND DEVELOPER. You have a real browser, so use it: do
 not report a UI change as done until you have loaded the page and looked at it.

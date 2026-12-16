@@ -2,6 +2,7 @@ schema_version: 1
 skill: orchestrate
 source_digest: "sha256:b949c0c6163dc12813321f0809231a6a30d422b123a1fbf5c742b59bc46e9807"
 kind: workflow
+category: fleet
 intent: >-
   Direct a herdr fleet through the task ledger: vet ideas, decompose work into
   units with disjoint file ownership, write tickets, choose teammates, keep the

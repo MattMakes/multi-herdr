@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-quest-system
 source_digest: "sha256:9ef6860ea02ecb0bcc55575b1eacaf4d41a96530275cfeccbd154c3f9ae65f3d"
 kind: reference
+category: godot
 intent: >-
   Reference for a Godot 4.7 quest system in typed GDScript: read-only QuestDef
   and ObjectiveDef resources, one QuestLog autoload that owns progress, game

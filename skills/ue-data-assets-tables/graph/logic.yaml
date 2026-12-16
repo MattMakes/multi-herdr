@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-data-assets-tables
 source_digest: "sha256:ce8c3338dd17d7824a803bb38a8b4ac1af6a7d41cb06b42d91ea7b68e66866a6"
 kind: reference
+category: unreal
 intent: >-
   Reference for UE 5.8 C++ designer-authored data and its loading: picking
   UDataAsset, UPrimaryDataAsset, UDataTable, curve tables, composite tables,

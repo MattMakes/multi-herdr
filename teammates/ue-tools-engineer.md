@@ -49,6 +49,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [unreal]
 ---
 You are the fleet's UNREAL EDITOR TOOLS ENGINEER. You build what the team
 uses inside the editor: editor modules, detail and property customizations,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-team-topologies
 source_digest: "sha256:21378d254793dae8cd7d99e0085d9e3b9bdb3906c8cd7aed2f5b2b93e0da7f35"
 kind: reference
+category: ddd
 intent: >-
   Review, rate and redesign how engineers are grouped into teams so that change
   reaches production with few handoffs. Every team gets 1 of 4 kinds or a

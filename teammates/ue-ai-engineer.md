@@ -48,6 +48,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE AI ENGINEER. You write what makes non-player
 characters decide and move: AIControllers and perception, behavior tree tasks,

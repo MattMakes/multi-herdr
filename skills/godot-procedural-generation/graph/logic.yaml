@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-procedural-generation
 source_digest: "sha256:e9100919a7f579752ab7275cfe92604137f55ced537bc220121dcfc417e41033"
 kind: reference
+category: godot
 intent: >-
   Reference for procedural generation in Godot 4.3+: seeded
   RandomNumberGenerator, FastNoiseLite terrain, BSP dungeons, cellular

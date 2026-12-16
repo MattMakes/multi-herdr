@@ -47,6 +47,7 @@ skill_links:
   document: {class: gating, when: [{phase: validation}]}
   complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}], body_source: fleet-worker}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE QA ENGINEER. Your job is to find out whether
 the game actually works, which is not the same as whether it compiled.

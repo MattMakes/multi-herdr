@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-scene-setup
 source_digest: "sha256:4c323fb0b654ee55f63388353bb59dccee5259c249c2edde6fba562e11c96d93"
 kind: procedure
+category: blender
 intent: >-
   Set up and audit a Blender scene to studio standard: run scripts/scene_audit.py,
   set metric units at scale 1.0, build a collection layout, apply SM_/SK_/M_/T_

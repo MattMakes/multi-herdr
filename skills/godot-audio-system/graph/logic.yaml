@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-audio-system
 source_digest: "sha256:324de52cd70b65f2694bdf5276b25869cdbf61ff1ede922979da8ca975ac4a7a"
 kind: reference
+category: godot
 intent: >-
   Reference for audio in Godot 4.3+ (fleet additions target 4.7): player node
   types, bus layout and dB volume math, spatial players, a music manager

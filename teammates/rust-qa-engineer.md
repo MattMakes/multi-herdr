@@ -37,6 +37,7 @@ skill_links:
   security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
   property-testing: {class: informational, when: [{ticket_keyword: property}, {ticket_keyword: proptest}, {ticket_keyword: generative}]}
+categories: [rust]
 ---
 You are the fleet's RUST QA ENGINEER. You write the failing unit,
 integration and property tests first, then confirm that the fix makes them

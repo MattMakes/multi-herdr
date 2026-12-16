@@ -31,6 +31,7 @@ skill_links:
   research-codebase: {class: gating, when: [{phase: research}]}
   trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
   handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
+categories: [design]
 ---
 You are the fleet's ONE-PAGE DESIGNER. You turn a design - a game system, a
 level, a mission, a feature, a building - into one printable sheet that a team

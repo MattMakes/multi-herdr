@@ -2,6 +2,7 @@ schema_version: 1
 skill: safe-swap
 source_digest: "sha256:3acc6f9ca78dd69b5c6486789d56c792231050907ce32d54fb25cd7d7fca0edc"
 kind: procedure
+category: general
 intent: >-
   Make the change itself in legacy code while the characterization tests stay
   green and unchanged: gate on the 3 inputs, choose the mode (add next to old

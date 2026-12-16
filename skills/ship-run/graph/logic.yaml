@@ -2,6 +2,7 @@ schema_version: 1
 skill: ship-run
 source_digest: "sha256:cc63019cd5532a4219f0758777143870411a15544a78b77ae5a3044b7ef7ef6b"
 kind: procedure
+category: fleet
 intent: >-
   End a fleet run: confirm that the run is settled, gate the run-branch tip,
   push the branch (LFS objects first when an LFS rule exists), find or make the

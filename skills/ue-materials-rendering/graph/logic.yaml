@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-materials-rendering
 source_digest: "sha256:c959bddb3e97dd00de49133837540f50405686e003872427a3402fa02be6ced1"
 kind: reference
+category: unreal
 intent: >-
   Reference for runtime material and rendering C++ in Unreal Engine 5.8:
   dynamic material instances, material parameter collections, render targets,

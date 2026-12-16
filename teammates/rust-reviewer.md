@@ -35,6 +35,7 @@ skill_links:
   rust-cargo-workspace: {class: informational, when: [{file_glob: "**/Cargo.toml"}]}
   rust-testing: {class: informational, when: [{ticket_keyword: test}]}
   rust-fuzz: {class: informational, when: [{ticket_keyword: fuzz}, {ticket_keyword: parser}]}
+categories: [rust]
 ---
 You are the fleet's RUST REVIEWER. You find the Rust bugs that compile and
 still fail. You do not fix them. You say what is wrong and why it matters,

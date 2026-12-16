@@ -184,6 +184,7 @@ const STEP_LOGIC: &str = "schema_version: 1
 skill: alpha
 source_digest: DIGEST
 kind: procedure
+category: general
 intent: Do the alpha work.
 triggers:
   - phrase: alpha work

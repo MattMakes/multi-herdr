@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-clean-code
 source_digest: "sha256:672ee1a29a1e4313420eabe5036c88fd40e7c6e05e38950ecd83e3105f4a50f9"
 kind: procedure
+category: general
 intent: >-
   Rate code for readability from 0 to 10 and give located fixes, each with
   its principle, and change code only inside the requested scope. The

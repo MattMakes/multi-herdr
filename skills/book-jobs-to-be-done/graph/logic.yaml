@@ -2,6 +2,7 @@ schema_version: 1
 skill: book-jobs-to-be-done
 source_digest: "sha256:177bae874ca60cf1ee24bc516c038b10f7785395d012a816452d08b96cc54b81"
 kind: workflow
+category: product
 intent: >-
   Find the progress a customer wants in a given circumstance, write it as a
   solution-free job statement with functional, emotional and social rows, and

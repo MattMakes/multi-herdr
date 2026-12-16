@@ -2,6 +2,7 @@ schema_version: 1
 skill: swift-code-audit
 source_digest: "sha256:d6a8a6bf190d891f61919f3d4862639ec1f3ebf6b605d3f3913e09dc274846f6"
 kind: procedure
+category: apple
 intent: >-
   Audit an iOS or macOS Swift codebase without changing code: scope it, capture
   compiler warnings, run 3 passes (concurrency and API modernity; dead code,

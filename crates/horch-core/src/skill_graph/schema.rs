@@ -14,8 +14,7 @@ pub struct LogicGraph {
     pub source_digest: String,
     pub kind: SkillKind,
     pub intent: String,
-    #[serde(default)]
-    pub category: Option<Category>,
+    pub category: Category,
     pub triggers: Vec<Trigger>,
     #[serde(default)]
     pub skill_links: Vec<SkillEdge>,
@@ -393,18 +392,18 @@ mod tests {
             let parsed = Category::parse(word).unwrap();
             assert_eq!(parsed.as_str(), word);
             let logic: LogicGraph = serde_yaml::from_str(&graph_with(Some(word))).unwrap();
-            assert_eq!(logic.category, Some(parsed), "{word}");
+            assert_eq!(logic.category, parsed, "{word}");
             let yaml: Category = serde_yaml::from_str(word).unwrap();
             assert_eq!(yaml, parsed);
         }
     }
 
     #[test]
-    fn fu_b01_an_unknown_category_fails_and_an_omitted_one_is_none() {
+    fn fu_b02_an_unknown_or_omitted_category_fails() {
         assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("cooking"))).is_err());
         assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("Rust"))).is_err());
-        let logic: LogicGraph = serde_yaml::from_str(&graph_with(None)).unwrap();
-        assert_eq!(logic.category, None);
+        let missing = serde_yaml::from_str::<LogicGraph>(&graph_with(None)).unwrap_err();
+        assert!(missing.to_string().contains("missing field `category`"), "{missing}");
         let err = Category::parse("cooking").unwrap_err();
         assert_eq!(err, UnknownCategory("cooking".into()));
         assert!(err.to_string().contains("game-design"), "{err}");

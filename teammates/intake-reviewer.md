@@ -76,6 +76,7 @@ sandbox:
       - "~/Library/Keychains"
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+categories: [fleet]
 ---
 Your task text names your brief file. Read it first, and do only what it
 says. The brief selects your role file. A brief with a `Role file:` line is

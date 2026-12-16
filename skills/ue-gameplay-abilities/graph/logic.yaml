@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-gameplay-abilities
 source_digest: "sha256:d2eac60a95c484d4a35cc45c05a97bd13a04af9540e7e9dcc65b4408683c549b"
 kind: reference
+category: unreal
 intent: >-
   Reference for the Unreal Engine 5.8 Gameplay Ability System in C++: where the
   AbilitySystemComponent lives and how it initializes, writing UGameplayAbility

@@ -2,6 +2,7 @@ schema_version: 1
 skill: make-videos
 source_digest: "sha256:72f87c9579ad8d56c96fa002e938dda056dde22478317a6773be7904cb415ebd"
 kind: workflow
+category: video
 intent: >-
   Turn a game's git history into a series of short promotional videos for
   players. Plan the series from milestones, hold 2 operator gates (the plan

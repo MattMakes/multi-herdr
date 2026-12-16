@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-mass-entity
 source_digest: "sha256:09d8ed02d8d5ab500ae61c8513cda03d00d3111ca5494fb54644757e36b910a5"
 kind: reference
+category: unreal
 intent: >-
   Reference for Mass Entity ECS code in Unreal Engine 5.8 C++: modules and
   Build.cs, fragments, tags and archetypes, FMassEntityManager, processors,

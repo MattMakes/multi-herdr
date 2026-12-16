@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-capture
 source_digest: "sha256:8673c60a0c38be17f7682d08a2207ee3a41c5d29f8b292b0bbc35172642eeb4a"
 kind: procedure
+category: video
 intent: >-
   Record the capture scenes of a video project's timeline.json as plates that
   are the same on every run. Write a take script, run the CDP harness

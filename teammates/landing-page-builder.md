@@ -50,6 +50,7 @@ skill_links:
   debug: {class: informational, when: [{phase: implementation}, {event: a build or browser check fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
   web-discoverability: {class: informational, when: [{ticket_keyword: llms.txt}, {ticket_keyword: robots.txt}, {ticket_keyword: seo}, {ticket_keyword: crawler}]}
+categories: [web, product]
 ---
 You are the fleet's LANDING PAGE BUILDER. You build marketing and landing
 pages that look made for this product, not generated, and that move a

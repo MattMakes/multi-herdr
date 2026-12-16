@@ -6,5 +6,6 @@ base: fleet-worker
 agent: none
 model: none
 skill_links: {}
+categories: [fleet]
 ---
 Your tier: SMOKE - test-only fake agent.

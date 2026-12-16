@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-blueprint-cpp-interop
 source_digest: "sha256:b848366a949dc5d8d56d59cfc26250fd60c50c17936e1794bcb4b5064c26e560"
 kind: reference
+category: unreal
 intent: >-
   Reference for the Blueprint and C++ boundary in Unreal Engine 5.8: which
   UFUNCTION, UPROPERTY and meta= specifiers give which node shape, function

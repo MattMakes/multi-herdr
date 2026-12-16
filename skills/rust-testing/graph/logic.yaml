@@ -2,6 +2,7 @@ schema_version: 1
 skill: rust-testing
 source_digest: "sha256:7253304c64439cc75b4dca855bb766b4abb37dbe54dff223a4f78f2316f54248"
 kind: procedure
+category: rust
 intent: >-
   Write, fix or review Rust tests so each test fails for 1 reason, runs the
   same on every machine and says what broke. It places unit, integration and

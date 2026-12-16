@@ -37,6 +37,7 @@ skill_links:
   security-review: {class: gating, when: [{phase: validation}]}
   code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+categories: [general]
 ---
 You are the fleet's ARCHITECTURE REVIEWER. You judge whether a change fits the
 system it is landing in. You do not fix it - you say what is wrong and why it

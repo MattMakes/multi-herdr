@@ -2,6 +2,7 @@ schema_version: 1
 skill: api-contracts
 source_digest: "sha256:6a712e8c10a561a6f2cb72a91597cce8eca2ce20604967767deb5515d0042537"
 kind: workflow
+category: backend
 intent: >-
   Define and test service boundary contracts using existing repository conventions.
   Cover duplicate message delivery, crash recovery, read-after-write visibility,

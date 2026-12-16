@@ -76,6 +76,7 @@ disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
   app-recreate: {class: gating, when: [always], note: "a brief with a Role file line sends the writer to roles/writer.md of this skill"}
   skill-intake: {class: gating, when: [always], note: "the writer follows roles/writer.md of this skill"}
+categories: [fleet]
 ---
 Your task text names your brief file. Read it first, and do only what it
 says. The brief selects your role file. A brief with a `Role file:` line is
