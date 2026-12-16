@@ -47,11 +47,12 @@ fn trf_02_template_example_ticket_has_the_c1_field_block() {
     let ticket = fenced_after(&template(), "== Example ticket ==");
     let mut lines = ticket.lines().filter(|l| !l.trim().is_empty());
     assert!(lines.next().unwrap().starts_with("# 01: "));
-    let block: Vec<&str> = lines.take(7).collect();
+    let block: Vec<&str> = lines.take(8).collect();
     let want = [
         "<!-- horch-ticket: 1 -->",
         "**Persona:**",
         "**Kind:**",
+        "**Category:**",
         "**Review:**",
         "**Check:**",
         "**Skills:**",
@@ -64,6 +65,7 @@ fn trf_02_template_example_ticket_has_the_c1_field_block() {
     let facts = map::ticket_facts(&ticket);
     assert!(facts.primary.is_some(), "no primary persona");
     assert!(facts.fallback.is_some(), "no fallback persona");
+    assert!(facts.category.is_some(), "no known Category");
     assert!(facts.check.is_some(), "no Check command");
     assert!(!facts.skills.is_empty(), "no Skills ids");
     assert!(!facts.own.is_empty(), "no Own paths");

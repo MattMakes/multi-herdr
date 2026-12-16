@@ -126,6 +126,9 @@ per line, in this order. Values in backticks are literal.
   The primary is required. Pick teammates from the roster (horch list).
   Parallel is no only when the ticket must not run beside another ticket.
 - **Kind:** feature|quality|refactor|security|docs|report
+- **Category:** godot|unreal|blender|apple|video|ddd|rust|backend|web|design|art|game-design|audio|product|fleet|general
+  Always write it. Pick the 1 area of the ticket's work. add-map refuses
+  any other word.
 - **Review:** none|light|full. Omit it to take the Kind default: feature,
   docs and report get none; quality, refactor and security get full.
 - **Check:** `<command>`: the command that proves this ticket, for example
@@ -152,6 +155,7 @@ has requirement ids), Steps, Done when.
 <!-- horch-ticket: 1 -->
 **Persona:** primary `backend-developer`, fallback `opus` · **Parallel:** yes
 **Kind:** feature
+**Category:** backend
 **Review:** light
 **Check:** `cargo test -p app-core -- retry_limit`
 **Skills:** `tdd`
