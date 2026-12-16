@@ -1050,7 +1050,6 @@ mod tests {
 
     use super::*;
     use crate::taskledger::model::Actor;
-    use crate::taskledger::outbox;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::{self, NewTask};
     use crate::taskledger::workers::NewWorker;
@@ -1790,6 +1789,7 @@ mod reconcile_tests {
 
     use super::*;
     use crate::taskledger::model::Actor;
+    use crate::taskledger::outbox;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::NewTask;
     use crate::taskledger::workers::NewWorker;
