@@ -37,7 +37,7 @@
     {
       "description": "Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail.",
       "name": "document",
-      "skill_file_bytes": 2989
+      "skill_file_bytes": 4633
     },
     {
       "description": "Load before your first edit for a plan or ticket with numbered steps, and when you resume PRIOR WORK or half-done tasks. Skip it and you build on an unverified checkmark or miss a step.",
@@ -67,7 +67,7 @@
     {
       "description": "Use for an authorized security audit or focused review of trust boundaries, credentials, parsing, and dependencies.",
       "name": "security-review",
-      "skill_file_bytes": 4099
+      "skill_file_bytes": 5980
     },
     {
       "description": "Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy.",
@@ -77,7 +77,7 @@
     {
       "description": "Use when adding or changing behavior that needs a regression test, before implementing the change.",
       "name": "tdd",
-      "skill_file_bytes": 3030
+      "skill_file_bytes": 2996
     },
     {
       "description": "Use when tracing an endpoint, function, event, job, or comparing behavior across old and new implementations.",
