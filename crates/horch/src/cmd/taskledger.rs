@@ -1217,11 +1217,10 @@ impl<'a> Stopper<'a> {
 fn stop_holders(store: &mut Store, holders: &[String], reason: &str, s: &Stopper) -> Result<()> {
     print_stopped(stop::stop_cancelled(
         store, holders, reason, s.panes, s.procs, &s.opts,
-    ))?;
-    Ok(())
+    ))
 }
 
-fn print_stopped(stops: stop::Stopped) -> Result<ExitCode> {
+fn print_stopped(stops: stop::Stopped) -> Result<()> {
     for (w, r) in stops {
         match r {
             Ok(report) => print_stop(&report, false)?,
@@ -1230,7 +1229,7 @@ fn print_stopped(stops: stop::Stopped) -> Result<ExitCode> {
             ),
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(())
 }
 
 fn print_waiting(task: &str, waiting: &[tasks::Task]) {
@@ -1777,7 +1776,8 @@ fn hold_cmd(
         "{t} is held. Release it with horch ledger requeue {t} \"<reason>\".",
         t = t.short()
     ));
-    print_stopped(stops)
+    print_stopped(stops)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn reap_cmd(
