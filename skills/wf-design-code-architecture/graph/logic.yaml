@@ -10,7 +10,7 @@ intent: >-
   module depth, failure handling, a thin end-to-end slice and the release 1
   scope. Each document is written only after the requester approves its exact
   text. As a fleet workflow, references/workflow.md turns the same work into
-  8 ledger phases through horch workflow plan.
+  10 ledger phases through horch workflow plan.
 triggers:
   - phrase: "plan the architecture of a new app"
     when: "the task asks how an app that is not built yet should be structured"
@@ -62,23 +62,23 @@ skill_links:
     reason: "ddd-decompose splits the business model into the contexts that stage 2 records."
   - type: composes_with
     target: system-design
-    when: ["stage 3 or phase 03 sizes the system"]
+    when: ["stage 3 or phase 04 sizes the system"]
     reason: "system-design gives the sizing method behind the capacity numbers."
   - type: composes_with
     target: schema-design-relational
-    when: ["stage 4 or phase 04 picks a relational store"]
+    when: ["stage 4 or phase 05 picks a relational store"]
     reason: "schema-design-relational shapes the tables of the chosen store."
   - type: composes_with
     target: codebase-design
-    when: ["stage 5 or phase 05 shapes deep modules"]
+    when: ["stage 5 or phase 06 shapes deep modules"]
     reason: "codebase-design shapes the deep modules that stage 5 proposes."
   - type: composes_with
     target: create-plan
-    when: ["stage 7 or phase 07 defines the thin slice"]
+    when: ["stage 7 or phase 08 defines the thin slice"]
     reason: "create-plan turns the thin slice into a build plan."
   - type: composes_with
     target: product-requirements
-    when: ["stage 8 or phase 08 cuts release 1 scope"]
+    when: ["stage 8 or phase 09 cuts release 1 scope"]
     reason: "product-requirements fixes the scope that the release 1 cut keeps."
 scenes:
   - id: prepare

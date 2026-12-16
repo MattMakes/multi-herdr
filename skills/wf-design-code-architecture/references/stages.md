@@ -87,7 +87,10 @@ Method:
 2. Peak load: use a measured or expected peak when one exists. Without
    one, take the average multiplied by 2 at the low end and by 5 at the
    high end, and mark it as an unsourced estimate.
-3. Storage per year: `records per day x bytes per record x days kept`.
+3. Retained raw data: `records per day x bytes per record x days kept`.
+   Raw data written per year: `records per day x bytes per record x 365`.
+   Both leave out indexes, replicas, backups and logs; say so next to the
+   figures.
 4. Name the first resource that will run out (usually the database
    connection count or a slow query), and at what load.
 5. List scaling tools not needed yet: caching, read replicas, sharding,
@@ -119,9 +122,12 @@ Method:
    example read committed for PostgreSQL, repeatable read for MySQL InnoDB).
    Do not assume serializable.
 4. Find every read-then-write path where 2 concurrent requests can break a
-   rule (2 bookings for the same slot). Give each 1 fix: a row lock
-   (`SELECT ... FOR UPDATE`), a unique constraint, or a serializable
-   transaction with retry.
+   rule (2 bookings for the same slot). Give each 1 fix that works when
+   the row to protect does not exist yet: a unique constraint on the
+   duplicate key (slot), a lock on an existing shared row (the slot or its
+   resource, `SELECT ... FOR UPDATE`), or a serializable transaction with
+   retry where the database supports it. A row lock alone cannot stop 2
+   inserts of a new row.
 
 Decisions:
 
@@ -167,8 +173,12 @@ Method:
 3. Retries use exponential backoff with random jitter and a retry limit.
    Retry only operations that are safe to repeat.
 4. Page every list endpoint, with a maximum page size.
-5. Specify a deep health check (it checks the database and critical
-   dependencies, not only that the process is up).
+5. Specify separate health checks: a liveness check that reports only
+   whether the process itself works, a readiness check (where the platform
+   routes traffic by it) that says whether the process can serve now, and
+   dependency diagnostics with a time limit that report the database and
+   critical dependencies. A dependency outage never fails liveness, so it
+   cannot restart healthy processes.
 6. Specify metrics per endpoint and per dependency: rate, errors, duration.
 7. Release practice: schema changes in expand-then-contract steps, feature
    flags for risky features, and a written rollback path.
@@ -181,8 +191,8 @@ counts. Log them as postponed with a trigger.
 
 Output: create `docs/RELIABILITY.md` with the dependency table (dependency,
 connect timeout, read timeout, breaker, pool, retry rule, degraded
-behaviour), resource findings (pools, limits), the health check and metric
-list, and the release practice.
+behaviour), resource findings (pools, limits), the liveness, readiness and
+dependency checks, the metric list, and the release practice.
 
 ## Stage 7: Thin end-to-end slice and team habits
 
@@ -192,7 +202,9 @@ Method:
 
 1. Choose 1 thin, real request path that crosses every ring: from the web
    adapter through a use case and the entities to the database and back.
-2. That path is the first full-stack test and the first CI check.
+2. Design that path as the first full-stack test and the first CI check:
+   name the test, its steps and the CI job. Building them is later
+   implementation work, outside this plan.
 3. Put every vendor behind an interface that the project owns, with a fake
    for tests.
 

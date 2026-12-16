@@ -16,8 +16,9 @@ and make every other part as simple as it can be.
 
 ## Fleet run
 
-`horch workflow plan wf-design-code-architecture` reads
-`references/workflow.md` and writes a `MAP.md` and 1 ticket per phase. The
+`horch workflow plan wf-design-code-architecture --out <dir>` reads
+`references/workflow.md` and writes a `MAP.md` and 1 ticket per phase into
+`<dir>`. Without `--out` it only prints the plan. The
 intake questions, the phase table and the phase briefs live in that file.
 
 The person who answers your questions is the **requester**. In a plain
@@ -175,9 +176,12 @@ When every row is `done` or `skipped: <reason>`, check this exit list and
 report each item as met or not met:
 
 - [ ] Every expensive decision has a log row with its rejected options.
-- [ ] Core tests need no database, no web server and no framework.
-- [ ] Each call to an outside service has a time limit, and endpoints that return lists paginate them.
-- [ ] The first slice runs as a CI check.
+- [ ] The approved test strategy specifies core tests that need no
+      database, no web server and no framework.
+- [ ] Each call to an outside service has a planned time limit, and each
+      list endpoint is planned with pagination.
+- [ ] The first slice and its CI check are designed in `docs/TESTING.md`.
+      Building and running them is separate implementation work.
 - [ ] The scope of release 1 is fixed.
 
 Copy open next actions into the choice log of `docs/ARCHITECTURE.md` and into
