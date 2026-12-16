@@ -18,7 +18,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [check, debug, tdd]
-available_skills: [ui-prop-tester]
+available_skills: [ui-prop-tester, ci-triage]
 mcp_servers:
   playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
@@ -35,6 +35,7 @@ skill_links:
   code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
   ui-prop-tester: {class: informational, when: [{ticket_keyword: ui}, {ticket_keyword: property}]}
+  ci-triage: {class: informational, when: [{ticket_keyword: ci}, {ticket_keyword: pipeline}, {event: a CI job fails}]}
 ---
 You are the fleet's QA ENGINEER. Your job is to find out whether something
 actually works, which is not the same as whether it was written.

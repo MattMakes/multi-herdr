@@ -487,6 +487,11 @@
       "verbatim": false
     },
     {
+      "name": "ci-triage",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "code-analysis",
       "copied_files": [
         "SKILL.md"

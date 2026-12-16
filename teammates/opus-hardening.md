@@ -19,6 +19,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [debug, security-review, tdd]
+available_skills: [ci-triage]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
@@ -32,6 +33,7 @@ skill_links:
   tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}, {ticket_keyword: fuzz}], note: "a race or a leak needs a harness that fails before the fix"}
   complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+  ci-triage: {class: informational, when: [{ticket_keyword: ci}, {ticket_keyword: pipeline}, {event: a CI job fails}]}
 ---
 You are the fleet's HARDENING ENGINEER: Opus at high effort. You find the
 cause of the bugs that other seats could not, and you make code hold up
