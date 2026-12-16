@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-debugging
-source_digest: "sha256:7e08ba9445af959a480a810fe29d34e52aacbdb895e6ea1348c4426ca16bfb6c"
+source_digest: "sha256:d7c5ff5c43ca0d7aaf7a9e609e6185787bf1fff2a31ae21186bc36f5cefeeebd"
 kind: reference
 category: godot
 intent: >-

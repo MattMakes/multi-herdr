@@ -200,6 +200,9 @@ func _process(delta: float) -> void:
     var direction := Input.get_axis("move_left", "move_right")
     if Input.is_action_just_pressed("jump"):
         _jump()
+
+func _jump() -> void:
+    pass
 ```
 
 Avoid: hard-coded key checks.
@@ -208,6 +211,9 @@ Avoid: hard-coded key checks.
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.keycode == KEY_SPACE:
         _jump()
+
+func _jump() -> void:
+    pass
 ```
 
 **C# — reading input actions:**

@@ -282,8 +282,11 @@ public override void _Process(double delta)
 GDScript compares a new String each frame, and C# allocates a new StringName each frame.
 
 ```gdscript
-if animation_name == "run":
-    pass
+var animation_name: StringName = &"idle"
+
+func _process(_delta: float) -> void:
+    if animation_name == "run":
+        pass
 ```
 
 ```csharp
@@ -295,8 +298,11 @@ if (animationName == "run") { }
 GDScript uses a StringName literal with no allocation, and C# caches the StringName in a static field.
 
 ```gdscript
-if animation_name == &"run":
-    pass
+var animation_name: StringName = &"idle"
+
+func _process(_delta: float) -> void:
+    if animation_name == &"run":
+        pass
 ```
 
 ```csharp
@@ -371,7 +377,7 @@ Each name is in the past tense. The C# delegates also carry the `EventHandler` s
 ```gdscript
 signal health_changed(new_health: int)
 signal enemy_died()
-signal item_collected(item: ItemData)
+signal item_collected(item: Resource)
 ```
 
 ```csharp
@@ -380,7 +386,7 @@ public delegate void HealthChangedEventHandler(int newHealth);
 [Signal]
 public delegate void EnemyDiedEventHandler();
 [Signal]
-public delegate void ItemCollectedEventHandler(ItemData item);
+public delegate void ItemCollectedEventHandler(Resource item);
 ```
 
 #### Bad — present or imperative signal names
@@ -388,7 +394,7 @@ public delegate void ItemCollectedEventHandler(ItemData item);
 ```gdscript
 signal update_health(value: int)
 signal die()
-signal collect_item(item: ItemData)
+signal collect_item(item: Resource)
 ```
 
 ```csharp
@@ -397,7 +403,7 @@ public delegate void UpdateHealthEventHandler(int value);
 [Signal]
 public delegate void DieEventHandler();
 [Signal]
-public delegate void CollectItemEventHandler(ItemData item);
+public delegate void CollectItemEventHandler(Resource item);
 ```
 
 #### Good — the parent connects in `_ready()`

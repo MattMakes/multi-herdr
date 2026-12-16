@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-code-review
-source_digest: "sha256:0b32aa89dfcc3b01c39cbdde2f5aae406e5706dd99125febc8dc3451663baf9f"
+source_digest: "sha256:c68629f31afc1ddfe2c163e78aafa13cb2c4ea3a4e804aeeea0ace5c4264ba1a"
 kind: workflow
 category: godot
 intent: >-

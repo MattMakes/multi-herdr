@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-project-setup
-source_digest: "sha256:236ad7728a321fb1acbd4989bd7071fd38d60ad9d953a832b116477d8d723818"
+source_digest: "sha256:8fcbb87ef0c1fb687df507bf38c9338111242b38a6683adb0d32c940611d8cb3"
 kind: procedure
 category: godot
 intent: >-

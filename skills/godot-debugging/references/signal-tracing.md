@@ -68,9 +68,16 @@ enemy.connect("dead", _on_enemy_dead)   # typo or wrong node type
 Prefer: verify signal exists before connecting, or use typed references.
 
 ```gdscript
-assert("dead" in enemy.get_signal_list().map(func(s): return s["name"]),
-    "Signal 'dead' not found on %s" % enemy.name)
-enemy.dead.connect(_on_enemy_dead)
+extends Node
+
+@export var enemy: Node
+
+func _ready() -> void:
+    assert(enemy.has_signal("dead"), "Signal 'dead' not found on %s" % enemy.name)
+    enemy.connect("dead", _on_enemy_dead)
+
+func _on_enemy_dead() -> void:
+    pass
 ```
 
 Avoid: connecting to a signal that does not exist (typo or wrong node type).
@@ -92,7 +99,7 @@ enemy.Connect(Enemy.SignalName.Dead, new Callable(this, MethodName.OnEnemyDead))
 
 ```gdscript
 # Signal declared with one argument
-signal item_picked_up(item: Item)
+signal item_picked_up(item: Resource)
 ```
 
 Avoid: a receiver with a missing argument causes "Expected 1 arguments" error:
@@ -105,13 +112,13 @@ func _on_item_picked_up() -> void:
 Prefer: signature must match.
 
 ```gdscript
-func _on_item_picked_up(item: Item) -> void:
-    print("picked up: ", item.display_name)
+func _on_item_picked_up(item: Resource) -> void:
+    print("picked up: ", item.resource_name)
 ```
 
 ```csharp
 // Signal declared with one argument
-[Signal] public delegate void ItemPickedUpEventHandler(Item item);
+[Signal] public delegate void ItemPickedUpEventHandler(Resource item);
 ```
 
 Avoid: a receiver with a missing parameter causes an argument count error.
@@ -123,7 +130,7 @@ private void OnItemPickedUp() { GD.Print("picked up something"); }
 Prefer: signature must match the delegate.
 
 ```csharp
-private void OnItemPickedUp(Item item) { GD.Print("picked up: ", item.DisplayName); }
+private void OnItemPickedUp(Resource item) { GD.Print("picked up: ", item.ResourceName); }
 ```
 
 **Signal connected to a freed node**

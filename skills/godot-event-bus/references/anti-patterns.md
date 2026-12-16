@@ -59,10 +59,19 @@ Prefer: each handler does one thing; orchestration lives in one place.
 func _on_player_died() -> void:
     _show_death_screen()
 
-# A dedicated GameManager handles multi-step reactions:
+func _show_death_screen() -> void:
+    pass
+```
+
+A dedicated GameManager handles multi-step reactions:
+
+```gdscript
 func _on_player_died() -> void:
     _save_high_score()
     get_tree().reload_current_scene()
+
+func _save_high_score() -> void:
+    pass
 ```
 
 Avoid: the handler emits another signal, which triggers another handler, and so on. (One handler per class in real code; named apart here so the block compiles as written.)
@@ -101,9 +110,14 @@ func _on_health_changed(current: int, maximum: int) -> void:
 Prefer: update internal state only; let the original emitter own the signal.
 
 ```gdscript
+var _current: int
+
 func _on_health_changed(current: int, maximum: int) -> void:
     _current = current
     _update_display()
+
+func _update_display() -> void:
+    pass
 ```
 
 Avoid: the handler re-emits the very signal it handles: unbounded recursion until the stack overflows. Easier to write in C#, because `+=` gives no hint that the handler and the emitter are the same object.

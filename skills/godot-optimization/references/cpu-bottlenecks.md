@@ -15,15 +15,22 @@ Creating new `Array`, `Dictionary` or `String` values inside `_process` or `_phy
 Avoid: allocates a new Array every frame.
 
 ```gdscript
+extends Node
+
 func _process(_delta: float) -> void:
     var nearby := get_tree().get_nodes_in_group("enemies")  # new Array each call
     for enemy in nearby:
         _check_aggro(enemy)
+
+func _check_aggro(_enemy: Node) -> void:
+    pass
 ```
 
 Prefer: cache the group query result, or use an Area2D overlap list.
 
 ```gdscript
+extends Node
+
 var _enemies: Array[Node] = []
 
 func _ready() -> void:
@@ -41,6 +48,9 @@ func _on_node_removed(node: Node) -> void:
 func _process(_delta: float) -> void:
     for enemy in _enemies:  # no allocation
         _check_aggro(enemy)
+
+func _check_aggro(_enemy: Node) -> void:
+    pass
 ```
 
 **C#:**
@@ -125,6 +135,9 @@ Avoid: String comparison in a hot path.
 func _on_body_entered(body: Node) -> void:
     if body.name == "Player":  # String comparison
         _start_aggro()
+
+func _start_aggro() -> void:
+    pass
 ```
 
 Prefer: StringName literal (&"...") is interned at compile time.
@@ -133,6 +146,9 @@ Prefer: StringName literal (&"...") is interned at compile time.
 func _on_body_entered(body: Node) -> void:
     if body.name == &"Player":  # O(1) hash comparison
         _start_aggro()
+
+func _start_aggro() -> void:
+    pass
 ```
 
 **C#:**

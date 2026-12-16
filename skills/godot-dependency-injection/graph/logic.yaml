@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dependency-injection
-source_digest: "sha256:13419fe7c11b3574ed88966eb00546c0742ac126e3b87709283d293c628a440c"
+source_digest: "sha256:66db2572fefadf46e35f83bf6abf25605affb4477617980e920ae3995a71d015"
 kind: reference
 category: godot
 intent: >-

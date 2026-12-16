@@ -199,6 +199,8 @@ Prefer: only register stable, long-lived services (audio, analytics, save system
 Avoid: crashes if the @export was never set in the editor.
 
 ```gdscript
+@export var audio: Node
+
 func take_damage(amount: int) -> void:
     audio.play_sfx("hurt")   # NullReferenceError if audio was not wired
 ```
