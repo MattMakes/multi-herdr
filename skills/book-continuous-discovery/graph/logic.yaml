@@ -1,0 +1,102 @@
+schema_version: 1
+skill: book-continuous-discovery
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+intent: >-
+  Help a product trio keep a weekly habit of customer interviews and connect
+  each finding to an outcome, the needs under it, candidate solutions and
+  honest assumption tests. It drafts and reviews opportunity solution trees,
+  experience maps, interview plans and one-page summaries, ranks needs, and
+  scores the health of the practice from 3 to 10.
+triggers:
+  - phrase: "start a weekly customer interview cadence"
+    when: "the team wants to begin or keep regular customer conversations"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "draft an opportunity solution tree"
+    when: "the user wants to build or critique an outcome, needs, solutions and tests tree"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "test the riskiest assumptions behind an idea"
+    when: "the user wants to list and test what could make a solution fail"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rate our discovery practice"
+    when: "the user wants a health score of the team's discovery habit"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "map how customers reach their goal today"
+    when: "the user wants a current-state experience map or a mapping workshop"
+    depth: 1
+    source: {file: references/experience-map.md, section: [Before mapping, Layout, Mapping workshop]}
+  - phrase: "rewrite leading interview questions"
+    when: "a draft interview guide asks about the future or pushes an answer"
+    depth: 1
+    source: {file: references/interviews.md, section: Fix weak questions}
+  - phrase: "the choice between needs has stalled"
+    when: "the team cannot pick a focus among needs"
+    depth: 1
+    source: {file: references/prioritization.md, section: [Compare needs in pairs, When the choice stalls]}
+  - phrase: "a stakeholder asks for work outside the current focus"
+    when: "an off-focus request arrives"
+    depth: 1
+    source: {file: references/prioritization.md, section: A request outside the current focus}
+  - phrase: "outcome-based roadmap from discovery"
+    when: "the user wants to tie research to a roadmap or sprint"
+    depth: 1
+    source: {file: references/habits.md, section: Outcome-based roadmap}
+skill_links:
+  - type: composes_with
+    target: book-inspired-product
+    reason: "book-inspired-product covers team shape, roles and stakeholder replies around the weekly discovery rhythm."
+  - type: composes_with
+    target: book-jobs-to-be-done
+    reason: "a job statement and its forces map give the needs level of the tree its customer voice."
+  - type: composes_with
+    target: product-requirements
+    reason: "product-requirements writes requirements for a solution whose assumption tests passed."
+scenes:
+  - id: intake
+    type: ACQUIRE
+    goal: "Match the request and collect the missing context."
+    entry_conditions: ["a discovery question"]
+    exit_conditions: ["the reference is open and the product, outcome and interview count are known or asked for"]
+    steps:
+      - id: match-request
+        when: "a request arrives"
+        do: "Match the request to a row of the table and open that reference before answering."
+        check: "the opened reference is the one the table names"
+        source: {file: SKILL.md, section: Workflow}
+      - id: ask-context
+        when: "the product, the team outcome, the interview count or the participants are unknown"
+        do: "Ask for the missing facts. Do not invent facts about the team."
+        check: "no team fact in the answer is invented"
+        needs: [match-request]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: produce
+    type: ACT
+    goal: "Answer with a concrete artifact."
+    entry_conditions: ["the reference is open"]
+    exit_conditions: ["a score, tree, map, plan, summary or ranked list exists"]
+    steps:
+      - id: build-artifact
+        when: "the reference is open"
+        do: "Produce the artifact the reference describes: a score, a tree, a map, a plan, a summary or a ranked list."
+        check: "the answer holds an artifact, not only general advice"
+        needs: [match-request]
+        source: {file: SKILL.md, section: Workflow}
+  - id: guard
+    type: VERIFY
+    goal: "Check the answer against the guardrails."
+    entry_conditions: ["the artifact exists"]
+    exit_conditions: ["every guardrail holds"]
+    steps:
+      - id: check-guardrails
+        when: "the artifact exists"
+        do: "Check needs in the customer's voice, past-event questions, a written success rule per test, honest tests and the 10-need limit."
+        check: "each guardrail holds or the answer says which one fails and why"
+        needs: [build-artifact]
+        source: {file: SKILL.md, section: Guardrails}
+findings: []

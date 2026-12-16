@@ -1,0 +1,108 @@
+schema_version: 1
+skill: book-inspired-product
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+intent: >-
+  Coach a product organization from dated feature roadmaps to small teams that
+  own outcomes and test ideas with users before building. It scores a team on
+  a 7-row scorecard and drafts opportunity assessments, visions, strategies,
+  principles, OKRs, outcome roadmaps, stakeholder replies and status updates,
+  each tied to facts the user gave.
+triggers:
+  - phrase: "our roadmap is a list of dated features"
+    when: "the user describes a feature factory or a dated feature roadmap"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "how should product discovery run next to delivery"
+    when: "the user asks how to test ideas before engineers build them"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write a product vision, strategy or OKRs"
+    when: "the user wants a direction document"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a stakeholder demands a specific feature"
+    when: "a stakeholder or executive hands over a finished solution"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rank several opportunities"
+    when: "the user must choose between candidate opportunities"
+    depth: 1
+    source: {file: references/opportunities.md, section: [Ranking several opportunities, The one-page assessment]}
+  - phrase: "pick a prototype for value or usability risk"
+    when: "the user wants to test 1 of the 4 risks of an idea"
+    depth: 1
+    source: {file: references/discovery.md, section: [The 4 risks of an idea, Pick a prototype for the risk]}
+  - phrase: "when will it be done"
+    when: "someone asks for a delivery date before discovery is finished"
+    depth: 1
+    source: {file: references/stakeholders.md, section: "\"When will it be done?\""}
+  - phrase: "move the organization to outcome ownership"
+    when: "the user plans a change from output targets to outcome targets"
+    depth: 1
+    source: {file: references/teams.md, section: Moving an organization to outcome ownership}
+  - phrase: "ship a risky release with no way back"
+    when: "a release cannot be rolled back"
+    depth: 1
+    source: {file: references/release-and-examples.md, section: Release practice}
+skill_links:
+  - type: composes_with
+    target: book-continuous-discovery
+    reason: "book-continuous-discovery runs the weekly interview and test rhythm that this skill's discovery advice assumes."
+  - type: composes_with
+    target: book-jobs-to-be-done
+    reason: "a job statement gives an opportunity assessment its customer problem."
+  - type: composes_with
+    target: product-requirements
+    reason: "product-requirements writes the requirement set for an opportunity that discovery validated."
+scenes:
+  - id: intake
+    type: ACQUIRE
+    goal: "Pick the topic and collect the user's facts."
+    entry_conditions: ["a product-organization question"]
+    exit_conditions: ["the topic and its reference file are known"]
+    steps:
+      - id: pick-topic
+        when: "a request arrives"
+        do: "Match the request to the topic map and open only the reference files it needs."
+        check: "each opened file is in the topic map row of the request"
+        source: {file: SKILL.md, section: [Workflow, Topic map]}
+  - id: assess
+    type: REASON
+    goal: "Score the team when it describes its way of working."
+    entry_conditions: ["the user describes the team or asks for a verdict"]
+    exit_conditions: ["the score out of 7, band, failed rows and fixes exist"]
+    steps:
+      - id: run-scorecard
+        when: "the user describes the team's way of working or asks for a verdict"
+        do: "Score the 7 rows. Ask 1 question per row that cannot be judged, or mark it unknown with no point."
+        check: "the report names the score out of 7, the band, each failed row and its fix"
+        needs: [pick-topic]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scorecard.md, section: [Rows and fixes, Bands, How to report]}
+  - id: advise
+    type: ACT
+    goal: "Give advice and drafts tied to the user's facts."
+    entry_conditions: ["the topic is known"]
+    exit_conditions: ["each recommendation names a fact the user gave"]
+    steps:
+      - id: draft-advice
+        when: "the topic is known"
+        do: "Write the advice or the document draft. Tie each recommendation to a fact the user gave. Show failed tests next to passed tests."
+        check: "every recommendation points to a user fact and every example is marked invented"
+        needs: [pick-topic]
+        source: {file: SKILL.md, section: [Workflow, Standing rules]}
+  - id: close
+    type: FINALIZE
+    goal: "End with a next step."
+    entry_conditions: ["the advice is written"]
+    exit_conditions: ["the answer ends with 1 concrete step for this week"]
+    steps:
+      - id: next-step
+        when: "the advice is written"
+        do: "End with the next concrete step the user can take this week."
+        check: "the last item is 1 concrete step"
+        needs: [draft-advice]
+        source: {file: SKILL.md, section: Workflow}
+findings: []
