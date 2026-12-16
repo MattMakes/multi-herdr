@@ -18,7 +18,7 @@ effort: medium
 compact_window: 150000
 compact_at: 300000
 permission_mode: auto
-skills: [design-system, ui-taste, brand-identity]
+skills: [code-standard, design-system, ui-taste, brand-identity]
 inherit_plugins: false
 
 # Playwright renders the component states and takes the screenshots; context7
@@ -31,6 +31,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   design-system: {class: gating, when: [always, {ticket_keyword: token}, {ticket_keyword: component}]}
   ui-taste: {class: gating, when: [always, {ticket_keyword: theme}]}
   brand-identity: {class: gating, when: [{ticket_keyword: brand}, {ticket_keyword: logo}]}

@@ -29,7 +29,7 @@ permission_mode: auto
 inherit_plugins: false
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
-skills: [code-review, swiftui-pro, swift-concurrency-pro]
+skills: [code-standard, code-review, swiftui-pro, swift-concurrency-pro]
 available_skills: [security-review, swiftui-performance-audit, swift-security-expert, swift-code-audit]
 # Compiler warnings are swift-code-audit's ground truth: mobilebuildmcp
 # builds without Xcode open (see swift-developer.md for the pin).
@@ -38,6 +38,7 @@ mcp_servers:
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   code-review: {class: gating, when: [always]}
   swiftui-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: SwiftUI}]}
   swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}]}

@@ -1,6 +1,7 @@
 
 
 Fleet skill phase: research. Skills you are expected to use on this task. Load each one's body when its step comes up, not all at startup:
+- horch:code-standard: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.
 - horch:code-review: Use when reviewing a diff, branch, or completed feature for correctness, maintainability, and regression risk.
 - horch:architecture-review: Use when judging whether a change or a design fits the system it lands in - boundaries and dependency direction, honest contracts, new coupling, data ownership, failure isolation and reversibility - ranked by consequence, with file-and-line evidence and the concrete failure each finding permits. Read-only; the implementer decides the fix.
 - horch:codebase-design: Load before you add a module, trait or public interface, split a file, move a seam, or when a test must mock internals. Skip it and you add a shallow interface that each caller must change later.

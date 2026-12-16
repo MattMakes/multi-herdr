@@ -17,7 +17,7 @@ compact_window: 200000
 compact_at: 160000
 # Its own file because `horch spawn` has no --skill flag, so codex-reviewer
 # cannot pick up the Swift skills per spawn.
-skills: [swiftui-pro, swift-concurrency-pro]
+skills: [code-standard, swiftui-pro, swift-concurrency-pro]
 # auto, not plan: plan maps to `-s read-only -a on-request`, and an approval
 # prompt stalls a pane nobody watches. codex has no per-tool deny, so "never
 # edit" is carried by the persona below.
@@ -25,6 +25,7 @@ permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   swiftui-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: SwiftUI}], note: "SwiftUI identity, state and deprecated API checks"}
   swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}], note: "data races, actor isolation and Sendable checks"}
   code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}], note: "the review method for the change in front of you"}

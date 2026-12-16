@@ -15,12 +15,13 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, rust-testing, rust-fuzz]
+skills: [code-standard, tdd, rust-testing, rust-fuzz]
 available_skills: [check, debug, rust-unsafe-review, rust-cargo-workspace, rust-async, rust-perf]
 mcp_servers: {}
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [always], note: "the failing test comes before the fix"}
   rust-testing: {class: gating, when: [always, {file_glob: "**/*.rs"}]}
   rust-fuzz: {class: gating, when: [{ticket_keyword: parser}, {ticket_keyword: fuzz}, {ticket_keyword: untrusted}], note: "proptest or cargo fuzz for code that reads untrusted input"}

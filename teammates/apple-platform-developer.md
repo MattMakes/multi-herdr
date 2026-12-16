@@ -22,7 +22,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [app-intents, widgets, swift-concurrency-pro]
+skills: [code-standard, app-intents, widgets, swift-concurrency-pro]
 available_skills: [tdd, background-execution, swift-focusengine-pro, observability]
 # Apple's Xcode 27 skills belong to Apple and cannot ship here. Each host
 # exports its own copy (Xcode 27 or later):
@@ -45,6 +45,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   app-intents: {class: gating, when: [{ticket_keyword: App Intents}, {ticket_keyword: Siri}, {ticket_keyword: Shortcuts}]}
   widgets: {class: gating, when: [{ticket_keyword: widget}, {ticket_keyword: Live Activity}]}
   swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}]}

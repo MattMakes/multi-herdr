@@ -26,7 +26,7 @@ compact_at: 300000
 # ue-code-reviewer.
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, code-review, godot-code-review]
+skills: [code-standard, godot-library, code-review, godot-code-review]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-gdscript-patterns, godot-gdscript-advanced, godot-safe-refactor, godot-scene-organization, godot-multithreading, godot-multiplayer-sync, godot-optimization, godot-test-loop]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -40,6 +40,7 @@ disallowed_tools: [Agent, Edit, Write, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "version ledger and the shelves for the review"}
   code-review: {class: gating, when: [always]}
   godot-code-review: {class: gating, when: [always]}

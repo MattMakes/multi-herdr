@@ -18,7 +18,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, ui-taste, web-platform-guides]
+skills: [code-standard, tdd, ui-taste, web-platform-guides]
 available_skills: [codebase-design, ui-prop-tester, design-system]
 # design-system loads at launch only in a project with a design system in code.
 skills_when: {"tailwind.config.*": [design-system], "components.json": [design-system], "DESIGN.md": [design-system]}
@@ -36,6 +36,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}], note: "a behavior change starts with a failing test"}
   ui-taste: {class: gating, when: [{ticket_keyword: style}, {ticket_keyword: ui}, {file_glob: "**/*.css"}], note: "follow any direction contract the task names"}
   design-system: {class: gating, when: [{ticket_keyword: token}, {ticket_keyword: theme}, {ticket_keyword: component}], note: "reuse the project's existing tokens before you add one"}

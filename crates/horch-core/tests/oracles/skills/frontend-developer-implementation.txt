@@ -1,6 +1,7 @@
 
 
 Fleet skill phase: implementation. Skills you are expected to use on this task. Load each one's body when its step comes up, not all at startup:
+- horch:code-standard: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.
 - horch:tdd: Use when adding or changing behavior that needs a regression test, before implementing the change.
 - horch:ui-taste: Use when building, styling, or reviewing any web interface - a page, a component, or a screen - and the result must not look generic or AI-generated, or when a UI needs a scored design critique.
 - horch:web-platform-guides: Use when building or fixing web UI or front-end code with native HTML, CSS or browser APIs - dialogs, popovers, forms, layout, scroll effects, accessibility, performance, security, PWA, WebAssembly - or when you must decide whether the platform already does what a library or custom script would.

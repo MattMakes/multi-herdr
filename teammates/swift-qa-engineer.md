@@ -23,7 +23,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, swift-testing-pro, ios-simulator-run]
+skills: [code-standard, tdd, swift-testing-pro, ios-simulator-run]
 available_skills: [check, debug, swiftdata-testing]
 # mobilebuildmcp runs tests and drives the simulator (see swift-developer.md
 # for the pin and the workflows).
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [always, {ticket_keyword: bug}], note: "reproduce the bug and write the failing test first"}
   swift-testing-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: test}], note: "new tests use Swift Testing"}
   ios-simulator-run: {class: gating, when: [{ticket_keyword: simulator}, {ticket_keyword: UI}], note: "a UI bug is reproduced on the simulator and the running app is checked before DONE"}

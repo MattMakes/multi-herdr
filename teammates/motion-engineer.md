@@ -16,7 +16,7 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-skills: [motion-gsap, ui-taste, web-platform-guides]
+skills: [code-standard, motion-gsap, ui-taste, web-platform-guides]
 inherit_plugins: false
 
 # Playwright drives the page and takes the screenshots; chrome-devtools
@@ -31,6 +31,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   motion-gsap: {class: gating, when: [always, {file_glob: "**/*.{js,jsx,ts,tsx,css}"}], note: "GSAP timelines, ScrollTrigger and cleanup rules"}
   ui-taste: {class: gating, when: [always], note: "motion explains; decoration is left out"}
   web-platform-guides: {class: gating, when: [always], note: "reduced-motion and platform behaviour"}

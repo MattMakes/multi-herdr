@@ -16,7 +16,7 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-skills: [landing-page, ui-taste, art-direction]
+skills: [code-standard, landing-page, ui-taste, art-direction]
 available_skills: [motion-gsap, web-platform-guides]
 # web-platform-guides loads at launch only in a project with HTML at its root.
 skills_when: {"*.html": [web-platform-guides]}
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   landing-page: {class: gating, when: [always], note: "the structure and conversion rules of every page"}
   ui-taste: {class: gating, when: [always], note: "taste rules for the look of the page"}
   art-direction: {class: gating, when: [always], note: "the direction contract and brand inputs"}

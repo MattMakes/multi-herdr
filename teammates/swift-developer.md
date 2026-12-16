@@ -25,7 +25,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, swiftui-pro, swift-concurrency-pro]
+skills: [code-standard, tdd, swiftui-pro, swift-concurrency-pro]
 available_skills: [swiftdata-pro, swift-testing-pro, swift-format-style, swiftui-liquid-glass, observability, ios-simulator-run]
 # Apple's Xcode 27 skills belong to Apple and cannot ship here. Each host
 # exports its own copy (Xcode 27 or later):
@@ -60,6 +60,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}]}
   swiftui-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: SwiftUI}]}
   swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}]}

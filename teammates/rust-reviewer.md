@@ -15,12 +15,13 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [code-review, rust-unsafe-review, rust-async]
+skills: [code-standard, code-review, rust-unsafe-review, rust-async]
 available_skills: [security-review, rust-error-handling, rust-perf, rust-cargo-workspace, rust-testing, rust-fuzz]
 mcp_servers: {}
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   code-review: {class: gating, when: [always]}
   rust-unsafe-review: {class: gating, when: [{file_glob: "**/*.rs"}, {ticket_keyword: unsafe}]}
   rust-async: {class: gating, when: [{file_glob: "**/*.rs"}, {ticket_keyword: async}]}
