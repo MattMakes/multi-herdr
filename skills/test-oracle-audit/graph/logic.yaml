@@ -65,7 +65,7 @@ triggers:
     when: "the audit must find behaviors that the spec states and no test checks"
     depth: 2
     source: {file: references/harness-truth.md, section: 1. The intent-derived coverage map}
-  - phrase: "check a fake or in-memory database against the real one"
+  - phrase: "check a fake or stub database against the real one"
     when: "a fake stands in for a boundary that no harness makes real"
     depth: 2
     source: {file: references/harness-truth.md, section: 2. The boundary checklist}
