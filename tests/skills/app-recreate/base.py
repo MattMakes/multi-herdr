@@ -27,6 +27,7 @@ INTAKE_SCRIPTS = SKILLS / "skill-intake" / "scripts"
 CREDENTIAL = re.compile(r"(?:^|_)(?:API_?KEY|KEYS?|TOKENS?|SECRETS?|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(?:_|$)", re.IGNORECASE)
 FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
 GIT_ID = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false")
+GIT_NO_MAINTENANCE = ("-c", "maintenance.auto=false", "-c", "gc.auto=0")
 BYTECODE = Path(tempfile.mkdtemp(prefix="recreate-pyc-"))
 CHILD_PYTHON = (sys.executable, "-X", f"pycache_prefix={BYTECODE}")
 WARM = ("import importlib, pathlib, sys\n"
@@ -179,7 +180,8 @@ def write_files(root: Path, files: dict[str, str | bytes]) -> Path:
 def git(root: Path, *args: str) -> str:
     env = {k: os.environ[k] for k in [k for k in os.environ if not k.startswith("GIT_") and not secret_name(k)]}
     env["GIT_CONFIG_NOSYSTEM"] = "1"
-    r = subprocess.run(["git", *GIT_ID, *args], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    argv = ["git", *GIT_ID, *GIT_NO_MAINTENANCE, *args]
+    r = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(f"git {args[0]} failed: {r.stderr}")
     return r.stdout.strip()
