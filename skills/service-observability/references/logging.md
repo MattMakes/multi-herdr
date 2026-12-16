@@ -8,7 +8,9 @@ Write each log record as one JSON object on one line. The object has:
   for example `avatar_upload_rejected`. Dashboards and searches key on it.
 - `level`: one of `error`, `warn`, `info`, `debug`.
 - `ts`: a UTC timestamp in ISO 8601.
-- `request_id`: the correlation id of the current request.
+- `request_id`: the correlation id of the current request, in request
+  scope. Startup and scheduled work have no request: use a `job_id` where
+  the work has one.
 - one field per value: `size_bytes`, `content_type`, `reason`, and so on.
 
 Reject a log call that builds a sentence out of values, such as
@@ -21,17 +23,28 @@ language):
 ```python
 import json, logging, sys, time
 
-LEVELS = {logging.ERROR: "error", logging.WARNING: "warn",
-          logging.INFO: "info", logging.DEBUG: "debug"}
+ALLOWED = {"avatar_upload_rejected": {"request_id", "size_bytes", "content_type", "reason"}}
+RESERVED = {"ts", "level", "event"}
+
+def level_name(levelno):
+    if levelno >= logging.ERROR:
+        return "error"
+    if levelno >= logging.WARNING:
+        return "warn"
+    if levelno >= logging.INFO:
+        return "info"
+    return "debug"
 
 class JsonFormatter(logging.Formatter):
     def format(self, record):
-        body = {
+        event = record.getMessage()
+        allowed = ALLOWED.get(event, set()) - RESERVED
+        body = {k: v for k, v in getattr(record, "fields", {}).items() if k in allowed}
+        body.update({
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(record.created)),
-            "level": LEVELS.get(record.levelno, "info"),
-            "event": record.getMessage(),
-        }
-        body.update(getattr(record, "fields", {}))
+            "level": level_name(record.levelno),
+            "event": event,
+        })
         return json.dumps(body, separators=(",", ":"))
 
 handler = logging.StreamHandler(sys.stdout)
@@ -48,6 +61,10 @@ log.warning("avatar_upload_rejected", extra={"fields": {
 }})
 ```
 
+The formatter keeps only the fields on the event's allowlist, and writes
+`ts`, `level` and `event` last so no field can overwrite them. Levels map by
+range, so `CRITICAL` becomes `error`.
+
 ## Levels
 
 | Level | Use it when |
@@ -62,17 +79,22 @@ input. That is info or warn, depending on whether it hints at a problem.
 
 ## Request id
 
-At the edge of the system (the first service that receives the request):
+A caller that sets the id controls the correlation: it can reuse another
+request's id or put sensitive text into telemetry. So the id is internal.
 
-1. Read the `x-request-id` header.
-2. Accept it only if it matches `^[A-Za-z0-9_-]{1,64}$`. Anything longer,
-   anything with spaces, semicolons or other characters, and an absent
-   header all lead to step 3.
-3. Otherwise generate a new random UUID (version 4).
-4. Bind the id to the request-scoped logger so every line has it.
-5. Set it as an attribute on the active span.
-6. Forward it in the `x-request-id` header on every outbound call.
-7. Return it in the `x-request-id` response header.
+1. At the public edge (the first service that receives client traffic),
+   generate a new random UUID (version 4) for each request. Do not adopt an
+   `x-request-id` value from the public client.
+2. Accept an inbound `x-request-id` only from authenticated infrastructure
+   inside the boundary (for example the service's own gateway, which
+   removes the client's header), and only if it matches
+   `^[A-Za-z0-9_-]{1,64}$`. Otherwise generate a new UUID.
+3. Bind the id to the request-scoped logger so every line in the request
+   has it.
+4. Set it as an attribute on the active span.
+5. Forward it in the `x-request-id` header only on calls to services inside
+   the approved boundary.
+6. Return it in the `x-request-id` response header.
 
 Illustration:
 
@@ -81,15 +103,16 @@ import re, uuid
 
 _ID_OK = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
-def pick_request_id(header_value):
-    if header_value is not None and _ID_OK.fullmatch(header_value):
+def pick_request_id(header_value, from_trusted_hop):
+    if from_trusted_hop and header_value is not None and _ID_OK.fullmatch(header_value):
         return header_value
     return str(uuid.uuid4())
 ```
 
-Use `fullmatch`, not a search, so a value with a valid prefix and junk after
-it is still rejected. Never log the rejected raw value: it is untrusted
-input and can carry injected text.
+`from_trusted_hop` is true only for a caller that authenticated as internal
+infrastructure. Use `fullmatch`, not a search, so a value with a valid
+prefix and junk after it is still rejected. Never log the rejected raw
+value: it is untrusted input and can carry injected text.
 
 ## What may be recorded
 

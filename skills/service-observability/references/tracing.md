@@ -7,9 +7,10 @@ later without touching the code.
 
 - Turn on its automatic instrumentation for HTTP servers and clients, gRPC
   and the common database clients the service uses.
-- Load and start the SDK before the application imports its other modules.
-  Automatic instrumentation patches libraries at import time, so a library
-  imported first is not traced.
+- Start the instrumentation as the installed runtime's instructions say.
+  Where it patches libraries through import hooks (for example Python and
+  Node), load and start the SDK before the application imports its other
+  modules, because a library imported first is not traced.
 - Set the service name and version as resource attributes.
 
 Confirm the package names and versions in the user's own environment. This
@@ -46,7 +47,10 @@ user:
 - A head sampler decides at the first service. If it drops a trace there,
   no later stage sees it, including any errors that happen later.
 - A tail sampler at the collector can keep every error trace, but only if
-  every span of those traces reaches the collector. A head sampler upstream
-  breaks that promise.
+  every span of a trace reaches the same sampler instance within its
+  decision window. With several collector replicas, route spans by trace
+  id to 1 sampler (a load-balancing layer in front of the samplers), and
+  write down the window: a span that arrives after it misses the decision.
+  A head sampler upstream breaks the promise too.
 - More traces cost more storage and expose more data. Ask the orchestrator
   for a choice of rates that weighs both.

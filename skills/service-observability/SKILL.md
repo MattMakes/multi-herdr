@@ -64,18 +64,20 @@ Read `references/logging.md`. In short:
   own fields and never interpolated into a sentence,
 - 4 levels: error, warn, info, debug, with debug off in production by
   default,
-- every line carries the request id,
-- only allowlisted fields, with redaction checked in nested errors and in
-  URL paths.
+- every line in request scope carries the request id; startup and
+  scheduled work carry a job id where there is one,
+- only allowlisted fields per event, which cannot overwrite `event`,
+  `level` or `ts`, with redaction checked in nested errors and in URL paths.
 
 ### 4. Request correlation
 
-At the service edge, read the `x-request-id` header. Keep the value only if
-it is 1 to 64 characters drawn from letters, digits, `-` and `_`. In every
-other case, including a missing header, generate a new random UUID. Attach
-the id to the request logger, to each span and to each outbound call, and
-send it back in the `x-request-id` response header. Details:
-`references/logging.md`, section "Request id".
+At the public edge, generate a new random UUID for each request. Accept an
+inbound `x-request-id` only from authenticated infrastructure inside the
+boundary, and only if it is 1 to 64 characters drawn from letters, digits,
+`-` and `_`. Attach the id to the request logger and to each span, forward
+it only to services inside the approved boundary, and send it back in the
+`x-request-id` response header. Details: `references/logging.md`, section
+"Request id".
 
 ### 5. Metrics
 
@@ -93,7 +95,8 @@ Read `references/metrics.md`. In short:
 
 Read `references/tracing.md`. In short: prefer OpenTelemetry and switch on
 its auto-instrumentation for HTTP, gRPC and the usual database drivers,
-initialized ahead of the application's own imports. Add manual spans only
+started as the installed runtime's instructions say (before the
+application's imports where it patches libraries at import). Add manual spans only
 for internal steps a responder would filter on. Propagate context over every
 async boundary, including queue message metadata. Write the sampling policy
 down and raise the head-sampling risk with the user.
@@ -110,17 +113,20 @@ alert that people only ignore.
 
 ### 8. Prove it in staging
 
-Read `references/staging-check.md`. In a staging environment the user has
-authorized:
+Read `references/staging-check.md`. The user or their tooling runs these
+steps in a staging environment the user has authorized. You describe them
+and collect the evidence the user authorizes:
 
 - cause an error on purpose and look it up by its request id,
 - send test traffic and inspect each new series and its labels,
 - trace one request through every service it touches and confirm the trace
   is complete,
 - trigger every new alert a single time, delivered to a test target the
-  user approved.
+  user approved,
+- send canary secret and email values next to a benign marker, confirm the
+  marker reached every sink, and find no canary in any of them.
 
-Put back any threshold you lowered for the test.
+Every threshold lowered for the test is put back.
 
 If there is no authorized staging environment, do not use production.
 Record the check as not done and list it as a gap.
@@ -128,8 +134,10 @@ Record the check as not done and list it as a gap.
 ### 9. Report
 
 Fill the acceptance checklist in `references/staging-check.md`. Attach what
-you observed for each item. List every boundary you did not test. Only then
-say the work is done. "It compiles" is not evidence that telemetry works.
+was observed for each item. List every boundary not tested. Say the work is
+done only when every in-scope item passed with evidence. Otherwise report it
+as incomplete and name each failed or untested item. "It compiles" is not
+evidence that telemetry works.
 
 ## Stop and ask
 
@@ -151,7 +159,7 @@ Send each question below to the orchestrator as a message.
 - Each signal points to one of the written on-call questions.
 - Logs, spans and metric labels never contain secrets, credentials or
   personal data in clear form.
-- Each log line has the request id.
+- Each log line in request scope has the request id.
 - Each metric has a bounded label set.
 - Alerts have exactly 2 severities.
 

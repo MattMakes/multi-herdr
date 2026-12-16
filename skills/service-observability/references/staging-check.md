@@ -2,6 +2,8 @@
 
 ## Before you start
 
+- The user or their tooling runs each step below. You describe the steps
+  and collect the evidence the user authorizes.
 - Use only a staging environment the user has authorized for this test.
 - If none exists, do not test in production. Mark every item below as
   "not done" and list the gap in the report.
@@ -22,8 +24,11 @@
 4. Alerts: lower a threshold temporarily or inject the symptom, so each new
    alert fires once to the test destination. Confirm the runbook link
    works. Then restore every threshold you changed.
-5. Redaction: search the collected logs, spans and series for a test secret
-   and a test email you sent. Expect 0 hits.
+5. Redaction: send a test secret and a test email in each recorded field
+   that could carry them, in the same events as a benign marker value. For
+   each sink (logs, spans, metric series), first find the marker: no
+   marker means the telemetry did not arrive and the check is not done.
+   Then search the sink for the test values and expect 0 hits.
 
 ## Acceptance checklist
 
@@ -38,9 +43,13 @@ new metric series and labels bounded:  pass / fail / not done   evidence:
 1 request traced end to end:           pass / fail / not done   evidence:
 each new alert fired once to test:     pass / fail / not done   evidence:
 thresholds restored:                   yes / no / n.a.
-no secret or personal data found:      pass / fail / not done   evidence:
+marker found, no canary in logs:       pass / fail / not done   evidence:
+marker found, no canary in spans:      pass / fail / not done   evidence:
+marker found, no canary in series:     pass / fail / not done   evidence:
 boundaries not tested:                 (list every one)
 ```
 
-Do not call the work done until each line has a value and the untested
-boundaries are listed. Code that compiles is not a passed check.
+Call the work done only when every in-scope line is `pass` (or `yes`) with
+evidence. A `fail` or `not done` line keeps the work incomplete: report it
+as incomplete and name each such line. Code that compiles is not a passed
+check.

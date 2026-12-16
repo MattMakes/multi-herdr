@@ -36,10 +36,11 @@ status code.
 
 ## 3. A bad request id
 
-An inbound `x-request-id` holds 200 characters with spaces and semicolons.
-It fails the 64-character, letters-digits-hyphen-underscore rule. Discard it,
-generate a new UUID, attach the new id to the logger scoped to this request
-and to the span, and return it in the `x-request-id` response header.
+A public client sends an `x-request-id` of 200 characters with spaces and
+semicolons. The edge adopts no client value, so it discards it whatever its
+shape, generates a new UUID, attaches the new id to the logger scoped to
+this request and to the span, and returns it in the `x-request-id` response
+header.
 
 ## 4. A page on memory
 
