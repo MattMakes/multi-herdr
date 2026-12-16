@@ -33,14 +33,14 @@ Show a redacted placeholder until the first data arrives.
 - Stay under Apple's current size limit. The limit changes with the iOS
   version and the way the clip opens, so check it in the App Clip
   documentation.
-- 1 task, done in less than a minute *(unsourced)*.
+- 1 task, which the user can finish inside the clip.
 - Use Sign in with Apple and Apple Pay.
 - Suggest the full app without blocking the task.
 
 ## Extensions
 
-- Share extension: show a preview of what is being shared, and finish in
-  about 10 seconds *(unsourced)*.
+- Share extension: show a preview of what is being shared, and close without
+  waiting for an upload. Hand long work to a background transfer.
 - Action extension: edit the content in place, and always allow Cancel.
 
 ## Live Activities

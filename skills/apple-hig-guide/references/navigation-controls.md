@@ -21,7 +21,8 @@
 
 Use `NavigationSplitView`.
 
-- 2 columns: a sidebar of about 320 pt *(unsourced)* plus a detail area.
+- 2 columns: a sidebar plus a detail area. Keep the system column width. Set
+  `navigationSplitViewColumnWidth` only when sidebar text truncates.
 - 3 columns: sidebar, list, detail.
 - At compact width the columns collapse into one push stack.
 - Until something is selected, the detail column holds a placeholder
@@ -80,11 +81,12 @@ checkmark, a toggle, or a text button.
 
 - Picker row: displays the selected value. Tapping opens a list where a
   checkmark marks the chosen item.
-- Pull-down menu: for about 3-6 choices *(unsourced)* that need no further
-  input.
+- Pull-down menu: for a short set of choices that need no further input and
+  fit without scrolling.
 - Context menu: appears after a long press. Divider lines group related actions.
   Destructive actions go at the bottom, in red.
-- Action sheet: about 6 actions at most *(unsourced)*, Cancel at the bottom.
+- Action sheet: only as many actions as fit without scrolling, Cancel at the
+  bottom.
 
 ## Confirm or undo
 

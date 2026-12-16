@@ -15,8 +15,8 @@
 - On return, move focus to the following field. A toolbar above the
   keyboard can hold Previous and Next arrows plus a Done button.
 - Keep the active field and the submit button above the keyboard. Animate
-  any layout shift with the keyboard's own timing, roughly 0.25 s
-  *(unsourced)*.
+  any layout shift with the keyboard's own timing. In UIKit, read it from the
+  keyboard notification (`keyboardAnimationDurationUserInfoKey`).
 
 ## Secure entry
 
