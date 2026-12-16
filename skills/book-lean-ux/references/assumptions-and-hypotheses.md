@@ -61,14 +61,16 @@ Add these fields to every hypothesis:
 |---|---|
 | Primary metric | One metric only |
 | Target | A number |
-| Pass line | The value at or above which the hypothesis passes |
-| Fail line | The value at or below which it fails |
+| Direction | Whether the metric should rise or fall |
+| Pass line | The value that, reached or beaten in that direction, passes the hypothesis |
+| Fail line | The value that, not bettered in that direction, fails it |
 | Experiment | The test type (see `experiments.md`) |
 | Time box | Usually 2 weeks or less |
 | Owner | One named person |
 
-Set the pass and fail lines before the test starts. A result between the two
-lines is inconclusive. If any of metric, target or lines is missing, the
+Set the pass and fail lines before the test starts, and keep them apart: the
+pass line lies beyond the fail line in the wanted direction. A result between
+the two lines is inconclusive. If any of metric, target or lines is missing, the
 hypothesis is not testable yet. Ask for the missing parts.
 
 Example. Belief: library books come back late because members do not
@@ -94,6 +96,7 @@ and fits in 1 to 2 weeks.
 - Every part passes: build the full change.
 - Some parts fail: redesign those parts and test them again.
 - Every part fails: change direction.
+- A part is inconclusive: do not build it yet; defer it or test it again.
 
 ## 5. Hypothesis user story
 
@@ -119,10 +122,11 @@ not have to phone during office hours.
 Hypothesis: phone booking calls drop by 30 percent because existing patients
 will book their check-ups online, enabled by a booking page that shows open
 times.
-Success metric: 40 percent of check-up bookings made online within 6 weeks
-of launch.
+Success metric: phone booking calls per week down 30 percent from the
+baseline, within 6 weeks of launch.
 Tested in discovery: clickable mockup with 5 patients. 5 of 5 booked a slot
-in under 2 minutes.
+in under 2 minutes. This is usability evidence; the call drop is confirmed
+only after launch.
 Acceptance criteria:
 - The page shows only times that are free in the practice calendar.
 - A booked time disappears from the list at once.

@@ -16,7 +16,7 @@ Answer each with yes or no. Each yes is worth 1.25 points. The maximum is 10.
 | # | Question | A yes looks like |
 |---|---|---|
 | Q1 | Are the team's assumptions written down? | A board, list or log of beliefs that everyone can see |
-| Q2 | Is there a prediction that a test can prove wrong? | A hypothesis with a metric and a target |
+| Q2 | Is there a prediction that a test can prove wrong? | A recorded hypothesis with a metric, a target, and pass and fail lines set before its test |
 | Q3 | Does each test use the lowest polish that answers its question? | Paper or a clickable mockup before built code |
 | Q4 | Does the whole team take part in design? | Engineers, testers, analysts and stakeholders sketch too |
 | Q5 | Does the team talk to users every sprint? | Research sessions on a steady sprint rhythm |
@@ -53,8 +53,8 @@ team's situation. Defaults:
 - Q5: Book 3 to 5 user sessions in every sprint, on a fixed day.
 - Q6: Swap the delivery count for one behavior metric with a baseline value and a
   target (see `outcome-metrics.md`).
-- Q7: Set up a research stream that stays a sprint in front of build work (see
-  `sprints-and-backlog.md`).
+- Q7: Set up discovery work that overlaps delivery and hands it tested
+  designs (see `sprints-and-backlog.md`).
 - Q8: Keep a hypothesis log and review failed entries at each sprint end.
 
 ## Report format

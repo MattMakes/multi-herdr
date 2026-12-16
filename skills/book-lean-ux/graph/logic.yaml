@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-lean-ux
-source_digest: "sha256:f708c45cb9cba50dc37699225f7cf8b9e984709e8477220aa3d762d7d09db042"
+source_digest: "sha256:944e397035ee8b19a9905cb218b31c0648ef9f3d22e6a55aadf0a0912b4a5478"
 kind: workflow
 category: design
 intent: >-
@@ -64,7 +64,7 @@ scenes:
     steps:
       - id: pick-route
         when: "the task starts"
-        do: "Match the request to a row of the route table and ask a short question only when the input is not enough."
+        do: "Match the request to a row of the route table and ask a short question only when the input is not enough. A fleet worker asks the orchestrator."
         check: "1 reference file is named"
         source: {file: SKILL.md, section: Workflow}
       - id: input-problems
@@ -95,7 +95,7 @@ scenes:
     steps:
       - id: always-true
         when: "the result is drafted"
-        do: "Check pass and fail lines, test polish, behavior-based success, consent and the named designer."
+        do: "Check pass and fail lines set first, least polish, behavior-based success, no testing of accessibility, security or legal duties, trial disclosure and opt-out before any input, informed consent, 1 named designer with no vote on visuals, fixed directions stated as constraints, and reading given as topics."
         check: "every always-true rule holds"
         needs: [follow-reference]
         source: {file: SKILL.md, section: Always true}

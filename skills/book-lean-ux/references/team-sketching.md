@@ -1,6 +1,9 @@
 # Team sketching
 
-## In-person session (60 to 90 minutes)
+## In-person session
+
+Plan 45 to 50 minutes plus 2 to 3 minutes per person: 6 people need 57 to 68
+minutes.
 
 | Step | Time | What happens |
 |---|---|---|

@@ -54,12 +54,12 @@ Use it when someone asks about any of these:
 
 - A hypothesis with no metric or no thresholds: call it not yet testable.
   Ask for the metric, the target, the pass line and the fail line.
-- Success criteria picked after the test ran: say that the result does not
-  count as evidence. Ask the team to fix the criteria before the next test.
+- Success criteria picked after the test ran: report the result as
+  exploratory. Confirmation needs a fresh test with the criteria fixed first.
 - A test more polished than the question needs: suggest a cheaper test that
   answers the same question.
-- A split test with fewer than about 1000 users in each variant (an
-  unsourced rule of thumb): advise a qualitative test in its place.
+- A split test whose traffic cannot reach the sample its baseline and
+  minimum useful effect call for: advise another test.
 - A vague goal, such as "a better experience": ask which user behavior must
   change, and by how much.
 - Input that does not describe how a team does UX work, or a design plan:
@@ -74,8 +74,9 @@ Use it when someone asks about any of these:
 - Success means a change in what users do, not a count of shipped items.
 - Accessibility, security and legal duties are not up for testing. Build them
   in from the start, never as a hypothesis.
-- A demand test or a fake feature says plainly to people that they are part
-  of a trial, and lets them leave.
+- A demand test or a fake feature says plainly to people, before they give
+  any input, that they are part of a trial and who will read what they give,
+  and lets them leave.
 - Research needs informed consent. A participant can stop at any time.
 - A team session ends with one named designer who merges the ideas. Visual details
   are never put to a group vote.

@@ -49,7 +49,7 @@ Name it as vanity and offer an alternative that drives a decision:
 |---|---|
 | Total sign-ups | Monthly active users |
 | Total app downloads | Activation rate or day-7 retention, each with a baseline value and a goal |
-| Story points delivered | Hypotheses passed per sprint |
+| Story points delivered | The change in the user behavior the work aimed at |
 
 ## Vague goals
 
@@ -71,7 +71,8 @@ One row per hypothesis:
 |---|---|---|---|---|---|---|---|
 
 - Update active rows every week.
-- At each sprint boundary, count passed and failed rows.
+- At each sprint boundary, count passed, failed and inconclusive rows. The
+  counts diagnose the process; they are not a target.
 - Each quarter, check which kinds of assumption fail the most.
 
 ## Team dashboard
