@@ -19,7 +19,7 @@ horch adds a machine-local **work journal** built from two sources already on th
 - **Automatic for fleet panes, opt-in for operator sessions**: Every session horch spawns on a hook-capable harness gets horch hooks wired automatically at launch where the harness supports per-launch hook configuration (and falls back to the task ledger wherever a harness lacks a hook or per-launch flag). One reversible opt-in command (`horch hooks install` / `horch hooks remove`) installs or removes horch hooks in the operator's own harness settings so operator sessions appear in the same daily journal, leaving every other setting byte-equal on round-trip.
 - **Fast, fail-open hook ingestion**: A dedicated `horch hook` subcommand reads a bounded payload from stdin, extracts only allowlisted non-sensitive fields, appends 1 compact JSON line to `<state root>/telemetry/hooks-YYYY-MM.jsonl` (400-day retention, mode `0600`), and exits `0` within a strict wall-clock budget — even when the state root is missing, read-only, or broken. Heavy work never runs inside a hook.
 - **Background summaries for ended operator sessions**: Fleet tasks display their `horch done` summary. When an operator session ends, the singleton telemetry collector runs a background summary call using the smallest Claude model (`haiku`) on the operator's subscription login — with `ANTHROPIC_API_KEY` removed and hook recursion disabled — and caches the 1-line summary. If the call fails or is pending, the entry falls back to the session's first prompt clipped to 1 line.
-- **Unified per-day views across every project**: One journal per machine covers every project and filters by project. Days follow the operator's local time zone, and an entry spanning midnight appears on every local day where it had activity (started, was in flight, or ended). The operator reads the journal in two active surfaces — a new **Journal** tab on the telemetry web page (backed by a new HTTP endpoint and live SSE updates) and `horch journal [--date <YYYY-MM-DD>]` printing 1 day as Markdown (never writing a markdown file on its own) — with an open question recorded below on whether to add a dedicated terminal TUI view since `horch telemetry` retired its `ratatui` screen.
+- **Unified per-day views across every project**: One journal per machine covers every project and filters by project. Days follow the operator's local time zone, and an entry spanning midnight appears on every local day where it had activity (started, was in flight, or ended). The operator reads the journal in three surfaces — a new **Journal** tab on the telemetry web page (backed by a new HTTP endpoint and live SSE updates), `horch journal [--date <YYYY-MM-DD>] [--watch]` printing 1 day as Markdown (with `--watch` for a live terminal view, never writing a markdown file on its own), and 1 compact summary line in the `horch telemetry` collector status block. No full-screen `ratatui` terminal viewer is added; the retired telemetry TUI stays removed.
 
 ## User Stories
 
@@ -164,6 +164,7 @@ Every supported harness's hook surface was verified against the installed CLIs a
   - `horch hooks install [--harness <claude|codex|antigravity|pi>]`
   - `horch hooks remove [--harness <claude|codex|antigravity|pi>]`
   - `horch hooks status [--json]`
+  - When `--harness` is omitted, `install` targets every supported harness whose binary or config directory is detected on the machine, skips undetected harnesses, and prints a 1-line summary per harness; `--harness <name>` forces a single harness.
 - **Managed marker and ownership**:
   - Every hook entry installed by horch invokes the resolved `horch` command (`horch hook --harness <h> ...`) with a recognizable horch signature so horch can distinguish its own hook entries from any operator-defined hooks on the same event.
   - For Claude Code (`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`), and Antigravity (`~/.gemini/config/hooks.json`), horch inserts its hook entries into the existing JSON structure without altering any unrelated keys (including all OTel keys and all pre-existing operator hooks).
@@ -225,11 +226,14 @@ Every supported harness's hook surface was verified against the installed CLIs a
 ### 7. CLI, HTTP API, and Web UI surfaces
 
 - **CLI `horch journal`**:
-  - `horch journal [--date <YYYY-MM-DD>] [--project <path-or-name>] [--json]`
+  - `horch journal [--date <YYYY-MM-DD>] [--project <path-or-name>] [--json] [--watch]`
   - Validates `--date` strictly as `YYYY-MM-DD` (typed error exit on invalid format). Defaults to local today using `clock::now()` + `RuntimeContext` local offset.
   - Reads the task ledger in read-only mode (if present), session records, overlapping `hooks-YYYY-MM.jsonl` files, and `journal-summaries-YYYY-MM.jsonl` directly — requiring no running collector.
   - Prints clean Markdown to stdout through the quiet-pipe stdout writer (ADR 0140) with sections: Day header (local date + timezone offset, optional project filter), **In Flight**, **Fleet Runs** (each run with its tasks), and **Operator Sessions**.
+  - `--watch` refreshes the Markdown view in the terminal periodically until interrupted, providing a live terminal view without a full-screen `ratatui` TUI.
   - Never writes any markdown file to disk.
+- **Telemetry collector status block**:
+  - Add 1 compact journal summary line (for example, `in flight   <n> tasks, <m> operator`) to the `horch telemetry` collector status block. The retired `ratatui` screen stays removed.
 - **Telemetry HTTP API**:
   - New read route: `GET /api/journal` accepting query parameters `date` (`YYYY-MM-DD`, defaults to local today), `tz_offset` (optional `[+-]HH:MM` or minutes offset, defaults to collector's resolved local offset), and `filter=project:<path>` (reusing the existing filter parser).
   - Returns `200 OK` JSON matching `JournalDay` (or `400 Bad Request` on malformed `date`, `tz_offset`, or unknown filter key). Protected by the existing `Host` header check.
@@ -302,6 +306,7 @@ Every supported harness's hook surface was verified against the installed CLIs a
 - **Automatic daily Markdown file generation**: `horch journal` prints Markdown to stdout on demand; horch writes no daily Markdown files on its own.
 - **Full transcript, tool-argument, or tool-output storage in hook logs**: hook events store only metadata, tool names, and bounded 1-line prompt previews.
 - **Per-pane interactive hook approval UI**: Codex operator opt-in relies on Codex's own `/hooks` trust flow.
+- **Full-screen terminal TUI viewer**: the retired `horch telemetry` `ratatui` screen stays removed, and no new `ratatui` journal viewer is added.
 
 ## Open Questions
 
@@ -312,6 +317,7 @@ Every supported harness's hook surface was verified against the installed CLIs a
      - **Option B**: Build a new standalone `ratatui` journal viewer invoked via `horch journal --tui`, reusing the `ratatui`/`crossterm` crates already in `crates/horch`.
      - **Option C**: Reintroduce a multi-view `ratatui` TUI into `horch telemetry` alongside the web server.
    - **Recommendation**: **Option A**, because it stays aligned with `telemetry-ui`'s decision to replace the telemetry TUI with the web page while still giving the operator fast, live terminal access via `horch journal`.
+   - Decision: Option A (operator)
 
 2. **Spawned Antigravity workers without operator opt-in**
    - **Context**: Verified that `agy` has no per-launch CLI flag for hooks (`--settings` overrides only `settings.json` keys, not `hooks.json`; there is no `--hooks` or `--plugin-dir` flag). Overriding `HOME` breaks Google login (ADR 0031), and writing `<repo>/.agents/hooks.json` would dirty the working tree.
@@ -319,6 +325,7 @@ Every supported harness's hook surface was verified against the installed CLIs a
      - **Option A (Recommended)**: Spawned Antigravity workers automatically emit live hooks whenever the operator has opted in (`horch hooks install`, which manages `~/.gemini/config/hooks.json`); without opt-in, spawned Antigravity workers appear in the journal from the task ledger and session records (lacking only live `last_tool_name` / `last_hook_at`).
      - **Option B**: Automatically install a horch-managed hook entry into `~/.gemini/config/hooks.json` the first time horch spawns an Antigravity worker, scoped to fire only when `HORCH_RECORD_ID` is present.
    - **Recommendation**: **Option A**, because silently modifying `~/.gemini/config/hooks.json` during a spawn violates Decision 14's strict opt-in boundary for operator config files, and Decision 15 already specifies falling back to the task ledger for harness hook gaps.
+   - Decision: Option A (orchestrator)
 
 3. **Inactivity threshold for closing operator sessions without `SessionEnd`**
    - **Context**: Antigravity has no `SessionEnd` hook (only per-turn `Stop`), and any harness can terminate abruptly (`SIGKILL` / closed terminal). An inactivity threshold is needed to mark such operator sessions ended and trigger background summarization.
@@ -327,6 +334,7 @@ Every supported harness's hook surface was verified against the installed CLIs a
      - **Option B**: Shorter threshold (10 minutes after `turn_end`), summarizing sooner at the risk of splitting a session when the operator steps away briefly.
      - **Option C**: End-of-day cutoff only (treat unclosed sessions as ended once local midnight passes).
    - **Recommendation**: **Option A**, because 30 minutes avoids premature splits during normal thinking/meeting pauses while still summarizing Antigravity sessions on the same day.
+   - Decision: Option A (orchestrator)
 
 4. **Default harness selection for `horch hooks install`**
    - **Context**: Decision 14 asks for 1 command that installs hooks into the operator's settings of each supported harness.
@@ -334,12 +342,14 @@ Every supported harness's hook surface was verified against the installed CLIs a
      - **Option A (Recommended)**: `horch hooks install` installs hooks for every supported harness (Claude, Codex, Antigravity, pi) whose binary or config directory is detected on the machine, skipping harnesses not present unless explicitly named via `--harness <name>`, and prints a 1-line summary per harness.
      - **Option B**: Write config files for all 4 harnesses unconditionally, creating `~/.codex/`, `~/.gemini/config/`, and `~/.pi/agent/` even if those tools are not installed.
    - **Recommendation**: **Option A**, because it stays a single command for everything the operator actually uses while avoiding spurious config directories for uninstalled harnesses.
+   - Decision: Option A (orchestrator)
 
 5. **Do these seams match your expectations?**
    - **Options**:
      - **Option A (Recommended)**: Keep the single new seam — pinnable local timezone offset (`HORCH_TZ_OFFSET` parsed once in `RuntimeContext`) — and reuse existing `RuntimeContext`, `HORCH_NOW`, `HORCH_*_BIN` fake harnesses, pure telemetry query functions, CLI integration harness, and `node --test` UI suites.
      - **Option B**: Introduce additional internal trait seams for the summarizer runner and harness settings file editors so they can be mocked in unit tests without running `fake-claude` or temp files.
    - **Recommendation**: **Option A**, because 1 seam is minimal and using `fake-claude` + temp `HOME` directories tests the real environment scrubbing (`ANTHROPIC_API_KEY` removal) and exact byte-level config round-tripping with zero mock drift.
+   - Decision: Option A (orchestrator)
 
 ## Further Notes
 
