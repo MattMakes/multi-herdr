@@ -2,7 +2,7 @@ use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mail;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::model::{Actor, EventKind, OutboxEvent};
+use horch_core::taskledger::model::{Actor, EventKind, OutboxEvent, TaskStatus};
 use horch_core::taskledger::outbox::{self, Row, Scope, Wake, Written};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::status;
@@ -153,6 +153,15 @@ pub(crate) fn settled_note(store: &Store, run: &Run) -> anyhow::Result<Option<St
 fn settled_line(conn: &Connection, run: &Run) -> anyhow::Result<Option<String>> {
     if !status::unsettled(conn, &run.run_id)?.is_empty() {
         return Ok(None);
+    }
+    let all = tasks::of_run(conn, &run.run_id)?;
+    let cancelled = TaskStatus::Cancelled.as_str();
+    if !all.is_empty() && all.iter().all(|t| t.status == cancelled) {
+        return Ok(Some(format!(
+            "NOTE: All {} tasks were cancelled and nothing landed. Run horch ledger status, then close the run with horch ledger run close --run {} and report to the operator.",
+            all.len(),
+            run.slug
+        )));
     }
     Ok(Some(format!(
         "NOTE: All tasks are done. Run horch ledger status, verify the run, then close it with horch ledger run close --run {} and report to the operator.",
@@ -617,6 +626,54 @@ mod trf_15_tests {
             );
             assert_eq!(closed.is_ok(), settled, "{case:?}: {closed:?}");
         }
+    }
+
+    fn run_with_statuses(statuses: &[&str]) -> (tempfile::TempDir, Store, Run) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let run = store
+            .immediate(|tx| {
+                runs::create(
+                    tx,
+                    Path::new("/repo"),
+                    &NewRun {
+                        slug: "r1".into(),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        for (n, s) in statuses.iter().enumerate() {
+            let t = NewTask::work(&format!("t{n}"), &format!("tickets/t{n}.md"), "dev");
+            let task = store
+                .immediate(|tx| tasks::add(tx, &run, &t, Actor::Orchestrator))
+                .unwrap();
+            store
+                .conn()
+                .execute(
+                    "UPDATE tasks SET status = ?2 WHERE task_id = ?1",
+                    [&task.task_id, &s.to_string()],
+                )
+                .unwrap();
+        }
+        (dir, store, run)
+    }
+
+    #[test]
+    fn fu_a32_an_all_cancelled_run_says_nothing_landed() {
+        let (_dir, store, run) = run_with_statuses(&["cancelled", "cancelled"]);
+        let note = settled_note(&store, &run).unwrap().unwrap();
+        assert!(!note.contains("All tasks are done"), "{note}");
+        assert!(note.contains("All 2 tasks were cancelled"), "{note}");
+        assert!(note.contains("nothing landed"), "{note}");
+        assert!(note.contains("horch ledger run close --run r1"), "{note}");
+    }
+
+    #[test]
+    fn fu_a32_a_run_with_a_done_task_still_says_all_tasks_are_done() {
+        let (_dir, store, run) = run_with_statuses(&["done", "cancelled"]);
+        let note = settled_note(&store, &run).unwrap().unwrap();
+        assert!(note.contains("All tasks are done"), "{note}");
     }
 }
 
