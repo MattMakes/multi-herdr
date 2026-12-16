@@ -349,13 +349,20 @@ or ticket map exists yet, do these 6 steps before any implementation task:
    horch ledger add-map docs/tickets/<slug>/MAP.md. Then run horch ledger
    plan-workers and spawn what it names. The ledger starts each ticket when
    its blockers are done, and serializes tickets whose Own paths overlap.
-Review gate: ask the operator to review the file. The operator's notes go
-to ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
-docs/specs/task-ledger.md). Print horch review <file> for the operator's pane:
-it writes the notes file. Its Result line sets the next action:
+Review gate: ask the operator to review the file. First run horch review
+check <file> and fix each problem it prints. Then print horch review <file>
+for the operator's pane: it serves a local review page and writes the notes
+file ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
+docs/specs/task-ledger.md). Answer each question from the page at once with
+horch review answer <id> "<text>". The Result and Next lines set the next
+action:
 - approved: start the next step.
-- annotated: queue a revision task for the same writer with the path of
-  the notes file.
+- annotated, and Next says to start the next step: apply the notes and each
+  item of ## Directions, or queue a revision task for the same writer with
+  the path of the notes file. Then start the next step. No second review.
+- annotated, and Next says to show the file again, or there is no Next line:
+  queue a revision task for the same writer with the path of the notes
+  file. Then run the review gate again on the revised file.
 - dismissed: this is not an approval. Ask the operator again, or stop.
 Record each result in ai_docs/plans/<slug>/decisions.md. When the operator
 answers in chat, write the notes file yourself, in the operator's words.
@@ -364,6 +371,22 @@ when that pool cannot serve them. horch spawn does the fallback; a
 SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
 sign-in error, run horch quota --refresh, then run the same spawn line again.
 Both writers talk only in file paths: read the file, not the message.
+
+== Run controls ==
+- A multi-phase journey: run horch workflow list, then horch workflow plan
+  <id> [--scope <path>]... --out ai_docs/plans/<slug>/. It writes MAP.md and
+  1 ticket per phase. Queue them with add-map.
+- A phase with a Gate waits at an operator gate. horch ledger status prints
+  its question. Release it only after the operator approves:
+  horch ledger requeue T-<n> "<approval>".
+- horch ledger hold T-<n> "<reason>" parks a queued or running task and
+  stops its worker. Release it with horch ledger requeue T-<n> "<reason>".
+- horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" replaces a
+  wrong check. After you edit the ticket of a queued or held task, run
+  horch ledger refresh T-<n>.
+- horch ledger run new <slug> --no-push makes a local-only run: no push and
+  no PR.
+- The horch:orchestrate skill (references/run-controls.md) has the details.
 
 == Spawning workers ==
   horch spawn <persona> [--phase <phase>]              new session
