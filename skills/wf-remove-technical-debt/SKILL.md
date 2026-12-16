@@ -139,7 +139,7 @@ The method, user choices and end condition of each stage are in
 ### Enter a stage
 
 1. Explain the purpose of the stage, the choice it forces, which file
-   gets written, and an effort guess.
+   gets written, and the effort estimate (`Effort` line).
 2. Offer 3 options: go ahead, skip, postpone.
 3. On go ahead, set the row to `in-progress`.
 4. Run the project test command. When the suite fails before the stage
