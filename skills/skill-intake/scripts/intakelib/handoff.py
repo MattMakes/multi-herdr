@@ -103,7 +103,6 @@ def verify_package(task: Task) -> list[str]:
 
 
 def _valid_preflight(task: Task) -> dict:
-    """C's preflight.json. Refuse a missing or invalid one."""
     pre_path = task.c / "contaminated" / "preflight.json"
     if not pre_path.is_file():
         raise ValueError("no preflight.json; run intake cr init first")
@@ -115,7 +114,6 @@ def _valid_preflight(task: Task) -> dict:
 
 
 def _confirmed_preflight(task: Task) -> dict:
-    """The valid preflight, refused while it is unconfirmed or holds an open question."""
     pre = _valid_preflight(task)
     if not pre["confirmed_by_user"] or pre["open_questions"]:
         raise ValueError("preflight must be confirmed with no open questions")
@@ -123,13 +121,11 @@ def _confirmed_preflight(task: Task) -> dict:
 
 
 def _spec_files(task: Task) -> list[str]:
-    """The spec files of the handoff package, or none before a handoff."""
     pkg = task.k / "handoff" / "package.json"
     return [i["file"] for i in read_json(pkg)["items"]] if pkg.is_file() else []
 
 
 def _task_context(task: Task, pre: dict) -> dict:
-    """The context fields that come from the preflight and the handoff package."""
     return {
         "task_id": task.id,
         "goal": pre["goal"],
@@ -144,8 +140,6 @@ def _task_context(task: Task, pre: dict) -> dict:
 
 
 def _scan_context(context: dict, task: Task) -> list[scan.Finding]:
-    """Scan the context strings. The target rules are intake's own fixed text,
-    so an identifier that stands in them is not a source leak there."""
     task_fields = {k: v for k, v in context.items() if not k.endswith("_root") and k != "target_rules"}
     rules = "\n".join(scan.strings_of(context.get("target_rules", {})))
     findings = scan.scan_text("\n".join(scan.strings_of(task_fields)), task)
@@ -153,7 +147,6 @@ def _scan_context(context: dict, task: Task) -> list[scan.Finding]:
 
 
 def _refuse_leak(findings: list[scan.Finding]) -> None:
-    """Refuse a context whose scan did not pass, and name the checks that block it."""
     if scan.passed(findings):
         return
     blocking = "; ".join(f.check for f in findings if f.severity == "block")
