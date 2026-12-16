@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
-use clap::Args;
+use clap::{Args, Subcommand};
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::fsx;
 use horch_core::review::blob::blob_sha;
@@ -14,6 +14,8 @@ use horch_core::review::{
 };
 use horch_core::runtime::RuntimeContext;
 
+mod answer;
+mod check;
 mod console;
 mod terminal;
 mod view;
@@ -25,10 +27,22 @@ use view::Header;
 const NOTES_MODE: u32 = 0o644;
 const OPERATOR: &str = "operator";
 
+#[derive(Subcommand)]
+pub enum ReviewCommand {
+    /// Check the walkthrough sidecar of FILE: its schema, its ids, its
+    /// recommended options and its spec_refs. Exits 1 on any problem.
+    Check(check::CheckArgs),
+    /// Answer a question of the operator in an active review thread.
+    Answer(answer::AnswerArgs),
+}
+
 #[derive(Args)]
 pub struct ReviewArgs {
+    #[command(subcommand)]
+    command: Option<ReviewCommand>,
     /// The spec or the ticket map to review.
-    file: PathBuf,
+    #[arg(required = true)]
+    file: Option<PathBuf>,
     /// The plan slug. Default: from the path of FILE.
     #[arg(long, value_name = "SLUG")]
     slug: Option<String>,
@@ -57,11 +71,12 @@ struct Review {
 
 impl Review {
     fn load(cwd: &Path, args: &ReviewArgs) -> Result<Review> {
-        let file = cwd.join(&args.file);
+        let given = args.file.as_deref().context("horch review needs a FILE")?;
+        let file = cwd.join(given);
         let content =
-            std::fs::read(&file).with_context(|| format!("reading {}", args.file.display()))?;
+            std::fs::read(&file).with_context(|| format!("reading {}", given.display()))?;
         let root = repo_root(cwd);
-        let path = reviewed_path(&root, &file, &args.file);
+        let path = reviewed_path(&root, &file, given);
         Ok(Review {
             slug: resolve_slug(&path, args.slug.as_deref())?,
             target: resolve_target(&path, args.target)?,
@@ -178,6 +193,14 @@ fn open_console(scripted: bool) -> Result<Box<dyn Console>> {
 }
 
 pub fn review(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
+    match &args.command {
+        Some(ReviewCommand::Check(check)) => check::check(ctx, check),
+        Some(ReviewCommand::Answer(answer)) => answer::answer(ctx, answer),
+        None => annotate(ctx, args),
+    }
+}
+
+fn annotate(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
     let review = Review::load(&ctx.paths.current_dir()?, args)?;
     let header = review.header()?;
     let mut state = ReviewState::new(&String::from_utf8_lossy(&review.content));
@@ -212,7 +235,8 @@ mod tests {
 
     fn args(file: &str, slug: Option<&str>, target: Option<ReviewTarget>) -> ReviewArgs {
         ReviewArgs {
-            file: file.into(),
+            command: None,
+            file: Some(file.into()),
             slug: slug.map(Into::into),
             target,
             scripted_stdin: true,

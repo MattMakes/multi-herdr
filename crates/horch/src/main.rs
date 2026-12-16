@@ -586,7 +586,11 @@ enum ToolCommand {
     /// Review a spec or a ticket map in this terminal: add notes to line
     /// ranges, finish as approved, annotated or dismissed, write the notes
     /// file, and tell the orchestrator.
-    #[command(override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]")]
+    #[command(
+        override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]\n       horch review check <FILE>\n       horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]",
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true
+    )]
     Review(cmd::review::ReviewArgs),
 
     #[command(about = "Manage the shared headless Chrome for this fleet")]
@@ -1494,6 +1498,30 @@ mod tests {
             }
         }
         assert!(Cli::try_parse_from(["horch", "spawn", "opus", "--phase", "invalid"]).is_err());
+    }
+
+    #[test]
+    fn review_takes_a_file_or_the_check_and_answer_subcommands() {
+        for argv in [
+            vec!["horch", "review", "docs/specs/x.md"],
+            vec!["horch", "review", "x.md", "--slug", "s", "--target", "map"],
+            vec!["horch", "review", "check", "x.md"],
+            vec!["horch", "review", "answer", "q1", "Because."],
+            vec![
+                "horch", "review", "answer", "q1", "Yes", "--slug", "s", "--target", "spec",
+            ],
+        ] {
+            let parsed = Cli::try_parse_from(&argv);
+            assert!(parsed.is_ok(), "{argv:?}: {:?}", parsed.err());
+        }
+        for argv in [
+            vec!["horch", "review"],
+            vec!["horch", "review", "check"],
+            vec!["horch", "review", "answer", "q1"],
+            vec!["horch", "review", "answer", "q1", "t", "--target", "doc"],
+        ] {
+            assert!(Cli::try_parse_from(&argv).is_err(), "{argv:?}");
+        }
     }
 
     #[test]
