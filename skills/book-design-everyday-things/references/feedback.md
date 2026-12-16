@@ -12,7 +12,7 @@ These bands are unsourced rules of thumb.
 | Under about 0.1 s | An immediate visible change on the control itself (pressed state, character appears) |
 | About 0.1 s to 1 s | A small cue that work is going on (button state, short spinner) |
 | About 1 s to 10 s | A progress indicator |
-| Over about 10 s | Progress with a percentage or a time estimate, the choice to keep working while it runs, and a notice when it ends |
+| Over about 10 s | A progress indicator (a percentage or time estimate only when the work is measured, else indeterminate), the choice to keep working while it runs, and a notice when it ends |
 
 Place each slow action in its band and check that the design gives what the
 band needs.

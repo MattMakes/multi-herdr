@@ -11,8 +11,6 @@ Rate each question from 1 (very hard) to 5 (effortless):
 3. Can the person carry out the action without trouble?
 4. Is the right action easier to reach than the wrong ones?
 
-Average the ratings.
-
 ## Evaluation side (from result to understanding)
 
 Rate each question from 1 (very hard) to 5 (effortless):
@@ -22,7 +20,12 @@ Rate each question from 1 (very hard) to 5 (effortless):
 3. Can the person confirm that the goal was reached?
 4. Can the person see the current state without extra steps?
 
-Average the ratings.
+## Averages
+
+Rate only what you observed or were told. Mark a question `unknown` when you
+have no evidence, and `n/a` when it cannot apply. Report coverage for each
+side as "rated N of M applicable questions". Average a side only when every
+applicable question on it has a rating; else leave its mean `unknown`.
 
 ## Classify each gulf from what people do
 

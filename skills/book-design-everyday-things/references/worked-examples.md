@@ -17,8 +17,16 @@ Problems and fixes (largest impact first):
    signifiers | fix: a labeled "New note" button in the main toolbar
 ```
 
-Checks 3 to 5 hold: deleted notes go to a trash, the layout has no
-control-to-target sets, and nothing invalid can be entered.
+Evidence for the other checks:
+
+- Check 3 holds: deleted notes go to a trash, Undo reverses edits, and a
+  failed sync keeps the note on the device.
+- Check 4 is `n/a`: no control acts on a set of targets.
+- Check 5 holds: "Delete" and "Share" are disabled while no note is
+  selected, and the note body accepts any text.
+
+With no facts on undo or sync, check 3 would be `unknown`: a trash shows
+recovery from deletion only.
 
 ## 2. Arbitrary, unlabeled mapping
 
@@ -60,7 +68,8 @@ Design: generating a payroll file takes about 30 seconds. The button just
 stays as it was.
 
 - Band: over 10 s, the long-wait band.
-- Fix: a progress bar with a percentage or time left, the choice to keep
+- Fix: a progress indicator, with a percentage or time left only if the job
+  reports measured work, else an indeterminate one. Add the choice to keep
   working while it runs, and a notice when the file is ready.
 
 ## 6. Seven-stage walkthrough (outline)

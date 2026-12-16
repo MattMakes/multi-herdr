@@ -52,6 +52,11 @@ you have it.
 - If you cannot observe what a check needs (timing, real behavior of users,
   a hidden state), mark the check `unknown`. It earns 0 points. Say what
   detail you need to settle it.
+- Credit a check only for evidence that covers it: every error path for
+  check 3, every wrong or invalid choice for check 5. Evidence for 1 case
+  only leaves the check `unknown`.
+- A check with nothing to test (check 4 when no control has a set of
+  targets) is `n/a` and earns 2 points. State the fact that makes it so.
 - Report the score as `N/10` and name every check that failed or is unknown.
 
 Read the score like this:
@@ -95,7 +100,8 @@ Problems and fixes (largest impact first):
 - **Constraints**: limits that make wrong actions impossible or unlikely.
 - **Feedback**: a quick, clear sign of what an action did.
 - **Conceptual model**: the picture people form of how the thing works.
-  The product's visible state is the only way the designer can shape it.
+  The designer can shape it only through the system image: what the product
+  shows in controls, labels, states, messages and documents.
 - **Error design**: slips and mistakes are expected. Design to prevent them,
   make them visible and make them cheap to reverse.
 - **Gulf of execution**: the distance between what people want and the

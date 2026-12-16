@@ -42,8 +42,9 @@ principle and a fix.
 - [ ] Messages say what failed and how to fix it, without blame.
 - [ ] Entered data survives an error.
 - [ ] Undo, soft delete or autosave exist where data can be lost.
-- [ ] Critical actions have at least 3 of: prevention, warning, feedback,
-  undo, recovery.
+- [ ] Each hazard of a critical action has a safeguard that handles it.
+- [ ] Each hazard that cannot be reversed has prevention that stops the
+  wrong action, not only a warning, feedback or generic recovery.
 
 ## Complexity
 

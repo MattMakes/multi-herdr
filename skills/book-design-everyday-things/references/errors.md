@@ -50,8 +50,9 @@ Each message must:
   stakes, or is unusual for this person. Routine confirmations get clicked
   through without reading.
 - Prefer undo, soft delete (trash, archive) and autosave to confirmations.
-- For a critical action, require at least 3 layers out of these 5:
-  prevention, warning, feedback, undo, recovery.
+- For a critical action, list each hazard and the safeguard that handles it.
+  A hazard that cannot be reversed needs prevention that stops the wrong
+  action. A warning, feedback or generic recovery does not count for it.
 
 ## Worksheet
 

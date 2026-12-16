@@ -17,7 +17,12 @@ Give each factor 1 (very poor) to 5 (very good).
 | Labeling | Does each control say what it controls? |
 | Consistency | Do similar controls work the same way across the product? |
 
-Take the mean of the 7 ratings.
+Rate only what you observed or were told. Mark a factor `unknown` when you
+have no evidence, and `n/a` when it cannot apply (Direction for a push
+button). Report coverage as "rated N of M applicable factors".
+
+Take the mean of the applicable ratings. While any applicable factor is
+`unknown`, give no verdict and say what would settle it.
 
 | Verdict | Mean |
 |---------|------|

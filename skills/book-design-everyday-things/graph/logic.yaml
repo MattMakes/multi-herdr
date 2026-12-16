@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-design-everyday-things
-source_digest: "sha256:d571937005ba89ad2cadf3b1cffda27bb57220d8ff2304866b5b4a03d80f14a8"
+source_digest: "sha256:e5ee631a6741a0167e8452255a2b66804af0e458e5b298515e7749b3079fda2a"
 kind: workflow
 category: design
 intent: >-
@@ -88,7 +88,7 @@ scenes:
     steps:
       - id: five-checks
         when: "the design is restated"
-        do: "Give each check 2 points or 0, and mark a check unknown when its evidence is missing."
+        do: "Give each check 2 points or 0; mark a check unknown when its evidence does not cover it, and n/a, worth 2 points, when it has nothing to test."
         check: "the score is an even whole number and every failed or unknown check is named"
         needs: [restate]
         source: {file: SKILL.md, section: "Score: 5 checks, 2 points each"}
