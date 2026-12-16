@@ -65,7 +65,7 @@ triggers:
     depth: 2
     source: {file: SKILL.md, section: Renderers}
 skill_links:
-  - type: depends_on
+  - type: composes_with
     target: video-render
     when: ["the plate has not yet been placed in the timeline and rendered as a scene"]
     reason: "video-render renders the HTML scenes and assembles the film that the plate joins."

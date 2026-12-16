@@ -29,7 +29,7 @@ pub struct ResolvedSkillRef {
 }
 
 impl ResolvedSkillRef {
-    fn new(entry: &CatalogEntry, policy: InvocationPolicy) -> Self {
+    pub(crate) fn new(entry: &CatalogEntry, policy: InvocationPolicy) -> Self {
         Self {
             id: entry.id.clone(),
             version: entry.version.clone(),

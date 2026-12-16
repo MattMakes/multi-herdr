@@ -72,7 +72,7 @@ triggers:
     depth: 2
     source: {file: references/archetypes.md, section: "4. Short social hook cut (short, 15 s to 30 s)"}
 skill_links:
-  - type: depends_on
+  - type: composes_with
     target: video-storyboard
     reason: "video-storyboard reads BRIEF.md and DIRECTION.md, and its check_timeline.py gate reads the Directions section."
   - type: composes_with
