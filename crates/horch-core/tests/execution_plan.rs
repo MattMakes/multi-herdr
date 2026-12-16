@@ -249,6 +249,7 @@ const RESEARCH: &[&str] = &[
     "trace",
 ];
 const RESEARCHER: &[&str] = &[
+    "agent-evaluation",
     "brainstorm",
     "handoff",
     "research-codebase",
