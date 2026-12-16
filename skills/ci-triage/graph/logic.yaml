@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ci-triage
-source_digest: "sha256:2a51884a5c317ad452c31ae0486a1d23eb8e7c8d3124c03f15349408c6b31d4c"
+source_digest: "sha256:7ea345c1005e44fe4ac4d6bdf406a2eafbbd967a26cf001b17061b6ae41afca0"
 kind: procedure
 category: general
 intent: >-
@@ -64,7 +64,7 @@ scenes:
     steps:
       - id: classify-failure
         when: "the evidence is written down"
-        do: "Choose regression, environment drift, flake, resource limit or workflow error; check for a green job that is false."
+        do: "Compare the conditions of the failing run and a green run, then choose regression, environment drift, flake, resource limit or workflow error; check each required step's outcome, condition, test count and skip count for a green job that is false."
         check: "the notes name 1 class and the evidence that separates it from the next candidate"
         needs: [collect-evidence]
         source: {file: SKILL.md, section: "2. Classify"}
@@ -76,13 +76,13 @@ scenes:
     steps:
       - id: reproduce-with-ci-command
         when: "the failure has a class"
-        do: "Copy the command, flags, env, matrix values, directory and shell from the workflow file of the failed SHA, merge the logged base SHA for a pull request run, then remove 1 host difference at a time."
+        do: "Check out the SHA the log's checkout step names, read each step of the workflow at the run's revision, copy the failed check's command, flags, env with test values for secrets, matrix values, directory and shell, run no deploy or publish step, then remove 1 host difference at a time."
         check: "a command fails with the same error, or the notes name the hosts tried and the tests the next run must turn green"
         needs: [classify-failure]
         source: {file: SKILL.md, section: "3. Reproduce with the exact CI command"}
       - id: triage-flake
-        when: "the same commit passes and fails"
-        do: "Measure the failure rate with retries off, match a row of the flake table and force the failure on purpose."
+        when: "the same commit passes and fails under matching conditions"
+        do: "Measure the failure rate with retries off on 1 controlled host, match a row of the flake table and force the failure on purpose."
         check: "the notes hold the count of failed runs out of the runs and a forced reproduction or the added diagnostic"
         needs: [classify-failure]
         optional: true
@@ -99,6 +99,8 @@ scenes:
         do: "Fix the cause for its class; add no skip, retry, longer sleep or higher limit, and ask the orchestrator before a check changes."
         check: "the diff removes the cause and weakens no check"
         needs: [reproduce-with-ci-command]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: "5. Fix the cause"}
   - id: verify
     type: VERIFY
@@ -108,20 +110,22 @@ scenes:
     steps:
       - id: verify-runs
         when: "the fix is in place"
-        do: "Run the reproduction command, repeat a timing or concurrency case under the same stress, run the other workflow commands and read the new run when the task includes a push."
-        check: "each command exits 0 and each required job of a new run shows a pass"
+        do: "Run the reproduction command, repeat a timing or concurrency case under the same stress, run the other safe check commands, and read the new run only when the task includes an authorized push."
+        check: "each local command exits 0, and after an authorized push each required job and step of the new run passed with its tests run"
         needs: [fix-root-cause]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: "6. Verify and report"}
   - id: report
     type: FINALIZE
-    goal: "Report the cause and the proof."
-    entry_conditions: ["the verification is done"]
+    goal: "Report the cause and the proof, or the findings and limits."
+    entry_conditions: ["the verification is done, or no fix is proven"]
     exit_conditions: ["the report names what is proven and what is not"]
     steps:
       - id: report-cause
-        when: "the verification is done"
-        do: "Report the run id, SHA, job, class, root cause, reproduction, fix, failed runs out of runs before and after the fix and what is not proven."
-        check: "the report holds each of these items"
-        needs: [verify-runs]
+        when: "the verification is done, or no fix is proven"
+        do: "Report the run id, SHA, job, class, root cause or findings, the reproduction or the hosts tried, the fix if proven, failed runs out of runs before and after the fix and what is not proven."
+        check: "the report holds each of these items and claims no fix that is not proven"
+        needs: [reproduce-with-ci-command]
         source: {file: SKILL.md, section: "6. Verify and report"}
 findings: []
