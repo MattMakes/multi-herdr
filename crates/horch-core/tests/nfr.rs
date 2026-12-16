@@ -115,8 +115,6 @@ fn nfr_05_no_new_runtime_crates() {
         "chrono",
         "tempfile",
         "libc",
-        "ratatui",
-        "crossterm",
         "ureq",
         "sha2",
         "flate2",

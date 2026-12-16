@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- `horch review <file>` opens the review on a local web page in place of the
+  terminal tool. It prints `http://127.0.0.1:<port>/` and opens the browser.
+  `--no-open` only prints the address, and `--port <PORT>` sets the port.
 - `horch ledger hold T-n "<reason>"` holds a queued or running task for the
   operator. A running task's worker is stopped. The task leaves startable,
   `plan-workers` and the heartbeat until `horch ledger requeue` releases it.

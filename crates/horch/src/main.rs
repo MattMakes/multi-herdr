@@ -583,11 +583,11 @@ enum ToolCommand {
         check: bool,
     },
 
-    /// Review a spec or a ticket map in this terminal: add notes to line
-    /// ranges, finish as approved, annotated or dismissed, write the notes
-    /// file, and tell the orchestrator.
+    /// Review a spec or a ticket map on a local web page: walk its steps,
+    /// add notes and directions, ask the orchestrator questions, submit a
+    /// verdict, write the notes file, and tell the orchestrator.
     #[command(
-        override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]\n       horch review check <FILE>\n       horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]",
+        override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>] [--no-open] [--port <PORT>]\n       horch review check <FILE>\n       horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]",
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true
     )]
@@ -1512,6 +1512,7 @@ mod tests {
         for argv in [
             vec!["horch", "review", "docs/specs/x.md"],
             vec!["horch", "review", "x.md", "--slug", "s", "--target", "map"],
+            vec!["horch", "review", "x.md", "--no-open", "--port", "0"],
             vec!["horch", "review", "check", "x.md"],
             vec!["horch", "review", "answer", "q1", "Because."],
             vec![
