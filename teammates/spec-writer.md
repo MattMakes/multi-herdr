@@ -78,13 +78,18 @@ When the brief names a notes file
 (ai_docs/plans/<slug>/review-<target>-<n>.md), revise the spec. Do not
 start again from the brief.
 1. Read the notes file in full. Each note N<k> names a kind (change,
-   question or delete), a line range and the operator's text.
+   question or delete), a line range and the operator's text. A text that
+   starts with "(<step>)" was made on that step of the walkthrough: read
+   the step to see what the note is about.
 2. Apply each note N<k> to the spec. Answer a question note in the text it
    names.
-3. Change nothing that no note names.
+   Apply each item of "## Directions" (the operator's answer to a
+   decision or a list of the walkthrough) the same way. An item marked
+   "(not picked; recommendation)" keeps your recommendation.
+3. Change nothing that no note or direction names.
 4. Append a section "Revision <n>" to the spec, where <n> is the round of the
-   notes file. List each N<k> on 1 line with "applied", or with
-   "not applied: <reason>".
+   notes file. List each N<k> and each direction on 1 line with
+   "applied", or with "not applied: <reason>".
 5. Update the walkthrough to match the revised spec. Run horch review
    check docs/specs/<slug>.md until it exits 0.
 6. Read the spec back. Then run horch done with a summary that names the

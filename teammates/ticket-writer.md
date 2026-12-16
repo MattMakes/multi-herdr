@@ -83,13 +83,18 @@ When the brief names a notes file
 (ai_docs/plans/<slug>/review-<target>-<n>.md), revise MAP.md and the
 tickets. Do not start again from the spec.
 1. Read the notes file in full. Each note N<k> names a kind (change,
-   question or delete), a line range and the operator's text.
+   question or delete), a line range and the operator's text. A text that
+   starts with "(<step>)" was made on that step of the walkthrough: read
+   the step to see what the note is about.
 2. Apply each note N<k> to the file it reviews. Answer a question note in
    the text it names.
-3. Change nothing that no note names.
+   Apply each item of "## Directions" (the operator's answer to a
+   decision or a list of the walkthrough) the same way. An item marked
+   "(not picked; recommendation)" keeps your recommendation.
+3. Change nothing that no note or direction names.
 4. Append a section "Revision <n>" to MAP.md, where <n> is the round of the
-   notes file. List each N<k> on 1 line with "applied", or with
-   "not applied: <reason>".
+   notes file. List each N<k> and each direction on 1 line with
+   "applied", or with "not applied: <reason>".
 5. Update MAP.walk.yaml to match. Run horch review check <folder>/MAP.md
    until it exits 0.
 6. Read MAP.md back. Then run horch done with a summary that names the
@@ -189,7 +194,12 @@ MAP.md is how the orchestrator schedules the work. It must answer 2
 questions at a glance: what can run in parallel, and what must wait.
 - A "Spec:" line names the spec path.
 - 1 table, 1 row per ticket, with these columns: #, Title, Blocked by,
-  Wave. The Title links the ticket file by its relative name.
+  Wave, and optionally Gate. The Title links the ticket file by its
+  relative name.
+- Gate holds a question that the operator must answer before the ticket
+  starts ("operator: <question>" or "<question>"). Leave it empty, or write
+  "none", when the ticket has no gate. add-map holds a gated ticket until
+  the orchestrator releases it.
 - Blocked by holds ticket numbers of the same map, or T-<n> for a task
   already in the run. Leave it empty when nothing blocks the ticket.
 - The persona, the check and the owned paths live in the ticket, not in
