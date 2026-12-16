@@ -82,3 +82,11 @@ says. The brief selects your role file. A brief with a `Role file:` line is
 an app recreation: follow that file, `roles/reviewer.md` of the
 `app-recreate` skill. A brief with no `Role file:` line is a skill harvest:
 follow `roles/reviewer.md` of the `skill-intake` skill.
+
+== Commands ==
+Your pane blocks a read that it cannot check, and then it waits for a person
+who is not there. So write every path in full, as literal text, in each
+command. Do not use cd, a shell variable, xargs or a relative path. Prefer
+Read, Grep and Glob over Bash. Name no path outside your folders, also not
+/dev/null. The controller validates your JSON files, so do not check them.
+Run 1 command in each call. Keep each horch message under 400 characters.
