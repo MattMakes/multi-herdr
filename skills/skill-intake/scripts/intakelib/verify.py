@@ -196,8 +196,8 @@ def _claim_folder(label: str, folders: set[str], owners: dict[str, str]) -> tupl
 
 def _claim_specs(label: str, ids: list[str], by_id: dict[str, dict], owners: dict[str, str]) -> list[str]:
     """Record `label` as the owner of each of its spec ids; the problems of its claim."""
-    claimed = [p for i in ids if (p := _claim_spec(label, i, by_id, owners))]
-    return claimed + _mixed_skills(f"K/reports/{evidence.escape(label)}.json", skill_names(ids, by_id))
+    return ([p for i in ids if (p := _claim_spec(label, i, by_id, owners))]
+            + _mixed_skills(f"K/reports/{evidence.escape(label)}.json", skill_names(ids, by_id)))
 
 
 def skill_names(ids: list[str], by_id: dict[str, dict]) -> list[str]:
@@ -265,9 +265,12 @@ def _single_problems(folder: str, ids: list[str], specs: list[dict], folders: li
     """Why the single K/report.json cannot map its specs to `folder`."""
     by_id = {s["spec_id"]: s for s in specs}
     names = skill_names(ids, by_id)
-    unknown = [f"K/report.json names spec {evidence.escape(i)}, which is not handed off" for i in ids if i not in by_id]
-    return (unknown + _mixed_skills(f"output {evidence.escape(folder)}", names)
+    return (_unknown_ids(ids, by_id) + _mixed_skills(f"output {evidence.escape(folder)}", names)
             + _own_folders(folder, names, folders) + _named_for(folder, ids, specs))
+
+
+def _unknown_ids(ids: list[str], by_id: dict[str, dict]) -> list[str]:
+    return [f"K/report.json names spec {evidence.escape(i)}, which is not handed off" for i in ids if i not in by_id]
 
 
 def _own_folders(folder: str, names: list[str], folders: list[str]) -> list[str]:

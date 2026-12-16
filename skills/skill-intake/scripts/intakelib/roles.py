@@ -431,21 +431,30 @@ def mark_lost(t: Task, worker_id: str) -> dict:
     """Mark a running start lost, then spawn a fresh worker for the same brief once.
     A second loss of a brief writes an abort line and exits 8."""
     _require_fleet("intake roles --lost")
+    w = _lost_worker(t, worker_id)
+    _append(t, {"kind": "end", "id": w["id"], "state": "lost", "at": now()})
+    if w["attempt"] >= 2:
+        _abort(t, w)
+    b = Path(w["brief"])
+    return _start(t, b, {"role": w["role"], "worker": _run_spawn(w["role"], b), "mode": "fleet",
+                         "attempt": w["attempt"] + 1, "snapshot": Path(w["snapshot"])})
+
+
+def _lost_worker(t: Task, worker_id: str) -> dict:
+    """The last start of `worker_id` (a start id or a worker name); it must be running."""
     match = [w for w in workers(t) if worker_id in (w["id"], w["worker"])]
     if not match:
         raise TaskError(f"no role worker {evidence.escape(worker_id)} in task {t.id}")
-    w = match[-1]
-    if w["state"] != "running":
-        raise TaskError(f"role worker {w['id']} is {w['state']}, not running")
-    _append(t, {"kind": "end", "id": w["id"], "state": "lost", "at": now()})
-    if w["attempt"] >= 2:
-        _append(t, {"kind": "abort", "brief": w["brief"], "role": w["role"], "at": now(),
-                    "reason": f"brief {Path(w['brief']).name} was lost 2 times"})
-        raise RoleError(LOST_TWICE, f"abort: brief {w['brief']} was lost 2 times")
-    b = Path(w["brief"])
-    worker = _run_spawn(w["role"], b)
-    return _start(t, b, {"role": w["role"], "worker": worker, "mode": "fleet", "attempt": w["attempt"] + 1,
-                         "snapshot": Path(w["snapshot"])})
+    if match[-1]["state"] != "running":
+        raise TaskError(f"role worker {match[-1]['id']} is {match[-1]['state']}, not running")
+    return match[-1]
+
+
+def _abort(t: Task, w: dict) -> None:
+    """Write the abort line of a brief lost a second time, and exit 8."""
+    _append(t, {"kind": "abort", "brief": w["brief"], "role": w["role"], "at": now(),
+                "reason": f"brief {Path(w['brief']).name} was lost 2 times"})
+    raise RoleError(LOST_TWICE, f"abort: brief {w['brief']} was lost 2 times")
 
 
 def _brief_task(brief_path: Path) -> tuple[Task, str]:
@@ -599,14 +608,20 @@ def role_result(status_path: str) -> dict:
     if w["mode"] == "plain":
         guard.clear_role()
     doc, problems = _result_problems(t, w, path)
-    problems += [f"domain incident {incident['incident_id']}: {incident['notes']}"] if incident else []
-    _end(t, w, "error" if problems or doc.get("status") != "ok" else "done", incident)
+    problems += _incident_problems(incident)
+    _end(t, w, problems, doc, incident)
     if problems:
         raise RoleError(BAD_RESULT, "bad role result: " + "; ".join(problems))
     return _outcome(w, doc)
 
 
-def _end(t: Task, w: dict, state: str, incident: dict | None) -> None:
+def _incident_problems(incident: dict | None) -> list[str]:
+    return [f"domain incident {incident['incident_id']}: {incident['notes']}"] if incident else []
+
+
+def _end(t: Task, w: dict, problems: list[str], doc, incident: dict | None) -> None:
+    """Record the end of run `w`: done for a problem-free ok status file, else error."""
+    state = "error" if problems or doc.get("status") != "ok" else "done"
     _append(t, {"kind": "end", "id": w["id"], "state": state, "at": now(),
                 "incident": incident["incident_id"] if incident else None})
 
