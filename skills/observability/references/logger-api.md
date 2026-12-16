@@ -102,12 +102,16 @@ them.
 
 Keep the format string itself static. Never pre-build the message:
 
+Avoid: defeats privacy, lazy evaluation, and static-string storage.
+
 ```swift
-// WRONG - defeats privacy, lazy evaluation, and static-string storage
 let message = "User " + user.email + " logged in"
 logger.info("\(message)")
+```
 
-// RIGHT
+Prefer:
+
+```swift
 logger.info("User \(user.email, privacy: .private(mask: .hash)) logged in")
 ```
 
@@ -120,8 +124,9 @@ interpolated expressions.
 
 A wrapper that accepts `String` destroys this:
 
+Avoid: `describe(payload)` runs on every call, even when debug is off.
+
 ```swift
-// WRONG - `describe(payload)` runs on every call, even when debug is off
 func appLog(_ message: String) { Logger.app.debug("\(message)") }
 appLog("payload: \(describe(payload))")
 ```

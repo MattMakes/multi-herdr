@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-security-expert
-source_digest: "sha256:1228fea92f0fae2adab06fdd35de3b3f7f9230c7eec31efce17af76839b73a72"
+source_digest: "sha256:bdf403ead72cd57df3fb8502e7291f288210bd44e8e11fb4cdac891ea343adc7"
 kind: workflow
 category: apple
 intent: >-

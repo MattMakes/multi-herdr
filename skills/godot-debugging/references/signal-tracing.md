@@ -59,21 +59,29 @@ foreach (var sig in GetSignalList())
 
 **Signal connected but not firing**
 
-```gdscript
-# WRONG — connecting to a signal that does not exist on the node
-enemy.connect("dead", _on_enemy_dead)   # typo or wrong node type
+Avoid: connecting to a signal that does not exist on the node.
 
-# RIGHT — verify signal exists before connecting, or use typed references
+```gdscript
+enemy.connect("dead", _on_enemy_dead)   # typo or wrong node type
+```
+
+Prefer: verify signal exists before connecting, or use typed references.
+
+```gdscript
 assert("dead" in enemy.get_signal_list().map(func(s): return s["name"]),
     "Signal 'dead' not found on %s" % enemy.name)
 enemy.dead.connect(_on_enemy_dead)
 ```
 
-```csharp
-// WRONG — connecting to a signal that does not exist (typo or wrong node type)
-enemy.Connect("Dead", new Callable(this, MethodName.OnEnemyDead)); // silent failure
+Avoid: connecting to a signal that does not exist (typo or wrong node type).
 
-// RIGHT — verify signal exists before connecting
+```csharp
+enemy.Connect("Dead", new Callable(this, MethodName.OnEnemyDead)); // silent failure
+```
+
+Prefer: verify signal exists before connecting.
+
+```csharp
 System.Diagnostics.Debug.Assert(
     enemy.HasSignal("Dead"),
     $"Signal 'Dead' not found on {enemy.Name}");
@@ -85,12 +93,18 @@ enemy.Connect(Enemy.SignalName.Dead, new Callable(this, MethodName.OnEnemyDead))
 ```gdscript
 # Signal declared with one argument
 signal item_picked_up(item: Item)
+```
 
-# WRONG receiver — missing argument causes "Expected 1 arguments" error
+Avoid: a receiver with a missing argument causes "Expected 1 arguments" error:
+
+```gdscript
 func _on_item_picked_up() -> void:
     print("picked up something")
+```
 
-# RIGHT — signature must match
+Prefer: signature must match.
+
+```gdscript
 func _on_item_picked_up(item: Item) -> void:
     print("picked up: ", item.display_name)
 ```
@@ -98,11 +112,17 @@ func _on_item_picked_up(item: Item) -> void:
 ```csharp
 // Signal declared with one argument
 [Signal] public delegate void ItemPickedUpEventHandler(Item item);
+```
 
-// WRONG receiver — missing parameter causes argument count error
+Avoid: a receiver with a missing parameter causes an argument count error.
+
+```csharp
 private void OnItemPickedUp() { GD.Print("picked up something"); }
+```
 
-// RIGHT — signature must match the delegate
+Prefer: signature must match the delegate.
+
+```csharp
 private void OnItemPickedUp(Item item) { GD.Print("picked up: ", item.DisplayName); }
 ```
 
@@ -156,7 +176,11 @@ someNode.Connect(SomeNode.SignalName.SomeSignal,
 
 ```gdscript
 # Autoload emits a signal during _ready before the main scene is fully loaded
-# FIX — defer emission to the next frame
+```
+
+Fix: defer emission to the next frame.
+
+```gdscript
 func _ready() -> void:
     call_deferred("_emit_ready_signal")
 
@@ -166,7 +190,11 @@ func _emit_ready_signal() -> void:
 
 ```csharp
 // Autoload emits a signal during _Ready before the main scene is fully loaded
-// FIX — defer emission to the next frame
+```
+
+Fix: defer emission to the next frame.
+
+```csharp
 public override void _Ready()
 {
     CallDeferred(MethodName.EmitReadySignal);

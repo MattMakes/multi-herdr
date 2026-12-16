@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftdata-testing
-source_digest: "sha256:a8c1eebbed24aabb5e68967b5a745193ac4d78af97a71c18d5a0beb1d1b5d2ad"
+source_digest: "sha256:a3647b04a50010b5a6b85c418ef672ccdbbc0045f8398bbc2df5c5598eeb3207"
 kind: procedure
 category: apple
 intent: >-

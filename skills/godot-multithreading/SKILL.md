@@ -165,19 +165,19 @@ public partial class Worker : Node
 
 ### GDScript
 
+From a worker thread, avoid the first call and prefer the second:
+
 ```gdscript
-# Unsafe from a worker thread:
 world.add_child(enemy)
-# Safe:
 world.add_child.call_deferred(enemy)
 ```
 
 ### C# Equivalent
 
+Prefer the `MethodName` StringName constant, not `"AddChild"`:
+
 ```csharp
-// Unsafe from a worker thread:
 world.AddChild(enemy);
-// Safe — use the MethodName StringName constant, NOT "AddChild":
 world.CallDeferred(Node.MethodName.AddChild, enemy);
 ```
 

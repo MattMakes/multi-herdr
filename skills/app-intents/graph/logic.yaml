@@ -1,6 +1,6 @@
 schema_version: 1
 skill: app-intents
-source_digest: "sha256:02a7ed8672dd61e8e0cf87c6e00eb27981c3450d9f754ff9377267740aa09d28"
+source_digest: "sha256:1cdd247014a274c305a5db2142d8f19e2aad33391c0d7b547a65a9474ab42817"
 kind: reference
 category: apple
 intent: >-

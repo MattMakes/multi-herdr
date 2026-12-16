@@ -25,14 +25,18 @@ Constraints for batching to occur:
 
 Each unique material combination breaks a batch. Keep the material count low:
 
+Avoid: creating a new material per instance duplicates draw calls.
+
 ```gdscript
-# WRONG — creating a new material per instance duplicates draw calls
 func _ready() -> void:
     var mat := StandardMaterial3D.new()
     mat.albedo_color = Color(randf(), randf(), randf())
     $MeshInstance3D.material_override = mat  # unique material = unique draw call
+```
 
-# RIGHT — one shared material; the shader declares `instance uniform vec4 tint;`
+Prefer: one shared material; the shader declares `instance uniform vec4 tint;`.
+
+```gdscript
 @export var shared_material: ShaderMaterial
 
 func _ready() -> void:
@@ -44,16 +48,20 @@ Declare the varying value as an `instance uniform` in the shader and set it with
 
 **C#:**
 
+Avoid: creating a new material per instance duplicates draw calls.
+
 ```csharp
-// WRONG — creating a new material per instance duplicates draw calls
 public override void _Ready()
 {
     var mat = new StandardMaterial3D();
     mat.AlbedoColor = new Color(GD.Randf(), GD.Randf(), GD.Randf());
     GetNode<MeshInstance3D>("MeshInstance3D").MaterialOverride = mat; // unique draw call
 }
+```
 
-// RIGHT — one shared material; the shader declares `instance uniform vec4 tint;`
+Prefer: one shared material; the shader declares `instance uniform vec4 tint;`.
+
+```csharp
 [Export] public ShaderMaterial SharedMaterial { get; set; }
 
 public override void _Ready()

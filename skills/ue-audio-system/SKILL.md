@@ -422,12 +422,18 @@ Wrong name, not a deprecation: `USubmixEffectEQPreset` never existed. The submix
 ## Common Mistakes
 
 **Spawning a component per one-shot:** `NewObject<UAudioComponent>` leaves an unattached, unregistered component behind on every call.
+
+Avoid:
+
 ```cpp
-// WRONG
 UAudioComponent* Comp = NewObject<UAudioComponent>(this);
 Comp->SetSound(FireSound);
 Comp->Play();
-// RIGHT — one-shot
+```
+
+Prefer: one-shot.
+
+```cpp
 UGameplayStatics::PlaySoundAtLocation(this, FireSound, GetActorLocation());
 ```
 

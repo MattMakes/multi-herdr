@@ -12,14 +12,18 @@ Reference for `skills/godot-optimization/SKILL.md` — GDScript performance patt
 
 Creating new `Array`, `Dictionary` or `String` values inside `_process` or `_physics_process` allocates heap memory every frame. GDScript has no .NET garbage collector: these values are reference-counted and freed when the last reference goes. `Vector2`, `Vector3` and other small vectors are not allocations: they are stored inline in `Variant`. `Array`, `Dictionary`, `String` and managed C# objects allocate in different ways, so measure each one on its own terms.
 
+Avoid: allocates a new Array every frame.
+
 ```gdscript
-# WRONG — allocates a new Array every frame
 func _process(_delta: float) -> void:
     var nearby := get_tree().get_nodes_in_group("enemies")  # new Array each call
     for enemy in nearby:
         _check_aggro(enemy)
+```
 
-# RIGHT — cache the group query result, or use an Area2D overlap list
+Prefer: cache the group query result, or use an Area2D overlap list.
+
+```gdscript
 var _enemies: Array[Node] = []
 
 func _ready() -> void:
@@ -41,16 +45,20 @@ func _process(_delta: float) -> void:
 
 **C#:**
 
+Avoid: querying the group every frame allocates a new Godot.Collections.Array.
+
 ```csharp
-// WRONG — querying the group every frame allocates a new Godot.Collections.Array
 public override void _Process(double delta)
 {
     var nearby = GetTree().GetNodesInGroup("enemies"); // new array each call
     foreach (var enemy in nearby)
         CheckAggro(enemy);
 }
+```
 
-// RIGHT — cache the list and maintain it via signals
+Prefer: cache the list and maintain it via signals.
+
+```csharp
 private readonly List<Node> _enemies = new();
 
 public override void _Ready()
@@ -111,13 +119,17 @@ public override void _Process(double delta)
 
 `StringName` uses interned hashing; comparing two `StringName` values is an O(1) integer comparison. Comparing `String` values is O(n): the comparison scans both strings without building a new string. `StringName == StringName` is still cheaper because it compares interned pointers.
 
+Avoid: String comparison in a hot path.
+
 ```gdscript
-# WRONG — String comparison in a hot path
 func _on_body_entered(body: Node) -> void:
     if body.name == "Player":  # String comparison
         _start_aggro()
+```
 
-# RIGHT — StringName literal (&"...") is interned at compile time
+Prefer: StringName literal (&"...") is interned at compile time.
+
+```gdscript
 func _on_body_entered(body: Node) -> void:
     if body.name == &"Player":  # O(1) hash comparison
         _start_aggro()
@@ -231,13 +243,19 @@ const HitSound: AudioStream = preload("res://audio/hit.ogg")
 # load — resolved at runtime; use for dynamic paths or optional resources
 func _load_skin(skin_name: String) -> Texture2D:
     return load("res://skins/%s.png" % skin_name)
+```
 
-# WRONG — load() inside _process reads from disk (or cache) every frame
+Avoid: load() inside _process reads from disk (or cache) every frame.
+
+```gdscript
 func _process(_delta: float) -> void:
     var tex = load("res://icon.svg")  # repeated runtime resolution
     $Sprite2D.texture = tex
+```
 
-# RIGHT — preload at class scope, assign once in _ready()
+Prefer: preload at class scope, assign once in _ready().
+
+```gdscript
 const IconTexture: Texture2D = preload("res://icon.svg")
 
 func _ready() -> void:
@@ -246,27 +264,35 @@ func _ready() -> void:
 
 **C#:**
 
-```csharp
-// C# has NO preload — it is a GDScript parse-time construct with no C# equivalent.
-// GD.Load<T>() is always a runtime lookup, so the cost has to be moved by hand.
+C# has no `preload`: it is a GDScript parse-time construct with no C# equivalent. `GD.Load<T>()` is always a runtime lookup, so the cost has to be moved by hand.
 
-// BEST — [Export] the resource and assign it in the editor. Loaded with the scene,
-// zero runtime lookups, and a designer can swap it without touching code.
+Best: `[Export]` the resource and assign it in the editor. It loads with the scene, needs no runtime lookup, and a designer can swap it without touching code.
+
+```csharp
 [Export] private PackedScene _bulletScene;
 [Export] private AudioStream _hitSound;
+```
 
-// GOOD — static readonly, resolved once on first use of the type instead of per call.
+Prefer: `static readonly`, resolved once on first use of the type instead of per call.
+
+```csharp
 private static readonly Texture2D IconTexture = GD.Load<Texture2D>("res://icon.svg");
 
 public override void _Ready()
 {
     GetNode<Sprite2D>("Sprite2D").Texture = IconTexture;
 }
+```
 
-// For dynamic paths, GD.Load is the right tool — just never in a per-frame method.
+For dynamic paths, `GD.Load` is the right tool, but never in a per-frame method.
+
+```csharp
 private Texture2D LoadSkin(string skinName) => GD.Load<Texture2D>($"res://skins/{skinName}.png");
+```
 
-// WRONG — a runtime resolution every single frame.
+Avoid: a runtime resolution every single frame.
+
+```csharp
 public override void _Process(double delta)
 {
     GetNode<Sprite2D>("Sprite2D").Texture = GD.Load<Texture2D>("res://icon.svg");

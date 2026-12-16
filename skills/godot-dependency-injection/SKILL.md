@@ -15,9 +15,9 @@ Patterns for wiring dependencies between systems so nodes stay loosely coupled, 
 
 Tight coupling makes code hard to test, extend, and swap. The most common form in Godot is reaching directly into a global autoload from everywhere in the codebase.
 
-```gdscript
-# BAD — tight coupling via direct autoload access scattered everywhere
+Avoid: tight coupling via direct autoload access scattered everywhere.
 
+```gdscript
 # player.gd
 func take_damage(amount: int) -> void:
     health -= amount
@@ -31,9 +31,9 @@ func attack() -> void:
     AudioManager.play_sfx("attack")        # same AudioManager dependency again
 ```
 
-```csharp
-// BAD — tight coupling via direct autoload / global access scattered everywhere
+Avoid: tight coupling via direct autoload / global access scattered everywhere.
 
+```csharp
 // Player.cs
 public partial class Player : CharacterBody3D
 {
@@ -164,76 +164,48 @@ Does a parent scene own both the consumer and the dependency?
 
 ### Autoload for everything
 
-```gdscript
-# BAD — GameManager, EnemySpawner, InventorySystem, DialogueSystem all as autoloads.
-# Every node in the game is coupled to every other system at module level.
-# Test one component → must initialise all autoloads.
+Avoid: GameManager, EnemySpawner, InventorySystem, DialogueSystem all as autoloads. Every node in the game is coupled to every other system at module level. Test one component → must initialise all autoloads.
 
-# GOOD — Only AudioManager, Settings, and SceneTransition are autoloads.
-# EnemySpawner is a node in the Level scene, injected into enemies that need it.
-```
+Prefer: Only AudioManager, Settings, and SceneTransition are autoloads. EnemySpawner is a node in the Level scene, injected into enemies that need it.
 
 ### Deep dependency chains
 
-```gdscript
-# BAD — Player needs HealthComponent, which needs AudioManager,
-# which needs SoundBank, which needs FileSystem...
-# A change deep in the chain breaks everything above it.
+Avoid: Player needs HealthComponent, which needs AudioManager, which needs SoundBank, which needs FileSystem... A change deep in the chain breaks everything above it.
 
-# GOOD — flatten: HealthComponent takes only AudioManager (or a narrow interface).
-# Each node declares only immediate dependencies.
-```
+Prefer: flatten: HealthComponent takes only AudioManager (or a narrow interface). Each node declares only immediate dependencies.
 
 ### Circular dependencies
 
-```gdscript
-# BAD
-# PlayerController._ready() calls ServiceLocator.get_service("inventory")
-# InventorySystem._ready() calls ServiceLocator.get_service("player")
-# Neither can fully initialise because the other isn't ready yet.
+Avoid: `PlayerController._ready()` calls `ServiceLocator.get_service("inventory")` and `InventorySystem._ready()` calls `ServiceLocator.get_service("player")`. Neither can fully initialise because the other isn't ready yet.
 
-# GOOD — break the cycle with a signal.
-# InventorySystem emits item_used; PlayerController connects to it.
-# PlayerController never holds a reference to InventorySystem at all.
-```
+Prefer: break the cycle with a signal. InventorySystem emits item_used; PlayerController connects to it. PlayerController never holds a reference to InventorySystem at all.
 
-```csharp
-// BAD
-// PlayerController._Ready() calls ServiceLocator.GetService("inventory")
-// InventorySystem._Ready() calls ServiceLocator.GetService("player")
-// Neither can fully initialise because the other isn't ready yet.
+Avoid: `PlayerController._Ready()` calls `ServiceLocator.GetService("inventory")` and `InventorySystem._Ready()` calls `ServiceLocator.GetService("player")`. Neither can fully initialise because the other isn't ready yet.
 
-// GOOD — break the cycle with a signal.
-// InventorySystem emits ItemUsed; PlayerController connects to it.
-// PlayerController never holds a reference to InventorySystem at all.
-```
+Prefer: break the cycle with a signal. InventorySystem emits ItemUsed; PlayerController connects to it. PlayerController never holds a reference to InventorySystem at all.
 
 ### Service Locator as a god object
 
-```gdscript
-# BAD — everything is registered: enemies, UI panels, individual nodes.
-# ServiceLocator becomes a second, untyped scene tree.
+Avoid: everything is registered: enemies, UI panels, individual nodes. ServiceLocator becomes a second, untyped scene tree.
 
-# GOOD — only register stable, long-lived services (audio, analytics, save system).
-# Short-lived nodes are wired by their parent via scene injection.
-```
+Prefer: only register stable, long-lived services (audio, analytics, save system). Short-lived nodes are wired by their parent via scene injection.
 
-```csharp
-// BAD — everything is registered: enemies, UI panels, individual nodes.
-// ServiceLocator becomes a second, untyped scene tree.
+Avoid: everything is registered: enemies, UI panels, individual nodes. ServiceLocator becomes a second, untyped scene tree.
 
-// GOOD — only register stable, long-lived services (audio, analytics, save system).
-// Short-lived nodes are wired by their parent via scene injection.
-```
+Prefer: only register stable, long-lived services (audio, analytics, save system). Short-lived nodes are wired by their parent via scene injection.
 
 ### Forgetting null checks after injection
 
+Avoid: crashes if the @export was never set in the editor.
+
 ```gdscript
-# BAD — crashes if the @export was never set in the editor
 func take_damage(amount: int) -> void:
     audio.play_sfx("hurt")   # NullReferenceError if audio was not wired
+```
 
-# GOOD — guard or assert clearly
+Prefer: guard or assert clearly.
+
+```gdscript
 func take_damage(amount: int) -> void:
     assert(audio != null, "HealthComponent: audio dependency was not injected")
     audio.play_sfx("hurt")
@@ -244,14 +216,18 @@ func take_damage(amount: int) -> void:
         audio.play_sfx("hurt")
 ```
 
+Avoid: crashes if the [Export] was never set in the editor.
+
 ```csharp
-// BAD — crashes if the [Export] was never set in the editor
 public void TakeDamage(int amount)
 {
     _audio.PlaySfx("hurt");   // NullReferenceException if _audio was not wired
 }
+```
 
-// GOOD — guard or assert clearly
+Prefer: guard or assert clearly.
+
+```csharp
 public void TakeDamage(int amount)
 {
     if (_audio == null)

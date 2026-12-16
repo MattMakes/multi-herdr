@@ -28,8 +28,11 @@ func generate_level(level_seed: int) -> void:
     var height: int = rng.randi_range(15, 30)
     var enemy_count: int = rng.randi_range(3, 8)
     var treasure_chance: float = rng.randf_range(0.05, 0.15)
+```
 
-# AVOID: Global randf()/randi() — not reproducible across calls
+Avoid: Global randf()/randi() — not reproducible across calls.
+
+```gdscript
 # USE: rng.randf(), rng.randi(), rng.randf_range(), rng.randi_range()
 ```
 

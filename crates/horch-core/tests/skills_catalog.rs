@@ -2386,18 +2386,34 @@ const CONTRADICTION_PHRASES: &[(Contradiction, &str)] = &[
 
 const SAMPLE_LABELS: [&str; 4] = ["good", "bad", "testable", "hard to test"];
 
-const STYLE_SKILLS: [&str; 4] = [
-    "code-standard",
-    "codebase-design",
-    "dev-docs-style",
-    "godot-code-review",
+const SET_OFF_LABELS: [&str; 20] = [
+    "wrong",
+    "right",
+    "correct",
+    "incorrect",
+    "best",
+    "better",
+    "ok",
+    "safe",
+    "broken",
+    "fix",
+    "avoid",
+    "preferred",
+    "deprecated",
+    "dangerous",
+    "secure",
+    "never",
+    "before",
+    "after",
+    "anti-pattern",
+    "do not",
 ];
 
-fn sets_code_style(id: &str) -> bool {
-    STYLE_SKILLS.contains(&id) || is_book(id)
-}
+const SHOUTED_LABELS: [&str; 3] = ["old", "new", "pattern"];
 
-fn contradictions(id: &str, text: &str) -> Vec<(Contradiction, String)> {
+const SIGN_LABELS: [char; 3] = ['❌', '✅', '⚠'];
+
+fn contradictions(text: &str) -> Vec<(Contradiction, String)> {
     let flat = text
         .to_lowercase()
         .replace(['`', '*'], "")
@@ -2409,43 +2425,68 @@ fn contradictions(id: &str, text: &str) -> Vec<(Contradiction, String)> {
         .filter(|(_, phrase)| flat.contains(phrase))
         .map(|&(class, phrase)| (class, phrase.to_owned()))
         .collect();
-    if sets_code_style(id) {
-        found.extend(
-            labelled_sample_lines(text)
-                .map(|line| (Contradiction::ExplainingComment, line.to_owned())),
-        );
-    }
+    found.extend(
+        labelled_sample_lines(text).map(|line| (Contradiction::ExplainingComment, line.to_owned())),
+    );
     found
 }
 
 fn labelled_sample_lines(text: &str) -> impl Iterator<Item = &str> {
-    let mut fenced = false;
+    let mut fence: Option<&str> = None;
     text.lines().filter(move |line| {
         let line = line.trim();
-        if line.starts_with("```") {
-            fenced = !fenced;
+        if let Some(language) = line.strip_prefix("```") {
+            fence = fence.is_none().then_some(language);
             return false;
         }
-        fenced && is_label_comment(line)
+        fence.is_some_and(|language| is_label_comment(line, language))
     })
 }
 
-fn is_label_comment(line: &str) -> bool {
-    let Some(rest) = ["//", "/*", "<!--", "#", "--"]
-        .iter()
-        .find_map(|marker| line.strip_prefix(marker))
-    else {
+fn is_label_comment(line: &str, language: &str) -> bool {
+    let Some(rest) = comment_text(line, language) else {
         return false;
     };
-    let rest = rest.trim_start().to_lowercase();
-    SAMPLE_LABELS.iter().any(|label| {
-        rest.strip_prefix(label)
-            .is_some_and(|tail| !tail.starts_with(|c: char| c.is_alphanumeric()))
-    })
+    rest.starts_with(SIGN_LABELS)
+        || (rest.starts_with(char::is_uppercase)
+            && SAMPLE_LABELS
+                .iter()
+                .any(|label| after_word(rest, label).is_some()))
+        || SET_OFF_LABELS
+            .iter()
+            .chain(&SHOUTED_LABELS)
+            .any(|label| after_word(rest, label).is_some_and(|tail| is_set_off(rest, label, tail)))
+}
+
+fn comment_text<'a>(line: &'a str, language: &str) -> Option<&'a str> {
+    if matches!(language, "" | "markdown" | "md") && line.starts_with("##") {
+        return None;
+    }
+    ["//", "/*", "<!--", "#", "-- "]
+        .iter()
+        .find_map(|marker| line.strip_prefix(marker))
+        .map(|rest| rest.trim_start_matches(['/', '!', '#', '*', ' ', '\t']))
+}
+
+fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let head = text.get(..word.len())?;
+    let tail = &text[word.len()..];
+    (head.eq_ignore_ascii_case(word) && !tail.starts_with(char::is_alphanumeric)).then_some(tail)
+}
+
+fn is_set_off(text: &str, label: &str, tail: &str) -> bool {
+    let shouted = !text[..label.len()].contains(char::is_lowercase);
+    let tail = tail.trim_start();
+    shouted
+        || (SET_OFF_LABELS.contains(&label)
+            && (tail.is_empty()
+                || tail == "."
+                || tail.starts_with([':', '—', '–', '(', ','])
+                || tail.starts_with("- ")))
 }
 
 fn classes(text: &str) -> BTreeSet<Contradiction> {
-    contradictions("code-standard", text)
+    contradictions(text)
         .into_iter()
         .map(|(class, _)| class)
         .collect()
@@ -2461,6 +2502,11 @@ fn fu_f05_the_contradiction_check_fails_each_planted_class() {
         (Contradiction::ExplainingComment, "Code comments and documentation comments should be present where the logic is not clear."),
         (Contradiction::ExplainingComment, "```ts\n// Testable\nfunction run() {}\n```"),
         (Contradiction::ExplainingComment, "```gdscript\n# GOOD: typed\nvar hp: int\n```"),
+        (Contradiction::ExplainingComment, "```swift\n// WRONG - not Sendable\n```"),
+        (Contradiction::ExplainingComment, "```swift\n// ✅ Correct\n```"),
+        (Contradiction::ExplainingComment, "```swift\n/// Best: use a proxy\n```"),
+        (Contradiction::ExplainingComment, "```cpp\n// Before\n```"),
+        (Contradiction::ExplainingComment, "```text\n# after: the row moves\n```"),
         (Contradiction::LineCountRule, "Find oversized files (>500 lines)."),
         (Contradiction::LineCountRule, "Write functions of 4 to 6 lines."),
         (Contradiction::LineCountRule, "Extract till you drop."),
@@ -2485,22 +2531,20 @@ fn fu_f05_the_contradiction_check_passes_legitimate_comment_text() {
         "In YAML a comment starts with `#` and runs to the end of the line.",
         "```rust\n// SAFETY: the pointer is valid for len bytes\nlet s = unsafe { slice(p, len) };\n```",
         "```markdown\n# Goodbye notes\n```",
+        "```markdown\n## After\n```",
+        "```gdscript\n## good backup out.\n```",
+        "```swift\n// Before iOS 17 the macro is not available\n```",
+        "```bash\nbuild \\\n  --no-code-signing\n```",
         "A project can have 81% code coverage but only 16% mutation score.",
     ] {
         assert!(classes(clean).is_empty(), "{clean}");
     }
-    let sample = "```gdscript\n# BAD: untyped\nvar hp\n```";
-    assert!(contradictions("godot-optimization", sample).is_empty());
-    assert!(!contradictions("book-clean-code", sample).is_empty());
 }
 
 #[test]
 fn fu_f05_no_bundled_skill_contradicts_code_standard() {
     let found: Vec<(&str, Vec<(Contradiction, String)>)> = bundled_guidance()
-        .map(|(path, text)| {
-            let id = path.split_once('/').map_or(path, |(id, _)| id);
-            (path, contradictions(id, text))
-        })
+        .map(|(path, text)| (path, contradictions(text)))
         .filter(|(_, hits)| !hits.is_empty())
         .collect();
     assert!(found.is_empty(), "{found:#?}");

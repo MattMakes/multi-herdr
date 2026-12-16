@@ -372,12 +372,17 @@ Native tags declared in `MoverTypes.h`: `Mover_IsOnGround`, `Mover_IsInAir`, `Mo
 **Mixing CMC and Mover on one pawn:** two components fighting over the same root produces jitter and corrections. Pick one; `UMoverComponent` does not need `ACharacter`.
 
 **Assuming CMC APIs exist:**
+
+Avoid: no such members on UMoverComponent.
+
 ```cpp
-// WRONG — no such members on UMoverComponent
 MoverComp.Velocity = FVector(0.0, 0.0, 600.0);
 MoverComp.SetMovementMode(MOVE_Flying);
+```
 
-// RIGHT
+Prefer:
+
+```cpp
 static void MyStartFlyingJump(UMoverComponent& MoverComp)
 {
     TSharedPtr<FLayeredMove_JumpImpulseOverDuration> Jump = MakeShared<FLayeredMove_JumpImpulseOverDuration>();

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Code samples in bundled skills no longer mark good and bad code with
+  comments. The text before each sample says which one it is.
 - Every skill's `graph/logic.yaml` must set `category:`, and
   `horch skills graph check` fails without it. Every teammate that is not
   generic must set 1 or 2 `categories:`, a generic teammate sets none, and

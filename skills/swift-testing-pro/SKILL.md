@@ -50,32 +50,44 @@ Example output:
 
 **Line 5: Use struct, not class, for test suites.**
 
-```swift
-// Before
-class UserTests: XCTestCase {
+Before:
 
-// After
+```swift
+class UserTests: XCTestCase {
+```
+
+After:
+
+```swift
 struct UserTests {
 ```
 
 **Line 12: Use `#expect` instead of `XCTAssertEqual`.**
 
-```swift
-// Before
-XCTAssertEqual(user.name, "Taylor")
+Before:
 
-// After
+```swift
+XCTAssertEqual(user.name, "Taylor")
+```
+
+After:
+
+```swift
 #expect(user.name == "Taylor")
 ```
 
 **Line 30: Use `#require` for preconditions, not `#expect`.**
 
+Before:
+
 ```swift
-// Before
 #expect(users.isEmpty == false)
 let first = users.first!
+```
 
-// After
+After:
+
+```swift
 let first = try #require(users.first)
 ```
 

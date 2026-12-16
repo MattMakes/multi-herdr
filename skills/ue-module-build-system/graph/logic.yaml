@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-module-build-system
-source_digest: "sha256:fa9a8f8cef1f7ec916f4f8f74cc189c456e0ebb146b72d42b9fa9a50e6dbbc44"
+source_digest: "sha256:8f83bca15897b4c72913cd6c88126084f4d536d453cef0e13413ae662fe76d51"
 kind: reference
 category: unreal
 intent: >-

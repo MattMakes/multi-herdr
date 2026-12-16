@@ -10,22 +10,30 @@ how often LLM-generated code contains them.
 `print` goes to stdout: invisible without a debugger, never persisted, no
 metadata, no filtering. `NSLog` is synchronous and slow.
 
-```swift
-// Before
-print("Fetched \(items.count) items")
+Before:
 
-// After
+```swift
+print("Fetched \(items.count) items")
+```
+
+After:
+
+```swift
 Logger.networking.info("Fetched \(items.count) items")
 ```
 
 ### 2. String-taking wrapper defeats lazy interpolation
 
+Before: describe(payload) executes on EVERY call, logging enabled or not.
+
 ```swift
-// Before - describe(payload) executes on EVERY call, logging enabled or not
 func appLog(_ s: String) { Logger.app.debug("\(s)") }
 appLog("payload: \(describe(payload))")
+```
 
-// After - direct Logger use; interpolation evaluates only if captured
+After: direct Logger use; interpolation evaluates only if captured.
+
+```swift
 Logger.app.debug("payload: \(describe(payload))")
 // (if a facade is required, take @autoclosure () -> String)
 ```
@@ -35,22 +43,30 @@ losing per-value privacy annotations.
 
 ### 3. Pre-building messages by concatenation
 
+Before: privacy annotations impossible, eager evaluation.
+
 ```swift
-// Before - privacy annotations impossible, eager evaluation
 let msg = "User " + user.email + " logged in from " + ip
 logger.info("\(msg)")
+```
 
-// After
+After:
+
+```swift
 logger.info("User \(user.email, privacy: .private(mask: .hash)) logged in from \(ip, privacy: .private)")
 ```
 
 ### 4. PII marked `.public` (or blanket-public "because <private> is annoying")
 
-```swift
-// Before
-logger.info("Login for \(email, privacy: .public), token \(token, privacy: .public)")
+Before:
 
-// After - correlate without revealing; never log secrets at all
+```swift
+logger.info("Login for \(email, privacy: .public), token \(token, privacy: .public)")
+```
+
+After: correlate without revealing; never log secrets at all.
+
+```swift
 logger.info("Login for \(email, privacy: .private(mask: .hash))")
 ```
 
@@ -62,11 +78,15 @@ and auth headers should not be logged even privately.
 `debug` is never persisted; `info` only during a live `log collect`. A
 support flow reading OSLogStore, or a sysdiagnose, will not contain them.
 
-```swift
-// Before - "why is the support log empty?"
-logger.debug("Sync finished with \(count) changes")
+Before: "why is the support log empty?".
 
-// After - essential troubleshooting record persists
+```swift
+logger.debug("Sync finished with \(count) changes")
+```
+
+After: essential troubleshooting record persists.
+
+```swift
 logger.notice("Sync finished with \(count) changes")
 ```
 
@@ -97,13 +117,17 @@ private values. Redact before the message leaves the process.
 
 ### 10. Timestamped log lines instead of signposts
 
+Before:
+
 ```swift
-// Before
 let start = Date()
 let result = try await load()
 logger.info("load took \(Date().timeIntervalSince(start))")
+```
 
-// After - visible in Instruments, aggregatable, pairs with MetricKit
+After: visible in Instruments, aggregatable, pairs with MetricKit.
+
+```swift
 let id = signposter.makeSignpostID()
 let state = signposter.beginInterval("Load", id: id)
 defer { signposter.endInterval("Load", state) }
@@ -146,12 +170,15 @@ patience for real payloads.
 
 ### 16. Late or conditional subscription
 
-```swift
-// Before - subscribed when the debug screen opens; pastPayloads empty,
-// days of payloads never delivered
-if showDiagnostics { MXMetricManager.shared.add(subscriber) }
+Before: subscribed when the debug screen opens; pastPayloads empty, days of payloads never delivered.
 
-// After - unconditional, on every launch, in App init
+```swift
+if showDiagnostics { MXMetricManager.shared.add(subscriber) }
+```
+
+After: unconditional, on every launch, in App init.
+
+```swift
 MXMetricManager.shared.add(MetricsSubscriber.shared)
 ```
 
@@ -245,11 +272,15 @@ learn nothing.
 
 ### 29. Swallowed errors
 
-```swift
-// Before
-catch { }
+Before:
 
-// After - every error path leaves a record
+```swift
+catch { }
+```
+
+After: every error path leaves a record.
+
+```swift
 catch {
     Logger.sync.error("Snapshot upload failed: \(error.localizedDescription, privacy: .public)")
 }

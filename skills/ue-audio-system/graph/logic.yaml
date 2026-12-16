@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-audio-system
-source_digest: "sha256:b66cc47b6e6dc7568d9d0842d66e35fc995d8f9db7d2237628127e1e73532b3c"
+source_digest: "sha256:f2678ce875bbe29b09a72eadb1a6138cf4155cd099c40fe9e45c44a7c0fe45dc"
 kind: reference
 category: unreal
 intent: >-

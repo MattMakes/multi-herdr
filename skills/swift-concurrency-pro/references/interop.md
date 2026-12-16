@@ -30,13 +30,17 @@ Single-shot delegates (one callback, then done) can use `withCheckedContinuation
 
 ## `DispatchQueue.main.async` → `@MainActor`
 
+Before:
+
 ```swift
-// Before
 DispatchQueue.main.async {
     self.label.text = "Done"
 }
+```
 
-// After – make the enclosing function or type @MainActor
+After: make the enclosing function or type @MainActor.
+
+```swift
 @MainActor
 func updateLabel() {
     label.text = "Done"
@@ -54,14 +58,18 @@ await updateLabel()
 
 For one-off background work:
 
+Before:
+
 ```swift
-// Before
 DispatchQueue.global().async {
     let result = heavyComputation()
     DispatchQueue.main.async { self.result = result }
 }
+```
 
-// After (Swift 6.2)
+After (Swift 6.2):
+
+```swift
 @concurrent
 func heavyComputation() async -> ComputationResult { ... }
 
@@ -78,8 +86,9 @@ For parallel batch work, use `withTaskGroup`. See `structured.md`.
 
 A serial dispatch queue protecting mutable state maps directly to an `actor`:
 
+Before:
+
 ```swift
-// Before
 class TokenStore {
     private let queue = DispatchQueue(label: "token-store")
     private var token: String?
@@ -92,8 +101,11 @@ class TokenStore {
         queue.sync { token }
     }
 }
+```
 
-// After
+After:
+
+```swift
 actor TokenStore {
     private var token: String?
 

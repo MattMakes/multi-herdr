@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-event-bus
-source_digest: "sha256:b07e22d9dc5157d0c33572e3f850fd7c77faf356ca995c05253b989351ec5122"
+source_digest: "sha256:49c97a3597f3ea48f23c2e2c424db690ee178d0a9ff2699d58a26ddc326393f5"
 kind: reference
 category: godot
 intent: >-

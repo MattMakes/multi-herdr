@@ -39,11 +39,15 @@ Exactly one `AppShortcutsProvider` per app. It's a static declaration and gets s
 
 Every phrase must include `\(.applicationName)` somewhere:
 
-```swift
-// WRONG - build error: "Every app shortcut phrase needs to contain the applicationName"
-phrases: ["Refresh my feed"]
+Avoid: build error: "Every app shortcut phrase needs to contain the applicationName".
 
-// CORRECT
+```swift
+phrases: ["Refresh my feed"]
+```
+
+Prefer:
+
+```swift
 phrases: ["Refresh my feed in \(.applicationName)"]
 ```
 

@@ -153,8 +153,9 @@ This avoids the concurrency hazards of a shared `setUp()` mutating global state.
 
 Never use `Task.sleep`, `Thread.sleep`, or fixed delays to "wait for something to happen." These tests are flaky: they might pass on fast machines but fail under load or on CI.
 
+Broken: Relies on timing.
+
 ```swift
-// BROKEN: Relies on timing.
 @Test func dataLoads() async throws {
     viewModel.load()
     try await Task.sleep(for: .seconds(1))
@@ -164,8 +165,9 @@ Never use `Task.sleep`, `Thread.sleep`, or fixed delays to "wait for something t
 
 Instead, await the actual async operation:
 
+Prefer: Awaits the real work.
+
 ```swift
-// CORRECT: Awaits the real work.
 @Test func dataLoads() async throws {
     await viewModel.load()
     #expect(viewModel.items.isEmpty == false)

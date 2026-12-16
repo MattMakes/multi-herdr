@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-sound-design
-source_digest: "sha256:462b5fec87152ef3eb22df0be75cfe00bd34373d12f438a9a1b204b4caca7f39"
+source_digest: "sha256:e08e70fecadbda99a6710920c9d1703abd20c021c5c3749e9db77640a69180a8"
 kind: workflow
 category: godot
 intent: >-

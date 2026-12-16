@@ -64,6 +64,8 @@ This matrix links each OWASP 2024 category to its MASVS controls, MASTG test cas
 
 ### Compliant: Keychain credential storage
 
+Prefer: secrets are persisted in Keychain with explicit access control.
+
 ```swift
 import Security
 
@@ -72,7 +74,6 @@ import Security
 /// Test cases: MASTG-TEST-0213, MASTG-TEST-0299
 /// iOS 8.0+ (SecAccessControlCreateWithFlags), iOS 11.3+ (.biometryCurrentSet)
 func storeCredential(account: String, secret: Data, service: String) throws {
-    // ✅ CORRECT — secrets are persisted in Keychain with explicit access control
     // Delete existing item first to avoid errSecDuplicateItem
     let deleteQuery: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -108,19 +109,29 @@ func storeCredential(account: String, secret: Data, service: String) throws {
 
 ### Anti-pattern: common AI-generated credential storage
 
+Avoid: UserDefaults writes to UNENCRYPTED plist at:
+
 ```swift
-// ❌ WRONG — UserDefaults writes to UNENCRYPTED plist at:
 //   <AppSandbox>/Library/Preferences/<BundleID>.plist
 // Extractable via iTunes backup, iMazing, or objection
 UserDefaults.standard.set(apiToken, forKey: "auth_token")
+```
 
-// ❌ WRONG — Hardcoded API key in source (found in 71% of iOS apps)
+Avoid: Hardcoded API key in source (found in 71% of iOS apps).
+
+```swift
 let stripeKey = "<STRIPE_LIVE_SECRET_KEY>"
+```
 
-// ❌ WRONG — Secret in Info.plist (plaintext in IPA archive)
+Avoid: Secret in Info.plist (plaintext in IPA archive).
+
+```swift
 // <key>API_SECRET</key><string>my-secret-key-12345</string>
+```
 
-// ❌ WRONG — NSKeyedArchiver to Documents directory (no encryption)
+Avoid: NSKeyedArchiver to Documents directory (no encryption).
+
+```swift
 let data = try NSKeyedArchiver.archivedData(
     withRootObject: credentials, requiringSecureCoding: true)
 try data.write(to: documentsURL.appendingPathComponent("creds.dat"))
@@ -184,6 +195,8 @@ For high-security items, always use `.biometryCurrentSet`. If an attacker adds t
 
 ### Compliant: hardware-bound biometric authentication
 
+Prefer: the Secure Enclave gates secret release through keychain ACLs.
+
 ```swift
 import LocalAuthentication
 import Security
@@ -196,7 +209,6 @@ import Security
 
 // STEP 1: Store secret with biometric protection
 func storeBiometricProtectedSecret(account: String, secret: Data) throws {
-    // ✅ CORRECT — Secure Enclave gates secret release through keychain ACLs
     var error: Unmanaged<CFError>?
     guard let accessControl = SecAccessControlCreateWithFlags(
         kCFAllocatorDefault,
@@ -243,14 +255,14 @@ func retrieveBiometricProtectedSecret(account: String) throws -> Data? {
 
 ### Anti-pattern: LAContext-only authentication
 
+Avoid: this is the #2 most common iOS audit finding. The `success` Boolean is hookable and gives no cryptographic proof.
+
 ```swift
-// ❌ WRONG — #2 most common iOS audit finding
 // Bypassable: objection -g com.app explore -> ios ui biometrics_bypass
 let context = LAContext()
 context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                        localizedReason: "Log in") { success, error in
     if success {
-        // ❌ This Boolean is hookable — no cryptographic proof
         self.showMainScreen()  // Attacker gains full access
     }
 }
@@ -324,21 +336,26 @@ func excludeFromBackup(url: URL) throws {
 
 ### Anti-pattern: insecure data storage
 
+Avoid: Unencrypted plist.
+
 ```swift
-// ❌ WRONG — Unencrypted plist
 UserDefaults.standard.set("Bearer eyJhbGciOiJSUzI1NiIs...", forKey: "authToken")
+```
 
-// ❌ WRONG — Default file protection (Class C) for sensitive file
+Avoid: Default file protection (Class C) for sensitive file.
+
+```swift
 try sensitiveData.write(to: documentsURL.appendingPathComponent("profile.dat"))
+```
 
-// ❌ WRONG — Logging sensitive data (Console.app / idevicesyslog)
+Avoid: Logging sensitive data (Console.app / idevicesyslog).
+
+```swift
 NSLog("User token: %@", authToken)
 print("Password entered: \(password)")
-
-// ❌ WRONG — Not excluding sensitive files from backup
-// Files in Documents/ are in iTunes/Finder backups by default
-// Extractable with iMazing on non-jailbroken devices
 ```
+
+Avoid: Not excluding sensitive files from backup. Files in Documents/ are in iTunes/Finder backups by default. Extractable with iMazing on non-jailbroken devices.
 
 ---
 
@@ -398,22 +415,35 @@ let encryptionKey = SymmetricKey(size: .bits256) // 256-bit from CSPRNG
 
 ### Anti-pattern: insecure cryptography
 
+Avoid: MD5 (collisions trivially constructable) — fails MASTG-TEST-0211.
+
 ```swift
-// ❌ WRONG — MD5 (collisions trivially constructable) — fails MASTG-TEST-0211
 var digest = [UInt8](repeating: 0, count: Int(CC_MD5_DIGEST_LENGTH))
 CC_MD5(data.bytes, CC_LONG(data.count), &digest)
+```
 
-// ❌ WRONG — ECB mode — fails MASTG-TEST-0317
+Avoid: ECB mode — fails MASTG-TEST-0317.
+
+```swift
 CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES),
         CCOptions(kCCOptionECBMode), key, keyLength, nil, plaintext, ...)
+```
 
-// ❌ WRONG — Insecure RNG — fails MASTG-TEST-0311
+Avoid: Insecure RNG — fails MASTG-TEST-0311.
+
+```swift
 let seed = srand(UInt32(time(nil)))  // Predictable seed
+```
 
-// ❌ WRONG — Hardcoded key — fails MASTG-TEST-0213
+Avoid: Hardcoded key — fails MASTG-TEST-0213.
+
+```swift
 let key = SymmetricKey(data: "my-secret-key-1234567890123456".data(using: .utf8)!)
+```
 
-// ❌ WRONG — Static nonce (catastrophic if reused)
+Avoid: Static nonce (catastrophic if reused).
+
+```swift
 let nonce = try AES.GCM.Nonce(data: Data(repeating: 0, count: 12))
 let sealed = try AES.GCM.seal(data, using: key, nonce: nonce)
 ```

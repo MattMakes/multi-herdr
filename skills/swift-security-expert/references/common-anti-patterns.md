@@ -106,11 +106,12 @@ let key = Bundle.main.infoDictionary?["API_KEY"] as? String
 
 **✅ Secure — server proxy + Keychain cache:**
 
+Best: proxy through your server in `secureRequest`, so the key is never on the device.
+
 ```swift
 class SecureAPIKeyManager {
     static let shared = SecureAPIKeyManager()
 
-    /// Best: proxy through your server (key never on device)
     func secureRequest(endpoint: String, params: [String: Any]) async throws -> Data {
         var request = URLRequest(
             url: URL(string: "https://api.myserver.com/proxy/\(endpoint)")!)
@@ -315,8 +316,11 @@ let query: [String: Any] = [
     kSecValueData as String: passwordData
 ]
 SecItemAdd(query as CFDictionary, nil)
+```
 
-// Deprecated — accessible when device is locked
+Deprecated: accessible when device is locked.
+
+```swift
 kSecAttrAccessible as String: kSecAttrAccessibleAlways
 ```
 

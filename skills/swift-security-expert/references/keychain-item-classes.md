@@ -38,8 +38,9 @@ GenericPassword is the correct choice for API tokens, OAuth refresh tokens, encr
 
 `kSecAttrGeneric` is **NOT part of the primary key** despite its name suggesting otherwise. Two items with identical `kSecAttrService` + `kSecAttrAccount` but different `kSecAttrGeneric` values still collide — the second add fails with `errSecDuplicateItem`. Yet querying by `kSecAttrGeneric` that does not match returns `errSecItemNotFound` even though an item with that service+account exists. This inconsistency is a major source of bugs.
 
+Prefer: GenericPassword for an app-specific API token.
+
 ```swift
-// ✅ GenericPassword for an app-specific API token
 let addQuery: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrService as String: "com.myapp.api",
@@ -73,8 +74,9 @@ Password AutoFill matches credentials to apps and websites by comparing `kSecAtt
 
 When all three are in place, the iOS QuickType bar automatically suggests matching credentials. Safari stores all web passwords as `kSecClassInternetPassword` — using GenericPassword for web credentials means the system can never suggest them for AutoFill.
 
+Prefer: InternetPassword enabling AutoFill.
+
 ```swift
-// ✅ InternetPassword enabling AutoFill
 let addQuery: [String: Any] = [
     kSecClass as String: kSecClassInternetPassword,
     kSecAttrServer as String: "example.com",
@@ -89,8 +91,9 @@ let addQuery: [String: Any] = [
 let status = SecItemAdd(addQuery as CFDictionary, nil)
 ```
 
+Avoid: GenericPassword for web credentials — AutoFill will never find these.
+
 ```swift
-// ❌ GenericPassword for web credentials — AutoFill will never find these
 let badQuery: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,       // WRONG CLASS
     kSecAttrService as String: "example.com",             // Opaque to AutoFill
@@ -125,8 +128,9 @@ This confusion is the single most common keychain mistake for cryptographic keys
 
 `SecKeyCreateRandomKey` (iOS 10+, macOS 10.12+) generates keys atomically, returns a `SecKey` reference directly, auto-computes `kSecAttrApplicationLabel`, and supports Secure Enclave generation via `kSecAttrTokenID: kSecAttrTokenIDSecureEnclave`. Apple recommends storing **only the private key** and deriving the public key via `SecKeyCopyPublicKey()`.
 
+Prefer: EC key creation with SecKeyCreateRandomKey.
+
 ```swift
-// ✅ EC key creation with SecKeyCreateRandomKey
 let tag = "com.myapp.keys.signing".data(using: .utf8)!
 let attributes: [String: Any] = [
     kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
@@ -143,8 +147,9 @@ guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error)
 let publicKey = SecKeyCopyPublicKey(privateKey)!
 ```
 
+Prefer: Secure Enclave key with biometric protection.
+
 ```swift
-// ✅ Secure Enclave key with biometric protection
 var accessError: Unmanaged<CFError>?
 guard let accessControl = SecAccessControlCreateWithFlags(
     kCFAllocatorDefault,
@@ -184,8 +189,9 @@ Certificates are **not encrypted** by the keychain (they are public data). The p
 
 Creation follows a two-step pattern: first create a `SecCertificate` from DER data, then add via `kSecValueRef`:
 
+Prefer: Adding a certificate.
+
 ```swift
-// ✅ Adding a certificate
 guard let certificate = SecCertificateCreateWithData(nil, derData as CFData) else {
     throw CertificateError.invalidDER  // Only accepts DER, not PEM
 }
@@ -218,8 +224,9 @@ Cascading implications:
 - Deleting a certificate or key can implicitly destroy an identity
 - The identity "set" changes without any explicit identity operations
 
+Avoid: Attempting to create an identity directly — fails with errSecParam (-50).
+
 ```swift
-// ❌ Attempting to create an identity directly — fails with errSecParam (-50)
 let attributes: [String: Any] = [
     kSecClass as String: kSecClassIdentity,
     kSecAttrLabel as String: "MyInvalidIdentity"
@@ -232,8 +239,9 @@ let status = SecItemAdd(attributes as CFDictionary, nil)
 
 **Method 1: PKCS#12 import** (most common for server-issued certificates):
 
+Prefer: Import identity from .p12 file.
+
 ```swift
-// ✅ Import identity from .p12 file
 let options: [String: Any] = [kSecImportExportPassphrase as String: "p12password"]
 var items: CFArray?
 let status = SecPKCS12Import(p12Data as CFData, options as CFDictionary, &items)
@@ -277,8 +285,9 @@ Generated code sets `kSecAttrApplicationLabel` as a human-readable string, not u
 
 AI code calls `SecItemAdd` without handling `errSecDuplicateItem`. The correct pattern either attempts update-first-then-add, or catches the duplicate error and calls `SecItemUpdate`:
 
+Prefer: Update-first pattern (preferred).
+
 ```swift
-// ✅ Update-first pattern (preferred)
 var status = SecItemUpdate(searchQuery as CFDictionary, updateAttrs as CFDictionary)
 if status == errSecItemNotFound {
     var addQuery = searchQuery
@@ -349,8 +358,9 @@ Accessibility-to-file-protection mapping:
 
 ### Querying with kSecReturnAttributes for Metadata Inspection
 
+Prefer: Inspect all metadata for a GenericPassword item.
+
 ```swift
-// ✅ Inspect all metadata for a GenericPassword item
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrService as String: "com.myapp.api",
@@ -393,8 +403,9 @@ When both `kSecReturnAttributes` and `kSecReturnData` are true with `kSecMatchLi
 
 If your application currently stores web credentials as `kSecClassGenericPassword`, migrate to `kSecClassInternetPassword` to enable AutoFill:
 
+Prefer: Migration pattern: GenericPassword → InternetPassword.
+
 ```swift
-// ✅ Migration pattern: GenericPassword → InternetPassword
 func migrateWebCredentials() throws {
     // 1. Query existing GenericPassword items for web credentials
     let oldQuery: [String: Any] = [
