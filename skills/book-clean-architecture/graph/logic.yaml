@@ -92,6 +92,8 @@ scenes:
         do: "Answer the 7 checks; tie each fail to a file, package, class or import; mark a check without evidence unknown and ask the requester for the fact, in a fleet the orchestrator."
         check: "every check has a result"
         needs: [pick-file]
+        optional: true
+        report_skip_reason: true
         source: {file: references/layered-architecture.md, section: The 7 checks}
       - id: compute-metrics
         when: "the request asks for instability, abstractness or distance"
@@ -106,6 +108,8 @@ scenes:
         do: "Map the count of passes to the grade table; give a range when unknowns remain."
         check: "the grade sits beside the list of failures"
         needs: [run-checks]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Grade}
   - id: finalize
     type: FINALIZE
@@ -114,9 +118,11 @@ scenes:
     exit_conditions: ["each failure has 1 located fix", "out-of-scope fixes are optional follow-ups", "the limits of the review are stated"]
     steps:
       - id: report-fixes
-        when: "always"
+        when: "a grade exists"
         do: "Write 1 fix per failure with its principle and place; split fixes into in-scope and optional follow-ups; state what you could not see."
         check: "no edit outside the requested part"
         needs: [grade]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: [Workflow, Rules for every review]}
 findings: []
