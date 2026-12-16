@@ -1,0 +1,108 @@
+# Post-incident review
+
+## Document layout
+
+Keep these sections in this order. Use placeholders for facts you do not have.
+
+```markdown
+# Post-incident review: <short title>
+
+| Field | Value |
+|---|---|
+| Incident date | <YYYY-MM-DD> |
+| Severity tier | SEV<N> |
+| Duration | <minutes> (<start> to <end> UTC) |
+| Led by (commander) | <name> |
+| Written by | <name> |
+| Document state | Draft |
+
+## Executive summary
+<2 or 3 sentences: what broke, for how long, who was affected, how it was fixed.>
+
+## Impact
+- Customers affected: <count or share>
+- Duration of impact: <minutes>
+- Revenue impact: <estimate or "unknown">
+- Data impact: <none, or what was lost or exposed>
+- Service level: <which objective was missed, by how much>
+
+## Timeline (UTC)
+| Time (UTC) | Event |
+|---|---|
+| <YYYY-MM-DD HH:MM> | <event> |
+
+## Root cause
+<The technical cause, written as a chain of system events.>
+
+## Detection
+<How the team learned of it, how long that took, what would have caught it sooner.>
+
+## Response
+### What went well
+- <item>
+### What to improve
+- <item>
+
+## Contributing factors
+- <A system or process condition that made the incident possible or worse.>
+
+## Follow-up actions
+| Ref | What to do | Owner | Priority | Due date | Progress |
+|---|---|---|---|---|---|
+| FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open |
+
+## What we learned
+- <item>
+
+## Appendix
+- <links to dashboards, chat log, tickets, changes>
+```
+
+Rules for the content:
+
+- Contributing factors name systems and process gaps ("the config had no
+  expiry alert", "deploys skip the cache check"), never a person.
+- Keep confirmed facts apart from what is still a theory.
+- Every time is UTC with the date.
+
+Example: search is down for 47 minutes after a cache config expires. The
+timeline runs from the first alert to recovery, with each change logged. The
+root cause chain runs from the config expiry to cache misses to overloaded
+search nodes. A contributing factor is the lack of an alert on config expiry.
+Action items cover an expiry alert, a check in the deploy pipeline and a
+runbook update, each with an owner and a due date.
+
+## Review process
+
+Deadlines after the incident closes (example policy):
+
+| Tier | Review |
+|---|---|
+| SEV1 | Within 48 hours |
+| SEV2 | Within 1 week |
+| SEV3 | Within 2 weeks, optional |
+| SEV4 | Not required |
+
+Meeting:
+
+- Length: 60 to 90 minutes.
+- Must attend: incident commander, technical lead, scribe, owners of the
+  affected services. May attend: communications lead, support, product,
+  anyone who wants to learn.
+- Agenda: step through the timeline and the cause, list strengths and gaps,
+  agree action items, lessons.
+
+Principles:
+
+- **Blameless:** ask what made the mistake easy, not who made it.
+- **Factual:** stick to what the data and logs show.
+- **Forward-looking:** aim at prevention.
+- **Complete:** cover detection, response and communication, not only the bug.
+- **Actionable:** each finding leads to an action or an explicit decision not
+  to act.
+
+Action items:
+
+- Log every item in the issue tracker of the team. Give it an owner, a
+  priority level and a deadline.
+- Review all open items once a month until they are closed.

@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005138-4ccc73",
+  "fetched_at": "2026-12-16T00:51:38+00:00",
+  "source": {
+    "kind": "local",
+    "name": "skills-4",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "ac193bdf4dc9bc7eff9d3fd8b220ccdf0979ca81b14e0448ffa507a4d53dd41b",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "incident-runbooks",
+      "renamed_from": null,
+      "sha256": "a89612f5e9177f4504878dbadfcee26df2cf59e818237c96c8e5c671cfa50213"
+    },
+    {
+      "name": "perf-triage",
+      "renamed_from": null,
+      "sha256": "3c8322d41c54a1ae7e9fb662651836a0fece358afedb357a862624ea292d6ea0"
+    },
+    {
+      "name": "service-observability",
+      "renamed_from": null,
+      "sha256": "3fe2b51207bf8a65d387a4e25ac0d095a9b47cd21fa38bc5eed6560cc78ecdaa"
+    }
+  ],
+  "gate2": "pass"
+}
