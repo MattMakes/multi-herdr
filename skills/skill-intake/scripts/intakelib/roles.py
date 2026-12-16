@@ -112,13 +112,22 @@ def _io(t: Task, role: str, skill: str | None, specs: tuple[str, ...] = ()) -> t
 
 def _clean_io(t: Task, role: str, skill: str | None, specs: tuple[str, ...]) -> tuple[list[Path], list[Path]]:
     """(read, write) paths of the writer or the reviewer."""
-    k = t.k
-    out = k / "out" / skill if skill else k / "out"
-    shared = [*([k / "handoff" / f"{s}.json" for s in specs] or [k / "handoff"]), k / "context.json"]
-    report = report_path(t, "writer", skill, specs)
-    if role == "writer":
-        return shared + [k / FIXES], [out, report, k / "persona.md"]
-    return shared + [out, report, k / "persona.md", k / FIXES], [out, report_path(t, "reviewer", skill, specs)]
+    out = t.k / "out" / skill if skill else t.k / "out"
+    side = _writer_io if role == "writer" else _reviewer_io
+    return side(t.k, out, _spec_reads(t.k, specs), {r: report_path(t, r, skill, specs) for r in REPORTS})
+
+
+def _spec_reads(k: Path, specs: tuple[str, ...]) -> list[Path]:
+    """The handoff files a clean role reads (only its specs, when it names any) and K/context.json."""
+    return [*([k / "handoff" / f"{s}.json" for s in specs] or [k / "handoff"]), k / "context.json"]
+
+
+def _writer_io(k: Path, out: Path, reads: list[Path], reports: dict[str, Path]) -> tuple[list[Path], list[Path]]:
+    return reads + [k / FIXES], [out, reports["writer"], k / "persona.md"]
+
+
+def _reviewer_io(k: Path, out: Path, reads: list[Path], reports: dict[str, Path]) -> tuple[list[Path], list[Path]]:
+    return reads + [out, reports["writer"], k / "persona.md", k / FIXES], [out, reports["reviewer"]]
 
 
 def _next_number(t: Task, role: str) -> int:
@@ -248,15 +257,12 @@ def _require_specs(t: Task, c: Claim) -> None:
 
 def _spec_problem(c: Claim, skills: dict[str, str]) -> str | None:
     """Why the --spec values of `c` do not fit the handed-off specs (spec id -> skill name)."""
-    unknown = next((s for s in c.specs if s not in skills), None)
-    if unknown:
-        return f"--spec {unknown} is not a handed-off spec"
-    if c.specs and not c.skill:
-        return "--spec needs --skill: the output skill that the specs build"
     count = len(set(skills.values()))
-    if c.role == "writer" and not c.specs and count > 1:
-        return f"{count} skills are handed off: give the writer --spec for each spec of its skill"
-    return None
+    problems = [f"--spec {s} is not a handed-off spec" for s in c.specs if s not in skills]
+    problems += ["--spec needs --skill: the output skill that the specs build"] if c.specs and not c.skill else []
+    problems += ([f"{count} skills are handed off: give the writer --spec for each spec of its skill"]
+                 if c.role == "writer" and not c.specs and count > 1 else [])
+    return problems[0] if problems else None
 
 
 def _validate_specs(t: Task, c: Claim) -> None:
@@ -378,12 +384,11 @@ def _snapshot(t: Task, brief_path: Path) -> Path:
     return path
 
 
-def _start(t: Task, role: str, worker: str | None, brief_path: Path, mode: str, attempt: int,
-           snapshot: Path) -> dict:
-    line = {"kind": "start", "id": f"{brief_path.stem}#{attempt}", "role": role, "worker": worker,
-            **_brief_scope(brief_path), "brief": str(brief_path),
-            "status_file": str(status_path(t, role, brief_path.stem)),
-            "started": now(), "attempt": attempt, "mode": mode, "snapshot": str(snapshot)}
+def _start(t: Task, brief_path: Path, run: dict) -> dict:
+    """Record the start of 1 run of `brief_path`. `run`: role, worker, mode, attempt, snapshot."""
+    line = {"kind": "start", "id": f"{brief_path.stem}#{run['attempt']}", **run, **_brief_scope(brief_path),
+            "brief": str(brief_path), "status_file": str(status_path(t, run["role"], brief_path.stem)),
+            "started": now(), "snapshot": str(run["snapshot"])}
     _append(t, line)
     return line
 
@@ -418,7 +423,8 @@ def spawn(t: Task, c: Claim) -> dict:
     _require_idle(t)
     b = Path(brief(t, c)["brief"])
     snap = _snapshot(t, b)
-    return _start(t, c.role, _run_spawn(c.role, b), b, "fleet", 1, snap)
+    return _start(t, b, {"role": c.role, "worker": _run_spawn(c.role, b), "mode": "fleet", "attempt": 1,
+                         "snapshot": snap})
 
 
 def mark_lost(t: Task, worker_id: str) -> dict:
@@ -438,7 +444,8 @@ def mark_lost(t: Task, worker_id: str) -> dict:
         raise RoleError(LOST_TWICE, f"abort: brief {w['brief']} was lost 2 times")
     b = Path(w["brief"])
     worker = _run_spawn(w["role"], b)
-    return _start(t, w["role"], worker, b, "fleet", w["attempt"] + 1, Path(w["snapshot"]))
+    return _start(t, b, {"role": w["role"], "worker": worker, "mode": "fleet", "attempt": w["attempt"] + 1,
+                         "snapshot": Path(w["snapshot"])})
 
 
 def _brief_task(brief_path: Path) -> tuple[Task, str]:
@@ -458,7 +465,8 @@ def subagent_prompt(role: str, brief_path: str) -> str:
     sets the guard role, and records the start."""
     t, b, role_file = _prompt_inputs(role, brief_path)
     _require_idle(t)
-    start = _start(t, role, "subagent", b, "plain", 1, _snapshot(t, b))
+    start = _start(t, b, {"role": role, "worker": "subagent", "mode": "plain", "attempt": 1,
+                          "snapshot": _snapshot(t, b)})
     guard.set_role(t, role, run_writes(t, start))
     text = role_file.read_text(encoding="utf-8").rstrip("\n")
     return f"{text}\n\nYour brief is `{b}`. Read it and do only what it says.\n{_listing(b)}"
@@ -472,10 +480,14 @@ def _prompt_inputs(role: str, brief_path: str) -> tuple[Task, Path, Path]:
     t, brief_role = _brief_task(b)
     if brief_role != role:
         raise TaskError(f"brief {b.name} is a {brief_role} brief, not a {role} brief")
-    role_file = ROLES_DIR / f"{role}.md"
-    if not role_file.is_file():
-        raise TaskError(f"no role file {role_file}")
-    return t, b, role_file
+    return t, b, _role_file(role)
+
+
+def _role_file(role: str) -> Path:
+    path = ROLES_DIR / f"{role}.md"
+    if not path.is_file():
+        raise TaskError(f"no role file {path}")
+    return path
 
 
 LISTING_MAX = 400
@@ -587,13 +599,20 @@ def role_result(status_path: str) -> dict:
     if w["mode"] == "plain":
         guard.clear_role()
     doc, problems = _result_problems(t, w, path)
-    if incident:
-        problems.append(f"domain incident {incident['incident_id']}: {incident['notes']}")
-    state = "error" if problems or doc.get("status") != "ok" else "done"
-    _append(t, {"kind": "end", "id": w["id"], "state": state, "at": now(),
-                "incident": incident["incident_id"] if incident else None})
+    problems += [f"domain incident {incident['incident_id']}: {incident['notes']}"] if incident else []
+    _end(t, w, "error" if problems or doc.get("status") != "ok" else "done", incident)
     if problems:
         raise RoleError(BAD_RESULT, "bad role result: " + "; ".join(problems))
+    return _outcome(w, doc)
+
+
+def _end(t: Task, w: dict, state: str, incident: dict | None) -> None:
+    _append(t, {"kind": "end", "id": w["id"], "state": state, "at": now(),
+                "incident": incident["incident_id"] if incident else None})
+
+
+def _outcome(w: dict, doc: dict) -> dict:
+    """What role-result prints for a valid status file."""
     return {"role": w["role"], "worker": w["worker"], "status": doc["status"],
             "outputs": [str(resolve(p)) for p in doc["outputs"]],
             "error": evidence.escape(doc["error"]) if doc["error"] else None}
@@ -622,6 +641,11 @@ def _result_problems(t: Task, w: dict, path: Path) -> tuple[dict | None, list[st
     except (OSError, ValueError) as e:
         return None, [f"unreadable status file: {evidence.escape(str(e))}"]
     problems = _schema_problems(doc, w, _io(t, w["role"], None)[1] + run_writes(t, w), path)
-    if w["role"] == "reviewer" and isinstance(doc, dict) and doc.get("status") == "ok":
-        problems += argv_problems(t, report_path(t, "reviewer", w.get("skill"), tuple(w.get("specs") or ())))
-    return doc, problems
+    return doc, problems + _review_argv(t, w, doc)
+
+
+def _review_argv(t: Task, w: dict, doc) -> list[str]:
+    """The argv problems of the review file of a reviewer run that reports ok."""
+    if w["role"] != "reviewer" or not isinstance(doc, dict) or doc.get("status") != "ok":
+        return []
+    return argv_problems(t, report_path(t, "reviewer", w.get("skill"), tuple(w.get("specs") or ())))

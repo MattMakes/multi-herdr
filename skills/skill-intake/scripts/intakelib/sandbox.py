@@ -141,11 +141,13 @@ def _check_argv(task: Task, argv: list[str]) -> None:
             raise TaskError(f"refused: verify argument points into a contaminated or drafts root: {arg}")
 
 
-def _log(task: Task, entry: dict) -> None:
+def _log(task: Task, entry: dict) -> dict:
+    """Append `entry` to K/verify-log/log.json and return it."""
     path = task.k / "verify-log" / "log.json"
     log = read_json(path) if path.is_file() else {"runs": []}
     log["runs"].append(entry)
     write_json(path, log)
+    return entry
 
 
 def run(task: Task, argv: list[str], timeout: int = 600) -> tuple[int, dict]:
@@ -153,30 +155,35 @@ def run(task: Task, argv: list[str], timeout: int = 600) -> tuple[int, dict]:
     if not argv:
         raise ValueError("no command given")
     _check_argv(task, argv)
-    started = now()
-    sandbox = kind()
+    started, sandbox = now(), kind()
     if sandbox is None:
-        entry = {"argv": argv, "started": started, "sandbox": None, "status": "unverified",
-                 "exit_code": None, "output_tail": ""}
-        _log(task, entry)
-        return UNVERIFIED, entry
-    code, output = _in_sandbox(task, sandbox, argv, timeout)
-    entry = {"argv": argv, "started": started, "sandbox": sandbox,
-             "status": "pass" if code == 0 else "fail", "exit_code": code,
-             "output_tail": output[-OUTPUT_TAIL:]}
-    _log(task, entry)
-    return code, entry
+        return UNVERIFIED, _log(task, {"argv": argv, "started": started, "sandbox": None, "status": "unverified",
+                                       "exit_code": None, "output_tail": ""})
+    ran = _in_sandbox(task, sandbox, argv, timeout)
+    return ran[0], _log(task, _entry(argv, started, sandbox, *ran))
+
+
+def _entry(argv: list[str], started: str, sandbox: str, code: int, output: str) -> dict:
+    return {"argv": argv, "started": started, "sandbox": sandbox, "status": "pass" if code == 0 else "fail",
+            "exit_code": code, "output_tail": output[-OUTPUT_TAIL:]}
 
 
 def _in_sandbox(task: Task, sandbox: str, argv: list[str], timeout: int) -> tuple[int, str]:
-    """(exit code, output) of argv in a fresh temp dir; a literal $TMPDIR in argv becomes that dir."""
-    out = os.path.realpath(task.k / "out")
+    """(exit code, output) of argv in a fresh temp dir."""
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="intake-verify-"))
     try:
-        real = [TMPDIR_VAR.sub(lambda _: tmp, a) for a in argv]
-        return _execute(_wrap(sandbox, real, out, tmp, _hidden(task)), out, _env(tmp), timeout)
+        return _execute(_wrapped(task, sandbox, argv, tmp), os.path.realpath(task.k / "out"), _env(tmp), timeout)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _wrapped(task: Task, sandbox: str, argv: list[str], tmp: str) -> list[str]:
+    """argv wrapped in the sandbox, with each literal $TMPDIR replaced by `tmp`."""
+    return _wrap(sandbox, [_expand(a, tmp) for a in argv], os.path.realpath(task.k / "out"), tmp, _hidden(task))
+
+
+def _expand(arg: str, tmp: str) -> str:
+    return TMPDIR_VAR.sub(tmp.replace("\\", "\\\\"), arg)
 
 
 def _env(tmp: str) -> dict[str, str]:

@@ -78,23 +78,26 @@ def compare(task: Task, role: str, before: dict, after: dict, run: tuple[str, ..
     (or the controller's set). Else write an incident and return it."""
     if role not in WRITE_SETS:
         raise ValueError(f"unknown role {role!r}; known: {', '.join(WRITE_SETS)}")
-    outside = [(c, p) for c, p in changes(before, after) if not _permitted(p, role, run)]
+    outside = _outside(before, after, role, run)
     return _record(task, role, outside) if outside else None
 
 
-def _permitted(path: str, role: str, run: tuple[str, ...]) -> bool:
-    return path in run or _allowed(path, WRITE_SETS[role] + CONTROLLER)
+def _outside(before: dict, after: dict, role: str, run: tuple[str, ...]) -> list[tuple[str, str]]:
+    """The changes that neither the write set of `role`, the controller's set nor `run` allows."""
+    allowed = WRITE_SETS[role] + CONTROLLER
+    return [ch for ch in changes(before, after) if ch[1] not in run and not _allowed(ch[1], allowed)]
+
+
+def _notes(role: str, outside: list[tuple[str, str]]) -> str:
+    shown = "; ".join(f"{c} {evidence.escape(p)}" for c, p in outside[:50])
+    more = f"; {len(outside) - 50} more" if len(outside) > 50 else ""
+    return f"{len(outside)} write(s) outside the {role} write set: {shown}{more}"
 
 
 def _record(task: Task, role: str, outside: list[tuple[str, str]]) -> dict:
     """Write and return the incident for the changes of `role` outside its write set."""
     inc_id = "inc-" + secrets.token_hex(4)
-    shown = [f"{c} {evidence.escape(p)}" for c, p in outside[:50]]
-    more = f"; {len(outside) - 50} more" if len(outside) > 50 else ""
-    incident = {
-        "incident_id": inc_id, "detected": now(), "artifact": f"role {role}",
-        "checks": [CHECK], "action": "escalated-to-user",
-        "notes": f"{len(outside)} write(s) outside the {role} write set: " + "; ".join(shown) + more,
-    }
+    incident = {"incident_id": inc_id, "detected": now(), "artifact": f"role {role}",
+                "checks": [CHECK], "action": "escalated-to-user", "notes": _notes(role, outside)}
     write_json(task.c / "contaminated" / "incidents" / f"{inc_id}.json", incident)
     return incident
