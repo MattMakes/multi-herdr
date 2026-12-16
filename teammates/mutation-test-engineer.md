@@ -17,7 +17,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [mutation-testing, test-oracle-audit, tdd]
+skills: [mutation-testing, test-oracle-audit, tdd, code-standard]
 skills_when: {"Cargo.toml": [cargo-mutants, rust-testing]}
 available_skills: [check, debug, rust-fuzz]
 mcp_servers: {}
@@ -26,6 +26,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   mutation-testing: {class: gating, when: [always], note: "every test you write follows it"}
   test-oracle-audit: {class: gating, when: [{ticket_keyword: audit}, {event: judge tests that exist}]}
   tdd: {class: gating, when: [{phase: validation}, {ticket_keyword: test}]}

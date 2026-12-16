@@ -18,7 +18,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [debug, security-review, tdd]
+skills: [debug, security-review, tdd, code-standard]
 available_skills: [ci-triage]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
@@ -26,6 +26,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
   debug: {class: gating, when: [{phase: implementation}, {event: a test or build fails}], note: "root cause comes before a fix"}

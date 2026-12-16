@@ -17,7 +17,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [check, debug, tdd]
+skills: [check, debug, tdd, code-standard]
 available_skills: [ui-prop-tester, ci-triage]
 mcp_servers:
   playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
@@ -26,6 +26,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
   debug: {class: gating, when: [{phase: validation}, {event: a test or build fails}]}
   tdd: {class: gating, when: [{phase: validation}, {ticket_keyword: test}, {ticket_keyword: bug}]}

@@ -7,7 +7,9 @@ phase: implementation
 permission_mode: auto
 effort: medium
 compact_at: 300000
+skills: [code-standard]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}

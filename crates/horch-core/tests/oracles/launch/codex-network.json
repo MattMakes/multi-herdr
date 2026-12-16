@@ -51,7 +51,7 @@
         "features.multi_agent=false",
         "-c",
         "sandbox_workspace_write.network_access=true",
-        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
+        "\n\nFleet skill phase: implementation. Skills you are expected to use on this task. Load each one's body when its step comes up, not all at startup:\n- code-standard: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.\nAlso available in this phase: check, debug, execute, handoff, tdd. Load one only when your current step matches it. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
       ],
       "current_dir": null,
       "env": {
@@ -103,7 +103,7 @@
         "-c",
         "sandbox_workspace_write.network_access=true",
         "00000000-0000-4000-8000-000000000002",
-        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
+        "\n\nFleet skill phase: implementation. Skills you are expected to use on this task. Load each one's body when its step comes up, not all at startup:\n- code-standard: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.\nAlso available in this phase: check, debug, execute, handoff, tdd. Load one only when your current step matches it. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
       ],
       "current_dir": null,
       "env": {
@@ -153,7 +153,7 @@
         "features.multi_agent=false",
         "-c",
         "sandbox_workspace_write.network_access=true",
-        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
+        "\n\nFleet skill phase: implementation. Skills you are expected to use on this task. Load each one's body when its step comes up, not all at startup:\n- code-standard: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.\nAlso available in this phase: check, debug, execute, handoff, tdd. Load one only when your current step matches it. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
       ],
       "current_dir": null,
       "env": {

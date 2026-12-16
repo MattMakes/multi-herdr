@@ -20,8 +20,9 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 # debug and tdd are for fix mode: find the cause, pin the wanted behaviour.
-skills: [patch-around-audit, debug, tdd]
+skills: [patch-around-audit, debug, tdd, code-standard]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   patch-around-audit: {class: gating, when: [always]}
   debug: {class: informational, when: [{ticket_keyword: fix}, {event: a fix fails or the cause is unknown}]}
   tdd: {class: informational, when: [{ticket_keyword: fix}, {event: pin the wanted behaviour before a fix}]}

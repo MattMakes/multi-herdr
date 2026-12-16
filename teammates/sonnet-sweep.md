@@ -18,7 +18,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [execute, check]
+skills: [execute, check, code-standard]
 # The fleet-worker base sends every worker to complexity-sweep when the
 # complexity-sweep finish step reports findings.
 available_skills: [complexity-sweep]
@@ -28,6 +28,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [always], note: "a sweep is a plan with an exact transformation and file set"}
   check: {class: gating, when: [always, {event: before horch ledger finish}]}
   complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}

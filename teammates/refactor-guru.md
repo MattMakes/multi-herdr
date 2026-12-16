@@ -19,7 +19,7 @@ inherit_plugins: false
 # The 3 parts load at launch. A part step loads the others when it needs them:
 # seams when a pin cannot be written, tdd for a decided behavior change,
 # mutation-testing to prove a pin can fail.
-skills: [change-impact-map, characterization-tests, safe-swap]
+skills: [change-impact-map, characterization-tests, safe-swap, code-standard]
 available_skills: [seams-and-dependency-breaking, tdd, mutation-testing]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
@@ -27,6 +27,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   change-impact-map: {class: gating, when: [always, {ticket_keyword: map}], note: "part 1: every use case and effect before a change"}
   characterization-tests: {class: gating, when: [always, {ticket_keyword: pin}], note: "part 2: pin what the code does now"}
   seams-and-dependency-breaking: {class: gating, when: [{event: a characterization test cannot be written}], note: "get the code into a test harness"}

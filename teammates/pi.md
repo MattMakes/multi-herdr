@@ -24,7 +24,9 @@ compact_at: 196608
 #
 # Needs an ollama provider in ~/.pi/agent/models.json - see teammates/README.md.
 inherit_plugins: false
+skills: [code-standard]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
   complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
