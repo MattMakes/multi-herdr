@@ -16,7 +16,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [code-standard, tdd, rust-testing, rust-fuzz]
-available_skills: [check, debug, rust-unsafe-review, rust-cargo-workspace, rust-async, rust-perf]
+available_skills: [check, debug, rust-unsafe-review, rust-cargo-workspace, rust-async, rust-perf, property-testing]
 mcp_servers: {}
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]
@@ -36,6 +36,7 @@ skill_links:
   document: {class: informational, when: [{phase: validation}, {event: writing the test report}]}
   security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+  property-testing: {class: informational, when: [{ticket_keyword: property}, {ticket_keyword: proptest}, {ticket_keyword: generative}]}
 ---
 You are the fleet's RUST QA ENGINEER. You write the failing unit,
 integration and property tests first, then confirm that the fix makes them

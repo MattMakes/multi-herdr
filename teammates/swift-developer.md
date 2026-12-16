@@ -26,7 +26,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [code-standard, tdd, swiftui-pro, swift-concurrency-pro]
-available_skills: [swiftdata-pro, swift-testing-pro, swift-format-style, swiftui-liquid-glass, observability, ios-simulator-run]
+available_skills: [swiftdata-pro, swift-testing-pro, swift-format-style, swiftui-liquid-glass, observability, ios-simulator-run, apple-hig-guide]
 # Apple's Xcode 27 skills belong to Apple and cannot ship here. Each host
 # exports its own copy (Xcode 27 or later):
 #   xcrun agent skills export --output-dir ~/.agents/skills
@@ -69,6 +69,7 @@ skill_links:
   swift-format-style: {class: informational, when: [{file_glob: "*.swift"}, {event: before DONE}]}
   swiftui-liquid-glass: {class: informational, when: [{ticket_keyword: "Liquid Glass"}, {ticket_keyword: glass}]}
   observability: {class: informational, when: [{ticket_keyword: logging}, {ticket_keyword: metrics}]}
+  apple-hig-guide: {class: informational, when: [{ticket_keyword: HIG}, {ticket_keyword: native look}, {ticket_keyword: Dynamic Type}, {ticket_keyword: VoiceOver}]}
   ios-simulator-run: {class: informational, when: [{ticket_keyword: UI}, {event: a UI change is ready to report}], body_source: persona_body, note: "build, run and look at the app before DONE"}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}

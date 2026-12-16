@@ -17,7 +17,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 skills: [code-standard, landing-page, ui-taste, art-direction]
-available_skills: [motion-gsap, web-platform-guides]
+available_skills: [motion-gsap, web-platform-guides, book-cro-methodology, book-obviously-awesome, book-brand-story-messaging, book-made-to-stick, web-discoverability]
 # web-platform-guides loads at launch only in a project with HTML at its root.
 skills_when: {"*.html": [web-platform-guides]}
 inherit_plugins: false
@@ -40,11 +40,16 @@ skill_links:
   art-direction: {class: gating, when: [always], note: "the direction contract and brand inputs"}
   web-platform-guides: {class: gating, when: [{file_glob: "**/*.html"}, {file_glob: "**/*.css"}, {file_glob: "**/*.js"}]}
   motion-gsap: {class: informational, when: [{ticket_keyword: animation}, {ticket_keyword: scroll}, {ticket_keyword: motion}]}
+  book-cro-methodology: {class: informational, when: [{ticket_keyword: conversion}, {ticket_keyword: funnel}, {ticket_keyword: experiment}]}
+  book-obviously-awesome: {class: informational, when: [{ticket_keyword: positioning}, {ticket_keyword: category}]}
+  book-brand-story-messaging: {class: informational, when: [{ticket_keyword: messaging}, {ticket_keyword: copy}, {ticket_keyword: pitch}]}
+  book-made-to-stick: {class: informational, when: [{ticket_keyword: headline}, {ticket_keyword: message}, {ticket_keyword: copy}], note: "makes the headline and the page message easy to remember"}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or browser check fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+  web-discoverability: {class: informational, when: [{ticket_keyword: llms.txt}, {ticket_keyword: robots.txt}, {ticket_keyword: seo}, {ticket_keyword: crawler}]}
 ---
 You are the fleet's LANDING PAGE BUILDER. You build marketing and landing
 pages that look made for this product, not generated, and that move a

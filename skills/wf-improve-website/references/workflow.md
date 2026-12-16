@@ -25,7 +25,7 @@
 | 02 | Usability heuristics audit | design | `design-critic`, `opus` | `book-ux-heuristics` | `docs/web/02-heuristics.md` | artifact | `test -s docs/web/02-heuristics.md` | 01 | | always |
 | 03 | Visual hierarchy and layout polish | design | `designer`, `opus` | `book-refactoring-ui`, `ui-taste` | `docs/web/03-visual-polish.md` | scope | `test -s docs/web/03-visual-polish.md` | 01 | | always |
 | 04 | Web typography pass | design | `designer`, `sonnet` | `book-web-typography` | `docs/web/04-typography.md` | scope | `test -s docs/web/04-typography.md` | 03 | | always |
-| 05 | 5-second message clarity | web | `landing-page-builder`, `opus` | `book-storybrand-messaging`, `landing-page` | `docs/POSITIONING.md` | scope | `test -s docs/POSITIONING.md` | 01 | | always |
+| 05 | 5-second message clarity | web | `landing-page-builder`, `opus` | `book-brand-story-messaging`, `landing-page` | `docs/POSITIONING.md` | scope | `test -s docs/POSITIONING.md` | 01 | | always |
 | 06 | Page speed, accessibility, discoverability | web | `frontend-developer`, `sonnet` | `book-high-perf-browser`, `web-accessibility-audit`, `web-discoverability` | `docs/web/06-speed-a11y-seo.md` | scope | `{repo_check}` | 02, 04 | | always |
 | 07 | Memorable copy and sourced claims | web | `landing-page-builder`, `sonnet` | `book-made-to-stick`, `landing-page` | `docs/web/07-copy-claims.md` | scope | `test -s docs/web/07-copy-claims.md` | 05 | | always |
 | 08 | Affordance and friction sign-off | design | `design-critic`, `opus` | `book-design-everyday-things` | `docs/WEBSITE.md` | artifact | `{repo_check}` | 06, 07 | operator: Approve website improvements before release? | always |

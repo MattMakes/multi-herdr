@@ -18,7 +18,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [check, debug, tdd, code-standard]
-available_skills: [ui-prop-tester, ci-triage, wf-trust-the-tests]
+available_skills: [ui-prop-tester, ci-triage, wf-trust-the-tests, book-clean-code, web-accessibility-audit, property-testing]
 mcp_servers:
   playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
@@ -36,6 +36,9 @@ skill_links:
   code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
   ui-prop-tester: {class: informational, when: [{ticket_keyword: ui}, {ticket_keyword: property}]}
+  book-clean-code: {class: informational, when: [{ticket_keyword: readability}, {ticket_keyword: test}]}
+  web-accessibility-audit: {class: informational, when: [{ticket_keyword: accessibility}, {ticket_keyword: a11y}, {ticket_keyword: wcag}]}
+  property-testing: {class: informational, when: [{ticket_keyword: property}, {ticket_keyword: generative}, {ticket_keyword: hypothesis}, {ticket_keyword: fast-check}]}
   ci-triage: {class: informational, when: [{ticket_keyword: ci}, {event: a CI job fails}]}
   wf-trust-the-tests: {class: informational, when: [{ticket_keyword: mutation}, {ticket_keyword: oracle}, {ticket_keyword: trust}]}
 ---

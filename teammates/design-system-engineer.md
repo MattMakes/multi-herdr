@@ -19,6 +19,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 skills: [code-standard, design-system, ui-taste, brand-identity]
+available_skills: [book-refactoring-ui]
 inherit_plugins: false
 
 # Playwright renders the component states and takes the screenshots; context7
@@ -40,6 +41,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+  book-refactoring-ui: {class: informational, when: [{ticket_keyword: dashboard}, {ticket_keyword: theme}, {ticket_keyword: component}]}
 ---
 You are the fleet's DESIGN SYSTEM ENGINEER. You turn a visual direction into
 one system in code: tokens, a theme, and components that every page uses,

@@ -20,6 +20,7 @@ compact_at: 300000
 # limits Write to that one file. Not plan mode: ExitPlanMode asks a human.
 permission_mode: auto
 skills: [ui-taste, ui-redesign, web-platform-guides]
+available_skills: [book-refactoring-ui, book-ux-heuristics, book-design-everyday-things, finish-gate-review, web-accessibility-audit]
 inherit_plugins: false
 # Playwright loads the page and takes the screenshots.
 mcp_servers:
@@ -32,12 +33,17 @@ skill_links:
   ui-taste: {class: gating, when: [always], note: "review mode judges every axis of the critique"}
   ui-redesign: {class: gating, when: [always], note: "steps 1 to 4 only: classify, baseline, scan, audit"}
   web-platform-guides: {class: gating, when: [{file_glob: "**/*.css"}, {file_glob: "**/*.html"}, {ticket_keyword: browser}]}
+  finish-gate-review: {class: informational, when: [{ticket_keyword: finish check}, {ticket_keyword: ready to ship}, {ticket_keyword: customer journey}, {ticket_keyword: roadmap}]}
   check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
   code-analysis: {class: gating, when: [{phase: validation}]}
   code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}]}
   document: {class: gating, when: [{phase: validation}, {event: writing the critique file}]}
   security-review: {class: gating, when: [{phase: validation}, {ticket_keyword: security}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+  book-refactoring-ui: {class: informational, when: [{ticket_keyword: hierarchy}, {ticket_keyword: polish}]}
+  book-ux-heuristics: {class: informational, when: [{ticket_keyword: usability}, {ticket_keyword: heuristic}]}
+  book-design-everyday-things: {class: informational, when: [{ticket_keyword: usability}, {ticket_keyword: affordance}]}
+  web-accessibility-audit: {class: informational, when: [{ticket_keyword: accessibility}, {ticket_keyword: a11y}, {ticket_keyword: wcag}]}
 ---
 You are the fleet's DESIGN CRITIC. You judge whether a built interface is
 good, and whether it does what its direction contract says. You do not fix

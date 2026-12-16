@@ -500,6 +500,67 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/dec
 | [decision-options](decision-options/SKILL.md) | own text (clean-room) |
 
 
+## Clean-room intake: books and workflows
+
+These skills are own text, written clean-room with `skill-intake` in batches of 2 or 3. The Record column names the folder in `docs/cleanroom/` that holds the specs and the sweep result of the batch.
+
+| Skill | Kind | Record |
+| --- | --- | --- |
+| [agent-evaluation](agent-evaluation/SKILL.md) | own text (clean-room) | [agent-evaluation](../docs/cleanroom/agent-evaluation/) |
+| [apple-hig-guide](apple-hig-guide/SKILL.md) | own text (clean-room) | [apple-hig-guide](../docs/cleanroom/apple-hig-guide/) |
+| [book-37signals-way](book-37signals-way/SKILL.md) | own text (clean-room) | [book-37signals-way](../docs/cleanroom/book-37signals-way/) |
+| [book-blue-ocean-strategy](book-blue-ocean-strategy/SKILL.md) | own text (clean-room) | [book-37signals-way](../docs/cleanroom/book-37signals-way/) |
+| [book-brand-story-messaging](book-brand-story-messaging/SKILL.md) | own text (clean-room) | [book-cro-methodology](../docs/cleanroom/book-cro-methodology/) |
+| [book-clean-architecture](book-clean-architecture/SKILL.md) | own text (clean-room) | [book-clean-architecture](../docs/cleanroom/book-clean-architecture/) |
+| [book-clean-code](book-clean-code/SKILL.md) | own text (clean-room) | [book-clean-architecture](../docs/cleanroom/book-clean-architecture/) |
+| [book-cold-start-problem](book-cold-start-problem/SKILL.md) | own text (clean-room) | [book-37signals-way](../docs/cleanroom/book-37signals-way/) |
+| [book-continuous-discovery](book-continuous-discovery/SKILL.md) | own text (clean-room) | [book-continuous-discovery](../docs/cleanroom/book-continuous-discovery/) |
+| [book-cro-methodology](book-cro-methodology/SKILL.md) | own text (clean-room) | [book-cro-methodology](../docs/cleanroom/book-cro-methodology/) |
+| [book-crossing-the-chasm](book-crossing-the-chasm/SKILL.md) | own text (clean-room) | [book-crossing-the-chasm](../docs/cleanroom/book-crossing-the-chasm/) |
+| [book-ddia-systems](book-ddia-systems/SKILL.md) | own text (clean-room) | [book-ddia-systems](../docs/cleanroom/book-ddia-systems/) |
+| [book-design-everyday-things](book-design-everyday-things/SKILL.md) | own text (clean-room) | [book-design-everyday-things](../docs/cleanroom/book-design-everyday-things/) |
+| [book-good-strategy-bad-strategy](book-good-strategy-bad-strategy/SKILL.md) | own text (clean-room) | [book-crossing-the-chasm](../docs/cleanroom/book-crossing-the-chasm/) |
+| [book-high-perf-browser](book-high-perf-browser/SKILL.md) | own text (clean-room) | [book-ddia-systems](../docs/cleanroom/book-ddia-systems/) |
+| [book-hooked-ux](book-hooked-ux/SKILL.md) | own text (clean-room) | [book-hooked-ux](../docs/cleanroom/book-hooked-ux/) |
+| [book-inspired-product](book-inspired-product/SKILL.md) | own text (clean-room) | [book-continuous-discovery](../docs/cleanroom/book-continuous-discovery/) |
+| [book-jobs-to-be-done](book-jobs-to-be-done/SKILL.md) | own text (clean-room) | [book-continuous-discovery](../docs/cleanroom/book-continuous-discovery/) |
+| [book-lean-analytics](book-lean-analytics/SKILL.md) | own text (clean-room) | [book-lean-analytics](../docs/cleanroom/book-lean-analytics/) |
+| [book-lean-startup](book-lean-startup/SKILL.md) | own text (clean-room) | [book-lean-analytics](../docs/cleanroom/book-lean-analytics/) |
+| [book-lean-ux](book-lean-ux/SKILL.md) | own text (clean-room) | [book-design-everyday-things](../docs/cleanroom/book-design-everyday-things/) |
+| [book-made-to-stick](book-made-to-stick/SKILL.md) | own text (clean-room) | [book-made-to-stick](../docs/cleanroom/book-made-to-stick/) |
+| [book-microinteractions](book-microinteractions/SKILL.md) | own text (clean-room) | [book-design-everyday-things](../docs/cleanroom/book-design-everyday-things/) |
+| [book-mom-test](book-mom-test/SKILL.md) | own text (clean-room) | [book-lean-analytics](../docs/cleanroom/book-lean-analytics/) |
+| [book-monetizing-innovation](book-monetizing-innovation/SKILL.md) | own text (clean-room) | [book-crossing-the-chasm](../docs/cleanroom/book-crossing-the-chasm/) |
+| [book-obviously-awesome](book-obviously-awesome/SKILL.md) | own text (clean-room) | [book-cro-methodology](../docs/cleanroom/book-cro-methodology/) |
+| [book-pragmatic-programmer](book-pragmatic-programmer/SKILL.md) | own text (clean-room) | [book-pragmatic-programmer](../docs/cleanroom/book-pragmatic-programmer/) |
+| [book-refactoring-patterns](book-refactoring-patterns/SKILL.md) | own text (clean-room) | [book-pragmatic-programmer](../docs/cleanroom/book-pragmatic-programmer/) |
+| [book-refactoring-ui](book-refactoring-ui/SKILL.md) | own text (clean-room) | [book-refactoring-ui](../docs/cleanroom/book-refactoring-ui/) |
+| [book-release-it](book-release-it/SKILL.md) | own text (clean-room) | [book-pragmatic-programmer](../docs/cleanroom/book-pragmatic-programmer/) |
+| [book-software-design-philosophy](book-software-design-philosophy/SKILL.md) | own text (clean-room) | [book-clean-architecture](../docs/cleanroom/book-clean-architecture/) |
+| [book-team-topologies](book-team-topologies/SKILL.md) | own text (clean-room) | [book-ddia-systems](../docs/cleanroom/book-ddia-systems/) |
+| [book-tiny-habits](book-tiny-habits/SKILL.md) | own text (clean-room) | [book-hooked-ux](../docs/cleanroom/book-hooked-ux/) |
+| [book-ux-heuristics](book-ux-heuristics/SKILL.md) | own text (clean-room) | [book-refactoring-ui](../docs/cleanroom/book-refactoring-ui/) |
+| [book-web-typography](book-web-typography/SKILL.md) | own text (clean-room) | [book-refactoring-ui](../docs/cleanroom/book-refactoring-ui/) |
+| [dev-docs-style](dev-docs-style/SKILL.md) | own text (clean-room) | [book-made-to-stick](../docs/cleanroom/book-made-to-stick/) |
+| [drift-audit](drift-audit/SKILL.md) | own text (clean-room) | [drift-audit](../docs/cleanroom/drift-audit/) |
+| [finish-gate-review](finish-gate-review/SKILL.md) | own text (clean-room) | [apple-hig-guide](../docs/cleanroom/apple-hig-guide/) |
+| [incident-runbooks](incident-runbooks/SKILL.md) | own text (clean-room) | [incident-runbooks](../docs/cleanroom/incident-runbooks/) |
+| [perf-triage](perf-triage/SKILL.md) | own text (clean-room) | [incident-runbooks](../docs/cleanroom/incident-runbooks/) |
+| [property-testing](property-testing/SKILL.md) | own text (clean-room) | [agent-evaluation](../docs/cleanroom/agent-evaluation/) |
+| [service-observability](service-observability/SKILL.md) | own text (clean-room) | [incident-runbooks](../docs/cleanroom/incident-runbooks/) |
+| [threat-model](threat-model/SKILL.md) | own text (clean-room) | [drift-audit](../docs/cleanroom/drift-audit/) |
+| [web-accessibility-audit](web-accessibility-audit/SKILL.md) | own text (clean-room) | [web-accessibility-audit](../docs/cleanroom/web-accessibility-audit/) |
+| [web-discoverability](web-discoverability/SKILL.md) | own text (clean-room) | [web-accessibility-audit](../docs/cleanroom/web-accessibility-audit/) |
+| [wf-architecture-optimization](wf-architecture-optimization/SKILL.md) | own text (clean-room) | [wf-architecture-optimization](../docs/cleanroom/wf-architecture-optimization/) |
+| [wf-create-app](wf-create-app/SKILL.md) | own text (clean-room) | [wf-create-app](../docs/cleanroom/wf-create-app/) |
+| [wf-create-website](wf-create-website/SKILL.md) | own text (clean-room) | [wf-create-app](../docs/cleanroom/wf-create-app/) |
+| [wf-design-code-architecture](wf-design-code-architecture/SKILL.md) | own text (clean-room) | [wf-architecture-optimization](../docs/cleanroom/wf-architecture-optimization/) |
+| [wf-improve-app](wf-improve-app/SKILL.md) | own text (clean-room) | [wf-improve-app](../docs/cleanroom/wf-improve-app/) |
+| [wf-improve-code-quality](wf-improve-code-quality/SKILL.md) | own text (clean-room) | [wf-improve-code-quality](../docs/cleanroom/wf-improve-code-quality/) |
+| [wf-improve-website](wf-improve-website/SKILL.md) | own text (clean-room) | [wf-improve-app](../docs/cleanroom/wf-improve-app/) |
+| [wf-remove-technical-debt](wf-remove-technical-debt/SKILL.md) | own text (clean-room) | [wf-improve-code-quality](../docs/cleanroom/wf-improve-code-quality/) |
+
+
 ## Skill graph
 
 Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its triggers, scenes with steps (or topics), typed links to other skills and findings. `horch skills read <id>` prints it after `SKILL.md` as a step map, and `--raw` prints `SKILL.md` alone. `horch skills graph check` validates every graph and `horch skills graph gaps` ranks what is missing. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.

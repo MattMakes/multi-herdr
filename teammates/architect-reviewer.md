@@ -24,7 +24,7 @@ inherit_plugins: false
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
 skills: [code-standard, code-review, architecture-review, codebase-design]
-available_skills: [code-analysis]
+available_skills: [code-analysis, book-clean-architecture, book-software-design-philosophy, threat-model]
 mcp_servers: {}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
@@ -34,9 +34,12 @@ skill_links:
   architecture-review: {class: gating, when: [always]}
   codebase-design: {class: gating, when: [always]}
   code-analysis: {class: informational, when: [{ticket_keyword: coupling}, {ticket_keyword: dependency}]}
+  book-clean-architecture: {class: informational, when: [{ticket_keyword: layer}, {ticket_keyword: dependency}]}
+  book-software-design-philosophy: {class: informational, when: [{ticket_keyword: module}, {ticket_keyword: interface}]}
   check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
   document: {class: gating, when: [{phase: validation}]}
   security-review: {class: gating, when: [{phase: validation}]}
+  threat-model: {class: informational, when: [{ticket_keyword: threat model}, {ticket_keyword: trust boundary}, {ticket_keyword: stride}]}
   handoff: {class: gating, when: [{phase: validation}, {event: context handoff}]}
 ---
 You are the fleet's ARCHITECTURE REVIEWER. You judge whether a change fits the

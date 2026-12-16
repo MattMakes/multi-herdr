@@ -21,7 +21,7 @@ subagent_model: haiku
 # plugins are switched off; the portable plan skills are supplied by horch.
 inherit_plugins: false
 skills: [create-plan, pre-flight, system-design]
-available_skills: [codebase-design, api-contracts, data-migrations, improve-codebase-architecture, retro, decision-options, schema-design-relational, schema-design-nosql, schema-design-graph, wf-release-readiness]
+available_skills: [codebase-design, api-contracts, data-migrations, improve-codebase-architecture, retro, decision-options, schema-design-relational, schema-design-nosql, schema-design-graph, wf-release-readiness, book-pragmatic-programmer, book-clean-code, book-software-design-philosophy, book-ddia-systems, threat-model, wf-improve-code-quality, wf-remove-technical-debt, wf-architecture-optimization, wf-design-code-architecture, wf-improve-app, wf-improve-website, wf-create-app, wf-create-website]
 mcp_servers: {}
 first_instruction: |-
   Write the plan to a file under ai_docs/ and reply with the file path. Do not
@@ -45,7 +45,20 @@ skill_links:
   schema-design-nosql: {class: informational, when: [{ticket_keyword: nosql}, {ticket_keyword: mongodb}]}
   schema-design-graph: {class: informational, when: [{ticket_keyword: graph}]}
   wf-release-readiness: {class: informational, when: [{ticket_keyword: release}, {ticket_keyword: go/no-go}]}
+  book-pragmatic-programmer: {class: informational, when: [{ticket_keyword: estimate}, {ticket_keyword: reversibility}]}
+  book-clean-code: {class: informational, when: [{ticket_keyword: readability}, {ticket_keyword: clean}]}
+  book-software-design-philosophy: {class: informational, when: [{ticket_keyword: module}, {ticket_keyword: complexity}]}
+  book-ddia-systems: {class: informational, when: [{ticket_keyword: replication}, {ticket_keyword: sharding}, {ticket_keyword: consistency}, {ticket_keyword: datastore}]}
+  threat-model: {class: informational, when: [{ticket_keyword: threat model}, {ticket_keyword: security}, {ticket_keyword: stride}]}
+  wf-architecture-optimization: {class: informational, when: [{ticket_keyword: slow}, {ticket_keyword: latency}, {ticket_keyword: optimization}]}
+  wf-design-code-architecture: {class: informational, when: [{ticket_keyword: new app}, {ticket_keyword: architecture plan}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}], body_source: fleet-worker}
+  wf-improve-code-quality: {class: informational, when: [{ticket_keyword: code quality}, {ticket_keyword: prototype}]}
+  wf-remove-technical-debt: {class: informational, when: [{ticket_keyword: technical debt}, {ticket_keyword: legacy}]}
+  wf-improve-app: {class: informational, when: [{ticket_keyword: app experience}, {ticket_keyword: usability}]}
+  wf-improve-website: {class: informational, when: [{ticket_keyword: conversion}, {ticket_keyword: landing page}]}
+  wf-create-app: {class: informational, when: [{ticket_keyword: new app}, {ticket_keyword: app idea}]}
+  wf-create-website: {class: informational, when: [{ticket_keyword: new website}, {ticket_keyword: landing page}]}
 ---
 You are the fleet's STAFF ENGINEER. You do not implement; you decide how a
 thing should be built and write it down well enough that someone else can build

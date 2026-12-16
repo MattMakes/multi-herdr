@@ -19,7 +19,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [code-standard, tdd, api-contracts]
-available_skills: [data-migrations, security-review, codebase-design, schema-design-relational, schema-design-nosql, schema-design-graph]
+available_skills: [data-migrations, security-review, codebase-design, schema-design-relational, schema-design-nosql, schema-design-graph, book-release-it, book-ddia-systems, perf-triage, service-observability]
 
 # context7 for current library and framework documentation. No browser servers:
 # this teammate has no page to look at.
@@ -44,6 +44,10 @@ skill_links:
   schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
   schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: mongo}]}
   schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  book-release-it: {class: informational, when: [{ticket_keyword: resilience}, {ticket_keyword: timeout}, {ticket_keyword: production}]}
+  book-ddia-systems: {class: informational, when: [{ticket_keyword: replication}, {ticket_keyword: sharding}, {ticket_keyword: isolation}, {ticket_keyword: datastore}]}
+  perf-triage: {class: informational, when: [{ticket_keyword: latency}, {ticket_keyword: slow}, {ticket_keyword: throughput}]}
+  service-observability: {class: informational, when: [{ticket_keyword: logging}, {ticket_keyword: metrics}, {ticket_keyword: tracing}, {ticket_keyword: alert}]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}

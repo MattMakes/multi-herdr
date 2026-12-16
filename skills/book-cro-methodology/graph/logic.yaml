@@ -46,10 +46,10 @@ skill_links:
     when: ["the test backlog becomes product work"]
     reason: "product-requirements turns the ranked fixes into scoped requirements."
   - type: composes_with
-    target: book-storybrand-messaging
+    target: book-brand-story-messaging
     class: informational
     when: ["the scorecard fails on clarity or the copy is brand-centred"]
-    reason: "book-storybrand-messaging rewrites the message that the copy fix needs."
+    reason: "book-brand-story-messaging rewrites the message that the copy fix needs."
   - type: composes_with
     target: book-obviously-awesome
     class: informational

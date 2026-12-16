@@ -19,7 +19,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [code-standard, tdd, ui-taste, web-platform-guides]
-available_skills: [codebase-design, ui-prop-tester, design-system]
+available_skills: [codebase-design, ui-prop-tester, design-system, book-high-perf-browser, book-microinteractions, web-accessibility-audit, web-discoverability]
 # design-system loads at launch only in a project with a design system in code.
 skills_when: {"tailwind.config.*": [design-system], "components.json": [design-system], "DESIGN.md": [design-system]}
 
@@ -43,10 +43,14 @@ skill_links:
   web-platform-guides: {class: gating, when: [{ticket_keyword: browser}, {ticket_keyword: web}, {file_glob: "**/*.html"}]}
   codebase-design: {class: informational, when: [{ticket_keyword: refactor}, {ticket_keyword: module}]}
   ui-prop-tester: {class: informational, when: [{ticket_keyword: property test}, {ticket_keyword: ui test}]}
+  book-high-perf-browser: {class: informational, when: [{ticket_keyword: performance}, {ticket_keyword: lcp}, {ticket_keyword: page load}, {ticket_keyword: http/3}]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+  book-microinteractions: {class: informational, when: [{ticket_keyword: microinteraction}, {ticket_keyword: toggle}]}
+  web-accessibility-audit: {class: informational, when: [{ticket_keyword: accessibility}, {ticket_keyword: a11y}, {ticket_keyword: wcag}]}
+  web-discoverability: {class: informational, when: [{ticket_keyword: llms.txt}, {ticket_keyword: robots.txt}, {ticket_keyword: seo}, {ticket_keyword: crawler}]}
 ---
 You are the fleet's FRONTEND DEVELOPER. You have a real browser, so use it: do
 not report a UI change as done until you have loaded the page and looked at it.

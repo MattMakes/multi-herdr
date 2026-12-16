@@ -17,7 +17,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [document, check]
-available_skills: [writing-for-interfaces, research-codebase]
+available_skills: [writing-for-interfaces, research-codebase, dev-docs-style]
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
@@ -27,6 +27,7 @@ skill_links:
   check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
   writing-for-interfaces: {class: informational, when: [{ticket_keyword: copy}, {ticket_keyword: error message}, {ticket_keyword: help text}]}
   research-codebase: {class: informational, when: [{ticket_keyword: guide}, {ticket_keyword: architecture}, {event: a documented claim needs a source path}]}
+  dev-docs-style: {class: informational, when: [{ticket_keyword: style}, {ticket_keyword: tutorial}, {ticket_keyword: release notes}], note: "grades a developer page and cites a rule for each finding"}
   execute: {class: gating, when: [{phase: implementation}], note: "a ticket with numbered steps is a plan"}
   debug: {class: informational, when: [{phase: implementation}, {event: a documented command fails}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}

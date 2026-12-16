@@ -46,10 +46,10 @@ skill_links:
     when: ["the team needs options before a decision"]
     reason: "brainstorm widens the options that the 5 decisions then narrow."
   - type: composes_with
-    target: book-storybrand-messaging
+    target: book-brand-story-messaging
     class: informational
     when: ["the canvas is done and messaging is next"]
-    reason: "positioning comes first; book-storybrand-messaging builds the message from the canvas."
+    reason: "positioning comes first; book-brand-story-messaging builds the message from the canvas."
   - type: composes_with
     target: landing-page
     class: informational

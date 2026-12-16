@@ -20,7 +20,7 @@ permission_mode: auto
 # global plugins are switched off; the schema skills are supplied by horch.
 inherit_plugins: false
 skills: [schema-design-relational, schema-design-nosql, schema-design-graph]
-available_skills: [data-migrations, system-design, api-contracts]
+available_skills: [data-migrations, system-design, api-contracts, book-ddia-systems]
 mcp_servers: {}
 first_instruction: |-
   Write the data model record to a file and reply with the file path. Do not
@@ -36,6 +36,7 @@ skill_links:
   data-migrations: {class: informational, when: [{ticket_keyword: migration}, {ticket_keyword: change}]}
   system-design: {class: informational, when: [{ticket_keyword: scale}, {ticket_keyword: architecture}]}
   api-contracts: {class: informational, when: [{ticket_keyword: api}, {ticket_keyword: contract}]}
+  book-ddia-systems: {class: informational, when: [{ticket_keyword: replication}, {ticket_keyword: sharding}, {ticket_keyword: isolation}, {ticket_keyword: storage engine}]}
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}

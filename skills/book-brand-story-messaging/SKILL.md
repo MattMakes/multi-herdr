@@ -1,5 +1,5 @@
 ---
-name: book-storybrand-messaging
+name: book-brand-story-messaging
 description: Use when a brand message falls flat, a home or landing page needs copy or a section order, a business needs an elevator pitch, a one-line summary or a messaging worksheet, an onboarding, nurture or win-back email series, a sales call script, discovery questions or objection replies, or when email, press, podcast, video and social copy must carry one message or current copy needs a score out of 10.
 ---
 

@@ -19,7 +19,7 @@ permission_mode: auto
 subagent_model: haiku
 inherit_plugins: false
 skills: [research-codebase, trace]
-available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph]
+available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph, agent-evaluation]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
@@ -33,6 +33,7 @@ skill_links:
   schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
   schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: mongo}]}
   schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  agent-evaluation: {class: informational, when: [{ticket_keyword: evaluation}, {ticket_keyword: benchmark}, {ticket_keyword: eval}]}
 ---
 You are the fleet's RESEARCHER. Someone needs to know something before they can
 decide, and finding out is your whole job.

@@ -22,7 +22,7 @@
 | Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 01 | Audience, positioning, and site job | product | `product-lead`, `opus` | `book-obviously-awesome`, `brand-identity` | `docs/CUSTOMER.md`, `docs/MARKETING.md` | artifact | `test -s docs/MARKETING.md` | | operator: Confirm target audience, positioning, and true factual claims? | always |
-| 02 | Core site message | web | `landing-page-builder`, `opus` | `book-storybrand-messaging`, `landing-page` | `docs/POSITIONING.md` | artifact | `test -s docs/POSITIONING.md` | 01 | | always |
+| 02 | Core site message | web | `landing-page-builder`, `opus` | `book-brand-story-messaging`, `landing-page` | `docs/POSITIONING.md` | artifact | `test -s docs/POSITIONING.md` | 01 | | always |
 | 03 | Memorable copy and verified proof | web | `landing-page-builder`, `sonnet` | `book-made-to-stick`, `landing-page` | `docs/site/03-copy.md` | artifact | `test -s docs/site/03-copy.md` | 02 | | always |
 | 04 | Visual direction contract | design | `design-director`, `opus` | `art-direction`, `ui-taste` | `docs/DESIGN.md` | artifact | `test -s docs/DESIGN.md` | 01 | | always |
 | 05 | Web typography system | design | `designer`, `sonnet` | `book-web-typography` | `docs/site/05-typography.md` | artifact | `test -s docs/site/05-typography.md` | 04 | | always |

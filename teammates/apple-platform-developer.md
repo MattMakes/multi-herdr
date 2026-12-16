@@ -23,7 +23,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [code-standard, app-intents, widgets, swift-concurrency-pro]
-available_skills: [tdd, background-execution, swift-focusengine-pro, observability]
+available_skills: [tdd, background-execution, swift-focusengine-pro, observability, apple-hig-guide]
 # Apple's Xcode 27 skills belong to Apple and cannot ship here. Each host
 # exports its own copy (Xcode 27 or later):
 #   xcrun agent skills export --output-dir ~/.agents/skills
@@ -52,6 +52,7 @@ skill_links:
   background-execution: {class: informational, when: [{ticket_keyword: background task}, {ticket_keyword: BGTaskScheduler}]}
   swift-focusengine-pro: {class: informational, when: [{ticket_keyword: tvOS}, {ticket_keyword: visionOS}, {ticket_keyword: focus}]}
   observability: {class: informational, when: [{ticket_keyword: logging}, {ticket_keyword: metrics}]}
+  apple-hig-guide: {class: informational, when: [{ticket_keyword: HIG}, {ticket_keyword: native look}, {ticket_keyword: widget design}, {ticket_keyword: permission prompt}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
