@@ -22,7 +22,7 @@ Each rule has 1 set severity. A rule is Blocking when it catches:
 | R2 | One type per page | High | The page is 1 of the 5 types in `doc-types.md`. Split a mixed page into separate pages, each with 1 task, linked to each other. |
 | R3 | Scope boundary | Medium | The opening says what the page leaves out and links to the page that covers it. (convention) |
 | R4 | Prerequisites first | High | Requirements have their own section, placed ahead of step 1. |
-| R5 | Verified facts | Blocking | Every flag, parameter, command, default value and behavior agrees with the source, the help text, the tests or the user. A claim nobody confirmed has `TODO(verify)` beside it. |
+| R5 | Verified facts | Blocking | Every flag, parameter, command, default value and behavior agrees with the source, the help text, the tests or the user. In a draft, a claim nobody confirmed has `TODO(verify)` beside it. The marker does not clear the finding: each unverified claim, and each false claim that a source contradicts, stays a Blocking finding until it is confirmed or corrected. |
 | R6 | Closing check | Medium | A page with steps finishes with a test the reader performs, what that test shows on success, and links onward. (convention) |
 
 ## V: voice (10)

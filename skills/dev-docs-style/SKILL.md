@@ -85,7 +85,10 @@ Start style work only when this pass is complete.
 For a fact you cannot confirm:
 
 - Leave it in place and write `TODO(verify): <the thing to check>` right after
-  it.
+  it. The marker is allowed in a draft. It does not clear the fact: each
+  unverified fact is a Blocking R5 finding for publication.
+- A fact that a source contradicts is false, not unverified. Report it as
+  false, with the source, as a Blocking R5 finding.
 - Do not remove a fact the original page states. Treat it as user input.
 - Do not introduce any flag, parameter or command that neither the source nor
   the user gave you. Do not make up a value.
@@ -115,7 +118,8 @@ Detail for special page types:
 ## Step 5: score, then decide on shipping
 
 Use the 10 checks in `references/diagnostic.md`. A check earns its point only
-when the whole page passes it. Report the ship verdict on its own line:
+when the whole page passes it. The score band only plans the style work.
+Report the ship verdict on its own line, in every mode:
 
 - 1 or more Blocking findings: do not ship, at any score.
 - 0 Blocking findings: the page can ship, even with a weak score.
@@ -132,16 +136,20 @@ translate the page unless the user asks for it.
 Follow `references/output-formats.md` exactly:
 
 - audit: the audit report
-- improve: the score line, the full revised page, then the change log table
-- write: the new page, with `TODO(verify)` at each fact nobody confirmed
+- improve: the score line with the ship verdict, the full revised page, then
+  the change log table
+- write: the new page, with `TODO(verify)` at each fact nobody confirmed,
+  then the ship verdict
 
 ## Optional prose linter
 
 When the task asks for English wording and punctuation checked by a tool,
 report the setup in `references/linter-option.md` to the orchestrator, which
 decides. Say that its sync step pulls a third-party style package over the
-network. Do not run that step yourself. A lint run with no errors proves check 10 only. A
-person must still review the reader, steps, reference entries and facts.
+network. Do not run that step yourself. A lint run with no errors proves only
+that the configured rules found nothing. Check the remaining terms, spelling
+and punctuation of check 10 by hand, and review the reader, steps, reference
+entries and facts.
 
 ## Safety rules
 

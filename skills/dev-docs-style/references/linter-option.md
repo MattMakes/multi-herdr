@@ -11,10 +11,11 @@ command on this page.
 2. Warning: Vale's sync step downloads the Google style package from the
    network. That package is third-party content. Review it before you use it,
    and run the sync step only if the project's policy allows it.
-3. A clean lint result is evidence for diagnostic check 10 only (the `[EN]`
-   terms, serial comma, contractions, spelling). Checks for the reader,
-   the page type, procedures, reference entries and facts still need a
-   reviewer to read the page.
+3. A clean lint result proves only that the configured rules ran and found
+   nothing. It does not prove diagnostic check 10: a reviewer still checks the
+   `[EN]` terms, serial comma, contractions and spelling that the rules do not
+   cover, and reads the page for the reader, the page type, procedures,
+   reference entries and facts.
 
 ## Sample config
 

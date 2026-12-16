@@ -20,15 +20,17 @@ python3 term_count.py --term "sign in" --term "log in" --term login docs
 - Matching ignores case. A term with spaces also matches across a line break.
 - A term does not match inside a longer word or a hyphenated word: `login`
   does not match `log in`, and `sign in` does not match `sign-in`.
-- Folders are searched recursively. Hidden folders are skipped.
+- Folders are searched recursively. Hidden folders are skipped. A file that
+  2 paths reach, such as a folder and a subfolder of it, counts 1 time.
 - Default file types: `.md`, `.mdx`, `.rst`, `.txt`, `.adoc`. Use `--ext` to
   choose others.
 - `--json` prints a JSON list instead of a table.
-- Exit code 0 on success, 2 for bad arguments or a path that does not exist.
+- Exit code 0 when every file was read, 1 when a file could not be read (the
+  counts are partial), 2 for bad arguments or a path that does not exist.
 
 The output lists each term with its total count and the number of files that
 use it, most used first. The last line names the most used term, a tie, or
-says that no term was found.
+says that no term was found. With a file not read, it names no term.
 
 ## Script
 
@@ -64,29 +66,44 @@ def read_text(path):
         return handle.read()
 
 
+def unique_files(roots, extensions):
+    seen = set()
+    for root in roots:
+        for path in doc_files(root, extensions):
+            real = os.path.realpath(path)
+            if real not in seen:
+                seen.add(real)
+                yield path
+
+
 def count_terms(roots, terms, extensions):
     patterns = {term: term_pattern(term) for term in terms}
     totals = {term: 0 for term in terms}
     files = {term: 0 for term in terms}
-    for root in roots:
-        for path in doc_files(root, extensions):
-            try:
-                text = read_text(path)
-            except OSError as error:
-                print(f"skipped {path}: {error.strerror}", file=sys.stderr)
-                continue
-            for term, pattern in patterns.items():
-                hits = len(pattern.findall(text))
-                totals[term] += hits
-                if hits:
-                    files[term] += 1
-    return [
+    skipped = 0
+    for path in unique_files(roots, extensions):
+        try:
+            text = read_text(path)
+        except OSError as error:
+            print(f"skipped {path}: {error.strerror}", file=sys.stderr)
+            skipped += 1
+            continue
+        for term, pattern in patterns.items():
+            hits = len(pattern.findall(text))
+            totals[term] += hits
+            if hits:
+                files[term] += 1
+    rows = [
         {"term": term, "count": totals[term], "files": files[term]}
         for term in sorted(terms, key=lambda t: (-totals[t], terms.index(t)))
     ]
+    return rows, skipped
 
 
-def verdict(rows):
+def verdict(rows, skipped):
+    if skipped:
+        noun = "file" if skipped == 1 else "files"
+        return f"Partial count: {skipped} {noun} could not be read, so no term is named."
     if not rows or rows[0]["count"] == 0:
         return "No term found."
     top = [row["term"] for row in rows if row["count"] == rows[0]["count"]]
@@ -95,12 +112,12 @@ def verdict(rows):
     return "Most used: " + top[0]
 
 
-def render_table(rows):
+def render_table(rows, skipped):
     width = max(len("TERM"), *(len(row["term"]) for row in rows))
     lines = [f"{'TERM':<{width}}  COUNT  FILES"]
     for row in rows:
         lines.append(f"{row['term']:<{width}}  {row['count']:>5}  {row['files']:>5}")
-    lines.append(verdict(rows))
+    lines.append(verdict(rows, skipped))
     return "\n".join(lines)
 
 
@@ -134,12 +151,12 @@ def main(argv=None):
     terms = unique(t.strip() for t in args.term if t.strip())
     if not terms:
         parser.error("give at least one non-empty --term")
-    rows = count_terms(args.paths, terms, normalize_extensions(args.ext))
+    rows, skipped = count_terms(args.paths, terms, normalize_extensions(args.ext))
     if args.json:
         print(json.dumps(rows))
     else:
-        print(render_table(rows))
-    return 0
+        print(render_table(rows, skipped))
+    return 1 if skipped else 0
 
 
 if __name__ == "__main__":
@@ -253,6 +270,28 @@ class TermCountTest(unittest.TestCase):
     def test_duplicate_terms_merged(self):
         code, out, _ = run(["--json", "--term", "Login", "--term", "login", self.root])
         self.assertEqual(len(json.loads(out)), 1)
+
+    def test_overlapping_roots_count_each_file_once(self):
+        code, out, _ = run(["--json", "--term", "log in", self.root,
+                            os.path.join(self.root, "guide"),
+                            os.path.join(self.root, "guide", "b.md")])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)[0]["count"], 2)
+        self.assertEqual(json.loads(out)[0]["files"], 2)
+
+    def test_unreadable_file_marks_partial_count(self):
+        locked = os.path.join(self.root, "guide", "b.md")
+        os.chmod(locked, 0)
+        try:
+            if os.access(locked, os.R_OK):
+                self.skipTest("this user can read a file with mode 0")
+            code, out, err = run(["--term", "sign in", "--term", "log in", self.root])
+        finally:
+            os.chmod(locked, 0o600)
+        self.assertEqual(code, 1)
+        self.assertIn("skipped", err)
+        self.assertEqual(out.strip().splitlines()[-1],
+                         "Partial count: 1 file could not be read, so no term is named.")
 
     def test_missing_path_exits_2(self):
         code, _, err = run(["--term", "x", os.path.join(self.root, "missing")])

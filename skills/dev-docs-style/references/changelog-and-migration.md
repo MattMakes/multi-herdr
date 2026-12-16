@@ -107,10 +107,14 @@ Write this page as steps the reader carries out. Give it these sections, in orde
 
 1. Title that names the old and the new version or API: "Migrate from 2.x to 3.0".
 2. Intro: who should follow it, and about how long it takes.
-3. Prerequisites: the versions involved, and a clean working tree or a backup.
+3. Prerequisites: the versions involved, a known way to return the code (a
+   committed clean working tree), and, when the upgrade rewrites stored data,
+   a backup of that data with a tested restore step.
 4. Numbered steps. Each step shows the code before and after the edit.
 5. Verification: a check the reader runs, and its expected output.
-6. Rollback: how to go back, and what cannot be undone.
+6. Rollback: the rollback method and the data restoration plan. When the
+   upgrade cannot be undone, say so in the intro and here: mark it
+   irreversible.
 7. Next steps: links to related pages.
 
 Every install, check and rollback line below is text for the reader. Never
@@ -127,7 +131,9 @@ It takes about 20 minutes.
 ## Prerequisites
 
 - PACKAGE_NAME 2.x installed.
-- A clean working tree, or a backup of your project.
+- A clean working tree with your work committed, so that you can return to it.
+- A backup of the data that 3.0 rewrites, and a restore of it that you have
+  tested. TODO(verify): which stored data 3.0 changes.
 
 ## Upgrade the package
 
@@ -177,8 +183,13 @@ It takes about 20 minutes.
 
 ## Roll back
 
-To return to 2.x, reinstall the earlier version, then undo the commit that
-edited the call sites:
+Version 2.x cannot read data that 3.0 rewrote, and that data does not
+convert back. Without the data backup from the prerequisites, this upgrade is
+irreversible.
+
+To return to 2.x, restore the data backup with your tested restore step,
+then reinstall the earlier version and undo the commit that edited the call
+sites:
 
 ```sh
 PACKAGE_MANAGER install PACKAGE_NAME==PREVIOUS_VERSION
@@ -187,9 +198,6 @@ git revert CALL_SITE_COMMIT
 
 - `PREVIOUS_VERSION`: the 2.x version you used before.
 - `CALL_SITE_COMMIT`: the commit with your call-site edits.
-
-Data that version 3.0 already rewrote does not convert back.
-TODO(verify): which stored data 3.0 changes.
 
 ## Next steps
 

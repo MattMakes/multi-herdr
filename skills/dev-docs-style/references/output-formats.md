@@ -38,7 +38,7 @@ Field notes:
 ## Improve output
 
 ```markdown
-Score X/10 -> Y/10
+Score X/10 -> Y/10 · Shippable: yes | no · Blocking: count, with IDs | none
 
 (the complete revised document, not a diff)
 
@@ -56,7 +56,11 @@ One row per edit. Facts stay as they were. A fact that has no source keeps
 
 The new page in the skeleton of its type (`doc-types.md`). Each fact without
 backing from source, help text, tests or the user carries
-`TODO(verify): WHAT_TO_CONFIRM` in line.
+`TODO(verify): WHAT_TO_CONFIRM` in line. After the page, add 1 line:
+
+```markdown
+**Shippable:** yes | no · **Blocking:** count, with IDs | none
+```
 
 ## Worked example: audit of an invented README
 
@@ -85,7 +89,7 @@ The tool's argument parser defines `backup` and `--dest`. It has no `--turbo`.
 - #3 Facts: `--turbo` is not in the parser
 - #4 Headings: title case and an -ing heading
 - #6 Samples: no lead-in, unexplained placeholder
-- #7 Voice: first person and hype
+- #7 Voice: first person
 - #8 Accessible links: "click here"
 - #9 Time-bound words: "new", "coming soon"
 **Doc type / reader:** README / first-time visitor, unknown skill level
@@ -97,14 +101,13 @@ The tool's argument parser defines `backup` and `--dest`. It has no `--turbo`.
 
 | # | Location | Rule | Before | After | Severity |
 |---|----------|------|--------|-------|----------|
-| 1 | Getting Started With Stashbox > Installing (line 9) | R5 Verified facts | `--turbo` for faster backups | `--turbo` TODO(verify): the parser defines no such flag | Blocking |
-| 2 | Getting Started With Stashbox (line 3) | V9 No future features | our new cloud sync, coming soon | (removed) | High |
-| 3 | Getting Started With Stashbox (line 3) | V1 Second person | We are super excited | Stashbox copies folders to a backup location. | Medium |
-| 4 | Getting Started With Stashbox (line 1) | S1 Sentence case | Getting Started With Stashbox | Get started with Stashbox | Medium |
-| 5 | Getting Started With Stashbox > Installing (line 5) | S2 Heading form | Installing | Install Stashbox | Medium |
-| 6 | Getting Started With Stashbox > Installing (line 9) | S9 Link text | click here | Stashbox documentation | Medium |
-| 7 | Getting Started With Stashbox > Installing (line 7) | P8 Sample framing | bare install line | "To install Stashbox, run the following command:" plus a language tag | Medium |
-| 8 | Getting Started With Stashbox > Installing (line 7) | P11 Placeholders | `<your-package-name>` | `PACKAGE_NAME`, explained after the sample | Medium |
+| 1 | Getting Started With Stashbox > Installing (line 9) | R5 Verified facts | `--turbo` for faster backups | `--turbo` TODO(verify): false, the parser defines no such flag | Blocking |
+| 2 | Getting Started With Stashbox (line 3) | V9 No future features, V1 Second person | We are super excited about our new cloud sync, coming soon! | Stashbox copies folders to a backup location. | High |
+| 3 | Getting Started With Stashbox (line 1) | S1 Sentence case | Getting Started With Stashbox | Get started with Stashbox | Medium |
+| 4 | Getting Started With Stashbox > Installing (line 5) | S2 Heading form | Installing | Install Stashbox | Medium |
+| 5 | Getting Started With Stashbox > Installing (line 9) | S9 Link text | click here | Stashbox documentation | Medium |
+| 6 | Getting Started With Stashbox > Installing (line 7) | P8 Sample framing | bare install line | "To install Stashbox, run the following command:" plus a language tag | Medium |
+| 7 | Getting Started With Stashbox > Installing (line 7) | P11 Placeholders | `<your-package-name>` | `PACKAGE_NAME`, explained after the sample | Medium |
 
 **Rewrite plan:** rewrite from the README skeleton. Confirm the speed flag
 with the orchestrator before the page ships.

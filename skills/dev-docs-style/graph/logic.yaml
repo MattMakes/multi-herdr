@@ -1,12 +1,13 @@
 schema_version: 1
 skill: dev-docs-style
-source_digest: "sha256:ce5d3d59327f63d135df0f30f975bbd1a2fdc58c0bfc3a41ca1470aefb75006b"
+source_digest: "sha256:08df2a27e1b5650d888b35a6740f4833bbb723c8ad57ac3945a43b3270158aad"
 kind: procedure
 category: general
 intent: >-
   Audit, improve or write a developer doc page against 60 rule IDs, with a
   0-10 diagnostic score and a separate ship verdict. Local conventions win over
-  the public guide, every unconfirmed fact gets TODO(verify), and a docstring
+  the public guide, every unconfirmed fact gets TODO(verify) and blocks
+  publication, and a docstring
   is written only where the project requires public API docs.
 triggers:
   - phrase: "audit or grade a README, tutorial or how-to page"
@@ -62,12 +63,12 @@ scenes:
     type: ACQUIRE
     goal: "Confirm each fact of the page."
     entry_conditions: ["the conventions are known"]
-    exit_conditions: ["every fact is confirmed or marked TODO(verify)"]
+    exit_conditions: ["every fact is confirmed, marked TODO(verify) or reported false, or the page states none"]
     steps:
       - id: confirm-facts
-        when: "the page states commands, flags, parameters, defaults or behavior"
-        do: "Check each against the source, the help text, the tests or a statement in the task; mark the rest TODO(verify) and invent nothing."
-        check: "no fact is changed by style work and none is unconfirmed without a marker"
+        when: "the conventions are known"
+        do: "Check each command, flag, parameter, default and behavior against the source, the help text, the tests or a statement in the task; mark the unverified ones TODO(verify), report the ones a source contradicts as false, and invent nothing. On a page with no such claims, record that it states none."
+        check: "no fact is changed by style work, each unverified or false fact is a Blocking R5 finding, or the notes say the page states no facts"
         needs: [find-conventions]
         source: {file: SKILL.md, section: "Step 3: read as the reader, then confirm facts"}
   - id: apply
@@ -98,9 +99,9 @@ scenes:
     steps:
       - id: score-and-ship
         when: "the findings are listed"
-        do: "Pass or fail the 10 checks across the whole page, count the score, and set Shippable no on any Blocking finding."
-        check: "the score is 0 to 10 and the ship verdict follows the Blocking count"
-        needs: [apply-rules]
+        do: "Pass or fail the 10 checks across the whole page with only the language rules that apply to it, count the score, and set Shippable no on any Blocking finding whatever the score band."
+        check: "the score is 0 to 10, the ship verdict follows the Blocking count, and no [EN] rule judged non-English text"
+        needs: [apply-rules, skip-en-rules]
         source: {file: references/diagnostic.md}
   - id: finalize
     type: FINALIZE
@@ -110,8 +111,8 @@ scenes:
     steps:
       - id: deliver
         when: "the score and verdict are known"
-        do: "Deliver the audit report, or the score line, revised page and change log, or the new page with TODO(verify) markers."
-        check: "labels, order and columns match the output shape"
+        do: "Deliver the audit report, or the score line, revised page and change log, or the new page with TODO(verify) markers, each with the ship verdict."
+        check: "labels, order and columns match the output shape and the ship verdict appears in the output"
         needs: [score-and-ship]
         source: {file: SKILL.md, section: "Step 6: deliver"}
 findings: []
