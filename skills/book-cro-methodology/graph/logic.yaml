@@ -84,8 +84,8 @@ scenes:
     steps:
       - id: map-funnel
         when: "per-step counts are available"
-        do: "List each step with its people count, compute step rates, compare them with reference rates, rank leaks by lost conversions and value each fix."
-        check: "the funnel table has stage, people, rate, reference, lost and rank columns"
+        do: "Count 1 cohort through each step in 1 conversion window, compare step rates with reference rates, apply the downstream completion rate, rank leaks by lost conversions and value each fix."
+        check: "the funnel table has stage, people, rate, reference, lost step completions, downstream rate, lost conversions and rank columns"
         needs: [agree-goal]
         optional: true
         report_skip_reason: true

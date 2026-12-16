@@ -47,7 +47,8 @@ Pick the steps the request needs. A full program runs them in this order.
 Give the user whichever of these the request calls for:
 
 - Score out of 10, its band, the failing checks and 1 action per failure
-- Funnel table: stage, people, stage rate, reference rate, lost conversions, rank
+- Funnel table: stage, people, stage rate, reference rate, lost step completions,
+  downstream rate, lost conversions, rank
 - Objection table: worry, evidence that answers it, where it goes on the page
 - Proof inventory in 5 groups, and a to-collect list where each item has a
   priority
