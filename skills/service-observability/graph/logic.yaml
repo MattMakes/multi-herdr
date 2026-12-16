@@ -1,6 +1,6 @@
 schema_version: 1
 skill: service-observability
-source_digest: "sha256:27cb57367e8af5ff5be547013dd6c5a81f42c8ecd29b0301736ff5fde0e2f767"
+source_digest: "sha256:6bb07524b47e6842693dfc6be8fb08ccceef9402e0018577ce89cc15bee1272c"
 kind: procedure
 category: backend
 intent: >-

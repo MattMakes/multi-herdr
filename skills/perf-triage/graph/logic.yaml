@@ -1,6 +1,6 @@
 schema_version: 1
 skill: perf-triage
-source_digest: "sha256:6d38109ecabb4a65f3443791a3b6b224f25fd1b8391d05d14652884fe461162a"
+source_digest: "sha256:0f784c5567ef8bf41c40b41cb66082c2e4cdb3a25954d03d7fba3ef2cba9036e"
 kind: procedure
 category: general
 intent: >-
