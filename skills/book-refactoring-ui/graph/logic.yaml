@@ -50,6 +50,10 @@ skill_links:
     when: ["a web screen is built or reviewed"]
     reason: "ui-taste owns tokens, scales, contrast, states, motion and the scored review; this skill adds hierarchy checks and component rules."
   - type: composes_with
+    target: web-accessibility-audit
+    when: ["front-end code needs a review or fix against WCAG 2.2"]
+    reason: "web-accessibility-audit rates the barriers; this skill gives the markup, keyboard and focus rules to build with."
+  - type: composes_with
     target: book-web-typography
     when: ["the question is about type choice, pairing or font loading"]
     reason: "type choice and font delivery belong to book-web-typography."

@@ -1,8 +1,25 @@
 # Accessibility
 
-Target: WCAG 2.1 level AA. Contrast, visible focus, touch targets, errors
-that do not rely on color, and reduced motion are gates in the `ui-taste`
-rubric. This sheet adds the rest.
+Target: WCAG 2.2 levels A and AA. Contrast, visible focus, touch targets,
+errors that do not rely on color, and reduced motion are gates in the
+`ui-taste` rubric. This sheet adds the rest. To review or fix code against
+WCAG 2.2, use `web-accessibility-audit`.
+
+## Added in WCAG 2.2
+
+Apply each one that the screen touches.
+
+- 2.4.11 (AA): sticky headers, footers and banners never hide the focused
+  control completely.
+- 2.5.7 (AA): anything done by dragging also works with single clicks or
+  taps.
+- 2.5.8 (AA): pointer targets are at least 24 by 24 CSS px, or meet one of
+  the criterion's exceptions.
+- 3.2.6 (A): help that repeats across pages stays in the same relative order.
+- 3.3.7 (A): a multi-step flow does not ask twice for the same information.
+  It fills it in or lets the person pick it.
+- 3.3.8 (AA): signing in does not depend on a memory or puzzle test. Allow
+  paste and password managers.
 
 ## Markup rules
 
