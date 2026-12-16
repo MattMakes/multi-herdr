@@ -29,12 +29,13 @@ numbers lead to fixing the wrong page.
 1. Analytics review
 2. A 1-question survey on the page
 3. Reading existing support tickets and chat transcripts
-4. Watching 10 to 20 session recordings
-5. Running about 5 usability sessions
+4. Watching session recordings
+5. Running usability sessions
 6. Interviews as a continuing habit
 
-This order goes from cheap and fast to slower and deeper. The counts in steps
-4 and 5 are unsourced rules of thumb.
+This order goes from cheap and fast to slower and deeper. For recordings and
+sessions, keep going until new ones stop showing new problems, and report how
+many you used.
 
 ## Surveys
 

@@ -36,21 +36,10 @@ few of those extra product views would become orders.
 ## Reference rates
 
 The best reference is the site's own data: its best month, its best traffic
-source, or its best device segment for the same step. Use an outside benchmark
-only as a rough orientation, and tell the user that published figures vary
-widely by price, traffic mix and region. Commonly quoted ballparks. Each one is
-unsourced: no study backs it here, so label it "unsourced" when you quote it.
-
-- Online store, visit to order: roughly 1 to 4 percent
-- Online store, cart to order: often near 30 percent (carts are abandoned about
-  7 times in 10)
-- Software free trial without a card, trial to paid: roughly 10 to 25 percent
-- Software free trial with a card up front, trial to paid: roughly 40 to 60
-  percent
-- Lead form on a focused landing page, visit to lead: roughly 2 to 10 percent
-
-Treat these as starting points to discuss, never as targets that prove a page
-is broken.
+source, or its best device segment for the same step. Say which one you used.
+A gap to a reference is a reason to investigate, not proof that the page is
+broken. When the site has no comparison data for a step, leave the reference
+blank, do not estimate lost conversions for it, and collect the data first.
 
 ## Missing stages
 

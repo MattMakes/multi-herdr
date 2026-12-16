@@ -22,7 +22,7 @@ make them hesitate."
 Primary: checkout completion rate. Secondary: add-to-cart rate. Guardrails:
 average order value, return rate. Sample: computed from the current completion
 rate and the smallest lift that would justify the change (see below).
-Duration: 7 days at minimum, longer if the sample needs it. Split: 50/50.
+Duration: from the sample and the expected traffic (see below). Split: 50/50.
 
 ## Scoring ideas
 
@@ -65,13 +65,16 @@ reach significance. Put them at the bottom whatever their score.
   lift (4.2 percent): about 3,800 per variant.
 - Halving the detectable effect roughly quadruples the traffic needed. Sites
   with little traffic should test big, bold changes.
-- Cover a whole business cycle at minimum, so that both weekdays and weekends
-  are included. A common rule of thumb, unsourced, puts that at 7 to 14 days.
-- A split test compares between 2 and 4 versions. A test that mixes many
-  element combinations needs a sample for every combination. Suggest it only
-  for a page that already converts well and gets 100,000 or more visitors a
-  month (an unsourced rule of thumb). With less traffic, recommend a plain two-version test of one big
-  change.
+- The formula above gives the sample for an equal split. For an uneven split
+  with k = n2 / n1, use
+  n1 = (1.96 + 0.84)^2 x [p1(1 - p1) + p2(1 - p2) / k] / (p2 - p1)^2
+  and n2 = k x n1.
+- Duration = total sample / expected eligible visitors per day in the test.
+  Round up to whole business cycles, so that both weekdays and weekends are
+  included.
+- Each added version or element combination needs its own sample. Run more than
+  2 only when expected traffic supplies every sample in a duration the user
+  accepts. Otherwise recommend a plain two-version test of one big change.
 
 ## Stopping and honesty
 
