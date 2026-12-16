@@ -106,7 +106,7 @@ in `harness/capabilities.rs`.
 | `quotacmd.rs` | `horch quota`, `quota set`, `quota clear` |
 | `recipes.rs` | `horch fleet`, `horch orchestration`, `horch pane-launch` (hidden) |
 | `restore.rs` | herdr's agent session restore: the restored pane's identity, and the warning in `fleet` and `doctor` |
-| `review/` | `horch review` |
+| `review/` | `horch review`, `review check`, `review answer`; `server.rs` serves the local review page on `127.0.0.1` (routes, the Host, Origin and token checks, drafts, questions, submit), `assets.rs` embeds `crates/horch/review-ui/` |
 | `route.rs` | `horch route` |
 | `selfupdate.rs` | `horch self-update`, and the stale-version warning at boot |
 | `skillscmd.rs` | `horch skills` |
@@ -134,7 +134,8 @@ environment), `crates/horch/src/exit.rs` (exit codes), `crates/horch/src/output.
 
 `crates/horch/ui/` holds the telemetry web page: plain ES modules and CSS,
 with no build step. `cmd/telemetry/server/assets.rs` embeds them into the
-binary with `include_bytes!`.
+binary with `include_bytes!`. `crates/horch/review-ui/` holds the review page
+of `horch review` the same way, embedded by `cmd/review/assets.rs`.
 
 ## Where state lives
 
@@ -143,6 +144,8 @@ binary with `include_bytes!`.
 | state root | `$HORCH_STATE_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/horch` | `runtime/paths.rs` `state_root` |
 | session records | the `session_records` table of the task ledger (`<state root>/ledger.sqlite3` when `HORCH_STATE_DIR` is set); an old `<state root>/<slug of the project path>.json` is read only | `execution/store.rs` `ExecutionStore::for_project` |
 | task ledger | `$HORCH_LEDGER_DB`, else `~/.horch/ledger.sqlite3`, 1 file per machine | `taskledger/store.rs` `default_path` |
+| review drafts, question threads and the sent notes | `<state root>/review/<repo key>/<slug>-<target>/` (`draft.json`, `thread.json`, `sent.json`) | `review/store.rs` `repo_dir` |
+| compaction handoffs | `<state root>/handoffs/<workspace>/<role>-whats-next.md` (`$HORCH_HANDOFF` in the pane) | `compaction/policy.rs` `handoff_path` |
 | skill bundles per launch | `<state root>/skill-bundles/<execution id>/` | `skills.rs`, `harness/launch.rs` |
 | telemetry: collector lock, snapshot, server address, invocation log, quota history, manual overrides | `<state root>/telemetry/` (`server.json`, `invocations-YYYY-MM.jsonl`, `quota-history-YYYY-MM.jsonl`, `quota-overrides.json`) | `telemetry/mod.rs` `dir`, `telemetry/invocations.rs`, `routing/snapshot.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |
