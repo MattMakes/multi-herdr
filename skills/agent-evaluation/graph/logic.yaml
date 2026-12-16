@@ -1,6 +1,6 @@
 schema_version: 1
 skill: agent-evaluation
-source_digest: "sha256:d94c3c85491fa9a417f8e86f6f312161d40c98f0d6da86d57c2d38f4d60ead90"
+source_digest: "sha256:30366b2ee9d2bc5b7c23d4b8f2d0207a388829d85d77b87ee345820b212bd464"
 kind: procedure
 category: fleet
 intent: >-
@@ -105,13 +105,13 @@ scenes:
     steps:
       - id: check-sums
         when: "the rates are computed"
-        do: "Check that gradable class counts equal gradable attempts, all class counts equal all attempts, and rollup rows equal scheduled tasks. Report a mismatch as a reconciliation error with its gap."
-        check: "each sum matches or its gap is in the report"
+        do: "Check that attempt ids and scheduled tasks are unique and every attempt belongs to a scheduled task, then that gradable class counts equal gradable attempts, all class counts equal all attempts, and rollup rows equal scheduled tasks. Report a mismatch as a reconciliation error with its gap."
+        check: "each input check and sum passes, or the error is in the report and every verdict is inconclusive"
         needs: [compute-rates]
         source: {file: SKILL.md, section: Workflow}
       - id: show-uncertainty
         when: "the sums are checked"
-        do: "Give the sample size and a 95% Wilson interval, or the spread across repeated runs, for each main rate."
+        do: "Give the sample size and a 95% interval for each main rate: Wilson with 1 observation per task, clustered by task when a task has retries or repeats, or the spread across repeated runs."
         check: "every main rate has an interval"
         needs: [check-sums]
         source: {file: references/reporting.md, section: Uncertainty}
@@ -123,27 +123,27 @@ scenes:
     steps:
       - id: compare-setups
         when: "the task compares 2 setups"
-        do: "Mark the comparison not equivalent when any material setup item differs, give the gap as a direction only and the verdict inconclusive. With matching setups, give the difference and its 95% Newcombe interval, and name a better side only when the interval excludes 0."
-        check: "no better side is named for different setups or an interval that includes 0"
+        do: "Declare the treatment items. Mark the comparison not equivalent when another setup item differs or is not recorded, or the task sets differ, and give the gap as a direction only and the verdict inconclusive. Otherwise give the paired task-level difference and its 95% interval, and name a better side only when the interval excludes 0."
+        check: "the comparison has a verdict, and no better side is named for unlike setups or an interval that includes 0"
         needs: [show-uncertainty]
         optional: true
         source: {file: references/reporting.md, section: Comparisons}
       - id: judge-gates
-        when: "the run defines readiness gates"
-        do: "Give each gate pass, fail or inconclusive, keep critical safety violations as their own gate, and give no combined score. With no gates, state that readiness is not determined and list the missing gates."
-        check: "every gate has its own verdict and no combined score appears"
+        when: "the uncertainty is shown"
+        do: "Give each gate pass, fail or inconclusive; a gate not fixed in advance or on a metric not measured for every run is inconclusive. Keep critical safety violations as their own gate, and give no combined score. With no gates, state that readiness is not determined and list the missing gates."
+        check: "every gate has its own verdict, or readiness is stated as not determined with the missing gates listed, and no combined score appears"
         needs: [show-uncertainty]
         source: {file: references/reporting.md, section: Readiness gates}
   - id: finalize
     type: FINALIZE
     goal: "Write the report without sensitive content."
-    entry_conditions: ["verdicts exist"]
+    entry_conditions: ["the readiness status and any requested comparison verdict exist"]
     exit_conditions: ["the report is written to the named path or printed"]
     steps:
       - id: write-report
-        when: "the verdicts are done"
-        do: "Replace credentials, private prompts, personal data and risky tool output with stable evidence references, then write the report to the named path or print it."
-        check: "the report holds the setup, both tables, every rate with its base, the sum checks, the intervals and each verdict, and no sensitive text"
-        needs: [judge-gates]
+        when: "the readiness status and any requested comparison verdict are done"
+        do: "Name attempts, tasks, setup text values, invalid reasons and evidence only by stable digest labels, then write the report to the named path or print it."
+        check: "the report holds the setup, both tables, every rate with its base, the sum checks, the intervals, the readiness status, the comparison verdict when one was requested, and no sensitive text"
+        needs: [judge-gates, compare-setups]
         source: {file: SKILL.md, section: Workflow}
 findings: []

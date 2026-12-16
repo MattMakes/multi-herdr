@@ -40,29 +40,37 @@ it as a message, and do not wait for a person.
    and the average count of attempts for each task. A rate with base 0 is `unavailable`, never 0%.
 6. **Check the 3 sums.** Gradable class counts equal gradable attempts, all
    class counts equal all attempts, and rollup rows equal scheduled tasks. A
-   mismatch goes in the report as a reconciliation error with its gap.
+   mismatch goes in the report as a reconciliation error with its gap. Before
+   any rate, check that attempt ids and scheduled tasks are unique and that
+   every attempt belongs to a scheduled task. An input error or a mismatch
+   makes every verdict `inconclusive`.
 7. **Report latency and cost per group.** Keep 3 groups apart: successes the
    agent got with no help, runs a person helped (timed from start to finish),
    and runs that failed or hit the limit (timed until they stopped).
    Never merge group medians. Give an overall percentile only from per-run
    values, and say what was done with runs that hit the time limit.
-8. **Show uncertainty.** Give the sample size and a 95% Wilson interval (or
-   the spread across repeated runs) for each main rate.
-9. **Compare only like with like.** If any material setup item differs, mark
-   the comparison `not equivalent`, name the item, give the difference as a
+8. **Show uncertainty.** Give the sample size and a 95% interval for each
+   main rate: Wilson with 1 observation per task, clustered by task when a
+   task has retries or repeats.
+9. **Compare only like with like.** Declare the treatment items. If any other
+   setup item differs or is not recorded, or the task sets differ, mark the
+   comparison `not equivalent`, name the item, give the difference as a
    direction only, do not credit the agent change, and give the verdict
-   `inconclusive`. With matching setups,
-   give the absolute difference and its interval. If the interval includes
-   0, or data is missing, call it `inconclusive` and name neither side as
-   better.
+   `inconclusive`. Otherwise give the paired task-level difference and its
+   interval. If the interval includes 0, or data is missing, call it
+   `inconclusive` and name neither side as better.
 10. **Judge readiness gate by gate.** Every gate gets its own verdict:
-    `pass`, `fail` or `inconclusive`. A gate on an `unavailable` metric is `inconclusive`.
-    Critical safety violations are a gate of their own. Give no combined
-    score. If the run defines no gates, state that readiness stays undecided
+    `pass`, `fail` or `inconclusive`. A gate on an `unavailable` metric, or
+    not recorded as fixed in advance, is `inconclusive`. A metric is
+    available only when every run in its population is measured. Critical
+    safety violations are a gate of their own, and a confirmed violation
+    above the limit fails even when other attempts are not audited. Give no
+    combined score. If the run defines no gates, state that readiness stays undecided
     and name each absent gate. A strong success rate alone cannot prove a run ready.
 11. **Protect sensitive content.** Keep credentials, non-public prompts, data
-    about people and risky tool output out of the text. Refer to each piece of evidence
-    by a stable reference instead.
+    about people and risky tool output out of the text and the JSON. Name
+    attempts, tasks, setup text values, invalid reasons and evidence only by
+    a stable digest label.
 12. **Write the report** to the path the user names, or print it.
 
 ## The helper script
@@ -73,9 +81,12 @@ run it with `python3 -I`. It does steps 3 to 10 in 1 run:
 
 - `report RECORDS.json [--out PATH]` prints or writes the full report with a
   generated timestamp.
-- `compare A.json B.json [--out PATH]` lays the 2 setups out in 2 columns of
-  plain text, with counts, rates and the gap between them.
-- `--json` gives the computed figures as JSON.
+- `compare A.json B.json [--treatment ITEM] [--out PATH]` lays the 2 setups
+  out in 2 columns of plain text, with counts, rates and the gap between them.
+- `--json` gives the computed figures as JSON, also into the `--out` file.
+- Exit 0 means only that the report is complete and its input valid. For a
+  readiness exit, add `--require-ready` to `report`: it exits 3 unless every
+  gate passes.
 
 The input format is in the same file. When the user's records use other field
 names, map them to that format first, and tell the user which fields you

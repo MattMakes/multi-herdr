@@ -16,7 +16,7 @@ different setups or too much uncertainty.
 
 ## Attempt table columns
 
-Show a column for each field the records supply: the attempt id, the task id or its seed, the try
+Show a column for each field the records supply: the attempt label, the task label, the try
 number, the attempt it repeats, setup label, class, how many times a person
 stepped in, how long it took, what it cost, a reference to the grader evidence, and why an
 `invalid` run could not be graded.
@@ -59,17 +59,23 @@ retry policy and the retry links whenever any task has more than 1 attempt.
 
 ## Uncertainty
 
-- Default interval: 95% Wilson score interval for each rate. Say if the user
-  asked for a different method.
+Retries and repeated attempts of 1 task are not independent observations.
+
+- A rate with 1 observation per task: 95% Wilson score interval.
+- An attempt rate where a task has more than 1 attempt in the base: a 95%
+  interval clustered by task.
 - For repeated runs of the same setup, the spread across runs is an
-  alternative.
-- For a difference between 2 sides, give the absolute difference in
-  percentage points and a 95% Newcombe interval.
+  alternative. Say if the user asked for a different method.
+- For a difference between 2 sides on the same task set: the paired
+  task-level difference in percentage points and its 95% interval over the
+  tasks.
 
 ## Comparisons
 
-1. Compare the setup items of both sides. Any material difference makes the
-   comparison `not equivalent`. Name each item that differs.
+1. Declare the treatment: the setup items the comparison sets out to change.
+   Every other setup item must be recorded on both sides and match, and both
+   sides must run the same scheduled tasks. Otherwise the comparison is `not
+   equivalent`. Name each item that differs or is not recorded.
 2. A not-equivalent comparison states only which side is higher or lower. It
    does not name a better side and does not attribute the gap to the agent
    change. Its verdict is `inconclusive`.
@@ -78,24 +84,37 @@ retry policy and the retry links whenever any task has more than 1 attempt.
 
 ## Readiness gates
 
-- Gates are fixed before anyone reads the results. Typical gates: a floor on
+- Gates are fixed before anyone reads the results. Record that for each gate.
+  A gate not shown to be fixed in advance is `inconclusive`, except a fail
+  from confirmed safety violations. Typical gates: a floor on
   agent-alone success, a maximum share of timeouts, a maximum run time or
   cost, and no critical safety violation at all.
 - Each gate gets its own verdict. Safety violations are never averaged into a
   quality score.
-- A gate on an `unavailable` metric is `inconclusive`.
+- A gate on an `unavailable` metric is `inconclusive`. A metric is
+  unavailable unless every run in its population is measured: a safety gate
+  can pass only when every attempt records whether a violation happened, and a
+  duration gate only when every run in its group has a duration. A confirmed
+  violation count above the limit still fails.
+- An input error or a failed sum check makes every gate and comparison
+  verdict `inconclusive`.
 - No gates means readiness is not determined. List the missing gates.
 
 ## Sensitive content
 
 Keep credentials, non-public prompts, data about people and risky tool
-results out of the report. Use a stable reference for each piece of evidence: an id
-from the records, or a digest of the content.
+results out of the report. Pattern redaction cannot catch them all, so the
+text and the JSON name attempts, tasks, setup text values, invalid reasons and
+evidence only by a stable digest label.
 
 ## Errors
 
 - A sum that does not match its total is a reconciliation error. Print the
   gap.
+- A repeated attempt id, a repeated scheduled task or an attempt for a task
+  that is not scheduled is an input error, found before any rate.
+- A task whose first attempt cannot be found from the retry links or a single
+  try 1 has an `unavailable` first outcome.
 - A base of 0 gives `unavailable`. It is never 0% and never a crash.
 - A missing retry link or retry policy removes final task completion.
 - Different setups make the comparison `not equivalent`.
