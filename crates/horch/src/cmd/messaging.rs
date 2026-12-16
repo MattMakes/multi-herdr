@@ -291,6 +291,8 @@ impl Outgoing<'_> {
         let herdr = self.herdr.clone().until(delivery::push_deadline());
         let mail = Mail::under(&self.ctx.paths.state_root, self.mailbox.workspace_id());
         let to_orchestrator = self.role == "orchestrator";
+        let gone = self.target.is_none()
+            && ledger_role_ended(self.ctx, self.mailbox.workspace_id(), &self.role);
         let login = self.durable
             && to_orchestrator
             && super::mail::check_login(&herdr, &self.mailbox, &mail)?;
@@ -336,10 +338,22 @@ impl Outgoing<'_> {
                 Err(error) => ReportStatus::Queued(format!("{error:#}")),
             });
         }
-        pushed?;
-        if let Some(id) = &self.answers {
-            mail.close_question(id)?;
-            sync_question_waits(self.ctx, self.mailbox.workspace_id())?;
+        let Some(id) = &self.answers else {
+            pushed?;
+            return Ok(ReportStatus::Delivered);
+        };
+        let undelivered = pushed.is_err() && gone;
+        if !undelivered {
+            pushed?;
+        }
+        let closed = mail.close_question(id)?;
+        sync_question_waits(self.ctx, self.mailbox.workspace_id())?;
+        if let Some(q) = closed.filter(|_| undelivered) {
+            eprintln!(
+                "horch tell: {} is not registered; question #{} is closed without delivery",
+                self.role,
+                q.id.short()
+            );
         }
         Ok(ReportStatus::Delivered)
     }
@@ -1264,6 +1278,17 @@ fn ledger_role_state(ctx: &RuntimeContext, workspace: &str, role: &str) -> Strin
         return String::new();
     };
     horch_core::taskledger::workers::role_state(store.conn(), workspace, role).unwrap_or_default()
+}
+
+fn ledger_role_ended(ctx: &RuntimeContext, workspace: &str, role: &str) -> bool {
+    if !ctx.paths.ledger_db.exists() {
+        return false;
+    }
+    horch_core::taskledger::open(ctx)
+        .and_then(|store| {
+            horch_core::taskledger::workers::role_ended(store.conn(), workspace, role)
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

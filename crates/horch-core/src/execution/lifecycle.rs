@@ -17,7 +17,7 @@ use crate::messaging::message::strip_done_prefix;
 use crate::messaging::{broker, report};
 use crate::roster::{HorchAccess, Roster, Teammate};
 use crate::runtime::{process, RuntimeContext};
-use crate::taskledger::supervisor::Checkins;
+use crate::taskledger::supervisor::{Checkins, Ended};
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
 use crate::workspace::model::Pane;
@@ -555,27 +555,31 @@ impl<'a> PaneWorker<'a> {
         }
     }
 
-    fn ledger_exit(&self, brief: &Brief, code: Option<i32>) -> Option<String> {
-        use crate::taskledger::supervisor::Ended;
+    fn ledger_exit(&self, brief: &Brief, code: Option<i32>) -> Option<Ended> {
         let (db, id) = self.ledger.as_ref()?;
-        match crate::taskledger::supervisor::agent_exited(db, id, code) {
-            Ok(Ended::Requeued { task, persona }) => Some(format!(
+        crate::taskledger::supervisor::agent_exited(db, id, code)
+            .inspect_err(|e| {
+                eprintln!(
+                    "horch worker[{}]: the task ledger did not record the exit: {e:#}",
+                    brief.role
+                )
+            })
+            .ok()
+    }
+
+    fn requeue_note(&self, ended: Option<Ended>) -> Option<String> {
+        let id = &self.ledger.as_ref()?.1;
+        match ended? {
+            Ended::Requeued { task, persona } => Some(format!(
                 " The task ledger queued {task} again. Spawn {persona} with: \
                  horch spawn {persona} --replaces {id}"
             )),
-            Ok(Ended::Held { task }) => Some(format!(
+            Ended::Held { task } => Some(format!(
                 " QUESTION: {task} used up its attempts and is held. Ask the operator: \
                  requeue it (horch ledger requeue {task} \"<reason>\"), change the ticket, \
                  or cancel it. Spawn no replacement."
             )),
-            Ok(_) => None,
-            Err(e) => {
-                eprintln!(
-                    "horch worker[{}]: the task ledger did not record the exit: {e:#}",
-                    brief.role
-                );
-                None
-            }
+            Ended::Clean | Ended::Finished => None,
         }
     }
 
@@ -777,13 +781,14 @@ impl WorkerSteps for PaneWorker<'_> {
     }
 
     fn agent_exited(&mut self, brief: &Brief, code: Option<i32>) -> Result<()> {
-        let requeued = self.ledger_exit(brief, code);
+        let in_ledger = self.ledger_exit(brief, code);
+        let finished = in_ledger == Some(Ended::Finished);
         let store = self.store()?;
         let ended = store.record_exit(&brief.record_id, code)?;
-        if ended && self.launched {
+        if ended && self.launched && !finished {
             record_early_exit(&store, &brief.record_id, code)?;
             if brief.report_to == ReportTarget::Orchestrator {
-                self.tell_early_exit(brief, code, requeued)?;
+                self.tell_early_exit(brief, code, self.requeue_note(in_ledger))?;
             }
         }
         Ok(())
@@ -2904,6 +2909,118 @@ mod tests {
             assert!(
                 told.starts_with(
                     "tell orchestrator [sonnet-1] BLOCKED: My agent exited with code 3"
+                ),
+                "{told}"
+            );
+        }
+
+        #[cfg(unix)]
+        fn recording_horch(pane: &WorkerPane) -> (PathBuf, PathBuf) {
+            use std::os::unix::fs::PermissionsExt;
+            let bin = pane.path("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let fake = bin.join("horch");
+            std::fs::write(
+                &fake,
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${0%/*}/calls\"\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let calls = bin.join("calls");
+            (bin, calls)
+        }
+
+        #[cfg(unix)]
+        fn ledger_worker(db: &Path, status: &str) -> String {
+            use crate::taskledger::{runs, workers};
+            let mut store = crate::taskledger::Store::open(db).unwrap();
+            store
+                .immediate(|tx| {
+                    let run = runs::create(
+                        tx,
+                        Path::new("/r"),
+                        &runs::NewRun {
+                            slug: "s".into(),
+                            ..Default::default()
+                        },
+                    )?;
+                    let id = workers::insert(
+                        tx,
+                        &workers::NewWorker {
+                            run_id: run.run_id,
+                            persona: "sonnet".into(),
+                            role: Some("sonnet-1".into()),
+                            ..Default::default()
+                        },
+                    )?;
+                    tx.execute(
+                        "UPDATE workers SET status = ?2 WHERE worker_id = ?1",
+                        rusqlite::params![id, status],
+                    )?;
+                    Ok(id)
+                })
+                .unwrap()
+        }
+
+        #[cfg(unix)]
+        fn exit_with_ledger_status(
+            status: &str,
+        ) -> (String, crate::execution::legacy::LedgerRecordV1) {
+            let pane = WorkerPane::new();
+            let (bin, calls) = recording_horch(&pane);
+            let state = pane.path("brief-state");
+            let project = pane.project.to_string_lossy().into_owned();
+            crate::execution::records::SessionLedger::for_project(&state, &project)
+                .add(crate::execution::records::NewRecord {
+                    record_id: "r1",
+                    agent: "claude",
+                    tier: "sonnet",
+                    model: "sonnet",
+                    role: "sonnet-1",
+                    session_id: None,
+                    task: "t",
+                    phase: None,
+                })
+                .unwrap();
+            let db = pane.path("ledger.sqlite3");
+            let id = ledger_worker(&db, status);
+            let mut brief = pane.brief();
+            brief.record_id = "r1".into();
+            brief.state_dir = Some(state.to_string_lossy().into_owned());
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let mut ctx = pane.ctx();
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            worker.enter_context(&brief).unwrap();
+            worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
+            worker.path = Some(bin.into_os_string());
+            worker.ledger = Some((db, id));
+            worker.launched = true;
+            worker.agent_exited(&brief, Some(0)).unwrap();
+            let record = ExecutionStore::for_project(&state, &project)
+                .get("r1")
+                .unwrap();
+            (std::fs::read_to_string(&calls).unwrap_or_default(), record)
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn fu_a26_an_agent_that_exits_after_ledger_done_tells_nothing() {
+            let (told, record) = exit_with_ledger_status("done");
+            assert_eq!(told, "");
+            assert!(
+                record.history.iter().all(|h| h.event != EVENT_EXITED),
+                "{:?}",
+                record.history
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn fu_a26_an_agent_that_exits_before_ledger_done_still_tells() {
+            let (told, _) = exit_with_ledger_status("incomplete");
+            assert!(
+                told.starts_with(
+                    "tell orchestrator [sonnet-1] BLOCKED: My agent exited with code 0"
                 ),
                 "{told}"
             );

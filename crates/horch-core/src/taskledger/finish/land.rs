@@ -2368,12 +2368,14 @@ mod tests {
         (w, row, other)
     }
 
+    #[cfg(unix)]
     fn listed(w: &World, dir: &Path) -> bool {
         git(&w.root, &["worktree", "list", "--porcelain"])
             .lines()
             .any(|l| l == format!("worktree {}", dir.display()))
     }
 
+    #[cfg(unix)]
     #[test]
     fn fu_a25_cleanup_removes_the_stale_entry_of_a_gone_folder_and_its_branch() {
         let (w, row, other) = stale_world();
@@ -2386,6 +2388,7 @@ mod tests {
         assert!(listed(&w, &other), "another missing worktree stays");
     }
 
+    #[cfg(unix)]
     #[test]
     fn fu_a25_a_locked_stale_entry_fails_cleanup_and_the_retry_removes_it_once_unlocked() {
         let (mut w, row, _) = stale_world();
@@ -2403,6 +2406,7 @@ mod tests {
         assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_landed_worktree_is_not_landed_again() {
         let w = World::new("true");

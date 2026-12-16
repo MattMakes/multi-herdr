@@ -786,13 +786,23 @@ pub fn sync_questions(conn: &Connection, state: &std::path::Path, workspace: &st
     Ok(())
 }
 
-pub fn role_state(conn: &Connection, workspace: &str, role: &str) -> Result<String> {
-    let w = optional(conn.query_row(
+pub fn latest_of_role(conn: &Connection, workspace: &str, role: &str) -> Result<Option<Worker>> {
+    optional(conn.query_row(
         "SELECT * FROM workers WHERE workspace_id=?1 AND role=?2 ORDER BY rowid DESC LIMIT 1",
         params![workspace, role],
         Worker::from_row,
-    ))?;
-    let Some(w) = w else {
+    ))
+}
+
+pub fn role_ended(conn: &Connection, workspace: &str, role: &str) -> Result<bool> {
+    let Some(w) = latest_of_role(conn, workspace, role)? else {
+        return Ok(false);
+    };
+    Ok(!w.status()?.is_live())
+}
+
+pub fn role_state(conn: &Connection, workspace: &str, role: &str) -> Result<String> {
+    let Some(w) = latest_of_role(conn, workspace, role)? else {
         return Ok(String::new());
     };
     let verdict: Option<String> = optional(conn.query_row(

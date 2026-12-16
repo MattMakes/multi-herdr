@@ -28,6 +28,74 @@ fn g60_missing_registration_still_queues_worker_mail() {
     assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
 }
 #[test]
+fn fu_a26_an_answer_closes_the_question_of_a_gone_worker() {
+    let mut h = world("fu-a26-gone-asker");
+    let db = h.root.join("ledger.sqlite3");
+    h.set("HORCH_LEDGER_DB", db.to_string_lossy());
+    ended_ledger_worker(&h, &db, "worker-1");
+    let _ = worker_tell(&h, "QUESTION T-11: which option?");
+    let id = open_id(&h.state);
+    let mb = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mb).unwrap();
+
+    let o = h.run(&[
+        "tell",
+        "worker-1",
+        "--answers",
+        &id,
+        "Stop; the task is done",
+    ]);
+
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains(&format!(
+            "worker-1 is not registered; question #{id} is closed without delivery"
+        )),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(Mail::under(&h.state, "w1")
+        .open_questions()
+        .unwrap()
+        .is_empty());
+}
+fn ended_ledger_worker(h: &Harness, db: &std::path::Path, role: &str) {
+    use horch_core::taskledger::{
+        runs::{self, NewRun},
+        workers::{self, NewWorker},
+        Store,
+    };
+    let mut store = Store::open(db).unwrap();
+    store
+        .immediate(|tx| {
+            let run = runs::create(
+                tx,
+                &h.project,
+                &NewRun {
+                    slug: "gone".into(),
+                    workspace_id: Some("w1".into()),
+                    ..Default::default()
+                },
+            )?;
+            let id = workers::insert(
+                tx,
+                &NewWorker {
+                    run_id: run.run_id,
+                    persona: "opus".into(),
+                    role: Some(role.into()),
+                    workspace_id: Some("w1".into()),
+                    ..Default::default()
+                },
+            )?;
+            tx.execute(
+                "UPDATE workers SET status = 'done' WHERE worker_id = ?1",
+                [&id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+}
+#[test]
 fn g60_redelivery_continues_two_hours_after_enqueue() {
     assert!(redelivery_offset(30).is_some_and(|d| d > Duration::from_secs(2 * 3600)));
 }
