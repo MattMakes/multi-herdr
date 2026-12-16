@@ -10,6 +10,7 @@ intent: >-
   The orchestrator answers the intake questions, plans 1 ticket per phase,
   replaces {repo_check} with the test command, and holds the operator gate
   before phase 04 closes.
+category: general
 triggers:
   - phrase: "prove the test suite catches real faults before a refactor"
     when: "a refactor, a rewrite or an upgrade will rely on the suite"

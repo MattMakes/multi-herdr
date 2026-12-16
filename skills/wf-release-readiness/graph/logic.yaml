@@ -9,6 +9,7 @@ intent: >-
   then the docs, changelog and migration guide are checked; then pre-flight
   runs and 1 verdict is written for the operator to approve. Review phases
   change no production file; fixes become new tickets.
+category: general
 triggers:
   - phrase: "release go/no-go verdict for a release candidate"
     when: "a version is cut and someone must say if it can ship"
