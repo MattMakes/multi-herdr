@@ -12,6 +12,18 @@
   when the ready tasks or the spawn plan change.
 - `horch ledger stop` takes several workers (`horch ledger stop w1 w2
   "<reason>"`) and sends 1 "Tasks can start" wake for the final state.
+- A `QUESTION T-11:` or `BLOCKED T-11:` line from a worker is an open
+  question, and `horch tell --answers` accepts a reply to it.
+- `horch tell <role> --answers <id>` closes the question of a worker that
+  the task ledger records as ended, and does not fail because its pane is
+  gone.
+- A worker that ran `horch ledger done` sends no `BLOCKED: My agent
+  exited ... before horch done` line when its agent exits.
+- Cleanup of a worktree whose folder is gone removes its stale
+  `.git/worktrees` entry before it deletes the branch. A locked entry fails
+  the cleanup, and the watchdog retries it.
+- The watchdog sends the orchestrator 1 `NOTE:` when a worker waits at a
+  permission prompt. The note names the worker, its task and the command.
 
 ## v0.7.9 - 2026-12-15
 
