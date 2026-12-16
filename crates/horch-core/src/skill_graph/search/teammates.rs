@@ -728,6 +728,22 @@ mod tests {
         f
     }
 
+    #[test]
+    fn a_skill_of_a_software_topic_category_is_not_damped() {
+        let f = Fixture::new();
+        f.skill("guava-x", "Slice papaya fruit.", "general");
+        for category in ["fleet", "backend", "web", "rust"] {
+            f.skill(&format!("{category}-x"), "Slice papaya fruit.", category);
+        }
+        let response = f.search(&SearchRequest::new("slice papaya fruit"));
+        let plain = skill_score(&response, "guava-x");
+        assert!(plain > 0.0, "{response:?}");
+        for category in ["fleet", "backend", "web", "rust"] {
+            let score = skill_score(&response, &format!("{category}-x"));
+            assert!((score - plain).abs() < 1e-9, "{category}: {response:?}");
+        }
+    }
+
     fn skill_score(response: &SearchResponse, id: &str) -> f64 {
         response.skills.iter().find(|s| s.id == id).unwrap().score
     }

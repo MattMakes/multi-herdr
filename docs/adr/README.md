@@ -28,6 +28,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0217](0217-units-of-the-skill-graph-are-shaped-by-mutation-testing.md) Units of the skill graph are shaped by mutation testing
 - [0218](0218-teammate-search-names-the-teammates-to-start-together-by-a-share-of-the-first-score.md) Teammate search names the teammates to start together by a share of the first score
 - [0219](0219-teammate-search-ranks-a-ticket-on-its-title-and-goal-and-damps-by-category.md) Teammate search ranks a ticket on its title and Goal, and damps by category
+- [0220](0220-category-damping-applies-only-to-categories-outside-general-software-work.md) Category damping applies only to categories outside general software work
 
 ## Across subsystems
 

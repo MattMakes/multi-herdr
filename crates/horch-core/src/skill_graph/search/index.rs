@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::graph::{SkillGraph, TeammateLink, TeammateNode};
 use super::super::loader::Inputs;
-use super::super::schema::{Category, LogicGraph};
+use super::super::schema::LogicGraph;
 use super::params::{
     B, BRIEF_DESCRIPTION_WEIGHT, DOMAIN_MIN_SKILLS, PERSONA_TEXT_WEIGHT, SKILL_ID_WEIGHT,
     SKILL_TEXT_WEIGHT, TEAMMATE_LINK_TEXT_WEIGHT, TEAMMATE_NAME_WEIGHT, TOPIC_TRIGGER_WEIGHT,
-    TRIGGER_PHRASE_WEIGHT,
+    TRIGGER_PHRASE_WEIGHT, UNDAMPED_CATEGORIES,
 };
 use super::tokenize::{expanded, tokenize, Folder, Query};
 use crate::roster::teammate::LinkWhenPredicate;
@@ -375,7 +375,9 @@ impl UnnamedDomains<'_> {
             .and_then(|node| node.logic.as_ref())
             .map(|logic| logic.category);
         match category {
-            Some(category) => category != Category::General && !query.holds_all(category.as_str()),
+            Some(category) => {
+                !UNDAMPED_CATEGORIES.contains(&category) && !query.holds_all(category.as_str())
+            }
             None => self.prefixes.contains(domain_of(id)),
         }
     }
