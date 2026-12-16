@@ -1,5 +1,5 @@
 use horch_core::execution::records::SessionLedger;
-use horch_e2e::harness::{fixtures, Harness};
+use horch_e2e::harness::{fixtures, wait_for as wait, Harness};
 use serde_json::json;
 
 fn out(o: &std::process::Output) -> String {
@@ -306,16 +306,6 @@ fn ok(h: &Harness, args: &[&str]) -> String {
     assert!(o.status.success(), "{} {}", out(&o), err(&o));
     out(&o)
 }
-fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while std::time::Instant::now() < deadline {
-        if let Some(v) = f() {
-            return v;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    panic!("timed out waiting for {what}");
-}
 
 #[test]
 fn g52_concurrent_workers_get_their_own_session_and_transcript() {
@@ -459,50 +449,13 @@ fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
     h.set("HORCH_TEAMMATES_DIR", roster.to_string_lossy());
     h.write_bin(
         "docker",
-        b"#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nwhile :; do :; done\n",
+        b"#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nexec /bin/sleep 600\n",
     );
     let mut warm = std::process::Command::new(h.bin.join("docker"));
     h.seal(&mut warm);
     let warmed = horch_e2e::harness::warm(warm.arg("warm")).unwrap();
     assert!(warmed.status.success());
-    use std::io::BufRead;
-    let mut child = h
-        .horch(&["doctor"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        for line in std::io::BufReader::new(stderr)
-            .lines()
-            .map_while(Result::ok)
-        {
-            text.push_str(&line);
-            text.push('\n');
-            let _ = tx.send(line);
-        }
-        text
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
-    let mut saw_timeout = false;
-    while std::time::Instant::now() < deadline {
-        if let Ok(line) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
-            if line.contains("Docker daemon version timed out") {
-                saw_timeout = true;
-                break;
-            }
-        }
-    }
-    if !saw_timeout {
-        let _ = child.kill();
-        panic!("Docker timeout warning was not observed");
-    }
-    let o = child.wait_with_output().unwrap();
-    let text = format!("{}{}", out(&o), reader.join().unwrap());
-    assert!(o.status.success(), "{text}");
+    let text = doctor_output(&h);
     assert!(text.contains("Docker daemon version timed out"), "{text}");
     assert!(
         text.contains("service-test: MCP server absent-service command definitely-not-installed"),
@@ -512,6 +465,46 @@ fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
     assert!(!text.contains("MCP server remote-http"), "{text}");
     let check = h.run(&["teammates", "--check"]);
     assert!(check.status.success(), "{}{}", out(&check), err(&check));
+}
+
+fn doctor_output(h: &Harness) -> String {
+    use std::sync::{Arc, Mutex};
+    let mut child = h
+        .horch(&["doctor"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = Arc::new(Mutex::new(String::new()));
+    let readers = [
+        read_into(child.stdout.take().unwrap(), Arc::new(Mutex::new(String::new()))),
+        read_into(child.stderr.take().unwrap(), Arc::clone(&stderr)),
+    ];
+    let status = horch_e2e::harness::wait_for_or(
+        "horch doctor to exit",
+        || child.try_wait().unwrap(),
+        || format!("doctor stderr so far:\n{}", stderr.lock().unwrap()),
+    );
+    let [stdout, stderr] = readers.map(|r| r.join().unwrap());
+    let text = format!("{stdout}{stderr}");
+    assert!(status.success(), "{text}");
+    text
+}
+
+fn read_into(
+    from: impl std::io::Read + Send + 'static,
+    into: std::sync::Arc<std::sync::Mutex<String>>,
+) -> std::thread::JoinHandle<String> {
+    use std::io::BufRead;
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(from).lines().map_while(Result::ok) {
+            let mut text = into.lock().unwrap();
+            text.push_str(&line);
+            text.push('\n');
+        }
+        let text = into.lock().unwrap().clone();
+        text
+    })
 }
 
 fn handoff_note(h: &Harness) -> String {

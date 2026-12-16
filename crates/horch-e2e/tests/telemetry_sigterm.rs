@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use horch_e2e::harness::Harness;
 use serde_json::Value;
 
-const STOP_LIMIT: Duration = Duration::from_secs(5);
+const STOP_LIMIT: Duration = horch_e2e::harness::DEADLINE;
 
 fn within<T>(what: &str, limit: Duration, mut f: impl FnMut() -> Option<T>) -> T {
     let until = Instant::now() + limit;

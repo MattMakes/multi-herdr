@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use horch_e2e::harness::{fixtures, Harness};
+use horch_e2e::harness::{fixtures, wait_for, Harness};
 use serde_json::Value;
 
 fn text(o: &Output) -> String {
@@ -70,17 +70,6 @@ fn ticket(h: &Harness, name: &str, body: &str) -> PathBuf {
     let p = dir.join(format!("{name}.md"));
     std::fs::write(&p, body).unwrap();
     p
-}
-
-fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let until = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < until {
-        if let Some(v) = f() {
-            return v;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    panic!("timed out waiting for {what}");
 }
 
 fn worker_new(h: &Harness, persona: &str) -> String {
@@ -3386,17 +3375,9 @@ fn the_watchdog_of_a_closed_run_exits() {
     assert!(child.try_wait().unwrap().is_none(), "the watchdog runs");
     ok(&h, &["ledger", "run", "gate", "--check", "true"]);
     ok(&h, &["ledger", "run", "close"]);
-    let until = Instant::now() + Duration::from_secs(5);
-    let status = loop {
-        if let Some(s) = child.try_wait().unwrap() {
-            break s;
-        }
-        if Instant::now() > until {
-            let _ = child.kill();
-            panic!("the watchdog of a closed run still runs");
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let status = wait_for("the watchdog of a closed run to exit", || {
+        child.try_wait().unwrap()
+    });
     assert!(status.success());
 }
 

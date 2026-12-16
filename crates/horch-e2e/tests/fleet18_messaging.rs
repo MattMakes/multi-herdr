@@ -1,5 +1,5 @@
 use horch_core::messaging::mail::{redelivery_offset, Mail};
-use horch_e2e::harness::Harness;
+use horch_e2e::harness::{Harness, DEADLINE};
 use std::time::Duration;
 
 fn worker_tell(h: &Harness, text: &str) -> std::process::Output {
@@ -620,7 +620,7 @@ fn relay_delivery_case(agent: &str) {
     .unwrap();
     input.flush().unwrap();
     let socket = h.state.join("channels/w1.sock");
-    let until = std::time::Instant::now() + Duration::from_secs(5);
+    let until = std::time::Instant::now() + DEADLINE;
     while !socket.exists() && std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -1344,7 +1344,7 @@ fn g70_delayed_older_reply_cannot_reopen_newer_answered_question() {
             )
         })
         .collect();
-    let until = std::time::Instant::now() + Duration::from_secs(10);
+    let until = std::time::Instant::now() + DEADLINE;
     for reply in &mut replies {
         loop {
             if let Some(status) = reply.0.try_wait().unwrap() {

@@ -1,7 +1,7 @@
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use horch_e2e::harness::{fixtures, Harness};
+use horch_e2e::harness::{fixtures, Harness, DEADLINE};
 use serde_json::Value;
 
 fn text(o: &Output) -> String {
@@ -109,7 +109,7 @@ fn worker_done_reports_without_the_default_tell_grace() {
             .any(|r| r["pane_id"] == pane.as_str() && r["status"] == "done")
     };
     assert!(
-        within(Duration::from_secs(30), || is_done(&h)),
+        within(DEADLINE, || is_done(&h)),
         "the smoke session never reached done: {:?}",
         records(&h)
     );

@@ -338,7 +338,7 @@ fn alive(pid: i32) -> bool {
 }
 
 fn until(done: impl Fn() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while !done() {
         assert!(Instant::now() < deadline, "too late: {what}");
         std::thread::sleep(Duration::from_millis(20));

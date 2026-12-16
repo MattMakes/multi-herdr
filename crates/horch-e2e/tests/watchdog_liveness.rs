@@ -8,7 +8,7 @@ use horch_core::taskledger::{
     workers::{self, NewWorker},
     Store,
 };
-use horch_e2e::harness::Harness;
+use horch_e2e::harness::{Harness, DEADLINE};
 
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
@@ -268,7 +268,7 @@ fn a_watchdog_of_another_build_is_stopped_by_pid_and_replaced() {
         "{err}"
     );
     old.ended
-        .recv_timeout(std::time::Duration::from_secs(10))
+        .recv_timeout(DEADLINE)
         .expect("the old watchdog was stopped");
     let new = horch_e2e::harness::wait_for("the new watchdog", || {
         watchdog::holder(&locks(&h), &run_id).filter(|w| w.pid != old.pid && w.exe.is_some())
@@ -346,7 +346,7 @@ fn a_watchdog_of_another_path_stays_until_its_own_binary_is_replaced() {
         "{err}"
     );
     old.ended
-        .recv_timeout(std::time::Duration::from_secs(30))
+        .recv_timeout(DEADLINE)
         .expect("the old watchdog was stopped");
     let new = horch_e2e::harness::wait_for("the new watchdog", || {
         watchdog::holder(&locks(&h), &run_id).filter(|w| w.pid != old.pid && w.exe.is_some())
@@ -423,10 +423,10 @@ fn a_sigterm_during_a_reap_lets_the_reap_finish() {
         "the SIGTERM came inside the stop grace"
     );
     agent_ended
-        .recv_timeout(std::time::Duration::from_secs(30))
+        .recv_timeout(DEADLINE)
         .expect("the reap went on and killed the agent");
     w.ended
-        .recv_timeout(std::time::Duration::from_secs(30))
+        .recv_timeout(DEADLINE)
         .expect("the watchdog ended after its pass");
     let mut stmt = store
         .conn()
@@ -465,7 +465,7 @@ fn install_restarts_the_watchdog_of_an_active_run_on_the_installed_binary() {
         "{out}"
     );
     old.ended
-        .recv_timeout(std::time::Duration::from_secs(10))
+        .recv_timeout(DEADLINE)
         .expect("the old watchdog was stopped");
     let new = horch_e2e::harness::wait_for("the new watchdog", || {
         watchdog::holder(&locks(&h), &run_id).filter(|w| w.pid != old.pid && w.exe.is_some())

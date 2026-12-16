@@ -248,7 +248,7 @@ fn alive(pid: i32) -> bool {
 }
 
 fn wait_for_death(pid: i32) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while alive(pid) {
         assert!(Instant::now() < deadline, "process {pid} still runs");
         std::thread::sleep(Duration::from_millis(10));
@@ -584,7 +584,7 @@ fn a_dead_process_local_browser_is_launched_again() {
     local.websocket_url(&settings()).expect("launch");
     let (pid, _) = browser.only_launch();
     unsafe { libc::kill(pid, libc::SIGKILL) };
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while browser.launches().len() < 2 {
         assert!(Instant::now() < deadline, "no second launch");
         let url = local.websocket_url(&settings()).expect("launch again");

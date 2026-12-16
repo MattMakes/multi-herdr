@@ -172,7 +172,7 @@ impl Relay {
             .unwrap();
             input.flush().unwrap();
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + horch_e2e::harness::DEADLINE;
         while !channel::is_live(socket) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
