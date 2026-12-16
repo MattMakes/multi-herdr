@@ -12,17 +12,24 @@ fast-check. It shows the whole loop on one function:
 3. `draw_ranges` builds valid ranges directly over small values, so nested
    and touching ranges are common and no draw is discarded.
 4. `search` runs the properties with a fixed seed and `shrink` removes ranges
-   until the failure is minimal.
+   until no single range can be removed without losing the failure. The
+   endpoints are not shrunk.
 5. `PINNED_EXAMPLES` holds the shrunk counterexample, which always runs.
 6. `coverage_by_probes` is the large-domain version of the oracle: it checks
-   endpoints and midpoints instead of every point, so it works for floats.
-7. `merge` keeps the larger end and passes coverage, sorted disjoint output,
-   idempotence and order independence.
+   endpoints and the open segments between them instead of every point. On
+   real values it probes exact midpoints (`Fraction`), so no midpoint
+   overflows or rounds onto an endpoint. With `integers=True` it probes 1
+   integer inside each gap that holds one, so it finds no false gap between
+   3 and 4.
+7. `merge` keeps the larger end and passes coverage, well-formed sorted
+   disjoint output (each start at most its end), idempotence and order
+   independence.
 
 Ranges are closed: `(10, 18)` covers 10 through 18.
 
 ```python
 import random
+from fractions import Fraction
 
 
 def merge_faulty(ranges):
@@ -54,17 +61,21 @@ def contains(ranges, value):
     return any(start <= value <= end for start, end in ranges)
 
 
-def probe_points(*range_lists):
-    edges = sorted({edge for ranges in range_lists for pair in ranges for edge in pair})
-    middles = [(left + right) / 2 for left, right in zip(edges, edges[1:])]
+def probe_points(*range_lists, integers=False):
+    edges = sorted({Fraction(edge) for ranges in range_lists for pair in ranges for edge in pair})
+    neighbours = zip(edges, edges[1:])
+    if integers:
+        middles = [left + 1 for left, right in neighbours if right - left > 1]
+    else:
+        middles = [(left + right) / 2 for left, right in neighbours]
     return edges + middles
 
 
-def coverage_by_probes(merge_fn, ranges):
+def coverage_by_probes(merge_fn, ranges, integers=False):
     result = merge_fn(ranges)
     return all(
         contains(ranges, point) == contains(result, point)
-        for point in probe_points(ranges, result)
+        for point in probe_points(ranges, result, integers=integers)
     )
 
 
@@ -81,7 +92,9 @@ def broken_rules(merge_fn, ranges):
     broken = []
     if covered(result) != covered(ranges):
         broken.append("coverage")
-    if any(left[1] >= right[0] for left, right in zip(result, result[1:])):
+    if any(lo > hi for lo, hi in result) or any(
+        left[1] >= right[0] for left, right in zip(result, result[1:])
+    ):
         broken.append("sorted-disjoint")
     if merge_fn(result) != result:
         broken.append("idempotent")
@@ -196,6 +209,14 @@ check(script["coverage_by_probes"](script["merge"], nested), "probe oracle passe
 floats = [(0.5, 9.25), (1.0, 2.0)]
 check(not script["coverage_by_probes"](script["merge_faulty"], floats), "probe oracle works on floats")
 check(script["coverage_by_probes"](script["merge"], floats), "probe oracle passes correct float merge")
+
+after_one = 1.0 + 2.0 ** -52
+check(not script["coverage_by_probes"](lambda ranges: [(1.0, after_one)], [(1.0, 1.0), (after_one, after_one)]), "probe oracle sees a gap between adjacent floats")
+check(not script["coverage_by_probes"](lambda ranges: [(1e308, 1.7e308)], [(1e308, 1e308), (1.7e308, 1.7e308)]), "probe oracle sees a gap near the float maximum")
+touching = [(1, 3), (4, 6)]
+check(script["coverage_by_probes"](lambda ranges: [(1, 6)], touching, integers=True), "integer probes find no gap between 3 and 4")
+check(not script["coverage_by_probes"](lambda ranges: [(1, 6)], [(1, 3), (5, 6)], integers=True), "integer probes see the missing 4")
+check(script["broken_rules"](lambda ranges: [(10, 18), (30, 25)], nested) == ["sorted-disjoint"], "shape rule rejects an inverted output range")
 
 print("ok", checks, "checks")
 ```

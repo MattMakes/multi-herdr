@@ -24,8 +24,9 @@ settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dev"))
 - `max_examples` sets how many cases each property runs. Fit it to the CI time
   budget the user gave.
 - Put this in `conftest.py` (pytest) or the test package's setup module.
-- To replay one random failure, use `@seed(...)` or pytest's
-  `--hypothesis-seed`, with the seed that the failure report prints.
+- To replay one failure, pin the falsifying example that the report prints
+  with `@example(...)`. With `print_blob=True` in the profile, the report
+  also prints a `@reproduce_failure(...)` line that replays the exact case.
 
 ### proptest
 
@@ -73,13 +74,18 @@ are what make a regression permanent. Do not rely on the database alone.
 ## Flaky property tests in CI
 
 A job whose property test goes red, then green when rerun on identical code,
-has a missing fixed seed or missing stored regression data. Fix it this way:
+has 1 of 2 causes. Tell them apart first:
 
-1. Get the failing seed and the shrunk input from the CI log.
-2. Pin the shrunk input as a fixed example.
-3. Switch pull-request CI to the fixed-seed profile.
-4. Keep the wide random profile for local and nightly runs, and make that job
-   print its seed on failure.
+1. Get the shrunk input (or the replay blob or seed, where the library
+   prints one) from the CI log, and pin it as a fixed example.
+2. Replay the pinned input several times on the same code.
+3. Red only on some replays: the body is nondeterministic (shared state, a
+   race, a deadline or the clock). Make it pure as in `generators.md`. A
+   seed setting does not fix this.
+4. Red on every replay: the job lacked a fixed seed or stored example.
+   Switch pull-request CI to the fixed-seed profile, and keep the wide
+   random profile for local and nightly runs with its replay data printed
+   on failure.
 
 ## Handing over
 
@@ -88,5 +94,5 @@ yet (for example no generative library in the test dependencies):
 
 - Tell the user the library name, a version range, where it goes, and the
   settings the tests expect.
-- The user installs the package and starts the test run through their own
-  routine. Do not install it and do not run the tests yourself.
+- The user installs the package. Do not install it. Run the tests only as
+  the project's rules ask; when they did not run, label them unverified.

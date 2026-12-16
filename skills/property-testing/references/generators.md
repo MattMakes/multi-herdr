@@ -7,12 +7,13 @@ small generators, or draw one value and derive the next from it. A generator
 that draws broad values and then throws most of them away is slow, finds less,
 and sets off the warnings the library raises about wasted draws.
 
-Starved generator, Hypothesis:
+Starved generator, Hypothesis (a short range from 2 unbounded integers is
+rare):
 
 ```python
 @given(st.integers(), st.integers())
 def test_merge(a, b):
-    assume(a <= b)
+    assume(0 <= b - a <= 6)
 ```
 
 Hypothesis warns that too much data is filtered. Rebuild the generator so no
@@ -71,7 +72,13 @@ shrinking, and makes failures impossible to replay.
 A coverage oracle that lists every covered point works for small integers. For
 floats or 64-bit timestamps the point set is too large. Replace it with
 membership probes: collect every endpoint of the input and output intervals,
-add the midpoint between each pair of neighbouring endpoints, and check that
-each probe is covered by the input exactly when it is covered by the output.
-Between two neighbouring endpoints coverage cannot change, so these probes
-check the same thing as the full point set.
+add 1 probe inside each open segment between neighbouring endpoints, and
+check that each probe is covered by the input exactly when it is covered by
+the output. Inside one open segment coverage cannot change, so these probes
+check the same thing as the full point set. Match the probe to the domain:
+
+- Real values: use the exact midpoint (a rational or decimal type). A float
+  midpoint can overflow or round onto an endpoint and miss a gap.
+- Integer values: probe 1 integer inside each segment that holds one, and
+  none in a segment that holds no integer. A real midpoint such as 3.5
+  invents a gap between 3 and 4.

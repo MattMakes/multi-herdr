@@ -9,7 +9,8 @@ keep.
 
 A check that computes `expected` with the same expression as the production
 code is a mirror. When the expression is wrong, the code and the test are wrong
-in the same way, and the check passes. It can never fail, so it proves nothing.
+in the same way, and the check passes. It fails only when the code moves away
+from the copy, so it cannot catch an error in the expression it copies.
 
 Example. A user wants to test `round_price(x)` by asserting
 `round_price(x) == round(x * 100) / 100`, which is the body of the function.

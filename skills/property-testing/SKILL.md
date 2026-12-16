@@ -8,7 +8,7 @@ description: Use when code needs property-based (generative) tests - parsers, en
 A property test states a rule that must hold for every valid input, lets a
 library invent many inputs, and shrinks any counterexample to a small one.
 This skill guides the design of such tests in the user's own project. It writes
-test code. It does not run the suite and does not install libraries.
+test code. It does not install libraries.
 In a fleet session, "the user" means the orchestrator: send each question or
 choice to it as a message, and do not wait for a person.
 
@@ -36,8 +36,10 @@ Use the generative library that the project already has. Examples:
 - Writes: test files in the user's repository, new ones or edits. These files are
   the result the user asked for.
 - Network: none. The skill uses no network.
-- Runs: none. The skill runs no command. Running tests and adding
-  dependencies stay with the user's normal workflow.
+- Runs: the project's own test command for the new tests, when the
+  project's rules ask for test runs after edits and the environment can run
+  it. Otherwise nothing, and the hand-over labels the tests unverified.
+  Adding dependencies stays with the user's normal workflow.
 
 ## Workflow
 
@@ -55,8 +57,8 @@ Use the generative library that the project already has. Examples:
    [references/rule-families.md](references/rule-families.md). For each rule,
    write one line on why it does not depend on how the code computes its
    answer. Refuse any check that recomputes the expected value with the
-   production formula: a copied bug agrees with itself, so the check can never
-   fail. Tell the user this when they propose such a check, and offer
+   production formula: a copied bug agrees with itself, so the check cannot
+   catch it. Tell the user this when they propose such a check, and offer
    independent rules in its place.
 3. **Design the generators.** Follow
    [references/generators.md](references/generators.md). Build valid values
@@ -76,9 +78,9 @@ Use the generative library that the project already has. Examples:
    input to a small case, keep that case as an example the library always
    tries first, or as its own named unit test. Do this for every failure found in the session.
 8. **Hand over.** Tell the user which library, version range and settings the
-   new tests need, and where the files are. The user installs the package and
-   starts the test run. Do not install packages and do not run the
-   tests on your own initiative.
+   new tests need, and where the files are. Follow the project's rules on
+   test runs; when the tests did not run, say they are unverified. Do not
+   install packages.
 
 ## Result checklist
 
@@ -107,11 +109,14 @@ Use the generative library that the project already has. Examples:
 
 - Filters or assume calls throw away most inputs: the generator design is
   wrong. Rebuild it so it produces valid values directly.
-- A rule only restates the implementation: report that such a rule can never
-  go red, and swap in a rule that stands apart from the code.
-- A randomized CI failure that does not reproduce: the cause is a missing fixed
-  seed or missing stored regression data. Fix the seed for pull requests,
-  record the failing seed, and pin the input.
+- A rule only restates the implementation: report that such a rule cannot
+  catch an error it copies, and swap in a rule that stands apart from the code.
+- A randomized CI failure that does not reproduce: pin the failing input
+  from the log and replay it several times on the same code. Red only on
+  some replays means nondeterminism (shared state, a race, a deadline or
+  the clock): make the body pure, and do not change the seed policy for it.
+  Red on every replay means a missing fixed seed or stored example: keep
+  the pin and fix the seed for pull requests.
 
 ## Worked pattern: merging ranges
 

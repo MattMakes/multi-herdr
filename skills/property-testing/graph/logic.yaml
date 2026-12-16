@@ -8,8 +8,9 @@ intent: >-
   has (Hypothesis, proptest or fast-check): pick rules that do not mirror the
   code, build generators that make valid values over small ranges, keep each
   case pure, set a fixed-seed profile for pull requests and a wide profile for
-  nightly runs, and pin every shrunk counterexample. It writes test code only;
-  it installs no library and runs no test, and it covers stateful model tests
+  nightly runs, and pin every shrunk counterexample. It writes test code; it
+  installs no library, runs tests only as the project's rules ask and labels
+  unrun tests unverified, and it covers stateful model tests
   and probe-point oracles for large domains.
 triggers:
   - phrase: "write property-based or generative tests"
@@ -139,24 +140,31 @@ scenes:
     type: RECOVER
     goal: "Repair a flaky or starved property test."
     entry_conditions: ["a CI property test fails and passes on the same code, or the library warns about rejected draws"]
-    exit_conditions: ["the failure is pinned, pull-request CI uses the fixed seed, and the generator builds valid values"]
+    exit_conditions: ["a flaky failure is pinned and its cause is fixed, or a starved generator builds valid values"]
     steps:
-      - id: repair-flaky-or-starved
-        when: "a CI run is flaky or a generator is starved"
-        do: "Take the failing seed and shrunk input from the CI log, pin the input, switch pull-request CI to the fixed seed, and rebuild a starved generator so it builds valid values."
-        check: "the pinned case fails on the faulty code and pull-request runs repeat"
+      - id: replay-flaky-failure
+        when: "a CI property test fails and passes on the same code"
+        do: "Pin the shrunk input from the CI log and replay it several times on the same code. If only some replays fail, make the body pure; if every replay fails, switch pull-request CI to the fixed seed."
+        check: "the pinned case fails on every replay of the faulty code, and pull-request runs repeat"
         needs: [set-ci-profiles]
         optional: true
         source: {file: SKILL.md, section: Diagnosing common failures}
+      - id: repair-starved-generator
+        when: "the library warns that a generator rejects most draws"
+        do: "Rebuild the generator so it builds valid values by construction, without filters or assume calls that discard most draws."
+        check: "the run no longer raises the library's rejection warning"
+        needs: [design-generators]
+        optional: true
+        source: {file: references/generators.md, section: "Build valid values, do not filter for them"}
   - id: hand-over
     type: FINALIZE
-    goal: "Hand the tests over without installing or running anything."
+    goal: "Hand the tests over without installing anything."
     entry_conditions: ["the tests and settings are written"]
     exit_conditions: ["the report names the library, version range, settings and file paths"]
     steps:
       - id: hand-over-report
         when: "the work is finished"
-        do: "Name the library, a version range, the settings the tests need and where the files are. Leave installing packages and running the suite to the project's normal workflow."
+        do: "Name the library, a version range, the settings the tests need and where the files are. Run the tests only as the project's rules ask, label unrun tests unverified, and leave installing packages to the project's normal workflow."
         check: "the report lists the rules with their independence reasons, the generators, the files, the CI settings and each pinned counterexample"
         needs: [set-ci-profiles]
         source: {file: SKILL.md, section: [Workflow, Result checklist]}
