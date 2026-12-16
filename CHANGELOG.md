@@ -21,7 +21,8 @@
   exited ... before horch done` line when its agent exits.
 - Cleanup of a worktree whose folder is gone removes its stale
   `.git/worktrees` entry before it deletes the branch. A locked entry fails
-  the cleanup, and the watchdog retries it.
+  the cleanup, and the watchdog retries it. `horch ledger finish` completes
+  after the watchdog cleaned the worktree.
 - The watchdog sends the orchestrator 1 `NOTE:` when a worker waits at a
   permission prompt. The note names the worker, its task and the command.
 
