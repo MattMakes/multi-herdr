@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-architecture-optimization
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:ea64a1e6e97ca0d55ef1f26df8cbf00a55777183a25c384140f7e32e8db0e6f2"
 kind: workflow
 intent: >-
   Make a working but slow or tangled app faster and easier to change in 8

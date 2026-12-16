@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-web-typography
-source_digest: "sha256:pending"
+source_digest: "sha256:9ebeec1412d3163b467bfe3d693680a08c8366805369b1fa2ede730a767d88e2"
 kind: workflow
 intent: >-
   Advise on type for websites and apps: sort text by job, then review a page

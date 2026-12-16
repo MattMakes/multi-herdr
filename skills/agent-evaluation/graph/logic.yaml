@@ -1,6 +1,6 @@
 schema_version: 1
 skill: agent-evaluation
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:d94c3c85491fa9a417f8e86f6f312161d40c98f0d6da86d57c2d38f4d60ead90"
 kind: procedure
 intent: >-
   Turn existing AI agent evaluation records into an honest report: record the

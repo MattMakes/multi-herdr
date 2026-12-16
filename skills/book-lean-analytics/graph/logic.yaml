@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-lean-analytics
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:fdf01ce57cad55b93e2564c6131030189751b8553b0bc5da5712261e0920386b"
 kind: procedure
 intent: >-
   Keep only the startup and product metrics that change a decision. It audits

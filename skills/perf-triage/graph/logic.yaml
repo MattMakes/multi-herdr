@@ -1,6 +1,6 @@
 schema_version: 1
 skill: perf-triage
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:6d38109ecabb4a65f3443791a3b6b224f25fd1b8391d05d14652884fe461162a"
 kind: procedure
 intent: >-
   Diagnose a slow or unstable Linux host, virtual machine or container in a

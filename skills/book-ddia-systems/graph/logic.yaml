@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-ddia-systems
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:c14bff74516996b6184c96517a2a351232bf2fc6dc3e14ff16e2e17b5a6a9c46"
 kind: reference
 intent: >-
   Give data-layer advice as text: datastore and engine choice, replication and

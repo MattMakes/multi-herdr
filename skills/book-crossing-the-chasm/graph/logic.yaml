@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-crossing-the-chasm
-source_digest: "sha256:TBD"
+source_digest: "sha256:17f2ead24042ba1a9b2f0c14565da79e3440f298f1e09875e9045305cb09be8a"
 kind: workflow
 intent: >-
   Advise a technical product on the move from visionary early buyers to

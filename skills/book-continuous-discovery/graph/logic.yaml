@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-continuous-discovery
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:d61bacd674c6b5c852f2dd1b1a87bb36843eabce2e177f6e055791ff4495fc18"
 kind: workflow
 intent: >-
   Help a product trio keep a weekly habit of customer interviews and connect

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-create-app
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:18abad6198108f26238200ef35e2974534ac8fa2d1c9fb0315d2bc0a3c8f71ab"
 kind: workflow
 intent: >-
   Guide a requester from an untested idea for a new application to a first

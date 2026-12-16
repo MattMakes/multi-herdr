@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-good-strategy-bad-strategy
-source_digest: "sha256:TBD"
+source_digest: "sha256:df4c39b9faf364e8a6fcdf13b82b181ef6bc25b381f5a272a8f4a55436ac12b0"
 kind: workflow
 intent: >-
   Build or audit a business strategy as a kernel of 1 diagnosis, 1 guiding

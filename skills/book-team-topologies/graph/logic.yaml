@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-team-topologies
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:21378d254793dae8cd7d99e0085d9e3b9bdb3906c8cd7aed2f5b2b93e0da7f35"
 kind: reference
 intent: >-
   Review, rate and redesign how engineers are grouped into teams so that change

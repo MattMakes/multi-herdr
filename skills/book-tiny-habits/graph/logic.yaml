@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-tiny-habits
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:1b916acd7e44e7fa7a84091fa947606b34221d6e5dc3b15fb72c490264e0412b"
 kind: procedure
 intent: >-
   Find why new users stop doing 1 key product behavior: read cue, then ease,

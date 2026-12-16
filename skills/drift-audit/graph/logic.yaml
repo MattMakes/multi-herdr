@@ -1,6 +1,6 @@
 schema_version: 1
 skill: drift-audit
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:d71e718d04ac8e1585691a618a9cd59399914304e71cebf6be693f51fde08a57"
 kind: procedure
 intent: >-
   Audit a repository that many unconnected sessions or agents edited, read-only,

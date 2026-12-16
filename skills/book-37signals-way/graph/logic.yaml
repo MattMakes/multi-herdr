@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-37signals-way
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:c01c67dd7849f26dd04335ec3adca53217e927922de7a81db1dac8efb36262ea"
 kind: procedure
 intent: >-
   Coach product work that fixes the time and lets the scope bend: grade a

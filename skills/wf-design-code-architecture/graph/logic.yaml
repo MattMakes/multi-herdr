@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-design-code-architecture
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:a0e2ab4b993f51c98607289b7bd35cbfb71d6adda306aac030945bbb56947989"
 kind: workflow
 intent: >-
   Design the architecture of an app that is not built yet, from the idea to
@@ -114,7 +114,7 @@ scenes:
         needs: [choose-mode]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: [2. First-run interview, 3. Propose the stage plan, then build the tracker]}
+        source: {file: SKILL.md, section: [2. First-run interview, "3. Propose the stage plan, then build the tracker"]}
   - id: run-stage
     type: ACT
     goal: "Run 1 stage by its method."
@@ -143,7 +143,7 @@ scenes:
         do: "Show the full draft, wait for an explicit yes, then write only owned sections and update the tracker."
         check: "the stage files exist and the tracker row reads done"
         needs: [apply-method]
-        source: {file: SKILL.md, section: 6. Approve, then save}
+        source: {file: SKILL.md, section: "6. Approve, then save"}
   - id: wrap-up
     type: FINALIZE
     goal: "Close the plan."

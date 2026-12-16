@@ -1,6 +1,6 @@
 schema_version: 1
 skill: finish-gate-review
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:d6cd45de268ef02436d939a499f8697f96ab8fb74a29b0a6e2669ac8b4cfd8d6"
 kind: workflow
 intent: >-
   Judge whether a design is finished from the customer's side and give PASS
@@ -98,7 +98,7 @@ scenes:
         do: "Count steps to first value and audit simplicity, focus, behavior, whole journey and hidden surfaces in that order."
         check: "the step count and a finding for each lens are recorded"
         needs: [get-artifact]
-        source: {file: references/diagnostic.md, section: [Counting steps to first value, The 5 lenses, in order]}
+        source: {file: references/diagnostic.md, section: [Counting steps to first value, "The 5 lenses, in order"]}
       - id: cut-first
         when: "the lens audit is done"
         do: "List what to remove before any fix or addition; if nothing can go, justify each element against the purpose in 1 sentence."

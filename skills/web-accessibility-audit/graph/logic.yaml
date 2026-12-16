@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-accessibility-audit
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:85441bebc05d763fa65dc99cc260e0e15cef23badc9c47d515eb343b04c4781c"
 kind: procedure
 intent: >-
   Review front-end code against WCAG 2.2 levels A and AA, rate each barrier

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-discoverability
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:062a774c5bb8c00d26e4164d8c1011b3aae93f70862625d30d9354766d76c763"
 kind: procedure
 intent: >-
   Audit 1 website for AI crawler access, model readability and agent task

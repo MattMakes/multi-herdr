@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-software-design-philosophy
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:3b2d272a868d8f6ae66aa4028e562c6bacf11d881a26ae7c7e730b6154557fb4"
 kind: procedure
 intent: >-
   Rate a design with an 8-question checklist and give located fixes that

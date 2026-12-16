@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-blue-ocean-strategy
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:48f10839e3248535f2f98ce5238b4fe0f163ef4c1d0fd67f0f31d8c74900e9c8"
 kind: procedure
 intent: >-
   Coach a product or business away from head-to-head competition toward an

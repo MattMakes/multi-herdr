@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-mom-test
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:2322940cab5bb4a6b1a75549ed0ca49e7cce8104472d430737993056938826a4"
 kind: procedure
 intent: >-
   Coach customer discovery conversations so they yield facts about past

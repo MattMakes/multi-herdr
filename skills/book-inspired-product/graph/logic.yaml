@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-inspired-product
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:e9111295993f86175f14a5c4b998abef31cbeeff84c1d72aef6a98596ce5c959"
 kind: workflow
 intent: >-
   Coach a product organization from dated feature roadmaps to small teams that

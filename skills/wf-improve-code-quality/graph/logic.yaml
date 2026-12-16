@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-code-quality
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:ed693f41af70c8ce2888e6204f4a7c96c3e5e56981c954c28183cd89b2698615"
 kind: workflow
 intent: >-
   Take a young codebase with thin tests, such as a prototype or an AI-built

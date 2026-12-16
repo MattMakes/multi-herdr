@@ -1,6 +1,6 @@
 schema_version: 1
 skill: threat-model
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:bb625e34799f2c1c1d5b8afb9f7ab58d2a2c3cca56e1512c64f4f95fe69ffeae"
 kind: reference
 intent: >-
   Application security help in 1 role: STRIDE threat models with testable

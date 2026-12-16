@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-microinteractions
-source_digest: "sha256:pending"
+source_digest: "sha256:a985c1bff0da0a05ac8c50e15eff5076ca66214e62ddf5583d790b89a6069fa8"
 kind: workflow
 intent: >-
   Design, critique or score 1 small interface moment, such as a switch, a send

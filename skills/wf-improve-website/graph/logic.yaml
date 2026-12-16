@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-website
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:e8b3a5b36d5439b5cf5b95a335e9208b01e625e30e5450b3e34c0ee718a7b14e"
 kind: workflow
 category: web
 intent: >-

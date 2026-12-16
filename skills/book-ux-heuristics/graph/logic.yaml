@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-ux-heuristics
-source_digest: "sha256:pending"
+source_digest: "sha256:82eb63a804617695d55078eed4f9f7ac14768e2a5f01a5c13c65aec8d6fd84b6"
 kind: workflow
 intent: >-
   Review the usability of a page, a journey or an app from evidence: a quick

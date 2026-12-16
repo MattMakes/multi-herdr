@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-lean-ux
-source_digest: "sha256:pending"
+source_digest: "sha256:f708c45cb9cba50dc37699225f7cf8b9e984709e8477220aa3d762d7d09db042"
 kind: workflow
 intent: >-
   Coach a product team to run UX work as a cycle of learning: list and rank

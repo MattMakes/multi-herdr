@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-lean-startup
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:898902603e15358f8ae879b1ffcbefbf942544a1c99ff9a994c1c260b94e98ee"
 kind: procedure
 intent: >-
   Grade a new product or feature plan from 0 to 10 for validated learning and

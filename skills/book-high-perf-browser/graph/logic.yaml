@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-high-perf-browser
-source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+source_digest: "sha256:ecae433a7708754ce0c3577f962a014c15056b3c8867bf8d3d318f4cb1ea0dca"
 kind: reference
 intent: >-
   Find why a web page loads or responds slowly and give ordered fixes: round
