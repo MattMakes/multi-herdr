@@ -67,8 +67,9 @@ One point for each "yes":
 6. Stakeholders bring problems to the team, not solutions.
 7. Validated increments reach users every 2 weeks or more often.
 
-Bands: 6-7 outcome-owning with continuous discovery, 4-5 partial,
-3 or lower feature factory. Details and fixes are in `references/scorecard.md`.
+Bands: 6-7 with rows 3, 4 and 6 is outcome-owning with continuous discovery,
+otherwise 4 or more is partial, 3 or lower feature factory. Unknown rows can
+make a band provisional. Details are in `references/scorecard.md`.
 
 ## Standing rules
 
@@ -80,8 +81,9 @@ Bands: 6-7 outcome-owning with continuous discovery, 4-5 partial,
   needs, for example charging money for something that is not built.
   Offer a truthful alternative, for example a waitlist or a sign-up page
   that says the product is not ready yet.
-- When the user plans a risky release with no way back, flag it and
-  propose a feature flag or a staged rollout.
+- When the user plans a risky release with no way back, flag it and require a
+  tested recovery path or reversible migration. A flag or rollout cannot undo
+  writes.
 - Do not write a vision the user admits is unreachable just to fire up
   employees or win over investors. Offer an ambitious vision that the team
   can actually reach.

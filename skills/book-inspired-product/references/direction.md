@@ -2,7 +2,8 @@
 
 ## Vision
 
-Target: 1 to 3 sentences about the customer's future 2 to 5 years ahead.
+Target: 1 to 3 sentences about the customer's future several years ahead
+(default 2 to 5, unsourced).
 It is ambitious but reachable, names no feature or technology, and stays
 the same for years.
 
@@ -44,7 +45,7 @@ Warn against:
 
 ## Principles
 
-Draft 5 to 8 principles. Each one takes a side and can be tested against a
+Draft a short set of principles (default 5 to 8, unsourced). Each one takes a side and can be tested against a
 real decision. They settle tradeoffs that the strategy leaves open.
 Example: "When speed and completeness conflict for a first-time user, we
 choose speed."
@@ -54,8 +55,8 @@ principles seldom.
 
 ## OKRs
 
-- Each team: 1 or 2 objectives per quarter.
-- Each objective has between 2 and 4 key results.
+- Each team: few objectives per quarter, each with a few key results
+  (defaults 1 or 2 and 2 to 4, unsourced).
 - A key result is an outcome that can be measured. It has a baseline, a
   target value and a deadline. A key result never names a deliverable.
 - About 70% to 80% achievement is healthy (an unsourced rule of thumb).
@@ -72,11 +73,11 @@ features.
 After:
 
 - Objective: shoppers find what they want on the first search.
-- KR1: the share of searches where the user clicks a result rises from 41%
-  to 60% this quarter.
+- KR1: among sessions with a search, the share where the first search leads
+  to an add-to-cart rises from 22% to 35% this quarter.
 - KR2: searches that return no result fall from 12% to 5% this quarter.
-- KR3: median time from first search to add-to-cart falls from 95 seconds
-  to 60 seconds this quarter.
+- Guards: abandonment after a search and quick returns from a result do not
+  rise.
 
 Filters and autocomplete become candidate solutions that discovery tests
 against these key results.

@@ -29,7 +29,8 @@ not as a no.
 > customer problem you see a chatbot solving? For example, people who do not
 > know why a plant is dying, or support load from care questions. If it is
 > the first one, we can test it in 2 weeks: a limited chatbot prototype shown
-> to 5% of users, with a teammate answering behind it. We will measure how
+> to 5% of users, with a teammate answering behind it and users told up front
+> that a person reads their messages. We will measure how
 > many use it and whether their plants do better. I will share the results,
 > good or bad, by the end of that 2-week test, so we can decide on the full
 > build with evidence.

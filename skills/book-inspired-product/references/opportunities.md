@@ -37,7 +37,8 @@ Severity-by-impact grid:
 | Low severity | Do not pursue | Look for a sharper problem first |
 
 When the user wants numbers, score each factor from 1 to 5 and add up
-weight times score:
+weight times score (the weights are unsourced defaults; set them to the
+team's priorities):
 
 | Factor | Weight |
 | --- | --- |
@@ -81,7 +82,7 @@ Header: opportunity name, date, author.
 7. **Top 3 risks**: each with how discovery will test it.
 8. **Recommendation**: pursue, defer or decline, with the reasons.
 
-A first draft should take 2 to 3 hours. Turn each open point into a
+Keep the first draft short. Turn each open point into a
 question for discovery instead of guessing.
 
 ### Example: sales asks for bulk invoice export (invented)

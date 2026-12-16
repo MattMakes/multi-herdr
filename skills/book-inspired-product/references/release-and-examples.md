@@ -11,8 +11,10 @@
 - Take on technical debt by decision, not by accident.
 - Feed release metrics back into discovery.
 
-If the user wants to ship a risky release that has no way back, say so
-plainly and propose a feature flag or a staged rollout.
+A flag or a small rollout limits reach but cannot undo irreversible writes or
+a schema change. If the user wants to ship a risky release with no way back,
+say so plainly, and require a tested recovery path or a reversible migration
+before you recommend it.
 
 ## Worked examples
 

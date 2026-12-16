@@ -8,7 +8,7 @@ to know where it stands.
 | # | Row (answer yes or no) | Fix when the answer is no |
 | --- | --- | --- |
 | 1 | The PM lists the top 3 customer problems, learned through direct customer contact | The PM talks directly with customers every week |
-| 2 | Ideas are tried with real users before the build starts | 5 target users try a prototype of each significant idea |
+| 2 | Ideas are tried with real users before the build starts | Test each significant idea's riskiest claim with target users before the build |
 | 3 | Engineers take part in discovery | Bring engineers into interviews and prototype sessions |
 | 4 | The team is judged by outcome metrics rather than by shipped features | Swap the feature roadmap for OKRs that state outcomes |
 | 5 | Team members can describe the vision and the strategy | Write a vision and a strategy for the quarter, and repeat them often |
@@ -17,12 +17,15 @@ to know where it stands.
 
 ## Bands
 
-- **6 or 7**: teams own outcomes. Discovery runs all the time, and engineers
-  are in it.
-- **4 or 5**: discovery happens, but not on a regular rhythm. Or teams own
-  output and answer only in part for outcomes.
+- **6 or 7, with yes on rows 3, 4 and 6**: teams own outcomes. Discovery runs
+  all the time, and engineers are in it.
+- **4 or 5, or 6 with a no on row 3, 4 or 6**: partial. Discovery happens but
+  not on a regular rhythm, or teams answer only in part for outcomes.
 - **3 or lower**: feature factory. Teams receive lists of features with dates
   and do no discovery.
+
+If an unknown row could change the band, call it provisional and give the
+possible range.
 
 ## How to report
 

@@ -50,12 +50,6 @@ skill_links:
   - type: composes_with
     target: book-continuous-discovery
     reason: "book-continuous-discovery runs the weekly interview and test rhythm that this skill's discovery advice assumes."
-  - type: composes_with
-    target: book-jobs-to-be-done
-    reason: "a job statement gives an opportunity assessment its customer problem."
-  - type: composes_with
-    target: product-requirements
-    reason: "product-requirements writes the requirement set for an opportunity that discovery validated."
 scenes:
   - id: intake
     type: ACQUIRE
@@ -76,8 +70,8 @@ scenes:
     steps:
       - id: run-scorecard
         when: "the user describes the team's way of working or asks for a verdict"
-        do: "Score the 7 rows. Ask 1 question per row that cannot be judged, or mark it unknown with no point."
-        check: "the report names the score out of 7, the band, each failed row and its fix"
+        do: "Score the 7 rows. Ask 1 question per row that cannot be judged (a worker asks the orchestrator), or mark it unknown with no point."
+        check: "the report names the score out of 7, the band (provisional if unknown rows could change it), each failed row and its fix"
         needs: [pick-topic]
         optional: true
         report_skip_reason: true

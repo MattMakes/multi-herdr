@@ -4,10 +4,12 @@
 
 Frame every idea against all 4 risks before engineering commits to it.
 
+Before a test, set the count that would change your decision. The counts here are unsourced defaults.
+
 | Risk | Question | Who confirms | Pass mark |
 | --- | --- | --- | --- |
-| Value | Will customers pick this over what they do now? | Target users, by what they do | 3 or more of 5 target users show through an action (sign-up, pre-order, repeat use) that they will use it or pay |
-| Usability | Will users manage to operate it on their own? | People from the target group in a usability session | At least 4 of 5 complete the core task with no help |
+| Value | Will customers pick this over what they do now? | Target users, by what they do | The action matches the claim: a sign-up shows interest, repeat use shows use, only a kept paid commitment (true state disclosed) shows payment. Default: 3 or more of 5 |
+| Usability | Will users manage to operate it on their own? | People from the target group in a usability session | Default: at least 4 of 5 complete the core task with no help, and no critical problem remains |
 | Feasibility | Is a build possible on time, at an acceptable cost, and fast enough? | The lead engineer | The lead engineer says the build fits those limits |
 | Viability | Does it work for legal, for finance and for the business model? | The business owners concerned (legal, finance, sales, support) | Each of them confirms |
 
@@ -15,23 +17,25 @@ Frame every idea against all 4 risks before engineering commits to it.
 
 | Risk to test | Prototype | Who makes it |
 | --- | --- | --- |
-| Feasibility | A throwaway coded spike, 1 to 3 days | Engineers |
+| Feasibility | A throwaway coded spike, timeboxed (default 1 to 3 days, unsourced) | Engineers |
 | Usability | A clickable design with high fidelity | The designer |
 | Value, data-heavy feature | A narrow prototype on live data, behind a feature flag | Engineers and designer |
 | Value, automation not built yet | A front end that looks real, with people doing the work by hand behind it | The whole team |
 
 Tell the user that discovery kills most ideas, and that this is its job.
-An idea that reaches delivery after 10 to 20 rounds of discovery is normal,
-not slow.
+An idea that needs many rounds of discovery is normal, not slow.
 
-Keep the manual back end honest: it may hide that a person does the work,
-but it must not charge money for something that is not built. Offer a
-waitlist or a clearly marked early-access sign-up instead.
+Keep the manual back end honest: the work may look automatic, but before
+users enter anything, tell them that people on the team may read it, and
+show staff only what the task needs. It must not charge money for something
+that is not built. Offer a waitlist or a clearly marked early-access sign-up
+instead.
 
 ### Example: meal-plan suggestions in a grocery list app (invented)
 
 - Value: for 2 weeks, a teammate writes meal plans by hand for a small group
-  of users, behind a screen that looks automatic. Pass when 3 or more of 5
+  of users, behind a screen that looks automatic and says the team may read
+  what users enter. Pass when 3 or more of 5
   target users act on the plans, for example by adding the items to a list.
 - Usability: 5 target users try a clickable prototype of the suggestion
   screen. Pass when at least 4 of the 5 get through it unaided.
@@ -68,8 +72,8 @@ in the answer. Do not send the user to a different skill for it.
 
 ## Qualitative usability test
 
-- 5 target users, 1 session each.
-- 3 to 5 written tasks.
+- 5 target users, 1 session each, and 3 to 5 written tasks (unsourced
+  defaults). Cover each affected segment, including assistive-technology users.
 - A prototype that looks and behaves like the real thing.
 - During each task, the human facilitator stays quiet and lets the
   participant find the way. The facilitator does not hint, explain the
@@ -77,8 +81,10 @@ in the answer. Do not send the user to a different skill for it.
 - Ask the participant to think aloud. Note hesitation, going back,
   confusion and delight.
 - Record a session only when the participant agrees.
-- After all sessions: a problem that 3 or more users hit is critical. Keep
-  usability problems in a separate list from value problems.
+- After all sessions: grade each problem by impact and the segment affected,
+  not by headcount alone. A blocked core task or an unmet required
+  accessibility need is critical even if 1 user hits it, and blocks the pass.
+  Keep usability problems in a separate list from value problems.
 
 This rule is about the facilitator's conduct in a test session. It does not
 limit how this skill helps the user.
@@ -87,8 +93,8 @@ limit how this skill helps the user.
 
 Tasks: find a chain for a given bike, add it to the cart, pay as a guest,
 change the delivery address. Recruit 5 riders who buy parts online. Run them
-one by one, think aloud, record with consent. A step where 3 or more of the
-5 get stuck goes on the critical list.
+one by one, think aloud, record with consent. A step that stops a rider from
+finishing goes on the critical list.
 
 ## Using analytics
 

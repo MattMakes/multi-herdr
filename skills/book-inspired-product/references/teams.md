@@ -2,6 +2,8 @@
 
 ## A discovery week
 
+A default shape, unsourced; fit it to the team.
+
 | Day | Work |
 | --- | --- |
 | 1 | Look at the data and plan the week's tests |
@@ -18,7 +20,7 @@ Time split as a starting point (unsourced; adjust it to the team):
 ## Team shape
 
 - A lasting team of between 5 and 10. Members: 3 to 8 engineers,
-  1 designer, 1 PM.
+  1 designer, 1 PM. Sizes are unsourced defaults.
 - Build the team around a customer outcome, not around a technical
   component.
 
