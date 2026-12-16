@@ -100,6 +100,8 @@ mod tell_grace;
 mod update;
 #[path = "watchdog_liveness.rs"]
 mod watchdog_liveness;
+#[path = "workflow_e2e.rs"]
+mod workflow_e2e;
 #[path = "worktree.rs"]
 mod worktree;
 
