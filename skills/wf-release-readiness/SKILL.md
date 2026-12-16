@@ -46,22 +46,26 @@ verdict and the rollout plan.
    repository. Send a question that the repository cannot answer to the
    operator. A question gates the phases its `[gates: ...]` list names.
 2. Plan the phases. Where `horch workflow plan` exists, run
-   `horch workflow plan wf-release-readiness --dry-run` and then with
-   `--out`. Otherwise write 1 ticket for each row of `## Phases`, and copy the
-   persona, the skills, the artifact, the check and the blocked-by ids from
-   the row.
-3. Replace `{repo_check}` with the test command of the repository.
-4. Give each ticket the brief of its phase from `## Phase briefs`: the
+   `horch workflow plan wf-release-readiness --dry-run --check "<cmd>"` and
+   then with `--out`, where `<cmd>` is the test command from intake.
+   Otherwise write 1 ticket for each row of `## Phases`, copy the persona,
+   the skills, the artifact, the check and the blocked-by ids from the row,
+   and replace `{repo_check}` with that command.
+3. Give each ticket the brief of its phase from `## Phase briefs`: the
    purpose, the rule and the done-when line.
-5. Before phase 05 reports, send the gate question to the operator with the
-   verdict file and the open blockers of phases 01 to 04.
+4. Before phase 05 reports, send the gate question to the operator with the
+   verdict file, the candidate SHA and the open blockers of phases 01 to 04.
+   Record the answer in the verdict file. Without an approval for that SHA,
+   the release does not ship.
 
 ## Rules for every phase
 
 - The default verdict of each review is "needs work". A reviewer changes it
   only with evidence that a reader can check again.
 - Each finding has a severity: `blocker` stops the release, `major` needs a
-  fix or a named owner before the release, `minor` can ship.
+  fix, or a named owner and a date, before the release, `minor` can ship.
+- A failed or unfinished mandatory check is a `blocker`. It is recorded in
+  the artifact; it does not stop the phase from landing.
 - A review phase writes its findings and changes no production file. A fix
   becomes a new ticket that the orchestrator adds.
 - Phase 04 edits only docs, the changelog and the migration guide.
@@ -80,5 +84,6 @@ verdict and the rollout plan.
   signals to watch, and the rollback steps with their limits.
 - `docs/release/04-docs-check.md`: each doc, changelog and migration-guide
   change, and each documented command that was run.
-- `docs/release/05-verdict.md`: go or no-go, the open blockers, and the
-  rollout plan that the operator approves.
+- `docs/release/05-verdict.md`: go or no-go, the candidate SHA, each check
+  result, the open blockers, the rollout plan, and the operator answer for
+  that SHA.

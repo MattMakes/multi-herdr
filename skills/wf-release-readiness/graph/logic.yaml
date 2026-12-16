@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-release-readiness
-source_digest: "sha256:26d9c65d1b9a936713c8f95bc38dd4ec18df8e277c28540d0cbdc486473d5452"
+source_digest: "sha256:29dc8bb2ba7a3dacc8ab659c1320a8354714fbf197bca9cf53cbf6f5083ad1ce"
 kind: workflow
 intent: >-
   A 5-phase workflow that gives a release candidate a go/no-go verdict: a
@@ -62,15 +62,9 @@ scenes:
     steps:
       - id: plan-phases
         when: "the intake answers exist"
-        do: "Run horch workflow plan wf-release-readiness --dry-run and then with --out where it exists; otherwise write 1 ticket per row of ## Phases with the brief of its phase."
-        check: "5 tickets exist and each names its persona, skills, artifact, check, blocked-by ids and brief"
+        do: "Run horch workflow plan wf-release-readiness --dry-run and then with --out, both with --check set to the intake test command, where it exists; otherwise write 1 ticket per row of ## Phases with the brief of its phase and replace {repo_check} with that command."
+        check: "5 tickets exist, each names its persona, skills, artifact, check, blocked-by ids and brief, and no ticket holds {repo_check} or another test command than the intake one"
         needs: [answer-intake]
-        source: {file: SKILL.md, section: "How the orchestrator runs it"}
-      - id: replace-repo-check
-        when: "a ticket check holds {repo_check}"
-        do: "Replace {repo_check} with the test command from the intake."
-        check: "no ticket holds the text {repo_check}"
-        needs: [plan-phases]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}
   - id: review
     type: ACT
@@ -80,9 +74,9 @@ scenes:
     steps:
       - id: run-reviews
         when: "the tickets exist"
-        do: "Run phases 01, 02 and 03 in parallel; each starts at needs work, rates each finding blocker, major or minor, and changes no production file."
-        check: "docs/release/01-spec-audit.md, docs/release/02-security.md and docs/release/03-rollout.md exist"
-        needs: [replace-repo-check]
+        do: "Run phases 01, 02 and 03 in parallel; each starts at needs work, rates each finding blocker, major or minor, records a failed check as a blocker and changes no production file."
+        check: "docs/release/01-spec-audit.md, docs/release/02-security.md and docs/release/03-rollout.md exist, and 01 names the audited ref and the test command result"
+        needs: [plan-phases]
         source: {file: SKILL.md, section: ["Phases", "Rules for every phase"]}
       - id: run-docs
         when: "phases 01, 02 and 03 have landed"
@@ -98,14 +92,14 @@ scenes:
     steps:
       - id: write-verdict
         when: "phase 04 has landed"
-        do: "Run phase 05: run pre-flight and write docs/release/05-verdict.md; the verdict is no-go while a blocker is open."
-        check: "docs/release/05-verdict.md holds go or no-go, the open findings by severity and the rollout plan, and the check passes"
+        do: "Run phase 05: fix the final candidate SHA, rerun the evidence that changed files affect, run the test command and each mandatory pre-flight check on it, and write docs/release/05-verdict.md; the verdict is no-go while a blocker is open, a mandatory check failed or did not finish, or a major finding lacks an owner and a date."
+        check: "docs/release/05-verdict.md holds Verdict: go or Verdict: no-go, Candidate ref: <SHA>, each check result, the open findings by severity and the rollout plan"
         needs: [run-docs]
         source: {file: references/workflow.md, section: "05: Pre-flight and release go/no-go verdict"}
       - id: operator-gate
         when: "the verdict file is written"
-        do: "Send the gate question to the operator with the verdict file and the open blockers of phases 01 to 04."
-        check: "the operator answer is recorded"
+        do: "Send the gate question to the operator with the verdict file, the candidate SHA and the open blockers of phases 01 to 04, and record the answer in the verdict file."
+        check: "the verdict file records approve or reject against the verdict and the candidate SHA"
         needs: [write-verdict]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}
   - id: close
@@ -116,8 +110,8 @@ scenes:
     steps:
       - id: report-outputs
         when: "the operator answered the gate"
-        do: "Report the 5 output files, the verdict and the new tickets for each fix the reviews asked for."
-        check: "the report names each output path, the verdict and the fix tickets"
+        do: "Report the 5 output files, the verdict, the candidate SHA, the operator answer and the new tickets for each fix the reviews asked for; report go only when the operator approved go for that SHA."
+        check: "the report names each output path, the verdict, the fix tickets, and says no-ship when the approval for the SHA is absent or a reject"
         needs: [operator-gate]
         source: {file: SKILL.md, section: Outputs}
 findings: []
