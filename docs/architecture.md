@@ -125,6 +125,7 @@ in `harness/capabilities.rs`.
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
+| `workflow.rs` | `horch workflow list`, `plan` (the plannable workflows of `references/workflow.md`; the parser and planner are in `horch-core/src/skills/workflow.rs`) |
 | `worktree.rs` | `horch worktree new`, `land`, `list` (outside a ledger run); `horch worktree triage`, `triage apply`, `restore` and `horch ledger gc` (#308) |
 
 Shared files: `crates/horch/src/bootstrap.rs` (the one read of the process

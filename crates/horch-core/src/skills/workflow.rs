@@ -1498,6 +1498,70 @@ mod tests {
         );
     }
 
+    fn states_after(updates: &[(&str, &str, Option<&str>)]) -> Vec<(String, String)> {
+        let dir = tempfile::tempdir().unwrap();
+        let wf = workflow();
+        let o = PlanOptions {
+            include: vec!["04".into()],
+            ..opts()
+        };
+        let map_path = write_plan(dir.path(), &wf, &o);
+        let m = map::read(&map_path, dir.path(), &SkillCatalog::bundled().unwrap()).unwrap();
+        let items: Vec<(String, tasks::NewTask)> = m
+            .items
+            .into_iter()
+            .take(3)
+            .map(|i| (i.key, i.task))
+            .collect();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let new_run = NewRun {
+            slug: "wf".into(),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, dir.path(), &new_run))
+            .unwrap();
+        store
+            .immediate(|tx| tasks::add_many(tx, &run, &items, Actor::Orchestrator))
+            .unwrap();
+        for (title, status, held) in updates {
+            store
+                .conn()
+                .execute(
+                    "UPDATE tasks SET status = ?2, held_reason = ?3 WHERE title = ?1",
+                    rusqlite::params![title, status, held],
+                )
+                .unwrap();
+        }
+        let all = tasks::of_run(store.conn(), &run.run_id).unwrap();
+        progress(&plan(&wf, &o).unwrap(), &all)
+            .into_iter()
+            .map(|p| (p.id, p.state))
+            .collect()
+    }
+
+    #[test]
+    fn progress_names_completed_active_gate_waiting_queued_and_unqueued_phases() {
+        let states = states_after(&[
+            ("Build safety net", "done", None),
+            (
+                "Named refactorings",
+                "queued",
+                Some("gate: Approve the safety net?"),
+            ),
+            ("Architecture notes", "running", None),
+        ]);
+        let want = [
+            ("01", "completed"),
+            ("02", "gate-waiting"),
+            ("03", "active"),
+            ("04", "unqueued"),
+        ];
+        assert_eq!(states, want.map(|(a, b)| (a.to_string(), b.to_string())));
+        let queued = states_after(&[]);
+        assert_eq!(queued[0].1, "queued");
+    }
+
     #[test]
     fn slug_keeps_letters_and_digits_and_joins_words_with_dashes() {
         assert_eq!(

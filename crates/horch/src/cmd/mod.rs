@@ -36,6 +36,7 @@ pub mod tilecmd;
 pub mod update;
 pub mod usagecmd;
 pub mod worker;
+pub mod workflow;
 pub mod worktree;
 
 use std::path::Path;

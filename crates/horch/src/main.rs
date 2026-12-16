@@ -599,6 +599,12 @@ enum ToolCommand {
         command: cmd::browser::BrowserCommand,
     },
 
+    /// Plannable workflows: list them, and turn 1 into a ticket map.
+    Workflow {
+        #[command(subcommand)]
+        command: cmd::workflow::WorkflowCommand,
+    },
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -1215,6 +1221,7 @@ impl ToolCommand {
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
             ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
+            ToolCommand::Workflow { command } => cmd::workflow::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {
