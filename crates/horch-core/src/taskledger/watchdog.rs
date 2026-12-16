@@ -1624,7 +1624,7 @@ Would you like to run the following command?
              cargo build --workspace. Answer it in the pane, or tell builder what to do instead."
         );
         let written = |s: &mut Store, wake: &Wake| {
-            s.immediate(|tx| outbox::write(tx, &run.run_id, wake))
+            s.immediate(|tx| crate::taskledger::outbox::write(tx, &run.run_id, wake))
                 .unwrap()
                 .is_some()
         };
