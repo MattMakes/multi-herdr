@@ -23,10 +23,11 @@ Apply these on every request, before you pick a reference file.
    without delay to the security and legal team their organization names. Do not wait
    for an outage or for an escalation timer. See
    `references/severity-and-escalation.md`.
-3. **Numbers are example policy.** Every response time, update interval,
-   staffing count and target in this skill is an example. Label it that way
-   in each draft. When the user gives no numbers, use the examples and keep
-   the label. They are not compliance requirements.
+3. **This skill's numbers are example policy.** Every response time, update
+   interval, staffing count and target in this skill is an example. Label
+   each one you put in a draft that way. A number the user's team confirmed
+   is their policy: use it without the label. Example numbers are not
+   compliance requirements.
 4. **Facts apart from guesses.** Status updates and reviews keep confirmed
    impact in one place and working hypotheses in another.
 5. **UTC with dates.** Write every time in UTC and include the date, for
@@ -37,12 +38,14 @@ Apply these on every request, before you pick a reference file.
    redacted logs when that is feasible. Containment and safety may come before
    restoring service.
 8. **Blameless.** A review examines systems and process gaps and never asks who is
-   at fault.
+   at fault. Names still appear where they record facts: who made each change
+   in the timeline, who held each role, who owns each action item.
 
 ## Workflow
 
 1. Work out what the user needs. Match the request to one row below and read
-   only that reference.
+   only that reference. A live outage is the exception: it reads the 2
+   references the short path below names.
 2. Ask the orchestrator for missing facts that change the draft: service
    name, business impact, start time, what has already been tried. If no
    answer is available, use a clear placeholder such as `<SERVICE>` and
@@ -78,10 +81,12 @@ For an outage that is still in progress:
    of a revenue path such as payments or checkout is the critical tier.
 3. Recommend that the owner opens an incident room and assigns the 4 roles
    from `references/incident-room.md`.
-4. Draft the first status update for the communications lead to post.
+4. Draft the first internal update and a separate public update for
+   approval, as `references/incident-room.md` shows.
 5. Steer the team toward restoring service before root cause. Ask them to log
-   every change with its UTC time, and to undo any change after which the
-   symptoms grow.
+   every change with its UTC time. When symptoms grow after a change, they
+   use its approved reversal only if the reversal's preconditions still
+   hold. Otherwise they escalate and follow the recovery plan.
 
 ## Out of scope
 

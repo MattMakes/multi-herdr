@@ -7,8 +7,8 @@ Everything below is **example policy**. Label it so in the draft.
 - Primary: rotates every week. Needs at least 5 people so that nobody is on
   call too often.
 - Secondary: a separate rota, shifted from the primary so that the same pair
-  is not always together. The secondary takes the page when the primary has
-  not acknowledged it within 10 minutes.
+  is not always together. When the secondary is paged depends on the tier:
+  see the paging timeline below.
 - Response expectations: acknowledge a page in 5 minutes, be at a laptop and
   online within 15 minutes.
 - Handoff: the outgoing primary writes a short note of open issues, recent
@@ -24,13 +24,9 @@ Everything below is **example policy**. Label it so in the draft.
 
 ## Notification policy
 
-3 levels, each with its own timeout before the next level is paged:
-
-| Level | Who | Timeout before next level |
-|---|---|---|
-| 1 | Primary on-call | 5 minutes |
-| 2 | Secondary on-call | 10 minutes |
-| 3 | Engineering manager | 15 minutes |
+Who is paged, and at which elapsed time, follows the 1 paging timeline per
+tier in `severity-and-escalation.md`. Copy that table into the draft. Do not
+write a second timeline here.
 
 How each person is reached:
 
@@ -45,6 +41,6 @@ the user names their own products.
 ## Check before you hand it over
 
 - At least 5 people on the primary rota.
-- Secondary takes over after 10 minutes without acknowledgement.
+- The paging timeline is the one per tier from `severity-and-escalation.md`.
 - Health limits are present.
 - Numbers are marked as example policy.

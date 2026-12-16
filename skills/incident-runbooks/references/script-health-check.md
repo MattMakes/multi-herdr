@@ -8,19 +8,23 @@ Behavior:
 
 - Input: one or more URLs as arguments.
 - Each probe stops after 5 seconds.
-- A 2xx status is healthy. Any other status is a failure and is printed.
+- Only the first response counts. A 2xx status from the probed URL itself
+  is healthy. Any other status, a redirect included, is a failure and is
+  printed.
 - A refused connection, a DNS error or a timeout is a failure with no status,
   printed as `---`.
 - Output: 1 line per URL, `OK` or `FAIL`, then the status, then the URL.
 - Exit code: 0 when every URL is healthy, 1 when at least 1 failed, 2 when no
-  URL was given.
+  URL was given. `run()` with an empty list also returns code 2.
 
 Save the first block as `health_check.py`. The script holds no HTTP client
 of its own. The user adds one: a small wrapper calls
 `health_check.run(urls, opener)`, where `opener(url, timeout)` comes from the
-user's HTTP library and must give up after `timeout` seconds. For a non-2xx
-answer the opener returns a response with that `status`, or raises
-`health_check.StatusError(code)`. Without an opener,
+user's HTTP library and must give up after `timeout` seconds. The opener
+must not follow redirects. It returns the first response, with its `status`
+and the `url` it answered for, or raises `health_check.StatusError(code)` for
+a non-2xx answer. A response whose `url` is not the probed URL fails, so an
+opener that follows a redirect to a healthy page cannot report `OK`. Without an opener,
 `python3 health_check.py <URL> [<URL> ...]` exits with a message that says so.
 
 ```python
@@ -50,7 +54,8 @@ def probe(url, opener=no_client, timeout=TIMEOUT_SECONDS):
         return False, error.code
     except OSError:
         return False, None
-    return 200 <= status < 300, status
+    first_response = getattr(response, "url", None) == url
+    return first_response and 200 <= status < 300, status
 
 
 def format_line(url, healthy, status):
@@ -60,6 +65,8 @@ def format_line(url, healthy, status):
 
 
 def run(urls, opener=no_client):
+    if not urls:
+        return [], 2
     lines = []
     failed = 0
     for url in urls:
@@ -86,18 +93,21 @@ if __name__ == "__main__":
 
 Test. It needs no network: it gives `run` a fake opener. Run it from the
 folder that holds this skill folder:
-`python3 -I -c "import os,re,subprocess,sys;b=re.findall(r'~~~python\n(.*?)~~~'.replace('~','\x60'),open(sys.argv[1]).read(),re.S);p=os.path.join(os.environ['TMPDIR'],'test_health_check.py');open(p,'w').write(b[1]);sys.exit(subprocess.call([sys.executable,'-I',p,sys.argv[1]]))" incident-runbooks/references/script-health-check.md`
+`python3 -I -c "import os,re,shutil,subprocess,sys,tempfile;b=re.findall(r'~~~python\n(.*?)~~~'.replace('~','\x60'),open(sys.argv[1]).read(),re.S);d=tempfile.mkdtemp();p=os.path.join(d,'test.py');open(p,'w').write(b[1]);r=subprocess.call([sys.executable,'-I',p,sys.argv[1]]);shutil.rmtree(d);sys.exit(r)" incident-runbooks/references/script-health-check.md`
 
 ```python
+import atexit
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
 source_md = open(sys.argv[1]).read()
 blocks = re.findall("\x60\x60\x60python\n(.*?)\x60\x60\x60", source_md, re.S)
-work = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
+work = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, work, True)
 script = os.path.join(work, "health_check.py")
 with open(script, "w") as handle:
     handle.write(blocks[0])
@@ -106,8 +116,9 @@ import health_check
 
 
 class FakeResponse:
-    def __init__(self, status):
+    def __init__(self, status, url):
         self.status = status
+        self.url = url
 
     def __enter__(self):
         return self
@@ -127,7 +138,11 @@ def fake_opener(url, timeout):
         raise TimeoutError("timed out")
     if url.endswith("/broken"):
         raise health_check.StatusError(503)
-    return FakeResponse(200)
+    if url.endswith("/moved"):
+        return FakeResponse(302, url)
+    if url.endswith("/followed"):
+        return FakeResponse(200, "http://g.test/login")
+    return FakeResponse(200, url)
 
 
 lines, code = health_check.run(
@@ -145,6 +160,12 @@ assert lines == ["FAIL 503 http://d.test/broken", "FAIL --- http://e.test/slow"]
 
 lines, code = health_check.run(["http://f.test/ok"], fake_opener)
 assert (lines, code) == (["OK   200 http://f.test/ok"], 0)
+
+lines, code = health_check.run(["http://g.test/moved", "http://g.test/followed"], fake_opener)
+assert code == 1
+assert lines == ["FAIL 302 http://g.test/moved", "FAIL 200 http://g.test/followed"], lines
+
+assert health_check.run([], fake_opener) == ([], 2)
 
 result = subprocess.run([sys.executable, "-I", script], capture_output=True, text=True)
 assert result.returncode == 2, result.returncode

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incident-runbooks
-source_digest: "sha256:b8f3cb82fdc30ec12e79367da6e77df1f21a193eff3ad660b1e73c647bc2ebe4"
+source_digest: "sha256:2ec2a92794a358f2fa670858a7741eb69e1c3d63af2f70db3a1a3762273db988"
 kind: workflow
 category: backend
 intent: >-
@@ -24,7 +24,7 @@ triggers:
     depth: 0
     source: {file: SKILL.md}
   - phrase: "production outage in progress, help coordinate"
-    when: "a live outage needs a tier, an incident room and a first status update"
+    when: "a live outage needs a tier, an incident room and first status updates"
     depth: 1
     source: {file: SKILL.md, section: "Live outage: the short path"}
   - phrase: "set up an on-call rotation"
@@ -57,7 +57,7 @@ scenes:
     type: PREPARE
     goal: "Pick the reference that fits the request and collect the facts."
     entry_conditions: ["a request about incident process, a live outage or a runbook"]
-    exit_conditions: ["1 reference is chosen, and missing facts are answered or have placeholders"]
+    exit_conditions: ["1 reference is chosen, or 2 for a live outage, and missing facts are answered or have placeholders"]
     steps:
       - id: check-security
         when: "any request arrives"
@@ -66,8 +66,8 @@ scenes:
         source: {file: SKILL.md, section: Ground rules}
       - id: pick-reference
         when: "the request is understood"
-        do: "Match the request to 1 row of the workflow table and read only that reference."
-        check: "exactly 1 reference file is read"
+        do: "Match the request to 1 row of the workflow table and read only that reference; for a live outage read severity-and-escalation.md and incident-room.md."
+        check: "exactly 1 reference file is read, or exactly those 2 for a live outage"
         needs: [check-security]
         source: {file: SKILL.md, section: Workflow}
       - id: gather-facts
@@ -85,15 +85,15 @@ scenes:
     steps:
       - id: live-outage
         when: "an outage is still in progress"
-        do: "Pick a tier, recommend an incident room with the 4 roles, draft the first status update, and steer toward restoring service before root cause."
-        check: "the draft names the tier, the 4 roles and a status update in UTC"
+        do: "Pick a tier, recommend an incident room with the 4 roles, draft the first internal update and a separate public update for approval, and steer toward restoring service before root cause; a change that makes symptoms grow is reversed only when its approved reversal's preconditions hold, else escalate."
+        check: "the draft names the tier, the 4 roles, an internal update in UTC and a public draft with confirmed impact only, marked as needing approval"
         needs: [pick-reference]
         optional: true
         source: {file: SKILL.md, section: "Live outage: the short path"}
       - id: build-draft
         when: "a reference is chosen"
-        do: "Write the draft from the reference layout, label every number as example policy, write times in UTC with dates, and mark each production-changing runbook step for approval."
-        check: "the section order matches the layout and every number has the example label"
+        do: "Write the draft from the reference layout, label every number taken from this skill as example policy and use the team's confirmed numbers without the label, write times in UTC with dates, and mark each production-changing runbook step for approval."
+        check: "the section order matches the layout and every number from this skill has the example label"
         needs: [pick-reference]
         source: {file: SKILL.md, section: Workflow}
   - id: check
@@ -105,7 +105,7 @@ scenes:
       - id: check-draft
         when: "a draft exists"
         do: "Check the draft against the ground rules and the checklist at the end of the reference."
-        check: "facts are apart from hypotheses, times are UTC with dates, and reviews name no person"
+        check: "facts are apart from hypotheses, times are UTC with dates, and names appear only to record who did or owns what, never to assign fault"
         needs: [build-draft]
         source: {file: SKILL.md, section: [Ground rules, Workflow]}
   - id: handover

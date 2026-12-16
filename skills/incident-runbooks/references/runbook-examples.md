@@ -10,8 +10,9 @@ Full script and test: `script-health-check.md`.
 
 - Takes a list of health URLs.
 - Probes each URL once, with a 5 second limit.
-- Only a 2xx answer counts as healthy. A refused connection or a timeout is a
-  failure that has no status code.
+- Only a 2xx first answer from the probed URL counts as healthy. A redirect
+  is a failure. A refused connection or a timeout is a failure that has no
+  status code.
 - Prints 1 line per URL: `OK` or `FAIL`, the status (or `---`), the URL.
 - Exits with a non-zero code when any URL failed.
 
@@ -25,6 +26,9 @@ Full script and test: `script-collect-logs.md`.
 - Checks the incident id first. Letters, digits, `-` and `_` only. An id with
   a slash, a `..` step, a space or any other character stops the script with
   a non-zero code, and nothing is written.
+- Needs the approved cluster context, namespace, label selector, database
+  host and database name of the incident set explicitly. It uses no default
+  target.
 - Creates a fresh temporary folder that only its user can open.
 - Collects the last 30 minutes of app and platform logs, a snapshot of
   resource use, and a list of active database connections.
@@ -34,16 +38,20 @@ Full script and test: `script-collect-logs.md`.
   they must redact them first.
 - Packs everything into 1 archive and prints where it is.
 - Prints a warning: the archive holds restricted data and stays private.
+- Reports `complete`, `partial` or `failed` with its own exit code, so a
+  collection with failed collectors never looks like a success.
 
 ## Certificate expiry check
 
 Full script and test: `script-cert-expiry.md`.
 
 - Input: host names, plus a warning window that defaults to 30 days.
-- Gets the certificate end date of each host from a TLS reader the user adds,
+- Gets the verified certificate of each host from a TLS reader the user adds,
   with a 5 second limit.
-- Expiry inside the window gives `WARN` with the remaining days.
-- An unreadable certificate gives `FAIL`.
+- Expiry inside the window, compared in exact seconds, gives `WARN` with the
+  remaining days.
+- An expired, unverified or unreadable certificate, or one that does not
+  name the host, gives `FAIL`.
 - Exits with a non-zero code when any host warned or failed.
 
 ## Disk space: inventory only

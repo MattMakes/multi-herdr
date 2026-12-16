@@ -54,18 +54,24 @@ Targets are **example policy**.
 
 ## Gap list
 
-When the user describes what they have, mark each item `Met` or `Missing`
-and then list every `Missing` item as a gap with a short next step.
+When the user describes what they have, mark each item with 1 status:
+
+- `Met`: the user says it exists.
+- `Missing`: the user says it does not exist.
+- `Unverified`: the user did not mention it. List it as an open question
+  for the orchestrator, not as a gap.
+- `Not applicable`: the user says it does not apply to them, with the reason.
+
+List every `Missing` item as a gap with a short next step.
 
 Example: the team owns tiers and a pager rota. It has no template for
 reviews, and it measures nothing.
 
 - Met: severity tiers, on-call rotation.
-- Missing and listed as gaps: the post-incident review template, review
-  deadlines, completed reviews as evidence, metrics reporting, metrics
-  reports kept over time, and anything else they did not mention.
-- List items they did not mention as open questions for the orchestrator
-  instead of marking them met.
+- Missing and listed as gaps: the post-incident review template, metrics
+  reporting, metrics reports kept over time.
+- Unverified and listed as open questions: review deadlines, completed
+  reviews, and every other item they did not mention.
 
 End every gap list with this note: "This list guides you. It is neither an audit nor legal advice.
 Check your obligations with your compliance or legal team."

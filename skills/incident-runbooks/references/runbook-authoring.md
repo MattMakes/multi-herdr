@@ -95,9 +95,12 @@ Maintenance:
 - [ ] Owner and last review date are set
 - [ ] The change log lists the latest edit
 - [ ] Each link to another runbook opens
-- [ ] Review date is less than 6 months old
+- [ ] Review date is within the team's review interval (example policy: 6 months)
 
 ## Test plan
+
+The cadences and counts below are **example policy**. Label them so, or use
+the team's own.
 
 | Test | When | Who |
 |---|---|---|

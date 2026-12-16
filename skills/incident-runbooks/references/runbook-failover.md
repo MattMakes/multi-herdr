@@ -20,12 +20,15 @@ failover). Owner: the database team.
 
 ### Step 1: Record the current state
 Write down the current primary, the replica lag, the current target of
-`<SERVICE_DNS_NAME>`, and the replica count of every application that writes
-to the database. You need these counts in step 7 and in a rollback.
+`<SERVICE_DNS_NAME>`, and for every application that writes to the database
+its replica count and its write mode (read-write or read-only). You need
+these in step 8 and in a rollback. Also record the data-loss limit the team
+accepts for this failover, or "none".
 
-### Step 2: Check replica health and replication lag
-Check that `<REPLICA>` is running, accepts reads and has replication lag at or
-near zero. If the replica is behind or unhealthy, stop and escalate.
+### Step 2: Check replica health
+Check that `<REPLICA>` is running and accepts reads. If it is unhealthy, stop
+and escalate. Lag measured now cannot prove the replica will have the final
+writes. Step 4 proves that.
 
 ### Step 3: Stop application writes
 **PRODUCTION CHANGE: needs approval from the incident commander.**
@@ -35,7 +38,19 @@ Scale the writing applications to zero, or switch them to read-only mode:
 
 Expected result: no new write connections on `<OLD_PRIMARY>`.
 
-### Step 4: Fence the old primary
+### Step 4: Confirm the replica holds the final writes
+Read the last durable write position on `<OLD_PRIMARY>`, after writes have
+stopped. Wait until `<REPLICA>` reports that it has received and replayed up
+to that same position.
+
+Expected result: both positions are equal.
+
+**Stop condition:** if `<OLD_PRIMARY>` cannot report its final position, or
+the replica does not reach it, promotion can lose acknowledged writes. Promote
+only if you can prove the gap is within the accepted data-loss limit recorded
+in step 1. Otherwise do not promote. Escalate to the database owner.
+
+### Step 5: Fence the old primary
 **PRODUCTION CHANGE: needs approval from the incident commander.**
 Run the fencing tool your team has approved, so that `<OLD_PRIMARY>` cannot take
 writes again, even if it comes back after a restart.
@@ -46,40 +61,53 @@ Expected result: the tool confirms the fence.
 escalate to the database owner. Two primaries that both accept writes can
 lose data.
 
-### Step 5: Promote the replica
+### Step 6: Promote the replica
 **PRODUCTION CHANGE: needs approval from the incident commander.**
 
     <promote command> <REPLICA>
 
-Expected result: within about 30 seconds the replica reports that it is no
-longer in recovery mode and accepts writes.
+Expected result: within `<PROMOTION_WAIT>` (example policy: 30 seconds) the
+replica reports that it is no longer in recovery mode and accepts writes.
 
-### Step 6: Move the service DNS name to the promoted node
+### Step 7: Move the service DNS name to the promoted node
 **PRODUCTION CHANGE: needs approval from the incident commander.**
 Change `<SERVICE_DNS_NAME>` in `<DNS_ZONE>` to `<REPLICA>`. Note the time to
 live so you know when clients see the change.
 
-### Step 7: Restore application capacity
+### Step 8: Restore application writes
 **PRODUCTION CHANGE: needs approval from the incident commander.**
-Scale each writing application back to the count recorded in step 1:
+First confirm that a test write on `<REPLICA>` through `<SERVICE_DNS_NAME>`
+succeeds. Then return each writing application to the write mode and the
+count recorded in step 1:
 
     <scale command> --namespace <NAMESPACE> <DEPLOYMENT> --replicas <RECORDED_COUNT>
 
-### Step 8: Verify
+### Step 9: Verify
 - Applications connect to the new primary and writes succeed.
 - Error rate and latency return to normal.
 - `<OLD_PRIMARY>` still rejects writes.
 
 ## Rollback
 
+Before step 6 (no promotion yet):
+
+- If `<OLD_PRIMARY>` is not fenced, return each writing application to the
+  write mode and count recorded in step 1, on `<OLD_PRIMARY>`.
+- If the fence in step 5 ran, writes stay stopped. Removing the fence needs a
+  plan approved by a database administrator.
+
+From step 6 on (the replica is promoted):
+
 - A promotion cannot be undone by restoring a backup. Restoring would lose
   the writes taken since promotion.
+- Applications stay on the new primary. Return them to the recorded write
+  mode and counts only after a test write on the new primary succeeds.
+  Until then, keep them stopped or read-only.
 - Bringing the old primary back as a replica, or failing back, needs a plan
   approved by a database administrator.
-- Until then, applications stay on the new primary. If step 3 or step 7 went
-  wrong, scale the applications to the counts recorded in step 1.
 
 ## Escalation
 
-- Database owner on call: escalate after 15 minutes without progress, or at
-  once at the step 4 stop condition.
+- Database owner on call: escalate after `<ESCALATION_WAIT>` (example
+  policy: 15 minutes) without progress, or at once at the step 4 or step 5
+  stop condition.

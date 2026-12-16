@@ -44,14 +44,20 @@ the incident moves up.
 | 3 | Engineering management | Phone | Pull in other teams, approve big trade-offs | Business, legal or public impact |
 | 4 | Executive on-call | Phone | External statements, business decisions | Top level |
 
-Time-based schedule (example policy):
+Paging timeline (example policy). This is the only paging timeline in the
+skill. Every timer counts from the moment the incident is declared.
 
-- **SEV1:** no acknowledgement after 15 minutes, page primary and backup
-  again. Still open at 30 minutes, page the team lead. At 1 hour, page
-  both the executive on duty and engineering managers. At 2 hours, call in all
-  of engineering.
-- **SEV2:** no acknowledgement after 30 minutes, page again. Open at 1 hour,
-  page the team lead. Open at 4 hours, page engineering management.
+| Elapsed | SEV1 | SEV2 |
+|---|---|---|
+| 0 min | Page primary on-call, secondary on-call and incident commander together | Page primary on-call |
+| 5 min, no acknowledgement | Page all 3 again and page the engineering manager | Page secondary on-call |
+| 15 min, no acknowledgement | | Page the engineering manager |
+| 30 min, not mitigated | Page the team lead | |
+| 1 hour, not mitigated | Page the executive on duty and engineering management | Page the team lead |
+| 2 hours, not mitigated | Call in all of engineering | |
+| 4 hours, not mitigated | | Page engineering management |
+
+SEV3 and SEV4 page nobody. The owning team gets a ticket.
 
 ## Security and privacy routing
 
