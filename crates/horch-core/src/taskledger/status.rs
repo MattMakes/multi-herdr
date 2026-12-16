@@ -447,6 +447,11 @@ pub fn render(r: &Report) -> String {
         run.base_branch.as_deref().unwrap_or("(none)"),
         run.pr_url.as_deref().unwrap_or("none")
     );
+    let _ = writeln!(
+        out,
+        "Remote: {}.",
+        run.remote.as_deref().unwrap_or("none (local only)")
+    );
     render_watchdog(&mut out, r.watchdog.as_ref());
     if let Some(line) = &r.orchestrator {
         let _ = writeln!(out, "{line}");

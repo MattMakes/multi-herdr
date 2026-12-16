@@ -547,7 +547,7 @@ fn close_inner(
     }
     let mut notes = match (guards, abandon) {
         (Some(g), None) => {
-            let notes = check_guards(conn, run, g)?;
+            let notes = check_guards(conn, git, run, g)?;
             if let Some(reason) = &g.pr_declined {
                 conn.execute(
                     "UPDATE runs SET pr_declined_reason = ?2 WHERE run_id = ?1",
@@ -854,33 +854,79 @@ pub struct CloseGuards {
     pub pr_declined: Option<String>,
 }
 
-fn check_guards(conn: &Connection, run: &Run, g: &CloseGuards) -> Result<Vec<String>> {
-    let mut notes = Vec::new();
-    match &g.tip {
-        None => notes.push(format!(
+fn no_landed_commits(git: &super::git::Git, run: &Run, tip: &str) -> Option<String> {
+    let base = run.base_branch.as_deref()?;
+    let root = Path::new(&run.project_root);
+    git.is_ancestor(root, tip, base).then(|| {
+        format!(
+            "NOTE: no commits landed on {} beyond {base} (tip {tip}), so the run gate is not applicable.",
+            run.run_branch.as_deref().unwrap_or("(none)")
+        )
+    })
+}
+
+fn local_only_note(run: &Run, tip: Option<&str>) -> Option<String> {
+    let (None, Some(branch), Some(tip)) = (&run.remote, &run.run_branch, tip) else {
+        return None;
+    };
+    Some(format!(
+        "NOTE: run {} is local only and pushed nothing. Its result is the local branch {branch} at {tip}.",
+        run.slug
+    ))
+}
+
+fn check_guards(
+    conn: &Connection,
+    git: &super::git::Git,
+    run: &Run,
+    g: &CloseGuards,
+) -> Result<Vec<String>> {
+    let mut notes: Vec<String> = gate_note(conn, git, run, g.tip.as_deref())?
+        .into_iter()
+        .collect();
+    notes.extend(pr_note(run, g)?);
+    notes.extend(local_only_note(run, g.tip.as_deref()));
+    Ok(notes)
+}
+
+fn gate_note(
+    conn: &Connection,
+    git: &super::git::Git,
+    run: &Run,
+    tip: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(tip) = tip else {
+        return Ok(Some(format!(
             "NOTE: run {} has no run branch, so the run gate is not applicable.",
             run.slug
-        )),
-        Some(tip) => match last_gate(conn, &run.run_id, tip)? {
-            Some(gate) if gate.passed() => {}
-            Some(gate) => bail!(
-                "run {} has no passing gate on its tip {tip}: the last gate `{}` ended with exit {}; read {}. Fix the run branch, then run horch ledger run gate --run {}",
-                run.slug,
-                gate.command,
-                gate.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
-                gate.log_path.as_deref().unwrap_or("(no log)"),
-                run.slug
-            ),
-            None => bail!(
-                "run {} has no gate on its tip {tip}. Run horch ledger run gate --run {}",
-                run.slug,
-                run.slug
-            ),
-        },
+        )));
+    };
+    if let Some(note) = no_landed_commits(git, run, tip) {
+        return Ok(Some(note));
     }
+    match last_gate(conn, &run.run_id, tip)? {
+        Some(gate) if gate.passed() => Ok(None),
+        Some(gate) => bail!(
+            "run {} has no passing gate on its tip {tip}: the last gate `{}` ended with exit {}; read {}. Fix the run branch, then run horch ledger run gate --run {}",
+            run.slug,
+            gate.command,
+            gate.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
+            gate.log_path.as_deref().unwrap_or("(no log)"),
+            run.slug
+        ),
+        None => bail!(
+            "run {} has no gate on its tip {tip}. Run horch ledger run gate --run {}",
+            run.slug,
+            run.slug
+        ),
+    }
+}
+
+fn pr_note(run: &Run, g: &CloseGuards) -> Result<Option<String>> {
+    let mut note = None;
     let missing = match &g.pr {
         PrCheck::NotApplicable(why) => {
-            notes.push(format!("NOTE: the PR condition is not applicable: {why}."));
+            note = Some(format!("NOTE: the PR condition is not applicable: {why}."));
             None
         }
         PrCheck::Merged(_) => None,
@@ -895,12 +941,9 @@ fn check_guards(conn: &Connection, run: &Run, g: &CloseGuards) -> Result<Vec<Str
             run.slug,
             run.slug
         ),
-        (Some(_), Some(reason)) => {
-            notes.push(format!("NOTE: the PR is declined: {reason}."))
-        }
-        (None, _) => {}
+        (Some(_), Some(reason)) => Ok(Some(format!("NOTE: the PR is declined: {reason}."))),
+        (None, _) => Ok(note),
     }
-    Ok(notes)
 }
 
 pub fn close_run_with(
@@ -946,7 +989,9 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         git(&root, &["init", "-q", "-b", "main"]);
         commit(&root, "a");
-        git(&root, &["branch", "fleet/r1"]);
+        git(&root, &["checkout", "-q", "-b", "fleet/r1"]);
+        commit(&root, "landed");
+        git(&root, &["checkout", "-q", "main"]);
         let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
         let run = store
             .immediate(|tx| {
@@ -1072,7 +1117,59 @@ mod tests {
         assert_eq!(closed.status, "done");
         assert_eq!(
             closed.notes,
-            ["NOTE: the PR condition is not applicable: the run has no remote."]
+            [
+                "NOTE: the PR condition is not applicable: the run has no remote.".to_string(),
+                format!("NOTE: run r1 is local only and pushed nothing. Its result is the local branch fleet/r1 at {tip}."),
+            ]
+        );
+    }
+
+    #[test]
+    fn fu_a10_close_of_a_run_with_a_remote_prints_no_local_note() {
+        let (dir, mut store, run) = world();
+        store
+            .conn()
+            .execute(
+                "UPDATE runs SET remote = 'origin' WHERE run_id = ?1",
+                [&run.run_id],
+            )
+            .unwrap();
+        let run = get(store.conn(), &run.run_id).unwrap();
+        let tip = gate(&mut store, &run, "true", &dir.path().join("logs")).tip_sha;
+        let closed = close_run_with(
+            store.conn(),
+            &Git::new("git"),
+            &run,
+            None,
+            &guards(&tip, PrCheck::Merged(3), None),
+        )
+        .unwrap();
+        assert!(
+            !closed.notes.iter().any(|n| n.contains("local only")),
+            "{:?}",
+            closed.notes
+        );
+    }
+
+    #[test]
+    fn fu_a32_close_of_a_run_with_no_landed_commits_needs_no_gate() {
+        let (_dir, store, run) = world();
+        let root = Path::new(&run.project_root);
+        git(root, &["branch", "-f", "fleet/r1", "main"]);
+        let tip = git(root, &["rev-parse", "fleet/r1"]);
+        let na = PrCheck::NotApplicable("the run has no remote".into());
+        let closed = close_run_with(
+            store.conn(),
+            &Git::new("git"),
+            &run,
+            None,
+            &guards(&tip, na, None),
+        )
+        .unwrap();
+        assert_eq!(closed.status, "done");
+        assert_eq!(
+            closed.notes[0],
+            format!("NOTE: no commits landed on fleet/r1 beyond main (tip {tip}), so the run gate is not applicable.")
         );
     }
 

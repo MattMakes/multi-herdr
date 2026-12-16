@@ -431,6 +431,10 @@ pub struct NewRunArgs {
     /// exists.
     #[arg(long)]
     remote: Option<String>,
+    /// Keep the run local: no push and no PR, even when `origin` exists.
+    /// The `pr` finish step is dropped from the profile.
+    #[arg(long, conflicts_with = "remote")]
+    no_push: bool,
     /// The finish steps, comma-separated. Overrides `--verify`.
     #[arg(long, value_delimiter = ',')]
     steps: Vec<String>,
@@ -2156,10 +2160,10 @@ fn new_run_cmd(
     a: NewRunArgs,
 ) -> Result<ExitCode> {
     let env = std::env::var(VERIFY_ENV).ok();
-    let steps = run_steps(&a.steps, a.verify, env.as_deref())?;
+    let steps = local_steps(run_steps(&a.steps, a.verify, env.as_deref())?, &a)?;
     let git = Git::new(&ctx.bins.harness.git);
     let is_repo = git.main_root(root).is_some();
-    let (run_branch, base, remote) = default_branches(&git, root, is_repo, &a);
+    let (run_branch, base, remote) = default_branches(&git, root, is_repo, &a)?;
     runs::refuse_opaque_id(&a.slug)?;
     runs::refuse_opaque_id(&run_branch)?;
     let workspace_id = super::sessionscmd::caller_workspace(ctx);
@@ -2227,17 +2231,36 @@ fn parse_steps(steps: &[String]) -> Result<Vec<StepName>> {
         .collect()
 }
 
+fn local_steps(steps: Vec<StepName>, a: &NewRunArgs) -> Result<Vec<StepName>> {
+    if !a.no_push {
+        return Ok(steps);
+    }
+    if parse_steps(&a.steps)?.contains(&StepName::Pr) {
+        bail!("a --no-push run opens no PR, so --steps cannot name pr. Remove pr from --steps");
+    }
+    Ok(steps.into_iter().filter(|s| *s != StepName::Pr).collect())
+}
+
 fn default_branches(
     git: &Git,
     root: &Path,
     is_repo: bool,
     a: &NewRunArgs,
-) -> (String, Option<String>, Option<String>) {
+) -> Result<(String, Option<String>, Option<String>)> {
     let run_branch = (a.branch.clone()).unwrap_or_else(|| format!("fleet/{}", a.slug));
     let base = (a.base.clone()).or_else(|| is_repo.then(|| git.current_branch(root)).flatten());
-    let remote = (a.remote.clone())
-        .or_else(|| (is_repo && git.has_remote(root, "origin")).then(|| "origin".to_string()));
-    (run_branch, base, remote)
+    if let Some(x) = a.remote.as_deref().filter(|x| !git.has_remote(root, x)) {
+        bail!(
+            "--remote {x} is not a configured git remote of {}. --remote takes a remote name, not a path or a URL. Add the remote with git remote add <name> <url>, then pass --remote <name>",
+            root.display()
+        );
+    }
+    let remote = match a.no_push {
+        true => None,
+        false => (a.remote.clone())
+            .or_else(|| (is_repo && git.has_remote(root, "origin")).then(|| "origin".to_string())),
+    };
+    Ok((run_branch, base, remote))
 }
 
 fn stack_check_hint(root: &Path) -> Option<String> {
@@ -4384,6 +4407,112 @@ mod tests {
         assert_eq!(slugs, ["plan"]);
         let (other, mut store) = task_world(dir.path(), &root, Some("w8"));
         super::new_run_cmd(&other, &mut store, &root, new_run_args("next")).unwrap();
+    }
+
+    fn parsed_run_args(argv: &[&str]) -> Result<super::NewRunArgs, clap::Error> {
+        #[derive(clap::Parser)]
+        struct P {
+            #[command(flatten)]
+            a: super::NewRunArgs,
+        }
+        <P as clap::Parser>::try_parse_from(argv).map(|p| p.a)
+    }
+
+    fn repo_with_origin(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = git_project(dir);
+        let bare = dir.join("origin.git");
+        git_in(dir, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+        git_in(&root, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        (root, bare)
+    }
+
+    fn new_run_in(dir: &Path, root: &Path, ws: &str, argv: &[&str]) -> anyhow::Result<Run> {
+        let (ctx, mut store) = task_world(dir, root, Some(ws));
+        let mut full = vec!["run-new"];
+        full.extend_from_slice(argv);
+        super::new_run_cmd(&ctx, &mut store, root, parsed_run_args(&full).unwrap())?;
+        Ok(runs::of_project(store.conn(), root)?
+            .into_iter()
+            .find(|r| r.slug == argv[0])
+            .unwrap())
+    }
+
+    #[test]
+    fn fu_a08_no_push_stores_no_remote_drops_pr_and_pushes_nothing() {
+        use horch_core::taskledger::model::{StepName, VerifyProfile};
+        let dir = tempfile::tempdir().unwrap();
+        let (root, bare) = repo_with_origin(dir.path());
+        for (n, p) in ["full", "light", "minimal"].into_iter().enumerate() {
+            let slug = format!("local-{p}");
+            let ws = format!("w{n}");
+            let run =
+                new_run_in(dir.path(), &root, &ws, &[&slug, "--no-push", "--verify", p]).unwrap();
+            assert_eq!(run.remote, None, "{p}");
+            let want: Vec<StepName> = p
+                .parse::<VerifyProfile>()
+                .unwrap()
+                .steps()
+                .into_iter()
+                .filter(|s| *s != StepName::Pr)
+                .collect();
+            assert_eq!(run.steps().unwrap(), want, "{p}");
+        }
+        assert_eq!(git_in(&bare, &["for-each-ref"]), "");
+    }
+
+    #[test]
+    fn fu_a08_no_push_conflicts_with_remote_and_refuses_pr_in_steps() {
+        let err = parsed_run_args(&["run-new", "r", "--no-push", "--remote", "origin"])
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+        let dir = tempfile::tempdir().unwrap();
+        let (root, _bare) = repo_with_origin(dir.path());
+        let err = new_run_in(
+            dir.path(),
+            &root,
+            "w1",
+            &["r", "--no-push", "--steps", "check,land,pr"],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("--no-push"), "{err}");
+        assert!(err.contains("pr"), "{err}");
+        assert!(
+            runs::of_project(task_world(dir.path(), &root, None).1.conn(), &root)
+                .unwrap()
+                .is_empty()
+        );
+        let run = new_run_in(
+            dir.path(),
+            &root,
+            "w1",
+            &["r", "--no-push", "--steps", "check,land"],
+        )
+        .unwrap();
+        assert_eq!(run.finish_steps, ["check", "land"]);
+    }
+
+    #[test]
+    fn fu_a09_run_new_refuses_a_remote_that_is_not_configured() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, bare) = repo_with_origin(dir.path());
+        for (n, x) in [
+            bare.to_str().unwrap(),
+            "https://example.com/x.git",
+            "upstream",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let err = new_run_in(dir.path(), &root, &format!("w{n}"), &["r", "--remote", x])
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("git remote add <name> <url>"), "{x}: {err}");
+            assert!(err.contains(x), "{x}: {err}");
+        }
+        let run = new_run_in(dir.path(), &root, "w9", &["r", "--remote", "origin"]).unwrap();
+        assert_eq!(run.remote.as_deref(), Some("origin"));
     }
 
     #[test]

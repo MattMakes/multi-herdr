@@ -165,7 +165,7 @@ fn assert_fresh_run(w: &World) {
     w.ok(&["ledger", "run", "new", "r1", "--steps", "check,land"]);
     assert_eq!(
         w.ok(&["ledger", "status"]),
-        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
+        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nRemote: none (local only).\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
     );
     assert_eq!(
         w.ok(&["ledger", "plan-workers"]),
