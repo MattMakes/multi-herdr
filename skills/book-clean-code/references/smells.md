@@ -5,7 +5,7 @@ give the fix that targets it.
 
 | Group | Smell | Fix |
 |-------|-------|-----|
-| Comments | A comment, or commented-out code | Say it with a name, a type, a test or an ADR, then delete the comment. Version control keeps old code. |
+| Comments | Commented-out code, or a comment that no program reads | Say it with a name, a type, a test or an ADR, then delete the comment. Version control keeps old code. A comment that a program reads stays: a shebang, a lint or type-checker directive, a `SAFETY:` note, a licence header, `--help` text. A project that requires public API docs keeps them. |
 | Build and test | Building or testing needs more than 1 command | Wrap the steps in 1 script or task. |
 | Functions | Flag arguments, output arguments, dead functions | See `functions.md`. Delete what nothing calls. |
 | General | The same decision made in 2 places | Remove the repeat. Code that looks the same but changes for different reasons stays apart. |

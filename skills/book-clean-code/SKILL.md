@@ -69,7 +69,7 @@ Ask each question. Every "no" gives the action next to it.
 | Does each function name tell you what it does, without reading the body? | Rename it to state its intent (`naming.md`). |
 | Does each function do 1 job at 1 level of abstraction? | Extract a piece that has 1 job you can name (`functions.md`). |
 | Does the file read from the top, headline first and details below? | Move each caller above the functions it calls (`functions.md`). |
-| Is the code free of comments and commented-out blocks? | Say it with a name, a type, a test or an ADR, then delete the comment. |
+| Is the code free of commented-out blocks and of comments that no program reads? | Say it with a name, a type, a test or an ADR, then delete the comment. |
 | Does error handling sit apart from the main logic? | Move the handling to the place that can act on the error (`error-handling.md`). |
 | Does each class have 1 reason to change? | Split it along its separate jobs (`functions.md`). |
 | Does each test fail on a fault that you can name? | Rewrite or delete it (`testing.md`). |
