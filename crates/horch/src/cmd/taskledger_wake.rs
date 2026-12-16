@@ -389,18 +389,7 @@ pub fn nudge_startable(ctx: &RuntimeContext, store: &Store, run: &Run) {
 }
 
 fn startable_wake(conn: &Connection, run: &Run) -> anyhow::Result<Option<Wake>> {
-    let Some((ready, advice)) = spawn_advice(conn, run) else {
-        return Ok(None);
-    };
-    let board = outbox::board(conn, &run.run_id, true)?;
-    Ok(Some(
-        Wake::new(
-            OutboxEvent::Startable,
-            ready,
-            tagged(&format!("NOTE: {advice}")),
-        )
-        .on_board(board),
-    ))
+    watchdog::startable_nudge(conn, run, &util::now())
 }
 
 fn spawn_advice(conn: &Connection, run: &Run) -> Option<(String, String)> {
@@ -506,7 +495,7 @@ fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
 
 fn held_wake(conn: &Connection, task: &tasks::Task) -> Option<Wake> {
     let held = task.held_reason.as_deref()?;
-    if task.is_parked() {
+    if task.is_parked() || task.is_operator_hold() {
         return None;
     }
     let ends = tasks::attempt_ends(conn, task).unwrap_or_default();
@@ -937,5 +926,59 @@ mod trf_21_tests {
             event_of("NOTE: w on T-1 shows no progress"),
             OutboxEvent::Held
         );
+    }
+
+    fn add(store: &mut Store, run: &Run, name: &str, after: &[&str]) -> tasks::Task {
+        let mut t = NewTask::work(name, &format!("{name}.md"), "dev");
+        t.blocked_by = after.iter().map(|a| a.to_string()).collect();
+        store
+            .immediate(|tx| {
+                tasks::add(
+                    tx,
+                    run,
+                    &t,
+                    horch_core::taskledger::model::Actor::Orchestrator,
+                )
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn fu_a07_a_task_that_ends_outside_the_ready_set_does_not_refire_tasks_can_start() {
+        let (_dir, ctx, mut store, run) = world();
+        add(&mut store, &run, "a", &[]);
+        let other = add(&mut store, &run, "b", &["T-1"]);
+        nudge_startable(&ctx, &store, &run);
+        store
+            .immediate(|tx| tasks::cancel(tx, &other, "not needed"))
+            .unwrap();
+        nudge_startable(&ctx, &store, &run);
+        let texts = |store: &Store| -> Vec<String> {
+            rows(store, &run)
+                .into_iter()
+                .map(|(text, _)| text)
+                .collect()
+        };
+        assert_eq!(
+            texts(&store),
+            ["[horch] NOTE: Tasks can start: T-1. Spawn: dev x1."]
+        );
+        add(&mut store, &run, "c", &[]);
+        nudge_startable(&ctx, &store, &run);
+        assert_eq!(texts(&store).len(), 2, "the ready set changed");
+    }
+
+    #[test]
+    fn fu_a04_an_operator_hold_gets_no_held_question() {
+        let (_dir, _ctx, mut store, run) = world();
+        let t = add(&mut store, &run, "a", &[]);
+        let held = store.immediate(|tx| tasks::hold(tx, &t, "wait")).unwrap();
+        assert_eq!(held_wake(store.conn(), &held), None);
+        store
+            .conn()
+            .execute("UPDATE tasks SET held_reason = '2 attempts failed'", [])
+            .unwrap();
+        let attempt = tasks::get(store.conn(), &t.task_id).unwrap();
+        assert!(held_wake(store.conn(), &attempt).is_some());
     }
 }

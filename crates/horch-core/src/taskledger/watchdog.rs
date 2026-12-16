@@ -5,7 +5,7 @@ use serde::Serialize;
 use super::idle_nudge;
 use super::model::{EventKind, OutboxEvent, ProgressSource, RunStatus, Verdict};
 use super::orchestrator_heartbeat::{self, Lists};
-use super::outbox::{self, Wake};
+use super::outbox::Wake;
 use super::runs::Run;
 use super::sql_words::{self, word};
 use super::store::{optional, Store};
@@ -1050,6 +1050,7 @@ mod tests {
 
     use super::*;
     use crate::taskledger::model::Actor;
+    use crate::taskledger::outbox;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::{self, NewTask};
     use crate::taskledger::workers::NewWorker;
@@ -1911,7 +1912,10 @@ mod reconcile_tests {
         let t0 = crate::clock::now();
         let nudge = |s: &Store, secs| startable_nudge(s.conn(), &run, &at(&t0, secs)).unwrap();
         let first = nudge(&s, 0).expect("T-1 can start");
-        assert_eq!(first.text, "[horch] NOTE: Tasks can start: T-1. Spawn: dev x1.");
+        assert_eq!(
+            first.text,
+            "[horch] NOTE: Tasks can start: T-1. Spawn: dev x1."
+        );
         assert!(write(&mut s, &run, &first).is_some());
         let other = s
             .immediate(|tx| {
