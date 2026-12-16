@@ -110,6 +110,19 @@ impl Task {
                 .is_some_and(|r| r.starts_with(HeldReason::OPERATOR_PREFIX))
     }
 
+    pub fn gate_question(&self) -> Option<&str> {
+        if self.status != TaskStatus::Queued.as_str() {
+            return None;
+        }
+        self.held_reason
+            .as_deref()
+            .and_then(|r| r.strip_prefix(HeldReason::GATE_PREFIX))
+    }
+
+    pub fn is_gate_hold(&self) -> bool {
+        self.gate_question().is_some()
+    }
+
     pub(crate) fn from_row(r: &Row<'_>) -> rusqlite::Result<Task> {
         Ok(Task {
             task_id: r.get("task_id")?,
@@ -177,6 +190,7 @@ pub struct NewTask {
     pub check_none: bool,
     pub skills: Vec<String>,
     pub category: Option<Category>,
+    pub gate: Option<String>,
 }
 
 impl NewTask {
@@ -205,6 +219,7 @@ impl NewTask {
             check_none: false,
             skills: Vec::new(),
             category: None,
+            gate: None,
         }
     }
 }
@@ -517,9 +532,10 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
         "INSERT INTO tasks (task_id, run_id, seq, title, task_file, issue_url, spec_ref,
             primary_persona, fallback_persona, claimable_by, phase, parallel, priority, wave,
             worktree_mode, land_check, kind, parent_task_id, status, origin, created_at, updated_at,
-            work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, category)
+            work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, category,
+            held_reason)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
         params![
             id,
             run.run_id,
@@ -548,6 +564,9 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             new.check_none as i64,
             util::json_list(&new.skills),
             new.category.map(Category::as_str),
+            new.gate
+                .as_deref()
+                .map(|q| format!("{}{q}", HeldReason::GATE_PREFIX)),
         ],
     )?;
     for (paths, mode) in [

@@ -203,6 +203,12 @@ impl Counts {
 }
 
 fn task_wait(t: &Task, waits: &[(Task, tasks::Wait)]) -> Option<String> {
+    if let Some(question) = t.gate_question() {
+        return Some(format!(
+            "waits at an operator gate: {question}. Open it with horch ledger requeue {} \"<reason>\"",
+            t.short()
+        ));
+    }
     match &t.held_reason {
         Some(r) if t.is_operator_hold() => Some(format!(
             "held by the operator: {}. Release it with horch ledger requeue {} \"<reason>\"",

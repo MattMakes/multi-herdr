@@ -1013,8 +1013,36 @@ pub fn attempt_held(conn: &Connection, run: &Run) -> Result<Vec<tasks::Task>> {
                 && t.held_reason.is_some()
                 && !t.is_parked()
                 && !t.is_operator_hold()
+                && !t.is_gate_hold()
         })
         .collect())
+}
+
+pub const GATE_READY: &str = "gate-ready";
+
+pub fn gate_wakes(conn: &Connection, run: &Run) -> Result<Vec<Wake>> {
+    let mut out = Vec::new();
+    for t in tasks::of_run(conn, &run.run_id)? {
+        let Some(question) = t.gate_question() else {
+            continue;
+        };
+        let done = super::model::TaskStatus::Done.as_str();
+        if tasks::blockers(conn, &t.task_id)?
+            .iter()
+            .any(|b| b.status != done)
+        {
+            continue;
+        }
+        let text = format!(
+            "[horch] QUESTION: {n} waits at an operator gate: {question}. Its blockers are done. Ask the operator, then open the gate with horch ledger requeue {n} \"<reason>\".",
+            n = t.short()
+        );
+        out.push(
+            Wake::new(OutboxEvent::Held, format!("gate:{}", t.task_id), text)
+                .on_board(GATE_READY.into()),
+        );
+    }
+    Ok(out)
 }
 
 pub fn held_state(t: &tasks::Task) -> String {

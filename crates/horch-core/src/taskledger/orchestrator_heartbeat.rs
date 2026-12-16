@@ -209,6 +209,7 @@ fn operator(conn: &Connection, run: &Run, tasks: &[Task], live: &[Worker]) -> Re
             t.status == TaskStatus::Queued.as_str()
                 && t.held_reason.is_some()
                 && !t.is_operator_hold()
+                && !t.is_gate_hold()
         })
         .map(|t| format!("{} held", t.short()))
         .collect();

@@ -2548,6 +2548,7 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
         work_kind: facts.kind,
         review_mode,
         ticket_snapshot: None,
+        gate: None,
     }
 }
 
@@ -2822,6 +2823,7 @@ fn add_map(
         added.len(),
         path.display()
     ));
+    super::taskledger_wake::gate_ready_wake(ctx, store, &run);
     Ok(ExitCode::SUCCESS)
 }
 

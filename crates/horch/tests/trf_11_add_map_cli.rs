@@ -401,3 +401,71 @@ fn fu_b04_a_ticket_without_a_category_is_general_with_a_warning() {
         serde_json::from_str(&w.ok(&["ledger", "show", "T-1", "--json"])).unwrap();
     assert_eq!(show["task"]["category"], "general");
 }
+
+const GATED_MAP: &str = "# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n| 01 | [A](a.md) | | operator: Ship it? |\n| 02 | [B](b.md) | 01 | operator: Go on? |\n";
+
+fn gate_questions(w: &World, task: &str) -> usize {
+    let needle = format!("QUESTION: {task} waits at an operator gate");
+    w.ok(&["ledger", "events"])
+        .lines()
+        .filter(|l| l.contains(&needle))
+        .count()
+}
+
+fn gated_world() -> World {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    w.write("a.md", &c1("A", FIELDS));
+    w.write("b.md", &c1("B", &FIELDS.replace("src/a.rs", "src/b.rs")));
+    w.write("MAP.md", GATED_MAP);
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    w
+}
+
+#[test]
+fn fu_c11_add_map_queues_a_gate_row_held_at_its_gate() {
+    let w = gated_world();
+    let show: serde_json::Value =
+        serde_json::from_str(&w.ok(&["ledger", "show", "T-1", "--json"])).unwrap();
+    assert_eq!(show["task"]["status"], "queued");
+    assert_eq!(show["task"]["held_reason"], "gate: Ship it?");
+    let o = w.run(&["ledger", "status"]);
+    assert_eq!(o.code, 1, "a gate keeps the run unsettled: {}", o.out);
+    assert!(
+        o.out.contains(
+            "waits at an operator gate: Ship it?. Open it with horch ledger requeue T-1 \"<reason>\""
+        ),
+        "{}",
+        o.out
+    );
+    let close = w.run(&["ledger", "run", "close"]);
+    assert_ne!(close.code, 0, "{}", close.out);
+}
+
+#[test]
+fn fu_c12_add_map_asks_a_phase_01_gate_once_and_a_blocked_gate_stays_silent() {
+    let w = gated_world();
+    assert_eq!(gate_questions(&w, "T-1"), 1);
+    assert_eq!(gate_questions(&w, "T-2"), 0);
+    w.ok(&["ledger", "add-map", "--again", "tickets/MAP.md"]);
+    assert_eq!(
+        gate_questions(&w, "T-1"),
+        1,
+        "the T-1 question is not repeated"
+    );
+}
+
+#[test]
+fn fu_c12_requeue_opens_the_gate() {
+    let w = gated_world();
+    let out = w.ok(&["ledger", "requeue", "T-1", "operator said yes"]);
+    assert!(out.contains("T-1 is queued again."), "{out}");
+    let show: serde_json::Value =
+        serde_json::from_str(&w.ok(&["ledger", "show", "T-1", "--json"])).unwrap();
+    assert_eq!(show["task"]["held_reason"], serde_json::Value::Null);
+    let events = w.ok(&["ledger", "events"]);
+    assert!(
+        events.contains("NOTE: Tasks can start: T-1."),
+        "the open gate nudges the orchestrator: {events}"
+    );
+}

@@ -179,7 +179,21 @@ fn settled_wake(conn: &Connection, run: &Run) -> anyhow::Result<Option<Wake>> {
     ))
 }
 
+pub fn gate_ready_wake(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    let wakes = match watchdog::gate_wakes(store.conn(), run) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("horch ledger: the gate check failed: {e:#}");
+            return;
+        }
+    };
+    for wake in wakes {
+        wake_as(ctx, store, run, |_| Ok(Some(wake)));
+    }
+}
+
 pub fn after_done(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    gate_ready_wake(ctx, store, run);
     if wake_as(ctx, store, run, |tx| settled_wake(tx, run)) != Written::Nothing {
         return;
     }
@@ -495,7 +509,7 @@ fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
 
 fn held_wake(conn: &Connection, task: &tasks::Task) -> Option<Wake> {
     let held = task.held_reason.as_deref()?;
-    if task.is_parked() || task.is_operator_hold() {
+    if task.is_parked() || task.is_operator_hold() || task.is_gate_hold() {
         return None;
     }
     let ends = tasks::attempt_ends(conn, task).unwrap_or_default();
@@ -876,6 +890,47 @@ mod trf_21_tests {
         after_done(&ctx, &store, &run);
         after_done(&ctx, &store, &run);
         assert_eq!(settled(&store), 2);
+    }
+
+    #[test]
+    fn fu_c12_after_done_asks_the_gate_question_once_when_its_blocker_is_done() {
+        let (_dir, ctx, mut store, run) = world();
+        let questions = |store: &Store| {
+            rows(store, &run)
+                .into_iter()
+                .filter(|(t, _)| t.contains("QUESTION: T-2 waits at an operator gate: Go?"))
+                .count()
+        };
+        let blocker = store
+            .immediate(|tx| {
+                let a = tasks::add(
+                    tx,
+                    &run,
+                    &NewTask::work("a", "tickets/a.md", "dev"),
+                    Actor::Orchestrator,
+                )?;
+                let mut gated = NewTask::work("b", "tickets/b.md", "dev");
+                gated.blocked_by = vec![a.short()];
+                gated.gate = Some("Go?".into());
+                tasks::add(tx, &run, &gated, Actor::Orchestrator)?;
+                Ok(a)
+            })
+            .unwrap();
+        after_done(&ctx, &store, &run);
+        assert_eq!(questions(&store), 0, "the blocker is not done");
+        store
+            .conn()
+            .execute(
+                "UPDATE tasks SET status = 'done' WHERE task_id = ?1",
+                [&blocker.task_id],
+            )
+            .unwrap();
+        after_done(&ctx, &store, &run);
+        after_done(&ctx, &store, &run);
+        assert_eq!(questions(&store), 1);
+        assert!(rows(&store, &run)
+            .iter()
+            .all(|(t, _)| !t.contains("All tasks are done")));
     }
 
     #[test]

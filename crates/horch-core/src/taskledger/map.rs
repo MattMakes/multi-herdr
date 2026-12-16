@@ -577,6 +577,7 @@ struct Columns {
     issue: Option<usize>,
     persona: Option<usize>,
     parallel: Option<usize>,
+    gate: Option<usize>,
 }
 
 fn columns(header: &[String]) -> Option<Columns> {
@@ -589,7 +590,18 @@ fn columns(header: &[String]) -> Option<Columns> {
         issue: col("issue"),
         persona: col("persona"),
         parallel: col("parallel"),
+        gate: col("gate"),
     })
+}
+
+fn gate_question(cell: &str) -> Option<String> {
+    let text = plain(cell);
+    let question = match text.get(..9) {
+        Some(head) if head.eq_ignore_ascii_case("operator:") => &text[9..],
+        _ => text.as_str(),
+    };
+    let question = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!question.is_empty() && !question.eq_ignore_ascii_case("none")).then_some(question)
 }
 
 struct RowContext<'a> {
@@ -758,6 +770,7 @@ fn map_item(
         check_none: facts.check_none,
         skills: facts.skills.clone(),
         category: Some(category),
+        gate: gate_question(&cell(row.cells, cols.gate)),
     };
     let blockers = blocker_tokens(&cell(row.cells, cols.blocked));
     let item = MapItem {

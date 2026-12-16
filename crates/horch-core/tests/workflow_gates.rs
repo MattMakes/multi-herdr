@@ -1,0 +1,214 @@
+use std::path::Path;
+
+use horch_core::skills::SkillCatalog;
+use horch_core::taskledger::map;
+use horch_core::taskledger::model::{Actor, OutboxEvent};
+use horch_core::taskledger::orchestrator_heartbeat::Lists;
+use horch_core::taskledger::outbox::{self, Wake};
+use horch_core::taskledger::runs::{self, NewRun, Run};
+use horch_core::taskledger::status;
+use horch_core::taskledger::tasks::{self, NewTask, Task};
+use horch_core::taskledger::watchdog;
+use horch_core::taskledger::Store;
+
+const FIELDS: &str = "<!-- horch-ticket: 1 -->\n**Persona:** primary `dev` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`";
+
+fn ledger() -> (tempfile::TempDir, Store, Run) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+    let run = store
+        .immediate(|tx| {
+            runs::create(
+                tx,
+                Path::new("/repo"),
+                &NewRun {
+                    slug: "r1".into(),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    (dir, store, run)
+}
+
+fn write_map(dir: &Path, rows: &str) -> map::Map {
+    for name in ["a", "b"] {
+        std::fs::write(
+            dir.join(format!("{name}.md")),
+            format!("# 01: {name}\n\n{FIELDS}\n"),
+        )
+        .unwrap();
+    }
+    let path = dir.join("MAP.md");
+    std::fs::write(
+        &path,
+        format!("# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n{rows}"),
+    )
+    .unwrap();
+    map::read(&path, dir, &SkillCatalog::bundled().unwrap()).unwrap()
+}
+
+fn add_map(store: &mut Store, run: &Run, parsed: map::Map) -> Vec<Task> {
+    let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
+    store
+        .immediate(|tx| tasks::add_many(tx, run, &items, Actor::Orchestrator))
+        .unwrap()
+}
+
+fn gated_world(rows: &str) -> (tempfile::TempDir, Store, Run, Vec<Task>) {
+    let (dir, mut store, run) = ledger();
+    let parsed = write_map(dir.path(), rows);
+    let added = add_map(&mut store, &run, parsed);
+    (dir, store, run, added)
+}
+
+fn task(store: &Store, run: &Run, name: &str) -> Task {
+    tasks::resolve(store.conn(), &run.run_id, name).unwrap()
+}
+
+fn mark_done(store: &Store, run: &Run, name: &str) {
+    let t = task(store, run, name);
+    store
+        .conn()
+        .execute(
+            "UPDATE tasks SET status = 'done' WHERE task_id = ?1",
+            [&t.task_id],
+        )
+        .unwrap();
+}
+
+fn send_gate_wakes(store: &Store, run: &Run) -> usize {
+    let wakes = watchdog::gate_wakes(store.conn(), run).unwrap();
+    let mut written = 0;
+    for wake in wakes {
+        let sent = outbox::write_now(store, &run.run_id, |_| Ok(Some(wake)));
+        if matches!(sent.unwrap(), outbox::Written::New(_)) {
+            written += 1;
+        }
+    }
+    written
+}
+
+fn gate_rows(store: &Store, run: &Run) -> Vec<String> {
+    let mut stmt = store
+        .conn()
+        .prepare("SELECT text FROM outbox WHERE run_id = ?1 AND key LIKE ?2 ORDER BY rowid")
+        .unwrap();
+    stmt.query_map(
+        [run.run_id.as_str(), &format!("{}:held:gate:%", run.run_id)],
+        |r| r.get(0),
+    )
+    .unwrap()
+    .collect::<rusqlite::Result<Vec<String>>>()
+    .unwrap()
+}
+
+#[test]
+fn fu_c11_a_gate_cell_queues_the_task_held_at_the_gate() {
+    let (_dir, store, run, _) = gated_world(
+        "| 01 | [A](a.md) | | none |\n| 02 | [B](b.md) | 01 | Operator:  Ship the \t beta? |\n",
+    );
+    let a = task(&store, &run, "T-1");
+    let b = task(&store, &run, "T-2");
+    assert_eq!(a.held_reason, None);
+    assert!(!a.is_gate_hold());
+    assert_eq!(b.status, "queued");
+    assert_eq!(b.held_reason.as_deref(), Some("gate: Ship the beta?"));
+    assert!(b.is_gate_hold() && !b.is_operator_hold() && !b.is_parked());
+}
+
+#[test]
+fn fu_c11_a_blank_gate_cell_queues_an_open_task() {
+    let (_dir, store, run, _) = gated_world("| 01 | [A](a.md) | | |\n");
+    assert_eq!(task(&store, &run, "T-1").held_reason, None);
+}
+
+#[test]
+fn fu_c12_a_gate_hold_never_starts_and_keeps_the_run_unsettled() {
+    let (_dir, store, run, _) = gated_world("| 01 | [A](a.md) | | operator: Go? |\n");
+    let conn = store.conn();
+    assert!(tasks::startable(conn, &run.run_id).unwrap().is_empty());
+    assert!(tasks::plan_workers(conn, &run.run_id)
+        .unwrap()
+        .iter()
+        .all(|p| p.spawn == 0));
+    assert!(watchdog::attempt_held(conn, &run).unwrap().is_empty());
+    let lists = Lists::read(conn, &run, "2026-12-15T00:00:00Z", &|_| None).unwrap();
+    assert!(
+        lists.startable.is_empty() && lists.operator.is_empty(),
+        "{lists:?}"
+    );
+    assert!(!status::unsettled(conn, &run.run_id).unwrap().is_empty());
+}
+
+#[test]
+fn fu_c12_status_keeps_queued_and_names_the_gate_and_the_release() {
+    let (_dir, store, run, _) = gated_world("| 01 | [A](a.md) | | operator: Go? |\n");
+    let report = status::report(store.conn(), &run).unwrap();
+    let line = &report.tasks[0];
+    assert_eq!(line.task.status, "queued");
+    assert_eq!(
+        line.waits.as_deref(),
+        Some("waits at an operator gate: Go?. Open it with horch ledger requeue T-1 \"<reason>\"")
+    );
+    assert!(!report.complete);
+}
+
+#[test]
+fn fu_c12_a_blocked_gate_stays_silent() {
+    let (_dir, store, run, _) =
+        gated_world("| 01 | [A](a.md) | | |\n| 02 | [B](b.md) | 01 | operator: Go? |\n");
+    assert!(watchdog::gate_wakes(store.conn(), &run).unwrap().is_empty());
+    assert_eq!(send_gate_wakes(&store, &run), 0);
+}
+
+#[test]
+fn fu_c12_blocker_done_fires_exactly_one_gate_question() {
+    let (_dir, store, run, _) =
+        gated_world("| 01 | [A](a.md) | | |\n| 02 | [B](b.md) | 01 | operator: Go? |\n");
+    mark_done(&store, &run, "T-1");
+    let b = task(&store, &run, "T-2");
+    let wakes = watchdog::gate_wakes(store.conn(), &run).unwrap();
+    assert_eq!(
+        wakes,
+        vec![Wake::new(
+            OutboxEvent::Held,
+            format!("gate:{}", b.task_id),
+            "[horch] QUESTION: T-2 waits at an operator gate: Go?. Its blockers are done. Ask the operator, then open the gate with horch ledger requeue T-2 \"<reason>\".",
+        )
+        .on_board("gate-ready".into())]
+    );
+    assert_eq!(send_gate_wakes(&store, &run), 1);
+    assert_eq!(send_gate_wakes(&store, &run), 0);
+    assert_eq!(gate_rows(&store, &run).len(), 1);
+}
+
+#[test]
+fn fu_c12_a_phase_01_gate_fires_once_after_add_map() {
+    let (_dir, store, run, _) = gated_world("| 01 | [A](a.md) | | operator: Go? |\n");
+    assert_eq!(send_gate_wakes(&store, &run), 1);
+    assert_eq!(send_gate_wakes(&store, &run), 0);
+    let rows = gate_rows(&store, &run);
+    assert!(
+        rows[0].contains("Go?") && rows[0].contains("horch ledger requeue T-1 \"<reason>\""),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn fu_c12_requeue_opens_the_gate() {
+    let (_dir, mut store, run, _) = gated_world("| 01 | [A](a.md) | | operator: Go? |\n");
+    let t = task(&store, &run, "T-1");
+    let opened = store
+        .immediate(|tx| tasks::requeue_by_operator(tx, &t, "operator said yes"))
+        .unwrap();
+    assert_eq!(opened.held_reason, None);
+    assert_eq!(opened.status, "queued");
+    let ready: Vec<String> = tasks::startable(store.conn(), &run.run_id)
+        .unwrap()
+        .iter()
+        .map(Task::short)
+        .collect();
+    assert_eq!(ready, ["T-1"]);
+    assert!(watchdog::gate_wakes(store.conn(), &run).unwrap().is_empty());
+}

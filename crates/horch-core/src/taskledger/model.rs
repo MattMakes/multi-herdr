@@ -87,6 +87,7 @@ ledger_enum!(
 
 impl HeldReason {
     pub const OPERATOR_PREFIX: &'static str = "operator: ";
+    pub const GATE_PREFIX: &'static str = "gate: ";
 }
 
 ledger_enum!(
