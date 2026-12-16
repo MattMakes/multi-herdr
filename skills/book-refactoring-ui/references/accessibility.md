@@ -39,23 +39,39 @@ Apply each one that the screen touches.
 
 ## Keyboard
 
-| Key | Action |
-|-----|--------|
-| Tab / Shift+Tab | Move focus forward / back |
-| Enter, Space | Trigger the focused control |
-| Arrow keys | Step between parts of one widget (tabs, menus, grids) |
-| Escape | Close the dialog, menu or popover |
+Tab and Shift+Tab move between controls. Keys inside a control depend on the
+widget:
 
-Every feature must work with the keyboard alone.
+| Widget | Keys |
+|--------|------|
+| Button | Enter or Space activates |
+| Link | Enter follows |
+| Checkbox | Space toggles |
+| Radio group | Arrows move and select |
+| Tabs | Left and Right arrows move, Home and End jump to the ends |
+| Menu button | Enter, Space or Down opens. Arrows move, Escape closes |
+| Grid | Arrows move by cell |
+| Dialog, popover | Escape closes |
+
+Prefer native elements, which bring their keys with them. Every feature must
+work with the keyboard alone.
 
 ## Focus handling
 
-- Dialog opens: put focus on its earliest focusable element. Trap Tab within
-  the dialog. Only Escape or the X button releases it. On close, send focus
-  back to whatever launched the dialog.
+- Modal dialog opens: move focus inside it and keep Tab within it. Choose the
+  starting point by content:
+  - A form: the first field.
+  - A short notice: the main action.
+  - Long or structured text: a heading or the top of the body
+    (`tabindex="-1"`), so reading starts at the beginning.
+  - A destructive confirmation: Cancel, or the other least harmful choice.
+- Escape, the close button and Cancel all dismiss. A click on the backdrop
+  may also dismiss when nothing typed or chosen would be lost.
+- On close, send focus back to whatever launched the dialog. If that control
+  is gone, send it to the nearest logical place.
 - Example: a "Delete album" dialog launched by a kebab menu button. Focus
-  starts on the dialog's earliest control, Tab cycles without leaving,
-  Escape dismisses the dialog, and the kebab button gets focus again.
+  starts on Cancel, Tab cycles without leaving, Escape or Cancel dismisses
+  it, and the kebab button gets focus again.
 - Error: move focus to the message, or to the earliest field that failed
   validation.
 - Freshly loaded content: move focus to its heading.
