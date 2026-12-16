@@ -113,7 +113,8 @@ fn first_link(path: &Path) -> Option<(PathBuf, PathBuf)> {
         }
         if let Ok(target) = std::fs::read_link(&prefix) {
             let base = prefix.parent().unwrap_or(Path::new("/"));
-            let resolved = base.join(target).join(rest.as_path());
+            let mut resolved = base.join(target);
+            resolved.extend(rest);
             return Some((prefix, resolved));
         }
     }
@@ -1337,6 +1338,18 @@ mod tests {
         let reads = tree.reads(crate::runtime::Backend::Herdr);
         assert_eq!(reads.links, vec![tree.at("bin/herdr")]);
         assert_eq!(reads.targets, vec![tree.at("cellar/herdr/bin/herdr")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_file_resolves_with_no_trailing_separator() {
+        let tree = HostTree::new();
+        let (link, resolved) = first_link(&tree.at("bin/herdr")).unwrap();
+        assert_eq!(link, tree.at("bin/herdr"));
+        assert_eq!(
+            resolved.as_os_str(),
+            tree.at("bin/../cellar/herdr/bin/herdr").as_os_str()
+        );
     }
 
     #[test]
