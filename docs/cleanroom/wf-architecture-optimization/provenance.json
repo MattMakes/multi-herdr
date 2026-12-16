@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-044940-7674b7",
+  "fetched_at": "2026-12-16T04:49:40+00:00",
+  "source": {
+    "kind": "local",
+    "name": "flows-2",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "f522ac1e40e94061a6dead56336a8e53b6cb3186e3db1962228bf47a7f2875d7",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "wf-architecture-optimization",
+      "renamed_from": null,
+      "sha256": "1f3043bee5d69c0fdb644c5daafd931cf37b676c91a6441aeb665ceabea48db6"
+    },
+    {
+      "name": "wf-design-code-architecture",
+      "renamed_from": null,
+      "sha256": "1e31fe483fccf3008df9af7bc27eac21a3d1b0ef2c6e5497bac1f0cbd1c8f40d"
+    }
+  ],
+  "gate2": "pass"
+}
