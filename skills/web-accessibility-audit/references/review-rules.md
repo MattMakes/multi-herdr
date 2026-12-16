@@ -121,7 +121,10 @@ For content that changes while focus stays put, take the first option that fits:
   - slides and zooms become cross-fades or no animation
   - parallax and autoplay stop
   - spinners and brief functional feedback may stay
-- Self-starting movement, blinking, scrolling or auto-refresh lasting over 5 seconds requires an on-screen control to pause or stop it (2.2.2).
+- 2.2.2 treats 2 kinds of content differently. Both apply only to content that starts by itself and shows in parallel with other content:
+  - Moving, blinking or scrolling content that lasts more than 5 seconds needs a control to pause, stop or hide it. Movement that ends within 5 seconds passes 2.2.2.
+  - Auto-updating information, such as a news feed, a price ticker or a refreshing count, needs a control to pause, stop or hide it, or to set how often it updates. The 5-second limit does not apply to it.
+  - Neither part applies when the movement or the update is essential to the activity, for example a loading animation shown while no interaction is possible. Neither part applies to content that is the only thing on the page.
 - Keep a toast that shows an error or holds a button until the visitor closes it.
 - A toast that times out stays at least 5 seconds, and its timer pauses on hover and on focus. The 5 seconds are this skill's default: WCAG sets no toast duration.
 
