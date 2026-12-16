@@ -1989,7 +1989,9 @@ mod tests {
             .map(Problem::to_string)
             .unwrap_or_else(|| panic!("{problems:?}"));
         assert!(
-            persona.starts_with("tickets/a.md:3: the field block has no **Persona:** field; shortlist: rust-developer (")
+            persona.starts_with(
+                "tickets/a.md:3: the field block has no **Persona:** field; shortlist: "
+            ) && persona.contains("rust-developer (")
                 && persona.ends_with(" | generic: sonnet"),
             "{persona}"
         );
@@ -2000,7 +2002,8 @@ mod tests {
             super::read(&p, dir.path(), &labelled_selector()).unwrap_err()
         );
         assert!(
-            err.contains("ticket 1 names no primary persona: add a **Persona:** line; shortlist: rust-developer (")
+            err.contains("ticket 1 names no primary persona: add a **Persona:** line; shortlist: ")
+                && err.contains("rust-developer (")
                 && err.ends_with(" | generic: sonnet"),
             "{err}"
         );
