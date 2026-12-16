@@ -123,21 +123,21 @@ scenes:
       - id: check-gate
         when: "the stage is 2 to 6"
         do: "Confirm that the stage 1 net it needs is on record; else set awaiting-evidence with a next-action row."
-        check: "the needed net is recorded, or the row reads awaiting-evidence with a named owner and due date"
+        check: "the needed net passes and is recorded, or the row reads awaiting-evidence with a named owner and due date and the method does not start"
         needs: [open-stage]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Stage order and gates}
       - id: apply-method
-        when: "the gate is open"
+        when: "the stage 1 net that the stage needs passes"
         do: "Follow the stage method of references/stages.md and put each listed decision to the requester with a recommendation."
         check: "each decision has a row in the tracker decision table"
-        needs: [open-stage]
+        needs: [open-stage, check-gate]
         source: {file: references/stages.md, section: Stage methods}
       - id: keep-or-revert
         when: "a speed change was made"
-        do: "Measure again with the baseline tool, log before and after, and recommend revert when the number did not improve."
-        check: "the PERFORMANCE.md change log has a keep or revert row for the change"
+        do: "Repeat the measurement with the baseline tool, workload and environment, log before, after and spread, and recommend keep only when the gain exceeds the spread and the other targets hold."
+        check: "the PERFORMANCE.md change log has a keep or revert row with before, after and spread"
         needs: [apply-method]
         optional: true
         report_skip_reason: true

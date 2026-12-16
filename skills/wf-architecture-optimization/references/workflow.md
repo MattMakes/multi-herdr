@@ -26,8 +26,8 @@
 | 02 | Audit drifted architectural boundaries | general | `staff-engineer`, `opus` | `architecture-review`, `book-clean-architecture` | `docs/ARCHITECTURE.md` | artifact | `{repo_check}` | 01 | operator: Confirm baseline measurements and pinned behavior before optimizing? | always |
 | 03 | Deepen modules on hot paths | general | `staff-engineer`, `opus` | `codebase-design`, `book-software-design-philosophy` | `docs/opt/03-modules.md` | scope | `{repo_check}` | 02 | | always |
 | 04 | Reshape hot-path code safely | general | `refactor-guru`, `opus` | `safe-swap`, `book-refactoring-patterns` | `docs/opt/04-hot-paths.md` | scope | `{repo_check}` | 03 | | always |
-| 05 | Eliminate top measured bottleneck | general | `staff-engineer`, `opus` | `system-design`, `perf-triage` | `docs/opt/05-bottleneck.md` | scope | `{repo_check}` | 01 | operator: Confirm target latency/throughput budget from baseline? | always |
-| 06 | Optimize data access and storage | backend | `database-dojo`, `opus` | `book-ddia-systems`, `perf-triage` | `docs/opt/06-data-layer.md` | scope | `{repo_check}` | 01 | | data layer appears in baseline profile |
+| 05 | Eliminate top measured bottleneck | general | `staff-engineer`, `opus` | `system-design`, `perf-triage` | `docs/opt/05-bottleneck.md` | scope | `{repo_check}` | 04 | operator: Confirm target latency/throughput budget from baseline? | always |
+| 06 | Optimize data access and storage | backend | `database-dojo`, `opus` | `book-ddia-systems`, `perf-triage` | `docs/opt/06-data-layer.md` | scope | `{repo_check}` | 05 | | data layer appears in baseline profile |
 | 07 | Preserve latency under failure | backend | `backend-developer`, `opus` | `book-release-it`, `service-observability` | `docs/RELIABILITY.md` | scope | `{repo_check}` | 05, 06 | | always |
 | 08 | Lock performance budgets and habits | general | `qa-engineer`, `sonnet` | `book-pragmatic-programmer`, `perf-triage` | `docs/opt/08-budgets.md` | scope | `{repo_check}` | 04, 07 | | always |
 
@@ -54,13 +54,13 @@
 - Done when: `docs/opt/04-hot-paths.md` records each refactoring and `{repo_check}` passes.
 
 ### 05: Eliminate top measured bottleneck
-- Purpose: Rank the hotspots by their share of measured time, bound each gain with Amdahl's law, and fix the largest with the cheapest fix that reaches the target.
-- Rule: Keep a change only when a new measurement with the baseline tool shows a gain; revert it otherwise.
+- Purpose: Rank the candidate fixes across the whole profile, data layer included, by the overall gain that Amdahl's law bounds, then by cost and uncertainty, and apply the top fix.
+- Rule: Keep a change only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every other target still holds; revert it otherwise.
 - Done when: `docs/opt/05-bottleneck.md` logs before and after values with a keep or revert verdict, and `{repo_check}` passes.
 
 ### 06: Optimize data access and storage
 - Purpose: Read real query plans and fix per-row queries, missing indexes, unbounded lists and read-then-write races.
-- Rule: Enable query statistics or slow logs off production, unless the operator approves production; weigh each index against its write cost.
+- Rule: Enable query statistics or slow logs off production, unless the operator approves production; use a plain EXPLAIN by default and time a write only on an approved disposable copy; weigh each index against its write cost.
 - Done when: `docs/opt/06-data-layer.md` records each query finding with its fix or a reason, and `{repo_check}` passes.
 
 ### 07: Preserve latency under failure
@@ -70,5 +70,5 @@
 
 ### 08: Lock performance budgets and habits
 - Purpose: Add 1 automated guard for each hot-path target, and record the debt allowance and the team conventions.
-- Rule: A CI check enforces each budget, or the file records why none exists.
+- Rule: A CI check that runs enforces each budget, or the file records an exception with a reason and an owner.
 - Done when: `docs/opt/08-budgets.md` lists each target with its guard or its reason, and `{repo_check}` passes.

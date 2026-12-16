@@ -18,8 +18,9 @@ when a fresh measurement shows that it helped.
 
 ## Fleet run
 
-`horch workflow plan wf-architecture-optimization` reads
-`references/workflow.md` and writes a `MAP.md` and 1 ticket per phase. The
+`horch workflow plan wf-architecture-optimization --out <dir>` reads
+`references/workflow.md` and writes a `MAP.md` and 1 ticket per phase into
+`<dir>`. Without `--out` it only prints the plan. The
 intake questions, the phase table and the phase briefs live in that file.
 
 ## Who decides
@@ -136,10 +137,12 @@ dependency direction, 3 module depth, 4 refactoring the hot path,
 
 ## Keep or revert
 
-After a speed change, measure again with the same tool used for the
-baseline. Log before and after in the `docs/PERFORMANCE.md` change log
-with a verdict of `keep` or `revert`. If the number did not get better,
-recommend `revert`, show what will be undone, and wait for approval
+After a speed change, measure again with the baseline tool, the same
+workload and data, and the same environment. Repeat the before and after
+runs and record their spread. Log before and after in the
+`docs/PERFORMANCE.md` change log with a verdict of `keep` or `revert`.
+Recommend `keep` only when the gain is larger than the spread and every
+other recorded target still holds. Otherwise recommend `revert`, show what will be undone, and wait for approval
 before undoing it. Resilience and guard work is judged by its stage close
 rule, not by latency.
 

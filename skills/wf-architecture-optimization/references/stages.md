@@ -98,17 +98,21 @@ Decisions: which smells to fix now; which are logged as debt.
 
 Decisions: which hotspot to attack; which fix level to try.
 
-1. Order the hotspots from the largest fraction of measured time to the smallest.
-2. Bound each gain with Amdahl's law: overall speedup is
-   `1 / ((1 - p) + p / s)` for time share `p` and local speedup `s`.
-   Rank a hotspot below any with a larger share.
+1. List the hotspots with their share of measured time, and 1 or more
+   candidate fixes for each.
+2. Bound the gain of each candidate fix with Amdahl's law: overall speedup
+   is `1 / ((1 - p) + p / s)` for time share `p` and the local speedup `s`
+   that the fix can reach. Rank the candidate fixes by this overall gain,
+   then by cost and by how uncertain `s` is. A large share with a small `s`
+   can rank below a smaller share with a large `s`.
 3. Check the gap to target with real traffic. With no real figures,
    use an estimate: multiply daily users by the actions each one does per
    day, then divide by 86400 seconds to get requests per second.
 4. Propose fixes, cheapest first:
    1. algorithm and call shape (batching, fewer round trips);
-   2. pool and concurrency sizing with Little's law: requests in flight
-      equal arrival rate times mean latency;
+   2. pool and concurrency sizing: measure the busy workers and the
+      queue wait separately, and size the pool from measured occupancy
+      and saturation;
    3. a bigger machine;
    4. a read cache that has a time-to-live and a known event that clears it (no
       nameable event: advise against caching that path);
@@ -118,9 +122,12 @@ Decisions: which hotspot to attack; which fix level to try.
 5. Apply the keep or revert rule of `SKILL.md` to each change.
 
 Examples: a function with 8 percent of request time made 4 times faster
-gives `1 / (0.92 + 0.02) = 1.064` times overall. At 40 requests per second
-and 3 seconds mean latency, 120 requests are in flight, so a 64-thread
-server cannot hold them: size pools or cut latency before adding a cache.
+gives `1 / (0.92 + 0.02) = 1.064` times overall. Little's law gives the mean
+number of requests in the system: at 40 requests per second and 3 seconds
+mean time in the system, 120 requests are in the system, queued ones
+included. That is not a thread count. The threads needed follow from the
+arrival rate times the mean time a request holds a thread, checked against
+the measured busy threads and queue wait.
 
 ## Stage 6: Data layer
 
@@ -129,7 +136,9 @@ store is needed.
 
 1. Ask before enabling query statistics, slow logs or extensions. Prefer a
    staging copy. Production needs explicit approval.
-2. Read real query plans with timing (for example `EXPLAIN ANALYZE`).
+2. Read query plans with a plain `EXPLAIN` by default. A timed plan (for
+   example `EXPLAIN ANALYZE`) runs the statement: time a read only with
+   approval, and time a write only on an approved disposable copy.
 3. Look for: a query per row (N+1), indexes missing on access paths that
    are really used, lists with no limit, selection of all columns, and
    deep offset paging (prefer keyset paging).
@@ -165,9 +174,10 @@ marked as an accepted gap.
 
 Decisions: which CI guard per target; the per-iteration debt allowance.
 
-1. For each hot-path target, suggest 1 automated CI check: a test that caps
-   the number of queries, a benchmark limit, or a nightly load run. List them in
-   `docs/TESTING.md`.
+1. For each hot-path target, add 1 automated CI check that runs and fails
+   when the budget is exceeded: a test that caps the number of queries, a
+   benchmark limit, or a nightly load run. List them in `docs/TESTING.md`.
+   A proposed check that does not run yet is not a guard.
 2. Find duplicated business knowledge, duplicated queries, temporary hacks
    with no tracking entry, and vendor choices with no owned interface.
    Log them in `docs/TECH-DEBT.md`. Code that looks alike but changes for
@@ -175,7 +185,8 @@ Decisions: which CI guard per target; the per-iteration debt allowance.
 3. Ask the requester for a debt allowance per iteration. Write it and the
    team conventions into `docs/TECH-DEBT.md`.
 
-Close rule: each target has a guard or a recorded reason for none.
+Close rule: each target has a guard that runs in CI, or a recorded
+exception with a reason and an owner.
 
 ## Optional extra stages
 

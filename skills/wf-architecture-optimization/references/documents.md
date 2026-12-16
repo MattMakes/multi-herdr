@@ -65,16 +65,16 @@ Mean and peak requests per second, data size, growth rate.
 |---|---|---|---|
 
 ## Hotspots
-| Hotspot | Share of time | Amdahl bound | Owner | Priority |
-|---|---|---|---|---|
+| Hotspot | Share of time | Candidate fix | Amdahl bound | Cost | Owner | Priority |
+|---|---|---|---|---|---|---|
 
 ## Change log
-| Date | Change | Metric | Before | After | Verdict |
-|---|---|---|---|---|---|
+| Date | Change | Metric | Before | After | Spread | Verdict |
+|---|---|---|---|---|---|---|
 ```
 
 Verdict is `keep` or `revert`. Example row for an index that does not help:
-`| 2026-12-15 | add index on report.created | p95 /report | 820 ms | 815 ms | revert |`.
+`| 2026-12-15 | add index on report.created | p95 /report | 820 ms | 815 ms | 30 ms | revert |`.
 
 ## docs/TESTING.md (owner: overhaul, whole file)
 
@@ -159,8 +159,8 @@ PERFORMANCE.md. Do not copy them here.
 
 - [ ] No chosen stage is still open: each one reads `done`, or carries a
       reason as `deferred: <reason>` or `skipped: <reason>`.
-- [ ] Each kept speed change has before and after values from the same
-      tool.
+- [ ] Each kept speed change has repeated before and after values from
+      the same tool, workload and environment, with their spread.
 - [ ] Each `revert` verdict has been undone with approval, or is listed as
       an open action.
 - [ ] Open next actions are moved into the PERFORMANCE.md change log or
