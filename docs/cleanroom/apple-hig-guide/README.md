@@ -7,6 +7,12 @@ These specs are the only thing that crossed from the source to the writer of `ap
 - **Writer side:** a writer role worker that never opened the source built the skills from these files alone. A reviewer checked the skills against them.
 - **Sweep:** [sweep.md](sweep.md) lists every security finding and what happened to it. [provenance.json](provenance.json) records the source.
 
+## Public standards behind `apple-hig-guide`
+
+Sizes, limits and ratios in the skill come from Apple's Human Interface Guidelines and developer documentation. Contrast ratios come from WCAG 2.2 level AA.
+
+## Specs
+
 | Spec | What it covers |
 | --- | --- |
 | [1-ios-native-interface-guidance.md](1-ios-native-interface-guidance.md) | Guidance for native Apple phone and tablet interface design with a 10-point audit |

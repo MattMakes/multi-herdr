@@ -1,13 +1,13 @@
 schema_version: 1
 skill: apple-hig-guide
-source_digest: "sha256:f303a53a14bd554776896b973cc0aba831cd807056cf19615e2fe7e9d4139170"
+source_digest: "sha256:62e35fab1903e23b6dddca111dd5f5a94d85dad29edc7c794ffbbbc2df9feacd"
 kind: workflow
 category: apple
 intent: >-
   Advise on native iPhone and iPad interfaces, write fresh SwiftUI or UIKit
   samples, or score a screen with a 10-point audit of 6 core questions and 4
   native-style points. The reference files hold the deep branches: safe areas,
-  bar heights, text styles and contrast; tab bars, split views, search, menus
+  system bars, text styles and contrast; tab bars, split views, search, menus
   and confirm-or-undo; keyboards, autofill and iPad shortcuts; VoiceOver, SF
   Symbols, the app icon, gestures, haptics and motion; permission timing and
   declined access; and widgets, App Clips, extensions, Live Activities, Siri,
@@ -154,7 +154,7 @@ scenes:
       - id: report-audit
         when: "only if the mode is audit"
         do: "Output the report layout of references/audit.md with the total, the band, the changes that reach 10 and what is needed for each not-checked point."
-        check: "the report has a total out of 10, a band and a numbered list of specific changes"
+        check: "the report has a total out of 10, a band, the accessibility gate and a numbered list of specific changes, and calls no blocked screen usable"
         needs: [score-points]
         optional: true
         source: {file: references/audit.md, section: Report layout}

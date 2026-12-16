@@ -11,10 +11,6 @@ works only from the material in the request.
 
 Our own skills and the project's rules win when this guide says something else.
 
-Sizes, limits and ratios in this skill come from Apple's Human Interface
-Guidelines and developer documentation, and contrast ratios from WCAG 2.2
-level AA. A value marked *(unsourced)* is a common working figure, not a rule.
-
 ## When to use it
 
 - A screen, flow or component for iPhone or iPad is being planned, coded or
