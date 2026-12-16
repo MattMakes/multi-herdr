@@ -540,10 +540,26 @@ fn question_lines(original: &str, from: &str) -> String {
         .filter(|line| {
             let line = line.trim_start();
             let line = line.strip_prefix(&prefix).unwrap_or(line).trim_start();
-            line.starts_with("QUESTION:") || line.starts_with("BLOCKED:")
+            QUESTION_WORDS.iter().any(|k| tagged(line, k).is_some())
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+const QUESTION_WORDS: [&str; 2] = ["QUESTION", "BLOCKED"];
+
+fn tagged<'a>(words: &'a str, keyword: &str) -> Option<(Option<&'a str>, &'a str)> {
+    let rest = words.strip_prefix(keyword)?;
+    if let Some(after) = rest.strip_prefix(':') {
+        return Some((None, after));
+    }
+    let (task, after) = rest
+        .strip_prefix(char::is_whitespace)?
+        .trim_start()
+        .split_once(':')?;
+    let digits = task.strip_prefix("T-")?;
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then_some((Some(task), after))
 }
 
 const HORCH: &str = "horch";
@@ -588,10 +604,13 @@ pub fn horch_line(text: &str) -> String {
         };
         let gap = &rest[..rest.len() - rest.trim_start().len()];
         let words = rest.trim_start();
-        let note = ["QUESTION:", "BLOCKED:"]
+        let note = QUESTION_WORDS
             .iter()
-            .find_map(|k| words.strip_prefix(k))
-            .map(|after| format!("{lead}{tag}{gap}NOTE:{after}"));
+            .find_map(|k| tagged(words, k))
+            .map(|(task, after)| match task {
+                None => format!("{lead}{tag}{gap}NOTE:{after}"),
+                Some(task) => format!("{lead}{tag}{gap}NOTE: {task}{after}"),
+            });
         out.push(note.unwrap_or_else(|| line.to_string()));
     }
     let mut joined = out.join("\n");
@@ -1167,6 +1186,47 @@ mod tests {
         assert_eq!(open[0].id, id);
         assert_eq!(open[0].text, "[worker] QUESTION: which?\n  BLOCKED: no key");
         assert_eq!(mail.pending().unwrap()[0].text, "short");
+    }
+
+    #[test]
+    fn fu_a24_a_task_tagged_question_or_blocked_line_is_an_open_question() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        let asked = question(&mail, "worker", "[worker] QUESTION T-11: which file?");
+        let blocked = question(&mail, "worker", "[worker] BLOCKED T-11: no key");
+        assert_eq!(open_ids(&mail), vec![asked.clone(), blocked]);
+        assert_eq!(mail.close_question(&asked.short()).unwrap().unwrap().id, asked);
+    }
+
+    #[test]
+    fn fu_a24_an_invalid_task_token_is_not_a_question() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        for text in [
+            "[worker] QUESTION T-: x",
+            "[worker] QUESTION T-1a: x",
+            "[worker] QUESTION X-11: x",
+            "[worker] QUESTIONT-11: x",
+            "[worker] BLOCKED T-11 now: x",
+            "[worker] QUESTION T-11 x",
+        ] {
+            mail.enqueue("worker", text).unwrap();
+        }
+        assert!(mail.open_questions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn fu_a24_horch_line_turns_a_task_tagged_horch_question_into_a_note() {
+        assert_eq!(
+            horch_line("[horch] QUESTION T-11: which one?"),
+            "[horch] NOTE: T-11 which one?"
+        );
+        assert_eq!(
+            horch_line("[horch] BLOCKED T-11: boom"),
+            "[horch] NOTE: T-11 boom"
+        );
+        let kept = "[horch] BLOCKED T-1x: boom";
+        assert_eq!(horch_line(kept), kept);
     }
 
     #[test]
