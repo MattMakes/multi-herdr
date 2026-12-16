@@ -2620,6 +2620,7 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
     let new = one_off_task(ctx, &root, a)?;
     refuse_bad_skills(ctx, &new)?;
     let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
+    let selector = selector(ctx, &root)?;
     let t = store.immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))?;
     output::println(&format!(
         "{} queued in run {} for {}: {}.",
@@ -2628,6 +2629,7 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
         new.primary,
         t.title
     ));
+    output::println(&one_off_shortlist(&selector, &root, &new).line(&t.short()));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
             "horch ledger: warning: {} has no check, so it does not land. Queue it with --check \"<cmd>\" to run a check, or with --check none to land it without one.",
@@ -2635,6 +2637,22 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
         );
     }
     Ok((run, new.primary))
+}
+
+fn one_off_shortlist(selector: &map::Selector, root: &Path, new: &NewTask) -> map::Shortlist {
+    let text = new
+        .ticket_snapshot
+        .clone()
+        .or_else(|| std::fs::read_to_string(root.join(&new.task_file)).ok())
+        .unwrap_or_else(|| new.title.clone());
+    let facts = facts_of(root, &new.task_file);
+    selector.shortlist(&map::TicketView {
+        text: &text,
+        category: facts.category,
+        skills: &new.skills,
+        kind: new.work_kind,
+        primary: Some(&new.primary),
+    })
 }
 
 fn spawn_line(persona: &str, run: &Run) -> String {
@@ -2765,14 +2783,30 @@ fn warn_default_categories(ctx: &RuntimeContext, catalog: &SkillCatalog, items: 
     }
 }
 
+fn selector(ctx: &RuntimeContext, root: &Path) -> Result<map::Selector> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = super::load_roster_unwarned(ctx, None)?;
+    map::Selector::new(catalog, roster, Some(project_facts(root)))
+}
+
+fn warn_outside_category(items: &[map::MapItem]) {
+    for notice in items.iter().filter_map(|i| i.shortlist.outside_notice()) {
+        eprintln!("horch ledger: {notice}");
+    }
+}
+
 fn add_map_dry_run(ctx: &RuntimeContext, path: &Path) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
-    let (parsed, problems) = map::check(&path, &root, &catalog)?;
-    warn_default_categories(ctx, &catalog, &parsed.items);
+    let selector = selector(ctx, &root)?;
+    let (parsed, problems) = map::check(&path, &root, &selector)?;
+    warn_default_categories(ctx, selector.catalog(), &parsed.items);
+    warn_outside_category(&parsed.items);
     for p in &problems {
         output::println(&p.to_string());
+    }
+    for item in &parsed.items {
+        output::println(&item.shortlist.line(&item.row_key));
     }
     if !problems.is_empty() {
         output::println(&format!(
@@ -2799,10 +2833,11 @@ fn add_map(
 ) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
-    let parsed = map::read(&path, &root, &catalog)?;
+    let selector = selector(ctx, &root)?;
+    let parsed = map::read(&path, &root, &selector)?;
     let run = resolve_run(ctx, store, arg)?;
-    warn_default_categories(ctx, &catalog, &parsed.items);
+    warn_default_categories(ctx, selector.catalog(), &parsed.items);
+    warn_outside_category(&parsed.items);
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
     let added = store.immediate(|tx| {
         if !again {

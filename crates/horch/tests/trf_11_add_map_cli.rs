@@ -58,6 +58,7 @@ impl World {
             .env("XDG_DATA_HOME", root.join("data"))
             .env("HORCH_STATE_DIR", root.join("state"))
             .env("HORCH_PROJECT_DIR", self.proj())
+            .env("HORCH_TEAMMATES_DIR", root.join("teammates"))
             .env("HORCH_NO_WATCHDOG", "1");
         if let Some(w) = worker {
             cmd.env("HORCH_WORKER_ID", w);
@@ -68,6 +69,27 @@ impl World {
             out: String::from_utf8(o.stdout).unwrap(),
             err: String::from_utf8(o.stderr).unwrap(),
         }
+    }
+
+    fn label(&self, name: &str, categories: &str) {
+        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../teammates")
+            .join(format!("{name}.md"));
+        let text = std::fs::read_to_string(source).unwrap();
+        let body: String = text
+            .strip_prefix("---\n")
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("categories:"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let dir = self.tmp.path().join("teammates");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{name}.md")),
+            format!("---\ncategories: [{categories}]\n{body}"),
+        )
+        .unwrap();
     }
 
     fn run(&self, args: &[&str]) -> Out {
@@ -91,7 +113,7 @@ fn c1(title: &str, fields: &str) -> String {
     format!("# 01: {title}\n\n<!-- horch-ticket: 1 -->\n{fields}\n\n## Goal\n\nDo {title}.\n")
 }
 
-const FIELDS: &str = "**Persona:** primary `dev` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`";
+const FIELDS: &str = "**Persona:** primary `rust-developer` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`";
 
 const MAP: &str =
     "# Map\n\n| # | Title | Blocked by | Wave |\n|---|---|---|---|\n| 01 | [A](a.md) | | 1 |\n";
@@ -105,7 +127,7 @@ fn trf_11_dry_run_names_each_problem_and_writes_nothing() {
         "MAP.md",
         &format!("{MAP}| 02 | [B](b.md) | 01 | 2 |\n| 03 | [C](a.md) | 07 | 2 |\n"),
     );
-    w.write("b.md", "# 02: B\n\n**Persona:** primary `dev`\n");
+    w.write("b.md", "# 02: B\n\n**Persona:** primary `rust-developer`\n");
     let o = w.run(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
     assert_eq!(o.code, 1, "{}{}", o.out, o.err);
     let lines: Vec<&str> = o.out.lines().collect();
@@ -133,9 +155,10 @@ fn trf_11_dry_run_names_each_problem_and_writes_nothing() {
     let ledger = PathBuf::from(w.ok(&["ledger", "path"]).trim());
     let out = w.ok(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
     assert!(!ledger.exists(), "the dry run created {}", ledger.display());
+    let last = out.lines().last().unwrap_or_default();
     assert!(
-        out.starts_with("1 tickets in ")
-            && out.ends_with("follow the ticket format. Nothing was queued.\n"),
+        last.starts_with("1 tickets in ")
+            && last.ends_with("follow the ticket format. Nothing was queued."),
         "{out}"
     );
     w.ok(&["ledger", "run", "new", "r1"]);
@@ -159,7 +182,7 @@ fn trf_12_claim_prints_the_snapshot_after_the_ticket_changed_or_went() {
 
     w.write("a.md", "# 01: Changed\n\nSomething else.\n");
     let worker = w
-        .ok(&["ledger", "worker", "new", "--persona", "dev"])
+        .ok(&["ledger", "worker", "new", "--persona", "rust-developer"])
         .trim()
         .to_string();
     let o = w.run_as(Some(&worker), &["ledger", "claim"]);
@@ -204,7 +227,10 @@ fn trf_13_add_map_refuses_a_ticket_already_queued_unless_again() {
     assert!(o.err.contains("add --again"), "{}", o.err);
     assert_eq!(w.task_count(), 1);
     let out = w.ok(&["ledger", "add-map", "--again", "tickets/MAP.md"]);
-    assert!(out.starts_with("T-2 queued for dev: A."), "{out}");
+    assert!(
+        out.starts_with("T-2 queued for rust-developer: A."),
+        "{out}"
+    );
     assert_eq!(w.task_count(), 2);
 }
 
@@ -216,7 +242,7 @@ fn trf_14_add_map_stores_kind_review_and_check_none() {
         "a.md",
         &c1(
             "A",
-            "**Persona:** primary `dev`\n**Kind:** quality\n**Check:** none\n**Own:** `src/a.rs`",
+            "**Persona:** primary `rust-developer`\n**Kind:** quality\n**Check:** none\n**Own:** `src/a.rs`",
         ),
     );
     w.write(
@@ -291,7 +317,7 @@ fn ticket_skills_queue_and_the_claim_prints_load_first_before_the_ticket() {
     w.ok(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
     w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
     let worker = w
-        .ok(&["ledger", "worker", "new", "--persona", "dev"])
+        .ok(&["ledger", "worker", "new", "--persona", "rust-developer"])
         .trim()
         .to_string();
     let o = w.run_as(Some(&worker), &["ledger", "claim"]);
@@ -315,7 +341,7 @@ fn ticket_skills_come_from_add_flags_or_the_ticket_and_are_checked() {
             "--file",
             "tickets/a.md",
             "--primary",
-            "dev",
+            "rust-developer",
         ];
         for s in skills {
             args.extend(["--skill", s]);
@@ -467,5 +493,204 @@ fn fu_c12_requeue_opens_the_gate() {
     assert!(
         events.contains("NOTE: Tasks can start: T-1."),
         "the open gate nudges the orchestrator: {events}"
+    );
+}
+
+fn rust_ticket(persona: &str, category: &str) -> String {
+    format!(
+        "# 01: Add a Rust crate\n\n<!-- horch-ticket: 1 -->\n{persona}**Kind:** feature\n{category}**Check:** `true`\n**Own:** `src/a.rs`\n\n## Goal\n\nAdd a Rust crate to the cargo workspace, test first with cargo test and cargo clippy.\n"
+    )
+}
+
+const RUST: &str = "**Category:** rust\n";
+
+fn labelled_world(ticket: &str) -> World {
+    let w = World::new();
+    w.label("rust-developer", "rust");
+    w.label("backend-developer", "backend");
+    w.write("a.md", ticket);
+    w.write("MAP.md", MAP);
+    std::fs::write(w.proj().join("Cargo.toml"), "[workspace]\n").unwrap();
+    w
+}
+
+fn dry_run(w: &World) -> Out {
+    w.run(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"])
+}
+
+fn shortlist_line(out: &str) -> &str {
+    out.lines()
+        .find(|l| l.starts_with("01 ["))
+        .unwrap_or_else(|| panic!("no shortlist line:\n{out}"))
+}
+
+#[test]
+fn fu_b05_add_map_refuses_an_unknown_primary_or_fallback_persona() {
+    let w = labelled_world(&rust_ticket(
+        "**Persona:** primary `nobody`, fallback `ghost`\n",
+        RUST,
+    ));
+    let o = dry_run(&w);
+    assert_eq!(o.code, 1, "{}{}", o.out, o.err);
+    let lines: Vec<&str> = o.out.lines().collect();
+    assert_eq!(
+        &lines[..2],
+        &[
+            "tickets/a.md:4: ticket 1 names the primary persona 'nobody', which is not in the roster; list the teammates with horch teammates",
+            "tickets/a.md:4: ticket 1 names the fallback persona 'ghost', which is not in the roster; list the teammates with horch teammates",
+        ],
+        "{}",
+        o.out
+    );
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let o = w.run(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert_ne!(o.code, 0, "{}", o.out);
+    assert!(o.err.contains("primary persona 'nobody'"), "{}", o.err);
+    assert_eq!(w.task_count(), 0);
+}
+
+#[test]
+fn fu_b06_dry_run_prints_the_shortlist_line_before_the_summary() {
+    let w = labelled_world(&rust_ticket(
+        "**Persona:** primary `rust-developer`, fallback `opus`\n",
+        RUST,
+    ));
+    let o = dry_run(&w);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    let lines: Vec<&str> = o.out.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", o.out);
+    let line = lines[0];
+    assert!(
+        line.starts_with("01 [rust] persona: rust-developer | shortlist: rust-developer (")
+            && line.ends_with(") | generic: sonnet"),
+        "{line}"
+    );
+    let score = &line["01 [rust] persona: rust-developer | shortlist: rust-developer (".len()..]
+        .split(')')
+        .next()
+        .unwrap();
+    let decimals = score.split_once('.').map(|(_, d)| d.len());
+    assert_eq!(decimals, Some(1), "a score has 1 decimal: {line}");
+    assert!(lines[1].starts_with("1 tickets in "), "{}", o.out);
+
+    std::fs::remove_file(w.proj().join("Cargo.toml")).unwrap();
+    let o = dry_run(&w);
+    assert_eq!(
+        shortlist_line(&o.out),
+        "01 [rust] persona: rust-developer | shortlist: none | generic: sonnet",
+        "offer_when keeps rust-developer out of a project with no Cargo.toml"
+    );
+}
+
+#[test]
+fn fu_b06_a_ticket_without_category_or_skills_gets_a_warn_in_its_line() {
+    let w = labelled_world(&rust_ticket("**Persona:** primary `sonnet`\n", ""));
+    let o = dry_run(&w);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    let line = shortlist_line(&o.out);
+    assert!(
+        line.starts_with("01 [general] WARN: no **Category:** or **Skills:** (hint: ")
+            && line.contains(") | persona: sonnet | shortlist: ")
+            && line.ends_with(" | generic: sonnet"),
+        "{line}"
+    );
+}
+
+#[test]
+fn fu_b07_an_outside_category_persona_is_noted_and_still_queued() {
+    let w = labelled_world(&rust_ticket(
+        "**Persona:** primary `backend-developer`\n",
+        RUST,
+    ));
+    let notice = "persona backend-developer is outside category rust";
+    let o = dry_run(&w);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    assert!(
+        shortlist_line(&o.out)
+            .starts_with("01 [rust] persona: backend-developer (outside category rust) | shortlist: rust-developer ("),
+        "{}",
+        o.out
+    );
+    assert!(o.err.contains(notice), "{}", o.err);
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let o = w.run(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    assert!(o.err.contains(notice), "{}", o.err);
+    assert!(
+        o.out.starts_with("T-1 queued for backend-developer: "),
+        "{}",
+        o.out
+    );
+}
+
+#[test]
+fn fu_b16_a_missing_persona_is_refused_with_the_shortlist() {
+    let w = labelled_world(&rust_ticket("", RUST));
+    let o = dry_run(&w);
+    assert_eq!(o.code, 1, "{}{}", o.out, o.err);
+    let first = o.out.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with(
+            "tickets/a.md:3: the field block has no **Persona:** field; shortlist: rust-developer ("
+        ) && first.ends_with(") | generic: sonnet"),
+        "{}",
+        o.out
+    );
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let o = w.run(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert_ne!(o.code, 0, "{}", o.out);
+    assert!(
+        o.err.contains("**Persona:** field; shortlist: "),
+        "{}",
+        o.err
+    );
+    assert_eq!(w.task_count(), 0);
+}
+
+#[test]
+fn fu_b06_ledger_task_prints_the_shortlist_after_the_queued_line() {
+    let w = labelled_world(&rust_ticket(
+        "**Persona:** primary `rust-developer`\n",
+        RUST,
+    ));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_horch"));
+    let root = w.tmp.path();
+    let o = cmd
+        .args([
+            "ledger",
+            "task",
+            "Add a Rust crate",
+            "--persona",
+            "rust-developer",
+            "--file",
+            "tickets/a.md",
+            "--check",
+            "none",
+        ])
+        .current_dir(w.proj())
+        .env_clear()
+        .env("PATH", PATH)
+        .env("HOME", root.join("home"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .env("HORCH_STATE_DIR", root.join("state"))
+        .env("HORCH_PROJECT_DIR", w.proj())
+        .env("HORCH_TEAMMATES_DIR", root.join("teammates"))
+        .env("HORCH_WORKSPACE_ID", "w1")
+        .env("HORCH_NO_WATCHDOG", "1")
+        .output()
+        .unwrap();
+    let out = String::from_utf8(o.stdout).unwrap();
+    let err = String::from_utf8(o.stderr).unwrap();
+    assert!(o.status.success(), "{out}{err}");
+    let lines: Vec<&str> = out.lines().collect();
+    let queued = lines
+        .iter()
+        .position(|l| l.starts_with("T-1 queued in run "))
+        .unwrap_or_else(|| panic!("no queued line:\n{out}"));
+    let line = lines.get(queued + 1).copied().unwrap_or_default();
+    assert!(
+        line.starts_with("T-1 [rust] persona: rust-developer | shortlist: rust-developer (")
+            && line.ends_with(") | generic: sonnet"),
+        "{out}"
     );
 }

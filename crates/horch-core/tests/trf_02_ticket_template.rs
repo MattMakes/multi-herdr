@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use horch_core::roster::Roster;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map;
 
@@ -83,8 +84,13 @@ fn trf_02_template_example_map_parses_with_the_ticket() {
     let dir = tempfile::tempdir().unwrap();
     let map_path = lay_out(dir.path(), &ticket, &map_text);
 
-    let parsed = map::read(&map_path, dir.path(), &SkillCatalog::bundled().unwrap())
-        .expect("the example MAP parses");
+    let selector = map::Selector::new(
+        SkillCatalog::bundled().unwrap(),
+        Roster::builtin().unwrap(),
+        None,
+    )
+    .unwrap();
+    let parsed = map::read(&map_path, dir.path(), &selector).expect("the example MAP parses");
     assert!(parsed
         .spec_ref
         .as_deref()

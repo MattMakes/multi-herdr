@@ -847,11 +847,11 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
         let tickets = [
             (
                 "m1.md",
-                "# 01: Store\n\n**Persona:** primary `dev`, fallback `dev2` · **Parallel:** yes\n",
+                "# 01: Store\n\n**Persona:** primary `rust-developer`, fallback `opus` · **Parallel:** yes\n",
             ),
             (
                 "m2.md",
-                "# 02: Claim\n\n**Persona:** primary `dev` · **Parallel:** no\n",
+                "# 02: Claim\n\n**Persona:** primary `rust-developer` · **Parallel:** no\n",
             ),
         ];
         for (name, body) in tickets {
@@ -869,7 +869,7 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
     assert_eq!(
         out,
         format!(
-            "T-1 queued for dev: Store.\nT-2 queued for dev: Claim.\n2 tasks queued from {}.\n",
+            "T-1 queued for rust-developer: Store.\nT-2 queued for rust-developer: Claim.\n2 tasks queued from {}.\n",
             cwd.join("MAP.md").display()
         )
     );

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use horch_core::roster::Roster;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{Actor, OutboxEvent};
@@ -11,7 +12,7 @@ use horch_core::taskledger::tasks::{self, NewTask, Task};
 use horch_core::taskledger::watchdog;
 use horch_core::taskledger::Store;
 
-const FIELDS: &str = "<!-- horch-ticket: 1 -->\n**Persona:** primary `dev` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`";
+const FIELDS: &str = "<!-- horch-ticket: 1 -->\n**Persona:** primary `rust-developer` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`";
 
 fn ledger() -> (tempfile::TempDir, Store, Run) {
     let dir = tempfile::tempdir().unwrap();
@@ -45,7 +46,13 @@ fn write_map(dir: &Path, rows: &str) -> map::Map {
         format!("# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n{rows}"),
     )
     .unwrap();
-    map::read(&path, dir, &SkillCatalog::bundled().unwrap()).unwrap()
+    let selector = map::Selector::new(
+        SkillCatalog::bundled().unwrap(),
+        Roster::builtin().unwrap(),
+        None,
+    )
+    .unwrap();
+    map::read(&path, dir, &selector).unwrap()
 }
 
 fn add_map(store: &mut Store, run: &Run, parsed: map::Map) -> Vec<Task> {

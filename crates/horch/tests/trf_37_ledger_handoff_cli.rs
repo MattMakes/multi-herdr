@@ -68,13 +68,16 @@ impl World {
     }
 
     fn hire(&self) -> String {
-        self.ok(None, &["ledger", "worker", "new", "--persona", "dev"])
-            .trim()
-            .to_string()
+        self.ok(
+            None,
+            &["ledger", "worker", "new", "--persona", "rust-developer"],
+        )
+        .trim()
+        .to_string()
     }
 }
 
-const TICKET: &str = "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`\n\n## Goal\n\nDo A.\n";
+const TICKET: &str = "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `rust-developer` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`\n\n## Goal\n\nDo A.\n";
 
 const MAP: &str =
     "# Map\n\n| # | Title | Blocked by | Wave |\n|---|---|---|---|\n| 01 | [A](a.md) | | 1 |\n";
@@ -89,7 +92,10 @@ fn trf_37_handoff_requeues_the_task_and_the_next_claim_reads_the_handoff_first()
     let first = w.hire();
     w.ok(Some(&first), &["ledger", "claim"]);
 
-    let file = w.tmp.path().join("state/handoffs/none/dev-1-whats-next.md");
+    let file = w
+        .tmp
+        .path()
+        .join("state/handoffs/none/rust-developer-1-whats-next.md");
     let arg = file.to_str().unwrap();
     let (code, _, err) = w.run(Some(&first), &["ledger", "handoff", arg]);
     assert_ne!(code, 0);
