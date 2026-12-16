@@ -1,0 +1,146 @@
+schema_version: 1
+skill: book-high-perf-browser
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: reference
+intent: >-
+  Find why a web page loads or responds slowly and give ordered fixes: round
+  trips first, then render blocking, then bytes. A full review scores 8 checks
+  out of 10 against the web.dev thresholds. Deep branches are HTTP/3 rollout,
+  103 Early Hints, cache headers and service workers, live transports, and
+  host TCP tuning, which the skill writes as a plan for a human operator.
+triggers:
+  - phrase: "slow page load or slow web app"
+    when: "a user reports that a page loads or responds slowly"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "poor LCP, INP or CLS"
+    when: "field or lab data shows a Core Web Vitals metric outside the good band"
+    depth: 0
+    source: {file: SKILL.md, section: Fixed thresholds}
+  - phrase: "score a site's speed out of 10"
+    when: "the user wants a full review or pastes audit results"
+    depth: 0
+    source: {file: SKILL.md, section: [Workflow, Output of a full review]}
+  - phrase: "enable HTTP/3 or QUIC"
+    when: "the task moves a site to HTTP/3"
+    depth: 1
+    source: {file: references/protocols.md, section: HTTP/3}
+  - phrase: "preconnect, dns-prefetch or preload hints"
+    when: "the page waits on connections to other origins"
+    depth: 1
+    source: {file: references/transport.md, section: Resource hints}
+  - phrase: "Cache-Control headers and service worker caching"
+    when: "repeat visits download the same assets again"
+    depth: 1
+    source: {file: references/caching.md, section: Cache-Control by resource type}
+  - phrase: "SSE, WebSocket or long polling for live data"
+    when: "the page needs server updates in real time"
+    depth: 1
+    source: {file: references/live-transports.md, section: Choose the simplest transport that works}
+  - phrase: "TCP congestion window or BBR tuning"
+    when: "the user asks to change the server kernel or network stack"
+    depth: 1
+    source: {file: SKILL.md, section: Host and kernel changes}
+skill_links:
+  - type: composes_with
+    target: web-platform-guides
+    when: ["the fix needs a native browser API or HTML feature"]
+    reason: "this skill finds the speed cause and the order of fixes; web-platform-guides holds the platform guide for the fix."
+  - type: composes_with
+    target: ui-taste
+    when: ["the question mixes speed with a visual design choice"]
+    reason: "this skill answers load and render cost; ui-taste owns the look."
+scenes:
+  - id: diagnose
+    type: REASON
+    goal: "Find the cause and order the fixes."
+    entry_conditions: ["a speed question arrives"]
+    exit_conditions: ["the fixes are ordered: round trips, then blocking, then bytes"]
+    steps:
+      - id: load-reference
+        when: "the question arrives"
+        do: "Pick the area and load the matching reference file."
+        check: "the answer uses at least 1 reference file"
+        source: {file: SKILL.md, section: [Workflow, Reference files]}
+      - id: count-round-trips
+        when: "a reference is loaded"
+        do: "Count the round trips of 1 page view before discussing bytes."
+        check: "the answer names DNS, TCP, TLS and request trips"
+        needs: [load-reference]
+        source: {file: SKILL.md, section: Workflow}
+      - id: collect-evidence
+        when: "the trips are counted"
+        do: "Ask for field data, a lab audit, headers or config that the user has not given."
+        check: "no missing measurement is filled with a guess"
+        needs: [count-round-trips]
+        source: {file: SKILL.md, section: [Workflow, When information or features are missing]}
+      - id: order-fixes
+        when: "the evidence is in"
+        do: "Order fixes by round trips saved, then blocking removed, then bytes saved, with a short example on reserved example hosts."
+        check: "the order holds and every example host is reserved"
+        needs: [collect-evidence]
+        source: {file: SKILL.md, section: [Workflow, Rules that always apply]}
+  - id: full-review
+    type: VERIFY
+    goal: "Score a site with the 8 checks."
+    entry_conditions: ["the user wants a full review"]
+    exit_conditions: ["the answer ends with Score, Failed checks and Fixes"]
+    steps:
+      - id: score-site
+        when: "the user wants a review or pastes audit results"
+        do: "Apply the first matching score rule to the 8 checks."
+        check: "an unknown check blocks a score unless the known facts decide the band"
+        needs: [collect-evidence]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scorecard.md, section: [The 8 checks, Score rules, Missing data]}
+  - id: operator-plan
+    type: RECOVER
+    goal: "Turn a host or kernel change into a plan for a human operator."
+    entry_conditions: ["the user asks to change kernel, sysctl, network or routing settings"]
+    exit_conditions: ["the answer gives gain, risk and a staged plan, and runs nothing"]
+    steps:
+      - id: write-operator-plan
+        when: "only if the fix needs a host or kernel change"
+        do: "Write the change, a 1-host test, what to watch and how to roll back."
+        check: "the answer states that the agent ran none of the steps"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/transport.md, section: Host-level TCP tuning}
+topics:
+  - id: scorecard
+    title: "Speed scorecard"
+    triggers: ["8 checks", "score rules", "metric bands", "missing data"]
+    summary: "8 checks, web.dev metric bands, 5 score rules, a fix per check and 2 worked scores."
+    source: {file: references/scorecard.md}
+  - id: transport
+    title: "Latency and handshakes"
+    triggers: ["round trips", "TLS 1.3", "0-RTT", "initial congestion window", "preconnect"]
+    summary: "Why latency beats bandwidth, connection setup cost, the first window, resource hints and host tuning."
+    source: {file: references/transport.md}
+  - id: protocols
+    title: "HTTP versions"
+    triggers: ["HTTP/2", "HTTP/3", "QUIC", "Alt-Svc", "103 Early Hints", "server push"]
+    summary: "HTTP/1.1 workarounds to undo, HTTP/3 rollout and early hints."
+    source: {file: references/protocols.md}
+  - id: render-and-assets
+    title: "Render path and assets"
+    triggers: ["render blocking CSS", "font-display", "responsive images", "script weight"]
+    summary: "How the browser reaches pixels, fixes for late first paint, fonts, images and scripts."
+    source: {file: references/render-and-assets.md}
+  - id: caching
+    title: "Caching"
+    triggers: ["Cache-Control", "immutable assets", "CDN cache", "service worker"]
+    summary: "Cache-Control per resource type, shared caches and safe service worker caching."
+    source: {file: references/caching.md}
+  - id: field-metrics
+    title: "Field metrics"
+    triggers: ["LCP debugging", "INP long tasks", "CLS layout shift", "real user monitoring"]
+    summary: "Debugging each Core Web Vital and measuring in the field and in CI."
+    source: {file: references/field-metrics.md}
+  - id: live-transports
+    title: "Live updates"
+    triggers: ["server-sent events", "WebSocket reconnect", "WebRTC servers", "scale connections"]
+    summary: "Transport choice, a resilient client, stream auth, WebRTC server lists and scaling."
+    source: {file: references/live-transports.md}
+findings: []

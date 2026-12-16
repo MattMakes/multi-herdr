@@ -1,0 +1,41 @@
+# Derived data: batch and stream
+
+## Source of truth
+
+Keep one authoritative store. Treat caches, search indexes, reports and other views as derived: anything derived must be rebuildable from the source.
+
+Dual writes (application code that sends one update to both stores) drift apart when one write fails. Instead write once, to the source, and let change data capture read the database log and push each change to every other store. Trade-off: derived stores lag the source a little.
+
+## Batch or stream
+
+- Input with an end: batch job.
+- Input that never ends: stream job.
+- Tables and streams are two views of the same thing. Replaying a change stream in order produces the table; the stream is the table's history.
+- Log compaction keeps only the latest value per key, so a new consumer can rebuild current state without replaying everything.
+- **Event sourcing** (each change is kept forever as an event that is never edited): you get a full history for audits, and any view can be rebuilt. Trade-off: schema evolution of old events is work, and read views lag.
+
+## Making each message count once
+
+The effect of a message is applied exactly once when any of these holds:
+
+- The operation is idempotent. Setting a value is; incrementing it is not.
+- The receiver remembers processed message ids and skips repeats.
+- The output and the consumer offset are committed in one transaction.
+- State is checkpointed, and processing resumes from the checkpoint.
+
+## Windows
+
+- Tumbling: fixed length, no overlap.
+- Hopping or sliding: fixed length, overlapping.
+- Session: closes after a gap with no activity.
+- Global: one window covering the whole stream.
+
+Late events:
+
+- A watermark tracks how far event time has advanced.
+- An allowed-lateness period accepts stragglers.
+- Events that arrive after that period are routed to their own side output and kept, not discarded.
+
+## Lambda or single path
+
+A lambda design keeps batch and streaming pipelines side by side, so two code bases must produce equal results. One stream pipeline that can replay its input is simpler when exactly-once effects are available. Trade-off: replaying history through the stream path can be slow for large backfills.

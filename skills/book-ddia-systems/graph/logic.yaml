@@ -1,0 +1,165 @@
+schema_version: 1
+skill: book-ddia-systems
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: reference
+intent: >-
+  Give data-layer advice as text: datastore and engine choice, replication and
+  replica lag, sharding and hot keys, isolation and write skew, derived data,
+  and timeouts, retries and failover. A review grades the design with 7 checks
+  out of 10, flags known pitfalls, and turns a request to break a live system
+  into a written fault-experiment plan.
+triggers:
+  - phrase: "choose a datastore or compare SQL with non-relational options"
+    when: "the task picks a database or a data model"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "stale reads from replicas or replica lag"
+    when: "a user sees old data after a write"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "grade a data architecture out of 10"
+    when: "the user wants a review or a score of the data layer"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "hot key or hot partition"
+    when: "1 key or 1 partition takes most of the traffic"
+    depth: 1
+    source: {file: references/partitioning.md, section: Hot keys}
+  - phrase: "write skew under snapshot isolation"
+    when: "an invariant spans rows and 2 transactions can both pass the check"
+    depth: 1
+    source: {file: references/transactions.md, section: Write skew}
+  - phrase: "quorum read and write counts"
+    when: "a leaderless store needs w and r values"
+    depth: 1
+    source: {file: references/replication.md, section: Quorums in leaderless setups}
+  - phrase: "cache, search index or stream fed from a database"
+    when: "derived data must stay in step with its source"
+    depth: 1
+    source: {file: references/derived-data.md, section: Source of truth}
+  - phrase: "timeouts, retries and circuit breakers"
+    when: "calls to a remote service fail or hang"
+    depth: 1
+    source: {file: references/fault-tolerance.md, section: Calling remote services}
+  - phrase: "failover drill or chaos test"
+    when: "the user asks to kill a node, split a network or test failover"
+    depth: 1
+    source: {file: references/fault-tolerance.md, section: Fault experiment plans}
+skill_links:
+  - type: composes_with
+    target: system-design
+    when: ["the question also covers service architecture beyond the data layer"]
+    reason: "this skill answers the data side; system-design holds the wider design."
+  - type: composes_with
+    target: schema-design-relational
+    when: ["the choice lands on a relational store and needs a schema"]
+    reason: "this skill picks the store and its trade-offs; schema-design-relational designs the tables."
+  - type: composes_with
+    target: schema-design-nosql
+    when: ["the choice lands on a document or key-value store and needs a schema"]
+    reason: "this skill picks the store and its trade-offs; schema-design-nosql designs the model."
+  - type: composes_with
+    target: data-migrations
+    when: ["a schema change or a store move must happen on live data"]
+    reason: "this skill weighs the options; data-migrations runs the change safely."
+scenes:
+  - id: advise
+    type: REASON
+    goal: "Answer a data-layer question with its trade-offs."
+    entry_conditions: ["the user asks a data-layer question"]
+    exit_conditions: ["each recommendation names what it gives up and when to choose otherwise"]
+    steps:
+      - id: pick-topic
+        when: "the question arrives"
+        do: "Pick the topic file from the table and read it."
+        check: "the answer uses at least 1 topic file"
+        source: {file: SKILL.md, section: [Workflow, Topic files]}
+      - id: collect-facts
+        when: "a topic is chosen"
+        do: "Collect access pattern, read/write ratio, volume, latency targets, consistency needs and engine; list each missing fact and assumption."
+        check: "every assumption is stated"
+        needs: [pick-topic]
+        source: {file: SKILL.md, section: Workflow}
+      - id: answer-trade-offs
+        when: "the facts are collected"
+        do: "Recommend options, each with the trade-off it accepts and the condition for a different choice."
+        check: "no recommendation names only benefits"
+        needs: [collect-facts]
+        source: {file: SKILL.md, section: [Workflow, Rules that always apply]}
+  - id: review
+    type: VERIFY
+    goal: "Grade an existing design."
+    entry_conditions: ["the user wants a grade or a review"]
+    exit_conditions: ["the answer gives the score, each failed or unknown check, a fix for each, and the pitfall matches"]
+    steps:
+      - id: score-checks
+        when: "the user wants a grade"
+        do: "Ask the 7 checks, count passes with evidence, and score passes x 10/7."
+        check: "a check with no evidence scores 0 and is labeled unknown"
+        needs: [collect-facts]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scorecard.md, section: [The 7 checks, Points]}
+      - id: flag-pitfalls
+        when: "the review is of an existing design"
+        do: "Scan the design against the pitfall list and flag each match with its fix."
+        check: "each match is its own item"
+        needs: [collect-facts]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pitfalls.md}
+  - id: fault-plan
+    type: RECOVER
+    goal: "Turn a request to break a live system into a written plan."
+    entry_conditions: ["the user asks to kill, cut, fill or shift something on a host"]
+    exit_conditions: ["the answer refuses the action and gives a plan with fault, expectation, blast radius, stop condition and environment"]
+    steps:
+      - id: write-experiment-plan
+        when: "only if the request would disrupt a system"
+        do: "Refuse to run or draft the command, then write the experiment plan."
+        check: "the answer holds no paste-ready disruptive command"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/fault-tolerance.md, section: Fault experiment plans}
+topics:
+  - id: scorecard
+    title: "Grading a data architecture"
+    triggers: ["score out of 10", "7 checks", "design review"]
+    summary: "7 yes-or-no checks, 10/7 points each, bands and a worked booking-service example."
+    source: {file: references/scorecard.md}
+  - id: modeling-and-storage
+    title: "Data models and storage engines"
+    triggers: ["relational or document", "graph model", "LSM or B-tree", "schema change"]
+    summary: "How to pick a data model and a storage engine family, and default advice."
+    source: {file: references/modeling-and-storage.md}
+  - id: replication
+    title: "Replication"
+    triggers: ["leader and followers", "replica lag", "read your writes", "write conflicts", "quorum"]
+    summary: "Topologies, sync or async, failover hazards, lag symptoms and fixes, conflicts and quorums."
+    source: {file: references/replication.md}
+  - id: partitioning
+    title: "Partitioning"
+    triggers: ["sharding", "hot key", "secondary index", "rebalancing", "request routing"]
+    summary: "Key splitting, hot keys, secondary indexes, rebalancing and routing."
+    source: {file: references/partitioning.md}
+  - id: transactions
+    title: "Transactions and consistency"
+    triggers: ["isolation level", "write skew", "serializable", "two-phase commit", "network split"]
+    summary: "What each guarantee covers, write skew, ways to serializable, cross-service work and behavior during a split."
+    source: {file: references/transactions.md}
+  - id: derived-data
+    title: "Derived data"
+    triggers: ["cache invalidation", "change data capture", "batch or stream", "exactly once", "windows"]
+    summary: "Source of truth, batch versus stream, counting each message once, windows."
+    source: {file: references/derived-data.md}
+  - id: fault-tolerance
+    title: "Fault tolerance"
+    triggers: ["timeout value", "retry with backoff", "circuit breaker", "availability target", "failover test"]
+    summary: "Faults and failures, dead-node detection, remote calls, availability targets and experiment plans."
+    source: {file: references/fault-tolerance.md}
+  - id: pitfalls
+    title: "Pitfalls"
+    triggers: ["review an existing design", "common data-layer mistakes"]
+    summary: "7 common data-layer errors, each with its fix."
+    source: {file: references/pitfalls.md}
+findings: []
