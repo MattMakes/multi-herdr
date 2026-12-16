@@ -102,6 +102,14 @@ impl Task {
             && self.held_reason.as_deref() == Some(HeldReason::Unlanded.as_str())
     }
 
+    pub fn is_operator_hold(&self) -> bool {
+        self.status == TaskStatus::Queued.as_str()
+            && self
+                .held_reason
+                .as_deref()
+                .is_some_and(|r| r.starts_with(HeldReason::OPERATOR_PREFIX))
+    }
+
     pub(crate) fn from_row(r: &Row<'_>) -> rusqlite::Result<Task> {
         Ok(Task {
             task_id: r.get("task_id")?,
@@ -1584,6 +1592,55 @@ pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result
         ),
     )?;
     Ok(new)
+}
+
+pub fn hold(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
+    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    if reason.is_empty() {
+        bail!("horch ledger hold needs a reason");
+    }
+    if let Some(held) = &task.held_reason {
+        bail!("{} is already held: {held}", task.short());
+    }
+    if !matches!(task.status()?, TaskStatus::Queued | TaskStatus::Running) {
+        bail!(
+            "{} is {}; only a queued or running task is held",
+            task.short(),
+            task.status
+        );
+    }
+    conn.execute(
+        &format!(
+            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
+                updated_at = ?3
+             WHERE task_id = ?1",
+            queued = word(TaskStatus::Queued)
+        ),
+        params![
+            task.task_id,
+            format!("{}{reason}", HeldReason::OPERATOR_PREFIX),
+            util::now()
+        ],
+    )?;
+    if let Some(w) = &task.current_worker_id {
+        let why = format!("task held by the operator: {reason}");
+        workers::end(conn, w, WorkerStatus::Stopped, &why, None)?;
+    }
+    util::event(
+        conn,
+        &About {
+            run: Some(&task.run_id),
+            task: Some(&task.task_id),
+            worker: task.current_worker_id.as_deref(),
+        },
+        Actor::Orchestrator,
+        EventKind::Blocked,
+        &format!(
+            "{t} is held by the operator: {reason}. Release it with horch ledger requeue {t} \"<reason>\".",
+            t = task.short()
+        ),
+    )?;
+    get(conn, &task.task_id)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

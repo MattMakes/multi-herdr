@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::exeid::{exe_identity, ExeIdentity};
 
-use super::model::{SkillStepReport, TaskStatus, WorktreeStatus};
+use super::model::{HeldReason, SkillStepReport, TaskStatus, WorktreeStatus};
 use super::runs::Run;
 use super::sql_words;
 use super::store::optional;
@@ -204,6 +204,11 @@ impl Counts {
 
 fn task_wait(t: &Task, waits: &[(Task, tasks::Wait)]) -> Option<String> {
     match &t.held_reason {
+        Some(r) if t.is_operator_hold() => Some(format!(
+            "held by the operator: {}. Release it with horch ledger requeue {} \"<reason>\"",
+            r.strip_prefix(HeldReason::OPERATOR_PREFIX).unwrap_or(r),
+            t.short()
+        )),
         Some(r) => Some(format!(
             "held: {r}. Ask the operator; release it with horch ledger requeue {} \"<reason>\"",
             t.short()

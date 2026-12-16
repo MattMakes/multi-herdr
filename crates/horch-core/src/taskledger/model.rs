@@ -85,6 +85,10 @@ ledger_enum!(
     HeldReason { Unlanded = "unlanded" }
 );
 
+impl HeldReason {
+    pub const OPERATOR_PREFIX: &'static str = "operator: ";
+}
+
 ledger_enum!(
     EndReason { HandedOff = "handed_off" }
 );
