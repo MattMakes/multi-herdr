@@ -1,0 +1,148 @@
+schema_version: 1
+skill: book-lean-startup
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: procedure
+intent: >-
+  Grade a new product or feature plan from 0 to 10 for validated learning and
+  name its weakest check. It ranks the bets by danger, designs the smallest
+  experiment for the worst bet, replaces vanity totals, advises on 1 growth
+  model, and sets the rules for changing direction. On request it also runs a
+  5-why root-cause chain, shrinks batch size and lays out the 3 phases.
+triggers:
+  - phrase: "how small can the first release be"
+    when: "someone sizes a first version or an MVP"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "test a business idea before building it"
+    when: "someone wants cheap evidence of demand before paying to build"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "should we pivot or keep going"
+    when: "someone is unsure whether to change direction"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "vanity metrics versus actionable metrics"
+    when: "a plan tracks running totals such as sign-ups or page views"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Fix the measures}
+  - phrase: "five whys root cause of an outage or churn spike"
+    when: "a failure needs a cause chain with a remedy per level"
+    depth: 1
+    source: {file: SKILL.md, section: 9. Find root causes}
+  - phrase: "referral factor or lifetime value to acquisition cost"
+    when: "someone needs growth model arithmetic"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Advise on growth}
+  - phrase: "release in smaller batches"
+    when: "the plan has long release cycles or 1 big launch"
+    depth: 1
+    source: {file: SKILL.md, section: 10. Shrink the batch}
+skill_links:
+  - type: composes_with
+    target: book-lean-analytics
+    reason: "book-lean-analytics picks the focus metric, guard and target that this skill's experiments measure."
+  - type: composes_with
+    target: book-mom-test
+    reason: "book-mom-test runs the customer conversations that lift claims up the evidence ladder."
+  - type: composes_with
+    target: product-requirements
+    reason: "product-requirements scopes the first slice once an experiment confirms the riskiest bet."
+scenes:
+  - id: acquire
+    type: ACQUIRE
+    goal: "Have a plan that can be graded."
+    entry_conditions: ["a plan, experiment idea or list of measures is the request"]
+    exit_conditions: ["the main bet and the first build are known"]
+    steps:
+      - id: get-material
+        when: "the request arrives"
+        do: "Ask for the plan, the experiment idea or the measures. If nothing can be graded, ask for the main bet and the first build. A fleet worker sends the questions to the orchestrator."
+        check: "both the main bet and the first build are known"
+        source: {file: SKILL.md, section: 1. Get the material}
+  - id: reason
+    type: REASON
+    goal: "Grade the plan and work out its bets, experiment and measures."
+    entry_conditions: ["the material is present"]
+    exit_conditions: ["a score, ranked bets, an experiment and fixed measures exist"]
+    steps:
+      - id: grade-plan
+        when: "the material is present"
+        do: "Score the 5 checks from 0 to 2, sum to a total out of 10, name 1 weakest check with the tie order C2, C1, C3, C4, C5, and explain the band."
+        check: "the total is an integer from 0 to 10 and exactly 1 weakest check is named"
+        needs: [get-material]
+        source: {file: SKILL.md, section: 2. Grade the plan}
+      - id: weigh-evidence
+        when: "the plan makes a claim of demand"
+        do: "Place each claim on the 5-rung evidence ladder and ask for rung 4 or 5 before a large spend."
+        check: "each claim has a rung"
+        needs: [get-material]
+        source: {file: SKILL.md, section: 3. Weigh customer evidence}
+      - id: rank-bets
+        when: "the plan rests on beliefs"
+        do: "Tag each belief as value, discovery, retention or payment, rank by harm times doubt, and give a test approach for each."
+        check: "the most dangerous bet is first, not the cheapest test"
+        needs: [get-material]
+        source: {file: SKILL.md, section: 4. Rank the bets}
+      - id: design-experiment
+        when: "the top bet is known"
+        do: "Name the lesson, the number that shows it and the least work that produces it, then the pass threshold, the deadline and a first-version style."
+        check: "the experiment has a threshold and a deadline"
+        needs: [rank-bets]
+        source: {file: SKILL.md, section: 5. Design the experiment backward}
+      - id: fix-measures
+        when: "the plan names measures"
+        do: "Mark each running total as vanity and offer a ratio or cohort replacement that passes the 3 quality tests."
+        check: "every vanity total has a replacement"
+        needs: [get-material]
+        source: {file: SKILL.md, section: 6. Fix the measures}
+      - id: advise-growth
+        when: "only if the request touches growth"
+        do: "Describe the retention, referral and paid models with formulas, do the arithmetic, and advise tuning 1 model first."
+        check: "the arithmetic is shown"
+        needs: [get-material]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 7. Advise on growth}
+      - id: decide-direction
+        when: "the plan has results or a change of direction is asked about"
+        do: "Weigh the change and hold signals, and when a change is due name 1 of the 10 kinds with a reason."
+        check: "the decision names the signals behind it"
+        needs: [get-material]
+        source: {file: SKILL.md, section: 8. Change direction or hold}
+      - id: find-root-cause
+        when: "only if a failure such as an outage or a churn spike is in scope"
+        do: "Ask why 5 times and give a remedy sized to each level, without blaming a person."
+        check: "the chain has 5 levels and a remedy at each"
+        needs: [get-material]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 9. Find root causes}
+      - id: shrink-batch
+        when: "only if the plan has long release cycles or 1 big launch"
+        do: "Advise a smaller unit of work, 1 step at a time down to each change behind a feature switch."
+        check: "the advice names the next smaller unit"
+        needs: [get-material]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 10. Shrink the batch}
+      - id: lay-out-phases
+        when: "only if the plan is about scaling or its order of work"
+        do: "List the 3 phases in order and warn against scaling early."
+        check: "the plan's current phase is named"
+        needs: [get-material]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 11. Lay out the phases}
+  - id: finalize
+    type: FINALIZE
+    goal: "Give the graded review."
+    entry_conditions: ["the reasoning steps are done"]
+    exit_conditions: ["the review lists each part or says in 1 line why it is left out"]
+    steps:
+      - id: write-review
+        when: "the reasoning steps are done"
+        do: "Give the score and weakest check, the ranked bets, the experiment, the first-version style, the vanity replacements, the direction rules and any cause chain."
+        check: "each part is present or its absence is stated in 1 line"
+        needs: [grade-plan, design-experiment]
+        source: {file: SKILL.md, section: Output of a graded review}
+findings: []
