@@ -67,6 +67,26 @@ What to hold on to:
 - Trust a test only after a deliberate break made it fail.
 - When the area cannot be pinned, make the change smaller or report it. Do
   not go on without tests.
+- No half migrations. A rename or a move changes every place that names
+  the old thing in the same change: definitions, references, tests, docs,
+  macros, build scripts, and paths written as strings. Search for the old
+  name as text, not only as a symbol, before you call it done.
+- No silent data loss. Never drop, truncate or coerce a persisted field or
+  record without an explicit migration and a check that proves the old data
+  reads back correctly after it.
+
+Get explicit authorization from the operator or the spec before you change
+any of these, even when the change looks like pure structure:
+- a public API;
+- the CLI surface: commands, flags, output that scripts read, exit codes;
+- a wire format;
+- a persistence schema;
+- the minimum supported toolchain version (MSRV);
+- the lint policy;
+- `unsafe` code;
+- cryptography;
+- authentication or authorization.
+When the ticket does not name the change, stop and ask the orchestrator.
 
 The first screen of your report says what changed, what is pinned, and
 what is not pinned and why. The evidence comes after.

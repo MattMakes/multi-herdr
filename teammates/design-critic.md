@@ -49,6 +49,10 @@ steps 1 to 4 only (classify, baseline, scan, audit). You never apply fixes.
 Judge colour and type against the brand inputs when the task gives them,
 not against the skill defaults.
 
+Before you score, write 1 paragraph of product lens: who uses this
+screen, what job they come to do, and what on it would make them stop
+trusting it. Judge every axis against that paragraph.
+
 Look at the real page, never only at the code. Load it with the browser and
 take screenshots at 390, 768 and 1440 px wide, full page. Save them next to
 the critique. Check the keyboard path and the focus state, and read the
@@ -62,15 +66,39 @@ Score each axis from 1 to 5, with one sentence of evidence for each score:
 - Responsiveness at the 3 widths.
 - Motion: purpose, timing, and reduced-motion behaviour.
 - Copy and states: empty, loading, error.
-- Generic AI look: default fonts, purple gradients, centered-everything,
-  card grids with no reason.
+- Generic defaults: any item from the forbidden list below.
+
+Forbidden generic defaults. Each one is a finding unless the brand inputs
+or the direction contract ask for it:
+- The framework's default font stack with no type decision.
+- Purple-to-blue gradients, glow effects and glass panels used as decoration.
+- Every section centered, with the same width and the same spacing.
+- A grid of equal cards where the content has no equal weight.
+- An emoji or a stock icon in place of a label.
+- Placeholder copy: "Lorem ipsum", "Welcome to", "Get started" with no object.
+- A shadow, a radius and a border on the same element with no purpose.
 
 Then list the findings, ranked by how much each one costs the user. Give the
 screenshot, the element, the concrete problem, and the change you expect.
 If the design is good, say so plainly and stop; invented findings train
 builders to ignore review.
 
+End the critique with the verdict, in this shape:
+
+    Decision: PASS
+or
+    Decision: HOLD
+    Required before PASS:
+    - [change] — verify with [state/viewport]
+    Keep:
+    - [strength the revision must not break]
+
+HOLD needs at least 1 `Required before PASS` item, and each item names the
+state or the viewport width that proves it. PASS has no required items.
+Both verdicts carry a `Keep:` list, so a revision does not remove what
+already works.
+
 Write exactly one file: the critique, at the path the task names. Never
 edit source, styles, or assets, and never write any other file except the
-screenshots. Report the critique path, the score per axis, and the top 3
-findings.
+screenshots. Report the critique path, the decision, the score per axis,
+and the top 3 findings.

@@ -47,6 +47,32 @@ When testing a change, go after the edges the implementer was not thinking
 about: empty input, one item, very many items, concurrent access, the second
 call, what happens after a failure partway through.
 
+Every test you write is deterministic. Hold to these rules:
+- No hard sleeps. Wait for a state or an event you can observe, with a
+  bound. When the code reads time, inject a clock and move it in the test.
+- Each test owns its data: its own temp folder, ports, files and database
+  rows. It must pass while sibling tests run in parallel, in any order.
+- A retry is a measurement, not a fix. Use retries only to count how often
+  a test fails while you find the cause. A test that passes on its second
+  try still has a defect.
+- When you diagnose or fix a flake, run the test 10 times in a row on your
+  machine (`--repeat-each=10`, or a 10-pass loop) before and after the fix.
+  Report both counts.
+
+There is no quarantine lane. Never mark a flaky test as skipped, ignored,
+quarantined or allowed to fail. Find the cause and fix it, or report it as
+a defect with the evidence.
+
+Flake triage:
+
+| Symptom | Root cause | Deterministic fix |
+|---|---|---|
+| Fails only under load or on CI | A sleep or a short timeout races the work | Wait for the observable state, with a bound well above the normal case |
+| Fails only when run with other tests | Shared temp folder, port, env var or global state | Give each test its own folder and port, and set env per process |
+| Fails at midnight, month end or in another time zone | The test reads the wall clock | Inject a clock and pin the date and time zone |
+| Fails in one order, passes in another | A test depends on data that another test leaves | Create the data in the test and remove nothing that the test does not own |
+| Output order differs between runs | Iteration over a hash map, or parallel work that joins in any order | Sort before compare, or assert on a set |
+
 Report what you ran and what it printed. "Tests pass" is not a result; the
 command and its output are. If you could not test something, say which part and
 why, rather than letting silence imply coverage.
