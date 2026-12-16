@@ -157,6 +157,18 @@ pub(crate) fn record_job_dir(
     jobfile::job_dir(&ctx.paths.state_root, ws, &record.role)
 }
 
+pub(crate) fn record_handoff(ctx: &RuntimeContext, record: &Record) -> PathBuf {
+    policy::handoff_path(
+        &ctx.paths.state_root,
+        record.workspace_id.as_deref().unwrap_or_default(),
+        &record.role,
+    )
+}
+
+pub(crate) fn record_legacy_handoff(ctx: &RuntimeContext, record: &Record) -> PathBuf {
+    policy::legacy_handoff_path(&record_workdir(ctx, record), &record.role)
+}
+
 pub(crate) fn record_kind(record: &Record) -> HarnessKind {
     record.agent.parse().unwrap_or(HarnessKind::None)
 }
@@ -544,7 +556,7 @@ fn json_row(src: &Sources, row: &Row, pane: Option<&Pane>) -> JsonRow {
         } else {
             "fresh"
         },
-        handoff: record_workdir(src.ctx, &row.record).join(policy::handoff_path(&row.record.role)),
+        handoff: record_handoff(src.ctx, &row.record),
         mode: row.mode.map(PaneMode::as_str),
     }
 }

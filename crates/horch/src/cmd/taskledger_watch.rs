@@ -233,7 +233,7 @@ fn orchestrator_at(
     probe: &dyn orchestrator::Probe,
     launch: &dyn Fn(&orchestrator::Respawn) -> Result<()>,
 ) {
-    let checked = match store.immediate(|tx| orchestrator::check(tx, &run.run_id, now, probe)) {
+    let checked = match store.immediate(|tx| orchestrator::check(tx, &run.run_id, now, probe, &ctx.paths.state_root)) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("horch ledger watch: the orchestrator check failed: {e:#}");
@@ -1383,7 +1383,7 @@ mod orchestrator_tests {
             )
             .unwrap();
         assert!(
-            wake.contains("ai_docs/handoffs/orchestrator-whats-next.md"),
+            wake.contains("/state/handoffs/w1/orchestrator-whats-next.md"),
             "{wake}"
         );
         assert!(wake.contains("ai_docs/plans/r1/decisions.md"), "{wake}");
@@ -1439,7 +1439,7 @@ mod orchestrator_tests {
         let (_dir, ctx, mut store, run) = world();
         let t0 = horch_core::clock::now();
         let checked = store
-            .immediate(|tx| orchestrator::check(tx, &run.run_id, &at(&t0, 0), &Dead))
+            .immediate(|tx| orchestrator::check(tx, &run.run_id, &at(&t0, 0), &Dead, &ctx.paths.state_root))
             .unwrap();
         let orchestrator::Outcome::Respawned(first) = checked.outcome else {
             panic!("{:?}", checked.outcome)

@@ -174,16 +174,18 @@ reasons:
         "{over}"
     );
 
-    let warning = "NOTE: Context warning. Your context is 311225 tokens. Your threshold is 300000 tokens. \
+    let file = w.root.join("state/handoffs/w1/sonnet-1-whats-next.md");
+    let file = file.display();
+    let warning = format!("NOTE: Context warning. Your context is 311225 tokens. Your threshold is 300000 tokens. \
 This horch note call is your stopping point. Do not start new work. \
-Write ai_docs/handoffs/sonnet-1-whats-next.md with the horch:handoff skill. \
-Then run: horch note \"handoff: ai_docs/handoffs/sonnet-1-whats-next.md\". \
-Then send: horch tell orchestrator \"[sonnet-1] NOTE: COMPACT-READY ai_docs/handoffs/sonnet-1-whats-next.md\". \
-Then end your turn. If DONE WHEN is met, run horch ledger finish, then horch ledger done (or horch done) instead.\n";
+Write {file} with the horch:handoff skill. \
+Then run: horch note \"handoff: {file}\". \
+Then send: horch tell orchestrator \"[sonnet-1] NOTE: COMPACT-READY {file}\". \
+Then end your turn. If DONE WHEN is met, run horch ledger finish, then horch ledger done (or horch done) instead.\n");
     let now = ("HORCH_NOW", "2026-12-01T10:00:00Z");
     let me = [("HORCH_RECORD_ID", "rec-s1"), now];
     assert_eq!(w.stdout(&["note", "step 1 done"], &me), warning);
-    let handoff = "handoff: ai_docs/handoffs/sonnet-1-whats-next.md";
+    let handoff = "handoff: ~/.local/state/horch/handoffs/w1/sonnet-1-whats-next.md";
     let handoff_out = w.horch(&["note", handoff], &me);
     assert!(handoff_out.status.success());
     assert_eq!(handoff_out.stdout, b"", "1 warning per cycle");
@@ -561,11 +563,11 @@ fn ctx_24_json_has_every_key_and_nulls() {
     for r in &rows {
         assert_eq!(r["pane"], serde_json::Value::Null, "{r}");
         assert_eq!(r["pane_status"], serde_json::Value::Null, "{r}");
-        let handoff = format!(
-            "{PROJECT}/ai_docs/handoffs/{}-whats-next.md",
+        let handoff = w.root.join(format!(
+            "state/handoffs/w1/{}-whats-next.md",
             r["role"].as_str().unwrap()
-        );
-        assert_eq!(r["handoff"], handoff.as_str(), "{r}");
+        ));
+        assert_eq!(r["handoff"], handoff.to_str().unwrap(), "{r}");
     }
 
     let s1 = row("sonnet-1");

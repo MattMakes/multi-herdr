@@ -1027,7 +1027,7 @@ pub fn pane_launch(
     } else {
         register_pane(ctx, role, &identity, false)?
     };
-    let child_env = child_env(ctx, &mailbox, &identity, teammates_dir);
+    let child_env = child_env(ctx, &mailbox, (role, &identity), teammates_dir);
     let ctx: &RuntimeContext = ctx;
     let roster = launch_roster(ctx, kind, teammates_dir)?;
     let teammate = launch_teammate(&roster, kind, model)?;
@@ -1037,7 +1037,12 @@ pub fn pane_launch(
             eprintln!("horch: the task ledger did not record the orchestrator harness: {e:#}");
         }
     }
-    let prompt = briefing_for(kind, &roster, &teammate, role)?;
+    let handoff = orchestrator::handoff_file(
+        &ctx.paths.state_root,
+        mailbox.workspace_id(),
+        &ctx.paths.current_dir()?,
+    );
+    let prompt = briefing_for(kind, &roster, &teammate, role, &handoff)?;
     let exec_rules = exec_rules_for(kind, &roster);
     let (session, workdir) = session_for(&identity, ctx)?;
     let first_message = if identity.resume { "" } else { prompt.as_str() };
@@ -1186,6 +1191,7 @@ fn briefing_for(
     roster: &Roster,
     teammate: &Teammate,
     role: &str,
+    handoff: &Path,
 ) -> Result<String> {
     if !kind.is_fleet() {
         return prompts::agent_prompt(roster, teammate, role);
@@ -1198,7 +1204,7 @@ fn briefing_for(
         Some((slug, number)) => format!(
             "{}\n\n{}",
             briefing.trim_end(),
-            orchestrator::first_instruction(&slug, number)
+            orchestrator::first_instruction(&slug, number, handoff)
         ),
         None => briefing,
     })
@@ -1262,7 +1268,7 @@ fn require_model(kind: PaneKind, model: Option<&str>) -> Result<()> {
 fn child_env(
     ctx: &mut RuntimeContext,
     mailbox: &Mailbox,
-    identity: &PaneIdentity,
+    (role, identity): (&str, &PaneIdentity),
     teammates_dir: Option<&str>,
 ) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = vec![
@@ -1273,6 +1279,16 @@ fn child_env(
         (
             "HORCH_STATE_DIR".into(),
             ctx.paths.state_root.to_string_lossy().into_owned(),
+        ),
+        (
+            "HORCH_HANDOFF".into(),
+            horch_core::compaction::policy::handoff_path(
+                &ctx.paths.state_root,
+                mailbox.workspace_id(),
+                role,
+            )
+            .to_string_lossy()
+            .into_owned(),
         ),
     ];
     if let Some(record_id) = &identity.record_id {
@@ -1989,9 +2005,10 @@ mod tests {
         assert!(!without.contains("HORCH_ORCHESTRATOR_RESPAWN"), "{without}");
 
         let (slug, number) = orchestrator::parse_respawn_env(&r.env_value()).unwrap();
-        let first = orchestrator::first_instruction(&slug, number);
+        let handoff = Path::new("/st/handoffs/w1/orchestrator-whats-next.md");
+        let first = orchestrator::first_instruction(&slug, number, handoff);
         for item in [
-            orchestrator::HANDOFF_FILE,
+            "/st/handoffs/w1/orchestrator-whats-next.md",
             "ai_docs/plans/r1/decisions.md",
             "horch ledger status",
         ] {

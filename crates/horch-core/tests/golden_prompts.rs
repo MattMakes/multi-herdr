@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -515,6 +515,37 @@ The task ledger holds the work. You queue tasks. Workers claim them.
 
 "#;
 
+fn state_root_handoff_worker_block(was: String) -> String {
+    assert!(was.contains("ai_docs/handoffs/r-1-whats-next.md"));
+    was.replace("ai_docs/handoffs/r-1-whats-next.md", prompts::HANDOFF_ENV_TEXT)
+}
+
+fn state_root_handoff_orchestrator_block(was: String) -> String {
+    let mut out = was;
+    for (old, new) in [
+        (
+            "1. Read ai_docs/handoffs/orchestrator-whats-next.md.",
+            "1. Read the handoff file that the first instruction names.",
+        ),
+        (
+            "   ai_docs/handoffs/<role>-whats-next.md and run horch ledger handoff",
+            "   its handoff file ($HORCH_HANDOFF in its pane) and run horch ledger handoff",
+        ),
+        (
+            "1. Load horch:handoff. Write ai_docs/handoffs/orchestrator-whats-next.md.",
+            "1. Load horch:handoff. Write the file that $HORCH_HANDOFF names.",
+        ),
+        (
+            "- your plan file and your handoff file,\n  ai_docs/handoffs/orchestrator-whats-next.md;",
+            "- your plan file and your handoff file, the path in $HORCH_HANDOFF;",
+        ),
+    ] {
+        assert_eq!(out.matches(old).count(), 1, "{old}");
+        out = out.replace(old, new);
+    }
+    out
+}
+
 #[test]
 fn the_orchestrator_briefing_differs_only_where_sanctioned() {
     let r = roster();
@@ -571,9 +602,9 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
-        teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
-            telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
-                expected
+        state_root_handoff_orchestrator_block(teammates_search_orchestrator_block(
+            grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
+                fleet18_orchestrator_blocks(expected)
             )))
         )),
         got,
@@ -778,7 +809,8 @@ fn ctx_09_orchestrator_briefing_names_the_checkpoints() {
 #[test]
 fn ctx_11_worker_briefing_explains_compact_ready() {
     let p = worker_briefing("sonnet", "sonnet-1");
-    assert!(p.contains("NOTE: COMPACT-READY ai_docs/handoffs/sonnet-1-whats-next.md"));
+    assert!(p.contains("NOTE: COMPACT-READY $HORCH_HANDOFF"));
+    assert!(!p.contains("ai_docs/handoffs"));
     assert!(p.contains("NOTE: Your context is"));
     assert!(p.contains("NOTE: Context warning"));
     assert!(p.contains("If horch ledger progress fails, go on to step 4."));
@@ -847,10 +879,8 @@ fn ctx_16_orchestrator_briefing_names_the_fresh_route() {
 fn ctx_18_orchestrator_briefing_has_self_compaction() {
     for (name, p) in orchestrator_briefings() {
         assert!(p.contains("horch compact orchestrator"), "{name}");
-        assert!(
-            p.contains("ai_docs/handoffs/orchestrator-whats-next.md"),
-            "{name}"
-        );
+        assert!(p.contains("Write the file that $HORCH_HANDOFF names."), "{name}");
+        assert!(!p.contains("ai_docs/handoffs"), "{name}");
     }
 }
 
@@ -2138,8 +2168,11 @@ fn the_report_worker_briefing_matches_its_golden() {
         "intake-writer-1",
         "Read brief ~/.local/state/skill-intake/clean/x/brief.md",
         &SessionMode::Fresh(None),
-        "(No project facts recorded.)",
-        "test-host",
+        &prompts::PromptContext {
+            project_facts: "(No project facts recorded.)",
+            host: "test-host",
+            handoff: prompts::HANDOFF_ENV_TEXT,
+        },
     )
     .unwrap();
     let selected = the_brief_selects_the_writer_playbook(intake_roles_also_serve_app_recreate(

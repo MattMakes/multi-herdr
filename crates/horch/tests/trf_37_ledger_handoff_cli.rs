@@ -89,14 +89,18 @@ fn trf_37_handoff_requeues_the_task_and_the_next_claim_reads_the_handoff_first()
     let first = w.hire();
     w.ok(Some(&first), &["ledger", "claim"]);
 
-    let (code, _, err) = w.run(Some(&first), &["ledger", "handoff", "ai_docs/h.md"]);
+    let file = w
+        .tmp
+        .path()
+        .join("state/handoffs/none/dev-1-whats-next.md");
+    let arg = file.to_str().unwrap();
+    let (code, _, err) = w.run(Some(&first), &["ledger", "handoff", arg]);
     assert_ne!(code, 0);
     assert!(err.contains("does not exist"), "{err}");
 
-    let file = w.proj().join("ai_docs/h.md");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "# Handoff\n").unwrap();
-    let out = w.ok(Some(&first), &["ledger", "handoff", "ai_docs/h.md"]);
+    let out = w.ok(Some(&first), &["ledger", "handoff", arg]);
     assert!(out.contains("T-1 is handed off."), "{out}");
 
     let show: serde_json::Value =
@@ -116,4 +120,5 @@ fn trf_37_handoff_requeues_the_task_and_the_next_claim_reads_the_handoff_first()
     let ticket_at = out.find("Ticket snapshot").expect("the snapshot");
     assert!(prior_at < ticket_at, "PRIOR WORK comes first:\n{out}");
     assert!(out.contains("Claimed T-1 (attempt 2)"), "{out}");
+    assert!(!w.proj().join("ai_docs").exists(), "nothing under ai_docs");
 }

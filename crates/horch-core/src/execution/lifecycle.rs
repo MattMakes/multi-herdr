@@ -585,7 +585,12 @@ impl<'a> PaneWorker<'a> {
         code: Option<i32>,
         requeued: Option<String>,
     ) -> Result<()> {
-        let env = child_env(self.mailbox()?, brief, self.path.clone());
+        let env = child_env(
+            self.mailbox()?,
+            brief,
+            &self.ctx.paths.state_root,
+            self.path.clone(),
+        );
         let mut line = early_exit_line(brief, code);
         line.extend(requeued);
         warn_worker(
@@ -622,14 +627,25 @@ impl<'a> PaneWorker<'a> {
 
     fn worker_prompt(&self, brief: &Brief, roster: &Roster, teammate: &Teammate) -> Result<String> {
         let ctx: &RuntimeContext = self.ctx;
+        let handoff = crate::compaction::policy::handoff_path(
+            &ctx.paths.state_root,
+            self.mailbox()?.workspace_id(),
+            self.role,
+        );
         let prompt = crate::prompts::worker_prompt_with_context(
             roster,
             teammate,
             self.role,
             &brief.task,
             &brief.session,
-            &crate::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?,
-            &crate::project_notes::host_line(ctx.inherited.shell.as_deref()),
+            &crate::prompts::PromptContext {
+                project_facts: &crate::project_notes::display(
+                    &ctx.paths.state_root,
+                    &ctx.paths.project()?,
+                )?,
+                host: &crate::project_notes::host_line(ctx.inherited.shell.as_deref()),
+                handoff: &handoff.to_string_lossy(),
+            },
         )?;
         Ok(add_broker_rules(ctx, brief, teammate, prompt))
     }
@@ -741,7 +757,7 @@ impl WorkerSteps for PaneWorker<'_> {
             (self.enter_dir)(Path::new(workdir))
                 .with_context(|| format!("entering workdir {workdir}"))?;
         }
-        let env = child_env(mailbox, brief, self.path.clone());
+        let env = child_env(mailbox, brief, &ctx.paths.state_root, self.path.clone());
         let workspace = mailbox.workspace_id();
         let _report = start_report_server(ctx, brief, &teammate, workspace, &env)?;
         let _broker = start_broker(ctx, brief, &teammate)?;
@@ -960,12 +976,22 @@ fn session_lookup(
 pub fn child_env(
     mailbox: &Mailbox,
     brief: &Brief,
+    state_root: &Path,
     path: Option<std::ffi::OsString>,
 ) -> Vec<(String, String)> {
     let mut env = brief.transport_env();
     env.push((
         "HORCH_WORKSPACE_ID".into(),
         mailbox.workspace_id().to_string(),
+    ));
+    let handoff = crate::compaction::policy::handoff_path(
+        state_root,
+        mailbox.workspace_id(),
+        &brief.role,
+    );
+    env.push((
+        "HORCH_HANDOFF".into(),
+        handoff.to_string_lossy().into_owned(),
     ));
     if let Some(path) = path {
         env.push(("PATH".into(), path.to_string_lossy().into_owned()));
@@ -1688,7 +1714,7 @@ mod tests {
             Session::Fresh("s1"),
             "p",
             None,
-            child_env(&mailbox, &brief, path),
+            child_env(&mailbox, &brief, Path::new("/st"), path),
         )
         .unwrap();
 
@@ -1705,6 +1731,10 @@ mod tests {
             assert_eq!(envs.get(&key), Some(&Some(value)), "{key}");
         }
         assert_eq!(envs["HORCH_WORKSPACE_ID"].as_deref(), Some("w9"));
+        assert_eq!(
+            envs["HORCH_HANDOFF"].as_deref(),
+            Some("/st/handoffs/w9/sonnet-1-whats-next.md")
+        );
         assert!(envs["PATH"]
             .as_deref()
             .unwrap()

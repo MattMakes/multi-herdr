@@ -768,12 +768,13 @@ pub(crate) fn note_check(src: &Sources, record_id: &str) -> Result<Option<String
     };
     let tokens = tokens.to_string();
     let threshold = row.threshold.to_string();
-    let handoff = policy::handoff_path(&row.record.role);
+    let handoff = context::record_handoff(src.ctx, &row.record);
+    let handoff = handoff.to_string_lossy();
     let vars = BTreeMap::from([
         ("role", row.record.role.as_str()),
         ("tokens", tokens.as_str()),
         ("threshold", threshold.as_str()),
-        ("handoff", handoff.as_str()),
+        ("handoff", handoff.as_ref()),
     ]);
     let line = prompts::context_message(src.roster, key, &vars)?;
     context::warn_unrecorded(
@@ -1744,12 +1745,22 @@ mod tests {
         use super::super::context::testkit::*;
         use super::super::*;
 
+        fn sonnet_handoff(w: &World) -> String {
+            w.ctx
+                .paths
+                .state_root
+                .join("handoffs/w1/sonnet-1-whats-next.md")
+                .display()
+                .to_string()
+        }
+
         fn sonnet_warning(w: &World) -> String {
+            let handoff = sonnet_handoff(w);
             let vars = BTreeMap::from([
                 ("role", "sonnet-1"),
                 ("tokens", "311225"),
                 ("threshold", "300000"),
-                ("handoff", "ai_docs/handoffs/sonnet-1-whats-next.md"),
+                ("handoff", handoff.as_str()),
             ]);
             prompts::context_message(&w.roster, "warning", &vars).unwrap()
         }
@@ -1764,18 +1775,19 @@ mod tests {
             let w = World::new();
             w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(OVER));
             let first = note_in(&w, "r-1", "step 1 done");
+            let handoff = sonnet_handoff(&w);
             assert_eq!(
-                first.as_deref(),
-                Some(
+                first,
+                Some(format!(
                     "NOTE: Context warning. Your context is 311225 tokens. Your threshold is \
                      300000 tokens. This horch note call is your stopping point. Do not start \
-                     new work. Write ai_docs/handoffs/sonnet-1-whats-next.md with the \
+                     new work. Write {handoff} with the \
                      horch:handoff skill. Then run: horch note \"handoff: \
-                     ai_docs/handoffs/sonnet-1-whats-next.md\". Then send: horch tell \
+                     {handoff}\". Then send: horch tell \
                      orchestrator \"[sonnet-1] NOTE: COMPACT-READY \
-                     ai_docs/handoffs/sonnet-1-whats-next.md\". Then end your turn. If DONE WHEN \
+                     {handoff}\". Then end your turn. If DONE WHEN \
                      is met, run horch ledger finish, then horch ledger done (or horch done) instead."
-                )
+                ))
             );
             assert_eq!(first, Some(sonnet_warning(&w)));
             assert_eq!(note_in(&w, "r-1", "step 2 done"), None);

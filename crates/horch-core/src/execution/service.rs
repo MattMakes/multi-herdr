@@ -258,9 +258,16 @@ impl ExecutionService<'_> {
         let exe = self.ctx.bins.exe()?;
         let data_root = self.ctx.paths.data_root.to_string_lossy();
         let state_root = self.ctx.paths.state_root.to_string_lossy();
+        let handoff = crate::compaction::policy::handoff_path(
+            &self.ctx.paths.state_root,
+            self.mailbox.workspace_id(),
+            role,
+        );
+        let handoff = handoff.to_string_lossy();
         let mut env = vec![
             ("HORCH_DATA_DIR", data_root.as_ref()),
             ("HORCH_STATE_DIR", state_root.as_ref()),
+            ("HORCH_HANDOFF", handoff.as_ref()),
         ];
         if self.ctx.herdr.backend == crate::runtime::Backend::Hc {
             env.push(("HORCH_BACKEND", "hc"));

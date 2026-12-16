@@ -11,7 +11,7 @@ use horch_core::compaction::jobfile::{
 };
 use horch_core::compaction::policy::{
     already_asked, asked_at, classify, compact_line, count_compactions, handoff_fresh,
-    handoff_path, should_warn, watch_base, HandoffProblem, JobLiveness, RowInputs, RowState,
+    handoff_path, legacy_handoff_path, legacy_is_newer, should_warn, watch_base, HandoffProblem, JobLiveness, RowInputs, RowState,
 };
 use horch_core::compaction::window::{
     decide, fleet_window, headroom, native_trigger, threshold, OperatorWindow, WindowSource,
@@ -395,20 +395,64 @@ fn ctx_25_counts_native_and_horch_compactions() {
 
 #[test]
 fn ctx_12_handoff_path_per_role_is_distinct() {
+    let root = Path::new("/state");
+    let at = |ws: &str, role: &str| handoff_path(root, ws, role);
     assert_eq!(
-        handoff_path("sonnet-1"),
-        "ai_docs/handoffs/sonnet-1-whats-next.md"
+        at("w1", "sonnet-1"),
+        Path::new("/state/handoffs/w1/sonnet-1-whats-next.md")
     );
     assert_eq!(
-        handoff_path("orchestrator"),
-        "ai_docs/handoffs/orchestrator-whats-next.md"
+        at("w1", "orchestrator"),
+        Path::new("/state/handoffs/w1/orchestrator-whats-next.md")
     );
-    assert_ne!(handoff_path("sonnet-1"), handoff_path("sonnet-2"));
-    assert_eq!(handoff_path("a/b"), "ai_docs/handoffs/a-b-whats-next.md");
+    assert_ne!(at("w1", "sonnet-1"), at("w1", "sonnet-2"));
+    assert_ne!(at("w1", "sonnet-1"), at("w2", "sonnet-1"));
     assert_eq!(
-        handoff_path("x y.z_1"),
-        "ai_docs/handoffs/x-y.z_1-whats-next.md"
+        at("w1", "a/b"),
+        Path::new("/state/handoffs/w1/a-b-whats-next.md")
     );
+    assert_eq!(
+        at("w1", "x y.z_1"),
+        Path::new("/state/handoffs/w1/x-y.z_1-whats-next.md")
+    );
+}
+
+#[test]
+fn fu_a16_the_workspace_is_made_safe_and_falls_back_to_none() {
+    let root = Path::new("/state");
+    for (ws, dir) in [
+        ("", "none"),
+        ("  ", "none"),
+        ("..", "none"),
+        ("a/../b", "a-..-b"),
+        ("w:1", "w-1"),
+    ] {
+        assert_eq!(
+            handoff_path(root, ws, "s-1"),
+            root.join("handoffs").join(dir).join("s-1-whats-next.md"),
+            "{ws:?}"
+        );
+    }
+}
+
+#[test]
+fn fu_a17_the_legacy_path_stays_under_the_workdir() {
+    assert_eq!(
+        legacy_handoff_path(Path::new("/w"), "a/b"),
+        Path::new("/w/ai_docs/handoffs/a-b-whats-next.md")
+    );
+}
+
+#[test]
+fn fu_a17_the_newer_file_wins_and_a_missing_legacy_never_does() {
+    let t = |s| Some(sys(s));
+    let (old, new) = ("2026-10-06T10:00:00Z", "2026-10-06T10:01:00Z");
+    assert!(!legacy_is_newer(None, None));
+    assert!(!legacy_is_newer(t(old), None));
+    assert!(legacy_is_newer(None, t(old)));
+    assert!(legacy_is_newer(t(old), t(new)));
+    assert!(!legacy_is_newer(t(new), t(old)));
+    assert!(!legacy_is_newer(t(old), t(old)));
 }
 
 #[test]

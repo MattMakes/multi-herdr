@@ -830,8 +830,11 @@ impl Roster {
                 "r-1",
                 "",
                 &crate::execution::SessionMode::Fresh(None),
-                "",
-                "",
+                &crate::prompts::PromptContext {
+                    project_facts: "",
+                    host: "",
+                    handoff: crate::prompts::HANDOFF_ENV_TEXT,
+                },
             )
         } else {
             crate::prompts::agent_prompt(self, t, "orchestrator")

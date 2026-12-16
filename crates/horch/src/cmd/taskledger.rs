@@ -3530,13 +3530,18 @@ pub(crate) fn note_handoff_warning(ctx: &RuntimeContext) -> Option<String> {
     };
     let workspace = ctx.herdr.workspace.as_ref().map(|w| w.to_string());
     let row = super::context::build_row(&src, record, workspace.as_deref());
-    handoff_warning(row.state, &row.record.role)
+    let file = super::context::record_handoff(ctx, &row.record);
+    handoff_warning(row.state, &row.record.role, &file)
 }
 
-fn handoff_warning(state: horch_core::compaction::policy::RowState, role: &str) -> Option<String> {
-    use horch_core::compaction::policy::{self, RowState};
+fn handoff_warning(
+    state: horch_core::compaction::policy::RowState,
+    role: &str,
+    file: &Path,
+) -> Option<String> {
+    use horch_core::compaction::policy::RowState;
     (state == RowState::Handoff).then(|| {
-        let file = policy::handoff_path(role);
+        let file = file.display();
         format!(
             "NOTE: Context handoff: {role} is still over its threshold after 1 compaction. \
              Do not wait for a compaction. Write {file}, then run: horch ledger handoff {file}"
@@ -3796,17 +3801,18 @@ mod tests {
     #[test]
     fn trf_37_note_warns_once_only_in_the_handoff_state() {
         use horch_core::compaction::policy::RowState;
-        let line = handoff_warning(RowState::Handoff, "opus-1").expect("a warning");
+        let file = Path::new("/st/handoffs/w1/opus-1-whats-next.md");
+        let line = handoff_warning(RowState::Handoff, "opus-1", file).expect("a warning");
         assert_eq!(line.lines().count(), 1, "{line}");
         assert!(
-            line.contains("horch ledger handoff ai_docs/handoffs/opus-1-whats-next.md"),
+            line.contains("horch ledger handoff /st/handoffs/w1/opus-1-whats-next.md"),
             "{line}"
         );
         for s in RowState::ALL
             .into_iter()
             .filter(|s| *s != RowState::Handoff)
         {
-            assert_eq!(handoff_warning(s, "opus-1"), None, "{}", s.as_str());
+            assert_eq!(handoff_warning(s, "opus-1", file), None, "{}", s.as_str());
         }
     }
 

@@ -15,7 +15,17 @@ pub const RESPAWN_EVERY_S: i64 = 600;
 
 pub const RESPAWNS_PER_RUN: i64 = 3;
 
-pub const HANDOFF_FILE: &str = "ai_docs/handoffs/orchestrator-whats-next.md";
+pub const ROLE: &str = "orchestrator";
+
+pub fn handoff_file(state_root: &Path, workspace: &str, project_root: &Path) -> PathBuf {
+    let current = crate::compaction::policy::handoff_path(state_root, workspace, ROLE);
+    let legacy = crate::compaction::policy::legacy_handoff_path(project_root, ROLE);
+    if !current.exists() && legacy.exists() {
+        legacy
+    } else {
+        current
+    }
+}
 
 pub const RESPAWN_ENV: &str = "HORCH_ORCHESTRATOR_RESPAWN";
 
@@ -25,17 +35,18 @@ pub fn decisions_file(slug: &str) -> String {
     format!("ai_docs/plans/{slug}/decisions.md")
 }
 
-pub fn first_instruction(slug: &str, number: i64) -> String {
+pub fn first_instruction(slug: &str, number: i64, handoff: &Path) -> String {
     format!(
         "== Respawn ==\n\
          horch respawned this orchestrator because the agent of the earlier one exited. \
          This is respawn {number} of {RESPAWNS_PER_RUN} in run {slug}. \
          Before you do other work, do these 3 steps in order:\n\
-         1. Read {HANDOFF_FILE}.\n\
+         1. Read {handoff}.\n\
          2. Read {decisions}.\n\
          3. Run horch ledger status, and continue run {slug} from it.\n\
          A file that does not exist gives no information. Do not stop because of it.",
         decisions = decisions_file(slug),
+        handoff = handoff.display(),
     )
 }
 
@@ -373,7 +384,13 @@ pub struct Checked {
     pub wake_id: Option<String>,
 }
 
-pub fn check(tx: &Transaction, run_id: &str, now: &str, probe: &dyn Probe) -> Result<Checked> {
+pub fn check(
+    tx: &Transaction,
+    run_id: &str,
+    now: &str,
+    probe: &dyn Probe,
+    state_root: &Path,
+) -> Result<Checked> {
     let nothing = || {
         Ok(Checked {
             outcome: Outcome::Nothing,
@@ -421,7 +438,10 @@ pub fn check(tx: &Transaction, run_id: &str, now: &str, probe: &dyn Probe) -> Re
             &format!("the orchestrator agent PID {pid} exited"),
             &format!("its workspace {workspace} is gone"),
         ),
-        Some(true) => dead(tx, &run, &orch, &workspace, pid, now),
+        Some(true) => {
+            let handoff = handoff_file(state_root, &workspace, Path::new(&run.project_root));
+            dead(tx, &run, &orch, &workspace, &handoff, pid, now)
+        }
     }
 }
 
@@ -460,6 +480,7 @@ fn dead(
     run: &runs::Run,
     orch: &Worker,
     workspace: &str,
+    handoff: &Path,
     pid: i64,
     now: &str,
 ) -> Result<Checked> {
@@ -481,7 +502,6 @@ fn dead(
             )
         }
     };
-    let handoff = Path::new(&run.project_root).join(HANDOFF_FILE);
     workers::hand_off(tx, &orch.worker_id, &handoff.to_string_lossy())?;
     let new_id = workers::insert(
         tx,
@@ -508,7 +528,8 @@ fn dead(
     let text = format!(
         "{RESPAWNED}: respawn {number} of {RESPAWNS_PER_RUN}. The agent PID {pid} of orchestrator \
          {old} exited. Orchestrator {new_id} starts in workspace {workspace} and reads \
-         {HANDOFF_FILE}, {decisions} and horch ledger status first.",
+         {handoff}, {decisions} and horch ledger status first.",
+        handoff = handoff.display(),
         old = orch.worker_id,
         decisions = decisions_file(&run.slug),
     );
@@ -807,9 +828,11 @@ mod tests {
         crate::clock::stamp(*t0 + chrono::Duration::seconds(secs))
     }
 
+    const STATE: &str = "/no-such-state-root";
+
     fn pass(store: &mut Store, run_id: &str, now: &str, probe: &Fake) -> Outcome {
         store
-            .immediate(|tx| check(tx, run_id, now, probe))
+            .immediate(|tx| check(tx, run_id, now, probe, Path::new(STATE)))
             .unwrap()
             .outcome
     }
@@ -829,7 +852,7 @@ mod tests {
     #[test]
     fn trf_38_a_dead_orchestrator_in_an_active_run_respawns_with_the_handoff_decisions_and_status()
     {
-        let (dir, mut store, run_id) = world();
+        let (_dir, mut store, run_id) = world();
         let t0 = crate::clock::now();
         let Outcome::Respawned(r) = pass(&mut store, &run_id, &at(&t0, 0), &Fake::dead()) else {
             panic!("a confirmed death respawns");
@@ -840,8 +863,8 @@ mod tests {
         let old = workers::get(store.conn(), &r.old_worker_id).unwrap();
         assert_eq!(old.status, "incomplete");
         assert_eq!(old.end_reason.as_deref(), Some("handed_off"));
-        let handoff = dir.path().canonicalize().unwrap().join(HANDOFF_FILE);
-        assert_eq!(old.handoff_path.as_deref(), handoff.to_str());
+        let handoff = format!("{STATE}/handoffs/w1/orchestrator-whats-next.md");
+        assert_eq!(old.handoff_path.as_deref(), Some(handoff.as_str()));
 
         let new = workers::get(store.conn(), &r.new_worker_id).unwrap();
         assert_eq!(
@@ -859,8 +882,8 @@ mod tests {
             Some(r.new_worker_id.as_str())
         );
 
-        let first = first_instruction(&r.slug, r.number);
-        let handoff_at = first.find(HANDOFF_FILE).unwrap();
+        let first = first_instruction(&r.slug, r.number, Path::new(&handoff));
+        let handoff_at = first.find(&handoff).unwrap();
         let decisions_at = first.find("ai_docs/plans/r1/decisions.md").unwrap();
         let status_at = first.find("horch ledger status").unwrap();
         assert!(
@@ -871,6 +894,38 @@ mod tests {
             parse_respawn_env(&r.env_value()),
             Some(("r1".to_string(), 1))
         );
+    }
+
+    #[test]
+    fn fu_a17_a_respawn_names_the_legacy_handoff_when_only_it_exists() {
+        let (dir, mut store, run_id) = world();
+        let legacy = dir
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("ai_docs/handoffs/orchestrator-whats-next.md");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, "old").unwrap();
+        let t0 = crate::clock::now();
+        let Outcome::Respawned(r) = pass(&mut store, &run_id, &at(&t0, 0), &Fake::dead()) else {
+            panic!("a confirmed death respawns");
+        };
+        let old = workers::get(store.conn(), &r.old_worker_id).unwrap();
+        assert_eq!(old.handoff_path.as_deref(), legacy.to_str());
+    }
+
+    #[test]
+    fn fu_a17_the_state_root_handoff_wins_when_both_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, project) = (dir.path().join("state"), dir.path().join("p"));
+        let current = crate::compaction::policy::handoff_path(&state, "w1", ROLE);
+        let legacy = crate::compaction::policy::legacy_handoff_path(&project, ROLE);
+        assert_eq!(handoff_file(&state, "w1", &project), current);
+        for f in [&current, &legacy] {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "x").unwrap();
+        }
+        assert_eq!(handoff_file(&state, "w1", &project), current);
     }
 
     #[test]

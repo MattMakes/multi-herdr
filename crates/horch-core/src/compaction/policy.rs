@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
@@ -307,9 +308,8 @@ fn newest(history: &[HistoryEntry], events: &[&str]) -> Option<DateTime<Utc>> {
         .max()
 }
 
-pub fn handoff_path(role: &str) -> String {
-    let safe: String = role
-        .chars()
+pub fn safe_name(raw: &str) -> String {
+    raw.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
                 c
@@ -317,8 +317,37 @@ pub fn handoff_path(role: &str) -> String {
                 '-'
             }
         })
-        .collect();
-    format!("ai_docs/handoffs/{safe}-whats-next.md")
+        .collect()
+}
+
+pub fn handoff_file_name(role: &str) -> String {
+    format!("{}-whats-next.md", safe_name(role))
+}
+
+pub fn handoff_dir(state_root: &Path, workspace: &str) -> PathBuf {
+    let ws = match safe_name(workspace.trim()) {
+        s if s.is_empty() || s.chars().all(|c| c == '.') => "none".to_string(),
+        s => s,
+    };
+    state_root.join("handoffs").join(ws)
+}
+
+pub fn handoff_path(state_root: &Path, workspace: &str, role: &str) -> PathBuf {
+    handoff_dir(state_root, workspace).join(handoff_file_name(role))
+}
+
+pub fn legacy_handoff_path(workdir: &Path, role: &str) -> PathBuf {
+    workdir
+        .join("ai_docs/handoffs")
+        .join(handoff_file_name(role))
+}
+
+pub fn legacy_is_newer(current: Option<SystemTime>, legacy: Option<SystemTime>) -> bool {
+    match (current, legacy) {
+        (Some(c), Some(l)) => l > c,
+        (None, Some(_)) => true,
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

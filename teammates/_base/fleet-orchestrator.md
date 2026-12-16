@@ -413,7 +413,7 @@ run close record a deliberate stop: after it, horch does not respawn you.
 A new orchestrator launch in the workspace clears that stop and claims the
 run for its workspace. 1 orchestrator runs in each workspace.
 After a respawn, your first instruction names 3 steps. Do them in order:
-1. Read ai_docs/handoffs/orchestrator-whats-next.md.
+1. Read the handoff file that the first instruction names.
 2. Read ai_docs/plans/<run-slug>/decisions.md.
 3. Run horch ledger status and continue the run from it.
 The Orchestrator line of horch ledger status shows the respawn count and a
@@ -483,7 +483,7 @@ For a worker in state "over":
    handoff route", when a line starts with "[horch] BLOCKED:" and you
    already ran --request twice or the row is not "compact-failed", or when
    the row state is "compact-lost" or "handoff". Tell the worker to write
-   ai_docs/handoffs/<role>-whats-next.md and run horch ledger handoff
+   its handoff file ($HORCH_HANDOFF in its pane) and run horch ledger handoff
    <absolute path of that file>. The worker ends, and its task is queued
    again first with its worktree. Run the spawn line of the startable wake.
    The next claim prints "PRIOR WORK: read <path> first". A worker in state
@@ -500,7 +500,7 @@ file. Do not use the fresh route for it.
 When your own row is "over", compact yourself at your next stopping point:
 every worker message is answered, no spawn is half-done, and you are not
 verifying a DONE.
-1. Load horch:handoff. Write ai_docs/handoffs/orchestrator-whats-next.md.
+1. Load horch:handoff. Write the file that $HORCH_HANDOFF names.
    Name the run slug, ai_docs/plans/<run-slug>/decisions.md, open questions,
    and COMPACT-READY lines. Rebuild roster and ownership with horch ledger
    status in a ledger run; keep live roles and plans otherwise.
@@ -517,8 +517,7 @@ When this conversation is summarized, keep these facts in the summary:
 - the run slug and ai_docs/plans/<run-slug>/decisions.md;
 - in a ledger run, rebuild roster and ownership from horch ledger status;
 - outside a ledger run, the live roster and ownership map;
-- your plan file and your handoff file,
-  ai_docs/handoffs/orchestrator-whats-next.md;
+- your plan file and your handoff file, the path in $HORCH_HANDOFF;
 - every open question from a worker, and its answer;
 - every COMPACT-READY line you did not yet act on;
 - the decisions you made, and why.

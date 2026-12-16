@@ -228,14 +228,14 @@ work. These commands are on your PATH:
 
 == Context compaction ==
 horch watches your context size. Your handoff file is
-ai_docs/handoffs/{role}-whats-next.md.
+{handoff}.
 A line that starts "NOTE: Your context is" asks you to prepare:
 1. Finish the current ticket step and its check. Do not stop during an
    edit, a build or a test run. If you wait for an answer, go on at once.
 2. Load the horch:handoff skill. Write your handoff file.
-3. Run: horch ledger progress "handoff: ai_docs/handoffs/{role}-whats-next.md"
+3. Run: horch ledger progress "handoff: {handoff}"
    If horch ledger progress fails, go on to step 4.
-4. Send: horch tell orchestrator "[{role}] NOTE: COMPACT-READY ai_docs/handoffs/{role}-whats-next.md"
+4. Send: horch tell orchestrator "[{role}] NOTE: COMPACT-READY {handoff}"
 5. End your turn. Do not start new work. horch compacts this session and
    tells you to read the handoff file, or the orchestrator tells you to
    run horch ledger handoff. Follow that line.
@@ -261,7 +261,7 @@ horch context shows your row state with an id. Do this for each id:
 When this conversation is summarized, keep these facts in the summary:
 - your role, {role}, and your report target, the orchestrator;
 - your task id and your ticket path;
-- your handoff file, ai_docs/handoffs/{role}-whats-next.md;
+- your handoff file, {handoff};
 - every file you touched, and whether it is committed;
 - the decisions you made, and why;
 - every open question you sent to the orchestrator, and its answer.
