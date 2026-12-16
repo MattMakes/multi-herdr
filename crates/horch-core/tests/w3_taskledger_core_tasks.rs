@@ -602,7 +602,8 @@ fn version_11_file(path: &Path) {
     store
         .conn()
         .execute_batch(
-            "DROP TABLE skill_steps;
+            "ALTER TABLE tasks DROP COLUMN category;
+             DROP TABLE skill_steps;
              INSERT INTO projects VALUES ('p', '/r', 'now');
              PRAGMA user_version = 11;",
         )
@@ -619,7 +620,7 @@ fn a_version_11_ledger_migrates_to_12_with_the_skill_steps_table_and_its_indexes
         .conn()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let projects: i64 = store
         .conn()
         .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))
