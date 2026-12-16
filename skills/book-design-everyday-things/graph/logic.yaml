@@ -1,0 +1,126 @@
+schema_version: 1
+skill: book-design-everyday-things
+source_digest: "sha256:pending"
+kind: workflow
+intent: >-
+  Review a physical or digital design for usability and treat each error as a
+  design fault. The review restates the design and the task, scores 5 checks of
+  2 points each, ties every problem to the principle it breaks with at least 1
+  fix, and orders the fixes by impact. The topic guides hold the deep branches:
+  affordances and signifiers, mapping, constraints, response-time bands,
+  conceptual models, slips and mistakes, the gulf table, the seven-stage
+  walkthrough, a principle audit checklist, tests with people and worked
+  reviews.
+triggers:
+  - phrase: "usability review of a design"
+    when: "the task asks why a product, screen, device or control confuses people"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "people keep making the same error"
+    when: "a repeated user error needs a design cause and a fix"
+    depth: 0
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "score a design out of 10 for usability"
+    when: "the task asks for a usability score"
+    depth: 0
+    source: {file: SKILL.md, section: "Score: 5 checks, 2 points each"}
+  - phrase: "error messages, slips and destructive actions"
+    when: "the task is about an error, its message or an action that cannot be undone"
+    depth: 1
+    source: {file: references/errors.md}
+  - phrase: "gulf of execution or evaluation table"
+    when: "the task asks for a gulf analysis"
+    depth: 1
+    source: {file: references/gulfs.md}
+  - phrase: "seven stages of action walkthrough"
+    when: "the task asks for a stage-by-stage walkthrough"
+    depth: 1
+    source: {file: references/seven-stages.md}
+  - phrase: "test a design with people"
+    when: "the task plans a usability test, a first-click test or a prediction test"
+    depth: 1
+    source: {file: references/testing.md}
+  - phrase: "controls laid out unlike what they control"
+    when: "a control layout does not match its targets"
+    depth: 1
+    source: {file: references/mapping.md}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the review also judges the look of a screen"]
+    reason: "this skill judges whether people can use the design; ui-taste judges whether it looks deliberate."
+  - type: composes_with
+    target: ui-redesign
+    when: ["the review leads to a redesign of a screen"]
+    reason: "this skill finds the usability faults; ui-redesign rebuilds the screen."
+  - type: composes_with
+    target: writing-for-interfaces
+    when: ["a fix changes labels or error text"]
+    reason: "this skill says which cue is missing; writing-for-interfaces owns the wording."
+  - type: similar_to
+    target: book-microinteractions
+    reason: "both review usability; this skill scores a whole design and book-microinteractions scores 1 small moment."
+scenes:
+  - id: frame
+    type: PREPARE
+    goal: "Get a concrete design and task to judge."
+    entry_conditions: ["the task asks for a usability review or a principle"]
+    exit_conditions: ["the design and the task are restated in 1 or 2 lines"]
+    steps:
+      - id: get-design
+        when: "the request names no concrete design or task"
+        do: "Ask for the design and the task people try to do with it."
+        check: "a concrete design and task are known before any score"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Before you start}
+      - id: restate
+        when: "the design and task are known"
+        do: "Restate the design and the task in 1 or 2 lines."
+        check: "the restatement names the design and the task"
+        source: {file: SKILL.md, section: Workflow}
+  - id: score
+    type: REASON
+    goal: "Score the design with 5 checks."
+    entry_conditions: ["the design and task are restated"]
+    exit_conditions: ["the score is N/10 with failed and unknown checks named"]
+    steps:
+      - id: five-checks
+        when: "the design is restated"
+        do: "Give each check 2 points or 0, and mark a check unknown when its evidence is missing."
+        check: "the score is an even whole number and every failed or unknown check is named"
+        needs: [restate]
+        source: {file: SKILL.md, section: "Score: 5 checks, 2 points each"}
+  - id: fixes
+    type: ACT
+    goal: "List problems with principles and fixes."
+    entry_conditions: ["the score is known"]
+    exit_conditions: ["every problem names a principle and at least 1 design fix, ordered by impact"]
+    steps:
+      - id: problems-and-fixes
+        when: "the score is known"
+        do: "List each problem with the principle it breaks and at least 1 concrete design fix."
+        check: "no problem blames the person and no fix is only a sign or a manual when the design can change"
+        needs: [five-checks]
+        source: {file: SKILL.md, section: Rules}
+      - id: deep-table
+        when: "only if the request asks for a gulf, stage or principle table"
+        do: "Fill the table from the matching topic guide."
+        check: "the table uses the columns of its topic guide"
+        needs: [five-checks]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Topic guides}
+  - id: report
+    type: FINALIZE
+    goal: "Give the answer in the fixed format."
+    entry_conditions: ["the problems and fixes are listed"]
+    exit_conditions: ["the answer follows the answer format"]
+    steps:
+      - id: answer-format
+        when: "the fixes are ordered"
+        do: "Write the score, the failed and unknown checks, and the problems with fixes, largest impact first."
+        check: "the answer matches the answer format"
+        needs: [problems-and-fixes]
+        source: {file: SKILL.md, section: Answer format}
+findings: []

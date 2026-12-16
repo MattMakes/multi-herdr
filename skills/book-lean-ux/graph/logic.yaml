@@ -1,0 +1,113 @@
+schema_version: 1
+skill: book-lean-ux
+source_digest: "sha256:pending"
+kind: workflow
+intent: >-
+  Coach a product team to run UX work as a cycle of learning: list and rank
+  assumptions, write testable hypotheses with a metric, a target and pass and
+  fail lines, pick the least polished experiment that answers the question,
+  and judge success by a change in user behavior. It also scores a team's UX
+  process out of 10 with 1 remedy per failed question. The reference files hold
+  the deep branches: the 8-question process score, hypothesis user stories,
+  experiment levels and sample sizes, team sketching sessions in a room or
+  remote, the smallest useful artifact, discovery inside sprints, outcome
+  metrics and a learning log.
+triggers:
+  - phrase: "write a design hypothesis"
+    when: "the task writes or checks a hypothesis or a hypothesis user story"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "list and rank product assumptions"
+    when: "the task maps assumptions by risk"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "choose or size a small UX experiment"
+    when: "the task picks a test, a prototype or a sample size"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "score a team's UX process"
+    when: "the task asks for an assessment of a UX workflow or a design plan"
+    depth: 1
+    source: {file: references/process-score.md}
+  - phrase: "team sketching session"
+    when: "the task plans a sketching session for a mixed team, in a room or remote"
+    depth: 1
+    source: {file: references/team-sketching.md}
+  - phrase: "discovery inside agile sprints"
+    when: "the task fits research and design into sprints or a backlog"
+    depth: 1
+    source: {file: references/sprints-and-backlog.md}
+  - phrase: "outcome metrics or key results for UX"
+    when: "the task defines success measures, a learning log or a dashboard"
+    depth: 1
+    source: {file: references/outcome-metrics.md}
+skill_links:
+  - type: composes_with
+    target: product-requirements
+    when: ["the hypotheses feed a requirements document"]
+    reason: "this skill sets what to learn and how to measure it; product-requirements writes what to build."
+  - type: composes_with
+    target: brainstorm
+    when: ["the team needs ideas before it ranks assumptions"]
+    reason: "brainstorm produces options; this skill turns them into ranked assumptions and tests."
+  - type: composes_with
+    target: book-design-everyday-things
+    when: ["an experiment is a usability test of a design"]
+    reason: "this skill sizes and judges the test; book-design-everyday-things scores the design."
+scenes:
+  - id: route
+    type: PREPARE
+    goal: "Pick 1 route and its reference file."
+    entry_conditions: ["the task asks about lean UX practice"]
+    exit_conditions: ["1 route and 1 reference file are chosen"]
+    steps:
+      - id: pick-route
+        when: "the task starts"
+        do: "Match the request to a row of the route table and ask a short question only when the input is not enough."
+        check: "1 reference file is named"
+        source: {file: SKILL.md, section: Workflow}
+      - id: input-problems
+        when: "only if the input has a problem from the input list"
+        do: "Apply the matching rule, such as calling a hypothesis with no metric not yet testable."
+        check: "the answer names the problem and what is needed"
+        needs: [pick-route]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Input problems and what to do}
+  - id: apply
+    type: ACT
+    goal: "Follow the reference file of the route."
+    entry_conditions: ["a route is chosen"]
+    exit_conditions: ["the result uses the numbers, templates and checks of the reference file"]
+    steps:
+      - id: follow-reference
+        when: "a route is chosen"
+        do: "Follow the reference file of the route."
+        check: "the result uses the template or table of that file"
+        needs: [pick-route]
+        source: {file: SKILL.md, section: Workflow}
+  - id: check
+    type: VERIFY
+    goal: "Check the result against the always-true rules."
+    entry_conditions: ["the result is drafted"]
+    exit_conditions: ["every always-true rule holds"]
+    steps:
+      - id: always-true
+        when: "the result is drafted"
+        do: "Check pass and fail lines, test polish, behavior-based success, consent and the named designer."
+        check: "every always-true rule holds"
+        needs: [follow-reference]
+        source: {file: SKILL.md, section: Always true}
+  - id: reply
+    type: FINALIZE
+    goal: "Give a compact answer and the next step."
+    entry_conditions: ["the checks pass"]
+    exit_conditions: ["the answer is a table or a short list with the next step"]
+    steps:
+      - id: compact-answer
+        when: "the checks pass"
+        do: "Give the result as a table or a short list, then the next step the team takes."
+        check: "the answer ends with 1 next step"
+        needs: [always-true]
+        source: {file: SKILL.md, section: Workflow}
+findings: []
