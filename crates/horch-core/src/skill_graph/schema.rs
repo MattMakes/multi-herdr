@@ -403,7 +403,10 @@ mod tests {
         assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("cooking"))).is_err());
         assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("Rust"))).is_err());
         let missing = serde_yaml::from_str::<LogicGraph>(&graph_with(None)).unwrap_err();
-        assert!(missing.to_string().contains("missing field `category`"), "{missing}");
+        assert!(
+            missing.to_string().contains("missing field `category`"),
+            "{missing}"
+        );
         let err = Category::parse("cooking").unwrap_err();
         assert_eq!(err, UnknownCategory("cooking".into()));
         assert!(err.to_string().contains("game-design"), "{err}");
