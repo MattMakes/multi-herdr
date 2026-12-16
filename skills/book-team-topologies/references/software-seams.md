@@ -2,9 +2,11 @@
 
 ## Choosing where to split
 
-The default seam is the business domain, which domain-driven design calls a
-bounded context. Use any other seam only when you can name a concrete
-reason, and explain each one on its own.
+The default seam is the bounded context of domain-driven design: the area
+where 1 model and its language hold. Business capabilities suggest candidates,
+and 1 domain can hold several contexts, so verify the model and language
+boundaries first. Use any other seam only when you have evidence for a
+concrete reason, and state its trade-off.
 
 | Seam | Use it when | Check first |
 |---|---|---|
@@ -26,7 +28,7 @@ must approve. Waiting for their approval holds up all releases.
 
 Answer: put a regulation seam around claims payment, so the audit covers
 only that part. Warn that the fenced part must not collect unrelated code
-over time. Split the remainder of the app by business domain.
+over time. Split the remainder of the app by bounded context.
 
 ## Mapping a monolith to owners
 
@@ -51,8 +53,10 @@ and a 2-step plan.
 
 ## Shared code
 
-When more than one context depends on the same code, decide by how often it
-changes and how many contexts use it.
+When more than one context depends on the same code, first ask whether it
+holds a business rule that must give the same result in each. If it does, it
+keeps 1 owner, and the others call it or use its versioned releases. For
+other code, decide by how often it changes and how many contexts use it.
 
 | | Many consumers | Few consumers |
 |---|---|---|
@@ -61,7 +65,9 @@ changes and how many contexts use it.
 
 ### Example
 
-A currency-rounding utility is edited roughly once each year. 2 contexts
-call it.
+A currency-rounding rule is edited roughly once each year. Invoicing and
+refunds call it.
 
-Answer: give each context its own copy and let the copies diverge.
+Answer: invoices and refunds must agree, so 1 team owns the rule and ships
+versioned releases. Give a context its own rule only if rounding means
+something different there.

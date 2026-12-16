@@ -7,7 +7,7 @@ the band by how many of the gaps listed below are present.
 
 | Score | Band | What the structure looks like |
 |---|---|---|
-| 9 to 10 | Top | Most teams are `stream-aligned` and own a business stream from idea to production. Every other team exists only to take load off those stream teams. Every dependent pair has a written mode. |
+| 9 to 10 | Top | Most teams are `stream-aligned` and own a business stream from idea to production. Every other team exists only to take load off those stream teams. Every dependent pair has a written mode, with an end or review date where the mode needs one. Load is checked and no team is overloaded. An unknown on either check is named and keeps the score at 8 or below. |
 | 7 to 8 | Upper middle | Mostly stream teams and a platform that teams really use. A few gaps remain: 1 team carries too much, or some pairs have no written mode. |
 | 5 to 6 | Middle | People know the 4 kinds by name, but teams are still organized by technical layer, collaborations have no end, or teams are made to use the platform. |
 | 3 to 4 | Low | Component teams across the board. Most changes need several teams to act. |

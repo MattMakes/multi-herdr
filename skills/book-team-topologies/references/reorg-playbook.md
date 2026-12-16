@@ -34,7 +34,9 @@ review, meetings. The reporting chart matters much less. So:
 
 - Do not change everything at once.
 - Do not rename teams without moving ownership.
-- Do not split the code but keep 1 shared database.
+- Do not split the code while teams still share tables. Each table has 1
+  owner, and others use an interface that can change independently. Separate
+  database servers only when a real constraint needs them.
 - Do not leave managers' incentives as they were.
 
 To change the kind of an existing team, use the conversion table in

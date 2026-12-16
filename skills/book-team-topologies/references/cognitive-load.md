@@ -37,26 +37,29 @@ Read clusters of low answers like this:
 Write down every domain in the team's care. Tag each one simple,
 complicated or complex.
 
-- Every domain has exactly 1 owning team.
-- Simple domains: up to 3 per team.
-- Complicated domains: at most 1 per team. Never divide one between teams.
-- A complex domain needs a dedicated team. That team may also keep one
-  simple domain, no more.
-- Complex plus complicated in one team: never.
-- A domain with no owner: give it a home, move it into the platform, or
-  retire it.
+Every domain has exactly 1 owning team, and no complicated domain is divided
+between teams. A domain with no owner gets a home, moves into the platform or
+is retired.
 
-If an allocation breaks a limit, say it is over the limit and name the whole
-domain that moves.
+These counts are prompts to investigate, not proof of overload:
 
-### Example: a team over the limit
+- more than 3 simple domains in a team
+- more than 1 complicated domain
+- a complex domain plus anything more than 1 simple domain
+
+Past a count, check the measured load (survey and overload signs), the
+domain's dependencies and the capacity of the team that would receive it.
+Move a whole domain only when all 3 support the move.
+
+### Example: a team past a count
 
 One team looks after a new rewards program (complex), payroll calculation
 (complicated) and a contact page (simple).
 
-Answer: the rewards program and payroll calculation cannot live in one team.
-Hand payroll calculation, in full, to a different team. The original team
-keeps the rewards program and may keep the contact page.
+Answer: this mix is past a count. Measure the team's load, map what payroll
+calculation depends on and find a team with capacity. If they support a move,
+hand payroll calculation over in full. The team keeps the rewards program and
+may keep the contact page.
 
 ## Signs of overload
 
@@ -72,7 +75,7 @@ keeps the rewards program and may keep the contact page.
 
 ## Responses, in order
 
-1. Hand an entire domain to another team.
+1. Hand an entire domain to a team that has capacity for it.
 2. Cut extraneous load.
 3. Split the software, then split the team along the new seam.
 4. Last: add people, and keep each team at about 9 or fewer, the team-size
@@ -87,7 +90,7 @@ you design on purpose.
 A team averages 2.4 on the load question. Each member has 5 open tasks. The
 manager asks for 5 new hires.
 
-Answer: start by handing an entire domain to another team. Next, remove
+Answer: start by handing an entire domain to a team with capacity. Next, remove
 extraneous load. Then split the software. Hiring comes last. With 5 more
 people the team would pass about 9, so plan 2 teams with designed boundaries
 instead of 1 large one.

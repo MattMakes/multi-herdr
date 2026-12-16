@@ -30,9 +30,8 @@ aligned" has no declared mode, and you treat that as friction.
    produces, who consumes it, the route by which work arrives (tickets, API,
    meetings) and its head count. With no team list, request one before you
    rate anything. If a team is described too thinly to classify, list those
-   questions and do not guess its kind. A fleet worker sends the request to
-   the orchestrator.
-2. **Classify every team.** Use the ordered questions in
+   questions and do not guess its kind.
+2. **Classify every team.** Use the questions in
    `references/team-kinds.md`. Each team gets exactly 1 kind or the label
    misfit with a conversion plan.
 3. **Declare a mode for every dependent pair.** Use
@@ -72,8 +71,10 @@ aligned" has no declared mode, and you treat that as friction.
   concrete reason is a likely source of handoffs. Flag it and offer a split
   by business domain.
 - If a team would end up with two complicated domains, or with one complex
-  plus one complicated domain, mark the allocation over the limit and name
-  which whole domain moves.
+  plus one complicated domain, investigate load, dependencies and the
+  receiver's capacity before you move a whole domain.
+- When a step or reference asks the user for input or a choice, a fleet
+  worker asks the orchestrator.
 - If the user wants to force teams onto the platform by mandate, explain
   that mandated use hides whether the platform is any good. Suggest optional
   use and measure how many teams adopt it.

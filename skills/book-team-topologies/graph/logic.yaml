@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-team-topologies
-source_digest: "sha256:21378d254793dae8cd7d99e0085d9e3b9bdb3906c8cd7aed2f5b2b93e0da7f35"
+source_digest: "sha256:8d41261f3935a4b1874bf7334f9568f502f518f7a9d062165834638db9d02251"
 kind: reference
 category: ddd
 intent: >-
@@ -70,7 +70,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: classify-teams
         when: "the team list is in"
-        do: "Classify each team with the ordered questions."
+        do: "Classify each team by its primary mission with the classification questions."
         check: "each team has exactly 1 kind or the misfit label with a conversion plan"
         needs: [collect-teams]
         source: {file: references/team-kinds.md, section: Classifying a team}
@@ -83,13 +83,13 @@ scenes:
       - id: check-load
         when: "modes are declared"
         do: "Count and tag owned domains and look for overload signs."
-        check: "an allocation over the domain limit names which whole domain moves"
+        check: "a domain transfer rests on measured load, dependencies and the receiving team's capacity"
         needs: [classify-teams]
         source: {file: references/cognitive-load.md, section: [Domain limits, Signs of overload]}
       - id: check-seams
         when: "only if code is shared or too big for 1 team"
         do: "Choose where to split the software."
-        check: "the split follows a business seam, not a technical layer"
+        check: "the split follows a verified bounded context, or has evidence for another reason and states its trade-off"
         needs: [classify-teams]
         optional: true
         report_skip_reason: true
@@ -103,7 +103,7 @@ scenes:
       - id: rate-design
         when: "the assessment is complete"
         do: "Pick the band and the number, then list the changes cheapest and most effective first."
-        check: "no score appears without the ordered changes"
+        check: "no score appears without the ordered changes, and no top band with unchecked load or an invalid mode"
         needs: [declare-modes, check-load]
         source: {file: references/scorecard.md, section: [Bands, Report format]}
       - id: plan-reorg

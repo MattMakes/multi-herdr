@@ -2,9 +2,11 @@
 
 ## Classifying a team
 
-Ask these questions in this order. The first yes decides the kind. Do not
-guess: if you lack the facts, ask what the team produces, who consumes it,
-and the route by which work arrives.
+Classify by the team's primary mission and the reason its boundary exists.
+Ask all these questions. More than 1 can be a yes, since a specialist part
+can deliver value or expose an API: then the reason for the boundary decides.
+Do not guess: if you lack the facts, ask what the team produces, who consumes
+it, and the route by which work arrives.
 
 1. Does the team move a piece of business value for its own users all the
    way from the first idea to a live release?
