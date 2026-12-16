@@ -41,6 +41,11 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
      `composes_with`, `similar_to` or `conflicts_with`. Each has `type`,
      `target`, optional `class` and `when`, and `reason`. `depends_on` and
      `conflicts_with` gate; the others inform.
+     Only a link that sets `class: gating` explicitly, and is not
+     `conflicts_with`, adds its target to the bundle of each teammate that
+     holds the skill ([ADR 0224](../adr/0224-skill-bundles-close-over-explicit-gating-edges.md)).
+     A workflow (`wf-*`) links to its phase skills only with
+     `class: informational`; the check fails a gating one.
    - For `procedure` and `workflow`: `scenes`. Each scene has `id`, `type`
      (`PREPARE`, `ACQUIRE`, `REASON`, `ACT`, `VERIFY`, `RECOVER` or
      `FINALIZE`), `goal`, `entry_conditions`, `exit_conditions` and `steps`.
