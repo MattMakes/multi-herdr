@@ -1,0 +1,131 @@
+schema_version: 1
+skill: wf-improve-app
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+category: design
+intent: >-
+  Improve the user experience of a shipped app, not its code, either as a guided
+  multi-session journey of 9 ordered stages gated on a customer-goal stage, with
+  every result kept as Markdown under docs/ after the owner approves a draft, or
+  as fleet tickets that horch workflow plan writes from references/workflow.md.
+  Optional stages cover iOS fit, cheap tests, weekly user contact, activation,
+  reading comfort and an outcome backlog.
+triggers:
+  - phrase: "shipped app runs fine yet is awkward to use"
+    when: "an app with users needs a user experience review of friction, visuals, copy, paywalls or speed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "resume the app experience journey"
+    when: "docs/APP-EXPERIENCE-JOURNEY.md exists and the owner wants to continue"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan app UX improvement as fleet tickets"
+    when: "the improvement should run as tickets for several workers"
+    depth: 1
+    source: {file: SKILL.md, section: Run it as a fleet workflow}
+  - phrase: "paywall urgency or scarcity claim is not true"
+    when: "an upsell, paywall or retention prompt needs an honesty check"
+    depth: 2
+    source: {file: references/app-journey.md, section: Stage 7. Honest persuasion}
+  - phrase: "iOS interface fit, activation or reading comfort stage"
+    when: "an optional stage condition is true: iOS app, onboarding drop-off, text-heavy screens"
+    depth: 2
+    source: {file: references/optional-stages.md}
+skill_links:
+  - type: composes_with
+    target: wf-improve-website
+    class: informational
+    when: ["the product also has a marketing site that converts poorly"]
+    reason: "wf-improve-website runs the same kind of journey for a public site; both write the shared docs/ files by section ownership."
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["phase 01 needs the job and requirements written down"]
+    reason: "phase 01 of the workflow names product-requirements for the core-job diagnosis."
+  - type: composes_with
+    target: ui-taste
+    class: informational
+    when: ["phase 04 changes visual hierarchy"]
+    reason: "phase 04 of the workflow names ui-taste for the visual clarity fixes."
+  - type: composes_with
+    target: motion-gsap
+    class: informational
+    when: ["phase 05 builds feedback states and microinteractions"]
+    reason: "phase 05 of the workflow names motion-gsap for interaction feedback."
+  - type: composes_with
+    target: writing-for-interfaces
+    class: informational
+    when: ["phase 06 rewrites in-app wording"]
+    reason: "phase 06 of the workflow names writing-for-interfaces for in-product copy."
+scenes:
+  - id: start
+    type: PREPARE
+    goal: "Resume an existing plan or run intake and agree a plan."
+    entry_conditions: ["the owner asks to improve the experience of a shipped app"]
+    exit_conditions: ["a confirmed plan file exists with every stage state recorded"]
+    steps:
+      - id: resume-or-intake
+        when: "a session starts"
+        do: "Read docs/APP-EXPERIENCE-JOURNEY.md and the shared documents and recap in 3 to 5 lines, or ask the 7 intake questions when no plan exists."
+        check: "the owner has a recap or the intake answers are recorded"
+        source: {file: SKILL.md, section: [1. Start or resume, 2. Intake (first session only)]}
+      - id: propose-plan
+        when: "intake is complete and no plan exists"
+        do: "Draft the 9 stages as pending with reasoned skip suggestions, and save the plan after the owner confirms."
+        check: "the plan file exists and stage 1 is not skipped"
+        needs: [resume-or-intake]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Propose the plan}
+  - id: run-stage
+    type: ACT
+    goal: "Run 1 stage from its built-in method with owner decisions."
+    entry_conditions: ["a plan exists and the owner picks a stage"]
+    exit_conditions: ["a stage draft is ready for approval"]
+    steps:
+      - id: enter-stage
+        when: "the owner picks a stage"
+        do: "Enforce the stage 1 gate, announce the stage and offer proceed, skip or defer."
+        check: "the stage is in-progress, skipped with a reason, or deferred"
+        needs: [resume-or-intake]
+        source: {file: SKILL.md, section: 4. Enter a stage}
+      - id: do-stage-work
+        when: "the stage is in-progress"
+        do: "Apply the stage method, ask at each decision point, log each answer, and trace each change to stage 1 to 3 evidence."
+        check: "every decision is in the Decision Log and every change cites evidence"
+        needs: [enter-stage]
+        source: {file: SKILL.md, section: [5. Do the stage work, 6. Trace every change to evidence]}
+  - id: save
+    type: VERIFY
+    goal: "Write approved results without touching other sections."
+    entry_conditions: ["a stage draft exists"]
+    exit_conditions: ["the stage is done and the documents hold its rows"]
+    steps:
+      - id: approve-and-merge
+        when: "the draft is shown"
+        do: "Write only after approval, by the merge rules, then mark the stage done."
+        check: "only owned sections changed and the stage is done with a date"
+        needs: [do-stage-work]
+        source: {file: SKILL.md, section: [7. Save the stage, 8. Merge rules for shared documents]}
+  - id: close
+    type: FINALIZE
+    goal: "Close the journey or hand the work to the fleet."
+    entry_conditions: ["every core stage is done, skipped or deferred, or the owner wants fleet tickets"]
+    exit_conditions: ["the plan is closed, or MAP.md and the tickets are written"]
+    steps:
+      - id: close-journey
+        when: "every core stage is done, skipped or deferred"
+        do: "Run the closing checks, carry follow-ups to their documents and mark the plan closed."
+        check: "the plan shows closed with a date"
+        needs: [approve-and-merge]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 9. Close the journey}
+      - id: plan-fleet-workflow
+        when: "the work should run as fleet tickets"
+        do: "Run horch workflow plan wf-improve-app --out <dir> with the intake answers."
+        check: "MAP.md and 1 ticket per phase exist"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Run it as a fleet workflow}
+findings: []
