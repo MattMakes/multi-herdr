@@ -13,7 +13,7 @@ use crate::execution::legacy::Record;
 use crate::roster::teammate::LinkWhenPredicate;
 use crate::skill_graph::graph::{GraphState, LinkType, Origin, SkillNode, Strength, TeammateLink};
 use crate::skill_graph::schema::{
-    skill_node, teammate_node, Finding, LinkClass, Scene, SceneType, Severity, SkillEdgeType,
+    skill_node, teammate_node, Category, Finding, LinkClass, Scene, SceneType, Severity, SkillEdgeType,
     SkillKind, Step, Topic, Trigger,
 };
 use crate::skill_graph::{build_gap_report, GapEntry, SkillGraph, TelemetrySummary};
@@ -376,6 +376,7 @@ pub struct SkillSummary {
     pub id: String,
     pub kind: Option<SkillKind>,
     pub intent: Option<String>,
+    pub category: Option<Category>,
     pub digest: DigestStatus,
 }
 
@@ -385,6 +386,7 @@ impl SkillSummary {
             id: node.id.clone(),
             kind: node.logic.as_ref().map(|l| l.kind),
             intent: node.logic.as_ref().map(|l| l.intent.clone()),
+            category: node.logic.as_ref().and_then(|l| l.category),
             digest: DigestStatus::of(node.state),
         }
     }
@@ -509,6 +511,7 @@ pub fn summary(
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TeammateView {
     pub name: String,
+    pub categories: Vec<Category>,
     pub sessions: u64,
     pub load_sources: Vec<LoadSource>,
     pub links: Vec<LinkView>,
@@ -522,7 +525,7 @@ pub fn teammate(
     name: &str,
     w: &TimeWindow,
 ) -> Option<TeammateView> {
-    graph.teammates.get(name)?;
+    let categories = graph.teammates.get(name)?.categories.clone();
     let m = Measured::of(tel, w);
     let links: Vec<LinkView> = graph
         .links_of(name)
@@ -539,6 +542,7 @@ pub fn teammate(
         .collect();
     Some(TeammateView {
         name: name.to_owned(),
+        categories,
         sessions: m.sessions_of(tel, name),
         load_sources: tel.sources(),
         links,
@@ -688,6 +692,7 @@ pub struct SkillView {
     pub id: String,
     pub intent: Option<String>,
     pub kind: Option<SkillKind>,
+    pub category: Option<Category>,
     pub digest: DigestStatus,
     pub load_sources: Vec<LoadSource>,
     pub loads: u64,
@@ -724,6 +729,7 @@ pub fn skill(
         id: node.id.clone(),
         intent: logic.map(|l| l.intent.clone()),
         kind: logic.map(|l| l.kind),
+        category: logic.and_then(|l| l.category),
         digest: DigestStatus::of(node.state),
         load_sources: tel.sources(),
         loads: m.counts.get(&node.id).copied().unwrap_or(0),

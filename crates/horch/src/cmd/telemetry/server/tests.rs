@@ -534,6 +534,7 @@ fn the_skill_graph_teammate_route_answers_links_with_load_rates() {
     );
     assert_eq!(body["name"], "rust-developer");
     assert_eq!(body["sessions"], 1);
+    assert!(body["categories"].is_array(), "{body}");
     let links = body["links"].as_array().unwrap();
     let tdd = links
         .iter()
@@ -566,6 +567,7 @@ fn the_skill_graph_skill_route_answers_steps_with_report_rates() {
     for key in ["intent", "kind", "digest"] {
         assert!(body[key].is_string(), "{key} in {body}");
     }
+    assert!(body.as_object().unwrap().contains_key("category"), "{body}");
     for key in [
         "triggers",
         "teammates",

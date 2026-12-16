@@ -635,6 +635,7 @@ topics:
             offer_when: Vec::new(),
             generic: false,
             phase: None,
+            categories: Vec::new(),
         };
         (name.into(), node)
     }
@@ -780,6 +781,26 @@ topics:
         assert_eq!(ids, ["check", "tdd"]);
         assert_eq!(view.skills[0].digest, DigestStatus::Stale);
         assert!(teammate(&graph(), &telemetry(), "nobody", &day()).is_none());
+    }
+
+    #[test]
+    fn fu_b13_the_views_carry_the_skill_category_and_the_teammate_categories() {
+        let mut g = graph();
+        let tdd = g.skills.get_mut("tdd").unwrap().logic.as_mut().unwrap();
+        tdd.category = Some(horch_core::skill_graph::Category::Rust);
+        g.teammates.get_mut("sonnet").unwrap().categories =
+            vec![horch_core::skill_graph::Category::Rust];
+        let view = teammate(&g, &telemetry(), "sonnet", &day()).unwrap();
+        assert_eq!(view.categories, [horch_core::skill_graph::Category::Rust]);
+        let categories: Vec<_> = view.skills.iter().map(|s| (s.id.as_str(), s.category)).collect();
+        assert_eq!(
+            categories,
+            [("check", None), ("tdd", Some(horch_core::skill_graph::Category::Rust))]
+        );
+        let json = serde_json::to_value(skill(&g, &telemetry(), &[], "tdd", &day()).unwrap()).unwrap();
+        assert_eq!(json["category"], "rust");
+        let json = serde_json::to_value(skill(&g, &telemetry(), &[], "check", &day()).unwrap()).unwrap();
+        assert_eq!(json["category"], serde_json::Value::Null);
     }
 
     #[test]

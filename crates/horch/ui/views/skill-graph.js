@@ -153,8 +153,10 @@ const teammateLinks = (view, ctx) => [
 
 const noLinks = view => [section('Linked skills', emptyState(`${view.name} links no skills.`))];
 
+const categoriesNote = categories => categories.length ? `Categories: ${categories.join(', ')}` : '';
+
 const teammateBody = (view, ctx) => [
-  section(view.name, teammateStats(view)),
+  section(view.name, teammateStats(view), categoriesNote(view.categories ?? [])),
   ...(view.links.length ? teammateLinks(view, ctx) : noLinks(view)),
   section('Findings', findingList(view.findings, gapFinding))
 ];
@@ -279,8 +281,10 @@ const skillStats = view => stats([
   ['Findings', integer(view.findings.length)]
 ]);
 
+const categoryBadge = category => category ? `<span class="badge category">${esc(category)}</span>` : '';
+
 const skillIntro = view =>
-  `<div class="skill-head"><h2>${esc(view.id)}</h2>${digestBadge(view.digest)}${view.kind ? `<span class="badge">${esc(view.kind)}</span>` : ''}</div>${view.intent ? `<p class="skill-intent">${esc(view.intent)}</p>` : ''}${skillStats(view)}`;
+  `<div class="skill-head"><h2>${esc(view.id)}</h2>${digestBadge(view.digest)}${view.kind ? `<span class="badge">${esc(view.kind)}</span>` : ''}${categoryBadge(view.category)}</div>${view.intent ? `<p class="skill-intent">${esc(view.intent)}</p>` : ''}${skillStats(view)}`;
 
 function skillBody(view, ctx) {
   return [
