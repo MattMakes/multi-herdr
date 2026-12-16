@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-continuous-discovery
-source_digest: "sha256:bf7966983a32fdf8a5329f272c40c282eb2e53379e2fe699c9f16bd6a6494865"
+source_digest: "sha256:23340c72acdb9b5f68132f816af0f144e2f520aded257b58387edc0441fe2f6d"
 kind: workflow
 category: product
 intent: >-

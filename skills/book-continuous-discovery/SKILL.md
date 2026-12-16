@@ -70,7 +70,7 @@ unanswered check as a yes. Full rules: `references/health-check.md`.
 - An experience map needs at least 5 interview stories about one goal. With
   fewer, warn that the map shows single stories and not patterns.
 - A ranking session handles at most 10 needs. With more, ask the user to
-  shortlist first.
+  shortlist first. Both counts are unsourced defaults.
 - Give no links of any kind for reading. When you suggest a book, write out
   its author and its title as text, nothing more.
 - Point only to skills that ship from the same intake as this one. Never
