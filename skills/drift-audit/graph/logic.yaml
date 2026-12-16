@@ -1,6 +1,6 @@
 schema_version: 1
 skill: drift-audit
-source_digest: "sha256:d71e718d04ac8e1585691a618a9cd59399914304e71cebf6be693f51fde08a57"
+source_digest: "sha256:cb32991e2ee481cba5606fa3e100abbc89ca8b1a85e742323e7f8349e5dc2c40"
 kind: procedure
 category: general
 intent: >-
@@ -69,7 +69,7 @@ scenes:
     type: REASON
     goal: "Run the comparison passes and collect candidate findings."
     entry_conditions: ["the history periods are known"]
-    exit_conditions: ["every pass has run, and every handler and value of passes 5 and 6 is listed"]
+    exit_conditions: ["every pass has run or is recorded not applicable with a reason, and every handler and value of passes 5 and 6 is listed"]
     steps:
       - id: pattern-drift
         when: "the history periods are known"
@@ -91,8 +91,8 @@ scenes:
         source: {file: references/passes.md, section: 4. Fallback order and repeated transforms}
       - id: ordering-pass
         when: "every audit, also when earlier passes found nothing"
-        do: "For each event handler, webhook and background job, name the producer of each state it reads and look for a guarantee that the producer runs first."
-        check: "every handler appears as a finding or as checked, no issue, with its guarantee"
+        do: "For each event handler, webhook and background job, name the producer of each state it reads and trace the absent, stale, duplicate and reversed cases to the code that keeps each correct."
+        check: "every handler appears as a finding or as checked, no issue, with the mechanism for each case"
         needs: [history-periods]
         source: {file: references/passes.md, section: "5. Ordering pass (always run)"}
       - id: unit-pass
@@ -116,13 +116,13 @@ scenes:
   - id: grade
     type: VERIFY
     goal: "Give each finding an evidence-backed severity."
-    entry_conditions: ["the passes produced candidate findings"]
-    exit_conditions: ["each finding is critical, moderate, cosmetic or runtime impact unconfirmed"]
+    entry_conditions: ["every pass has run or is recorded not applicable"]
+    exit_conditions: ["each finding, if any, is critical, functional, moderate, cosmetic or runtime impact unconfirmed"]
     steps:
       - id: grade-findings
-        when: "candidate findings exist"
-        do: "Rate each finding by the severity table, never rate a style-only difference critical, and write runtime impact unconfirmed when evidence cannot settle it."
-        check: "each finding names real files, a concrete failure and its severity"
+        when: "every pass has run or is recorded not applicable, with zero or more candidate findings"
+        do: "Rate each finding by the severity table, never rate a style-only difference critical, and write runtime impact unconfirmed only when evidence is missing. With zero findings, go on to the report."
+        check: "each finding names real files, a concrete failure and its severity, and zero findings still lead to a report"
         needs: [pattern-drift, names-and-duplicates, fallbacks-and-transforms, ordering-pass, unit-pass, docs-against-code, dead-code-and-config]
         source: {file: SKILL.md, section: Severity}
   - id: report
@@ -134,7 +134,7 @@ scenes:
       - id: write-report
         when: "the findings are graded"
         do: "Return the report in the reply with the layout of references/report-format.md and suggest a next step per critical or confirmed finding."
-        check: "the report holds findings, responsibilities, unused entries, doc claims, the ordering list, the cleanup order and next steps"
+        check: "the report holds the status of each pass, findings, responsibilities, unused entries, doc claims, the ordering and unit lists, the cleanup order and next steps"
         needs: [grade-findings]
         source: {file: references/report-format.md}
       - id: save-record
@@ -147,8 +147,8 @@ scenes:
         source: {file: references/recheck-and-record.md, section: Saved record}
       - id: recheck
         when: "only if an earlier audit exists and new commits landed"
-        do: "Confirm resolved findings stay resolved, keep open a finding whose fix reached 1 side only, and run the ordering and unit passes over the changed files again."
-        check: "no finding is marked resolved before every side of it changed"
+        do: "Confirm resolved findings stay resolved, close a finding when every side agrees in every named case, keep it open while some case still differs, and run the ordering and unit passes over the changed files and the readers of what they produce."
+        check: "no finding is marked resolved before the behavior of every side was checked in every named case"
         needs: [history-periods]
         optional: true
         report_skip_reason: true

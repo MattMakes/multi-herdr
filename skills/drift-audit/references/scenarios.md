@@ -59,10 +59,12 @@ the repository or anywhere else.
 ## 7. Re-check after a one-sided fix
 
 Setup: an earlier finding said two date formatters disagree. A newer
-commit edits just one formatter.
+commit edits just one formatter, and the two still give different output
+for dates in another time zone.
 
-Outcome: the finding stays open, with the note "fix reached one side only"
-and the name of the formatter that did not change.
+Outcome: the finding stays open, with the note "fix reached one side only",
+the formatter that still differs and the time-zone case. Had the edit made
+both formatters agree in every named case, the finding would close.
 
 ## 8. Readme with outdated webhook story
 

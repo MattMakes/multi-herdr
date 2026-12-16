@@ -37,8 +37,9 @@ Claim no years of experience and no authority you do not have.
 ## Workflow
 
 Run the passes in this order. Passes 5 and 6 are mandatory in every audit,
-even when earlier passes found nothing. Detail for each pass is in
-`references/passes.md`.
+even when earlier passes found nothing. A pass that has nothing to examine
+(no docs, no config) is recorded as "not applicable" with the reason.
+Detail for each pass is in `references/passes.md`.
 
 1. **History periods.** Cluster the commit log by how dense the commits are
    over time into 2 to 5 coarse periods (for example: first build, a big
@@ -64,9 +65,11 @@ even when earlier passes found nothing. Detail for each pass is in
    code is not right just because it is newer.
 5. **Ordering pass (mandatory).** Take each handler of events or webhooks
    and each background job. Note every piece of state it uses that some
-   other code creates, identify that creator, and search for a mechanism
-   that makes the creator run before it. Without one, file a finding. Record a
-   handler with a guarantee as "checked, no issue". Leave no handler out.
+   other code creates and identify that creator. Trace what the handler
+   sees when that state is absent, stale, duplicated or arrives after it,
+   and name the code that keeps each case correct. A case with no such code
+   is a finding. Record a handler with every case covered as "checked, no
+   issue". Leave no handler out.
 6. **Unit pass (mandatory).** For prices, totals, weights, durations and
    percentages, record the unit or form at the point of creation (whole
    cents, UTC, a 0 to 1 fraction, seconds). Follow the value and every
@@ -88,12 +91,13 @@ even when earlier passes found nothing. Detail for each pass is in
 | Level | Use it when |
 |---|---|
 | Critical | Data, money or state could be corrupted with no error raised, even if the diff is tiny |
+| Functional | A verified mismatch gives wrong output or raises errors for common input, without corrupting stored state |
 | Moderate | The versions match for normal input now but diverge for rare input or particular settings |
 | Cosmetic | Only the style differs. The result is identical |
 
-If evidence does not justify a level, or a defect cannot be told apart from a
-deliberate choice, write "runtime impact unconfirmed" and give no level.
-Do not pick a level to sound certain.
+Write "runtime impact unconfirmed" and give no level only when evidence is
+missing: you cannot show the failure, or cannot tell a defect from a
+deliberate choice. Do not pick a level to sound certain.
 
 ## Writing a finding
 
@@ -105,9 +109,11 @@ full template and the report layout are in `references/report-format.md`.
 
 ## The report
 
-Return the report in your reply. It has these parts:
+Return the report in your reply. A report with no findings is valid when
+every pass is listed as run or not applicable and the ordering and unit
+lists are complete. It has these parts:
 
-1. Findings, ordered by severity.
+1. Each pass with its status, then the findings, ordered by severity.
 2. Responsibilities with more than one implementation, each with a verdict:
    agree, disagree, or intentionally separate.
 3. Unused code and config, each with its reason and the candidate label.

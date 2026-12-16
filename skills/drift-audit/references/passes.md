@@ -11,8 +11,10 @@ a pass edits a file.
 - Give each period a short label ("first build", "restructure", "recent
   additions") and note its dominant style: framework idioms, error
   handling, naming, file layout.
-- Later passes tag each file with the period it most resembles. That tag
-  becomes the "probable origin" of a finding.
+- A file that resembles a period's style is only a lead. Before you name a
+  "probable origin", find the commits that wrote the lines in question
+  (read-only `git log -L` or `git blame`) and confirm they fall in that
+  period. Otherwise write "unknown".
 - No history (a plain folder, a shallow export): skip clustering. Use file
   modification dates only when they vary in a believable way. Say in the
   report that origin claims are weaker.
@@ -32,8 +34,9 @@ Lookalike names (`status`, `state`, `orderStatus`, `order_state`;
 
 - Follow each name to where its value comes from.
 - Same source: treat as one concept, note the naming drift as cosmetic.
-- Different sources: report a finding, because a reader can mistake one
-  for the other.
+- Different sources: a lead, not yet a finding. Search for code that reads
+  one name where it needs the other's value. Report a finding only when you
+  can name that read and the wrong result it gives.
 
 Duplicate responsibilities (two email checks, two retry loops, two date
 formatters):
@@ -78,16 +81,23 @@ Apply these steps to each handler of events or webhooks, and to each background 
 1. List the state it reads that it did not itself create (rows, cache
    keys, files, flags).
 2. For each item, name the producer.
-3. Look for one of these guarantees that the producer runs first:
-   - the reader checks that the item exists and handles absence;
-   - the write is an insert-or-update in one step (upsert);
-   - the queue or broker promises delivery order for these events;
-   - one database transaction covers both the produce and the read.
-4. No guarantee found: report a finding ("depends on an event sequence
-   that no mechanism secures"), name both handlers, and describe what happens when the
-   events arrive reversed.
-5. Guarantee found: list the handler as "checked, no issue" and name the
-   guarantee.
+3. Trace what the reader sees in each of these cases:
+   - absent: the item does not exist yet;
+   - stale: an older version of the item is visible;
+   - duplicate: the same event arrives twice;
+   - reversed: the reader's event comes before the producer's.
+4. For each case, name the code that makes the result correct. An upsert,
+   a transaction or a broker order is not enough by itself. Confirm that
+   an early write cannot leave incomplete state that later code trusts,
+   that the producer's later write cannot overwrite newer data, that the
+   transaction makes the producer's write visible to this read, and that
+   the broker orders these two events (same queue, partition or key), not
+   only events in general.
+5. A case with no such code: report a finding ("depends on an event
+   sequence that no mechanism secures"), name both handlers, and describe
+   the wrong result for that case.
+6. Every case covered: list the handler as "checked, no issue" and name
+   the mechanism for each case.
 
 Every handler appears in the output, either as a finding or as checked.
 

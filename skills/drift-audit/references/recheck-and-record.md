@@ -8,19 +8,24 @@ supplies) and the commits made since it.
 1. List the commits since the earlier audit with read-only history queries.
 2. For each finding marked resolved: confirm it is still resolved. If the
    mismatch came back, reopen it and say which commit brought it back.
-3. For each open finding: check every side of the mismatch.
-   - Every side changed and now agrees: mark it resolved.
-   - Only some sides changed: keep it open and add the note "fix reached
-     one side only", naming the side that did not change.
+3. For each open finding: compare the current behavior of every side for
+   each input or case the finding named.
+   - All sides now agree in every named case: mark it resolved, even when
+     only one side changed.
+   - Sides still disagree in some case: keep it open, name the side and
+     the case that still differ, and add "fix reached one side only" when
+     a commit changed one side.
    - Nothing changed: keep it open.
 4. For each responsibility that already had disagreeing implementations:
    check whether a new file adds another implementation. If so, add it to
    the finding and say the split grew.
-5. Run passes 5 (ordering) and 6 (units) over the changed files again.
-   These passes run in every audit, re-checks included.
+5. Run passes 5 (ordering) and 6 (units) again over the changed files and
+   over every reader, handler and consumer of a value, event or contract
+   that a changed file produces, also when the reader's file did not
+   change. These passes run in every audit, re-checks included.
 
-Never mark a finding resolved until you have confirmed that every side of
-it changed.
+Never mark a finding resolved until you have checked the behavior of every
+side in every named case.
 
 ## Saved record
 
@@ -60,6 +65,7 @@ Findings: F<n>
 
 ## By risk
 - Critical: F<n>, ...
+- Functional: F<n>, ...
 - Moderate: F<n>, ...
 - Cosmetic: F<n>, ...
 - Unconfirmed: F<n>, ...
