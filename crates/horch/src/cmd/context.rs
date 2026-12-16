@@ -204,9 +204,7 @@ pub(crate) fn build_row(src: &Sources, record: Record, workspace: Option<&str>) 
                 "step {step}: the job process is lost; log {}",
                 job_dir.join(LOG_FILE).display()
             );
-            let _ = src
-                .ledger
-                .record_event(&record.record_id, EVENT_FAILED, &text);
+            warn_unrecorded(src, &record.record_id, EVENT_FAILED, &text);
         }
     }
 
@@ -230,6 +228,19 @@ pub(crate) fn build_row(src: &Sources, record: Record, workspace: Option<&str>) 
     };
     row.state = policy::classify(&row.inputs());
     row
+}
+
+pub(crate) fn warn_unrecorded(src: &Sources, record_id: &str, event: &str, text: &str) {
+    if let Some(warning) = record_or_warning(src, record_id, event, text) {
+        eprintln!("{warning}");
+    }
+}
+
+fn record_or_warning(src: &Sources, record_id: &str, event: &str, text: &str) -> Option<String> {
+    let error = src.ledger.record_event(record_id, event, text).err()?;
+    Some(format!(
+        "horch: could not record {event} for {record_id} ({error:#})"
+    ))
 }
 
 fn launched_teammate(src: &Sources, record: &Record) -> Option<Teammate> {
@@ -937,6 +948,21 @@ pub(crate) mod testkit {
                 .collect()
         }
 
+        pub fn block_writes(&self) {
+            let db = horch_core::execution::store::session_db(&self.ctx.paths);
+            rusqlite::Connection::open(db)
+                .unwrap()
+                .execute_batch(
+                    "CREATE TRIGGER block_deletes BEFORE DELETE ON session_records
+                     BEGIN SELECT RAISE(ABORT, 'writes are blocked'); END;
+                     CREATE TRIGGER block_inserts BEFORE INSERT ON session_records
+                     BEGIN SELECT RAISE(ABORT, 'writes are blocked'); END;
+                     CREATE TRIGGER block_updates BEFORE UPDATE ON session_records
+                     BEGIN SELECT RAISE(ABORT, 'writes are blocked'); END;",
+                )
+                .unwrap();
+        }
+
         pub fn lost_job(&self, role: &str, step: &str) -> PathBuf {
             let dir = jobfile::job_dir(&self.ctx.paths.state_root, "w1", role);
             std::fs::create_dir_all(&dir).unwrap();
@@ -981,6 +1007,23 @@ mod tests {
 
     fn text(w: &World, over: bool) -> String {
         context_text(&w.sources(), over).unwrap()
+    }
+
+    #[test]
+    fn a_failed_event_write_names_the_record_and_the_error() {
+        let w = World::new();
+        w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
+        assert_eq!(
+            record_or_warning(&w.sources(), "r-1", EVENT_FAILED, "x"),
+            None
+        );
+        w.block_writes();
+        let warning = record_or_warning(&w.sources(), "r-1", EVENT_FAILED, "x").unwrap();
+        assert!(
+            warning.starts_with(&format!("horch: could not record {EVENT_FAILED} for r-1 ("))
+                && warning.contains("writes are blocked"),
+            "{warning}"
+        );
     }
 
     #[test]

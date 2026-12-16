@@ -136,7 +136,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Start with the contributor handbook `docs/README.md`, then `docs/architecture.md` to find the file for a concern
 - Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate or a command
 - Use the terms of `GLOSSARY.md`, and not the words an entry lists under "Avoid"
-- While you work, run only the tests you touch: `cargo test -p <crate> --test <file>`. Run the full gate once, before you report ready
+- While you work, run only the tests you touch: `cargo test -p <crate> --test all <file>::` in `horch`, `horch-core` and `horch-e2e`, which build their integration tests as 1 target, and `cargo test -p <crate> --test <file>` elsewhere. Run the full gate once, before you report ready
 - A user-visible change gets a line in `CHANGELOG.md`. `auto-release.yml` runs on every push to `main`. Use `/push-pr` to open a pull request and `/release` to follow a release
 - Set `HORCH_BLESS=1` only when the plan says an oracle changes. The rules are in `crates/horch-core/tests/AGENTS.md`
 

@@ -13,15 +13,20 @@ integrated". Without a reading, say that you did not measure it.
 
 - Launcher: `scripts/hark` in this skill folder (`skills/hark/scripts/hark` in the repo; the same relative path in a
   fleet skill bundle). Call it by path. Another skill reaches it as `<its folder>/../hark/scripts/hark`. It runs
-  `HARK_PYTHON` (default `~/.local/state/hark/venv/bin/python`) with `engine/` on the path, and exits 3 when there is
-  no venv.
+  `HARK_PYTHON` (default `~/.local/state/hark/venv/bin/python`) with `engine/` on the path. Before each run it checks
+  the venv and the base packages. On a gap it prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>`
+  and exits 3. It installs nothing.
 - Python: run that Python with `<this folder>/engine` on `sys.path`, then `import hark; hark.find(...)`. 1 model load
   for a whole batch.
 - `hark doctor` checks packages, ffmpeg and models. Errors are 1 line `hark <cmd>: error: ...`, exit 1. Every command
   takes `--json`, `--out FILE`, `--threads N`. On a shared machine use `HARK_THREADS=2`.
 - Optional ML extra (CLAP and the AudioSet tagger: torch, transformers). The listening commands need it; `measure`,
-  `sfx`, `kit` and `gallery` do not. Without it, an ML command exits 3 and prints the install command (on a terminal
-  it asks y/N). Show the command to the user and ask before you install. Then `hark doctor --fetch`.
+  `sfx`, `kit` and `gallery` do not. Without it, an ML command exits 3 and prints the same `hark-deps-missing:` line
+  (on a terminal it asks y/N). After an approved install, run `hark doctor --fetch`.
+- A `hark-deps-missing:` line, from hark or from the gate: do not install anything. In a fleet, send
+  `horch tell orchestrator "BLOCKED: hark-deps-missing: <the rest of the line>"` and end your turn. The orchestrator
+  asks the operator. Run the fix command only after the answer says the operator approved it. Outside a fleet, show
+  the line to the user and ask.
 - Many calls in 1 session: `hark mcp` keeps models loaded. Setup, MCP registration, costs: [setup](references/setup.md).
 
 ## Which command

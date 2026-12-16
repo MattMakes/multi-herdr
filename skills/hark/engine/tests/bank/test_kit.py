@@ -308,12 +308,10 @@ def test_at_33_presets_validate_shipped(shipped):
         assert len(kit.plan(doc)) == count
 
 
-def test_launch_swap_logged_and_clean(shipped, open_ids):
+def test_launch_text_role_is_the_pluck_and_clean(shipped):
     doc = kit.preset("launch")
-    swap = doc["swaps"]["text"]
-    assert swap["from"] == "mallet/pluck" and swap["from"] in open_ids["forge04"]
-    assert swap["from"] not in shipped.ids() and swap["reason"]
-    assert doc["roles"]["text"]["sound"] == swap["to"] == "mallet/celesta"
+    assert "swaps" not in doc
+    assert doc["roles"]["text"]["sound"] == "mallet/pluck" and "mallet/pluck" in shipped.ids()
     role = {k: v for k, v in doc["roles"]["text"].items() if k in kit.ROLE_KEYS}
     assert kit.check({"kit": 1, "sr": 48000, "roles": {"text": role}})["ok"]
 
@@ -342,11 +340,7 @@ def test_launch_mix_block_validates():
 
 
 def test_at_34_default_takes_audit_shipped(shipped):
-    known = {"pro_zip/up", "pro_zip/up_hi", "pro_zip/arc", "logo_sting/zip_ping", "pro_logo_sting/sweep_hit", "pop/2",
-             "pro_pop/bloop", "typing_key/light", "typing_key/laptop", "pro_hover_tick/air", "pro_hover_tick/glass",
-             "hover_tick/detent", "pro_typing_key/soft", "glitch/dropout", "logo_sting/reverse_bloom",
-             "pro_shimmer/m3"}
-    bad = [i for i in shipped.ids() if i not in known and not shipped.render(i)[1]["checks"]["ok"]]
+    bad = [i for i in shipped.ids() if not shipped.render(i)[1]["checks"]["ok"]]
     assert bad == []
 
 

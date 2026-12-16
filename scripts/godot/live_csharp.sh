@@ -78,41 +78,41 @@ cat > main.tscn <<'EOF'
 script = ExtResource("1")
 EOF
 
-cat > PathService.cs <<'EOF'
-using Godot;
+skill="$repo/skills/godot-language-choice/SKILL.md"
 
-[GlobalClass]
-public partial class PathService : Node
-{
-    [Signal]
-    public delegate void PathReadyEventHandler(Vector2[] points);
-
-    public Vector2[] FindPath(Vector2 from, Vector2 to)
-    {
-        // The heavy search runs here, inside C#.
-        var points = new[] { from, to };
-        EmitSignal(SignalName.PathReady, points);
-        return points;
-    }
+step5_block() {
+  awk -v want="$1" '
+    /^## Step 5:/ { s = 1; next }
+    s && /^## / { exit }
+    s && /^```/ { f = !f; if (f) n++; next }
+    s && f && n == want { print }
+  ' "$skill"
 }
-EOF
-cat > paths_user.gd <<'EOF'
-extends Node
 
-@onready var paths: Node = $PathService
+mark() {
+  local file=$1
+  ANCHOR=$2 ADDED=$3 awk '
+    { print }
+    $0 == ENVIRON["ANCHOR"] && !done { print ENVIRON["ADDED"]; done = 1 }
+    END { exit !done }
+  ' "$file" > "$file.new" && mv "$file.new" "$file"
+}
 
-
-func _ready() -> void:
-	paths.PathReady.connect(_on_path_ready)
-	var points: PackedVector2Array = paths.FindPath(Vector2.ZERO, Vector2(64, 0))
-	print(points.size())
-	print("LIVE_MIX_GD_CALLS_CS ", points.size())
-
-
-func _on_path_ready(points: PackedVector2Array) -> void:
-	print("path with ", points.size(), " points")
-	print("LIVE_MIX_CS_SIGNAL_TO_GD ", points.size())
-EOF
+tab=$'\t'
+hud_lines='        GD.Print($"LIVE_MIX_CS_CALLS_GD {count}");
+        inventory.Connect("item_added", Callable.From<string>(id => GD.Print($"LIVE_MIX_GD_SIGNAL_TO_CS {id}")));
+        inventory.Call("update", new Godot.Collections.Array { 1, 2 });'
+step5_block 1 > PathService.cs
+step5_block 2 > paths_user.gd
+step5_block 3 > Hud.cs
+if ! grep -q 'class PathService' PathService.cs \
+  || ! grep -q 'class Hud' Hud.cs \
+  || ! mark paths_user.gd "${tab}print(points.size())" "${tab}print(\"LIVE_MIX_GD_CALLS_CS \", points.size())" \
+  || ! mark paths_user.gd "${tab}print(\"path with \", points.size(), \" points\")" "${tab}print(\"LIVE_MIX_CS_SIGNAL_TO_GD \", points.size())" \
+  || ! mark Hud.cs '        GD.Print(count);' "$hud_lines"; then
+  fail skill-blocks "step 5 of $skill lost a block or an anchor line that this check extends"
+  exit 1
+fi
 cat > inventory.gd <<'EOF'
 extends Node
 
@@ -129,25 +129,6 @@ func count_items() -> int:
 
 func update(items: Array) -> void:
 	print("LIVE_MIX_UNTYPED_ARRAY ", items.size())
-EOF
-cat > Hud.cs <<'EOF'
-using Godot;
-
-public partial class Hud : Control
-{
-    public override void _Ready()
-    {
-        Node inventory = GetNode("../Inventory"); // a GDScript node
-        inventory.Connect("item_added", Callable.From<string>(OnItemAdded));
-        int count = inventory.Call("count_items").AsInt32();
-        GD.Print(count);
-        GD.Print($"LIVE_MIX_CS_CALLS_GD {count}");
-        inventory.Connect("item_added", Callable.From<string>(id => GD.Print($"LIVE_MIX_GD_SIGNAL_TO_CS {id}")));
-        inventory.Call("update", new Godot.Collections.Array { 1, 2 });
-    }
-
-    private void OnItemAdded(string id) => GD.Print(id);
-}
 EOF
 cat > mixed.tscn <<'EOF'
 [gd_scene load_steps=5 format=3]

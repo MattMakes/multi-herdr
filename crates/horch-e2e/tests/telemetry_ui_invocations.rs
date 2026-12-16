@@ -19,6 +19,7 @@ fn world(name: &str, fixture: &str) -> Harness {
     let mut h = Harness::new(name);
     h.set("HORCH_NOW", "2026-09-28T18:00:00Z");
     h.set("HORCH_WORKSPACE_ID", "w1");
+    h.seed_workspaces(&[("w1", "alpha", 1)]);
     h.set(
         "HORCH_QUOTA_FILE",
         fixtures()

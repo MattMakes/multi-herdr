@@ -463,7 +463,20 @@ pub struct Preclaim {
     pub note: String,
 }
 
-const NO_CLAIM: &str = "No claim:";
+pub const NO_CLAIM: &str = "No claim:";
+
+pub fn no_claim_flagged(conn: &Connection, worker_id: &str) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM events WHERE worker_id = ?1 AND kind = ?2 AND text LIKE ?3",
+        params![
+            worker_id,
+            EventKind::Verdict.as_str(),
+            format!("{NO_CLAIM}%")
+        ],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
 
 pub fn sweep_preclaim(
     conn: &Connection,
@@ -532,12 +545,7 @@ pub fn sweep_preclaim(
         if status != WorkerStatus::Claiming || waited <= CLAIM_GRACE_S {
             continue;
         }
-        let told: i64 = conn.query_row(
-            "SELECT count(*) FROM events WHERE worker_id = ?1 AND kind = 'verdict' AND text LIKE ?2",
-            params![w.worker_id, format!("{NO_CLAIM}%")],
-            |r| r.get(0),
-        )?;
-        if told > 0 {
+        if no_claim_flagged(conn, &w.worker_id)? {
             continue;
         }
         let note = format!("{} has not claimed a task in {}s", w.label(), waited);

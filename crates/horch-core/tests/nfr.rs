@@ -202,6 +202,42 @@ fn nfr_06_dependency_allowlist() {
 }
 
 #[test]
+fn nfr_05_check_deps_reads_the_allowlists_of_this_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("nfr.rs");
+    let text = std::fs::read_to_string(repo().join("crates/horch-core/tests/nfr.rs")).unwrap();
+    std::fs::write(&copy, text.replacen("\"rusqlite\",", "", 1)).unwrap();
+    let out = std::process::Command::new(repo().join("scripts/check-deps.sh"))
+        .env("HORCH_NFR_RS", &copy)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("horch-core depends on 'rusqlite'"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn nfr_02_live_perf_runs_on_a_head_snapshot() {
+    let script = std::fs::read_to_string(repo().join("scripts/live/telemetry.sh")).unwrap();
+    let l10 = &script[script.find("need just L10").unwrap()..];
+    assert!(
+        l10.contains("archive HEAD | tar -x"),
+        "L10 must build a snapshot of HEAD"
+    );
+    assert!(
+        !l10.contains("sleep"),
+        "L10 must not wait for the shared tree"
+    );
+    assert!(
+        !l10.contains("skip \"L10 perf"),
+        "L10 must fail, not skip, when HEAD does not compile"
+    );
+}
+
+#[test]
 fn nfr_09_no_async_runtime_deps() {
     assert_no_workspace_dep(
         &["tokio", "async-std", "smol", "futures", "sqlx", "diesel"],
@@ -244,6 +280,57 @@ fn nfr_08_phase_gate_runs_every_check() {
         from += at + check.len();
     }
     assert!(gate.contains("set -euo pipefail"));
+}
+
+fn python_without_packages(dir: &Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = dir.join("python");
+    std::fs::write(&fake, "#!/bin/sh\nexec python3 -S \"$@\"\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fake
+}
+
+fn hark_deps_step(python: &Path, ci: bool) -> (bool, String) {
+    let mut cmd = std::process::Command::new(repo().join("scripts/script-tests.sh"));
+    cmd.arg("hark-deps")
+        .env("HARK_PYTHON", python)
+        .env_remove("CI");
+    if ci {
+        cmd.env("CI", "true");
+    }
+    let out = cmd.output().unwrap();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_hark_step_names_a_missing_pytest_and_fails_outside_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = python_without_packages(dir.path());
+    let (ok, out) = hark_deps_step(&fake, false);
+    assert!(!ok, "the hark step passed without pytest: {out}");
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.starts_with("hark-deps-missing: "), "{out}");
+    assert!(out.contains("pytest-xdist in "), "{out}");
+    assert!(
+        out.contains(". Fix: ")
+            && out.contains(" -m pip install ")
+            && out.contains(" 'pytest>=8' "),
+        "{out}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_hark_step_skips_a_missing_pytest_in_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = python_without_packages(dir.path());
+    let (ok, out) = hark_deps_step(&fake, true);
+    assert!(ok, "the hark step failed in CI: {out}");
+    assert!(out.starts_with("skipped: hark-deps-missing: "), "{out}");
 }
 
 fn marker_scan(files: &[(&str, &str)]) -> Option<(bool, String)> {

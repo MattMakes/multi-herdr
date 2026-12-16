@@ -14,24 +14,14 @@ resolve_self() {
 SCRIPT_DIR="$(resolve_self "${BASH_SOURCE[0]}")"
 ENGINE="$(cd -P "$SCRIPT_DIR/../engine" && pwd)"
 PY="${HARK_PYTHON:-$HOME/.local/state/hark/venv/bin/python}"
-VENV="$(dirname "$(dirname "$PY")")"
-DEPS='"numpy>=1.26" "scipy>=1.11" "soundfile>=0.12" "soxr>=0.3" "librosa>=0.10" "pillow>=10" "matplotlib>=3.8"'
-CREATE="python3 -m venv \"$VENV\" && \"$VENV/bin/python\" -m pip install $DEPS"
+RUNNER="$PY"
+[ -x "$PY" ] || RUNNER=python3
 
-if [ ! -x "$PY" ]; then
-  if [ -t 0 ] && [ -t 1 ]; then
-    echo "hark: no python at $PY. Create the hark venv with:" >&2
-    echo "  $CREATE" >&2
-    printf 'Create it now? [y/N] ' >&2
-    read -r answer || answer=""
-    case "$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')" in
-      y|yes) bash -c "$CREATE" || { echo "hark: error: the venv setup failed" >&2; exit 1; } ;;
-      *) exit 3 ;;
-    esac
-  else
-    echo "hark: error: no python at $PY. Create the hark venv with: $CREATE" >&2
-    exit 3
-  fi
+STATUS=0
+GAP="$("$RUNNER" -I "$SCRIPT_DIR/check_deps.py" --python "$PY")" || STATUS=$?
+if [ "$STATUS" -ne 0 ]; then
+  [ -z "$GAP" ] || echo "$GAP" >&2
+  exit "$STATUS"
 fi
 
 export PYTHONPATH="$ENGINE${PYTHONPATH:+:$PYTHONPATH}"

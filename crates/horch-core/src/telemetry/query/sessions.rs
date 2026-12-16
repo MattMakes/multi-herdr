@@ -11,9 +11,9 @@ use super::{
 };
 use crate::clock;
 use crate::execution::legacy::Record;
+use crate::execution::records::IDLE_TASK;
 use crate::execution::ExecutionStatus;
 use crate::routing::quota::QuotaView;
-use crate::telemetry::collect::IDLE_TASK;
 use crate::telemetry::context::CompactionMark;
 use crate::telemetry::invocations::Invocation;
 use crate::telemetry::store::Table;

@@ -144,7 +144,7 @@ impl Event {
 
     pub fn price_if_unset(&mut self, prices: &BTreeMap<String, Price>) {
         if self.cost_usd.is_none() {
-            self.cost_usd = usage::cost_of(prices, &self.model, &self.tokens.priced());
+            self.cost_usd = usage::cost_of(prices, &self.model, &self.ts, &self.tokens.priced());
         }
     }
 }

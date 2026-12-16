@@ -51,12 +51,10 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
    `teammates/`. Check: `cargo build --workspace --bins` and then
    `./target/debug/horch teammates --check` exits 0, and
    `./target/debug/horch teammates --matrix` shows a row for `<name>`.
-5. Tell the tests about it. All 4 are needed or the gate fails:
-   - Add `<name>` to `SKIP_NEW_TEAMMATES` in
-     `crates/horch-core/tests/baseline_oracles.rs` and
-     `crates/horch-core/tests/skills_catalog.rs` (alphabetical, 1 name per
-     line). Do not create oracle files for it:
-     `arc_01_baseline_oracles_present` counts exactly 33 launch oracles.
+5. Tell the tests about it. All 3 are needed or the gate fails. Do not
+   create oracle files for it: the oracle tests cover only the 33 A0
+   teammates that have oracle files, and
+   `arc_01_baseline_oracles_present` counts exactly 33 launch oracles.
    - In `crates/horch-core/src/roster/validation.rs`, test
      `builtin_phase_defaults_are_portable_and_disabling_conflicts`: add
      `<name>` to the arm of its phase, unless its phase is `implementation`
@@ -84,8 +82,6 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
 | file | change | required or optional |
 |---|---|---|
 | `teammates/<name>.md` | the teammate | required |
-| `crates/horch-core/tests/baseline_oracles.rs` | `SKIP_NEW_TEAMMATES` | required |
-| `crates/horch-core/tests/skills_catalog.rs` | `SKIP_NEW_TEAMMATES` | required |
 | `crates/horch-core/src/roster/validation.rs` | phase-defaults arm; Claude fleet-pane count | required when not implementation phase; required for a spawnable Claude teammate |
 | `crates/horch-e2e/tests/fleet18_brief_worktree.rs` | Claude worker count in `g58_claude_workers_share_read_only_preapprovals` | required for a Claude `fleet-worker` or `report-worker` teammate |
 | `teammates/README.md` | team table | required |

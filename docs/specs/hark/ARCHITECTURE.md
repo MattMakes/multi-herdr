@@ -227,7 +227,7 @@ listen expected-error path prints `hark <command>: error: <message>` (core-io 3.
 | 0 | success; `hark` with no command; `hark doctor` (also with problems) |
 | 1 | a command raised; a check or audit failed (`sfx check`, `kit check`, `bank check`, `forge --check`); `hark llm` result not ok (also no consent); `realness` with an error row |
 | 2 | bad command line (argparse); a command module cannot be imported ("not built yet"); `hark sfx` or `hark kit` without a sub-command; `hark forge --render` without a name or params; `hark fit` with no file and no mode; `hark llm` when the agy verdict is DOES-NOT-HEAR |
-| 3 | an install is needed and was not done: the ML extras or `mcp` are missing and stdin/stdout is not a TTY, or the user declined the prompt; the launcher finds no venv and does not create it |
+| 3 | an install is needed and was not done: the ML extras or `mcp` are missing and stdin/stdout is not a TTY, or the user declined the prompt; the launcher finds no venv or a missing base package (`scripts/check_deps.py`) and installs nothing |
 
 This table amends core-io AT-40: the expected exit code is 3, not 1.
 
@@ -298,8 +298,8 @@ shell.
    at `&&` into argument lists, `subprocess.run`, no shell), then run the handler once more. When the install fails,
    exit 1 with the error line. On any other answer, exit 3.
 2. Not a TTY: print one stderr line
-   `hark <command>: error: MLMissing: <feature> needs the <extra> extras. Install them with: <command>` and exit 3.
-   No prompt.
+   `hark-deps-missing: <missing modules> in <sys.executable>. Fix: <command>` and exit 3. No prompt. The launcher
+   prints the same line form for a missing venv or base package, and `hark mcp` for a missing `mcp`.
 
 The MCP server never prompts. A tool that raises `MLMissing` returns a tool error with the same one-line message.
 Library callers (`hark.api`) get the exception.

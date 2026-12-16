@@ -115,7 +115,7 @@ fn live_rows_show_working_records_and_hide_finished_ones_with_no_recent_event() 
                 "waiting",
                 "worker",
                 "working",
-                horch_core::telemetry::collect::IDLE_TASK,
+                horch_core::execution::records::IDLE_TASK,
             ),
         ],
     );
@@ -131,7 +131,7 @@ fn live_rows_show_working_records_and_hide_finished_ones_with_no_recent_event() 
         vec![
             ("boss", true, "o task"),
             ("alpha", true, "a task"),
-            ("waiting", true, horch_core::telemetry::collect::IDLE_TASK),
+            ("waiting", true, horch_core::execution::records::IDLE_TASK),
             ("zeta", true, "z task"),
         ]
     );

@@ -8,7 +8,11 @@ use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::runtime::RuntimeContext;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+
+#[path = "../../../herdr-install/src/net.rs"]
+mod net;
+
+use net::{agent, download, fetch_text, verify_digest, DOWNLOAD_TIMEOUT, USER_AGENT};
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
@@ -17,10 +21,6 @@ pub const TARGET: &str = env!("HORCH_TARGET");
 const API_BASE: &str = "https://api.github.com/repos/MattMakes/multi-herdr";
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(2);
-
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
-
-const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 
 const CACHE_TTL_HOURS: i64 = 24;
 
@@ -406,7 +406,7 @@ fn verified_archive(release: &Release, name: &str) -> Result<Vec<u8>> {
 }
 
 fn expected_digest(release: &Release, name: &str, sums_url: &str) -> Result<String> {
-    let sums = String::from_utf8(download(sums_url)?).context("SHA256SUMS is not text")?;
+    let sums = fetch_text(sums_url)?;
     parse_sums(&sums, name)
         .with_context(|| format!("SHA256SUMS of {} has no line for {name}", release.tag))
 }
@@ -418,22 +418,11 @@ fn api_base() -> String {
         .unwrap_or_else(|| API_BASE.to_string())
 }
 
-fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .build()
-        .into()
-}
-
-fn user_agent() -> String {
-    format!("horch/{CURRENT}")
-}
-
 fn fetch_latest(timeout: Duration) -> Result<Option<Release>> {
     let url = format!("{}/releases/latest", api_base());
     let response = agent(timeout)
         .get(&url)
-        .header("User-Agent", &user_agent())
+        .header("User-Agent", USER_AGENT)
         .header("Accept", "application/vnd.github+json")
         .call();
     match response {
@@ -449,41 +438,6 @@ fn read_release(response: &mut ureq::http::Response<ureq::Body>, url: &str) -> R
         .read_to_string()
         .with_context(|| format!("reading {url}"))?;
     parse_release(&body)
-}
-
-fn download(url: &str) -> Result<Vec<u8>> {
-    let bytes = agent(DOWNLOAD_TIMEOUT)
-        .get(url)
-        .header("User-Agent", &user_agent())
-        .call()
-        .with_context(|| format!("download failed from {url}"))?
-        .body_mut()
-        .with_config()
-        .limit(MAX_DOWNLOAD_BYTES)
-        .read_to_vec()
-        .with_context(|| format!("reading the download from {url}"))?;
-    if bytes.is_empty() {
-        bail!("download from {url} was empty");
-    }
-    Ok(bytes)
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-fn verify_digest(bytes: &[u8], expected: &str) -> Result<()> {
-    let actual = sha256_hex(bytes);
-    if !actual.eq_ignore_ascii_case(expected.trim()) {
-        bail!(
-            "checksum mismatch: SHA256SUMS says {expected}, the download hashes to {actual}. \
-             Nothing is installed."
-        );
-    }
-    Ok(())
 }
 
 fn flat_name(name: &str) -> Result<&str> {
@@ -741,17 +695,6 @@ mod tests {
         for bad in ["", "a/b", "a\\b", "..", "../horch", "/horch"] {
             assert!(flat_name(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn verify_digest_refuses_a_mismatch() {
-        let digest = sha256_hex(b"abc");
-        assert_eq!(
-            digest,
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert!(verify_digest(b"abc", &digest.to_uppercase()).is_ok());
-        assert!(verify_digest(b"abd", &digest).is_err());
     }
 
     fn release(tag: &str) -> Release {

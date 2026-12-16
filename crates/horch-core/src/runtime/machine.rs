@@ -361,20 +361,19 @@ fn parse_meminfo(text: &str, key: &str) -> Option<u64> {
 }
 
 pub fn host_name() -> String {
-    env_nonempty("HORCH_HOSTNAME")
-        .or_else(sys::host_name)
-        .or_else(|| {
-            ["COMPUTERNAME", "HOSTNAME"]
-                .into_iter()
-                .find_map(env_nonempty)
-        })
-        .unwrap_or(String::from("localhost"))
+    host_name_from(&super::ProcessEnv)
 }
 
-fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var_os(key)
-        .filter(|v| !v.is_empty())
-        .map(|v| v.to_string_lossy().into_owned())
+fn host_name_from(env: &dyn super::EnvSource) -> String {
+    let nonempty = |key: &str| {
+        env.var_os(key)
+            .filter(|v| !v.is_empty())
+            .map(|v| v.to_string_lossy().into_owned())
+    };
+    nonempty("HORCH_HOSTNAME")
+        .or_else(sys::host_name)
+        .or_else(|| ["COMPUTERNAME", "HOSTNAME"].into_iter().find_map(nonempty))
+        .unwrap_or(String::from("localhost"))
 }
 
 #[cfg(test)]
@@ -383,6 +382,20 @@ mod tests {
 
     fn fixture_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/machine")
+    }
+
+    #[test]
+    fn horch_hostname_wins_and_an_empty_one_is_skipped() {
+        let env = crate::runtime::MapEnv::new("/");
+        let set = env.clone().with("HORCH_HOSTNAME", "ledger-box-7");
+        assert_eq!(host_name_from(&set), "ledger-box-7");
+
+        let empty = env.clone().with("HORCH_HOSTNAME", "");
+        let name = host_name_from(&empty);
+        assert!(!name.is_empty());
+        assert_ne!(name, "ledger-box-7");
+
+        assert_eq!(host_name_from(&env), name);
     }
 
     #[cfg(unix)]

@@ -16,7 +16,7 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 5. Check the map with `horch ledger add-map --dry-run <MAP.md>`, then queue it with `horch ledger add-map <MAP.md>`. The ledger works out what can run together.
 6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`, then run the spawn line it prints.
 7. Spawn what `horch ledger plan-workers` says, with no task text: `horch spawn <persona>`. Each worker claims its own task. Never type a task into a worker.
-8. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. While work stands still, it sends a heartbeat each 10 minutes. Act on each list. `stalled`: `horch peek` the pane; answer, requeue or replace (never at a usage limit). `startable`: spawn. `landing` over 20 minutes: read `horch ledger steps T-<n>`. `operator`: decide it if it is not the operator's (§11). `horch ledger status` exits 0 only when the run is settled.
+8. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. Act on each list of the heartbeat each 10 minutes as the briefing says. `horch ledger status` exits 0 only when the run is settled.
 9. A worker is done only after `horch ledger finish` passed every step of its run (set by --verify; full: check, comment-sweep, code-sweep, complexity-sweep, recheck, land, the PR and a safe cleanup). Accept no DONE that skipped 1. finish spawns the code-sweep reviewers itself; do not spawn them.
 10. Stop a worker only with `horch ledger stop <worker> "<reason>"`. It signals the PIDs the ledger recorded, never a name or a pattern.
 11. Close a settled run: `horch ledger run gate`, the operator merges the run PR, then `horch ledger run close [--pr-declined|--abandon "<reason>"]`.
@@ -125,5 +125,6 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 11. When the operator is absent
 
 1. A PR merge, a "go" and a decision with a clear recommendation are not stop points. Open the run PR. Record the recommendation and each open question in `decisions.md`. Continue with the next work that does not need the answer.
-2. Stop only for: a credential, a paid run, an action that deletes data, a product direction with no recommendation.
-3. End each turn with the counts: done, running, queued, not started.
+2. Stop only for: a credential, a paid run, an action that deletes data, a product direction with no recommendation, an install.
+3. `BLOCKED: hark-deps-missing: ... Fix: <cmd>` is an install: ask the operator with that fix command. If yes: `horch tell <role> --answers <id> "The operator approved. Run: <cmd>"`. If no: the worker drops the hark part.
+4. End each turn with the counts: done, running, queued, not started.

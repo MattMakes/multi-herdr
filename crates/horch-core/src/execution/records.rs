@@ -5,7 +5,7 @@ use crate::execution::store::ExecutionStore;
 use crate::roster::Phase;
 use anyhow::{bail, Result};
 
-pub(crate) const IDLE_TASK: &str = "(idle - awaiting assignment)";
+pub const IDLE_TASK: &str = "(idle - awaiting assignment)";
 
 pub const ORCHESTRATING_TASK: &str = "(orchestrating)";
 

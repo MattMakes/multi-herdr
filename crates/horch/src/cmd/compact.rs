@@ -705,7 +705,7 @@ fn prepare(
     record: Option<&Record>,
     job: &mut JobRecord,
 ) -> Result<(Target, JobPlan), Stop> {
-    create_job_file(env, dir, record, job)?;
+    create_job_file(dir, record, job)?;
     let (t, plan) = target(env, &args.role)
         .and_then(|t| {
             route_and_handoff(env, &t, args.force)?;
@@ -718,15 +718,8 @@ fn prepare(
     Ok((t, plan))
 }
 
-fn create_job_file(
-    env: &Env,
-    dir: &Path,
-    record: Option<&Record>,
-    job: &JobRecord,
-) -> Result<(), Stop> {
-    let root = jobfile::compact_root(&env.src.ctx.paths.state_root);
-    horch_core::fsx::ensure_private_dir(&root)
-        .and_then(|()| horch_core::fsx::ensure_private_dir(dir))
+fn create_job_file(dir: &Path, record: Option<&Record>, job: &JobRecord) -> Result<(), Stop> {
+    horch_core::fsx::ensure_private_dir(dir)
         .map_err(|e| Stop::refused(record, format!("{e:#}"), false))?;
     jobfile::create_job(dir, job).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {

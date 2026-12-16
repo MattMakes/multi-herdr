@@ -814,8 +814,6 @@ pub struct Unclaimed {
     pub waited_s: i64,
 }
 
-const NO_CLAIM: &str = "No claim:";
-
 pub fn unclaimed_spawns(conn: &Connection, run: &Run, now: &str) -> Result<Vec<Unclaimed>> {
     let mut out = Vec::new();
     for w in workers::of_run(conn, &run.run_id)? {
@@ -831,7 +829,7 @@ pub fn unclaimed_spawns(conn: &Connection, run: &Run, now: &str) -> Result<Vec<U
             .or(w.started_at.as_deref())
             .and_then(|t| util::seconds_between(t, now))
             .unwrap_or(0);
-        if waited_s < UNCLAIMED_AFTER_S || flagged(conn, &w.worker_id)? {
+        if waited_s < UNCLAIMED_AFTER_S || workers::no_claim_flagged(conn, &w.worker_id)? {
             continue;
         }
         out.push(Unclaimed {
@@ -842,19 +840,6 @@ pub fn unclaimed_spawns(conn: &Connection, run: &Run, now: &str) -> Result<Vec<U
     Ok(out)
 }
 
-fn flagged(conn: &Connection, worker_id: &str) -> Result<bool> {
-    let n: i64 = conn.query_row(
-        "SELECT count(*) FROM events WHERE worker_id = ?1 AND kind = ?2 AND text LIKE ?3",
-        params![
-            worker_id,
-            EventKind::Verdict.as_str(),
-            format!("{NO_CLAIM}%")
-        ],
-        |r| r.get(0),
-    )?;
-    Ok(n > 0)
-}
-
 pub fn flag_unclaimed(
     conn: &Connection,
     run: &Run,
@@ -862,7 +847,7 @@ pub fn flag_unclaimed(
     herdr_status: Option<&str>,
 ) -> Result<Option<Wake>> {
     let w = &u.worker;
-    if flagged(conn, &w.worker_id)? {
+    if workers::no_claim_flagged(conn, &w.worker_id)? {
         return Ok(None);
     }
     let note = format!("{} has not claimed a task in {}s", w.label(), u.waited_s);
@@ -875,7 +860,7 @@ pub fn flag_unclaimed(
         },
         super::model::Actor::Watchdog,
         EventKind::Verdict,
-        &format!("{NO_CLAIM} {note}."),
+        &format!("{} {note}.", workers::NO_CLAIM),
     )?;
     let text = format!(
         "[horch] NOTE: {note}. Look at its pane {} (herdr status {}): it may wait at a login, trust or quota prompt.",

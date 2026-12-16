@@ -61,6 +61,7 @@ pass() { line "PASS $1${2:+: $2}"; row PASS "$1" "${2:-}"; }
 fail() { line "FAIL $1: $2"; row FAIL "$1" "$2"; fails=$((fails + 1)); }
 skip() { line "SKIP $1: $2"; row SKIP "$1" "$2"; }
 info() { echo "     $*"; }
+step() { info "step $*"; }
 need() { command -v "$1" >/dev/null 2>&1 || { skip "$2" "$1 is not installed"; return 1; }; }
 now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
 digits() { tr -d ',*' <<<"$1"; }
@@ -104,11 +105,11 @@ part_a() {
   need perl A1 || exit 1
   [ -x "$HORCH_BIN" ] || { fail A1 "$HORCH_BIN is not built; run cargo build --workspace --bins"; return; }
 
-  # ---- A1 versions -----------------------------------------------------------
+  step A1 versions
   if [ "$CV" != none ] && [ "$XV" != none ]; then pass "A1 versions" "claude $CV, codex $XV"
   else fail "A1 versions" "claude: $CV, codex: $XV"; fi
 
-  # ---- A2 windows (CTX-05, CTX-06) ---------------------------------------------
+  step A2 "windows (CTX-05, CTX-06)"
   "$HORCH_BIN" context --windows > "$S/windows.txt"
   local tiers
   tiers=$(awk 'NR > 1 && $2 == "claude" { print $3, $4, $5, $1 }' "$S/windows.txt" \
@@ -168,7 +169,7 @@ part_a() {
     done
   fi
 
-  # ---- A3 env merge ------------------------------------------------------------
+  step A3 "env merge"
   local advisor; advisor=$(jq -r '.env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)
   if [ -z "$advisor" ]; then
     # shellcheck disable=SC2088 # the tilde is literal text in the message, not a path to expand
@@ -182,7 +183,7 @@ part_a() {
     else fail "A3 env merge" "want ADV=$advisor, the Bash tool printed '${said:-nothing}'"; fi
   fi
 
-  # ---- A4 Codex limit ----------------------------------------------------------
+  step A4 "Codex limit"
   local argv; argv=$(cargo test -q -p horch-core --test all \
       context_launch::ctx_05_codex_fleet_limit_flag_only_without_operator_value -- --nocapture 2>/dev/null \
     | grep -m1 'codex-sol argv' || true)
@@ -196,7 +197,7 @@ part_a() {
   local codex_rows; codex_rows=$(awk 'NR > 1 && $2 == "codex" { print $1 "=" $4 "/" $5 }' "$S/windows.txt" | tr '\n' ' ')
   info "codex tiers in --windows: $codex_rows"
 
-  # ---- A5 readers (CTX-02.4, CTX-17.1) -------------------------------------------
+  step A5 "readers (CTX-02.4, CTX-17.1)"
   local a5=$S/a5; rm -rf "$a5"; mkdir -p "$a5/state"
   local csid ctok xsid xtok
   csid=$(cd "$a5" && claude_ -p "Reply with the single word OK." --model haiku --output-format json 2>/dev/null | jq -r '.session_id // empty' || true)
@@ -245,7 +246,7 @@ JSON
     fi
   fi
 
-  # ---- A6 canary (CTX-20) --------------------------------------------------------
+  step A6 "canary (CTX-20)"
   local canary block
   canary="KEEP-CANARY-$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')"
   block=$(awk '/^== Compact instructions ==/{p=1} p&&/^== /&&!/Compact instructions/{exit} p' \
@@ -288,14 +289,14 @@ Reply with the single word OK." </dev/null > "$a6/codex.out" 2> "$a6/codex.err")
     fi
   fi
 
-  # ---- A7 speed (CTX-26) -----------------------------------------------------------
+  step A7 "speed (CTX-26)"
   local t0 t1 ms rows
   t0=$(now); rows=$("$HORCH_BIN" context 2>/dev/null | wc -l | tr -d ' '); t1=$(now)
   ms=$(perl -e "printf '%d', ($t1 - $t0) * 1000")
   if [ "$ms" -lt 1000 ]; then pass "A7 speed" "horch context on the real ledger: ${ms} ms, $rows lines"
   else fail "A7 speed" "horch context took ${ms} ms (limit 1000 ms)"; fi
 
-  # ---- A8 detached survival (CTX-15) -------------------------------------------------
+  step A8 "detached survival (CTX-15)"
   local a8=$S/a8; rm -rf "$a8"; mkdir -p "$a8/claude" "$a8/codex"
   cat > "$a8/start-beat.sh" <<'SH'
 #!/bin/sh
@@ -334,7 +335,6 @@ SH
   stop_beats; trap - EXIT
 }
 
-# ---- Part B: panes (installed horch, a herdr server, a fleet) -------------------------
 round_trip() {
   local req start=compact-requested ready done_
   has_record "$1" "$P" "$2" || return 0
@@ -416,7 +416,6 @@ part_b() {
   skip "B6 pi fresh route" "operator step"
 }
 
-# ---- Part C: the slice-2 harnesses (opencode, pi, prime) ------------------------------
 model_of() { sed -nE 's/^model: *([^ #]+).*/\1/p' "$ROOT/teammates/$1.md" | head -1; }
 part_c() {
   need jq C1 || exit 1
@@ -428,7 +427,7 @@ part_c() {
   OCM=${LIVE_CONTEXT_OPENCODE_MODEL:-$(model_of opencode-pickle)}
   case $PRM in ollama/*) PRIME_LOCAL=1 ;; esac
 
-  # ---- C1 versions --------------------------------------------------------------------
+  step C1 versions
   local v have_pi=0 have_prime=0 have_oc=0
   v="pi $(pi --version 2>/dev/null || echo none), prime-agent $(prime-agent --version 2>&1 || echo none), opencode $(opencode --version 2>/dev/null || echo none), herdr $(herdr --version 2>/dev/null | awk '{print $2}' || echo none), sqlite3 $(sqlite3 --version 2>/dev/null | awk '{print $1}' || echo none)"
   command -v pi >/dev/null 2>&1 && have_pi=1
@@ -478,7 +477,7 @@ Reply with the single word OK."
   local pif prf
   pif=$(first_of "$c"/pi/*.jsonl); prf=$(first_of "$c"/prime/*.jsonl)
 
-  # ---- C2 readers (CTX-17 slice 2, CTX-02) ----------------------------------------------
+  step C2 "readers (CTX-17 slice 2, CTX-02)"
   cat > "$(ledger_of "$c/state" "$c")" <<JSON
 [
  {"record_id":"c2-pi","session_id":"${pif:-}","agent":"pi","tier":"live-c2","model":"$PIM","role":"c2-pi","status":"working","task":"live C2","history":[],"created_at":"2026-10-07T00:00:00Z","updated_at":"2026-10-07T00:00:00Z","project":"$c","workdir":"$c"},
@@ -504,7 +503,7 @@ JSON
       "opencode run's newest step_finish total"
   else skip "C2 opencode reader" "opencode or sqlite3 is not installed"; fi
 
-  # ---- C3 canary (CTX-20, CTX-03) --------------------------------------------------------
+  step C3 "canary (CTX-20, CTX-03)"
   cat > "$c/rpc-compact.py" <<'PY'
 # rpc-compact.py <argv...>: send 1 compact command to an RPC-mode pi or Prime
 # and print its response line.
@@ -557,7 +556,7 @@ PY
 part_c5() {
   local PRM=${LIVE_CONTEXT_PRIME_MODEL:-$(model_of prime)}
   P=${LIVE_CONTEXT_PROJECT:-$S/fleet}
-  # ---- C4 prime agent dir (design 6.9) ---------------------------------------------------
+  step C4 "prime agent dir (design 6.9)"
   local pdir=${LIVE_CONTEXT_C4_AGENT_DIR:-}
   if [ -z "$pdir" ] && [ -n "${LIVE_CONTEXT_C5_PRIME_ROLE:-}" ]; then
     local st_root; st_root=${HORCH_STATE_DIR:-$HOME/.local/state/horch}
@@ -584,7 +583,7 @@ part_c5() {
     else fail "C4 prime window" "prime-agent model list with PRIME_AGENT_CODING_AGENT_DIR=$pdir: $PRM context '${win:-no row}'; horch decided $want $wsrc"; fi
   fi
 
-  # ---- C5 panes (installed horch, a herdr server, the scratch fleet) --------------------
+  step C5 "panes (installed horch, a herdr server, the scratch fleet)"
   need horch C5 || return 0
   need herdr C5 || return 0
   mkdir -p "$P"; [ -d "$P/.git" ] || git -C "$P" init -q

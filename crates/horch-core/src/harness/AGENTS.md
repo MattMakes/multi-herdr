@@ -34,7 +34,7 @@ The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to
 
 ## Verification
 
-- `cargo test -p horch-core --test harness --test harness_defaults --test baseline_oracles`
+- `cargo test -p horch-core --test baseline_oracles` and `cargo test -p horch-core --test all -- harness:: harness_defaults::`
 - `cargo test -p horch-core --test arch_scan`
 - Live, outside the gate: `scripts/live/harnesses.sh`. It uses the operator's logins and sends only dummy prompts
 

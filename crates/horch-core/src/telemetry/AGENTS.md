@@ -33,8 +33,8 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 
 ## Verification
 
-- `cargo test -p horch-core --test telemetry_collect --test telemetry_readers --test telemetry_invocations --test telemetry_shared`
-- `cargo test -p horch-core --test telemetry_query_events --test telemetry_query_invocations --test telemetry_query_sessions`
+- `cargo test -p horch-core --test all -- telemetry_collect:: telemetry_readers:: telemetry_invocations:: telemetry_shared::`
+- `cargo test -p horch-core --test all -- telemetry_query_events:: telemetry_query_invocations:: telemetry_query_sessions::`
 - `scripts/check-req-coverage.sh` and `scripts/verify-telemetry-e2e.sh`
 - Slow, outside the gate: `just verify-perf` (the collector budgets over a 1 GB corpus)
 

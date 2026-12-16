@@ -3,11 +3,11 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
+use horch_core::execution::records::IDLE_TASK;
 use horch_core::execution::ExecutionStatus;
 use horch_core::execution::FailureKind;
 use horch_core::routing::policy::Policy;
 use horch_core::routing::quota::{QuotaFile, QuotaView};
-use horch_core::telemetry::collect::IDLE_TASK;
 use horch_core::telemetry::context::CompactionMark;
 use horch_core::telemetry::invocations::{
     Invocation, InvocationMode, InvocationOutcome, InvokedBy,

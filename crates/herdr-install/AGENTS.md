@@ -7,7 +7,7 @@ The installer of the Herdr CLI, as 1 binary that needs no shell, no curl and no 
 ## Ownership
 
 - `src/manifest.rs`: the release manifests, channels and platform targets
-- `src/net.rs`: fetching with `ureq` and rustls
+- `src/net.rs`: fetching with `ureq` and rustls, the download timeout, the `User-Agent` and the SHA-256 check. `crates/horch/src/cmd/selfupdate.rs` compiles this same file with `#[path]`, because `scripts/check-deps.sh` does not let `horch` depend on `herdr-install`
 - `src/place.rs`: placing the binary, extracting a zip, promoting and pruning releases
 - `src/win.rs`: the Windows layout
 - `src/main.rs`: the flags, and the SHA-256 check of an asset
@@ -20,6 +20,7 @@ The installer of the Herdr CLI, as 1 binary that needs no shell, no curl and no 
 - On Windows it mirrors the official versioned junction layout ([ADR 0166](../../docs/adr/0166-herdr-install-mirrors-the-official-windows-junction-layout.md))
 - Fetching uses `ureq` with rustls. Do not add a dependency on OpenSSL or on a system tool
 - It does not depend on `horch-core`
+- `src/net.rs` uses only `anyhow`, `ureq`, `sha2` and `std`, which both crates have. Each `pub` item in it must have a caller in `herdr-install` and in `horch`, or one build fails on dead code
 
 ## Work Guidance
 

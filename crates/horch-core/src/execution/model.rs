@@ -150,12 +150,6 @@ impl TilingMode {
     }
 }
 
-impl PartialEq for HistoryEntry {
-    fn eq(&self, other: &Self) -> bool {
-        self.at == other.at && self.event == other.event && self.text == other.text
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Task {
     pub id: Option<TaskId>,

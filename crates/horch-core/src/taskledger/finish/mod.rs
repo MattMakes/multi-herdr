@@ -191,33 +191,19 @@ const WORKTREE_COLUMNS: &str = "worktree_id, task_id, worker_id, repo_root, path
 
 impl WorktreeRow {
     fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorktreeRow> {
-        let (
-            worktree_id,
-            task_id,
-            worker_id,
-            repo_root,
-            path,
-            branch,
-            base,
-            base_commit,
-            status,
-            landed_commit,
-            bytes_on_disk,
-            reason,
-        ) = r.try_into()?;
         Ok(WorktreeRow {
-            worktree_id,
-            task_id,
-            worker_id,
-            repo_root,
-            path,
-            branch,
-            base,
-            base_commit,
-            status,
-            landed_commit,
-            bytes_on_disk,
-            reason,
+            worktree_id: r.get("worktree_id")?,
+            task_id: r.get("task_id")?,
+            worker_id: r.get("worker_id")?,
+            repo_root: r.get("repo_root")?,
+            path: r.get("path")?,
+            branch: r.get("branch")?,
+            base: r.get("base")?,
+            base_commit: r.get("base_commit")?,
+            status: r.get("status")?,
+            landed_commit: r.get("landed_commit")?,
+            bytes_on_disk: r.get("bytes_on_disk")?,
+            reason: r.get("reason")?,
         })
     }
 }
@@ -1160,6 +1146,65 @@ mod tests {
         assert!(codex.runs(&worker(&mut store, "custom", Some("codex"))));
         assert!(!codex.runs(&worker(&mut store, "opus", Some("claude"))));
         assert!(!codex.runs(&worker(&mut store, "opus", None)));
+    }
+
+    fn recorded_worktree() -> WorktreeRow {
+        WorktreeRow {
+            worktree_id: "wt-1".into(),
+            task_id: None,
+            worker_id: None,
+            repo_root: "/repo".into(),
+            path: "/repo/.worktrees/a".into(),
+            branch: "fleet/a".into(),
+            base: "fleet/run".into(),
+            base_commit: Some("c0ffee".into()),
+            status: WorktreeStatus::Open.as_str().into(),
+            landed_commit: Some("f00d".into()),
+            bytes_on_disk: Some(4096),
+            reason: Some("kept".into()),
+        }
+    }
+
+    fn insert_recorded(conn: &Connection, row: &WorktreeRow) {
+        conn.execute(
+            "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, base_commit,
+                status, landed_commit, bytes_on_disk, reason, origin, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'native', ?11)",
+            params![
+                row.worktree_id,
+                row.repo_root,
+                row.path,
+                row.branch,
+                row.base,
+                row.base_commit,
+                row.status,
+                row.landed_commit,
+                row.bytes_on_disk,
+                row.reason,
+                util::now()
+            ],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_worktree_row_is_read_by_column_name_not_by_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let want = recorded_worktree();
+        insert_recorded(store.conn(), &want);
+        let mut columns: Vec<&str> = WORKTREE_COLUMNS.split(',').map(str::trim).collect();
+        columns.reverse();
+        let reversed = columns.join(", ");
+        let got = store
+            .conn()
+            .query_row(
+                &format!("SELECT {reversed} FROM worktrees WHERE worktree_id = 'wt-1'"),
+                [],
+                WorktreeRow::from_row,
+            )
+            .unwrap();
+        assert_eq!(got, want);
     }
 
     #[test]

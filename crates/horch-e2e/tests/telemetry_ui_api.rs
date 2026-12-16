@@ -122,6 +122,7 @@ fn world(name: &str) -> Harness {
     }
     h.set("HORCH_NOW", NOW);
     h.set("HORCH_WORKSPACE_ID", "w1");
+    h.seed_workspaces(&[("w1", "alpha", 1)]);
     h.set(
         "HORCH_QUOTA_FILE",
         f.join("quota/all-ok.json").to_string_lossy(),

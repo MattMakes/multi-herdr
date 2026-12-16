@@ -177,15 +177,13 @@ fn checked_reprice<'a>(
     model: Option<&'a str>,
 ) -> Result<Option<&'a str>> {
     model
-        .map(
-            |model| match usage::cost_of(prices, model, &Tokens::default()) {
-                Some(_) => Ok(model),
-                None => bail!(
-                    "--reprice: no price for '{model}' (known: {})",
-                    known(prices)
-                ),
-            },
-        )
+        .map(|model| match usage::price_for(prices, model) {
+            Some(_) => Ok(model),
+            None => bail!(
+                "--reprice: no price for '{model}' (known: {})",
+                known(prices)
+            ),
+        })
         .transpose()
 }
 
@@ -449,7 +447,7 @@ pub fn report(
         .map(|(r, session)| (r, session, session.usage(&span)))
         .filter(|(_, _, used)| span.is_all() || !used.by_model.is_empty());
     for (r, session, used) in readable {
-        let (cost, unpriced) = price(prices, &used, &r.model);
+        let (cost, unpriced) = session.cost(&span, prices, &r.model);
         let tokens = used.tokens();
         let skills_used = skills_loaded(&used);
         let expected_unused = expected_skills(roster, &r.tier)
@@ -468,7 +466,7 @@ pub fn report(
             calls: used.calls,
             tokens,
             cost,
-            reprice_cost: reprice.and_then(|m| usage::cost_of(prices, m, &tokens)),
+            reprice_cost: reprice.and_then(|m| session.cost_as(&span, prices, m)),
             unpriced_models: unpriced,
             transcript: Some(session.path.clone()),
             skills_used,
@@ -502,23 +500,6 @@ fn model_or<'a>(model: &'a str, launched: &'a str) -> &'a str {
     } else {
         model
     }
-}
-
-fn price(
-    prices: &BTreeMap<String, Price>,
-    used: &usage::Usage,
-    launched: &str,
-) -> (f64, Vec<String>) {
-    let mut cost = 0.0;
-    let mut unpriced = Vec::new();
-    for (model, tokens) in &used.by_model {
-        let model = model_or(model, launched);
-        match usage::cost_of(prices, model, tokens) {
-            Some(c) => cost += c,
-            None => unpriced.push(model.to_string()),
-        }
-    }
-    (cost, unpriced)
 }
 
 fn skills_loaded(used: &usage::Usage) -> BTreeMap<String, u64> {

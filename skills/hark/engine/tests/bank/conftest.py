@@ -196,19 +196,6 @@ def shipped():
     return bank
 
 
-OPEN_FORGE04 = frozenset({"mallet/pluck", "whoosh_big/thump_deep"})
-DROPPED_DERIVED = frozenset({
-    "pro_typing_run/blip", "pro_typing_run/double", "pro_typing_run/glass", "pro_typing_run/soft",
-    "pro_typing_run/standard", "pro_typing_run/tick",
-})
-
-
-@pytest.fixture
-def open_ids() -> dict:
-    """The documented gaps of the shipped bank: forge04 members and derived ids left out."""
-    return {"forge04": OPEN_FORGE04, "dropped": DROPPED_DERIVED}
-
-
 @pytest.fixture
 def cli():
     """Run ``hark sfx`` / ``hark kit`` through their own ``add_cli`` parsers: returns (exit code, stdout)."""

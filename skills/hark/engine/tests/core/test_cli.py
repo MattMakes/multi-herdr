@@ -236,8 +236,7 @@ def test_at_40_ml_command_without_torch_non_tty(fake_command, hide_ml, monkeypat
     assert cli.main(["describe", "x.wav"]) == 3
     err = capsys.readouterr().err.splitlines()
     assert len(err) == 1
-    assert err[0] == ("hark describe: error: MLMissing: describe needs the ml extras. "
-                      f"Install them with: {install_command('ml')}")
+    assert err[0] == f"hark-deps-missing: torch, transformers in {sys.executable}. Fix: {install_command('ml')}"
     assert "[y/N]" not in err[0]
 
 

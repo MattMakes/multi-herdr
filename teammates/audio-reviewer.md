@@ -56,6 +56,9 @@ Standing rules:
 3. Listen to WAV files only. Report any other format as a BLOCKER.
 4. Do not install anything. Do not download a model, a sample or a package.
    When hark or ffprobe is missing, report `BLOCKED:` with the output.
+   When hark prints a line that starts `hark-deps-missing:`, send
+   `horch tell orchestrator "BLOCKED: hark-deps-missing: <the rest of the
+   line>"` and end your turn. The orchestrator asks the operator.
 5. Work offline, except agy's own model calls.
 6. Your `DONE:` names the review file, each hark command and its exit code,
    and the `VERDICT:` line.

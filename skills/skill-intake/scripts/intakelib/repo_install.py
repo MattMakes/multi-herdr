@@ -42,7 +42,6 @@ PERSONA_MAX = 16 * 1024
 MAX_SUFFIX = 99
 
 CATALOG = "crates/horch-core/tests/skills_catalog.rs"
-ORACLES = "crates/horch-core/tests/baseline_oracles.rs"
 COPIED = "skills/copied.json"
 SKILLS_README = "skills/README.md"
 TEAMMATES_README = "teammates/README.md"
@@ -142,17 +141,6 @@ def put_section(text: str, heading: str, body: str, before: str | None = None, e
             lines.append("\n")
     lines[at:at] = section
     return "".join(lines)
-
-
-def remove_rust_item(text: str, const: str, name: str) -> str:
-    """Drop `name` from `const <const>: &[&str] = &[...]`."""
-    lines = text.splitlines(keepends=True)
-    head = next((i for i, ln in enumerate(lines) if ln.startswith(f"const {const}: &[&str] = &[")), None)
-    if head is None:
-        return text
-    end = next(i for i in range(head + 1, len(lines)) if lines[i].startswith("];"))
-    keep = [ln for i, ln in enumerate(lines) if not (head < i < end and ln.strip() == f'"{name}",')]
-    return "".join(keep)
 
 
 def drop_section(text: str, heading: str) -> str:
@@ -504,8 +492,6 @@ def write_mapping(repo: Path, mapping: dict, names: list[str], cr: str, persona:
         new = teammate_name(repo, mapping["teammate"], state)
         state["teammate"] = new
         _write(repo, f"teammates/{new}.md", teammate_text(new, mapping, names, persona, sibling_lines(repo)), changed)
-        _write(repo, CATALOG, add_rust_list(_read(repo, CATALOG), "SKIP_NEW_TEAMMATES", [new]), changed)
-        _write(repo, ORACLES, add_rust_list(_read(repo, ORACLES), "SKIP_NEW_TEAMMATES", [new]), changed)
         offered = (f"It is offered only in a project with {code_list(mapping['offer_when'])}."
                    if mapping["offer_when"] else "It is offered in every project.")
         body = "\n".join([
@@ -565,8 +551,6 @@ def retract_teammate(repo: Path, old: str, state: dict, changed: Changed) -> Non
         changed.add(rel)
         state["created"].remove(rel)
         state["removed"].append(rel)
-    for path in (CATALOG, ORACLES):
-        _write(repo, path, remove_rust_item(_read(repo, path), "SKIP_NEW_TEAMMATES", old), changed)
     _write(repo, TEAMMATES_README, drop_section(_read(repo, TEAMMATES_README), f"## The {old} teammate"), changed)
     state["teammate"] = None
 

@@ -39,13 +39,17 @@ Find `<skill-dir>`: your briefing says "use the fleet copy under
 path. Do not copy the scripts into the project.
 
 Preflight, before you read the task in depth. Run each command:
-- `"<skill-dir>/scripts/hark" doctor` (exit 3: no venv; report it)
 - `ffmpeg -version` (missing: `brew install ffmpeg`)
 - `python3 --version` (missing: `brew install python`)
 If a command fails, report `BLOCKED:` with the failed command, its output
-and the install step. Do not install anything yourself. When a listening
-command asks for the optional ML extra, send the install command it prints
-to the orchestrator and wait for the answer.
+and the install step. Do not install anything yourself.
+
+hark checks its own dependencies when it runs. When hark or the gate
+prints a line that starts `hark-deps-missing:`, do not install anything.
+Send `horch tell orchestrator "BLOCKED: hark-deps-missing: <the rest of
+the line>"` and end your turn. Run the fix command only after the answer
+says the operator approved it. When the operator declines, stop the hark
+part of the task and report it in your `DONE:`.
 
 The job, for each sound the task names:
 1. Design or source it. Build it with `hark forge`, fit it from a reference

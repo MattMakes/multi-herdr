@@ -39,10 +39,10 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 ## Verification
 
-- `cargo test -p horch --test <file>` for the command you changed
-- `cargo test -p horch-core --test architecture_doc` after you add or rename a file in `src/cmd/`
+- `cargo test -p horch --test all <file>::` for the command you changed
+- `cargo test -p horch-core --test all architecture_doc::` after you add or rename a file in `src/cmd/`
 - `cargo test -p horch ui_assets_serve_every_file` after you change `ui/`
-- Web page end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test telemetry_ui_api --test telemetry_ui_security`
+- Web page end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all -- telemetry_ui_api:: telemetry_ui_security::`
 - `cargo clippy -p horch --bins --release -- -D warnings`: `just install` builds release
 - `node --test crates/horch/ui-tests/*.test.mjs` after you change `ui/`. The gate runs it through `scripts/script-tests.sh`
 

@@ -25,6 +25,7 @@ fn world(name: &str) -> Harness {
     std::fs::copy(fixtures().join("quota/all-ok.json"), quota_file(&h)).unwrap();
     h.set("HORCH_NOW", NOW);
     h.set("HORCH_WORKSPACE_ID", "w1");
+    h.seed_workspaces(&[("w1", "alpha", 1)]);
     h.set("HORCH_QUOTA_FILE", quota_file(&h).to_string_lossy());
     h
 }

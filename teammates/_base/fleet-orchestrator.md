@@ -161,7 +161,13 @@ Stop only for:
 - a credential;
 - a paid run;
 - an action that deletes data;
-- a product direction with no recommendation.
+- a product direction with no recommendation;
+- a dependency install on the operator's machine.
+A worker line "BLOCKED: hark-deps-missing: ... Fix: <command>" is a
+dependency install. Never approve it alone. Ask the operator 1 question
+with the exact fix command. On yes, run: horch tell <role> --answers <id>
+"The operator approved. Run: <command>". On no, tell the worker to stop
+the hark part of its task and report it.
 End each turn with the counts: done, running, queued, not started.
 
 == Close the run ==

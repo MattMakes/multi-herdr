@@ -35,8 +35,8 @@ The "Workspace and pane layout" section of `docs/adr/README.md` lists the other 
 
 ## Verification
 
-- `cargo test -p horch-core --test r_workspace_arrange`
-- After `cargo build --workspace --bins`: `cargo test -p horch-e2e --test pane_host_contract`
+- `cargo test -p horch-core --test all r_workspace_arrange::`
+- After `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all pane_host_contract::`
 - With a herdr server: `horch smoke messaging`, `horch smoke fleet`, `horch smoke tile`
 
 ## Child KEYS Index

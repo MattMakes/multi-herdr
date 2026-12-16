@@ -85,12 +85,6 @@
   },
   {
     "rule": "suppression",
-    "path": "crates/herdr-install/src/win.rs",
-    "name": "#![cfg_attr(not(windows), allow(dead_code))]",
-    "reason": "Windows installer code; other platforms compile it unused"
-  },
-  {
-    "rule": "suppression",
     "path": "crates/horch-core/src/harness/codex.rs",
     "name": "#[cfg_attr(not(windows), allow(dead_code))]",
     "reason": "used on Windows only"

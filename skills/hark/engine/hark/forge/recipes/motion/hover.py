@@ -58,8 +58,8 @@ FAMILIES: dict[str, dict[str, dict[str, Any]]] = {
                  "length": (0.025, 0.045)},
         "air": {"detent": 0, "ping": (0, 0.15), "tick_f": (7000, 11000, "log"), "fall": (0.4, 1.2),
                 "tick_ms": (2, 6, "log"), "snap": (2, 3), "contact": (12, 30),
-                "grains": (0.05, 0.35), "contact_ms": (0.3, 0.8, "log"), "width": (0.8, 1),
-                "verb": _VERB, "lp": _LP, "length": (0.03, 0.055)},
+                "grains": (0, 0.05), "contact_ms": (0.3, 0.8, "log"), "width": (0.8, 1),
+                "verb": _VERB, "lp": _LP, "length": (0.04, 0.064)},
         "glass": {"detent": 0, "ping": (0.3, 0.6), "ping_f": (7000, 11000, "log"),
                   "ping_ms": (1.5, 3, "log"), "snap": (2, 3), "tick_f": (7000, 11000, "log"),
                   "ping_up": (0.15, 0.4), "contact": (6, 12), "grains": (0, 0.15),
@@ -89,7 +89,7 @@ FAMILIES: dict[str, dict[str, dict[str, Any]]] = {
                 "tick_ms": (3, 12, "log"), **_ROOM, "length": (0.05, 0.095)},
         "detent": {"ping": (0, 0.3), "ping_ms": (1, 3, "log"), "tick_f": (4500, 8000, "log"),
                    "snap": (1.5, 3), "detent": (0.35, 0.8), "detent_dt": (0.006, 0.014), **_ROOM,
-                   "length": (0.05, 0.095)},
+                   "length": (0.06, 0.11)},
     },
 }
 

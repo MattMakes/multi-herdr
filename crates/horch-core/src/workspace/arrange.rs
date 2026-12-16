@@ -1,10 +1,11 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
 use crate::execution::TilingMode;
+use crate::fsx::{DirLock, DirLockGuard, FsxError};
 use crate::messaging::mailbox::Mailbox;
 use crate::runtime::process::spawn_detached;
 use crate::runtime::RuntimeContext;
@@ -19,7 +20,7 @@ pub const TELEMETRY_WORKSPACE_LABEL: &str = "horch telemetry";
 const MAX_BALANCE_OPS: usize = 24;
 
 const LOCK_WAIT: Duration = Duration::from_secs(20);
-const LOCK_STALE: Duration = Duration::from_secs(60);
+const LOCK_STALE: Duration = Duration::from_secs(60 * 60);
 
 fn is_telemetry_space(herdr: &PaneHost, workspace_id: &str) -> bool {
     herdr.workspace_list().is_ok_and(|list| {
@@ -322,60 +323,11 @@ fn restore_focus(
     })
 }
 
-struct TileLock {
-    path: PathBuf,
-}
-
-impl TileLock {
-    fn acquire(ctx: &RuntimeContext, workspace_id: &str) -> Result<Option<Self>> {
-        let dir = Mailbox::in_context(ctx, workspace_id).dir().to_path_buf();
-        std::fs::create_dir_all(&dir)?;
-        Self::at(dir.join("tile.lock"), LOCK_STALE)
-    }
-
-    fn at(path: PathBuf, stale_after: Duration) -> Result<Option<Self>> {
-        let deadline = SystemTime::now() + LOCK_WAIT;
-        loop {
-            if try_create(&path)? {
-                break Ok(Some(Self { path }));
-            }
-            if clear_stale(&path, stale_after) {
-                continue;
-            }
-            if SystemTime::now() > deadline {
-                break Ok(None);
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-    }
-}
-
-fn try_create(path: &std::path::Path) -> Result<bool> {
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-    {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+fn tile_lock(dir: &Path, stale_after: Duration, wait: Duration) -> Result<Option<DirLockGuard>> {
+    match DirLock::acquire(dir, "tile", stale_after, wait) {
+        Ok(guard) => Ok(Some(guard)),
+        Err(FsxError::LockTimeout { .. }) => Ok(None),
         Err(e) => Err(e).context("taking the tile lock"),
-    }
-}
-
-fn clear_stale(path: &std::path::Path, stale_after: Duration) -> bool {
-    let stale = std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .map(|m| m.elapsed().unwrap_or_default() >= stale_after)
-        .unwrap_or(false);
-    if stale {
-        let _ = std::fs::remove_file(path);
-    }
-    stale
-}
-
-impl Drop for TileLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
     }
 }
 
@@ -451,14 +403,15 @@ fn ready_to_tile(
     ctx: &RuntimeContext,
     snapshot: &Snapshot,
     workspace_id: &str,
-) -> Result<TileLock> {
+) -> Result<DirLockGuard> {
     if let Some(tab) = snapshot.zoomed_tab() {
         bail!(
             "tab {tab} is zoomed, and herdr refuses to move panes into or out of a zoomed tab. \
              Unzoom it, then tile again"
         );
     }
-    TileLock::acquire(ctx, workspace_id)?.with_context(|| {
+    let dir = Mailbox::in_context(ctx, workspace_id).dir().to_path_buf();
+    tile_lock(&dir, LOCK_STALE, LOCK_WAIT)?.with_context(|| {
         format!(
             "another tile is still running in workspace {workspace_id} (waited {}s). Try again",
             LOCK_WAIT.as_secs()
@@ -763,11 +716,13 @@ mod tests {
         assert!(declined(&op, true, None).is_ok());
     }
 
+    const SHORT_WAIT: Duration = Duration::from_millis(300);
+
     #[test]
     fn the_tile_lock_is_created_and_released_on_drop() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("tile.lock");
-        let first = TileLock::at(path.clone(), LOCK_STALE)
+        let first = tile_lock(tmp.path(), LOCK_STALE, SHORT_WAIT)
             .unwrap()
             .expect("a free lock");
         assert!(path.exists());
@@ -778,9 +733,10 @@ mod tests {
     #[test]
     fn a_lock_that_cannot_be_created_is_an_error_not_a_wait() {
         let tmp = tempfile::tempdir().unwrap();
-        let err = TileLock::at(tmp.path().join("missing").join("tile.lock"), LOCK_STALE)
-            .err()
-            .expect("no directory, no lock");
+        let file = tmp.path().join("a-file");
+        std::fs::write(&file, "").unwrap();
+        let err = tile_lock(&file.join("mailbox"), LOCK_STALE, SHORT_WAIT)
+            .expect_err("no directory, no lock");
         assert!(
             format!("{err:#}").starts_with("taking the tile lock: "),
             "{err:#}"
@@ -788,16 +744,44 @@ mod tests {
     }
 
     #[test]
+    fn a_live_holders_lock_is_waited_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _held = tile_lock(tmp.path(), LOCK_STALE, SHORT_WAIT)
+            .unwrap()
+            .expect("a free lock");
+        let second = tile_lock(tmp.path(), LOCK_STALE, SHORT_WAIT).unwrap();
+        assert!(second.is_none(), "a live holder keeps the lock");
+    }
+
+    #[test]
+    fn a_fresh_lock_whose_holder_died_is_taken_over_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("tile.lock");
+        let held = tile_lock(tmp.path(), LOCK_STALE, SHORT_WAIT)
+            .unwrap()
+            .expect("a free lock");
+        let owner = path.join("owner");
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&owner).unwrap()).unwrap();
+        json["pid"] = serde_json::json!(2_000_000_000u32);
+        json["started"] = serde_json::Value::Null;
+        std::fs::write(&owner, serde_json::to_vec(&json).unwrap()).unwrap();
+        std::mem::forget(held);
+        let taken = tile_lock(tmp.path(), LOCK_STALE, SHORT_WAIT).unwrap();
+        assert!(taken.is_some(), "a dead holder's lock is broken at once");
+    }
+
+    #[test]
     fn a_stale_lock_is_taken_over_rather_than_waited_on() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("tile.lock");
         std::fs::write(&path, "").unwrap();
-        let taken = TileLock::at(path.clone(), Duration::ZERO).unwrap();
+        let taken = tile_lock(tmp.path(), Duration::ZERO, SHORT_WAIT).unwrap();
         assert!(
             taken.is_some(),
             "a lock older than the stale age is taken over"
         );
-        assert!(path.exists(), "and the new holder now owns it");
+        assert!(path.is_dir(), "and the new holder now owns it");
         drop(taken);
         assert!(!path.exists());
     }

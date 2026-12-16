@@ -159,8 +159,6 @@ fn controller_run(
     Ok((run.status == RunStatus::Active.as_str()).then_some(run))
 }
 
-const NO_CLAIM: &str = "No claim:";
-
 fn mark_no_claim(store: &mut Store, run: &Run, worker_id: &str, controller: &str) -> Result<()> {
     store.immediate(|tx| {
         util::event(
@@ -173,7 +171,8 @@ fn mark_no_claim(store: &mut Store, run: &Run, worker_id: &str, controller: &str
             Actor::Horch,
             EventKind::Verdict,
             &format!(
-                "{NO_CLAIM} a role of controller worker {controller}; it works from its brief and claims no task."
+                "{} a role of controller worker {controller}; it works from its brief and claims no task.",
+                workers::NO_CLAIM
             ),
         )
     })
@@ -983,6 +982,8 @@ mod tests {
             })
             .unwrap();
         mark_no_claim(&mut s, &run, &role, "w-controller").unwrap();
+        assert!(workers::no_claim_flagged(s.conn(), &role).unwrap());
+        assert!(!workers::no_claim_flagged(s.conn(), &plain).unwrap());
         s.conn()
             .execute(
                 "UPDATE workers SET status = 'claiming', started_at = '2000-01-01T00:00:00Z',

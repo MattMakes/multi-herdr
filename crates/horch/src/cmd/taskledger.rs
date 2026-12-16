@@ -601,9 +601,6 @@ pub(super) fn json(v: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-type GroupCmd = fn(&RuntimeContext, Store, LedgerCommand) -> Result<ExitCode>;
-
-#[derive(Clone, Copy)]
 enum Group {
     Board,
     Control,
@@ -678,8 +675,12 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
         return Ok(done);
     }
     let store = taskledger::open(ctx)?;
-    let dispatch: [GroupCmd; 4] = [board_cmd, control_cmd, worker_side_cmd, admin_cmd];
-    dispatch[group_of(&command) as usize](ctx, store, command)
+    match group_of(&command) {
+        Group::Board => board_cmd(ctx, store, command),
+        Group::Control => control_cmd(ctx, store, command),
+        Group::Worker => worker_side_cmd(ctx, store, command),
+        Group::Admin => admin_cmd(ctx, store, command),
+    }
 }
 
 fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {

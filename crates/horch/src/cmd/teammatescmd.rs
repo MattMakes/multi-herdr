@@ -140,7 +140,8 @@ pub fn matrix_row(t: &Teammate) -> MatrixRow {
         None if t.agent == HarnessKind::Codex => "inherits config.toml".into(),
         None => "agent default".into(),
     };
-    let price = usage::price_for(&usage::builtin_prices(), &model);
+    let price = usage::price_for(&usage::builtin_prices(), &model)
+        .map(|p| p.at(&horch_core::clock::now_stamp()).clone());
     MatrixRow {
         name: t.name.clone(),
         agent: t.agent.to_string(),
@@ -167,8 +168,8 @@ pub fn matrix_row(t: &Teammate) -> MatrixRow {
         offered: t.offered,
         generic: t.generic,
         trains_on_input: t.trains_on_input,
-        price_in: price.map(|p| p.input),
-        price_out: price.map(|p| p.output),
+        price_in: price.as_ref().map(|p| p.input),
+        price_out: price.as_ref().map(|p| p.output),
         model,
     }
 }

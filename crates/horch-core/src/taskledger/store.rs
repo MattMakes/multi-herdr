@@ -284,6 +284,44 @@ mod tests {
         assert_eq!(n, 2);
     }
 
+    fn open_together(path: &Path, openers: usize) -> Vec<String> {
+        let start = std::sync::Barrier::new(openers);
+        std::thread::scope(|s| {
+            let handles: Vec<_> = (0..openers)
+                .map(|_| {
+                    s.spawn(|| {
+                        start.wait();
+                        Store::open(path).err().map(|e| format!("{e:#}"))
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().unwrap())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn open_of_a_current_ledger_does_not_wait_for_a_held_write_lock() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        drop(Store::open(&path).unwrap());
+        let mut writer = Store::open(&path).unwrap();
+        let held = writer
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        held.execute(
+            "INSERT INTO projects (project_id, root, created_at) VALUES ('p', '/r', 'now')",
+            [],
+        )
+        .unwrap();
+        let failures = open_together(&path, 8);
+        held.commit().unwrap();
+        assert_eq!(failures, Vec::<String>::new());
+    }
+
     #[test]
     fn native_rows_need_their_fields_and_imported_rows_do_not() {
         let dir = temp();

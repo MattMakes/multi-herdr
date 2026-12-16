@@ -918,6 +918,9 @@ Communication and lifecycle (the `horch` command is on your PATH; these are
 "####,
         r####"- On a permission denial, do not retry. Send BLOCKED: with the exact command
   and why you need it.
+- On a line that starts "hark-deps-missing:", from hark or from a check, do
+  not install anything. Send BLOCKED: hark-deps-missing: <the rest of the
+  line>, then end your turn. The orchestrator asks the operator.
 - Long commands may run in the background. Record
   horch ledger progress "waiting: <what>" (or horch note "waiting: <what>"
   outside a ledger run), then end your turn. Never sleep or tail in a loop.
@@ -1465,7 +1468,13 @@ Stop only for:
 - a credential;
 - a paid run;
 - an action that deletes data;
-- a product direction with no recommendation.
+- a product direction with no recommendation;
+- a dependency install on the operator's machine.
+A worker line "BLOCKED: hark-deps-missing: ... Fix: <command>" is a
+dependency install. Never approve it alone. Ask the operator 1 question
+with the exact fix command. On yes, run: horch tell <role> --answers <id>
+"The operator approved. Run: <command>". On no, tell the worker to stop
+the hark part of its task and report it.
 End each turn with the counts: done, running, queued, not started.
 
 "###;

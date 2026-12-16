@@ -9,7 +9,11 @@ hark caches embeddings and results on disk under `HARK_HOME` (default `~/.cache/
   relative path when a fleet loads the skill from a skill bundle. Call it by its path; do not assume `hark` is on
   PATH.
 - It runs the Python named by `HARK_PYTHON` (default `~/.local/state/hark/venv/bin/python`) with the engine folder
-  `skills/hark/engine` on the import path. When it finds no venv it does not create one: it exits 3 with a message.
+  `skills/hark/engine` on the import path. Before each run, `scripts/check_deps.py` checks the venv and the base
+  packages of `engine/pyproject.toml`. On a gap the launcher prints 1 line
+  `hark-deps-missing: <what> in <python>. Fix: <command>` and exits 3. It installs nothing.
+- In a fleet, a worker does not run the fix. It sends `BLOCKED: hark-deps-missing: ...` to the orchestrator, and the
+  orchestrator asks the operator.
 - A tool in another skill resolves the launcher as a sibling: `<its skill folder>/../hark/scripts/hark`. The
   `sound-sourcing` scripts do this (`{{HARK}}` in their briefs).
 - A project script that needs the Python API runs with that same Python, puts `<hark skill folder>/engine` on
@@ -41,7 +45,7 @@ CLAP and the AudioSet tagger (torch and transformers) are an optional extra. The
 - on a terminal, hark prints the missing packages and the install command, asks `Install them now? [y/N]`, installs on
   yes and runs the command again;
 - without a terminal (an agent, a pipe), hark prints 1 line,
-  `hark <command>: error: MLMissing: <feature> needs the ml extras. Install them with: <command>`, and exits 3.
+  `hark-deps-missing: <packages> in <python>. Fix: <command>`, and exits 3.
 
 As an agent, show that command to the user and ask before you run it: it downloads torch (CPU wheel) and
 transformers into the hark venv. Then run `hark doctor --fetch` to download the pinned models.

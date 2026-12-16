@@ -53,8 +53,8 @@ Decisions that hold across modules:
 
 ## Verification
 
-- `cargo test -p horch-core --test arch_scan --test architecture_doc`
-- `cargo test -p horch-core --test <file>` for the module you changed
+- `cargo test -p horch-core --test arch_scan` and `cargo test -p horch-core --test all architecture_doc::`
+- `cargo test -p horch-core --test all <file>::` for the module you changed
 - `scripts/check-deps.sh` after a change to `Cargo.toml`
 
 ## Child KEYS Index

@@ -468,6 +468,10 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
 }
 
 pub fn migrate_guarded(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -> Result<()> {
+    let seen: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if seen == VERSION {
+        return Ok(());
+    }
     let keys: bool = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
     conn.pragma_update(None, "foreign_keys", false)?;
     let migrated = migrate_unchecked(conn, guard);

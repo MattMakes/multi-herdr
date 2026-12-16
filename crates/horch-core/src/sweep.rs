@@ -325,7 +325,9 @@ impl Scanner<'_> {
     fn codex_homes(&mut self, records: &Records, ending: &BTreeSet<String>) {
         let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (_, r) in &records.rows {
-            let unfinished = owners.entry(codex_slug(&r.role)).or_default();
+            let unfinished = owners
+                .entry(crate::harness::codex::home_slug(&r.role))
+                .or_default();
             if !r.execution_status().is_terminal() {
                 unfinished.push(r.record_id.clone());
             }
@@ -557,18 +559,6 @@ fn owner_runs(pid: u32, path: &Path) -> bool {
         (Some(_), Ok(t)) => crate::procid::started_by(pid, t),
         _ => true,
     }
-}
-
-fn codex_slug(role: &str) -> String {
-    role.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect()
 }
 
 struct Answered<'a>(&'a dyn WorkspaceClient);

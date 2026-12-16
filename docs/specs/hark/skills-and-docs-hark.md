@@ -48,8 +48,9 @@ One-time setup:
 - `hark doctor` reports on packages, ffmpeg and the models (pinned revision, cached or not). With `--load` it also
   times one model load.
 - CLAP and the AudioSet tagger (through torch and transformers) form an optional ML extra. If an ML command finds the
-  extra missing, hark prompts y/N on a TTY. With no TTY it exits and prints the install command to run. The operator
-  chose this behaviour.
+  extra missing, hark prompts y/N on a TTY. With no TTY it exits 3 and prints 1 line
+  `hark-deps-missing: <what> in <python>. Fix: <command>`. The operator chose this behaviour. A fleet worker sends that
+  line to the orchestrator, and the orchestrator asks the operator before anyone runs the fix.
 - On a machine shared with other work, limit threads with `HARK_THREADS=2` or `3`, or `--threads 2` on any command.
 - A process pays the CLAP plus tagger load (roughly 20-60 s) on its first model call only.
 

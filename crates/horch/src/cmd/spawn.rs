@@ -1105,6 +1105,12 @@ fn tile_pane(ctx: &RuntimeContext, sc: &SpawnContext, pane: &str, tiling: Tiling
     }
 }
 
+fn registration_wait(ctx: &RuntimeContext) -> Duration {
+    let grace = horch_core::taskledger::workers::LAUNCH_GRACE_S.unsigned_abs();
+    let cap = Duration::from_secs(grace / 2);
+    ctx.settings.spawn_wait.unwrap_or(SPAWN_WAIT).min(cap)
+}
+
 fn wait_for_start(
     ctx: &RuntimeContext,
     sc: &SpawnContext,
@@ -1112,7 +1118,7 @@ fn wait_for_start(
     started: SystemTime,
     ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
 ) -> Result<()> {
-    let wait = ctx.settings.spawn_wait.unwrap_or(SPAWN_WAIT);
+    let wait = registration_wait(ctx);
     if wait.is_zero() {
         return Ok(());
     }
@@ -2759,6 +2765,20 @@ esac
         assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
         assert_eq!((row.ran_as, row.record_id), (None, None));
         assert_eq!((row.agent, row.pool), (None, None));
+    }
+
+    #[test]
+    fn i398_the_registration_wait_ends_before_the_watchdog_launch_grace() {
+        let grace = Duration::from_secs(workers::LAUNCH_GRACE_S.unsigned_abs());
+        let w = World::new(0.1, 0.1);
+        let wait = |ms: &str| {
+            let env = w.env.clone().with("HORCH_SPAWN_WAIT_MS", ms);
+            registration_wait(&RuntimeContext::from_env(&env).unwrap())
+        };
+        assert!(wait("600000") < grace, "{:?}", wait("600000"));
+        assert!(wait("120000") < grace, "{:?}", wait("120000"));
+        assert_eq!(wait("1500"), Duration::from_millis(1500));
+        assert_eq!(wait("0"), Duration::ZERO);
     }
 
     #[test]

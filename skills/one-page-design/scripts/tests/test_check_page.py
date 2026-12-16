@@ -105,6 +105,17 @@ class SizeRules(unittest.TestCase):
         self.assertTrue(matching(findings, "20 in", "plotter"))
 
 
+class RuleOrder(unittest.TestCase):
+    def test_longest_side_rule_runs_alone(self):
+        page = check_page.Page(sheet_html(("48in", "16in")), 6.0, 44.0)
+        self.assertTrue(matching(check_page.rule_longest_side(page), "44", "plotter"))
+
+    def test_layer_rule_runs_alone(self):
+        svg = svg_layer("0 0 4800 3200", '<text font-size="12">a</text>')
+        page = check_page.Page(sheet_html(inside=svg), 6.0, 44.0)
+        self.assertTrue(matching(check_page.rule_layers(page), "4800 x 3200", "2400 x 1600"))
+
+
 class SurfaceRules(unittest.TestCase):
     def test_no_surface_size_at_root(self):
         html = sheet_html(("48in", "10in")).replace('class="sheet"', "")

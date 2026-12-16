@@ -30,7 +30,7 @@ impl Channel {
     pub fn default_for(os: Os) -> Self {
         match os {
             Os::Windows => Channel::Preview,
-            Os::MacOs | Os::Linux => Channel::Stable,
+            Os::Macos | Os::Linux => Channel::Stable,
         }
     }
 }
@@ -50,9 +50,8 @@ impl std::str::FromStr for Channel {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(clippy::enum_variant_names)]
 pub enum Os {
-    MacOs,
+    Macos,
     Linux,
     Windows,
 }
@@ -72,7 +71,7 @@ pub struct Target {
 impl Target {
     pub fn detect() -> Result<Self> {
         let os = match std::env::consts::OS {
-            "macos" => Os::MacOs,
+            "macos" => Os::Macos,
             "linux" => Os::Linux,
             "windows" => Os::Windows,
             other => bail!("unsupported OS: {other}"),
@@ -87,8 +86,8 @@ impl Target {
 
     pub fn asset_key(self) -> &'static str {
         match (self.os, self.arch) {
-            (Os::MacOs, Arch::X86_64) => "macos-x86_64",
-            (Os::MacOs, Arch::Aarch64) => "macos-aarch64",
+            (Os::Macos, Arch::X86_64) => "macos-x86_64",
+            (Os::Macos, Arch::Aarch64) => "macos-aarch64",
             (Os::Linux, Arch::X86_64) => "linux-x86_64",
             (Os::Linux, Arch::Aarch64) => "linux-aarch64",
             (Os::Windows, _) => "windows-x86_64",
@@ -97,8 +96,8 @@ impl Target {
 
     pub fn triple(self) -> &'static str {
         match (self.os, self.arch) {
-            (Os::MacOs, Arch::X86_64) => "x86_64-apple-darwin",
-            (Os::MacOs, Arch::Aarch64) => "aarch64-apple-darwin",
+            (Os::Macos, Arch::X86_64) => "x86_64-apple-darwin",
+            (Os::Macos, Arch::Aarch64) => "aarch64-apple-darwin",
             (Os::Linux, Arch::X86_64) => "x86_64-unknown-linux-gnu",
             (Os::Linux, Arch::Aarch64) => "aarch64-unknown-linux-gnu",
             (Os::Windows, _) => "x86_64-pc-windows-msvc",
@@ -107,7 +106,7 @@ impl Target {
 
     pub fn describe(self) -> String {
         let os = match self.os {
-            Os::MacOs => "macos",
+            Os::Macos => "macos",
             Os::Linux => "linux",
             Os::Windows => "windows",
         };
@@ -276,7 +275,7 @@ mod tests {
         let m = Manifest::parse(STABLE).unwrap();
         assert_eq!(m.version_identity(Channel::Stable).unwrap(), "0.8.0");
 
-        let asset = m.asset(target(Os::MacOs, Arch::Aarch64)).unwrap();
+        let asset = m.asset(target(Os::Macos, Arch::Aarch64)).unwrap();
         assert!(asset.url.ends_with("/herdr-macos-aarch64"));
         assert_eq!(asset.format, Format::Binary);
         assert_eq!(asset.sha256, None, "stable manifests carry no digests");
@@ -290,7 +289,7 @@ mod tests {
             "0.8.0-preview.2026-08-04-d78e3d3b5126"
         );
 
-        let asset = m.asset(target(Os::MacOs, Arch::Aarch64)).unwrap();
+        let asset = m.asset(target(Os::Macos, Arch::Aarch64)).unwrap();
         assert_eq!(asset.format, Format::Binary);
         assert!(asset.sha256.is_some());
     }
@@ -332,7 +331,7 @@ mod tests {
     #[test]
     fn windows_defaults_to_preview_and_others_to_stable() {
         assert_eq!(Channel::default_for(Os::Windows), Channel::Preview);
-        assert_eq!(Channel::default_for(Os::MacOs), Channel::Stable);
+        assert_eq!(Channel::default_for(Os::Macos), Channel::Stable);
         assert_eq!(Channel::default_for(Os::Linux), Channel::Stable);
     }
 
@@ -355,7 +354,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            m.asset(target(Os::MacOs, Arch::Aarch64)).unwrap().format,
+            m.asset(target(Os::Macos, Arch::Aarch64)).unwrap().format,
             Format::Zip
         );
     }

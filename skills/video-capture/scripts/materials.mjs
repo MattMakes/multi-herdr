@@ -31,6 +31,16 @@ const MOCK_RESULTS = {
   'Target.attachToTarget': { sessionId: 'session-mock' },
 };
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const SETTLE_FRAMES = 3;
+const SETTLE_MAX_MS = 5000;
+const LAYOUT_SETTLED = `new Promise((done) => {
+  const el = document.documentElement, size = () => el.scrollWidth + 'x' + el.scrollHeight;
+  let last = size(), same = 0;
+  const tick = () => { const now = size(); same = now === last ? same + 1 : 0; last = now;
+    same >= ${SETTLE_FRAMES} ? done() : requestAnimationFrame(tick); };
+  setTimeout(done, ${SETTLE_MAX_MS});
+  requestAnimationFrame(tick);
+})`;
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const inOrder = (list, fn) => list.reduce((chain, x) => chain.then(() => fn(x)), Promise.resolve());
 const fetchBase64 = (url) => `fetch(${JSON.stringify(url)}).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status)))
@@ -766,7 +776,7 @@ async function openUrl(cdp, opts, size) {
   await cdp.send('Page.navigate', { url: opts.url });
   await waitLoaded(cdp, 300);
   await cdp.evaluate('document.fonts.ready.then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))');
-  await pause(300);
+  await cdp.evaluate(LAYOUT_SETTLED);
 }
 
 async function isLoaded(cdp) {
@@ -794,7 +804,8 @@ header{display:flex;gap:12px;padding:12px}button{background:#ff5a1f;color:#fff;b
 <header><a class="brand" href="/"><svg width="32" height="32"><circle cx="16" cy="16" r="14" fill="#ff5a1f"/></svg></a>
 <img src="logo.svg" alt="Rocketdesk logo"></header>
 <h1>Launch faster</h1><p>Every launch plan in one view.</p><button>Start free</button>
-<img src="https://cdn.example.test/hero.png" alt="hero"><div class="tall"></div><p>Made for launch teams.</p>`;
+<img src="https://cdn.example.test/hero.png" alt="hero"><div class="tall"></div><p>Made for launch teams.</p><div id="late"></div>
+<script>addEventListener('load',()=>{let n=0;const grow=()=>{late.style.height=(n*20)+'px';if(++n<=60)requestAnimationFrame(grow)};requestAnimationFrame(grow)})</script>`;
 }
 
 async function selfTest() {
@@ -1044,6 +1055,7 @@ function testShots(out) {
   return [
     outcome(first.width === 640 && first.height === 360, 'first-screen.png is 640x360, the timeline size'),
     outcome(full.width === 640 && full.height > 2400, 'full-page.png holds the whole 2400 px tall page'),
+    outcome(full.height > 3600, `full-page.png waits for 1200 px of late layout (height ${full.height})`),
   ];
 }
 

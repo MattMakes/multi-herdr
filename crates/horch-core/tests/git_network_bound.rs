@@ -1,4 +1,4 @@
-#![cfg(unix)]
+#![cfg(all(unix, debug_assertions))]
 
 use std::path::Path;
 use std::process::Command;
@@ -46,7 +46,6 @@ fn stalled_repo(tmp: &Path) -> std::path::PathBuf {
 
 #[test]
 fn a_stalled_remote_fails_within_the_bound() {
-    horch_core::vcs::network::set_test_bound(Duration::from_millis(1500));
     let tmp = tempfile::tempdir().unwrap();
     let repo = stalled_repo(tmp.path());
     for args in [
@@ -61,6 +60,7 @@ fn a_stalled_remote_fails_within_the_bound() {
         );
         let started = Instant::now();
         std::thread::spawn(move || {
+            horch_core::vcs::network::set_test_bound(Duration::from_millis(1500));
             let a: Vec<&str> = a.iter().map(String::as_str).collect();
             let _ = tx.send(Git::new("git").try_network(&r, &a));
         });

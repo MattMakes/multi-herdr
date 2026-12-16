@@ -270,21 +270,15 @@ fn install_rules(
     Ok(Rules::Private { dir })
 }
 
+pub(crate) fn home_slug(role: &str) -> String {
+    role.replace(|c: char| !(c.is_ascii_alphanumeric() || c == '-'), "-")
+}
+
 #[cfg(not(windows))]
 fn build_private_home(source: &Path, root: &Path, role: &str) -> Result<PathBuf> {
-    let slug: String = role
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
     let dir = root
         .join("codex-home")
-        .join(format!("{slug}-{}", crate::mint_uuid()));
+        .join(format!("{}-{}", home_slug(role), crate::mint_uuid()));
     std::fs::create_dir_all(dir.join("rules"))
         .with_context(|| format!("creating {}", dir.join("rules").display()))?;
 
@@ -1801,6 +1795,19 @@ mod tests {
         assert!(!dir.exists());
         assert!(bundle.skills_dir().join("create-plan/SKILL.md").exists());
         assert!(source.join("skills/personal/SKILL.md").exists());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_private_home_is_named_by_the_home_slug_of_its_role() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("user-codex");
+        std::fs::create_dir_all(&source).unwrap();
+        assert_eq!(home_slug("codex.sol 1/x"), "codex-sol-1-x");
+        let dir = build_private_home(&source, tmp.path(), "codex.sol 1").unwrap();
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("codex-sol-1-"), "{name}");
+        assert_eq!(dir.parent().unwrap(), tmp.path().join("codex-home"));
     }
 
     #[test]

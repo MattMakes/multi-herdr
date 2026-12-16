@@ -411,7 +411,7 @@ a 3 ms click (peak -6 dBFS, exponential decay 40 ms) at 0.5, 1.5, 2.5, 3.5,
   end, each window starts at or before the previous end (no gaps), every
   window has the same length, length <= 10 s. The count is at most 41 for
   spans up to 400 s. At 900 s the window is 10 s, the hop is 10 s and the
-  count is 90 (the hop never exceeds the window). With span 3 s: 1 window.
+  count is 90 (the hop never exceeds the window). With span 3 s: win 1 s, hop 0.5 s, 5 windows.
   With win 2 and hop 2 on 7.5 s: starts 0, 2, 4, 5.5.
 - **FND-7** De-duplication. Candidates (0, 1), (0.02, 1.01), (2, 3) ->
   (0, 1) and (2, 3) remain.

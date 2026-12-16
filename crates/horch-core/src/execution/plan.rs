@@ -8,6 +8,7 @@ use crate::execution::model::{
     Execution, ExecutionPlan, ExecutionStatus, LaunchPlan, SessionMode, SessionState, SpawnRequest,
     Task, WorkspacePlan,
 };
+use crate::execution::records::IDLE_TASK;
 use crate::execution::store::{to_execution, PANE_CLOSED};
 use crate::harness::HarnessKind;
 use crate::ids::{ExecutionId, IdError, RoleName, SessionId, WorkerId, WorkspaceId};
@@ -18,8 +19,6 @@ use crate::routing::decision::{self, Decision, RoutingDecision, RoutingMode, Rou
 use crate::routing::policy::BalanceMode;
 use crate::routing::quota::QuotaView;
 use crate::skills::{SkillActivationPlan, SkillResolution};
-
-pub const IDLE_TASK: &str = "(idle - awaiting assignment)";
 
 #[derive(Debug, Clone, Copy)]
 pub struct GateInputs<'a> {

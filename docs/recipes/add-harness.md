@@ -71,9 +71,7 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
     [add-teammate.md](add-teammate.md)). With `SkillExposure::None`, give it
     no `phase` and no `skills`, and add its name to the no-phase arm of
     `builtin_phase_defaults_are_portable_and_disabling_conflicts` in
-    `roster/validation.rs`. Add it to `SKIP_NEW_TEAMMATES` in
-    `crates/horch-core/tests/baseline_oracles.rs` and
-    `crates/horch-core/tests/skills_catalog.rs`. Check:
+    `roster/validation.rs`. Do not create oracle files for it. Check:
     `./target/debug/horch teammates --check`.
 12. Docs: the `agent:` list in `teammates/_template.md`, the trust table in
     `teammates/README.md` if its provider trains on input, the harness table
@@ -105,7 +103,6 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
 | `crates/horch-e2e/tests/lifecycle.rs` | lifecycle and env tests | required |
 | `crates/horch-e2e/tests/skills_exposure.rs` | exposure test | required |
 | `teammates/<name>.md` | the teammate | required |
-| `crates/horch-core/tests/baseline_oracles.rs`, `skills_catalog.rs` | `SKIP_NEW_TEAMMATES` | required |
 | `teammates/_template.md`, `teammates/README.md`, `README.md`, `crates/horch-core/src/lib.rs` | docs | required |
 | `crates/horch-core/src/usage.rs`, `telemetry/readers.rs` | cost reader | optional |
 
