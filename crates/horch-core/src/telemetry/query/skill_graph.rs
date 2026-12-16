@@ -13,8 +13,8 @@ use crate::execution::legacy::Record;
 use crate::roster::teammate::LinkWhenPredicate;
 use crate::skill_graph::graph::{GraphState, LinkType, Origin, SkillNode, Strength, TeammateLink};
 use crate::skill_graph::schema::{
-    skill_node, teammate_node, Category, Finding, LinkClass, Scene, SceneType, Severity, SkillEdgeType,
-    SkillKind, Step, Topic, Trigger,
+    skill_node, teammate_node, Category, Finding, LinkClass, Scene, SceneType, Severity,
+    SkillEdgeType, SkillKind, Step, Topic, Trigger,
 };
 use crate::skill_graph::{build_gap_report, GapEntry, SkillGraph, TelemetrySummary};
 use crate::taskledger::model::SkillStepReport;

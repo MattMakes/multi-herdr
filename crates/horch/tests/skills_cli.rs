@@ -266,7 +266,9 @@ fn fu_b13_skills_show_prints_the_category_of_the_logic_graph() {
     let plain: Value =
         serde_json::from_str(&w.horch(&["skills", "show", "tdd", "--json"])).unwrap();
     assert_eq!(plain["category"], Value::Null);
-    assert!(w.horch(&["skills", "show", "tdd"]).contains("category:     -\n"));
+    assert!(w
+        .horch(&["skills", "show", "tdd"])
+        .contains("category:     -\n"));
 }
 
 #[test]

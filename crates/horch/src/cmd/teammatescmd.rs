@@ -349,7 +349,10 @@ mod tests {
     fn fu_b12_the_model_tier_teammates_are_generic() {
         let roster = Roster::builtin().unwrap();
         for name in ["opus-domain", "opus-hardening", "sonnet-feature"] {
-            assert!(super::matrix_row(roster.require(name).unwrap()).generic, "{name}");
+            assert!(
+                super::matrix_row(roster.require(name).unwrap()).generic,
+                "{name}"
+            );
         }
     }
 

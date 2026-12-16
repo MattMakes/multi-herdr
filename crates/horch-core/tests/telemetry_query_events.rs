@@ -792,14 +792,23 @@ topics:
             vec![horch_core::skill_graph::Category::Rust];
         let view = teammate(&g, &telemetry(), "sonnet", &day()).unwrap();
         assert_eq!(view.categories, [horch_core::skill_graph::Category::Rust]);
-        let categories: Vec<_> = view.skills.iter().map(|s| (s.id.as_str(), s.category)).collect();
+        let categories: Vec<_> = view
+            .skills
+            .iter()
+            .map(|s| (s.id.as_str(), s.category))
+            .collect();
         assert_eq!(
             categories,
-            [("check", None), ("tdd", Some(horch_core::skill_graph::Category::Rust))]
+            [
+                ("check", None),
+                ("tdd", Some(horch_core::skill_graph::Category::Rust))
+            ]
         );
-        let json = serde_json::to_value(skill(&g, &telemetry(), &[], "tdd", &day()).unwrap()).unwrap();
+        let json =
+            serde_json::to_value(skill(&g, &telemetry(), &[], "tdd", &day()).unwrap()).unwrap();
         assert_eq!(json["category"], "rust");
-        let json = serde_json::to_value(skill(&g, &telemetry(), &[], "check", &day()).unwrap()).unwrap();
+        let json =
+            serde_json::to_value(skill(&g, &telemetry(), &[], "check", &day()).unwrap()).unwrap();
         assert_eq!(json["category"], serde_json::Value::Null);
     }
 

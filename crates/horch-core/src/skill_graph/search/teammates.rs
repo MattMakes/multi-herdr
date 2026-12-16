@@ -665,7 +665,11 @@ mod tests {
             ("planner", "phase: plan\n"),
             ("anyone", ""),
         ] {
-            f.teammate(name, "Lime work.", &format!("{front}skills: [lime-juice]\n"));
+            f.teammate(
+                name,
+                "Lime work.",
+                &format!("{front}skills: [lime-juice]\n"),
+            );
         }
         f
     }
@@ -698,7 +702,11 @@ mod tests {
             ["anyone", "builder", "checker", "planner"]
         );
         for kind in [WorkKind::Feature, WorkKind::Refactor, WorkKind::Docs] {
-            assert_eq!(ranked_for(&f, Some(kind)), ["anyone", "builder"], "{kind:?}");
+            assert_eq!(
+                ranked_for(&f, Some(kind)),
+                ["anyone", "builder"],
+                "{kind:?}"
+            );
         }
         for kind in [WorkKind::Quality, WorkKind::Security] {
             assert_eq!(
@@ -732,7 +740,10 @@ mod tests {
         let plain = skill_score(&response, "guava-x");
         let damped = skill_score(&response, "kumquat-x");
         assert!(plain > 0.0, "{response:?}");
-        assert!((damped - plain * UNNAMED_DOMAIN_FACTOR).abs() < 1e-9, "{response:?}");
+        assert!(
+            (damped - plain * UNNAMED_DOMAIN_FACTOR).abs() < 1e-9,
+            "{response:?}"
+        );
         assert!((skill_score(&response, "loquat-x") - plain).abs() < 1e-9);
     }
 

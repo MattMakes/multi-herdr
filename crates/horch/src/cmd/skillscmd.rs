@@ -12,11 +12,11 @@ use horch_core::skill_graph::validate::{findability, FindabilityCheck};
 use horch_core::skill_graph::{
     self, assemble, build_gap_report, check, Category, Inputs, SkillsFrom, Targets, TeammatesFrom,
 };
-use horch_core::taskledger::map::skill_category;
 use horch_core::skills::catalog::marketplace::{parse_source, InstallOptions, Lockfile, Store};
 use horch_core::skills::catalog::{self, CatalogEntry, Copied, StoreState};
 use horch_core::skills::overlay::Rules;
 use horch_core::skills::{reading, CatalogSource, SkillCatalog, SkillsOverlay};
+use horch_core::taskledger::map::skill_category;
 use horch_core::telemetry::skill_loads::{self, SkillLoadRecord};
 use serde_json::json;
 
