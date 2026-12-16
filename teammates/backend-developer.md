@@ -18,7 +18,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, api-contracts]
+skills: [code-standard, tdd, api-contracts]
 available_skills: [data-migrations, security-review, codebase-design, schema-design-relational, schema-design-nosql, schema-design-graph]
 
 # context7 for current library and framework documentation. No browser servers:
@@ -35,6 +35,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}], note: "a behavior change starts with a failing test"}
   api-contracts: {class: gating, when: [{ticket_keyword: api}, {ticket_keyword: endpoint}, {ticket_keyword: contract}]}
   data-migrations: {class: informational, when: [{ticket_keyword: migration}, {file_glob: "**/migrations/**"}]}

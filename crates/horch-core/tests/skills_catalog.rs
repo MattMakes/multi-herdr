@@ -37,6 +37,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "change-impact-map",
     "characterization-tests",
     "ci-triage",
+    "code-standard",
     "comment-pruning",
     "complexity-sweep",
     "creative-council",

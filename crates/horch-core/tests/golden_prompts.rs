@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -2414,6 +2414,17 @@ const SKILL_STEP_REPORT_RULE: &str = "  checks is stopped, and its task goes to 
 
 fn skill_step_report_worker_block(expected: String) -> String {
     replace_sanctioned(expected, SKILL_STEP_REPORT_ANCHOR, SKILL_STEP_REPORT_RULE)
+}
+
+const CODE_STANDARD_TASK_SKILLS: &str = "\n\nAvailable task skills: code-standard. Read only \
+    the matching SKILL.md when its\ndescription fits the current task; keep unrelated skill \
+    bodies out of context.\nA skill that LOAD FIRST names is a step of your task, not an option.";
+
+fn code_standard_task_skills_block(expected: String, name: &str) -> String {
+    if name != "opus" {
+        return expected;
+    }
+    format!("{expected}{CODE_STANDARD_TASK_SKILLS}")
 }
 
 const ROUTE_LINE: &str = "Use horch route <teammate> to see the decision before you spawn.\n";

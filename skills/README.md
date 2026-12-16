@@ -47,6 +47,7 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | [check](check/SKILL.md) | adapted |
 | [code-analysis](code-analysis/SKILL.md) | adapted |
 | [code-review](code-review/SKILL.md) | adapted |
+| [code-standard](code-standard/SKILL.md) | own text |
 | [complexity-sweep](complexity-sweep/SKILL.md) | own text |
 | [create-plan](create-plan/SKILL.md) | adapted |
 | [debug](debug/SKILL.md) | adapted |

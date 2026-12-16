@@ -506,6 +506,11 @@
       "verbatim": false
     },
     {
+      "name": "code-standard",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "codebase-design",
       "copied_files": [
         "DEEPENING.md",
