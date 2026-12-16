@@ -32,8 +32,9 @@ it as a message, and do not wait for a person.
    `assisted_success`, never `autonomous_success`.
 4. **Build the 2 tables.** The attempt table and the task rollup. Each task
    has its first-attempt outcome and 1 final outcome under the declared retry
-   policy. If that policy is unknown, or no retry names the attempt it repeats,
-   leave final task completion and delivered tasks out and say why.
+   policy. If that policy is unknown, or a retry link is missing or names no
+   attempt of its task (also in a task with 1 attempt), leave final task
+   completion and delivered tasks out and say why.
 5. **Compute rates with their bases.** See `references/reporting.md` for the
    base of each rate. Label every figure per attempt or per task. Never call a
    per-attempt rate workflow completion. Add how often attempts were retries,
@@ -53,11 +54,13 @@ it as a message, and do not wait for a person.
    main rate: Wilson with 1 observation per task, clustered by task when a
    task has retries or repeats.
 9. **Compare only like with like.** Declare the treatment items. If any other
-   setup item differs or is not recorded, or the task sets differ, mark the
+   setup item differs or is not recorded (a null or empty value is not
+   recorded), or the task sets differ, mark the
    comparison `not equivalent`, name the item, give the difference as a
    direction only, do not credit the agent change, and give the verdict
-   `inconclusive`. Otherwise give the paired task-level difference and its
-   interval. If the interval includes 0, or data is missing, call it
+   `inconclusive`. Otherwise give the paired task-level difference and an
+   interval that holds for any number of tasks. If the interval includes 0,
+   or a scheduled task has no gradable attempt on a side, call it
    `inconclusive` and name neither side as better.
 10. **Judge readiness gate by gate.** Every gate gets its own verdict:
     `pass`, `fail` or `inconclusive`. A gate on an `unavailable` metric, or
@@ -69,8 +72,9 @@ it as a message, and do not wait for a person.
     and name each absent gate. A strong success rate alone cannot prove a run ready.
 11. **Protect sensitive content.** Keep credentials, non-public prompts, data
     about people and risky tool output out of the text and the JSON. Name
-    attempts, tasks, setup text values, invalid reasons and evidence only by
-    a stable digest label.
+    attempts, tasks, setup text values, invalid reasons, evidence and any
+    other input text (gate names, median keys) only by a stable digest label,
+    except known class, rate, metric and setup item names.
 12. **Write the report** to the path the user names, or print it.
 
 ## The helper script

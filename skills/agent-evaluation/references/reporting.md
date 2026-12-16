@@ -66,21 +66,24 @@ Retries and repeated attempts of 1 task are not independent observations.
   interval clustered by task.
 - For repeated runs of the same setup, the spread across runs is an
   alternative. Say if the user asked for a different method.
-- For a difference between 2 sides on the same task set: the paired
+- For a difference between 2 sides on the same task set: the mean paired
   task-level difference in percentage points and its 95% interval over the
-  tasks.
+  tasks, from a bound that holds for any number of tasks (the helper uses
+  Hoeffding's). Every scheduled task needs a gradable attempt on both sides.
 
 ## Comparisons
 
 1. Declare the treatment: the setup items the comparison sets out to change.
-   Every other setup item must be recorded on both sides and match, and both
+   Every other setup item must be recorded on both sides (a null or empty
+   value is not recorded) and match, and both
    sides must run the same scheduled tasks. Otherwise the comparison is `not
    equivalent`. Name each item that differs or is not recorded.
 2. A not-equivalent comparison states only which side is higher or lower. It
    does not name a better side and does not attribute the gap to the agent
    change. Its verdict is `inconclusive`.
-3. An equivalent comparison names a side only when the interval of the
-   difference excludes 0. Otherwise the verdict is `inconclusive`.
+3. An equivalent comparison names a side only when every scheduled task has
+   a gradable attempt on both sides and the interval of the difference
+   excludes 0. Otherwise the verdict is `inconclusive`.
 
 ## Readiness gates
 
@@ -105,7 +108,9 @@ Retries and repeated attempts of 1 task are not independent observations.
 Keep credentials, non-public prompts, data about people and risky tool
 results out of the report. Pattern redaction cannot catch them all, so the
 text and the JSON name attempts, tasks, setup text values, invalid reasons and
-evidence only by a stable digest label.
+evidence only by a stable digest label. Any other input text, such as a gate
+name or a median key, also prints as a digest label unless it is a known
+class, rate, metric or setup item name.
 
 ## Errors
 
@@ -116,7 +121,9 @@ evidence only by a stable digest label.
 - A task whose first attempt cannot be found from the retry links or a single
   try 1 has an `unavailable` first outcome.
 - A base of 0 gives `unavailable`. It is never 0% and never a crash.
-- A missing retry link or retry policy removes final task completion.
+- A missing or broken retry link, or a missing retry policy, removes final
+  task completion. A link that names no attempt of its task is broken, also
+  in a task with 1 attempt.
 - Different setups make the comparison `not equivalent`.
 
 ## Worked examples

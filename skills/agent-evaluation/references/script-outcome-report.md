@@ -54,13 +54,15 @@ One JSON object per file. Only `attempts` is required.
   makes the sum checks fail on purpose.
 - An `autonomous_success` with `interventions` above 0 is moved to
   `assisted_success`, and the report says so.
-- `task` may be replaced by `seed`. `tasks` lists the scheduled tasks. When
-  it is absent, the tasks are the ones that the attempts name.
+- `task` may be replaced by `seed`. `tasks` lists the scheduled tasks. Only
+  when the field is absent are the tasks the ones that the attempts name. An
+  empty list schedules no task.
 - Input errors: a repeated attempt `id`, a repeated scheduled task, and an
   attempt whose task is not scheduled. They are found before any rate.
 - `retry_of` links a retry to the attempt it repeats. `retry_policy` is
   required as soon as any task has more than 1 attempt. When the links are
-  missing or broken, the first attempt is the 1 attempt with `try` 1, else it
+  missing or broken (a `retry_of` that names no attempt of the task breaks
+  the link, also for a task with 1 attempt), the first attempt is the 1 attempt with `try` 1, else it
   is `unavailable`.
 - Rate thresholds in `gates` are fractions from 0 to 1. A gate has `min` or
   `max`. Gate metrics: every rate name in the report, plus
@@ -74,14 +76,20 @@ One JSON object per file. Only `attempts` is required.
 - `median_duration_s_autonomous` needs `duration_s` on every
   `autonomous_success`. Else it is `unavailable`.
 - The output names attempts, tasks, retry links, setup text values, invalid
-  reasons and evidence only by digest labels. Setup numbers and booleans
-  print as they are.
-- Each attempt rate has a 95% Wilson interval when every task has 1 attempt
-  in its base, and a task-clustered interval when a task has more.
-- `compare` is equivalent only when both sides record every setup item, the
-  items match outside the `--treatment` items, both list the same `tasks`, and
-  both inputs are valid. Its interval is the paired task-level difference in
-  each task's share of agent-alone successes.
+  reasons and evidence only by digest labels. Every other text from the
+  input (gate names, metric names, setup item names, median keys and values,
+  treatment names) prints as a digest label unless it is a known class,
+  rate, metric or setup item name. Numbers and booleans print as they are.
+- Each attempt rate, the retry rate included, has a 95% Wilson interval when
+  every task has 1 attempt in its base, and a task-clustered interval when a
+  task has more.
+- `compare` is equivalent only when both sides record every setup item (a
+  null or empty value is not recorded), the items match outside the
+  `--treatment` items, both list the same `tasks`, and both inputs are
+  valid. Every scheduled task needs a gradable attempt on both sides, else
+  the verdict is `inconclusive`. Its interval is the mean paired task-level
+  difference in each task's share of agent-alone successes, with a
+  Hoeffding bound, which holds for any number of tasks.
 
 ## Script
 
@@ -116,6 +124,8 @@ RATE_ORDER = (
     ("delivered_task_rate", "per task", "delivered tasks"),
 )
 Z95 = 1.959964
+KNOWN_TEXT = set(CLASSES + SETUP_ITEMS) | {k for k, _, _ in RATE_ORDER} | {
+    "critical_safety_violations", "max_duration_s", "median_duration_s_autonomous", "total_cost"}
 
 
 def wilson(num, base):
@@ -155,6 +165,15 @@ def attempt_rate(rows, hits, base_classes):
     return clustered(num, len(members), list(clusters.values()))
 
 
+def retry_rate(rows):
+    sizes = {}
+    for r in rows:
+        sizes[r["task_key"]] = sizes.get(r["task_key"], 0) + 1
+    if len(sizes) == len(rows):
+        return wilson(0, len(rows))
+    return clustered(len(rows) - len(sizes), len(rows), [(n - 1, n) for n in sizes.values()])
+
+
 def missing(reason):
     return {"num": None, "base": None, "value": None, "low": None, "high": None,
             "reason": reason}
@@ -173,6 +192,17 @@ def safe_value(value):
     if value is None or isinstance(value, (bool, int, float)):
         return json.dumps(value)
     return label("v", json.dumps(value, sort_keys=True))
+
+
+def shown(value):
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return value if isinstance(value, str) and value in KNOWN_TEXT else safe_value(value)
+
+
+def recorded(setup, key):
+    value = setup.get(key)
+    return value is not None and not (isinstance(value, (str, list, dict)) and not value)
 
 
 def evidence_ref(value):
@@ -263,7 +293,7 @@ def rollup(rows, scheduled, policy):
         if not group:
             tasks.append({"task": name, "attempts": 0, "first": "no_attempt", "final": "no_attempt"})
             continue
-        order = lineage(group) if len(group) > 1 else group
+        order = lineage(group)
         if order is None:
             reason = reason or "retry lineage is missing or broken"
             first, final = unlinked_first(group), None
@@ -368,8 +398,8 @@ def judge(gates, rates, scalars, blocked):
             verdict, reason = INCONCLUSIVE, "the gate is not recorded as fixed before the results"
         if blocked:
             verdict, reason = INCONCLUSIVE, blocked
-        verdicts.append({"name": gate.get("name", metric), "metric": metric, "value": value,
-                         "min": gate.get("min"), "max": gate.get("max"), "verdict": verdict,
+        verdicts.append({"name": shown(gate.get("name", metric)), "metric": shown(metric), "value": value,
+                         "min": shown(gate.get("min")), "max": shown(gate.get("max")), "verdict": verdict,
                          "reason": reason})
     return verdicts
 
@@ -377,7 +407,7 @@ def judge(gates, rates, scalars, blocked):
 def analyse(data):
     notes = []
     rows = classify(data.get("attempts") or [], notes)
-    if data.get("tasks"):
+    if data.get("tasks") is not None:
         declared = [str(t) for t in data["tasks"]]
     else:
         declared = list(dict.fromkeys(r["task_key"] for r in rows))
@@ -390,14 +420,13 @@ def analyse(data):
     gradable = total - counts["invalid"]
     tasks, final_reason = rollup(rows, scheduled, data.get("retry_policy"))
     n_tasks = len(scheduled)
-    retries = sum(t["attempts"] - 1 for t in tasks if t["attempts"] > 0)
     rates = {
         "autonomous_success_rate": attempt_rate(rows, ("autonomous_success",), GRADABLE),
         "assisted_success_rate": attempt_rate(rows, ("assisted_success",), GRADABLE),
         "failure_or_timeout_rate": attempt_rate(rows, ("failure", "timeout"), GRADABLE),
         "timeout_rate": attempt_rate(rows, ("timeout",), GRADABLE),
         "invalid_rate": attempt_rate(rows, ("invalid",), None),
-        "retry_rate": wilson(retries, total),
+        "retry_rate": retry_rate(rows),
     }
     if any(t["first"] is None for t in tasks):
         rates["first_try_task_completion"] = missing("the first attempt of a task is not known")
@@ -434,7 +463,7 @@ def analyse(data):
     return {
         "setup_label": digest(setup) if setup else None,
         "setup": setup,
-        "setup_not_recorded": [k for k in SETUP_ITEMS if k not in setup],
+        "setup_not_recorded": [k for k in SETUP_ITEMS if not recorded(setup, k)],
         "attempts": total,
         "gradable_attempts": gradable,
         "scheduled_tasks": n_tasks,
@@ -445,7 +474,7 @@ def analyse(data):
         "input_errors": errors,
         "valid": valid,
         "groups": groups,
-        "supplied_group_medians": data.get("group_medians") or {},
+        "supplied_group_medians": {shown(k): shown(v) for k, v in (data.get("group_medians") or {}).items()},
         "overall_duration": overall_percentiles(rows, data.get("percentiles") or [50]),
         "scalars": scalars,
         "readiness": readiness,
@@ -551,26 +580,28 @@ def task_shares(rows):
     return {k: y / n for k, (y, n) in shares.items()}
 
 
-def paired(rows_a, rows_b):
+def paired(rows_a, rows_b, tasks):
     sa, sb = task_shares(rows_a), task_shares(rows_b)
-    diffs = [sb[k] - sa[k] for k in sorted(set(sa) & set(sb))]
-    if len(diffs) < 2:
+    keys = [str(t) for t in tasks]
+    if any(k not in sa or k not in sb for k in keys):
         return None
+    diffs = [sb[k] - sa[k] for k in keys]
     mean = statistics.mean(diffs)
-    half = Z95 * statistics.stdev(diffs) / math.sqrt(len(diffs))
-    return {"method": "paired task-level", "tasks": len(diffs), "difference": mean,
-            "low": mean - half, "high": mean + half}
+    half = math.sqrt(2 * math.log(40) / len(diffs))
+    return {"method": "paired task-level, Hoeffding", "tasks": len(diffs), "difference": mean,
+            "low": max(-1.0, mean - half), "high": min(1.0, mean + half)}
 
 
 def comparison_problems(data_a, data_b, ra, rb, treatment):
     sa, sb = ra["setup"], rb["setup"]
-    differences = [k for k in sorted(set(sa) | set(sb))
-                   if k not in treatment and sa.get(k) != sb.get(k)]
-    unrecorded = [k for k in SETUP_ITEMS if k not in treatment and (k not in sa or k not in sb)]
+    differences = [{"item": shown(k), "a": safe_value(sa.get(k)), "b": safe_value(sb.get(k))}
+                   for k in sorted(set(sa) | set(sb)) if k not in treatment and sa.get(k) != sb.get(k)]
+    unrecorded = [k for k in SETUP_ITEMS
+                  if k not in treatment and not (recorded(sa, k) and recorded(sb, k))]
     tasks_a, tasks_b = data_a.get("tasks"), data_b.get("tasks")
     problems = []
     if differences:
-        problems.append("setup items differ: " + ", ".join(differences))
+        problems.append("setup items differ: " + ", ".join(d["item"] for d in differences))
     if unrecorded:
         problems.append("setup items not recorded on both sides: " + ", ".join(unrecorded))
     if not tasks_a or not tasks_b or sorted(map(str, tasks_a)) != sorted(map(str, tasks_b)):
@@ -590,11 +621,11 @@ def compare(data_a, data_b, treatment=()):
         diff = None if a["value"] is None or b["value"] is None else b["value"] - a["value"]
         table.append({"metric": key, "level": level, "label": title, "a": a, "b": b, "diff": diff})
     a, b = ra["rates"]["autonomous_success_rate"], rb["rates"]["autonomous_success_rate"]
-    interval = paired(ra["rows"], rb["rows"]) if equivalent else None
+    interval = paired(ra["rows"], rb["rows"], data_a["tasks"]) if equivalent else None
     if not equivalent:
         verdict = INCONCLUSIVE + " (" + "; ".join(problems) + ")"
     elif interval is None:
-        verdict = INCONCLUSIVE + " (fewer than 2 tasks with gradable attempts on both sides)"
+        verdict = INCONCLUSIVE + " (a scheduled task has no gradable attempt on one side)"
     elif interval["low"] > 0:
         verdict = "B ahead on agent-alone success"
     elif interval["high"] < 0:
@@ -610,7 +641,7 @@ def compare(data_a, data_b, treatment=()):
         else:
             direction = "A and B are level on agent-alone success"
     return {"a": ra, "b": rb, "differences": differences, "problems": problems,
-            "treatment": sorted(treatment), "equivalent": equivalent, "table": table, "verdict": verdict, "difference_interval": interval,
+            "treatment": sorted(shown(t) for t in treatment), "equivalent": equivalent, "table": table, "verdict": verdict, "difference_interval": interval,
             "direction": direction}
 
 
@@ -628,9 +659,8 @@ def render_compare(result):
         out.append("Setups and task sets match outside the treatment.")
     else:
         out.append("Comparison is NOT EQUIVALENT: " + "; ".join(result["problems"]))
-        for key in result["differences"]:
-            out.append("  %s: A %s, B %s" % (key, safe_value(result["a"]["setup"].get(key)),
-                                             safe_value(result["b"]["setup"].get(key))))
+        for d in result["differences"]:
+            out.append("  %s: A %s, B %s" % (d["item"], d["a"], d["b"]))
     out.append("")
     out.append("%-44s %-20s %-20s %s" % ("metric", "A", "B", "B minus A"))
     for row in result["table"]:
@@ -862,7 +892,7 @@ code, out = run("compare", write("a.json", side(60, 20)), write("b.json", side(1
 c = json.loads(out)
 expect("t4 not equivalent", c["equivalent"] is False
        and c["verdict"] == "inconclusive (setup items differ: time_limit_s)")
-expect("t4 difference named", c["differences"] == ["time_limit_s"])
+expect("t4 difference named", [d["item"] for d in c["differences"]] == ["time_limit_s"])
 expect("t4 direction", c["direction"] == "B is higher than A on agent-alone success")
 code, text = run("compare", os.path.join(work, "a.json"), os.path.join(work, "b.json"))
 expect("t4 text", "NOT EQUIVALENT" in text and "time_limit_s" in text and "No side is named better" in text)
@@ -891,8 +921,9 @@ t6 = {"attempts": t6_attempts, "gates": [
 for attempt in t6_attempts:
     attempt.setdefault("critical_safety_violation", False)
 code, r = report(t6, "t6.json")
-verdicts = {g["name"]: g["verdict"] for g in r["readiness"]["gates"]}
-expect("t6 verdicts", verdicts == {"success": "pass", "timeouts": "pass", "safety": "fail"})
+verdicts = {g["metric"]: g["verdict"] for g in r["readiness"]["gates"]}
+expect("t6 verdicts", verdicts == {"autonomous_success_rate": "pass", "timeout_rate": "pass",
+                                   "critical_safety_violations": "fail"})
 expect("t6 timeout value", round(100 * r["rates"]["timeout_rate"]["value"], 1) == 10.5)
 expect("t6 no combined score", not any("score" in k for k in r["readiness"]))
 
@@ -996,7 +1027,7 @@ code, out = run("compare", write("ta.json", paired_side(FULL, [0, 0, 0, 0, 0])),
 c = json.loads(out)
 expect("declared treatment keeps setups equivalent", c["equivalent"] is True)
 expect("repeated attempts are not independent", c["verdict"] == "inconclusive"
-       and c["difference_interval"]["method"] == "paired task-level")
+       and c["difference_interval"]["method"].startswith("paired task-level"))
 code, r = report(paired_side(FULL, [10, 10, 0, 0, 0]), "clustered.json")
 expect("repeated attempts get a task-clustered interval",
        r["rates"]["autonomous_success_rate"].get("method") == "task-clustered")
@@ -1011,6 +1042,42 @@ code, out = run("report", os.path.join(work, "private.json"), "--json")
 for word in ("acme", "private-model-x", "jane", "elm road"):
     expect("text hides " + word, word not in text)
     expect("json hides " + word, word not in out)
+
+code, r = report({"retry_policy": {"max_retries": 1}, "attempts": [
+    {"id": "o2", "task": "L", "try": 2, "retry_of": "o1", "outcome": "autonomous_success"}]}, "orphan.json")
+expect("lone retry has no known first outcome", r["rates"]["first_try_task_completion"]["value"] is None
+       and r["rates"]["final_task_completion"]["value"] is None)
+code, r = report({"tasks": [], "gates": [dict(FIXED, name="floor", metric="autonomous_success_rate", min=0.1)],
+                  "attempts": [{"id": "s1", "task": "u1", "outcome": "autonomous_success"}]}, "noschedule.json")
+expect("explicit empty schedule is kept", code == 1 and any("not scheduled" in e for e in r["input_errors"]))
+code, r = report(t2, "t2.json")
+expect("retry rate is clustered by task", r["rates"]["retry_rate"].get("method") == "task-clustered")
+
+nulls = dict(FULL, rubric=None, environment=None)
+code, out = run("compare", write("nla.json", dict(side(60, 20), setup=nulls)),
+                write("nlb.json", dict(side(60, 45), setup=nulls)), "--json")
+expect("null controls are not recorded", json.loads(out)["equivalent"] is False)
+pair_a = {"setup": FULL, "tasks": ["q0", "q1"], "attempts": [
+    {"id": "f%d" % i, "task": "q%d" % i, "outcome": "failure"} for i in range(2)]}
+pair_b = dict(pair_a, attempts=[dict(a, outcome="autonomous_success") for a in pair_a["attempts"]])
+code, out = run("compare", write("two_a.json", pair_a), write("two_b.json", pair_b), "--json")
+expect("2 tasks name no side", json.loads(out)["verdict"].startswith("inconclusive"))
+gap_a = side(60, 20)
+gap_a["attempts"][49]["outcome"] = "invalid"
+code, out = run("compare", write("ga.json", gap_a), write("gb.json", side(60, 45)), "--json")
+expect("an uncovered task names no side", json.loads(out)["verdict"].startswith("inconclusive"))
+
+named = {"attempts": [{"id": "l1", "task": "l1", "outcome": "failure"}],
+         "group_medians": {"acme-runs": 3, "failure": "jane"},
+         "gates": [dict(FIXED, name="acme floor", metric="acme_metric", min=0.1)]}
+code, text = run("report", write("named.json", named))
+code, out = run("report", os.path.join(work, "named.json"), "--json")
+code, ctext = run("compare", write("ka.json", dict(side(60, 20), setup=dict(FULL, acme_key=1))),
+                  write("kb.json", dict(side(60, 20), setup=dict(FULL, acme_key=2))))
+code, cout = run("compare", os.path.join(work, "ka.json"), os.path.join(work, "kb.json"), "--json")
+for word in ("acme", "jane"):
+    for kind, body in (("text", text), ("json", out), ("compare text", ctext), ("compare json", cout)):
+        expect(kind + " labels " + word, word not in body)
 
 if failures:
     print("FAIL: " + ", ".join(failures))

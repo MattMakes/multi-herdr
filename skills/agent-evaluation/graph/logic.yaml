@@ -1,6 +1,6 @@
 schema_version: 1
 skill: agent-evaluation
-source_digest: "sha256:30366b2ee9d2bc5b7c23d4b8f2d0207a388829d85d77b87ee345820b212bd464"
+source_digest: "sha256:c71878453b06ee0227cc9d6fd104b9560662f4331efdca07b95822349d49d53d"
 kind: procedure
 category: fleet
 intent: >-
@@ -81,7 +81,7 @@ scenes:
     steps:
       - id: classify-and-tabulate
         when: "the setup is recorded"
-        do: "Give each attempt 1 of autonomous_success, assisted_success, failure, timeout or invalid, keep retries and broken runs, and build the attempt table and the task rollup. Leave out final completion when the retry policy or retry links are missing."
+        do: "Give each attempt 1 of autonomous_success, assisted_success, failure, timeout or invalid, keep retries and broken runs, and build the attempt table and the task rollup. Leave out final completion when the retry policy is missing or a retry link is missing or names no attempt of its task."
         check: "every attempt has exactly 1 class and every task has 1 rollup row"
         needs: [record-setup]
         source: {file: SKILL.md, section: Workflow}
@@ -123,7 +123,7 @@ scenes:
     steps:
       - id: compare-setups
         when: "the task compares 2 setups"
-        do: "Declare the treatment items. Mark the comparison not equivalent when another setup item differs or is not recorded, or the task sets differ, and give the gap as a direction only and the verdict inconclusive. Otherwise give the paired task-level difference and its 95% interval, and name a better side only when the interval excludes 0."
+        do: "Declare the treatment items. Mark the comparison not equivalent when another setup item differs or is not recorded (null or empty counts as not recorded), or the task sets differ, and give the gap as a direction only and the verdict inconclusive. Otherwise give the paired task-level difference and a 95% interval that holds for any number of tasks, and name a better side only when every scheduled task has a gradable attempt on both sides and the interval excludes 0."
         check: "the comparison has a verdict, and no better side is named for unlike setups or an interval that includes 0"
         needs: [show-uncertainty]
         optional: true
@@ -142,7 +142,7 @@ scenes:
     steps:
       - id: write-report
         when: "the readiness status and any requested comparison verdict are done"
-        do: "Name attempts, tasks, setup text values, invalid reasons and evidence only by stable digest labels, then write the report to the named path or print it."
+        do: "Name attempts, tasks, setup text values, invalid reasons, evidence and any other input text such as gate names and median keys only by stable digest labels, except known class, rate, metric and setup item names, then write the report to the named path or print it."
         check: "the report holds the setup, both tables, every rate with its base, the sum checks, the intervals, the readiness status, the comparison verdict when one was requested, and no sensitive text"
         needs: [judge-gates, compare-setups]
         source: {file: SKILL.md, section: Workflow}
