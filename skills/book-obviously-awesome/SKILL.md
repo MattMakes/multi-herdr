@@ -18,7 +18,7 @@ Positioning sets the context in which a buyer judges a product. Messaging comes 
 5. **Decision 4: best-fit customers.** Describe the buyers for whom that value matters most, using traits that can be found before first contact. Validate with the 6 checks in `references/customers.md`.
 6. **Decision 5: market category.** Pick the frame that makes the value look obvious: an existing category, a narrowed one, or a new one. Use the 3 questions and the 30-second test in `references/category.md`. That file also covers a change of category and the use of trends.
 7. **Fill the canvas.** Write the 10 components in order, then the statement and 1 headline. Review the result with the checks in `references/canvas.md`.
-8. **Get the team aligned.** When several people must agree, plan the session with `references/workshop.md`.
+8. **Get the team aligned.** When several people must agree, plan the session with `references/workshop.md`. It can start from a draft canvas or raw evidence.
 9. **Examples on request.** Copy shapes and invented worked examples are in `references/examples.md`.
 
 Work through the decisions in order. A later decision depends on the ones before it. When the user jumps ahead, name the earlier decision that the answer rests on and fill that first.
@@ -36,7 +36,7 @@ Work through the decisions in order. A later decision depends on the ones before
 ## Rules the skill never breaks
 
 - Positioning first, messaging second. Derive every message from the canvas. Never shape the canvas to fit a slogan.
-- Never help put forward an attribute that is false, or one that any listed alternative shares.
+- Never help put forward an attribute that is false, or a claim that a listed alternative can match.
 - Base alternatives on what customers said, not on what the team would like to be true.
 - A best-fit segment is a choice of focus. Never speak badly of other kinds of customer.
 - Never recommend a new category only as a way to escape rivals.

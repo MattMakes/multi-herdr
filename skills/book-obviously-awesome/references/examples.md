@@ -7,7 +7,7 @@ Every example here is an illustration. All product names, company names and figu
 | Decision | Shape |
 |---|---|
 | Alternatives | "Unlike [alternative], [product] [does the thing the alternative cannot]." |
-| Attributes | "No other [category] offers [unique attribute]." |
+| Attributes | "Unlike [alternatives checked], [product] offers [unique attribute]." Say "no other [category]" only with evidence about the whole category. |
 | Value | "[Outcome in buyer words], without [old cost or pain]." |
 | Customers | "Built for [role] at [organization type] who [trigger situation]." |
 | Category | "[Product]: the [modifier] [category]." |

@@ -25,7 +25,7 @@ At most 2 sentences:
 
 > [Product] gives [best-fit buyers] a [category] that delivers [primary value]. Where [main alternative] falls short on [its limitation], [product] offers [differentiating attribute].
 
-Then write 1 external headline from the statement. The headline may aim higher than the statement. The positioning itself stays true today.
+Then write 1 external headline from the statement. Every factual claim in the headline stays within verified capabilities. Mark a future ambition as one, for example "we are building toward". The positioning itself stays true today.
 
 ## Sales narrative order
 

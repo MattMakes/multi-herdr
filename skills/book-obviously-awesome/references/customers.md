@@ -31,6 +31,7 @@ Result: reject. Nobody can see "values innovation" before contact. Suggested pro
 1. Rank current customers on these signals: how long they stay, whether they grow their spend, how much they use it, whether they refer others, how happy they are, how few support tickets they open, and how fast they bought.
 2. Take the top 10. Find traits that 7 or more of them share.
 3. Compare those traits with the worst customers. A trait the worst also share does not distinguish.
+4. Run checks 4 and 5 on accounts that were not used to pick the traits.
 
 ## Writing the definition
 
@@ -47,17 +48,19 @@ Result: reject. Nobody can see "values innovation" before contact. Suggested pro
 | 1 | List | public data gives 100 or more matching accounts |
 | 2 | Ads | ad platforms can target the group |
 | 3 | Qualify | using 3 to 5 criteria, a rep decides on a lead in less than 2 minutes |
-| 4 | Pattern | at least 80% of the top customers fit |
-| 5 | Negative | under 20% of lost customers match |
+| 4 | Pattern | at least 80% of other strong customers fit |
+| 5 | Negative | under 20% of customers lost for poor fit match |
 | 6 | Size | the segment is big enough for the growth goal |
 
 The limits in checks 1, 3, 4 and 5, and the 7-of-10 share above, are unsourced rules of thumb.
 
+A deal lost to budget or timing is not a poor fit; leave it out of check 5. Label the segment provisional when any applicable check fails or cannot be run, for example for lack of separate accounts.
+
 ### Check: match rates (t7)
 
-Input: 9 of the top 10 customers match. 6 of 15 lost customers match.
+Input: on separate accounts, 9 of 10 strong customers match. 6 of 15 customers lost for poor fit match.
 
-Result: the pattern check passes (9/10 = 90%, at or above 80%). The negative check fails (6/15 = 40%, not under 20%). Ask the orchestrator for more criteria that set the best customers apart from the lost ones.
+Result: the pattern check passes (9/10 = 90%, at or above 80%). The negative check fails (6/15 = 40%, not under 20%). The segment is provisional. Ask the orchestrator for more criteria that set the best customers apart from the lost ones.
 
 ## Expansion
 

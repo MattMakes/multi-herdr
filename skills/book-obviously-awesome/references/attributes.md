@@ -11,7 +11,7 @@ Keep an attribute only when both are true:
 
 Send anything a listed alternative can also say to a **table-stakes** list. Table stakes are needed to be considered but do not differentiate.
 
-A version of a shared feature that is only better or faster is not unique. It goes to table stakes.
+A shared feature can still carry a comparative outcome claim: keep it when the lead is measured, buyers care about it and no listed alternative can match that specific claim. Keep the claim, not the feature. A small or unmeasured lead goes to table stakes.
 
 Also reject:
 
@@ -29,7 +29,7 @@ architecture, own data, connections to other tools, how the business charges, wh
 
 Input: a claim that pages open 12% quicker than in rival tools. 2 listed rivals are about as fast.
 
-Result: table stakes. Speed is a shared feature, and a faster version of it is not a unique attribute. The rivals can make much the same claim.
+Result: table stakes. The rivals are about as fast, so they can make much the same claim. A measured lead that buyers care about and the rivals cannot match, such as 3 times faster, would be kept as a comparative claim.
 
 ## Scoring
 

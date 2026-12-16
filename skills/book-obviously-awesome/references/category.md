@@ -19,8 +19,9 @@ Ask 3 questions:
 3. Can the user fund at least 18 months of teaching the market?
 
 - Yes to 1 and 2: option A.
-- No to 1 or 2, and no to 3: option B first.
-- No to 1 and 2, and yes to 3: option C is possible.
+- Yes to 1, no to 2: test option B, a narrowed category, whatever the funds. Consider C only if the narrowed frame still hides the value and 3 is yes.
+- No to 1 and no to 3: option B first.
+- No to 1, yes to 3: option C is possible.
 
 Never choose option C only to escape rivals. If the user wants C without the funds, warn about the cost of teaching the market and recommend B first.
 

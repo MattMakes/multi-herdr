@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-obviously-awesome
-source_digest: "sha256:5c6fe0cc2fbbeaf6733ecfed2a20b8653f0cec50afe66354f690ba6c43ea3821"
+source_digest: "sha256:b5dc24812d00fc90f49227267be74031c009808c83c31f130e1efd0f451bbc2c"
 kind: workflow
 category: product
 intent: >-
@@ -83,8 +83,8 @@ scenes:
         source: {file: references/alternatives.md, section: [Questions, Grouping and ranking]}
       - id: pick-attributes
         when: "the alternatives are listed"
-        do: "Keep only attributes that no listed alternative shares and that evidence confirms, then score and cluster them."
-        check: "no false or shared attribute remains"
+        do: "Keep only attributes, or measured comparative claims, that no listed alternative can match and that evidence confirms, then score and cluster them."
+        check: "no false claim and no claim a listed alternative can match remains"
         needs: [list-alternatives]
         source: {file: references/attributes.md, section: [Keep or drop, Scoring]}
       - id: derive-value
@@ -96,7 +96,7 @@ scenes:
       - id: define-customers
         when: "the value themes exist"
         do: "Describe the best-fit buyers with traits that can be found before first contact and run the 6 validation checks."
-        check: "every criterion is observable before contact"
+        check: "every criterion is observable before contact and each applicable validation check passes, or the segment is labelled provisional"
         needs: [derive-value]
         source: {file: references/customers.md, section: [Usable criteria, 6 validation checks]}
       - id: choose-category
@@ -125,9 +125,8 @@ scenes:
     steps:
       - id: plan-session
         when: "several people must agree on the positioning"
-        do: "Write the pre-work list, the timed agenda and the follow-up table with owner and deadline."
+        do: "From a draft canvas or raw evidence, write the pre-work list, the timed agenda and the follow-up table with owner and deadline; finalize the canvas after its review checks."
         check: "each follow-up row has an owner and a deadline"
-        needs: [fill-canvas]
         optional: true
         report_skip_reason: true
         source: {file: references/workshop.md, section: ["Pre-work, 1 to 2 weeks ahead", Deadlock, Follow-up]}

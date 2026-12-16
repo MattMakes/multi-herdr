@@ -1,5 +1,7 @@
 # Team session
 
+The session can start from a draft canvas or from raw evidence, so a team with open positioning can use it. The canvas is final only after it passes the review checks in `canvas.md`.
+
 ## People
 
 5 to 8 participants. Include someone from each of these: the leadership team, product, sales, marketing, and the team that keeps customers successful after purchase.
@@ -54,7 +56,7 @@ Guidance for the group:
 
 - customer evidence beats opinion
 - if uniqueness is in real doubt, drop the attribute
-- positioning describes what holds now; the message is allowed to reach further
+- positioning describes what holds now; the message may name a future ambition only when marked as one
 
 ### Check: category deadlock (t9)
 
@@ -66,7 +68,7 @@ Result: the 15-minute limit has passed. The facilitator names the split, calls f
 
 | Action | Owner | Deadline |
 |---|---|---|
-| Send the final canvas to all participants | facilitator | 2 days |
+| Run the review checks, then send the final canvas | facilitator | 2 days |
 | Bring the sales slides and call script in line | head of sales | 2 weeks |
 | Update website and key pages | marketing lead | 4 weeks |
 | Update onboarding and support material | customer success lead | 6 weeks |
