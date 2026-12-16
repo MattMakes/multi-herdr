@@ -2421,7 +2421,7 @@ const CODE_STANDARD_TASK_SKILLS: &str = "\n\nAvailable task skills: code-standar
     bodies out of context.\nA skill that LOAD FIRST names is a step of your task, not an option.";
 
 fn code_standard_task_skills_block(expected: String, name: &str) -> String {
-    if name != "opus" {
+    if !["opus", "sonnet", "codex-sol", "codex-terra"].contains(&name) {
         return expected;
     }
     format!("{expected}{CODE_STANDARD_TASK_SKILLS}")
