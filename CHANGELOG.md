@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- `horch teammates --check` accepts a flag with 1 value in the `args:` of a
+  harness default for every harness except codex, for example
+  `args: ["--mcp-config", "<json>"]` for claude. A 2nd value or a word at the
+  start of the list still fails. Codex keeps the `-c <key>=<value>` rule.
 - Code samples in bundled skills no longer mark good and bad code with
   comments. The text before each sample says which one it is.
 - Every skill's `graph/logic.yaml` must set `category:`, and

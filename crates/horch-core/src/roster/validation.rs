@@ -1595,7 +1595,14 @@ fn field_owner_problems(entry: &HarnessDefault) -> Vec<String> {
     out
 }
 
-fn args_problems(args: &[String]) -> Vec<String> {
+fn args_problems(kind: HarnessKind, args: &[String]) -> Vec<String> {
+    match kind {
+        HarnessKind::Codex => codex_args_problems(args),
+        _ => flag_value_problems(kind, args),
+    }
+}
+
+fn codex_args_problems(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -1609,6 +1616,21 @@ fn args_problems(args: &[String]) -> Vec<String> {
                 "args: '{arg}' is neither a -c <key>=<value> pair nor a flag"
             ));
         }
+    }
+    out
+}
+
+fn flag_value_problems(kind: HarnessKind, args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut after_flag = false;
+    for arg in args {
+        let is_flag = arg.starts_with('-');
+        if !is_flag && !after_flag {
+            out.push(format!(
+                "args: '{arg}' is neither a flag nor the 1 value of the flag before it ({kind})"
+            ));
+        }
+        after_flag = is_flag;
     }
     out
 }
@@ -1634,7 +1656,7 @@ fn harness_default_entry_problems(entry: &HarnessDefault) -> Vec<String> {
     if entry.force.as_deref().is_some_and(|f| f.trim().is_empty()) {
         out.push("force must give the reason and the decision that allowed it".into());
     }
-    out.extend(args_problems(&entry.args));
+    out.extend(args_problems(kind, &entry.args));
     out.extend(env_problems(kind, &entry.env));
     let mut settings_paths = Vec::new();
     if let Some(settings) = &entry.settings {
@@ -3249,6 +3271,60 @@ mod compact_at_tests {
                  see teammates/README.md)"
                     .to_string()
             ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod flag_value_tests {
+    use super::*;
+
+    fn args_of(harness: HarnessKind, args: &[&str]) -> Vec<String> {
+        let entry = HarnessDefault {
+            harness,
+            base: None,
+            env: BTreeMap::new(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            settings: None,
+            config: None,
+            agent_settings: None,
+            force: None,
+        };
+        harness_default_entry_problems(&entry)
+    }
+
+    #[test]
+    fn claude_flag_takes_one_value() {
+        assert_eq!(
+            args_of(
+                HarnessKind::Claude,
+                &["--mcp-config", r#"{"mcpServers":{}}"#]
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn claude_word_at_the_start_fails() {
+        assert_eq!(
+            args_of(HarnessKind::Claude, &["bare"]),
+            ["args: 'bare' is neither a flag nor the 1 value of the flag before it (claude)"]
+        );
+    }
+
+    #[test]
+    fn claude_second_value_fails() {
+        assert_eq!(
+            args_of(HarnessKind::Claude, &["--a", "v1", "v2"]),
+            ["args: 'v2' is neither a flag nor the 1 value of the flag before it (claude)"]
+        );
+    }
+
+    #[test]
+    fn codex_flag_value_keeps_the_pair_rule() {
+        assert_eq!(
+            args_of(HarnessKind::Codex, &["--enable", "x"]),
+            ["args: 'x' is neither a -c <key>=<value> pair nor a flag"]
         );
     }
 }
