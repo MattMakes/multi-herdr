@@ -19,7 +19,7 @@ use horch_core::workspace::PaneHost;
 use crate::output;
 
 mod collector;
-mod server;
+pub(crate) mod server;
 mod status;
 
 use collector::Running;

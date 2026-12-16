@@ -15,8 +15,10 @@ use horch_core::review::{
 use horch_core::runtime::RuntimeContext;
 
 mod answer;
+mod assets;
 mod check;
 mod console;
+mod server;
 mod terminal;
 mod view;
 
@@ -51,6 +53,8 @@ pub struct ReviewArgs {
     target: Option<ReviewTarget>,
     #[arg(long, hide = true)]
     scripted_stdin: bool,
+    #[arg(long, hide = true, value_name = "PORT")]
+    port: Option<u16>,
 }
 
 fn parse_target(text: &str) -> Result<ReviewTarget, String> {
@@ -196,7 +200,10 @@ pub fn review(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
     match &args.command {
         Some(ReviewCommand::Check(check)) => check::check(ctx, check),
         Some(ReviewCommand::Answer(answer)) => answer::answer(ctx, answer),
-        None => annotate(ctx, args),
+        None => match args.port {
+            Some(port) => serve(ctx, args, port),
+            None => annotate(ctx, args),
+        },
     }
 }
 
@@ -217,15 +224,41 @@ fn annotate(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn serve(ctx: &RuntimeContext, args: &ReviewArgs, port: u16) -> Result<ExitCode> {
+    let cwd = ctx.paths.current_dir()?;
+    let review = Review::load(&cwd, args)?;
+    let given = args.file.as_deref().context("horch review needs a FILE")?;
+    let doc = server::Doc {
+        file: cwd.join(given),
+        root: review.root,
+        path: review.path,
+        slug: review.slug,
+        target: review.target,
+    };
+    let mail = ctx.clone();
+    let send: server::Notify = Box::new(move |line: &str| notify(&mail, line));
+    let running = server::start(doc, &ctx.paths.state_root, port, send)?;
+    println!("{}", running.url());
+    std::io::Write::flush(&mut std::io::stdout())?;
+    running.wait();
+    Ok(ExitCode::SUCCESS)
+}
+
 fn notice(target: ReviewTarget, round: u32, decision: ReviewDecision, path: &str) -> String {
     format!("[{OPERATOR}] NOTE: Review {target} round {round} is {decision}: {path}")
 }
 
-fn notify(ctx: &RuntimeContext, line: &str) {
+fn notify(ctx: &RuntimeContext, line: &str) -> bool {
     match super::messaging::tell_as(ctx, Some(OPERATOR.into()), "orchestrator", line) {
-        Ok(ReportStatus::Delivered) => {}
-        Ok(ReportStatus::Queued(cause)) => eprintln!("horch review: mail queued ({cause})"),
-        Err(error) => eprintln!("horch review: no mail was sent ({error:#})"),
+        Ok(ReportStatus::Delivered) => true,
+        Ok(ReportStatus::Queued(cause)) => {
+            eprintln!("horch review: mail queued ({cause})");
+            true
+        }
+        Err(error) => {
+            eprintln!("horch review: no mail was sent ({error:#})");
+            false
+        }
     }
 }
 
@@ -240,6 +273,7 @@ mod tests {
             slug: slug.map(Into::into),
             target,
             scripted_stdin: true,
+            port: None,
         }
     }
 
