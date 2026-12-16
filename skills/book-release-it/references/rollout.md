@@ -73,9 +73,11 @@ Ship each step as its own deployment:
 6. Stop writing the old form once the rollback window has passed.
 7. Contract: remove the old structure, or enforce the strict constraint.
 
-State the supported versions: each deployment runs against the schema of
-the deployment before it and after it, and rolls back to the one before it.
-Before each step confirm:
+State the supported versions and the recovery of each step. Steps 1 to 6:
+each deployment runs against the schema of the step before it and after
+it, and recovers by a revert to the step before it. Step 7: only versions
+that never read or write the old structure are supported, and recovery is
+the named recovery method below, not a revert. Before each step confirm:
 
 - Every running version, including workers, scheduled jobs and other
   services, is a supported version for the new schema.

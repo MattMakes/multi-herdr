@@ -112,8 +112,9 @@ From the lightest to the heaviest:
    queue.
 
 Size each pool at the measured p99 concurrency at peak plus 20 to 30
-percent. Decide in advance what happens past the limit: reject, or queue
-with a bound.
+percent. Keep each database pool under the per-instance ceiling in
+`capacity.md`. Decide in advance what happens past the limit: reject, or
+queue with a bound.
 
 ## Resources that grow
 

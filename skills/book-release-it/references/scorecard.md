@@ -5,7 +5,7 @@ unknown earns 0. Report the total as `N/8`.
 
 | # | Check | A yes means |
 |---|---|---|
-| C1 | Timeouts | Each remote call (HTTP, database, cache, queue, DNS) sets an explicit timeout |
+| C1 | Timeouts | Each remote call (HTTP, database, cache, queue, DNS) sets an explicit timeout, capped by the request's end-to-end deadline |
 | C2 | Breakers | Calls to critical dependencies go through a circuit breaker |
 | C3 | Bulkheads | Each dependency draws from a pool of its own, not one shared pool |
 | C4 | Zero-downtime deploys | A release takes no part of the service offline |
@@ -45,9 +45,9 @@ no point, and add the question. Examples:
 
 | Check | Fix to propose |
 |---|---|
-| C1 | Set separate connect and read timeouts on each client. Start connect at 1 s and read at 2 to 3 times the measured p99 |
+| C1 | Set an end-to-end deadline on each request, and separate connect and read timeouts on each client. Start connect at 1 s and read at 2 to 3 times the measured p99, and cap each call's timeout at the request's remaining budget |
 | C2 | Wrap each critical dependency in a breaker: open at 10 failures in 60 s, wait 30 s, then allow 3 trial calls and close when all 3 succeed |
-| C3 | Give each dependency its own thread or connection pool, sized at p99 concurrency plus 25 percent, with a reject policy when full |
+| C3 | Give each dependency its own thread or connection pool, sized at p99 concurrency plus 25 percent, with a reject policy when full. Keep each database pool under the per-instance ceiling in `capacity.md` |
 | C4 | Move to rolling or blue-green releases with graceful shutdown and readiness gating |
 | C5 | Add a readiness endpoint that checks each serving prerequisite with its own short timeout, and move optional dependencies to their own metrics and alerts |
 | C6 | Start trace context at the edge, pass it on every outbound call, write the trace id into every log line, and attach exemplars to latency and error metrics. Put no request or trace id in a metric label |
@@ -56,7 +56,7 @@ no point, and add the question. Examples:
 
 ## Worked example
 
-Input: an order service sets timeouts on every call, has breakers in front of
+Input: an order service sets a request deadline that caps the timeouts on every call, has breakers in front of
 both critical dependencies, deploys by rolling update and has a bounded readiness check of its serving
 prerequisites. All of its dependencies share 1 thread pool. It has no trace
 correlation, it was tested only at the expected peak, and no failure
