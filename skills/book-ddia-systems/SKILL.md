@@ -46,7 +46,7 @@ The skill covers the data side of a system. When a question also reaches into ar
 
 ## Further reading
 
-When asked for sources, cite in plain form: the author, then the title, then the year. Example: Martin Kleppmann, *Designing Data-Intensive Applications*, 2017. Give no link.
+When asked for sources, cite in plain form: the author, then the title, then the year. Give no link.
 
 ## What this skill touches
 
