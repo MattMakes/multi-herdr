@@ -142,13 +142,15 @@ def _finding(f: scan.Finding, locate: bool) -> dict:
     return out if locate else {**out, "detail": evidence.escape(f.detail)}
 
 
+def _located(t, path: Path) -> dict:
+    leaks, located = scan.write_leaks(path, t)
+    return {"located": located, "leaks": str(leaks)}
+
+
 def _scan_one(t, path: Path, locate: bool) -> dict:
     findings = scan.scan_file(path, t)
     result = {"path": str(path), "passed": scan.passed(findings), "findings": [_finding(f, locate) for f in findings]}
-    if locate:
-        leaks, result["located"] = scan.write_leaks(path, t)
-        result["leaks"] = str(leaks)
-    return result
+    return {**result, **_located(t, path)} if locate else result
 
 
 def _verdict(r: dict) -> str:

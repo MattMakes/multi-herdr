@@ -158,9 +158,9 @@ def render(t: Task, c: Claim, n: int, controller: str | None, draft: Path | None
     """The fixed brief template of `c.role`; `c.fix` adds the fix list section (writer only),
     `draft` the rejected draft and its leaks file (analyst only)."""
     status = status_path(t, c.role, f"{c.role}-{n}")
-    lines = (_header(t, c, n, controller) + _paths(t, c, status, draft) + _retry_section(t, draft)
-             + _fix_section(t, c.fix) + _status_section(c.role, status) + _finish_section(c.role, status, controller))
-    return "\n".join(lines) + "\n"
+    return "\n".join(_header(t, c, n, controller) + _paths(t, c, status, draft) + _retry_section(t, draft)
+                     + _fix_section(t, c.fix) + _status_section(c.role, status)
+                     + _finish_section(c.role, status, controller)) + "\n"
 
 
 def _check_clean(t: Task, text: str, template: str) -> list[str]:
@@ -231,9 +231,16 @@ def _controller() -> str | None:
 
 def _require_clean(t: Task, c: Claim, text: str, template: str) -> None:
     problems = _check_clean(t, text, template)
+    hint = " Use a new output skill name for --skill." if c.skill else ""
     if problems:
-        hint = " Use a new output skill name for --skill." if c.skill else ""
         raise RoleError(BRIEF_LEAK, "the clean brief failed the leakage checks: " + "; ".join(problems) + "." + hint)
+
+
+def _write_brief(t: Task, role: str, n: int, text: str) -> dict:
+    path = side_root(t, role) / "briefs" / f"{role}-{n}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return {"brief": str(path), "status_file": str(status_path(t, role, f"{role}-{n}"))}
 
 
 def brief(t: Task, c: Claim) -> dict:
@@ -247,10 +254,7 @@ def brief(t: Task, c: Claim) -> dict:
     text = render(t, c, n, controller, draft)
     if SIDE[c.role] == "clean":
         _require_clean(t, c, text, render(t, Claim(c.role, fix=c.fix), n, controller))
-    path = side_root(t, c.role) / "briefs" / f"{c.role}-{n}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return {"brief": str(path), "status_file": str(status_path(t, c.role, f"{c.role}-{n}"))}
+    return _write_brief(t, c.role, n, text)
 
 
 def _log(t: Task) -> Path:

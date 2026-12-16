@@ -654,7 +654,7 @@ class TeammateSandboxTest(RolesCase):
                 def inside(p, key: str) -> bool:
                     return any(tasklib.is_within(Path(p), a) for a in box[key])
 
-                out = roles.brief(t, role, skill=skill)
+                out = roles.brief(t, roles.Claim(role, skill=skill))
                 reads, writes = roles._io(t, role, skill)
                 self.assertTrue(inside(out["brief"], "allowRead"), f"brief {out['brief']}")
                 self.assertTrue(inside(out["status_file"], "allowWrite"), f"status {out['status_file']}")

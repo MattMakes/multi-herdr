@@ -166,14 +166,13 @@ def source_runs(task: Task) -> set[bytes]:
     return {key for text in texts for key in _windows(index.tokens(text))}
 
 
-def _spans(hits: list[int]) -> list[list[int]]:
-    spans: list[list[int]] = []
-    for i in hits:
-        if spans and i <= spans[-1][1]:
-            spans[-1][1] = i + index.SHINGLE_K
-        else:
-            spans.append([i, i + index.SHINGLE_K])
-    return spans
+def _starts_span(hits: list[int], n: int) -> bool:
+    return n == 0 or hits[n] > hits[n - 1] + index.SHINGLE_K
+
+
+def _spans(hits: list[int]) -> list[tuple[int, int]]:
+    starts = [n for n in range(len(hits)) if _starts_span(hits, n)]
+    return [(hits[b], hits[e - 1] + index.SHINGLE_K) for b, e in zip(starts, starts[1:] + [len(hits)])]
 
 
 def _run_line(words: list[tuple[str, str]], start: int, end: int) -> str:
