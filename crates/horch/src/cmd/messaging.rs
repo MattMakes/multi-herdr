@@ -231,8 +231,8 @@ fn render_line(
     if text.chars().count() <= message::MAX_INLINE {
         return Ok(text);
     }
-    let path = message::spool(
-        &message::spool_dir(&ctx.paths.state_root, workspace),
+    let path = message::spool_long(
+        &ctx.paths.state_root,
         workspace,
         sender.unwrap_or("orchestrator"),
         role,
@@ -525,7 +525,7 @@ pub fn inbox(ctx: &RuntimeContext, roles_only: bool, peek: bool) -> Result<()> {
     }
     if let Some(role) = ctx.worker.as_ref().and_then(|w| w.role.as_deref()) {
         let mail = Mail::to_role(&ctx.paths.state_root, mailbox.workspace_id(), role);
-        return print_mail(&mail, peek);
+        return print_mail(&mail, &Reader::new(ctx, &mailbox, role), peek);
     }
     print_orchestrator_mail(ctx, &herdr, &mailbox, peek)
 }
@@ -548,8 +548,32 @@ fn print_orchestrator_mail(
     }
     print_mail(
         &Mail::under(&ctx.paths.state_root, mailbox.workspace_id()),
+        &Reader::new(ctx, mailbox, "orchestrator"),
         peek || !seat,
     )
+}
+
+struct Reader<'a> {
+    state_root: &'a std::path::Path,
+    workspace: &'a str,
+    role: &'a str,
+}
+
+impl<'a> Reader<'a> {
+    fn new(ctx: &'a RuntimeContext, mailbox: &'a Mailbox, role: &'a str) -> Self {
+        Reader {
+            state_root: &ctx.paths.state_root,
+            workspace: mailbox.workspace_id(),
+            role,
+        }
+    }
+
+    fn line(&self, mail: &horch_core::messaging::mail::Message) -> String {
+        match message::full_text(self.state_root, self.workspace, self.role, &mail.text) {
+            Some(text) => message::with_mail_id(&text, &mail.from, &mail.id.short()),
+            None => mail.line(),
+        }
+    }
 }
 
 fn may_acknowledge(
@@ -578,10 +602,10 @@ pub fn ack_role_mail(ctx: &RuntimeContext, role: &str) {
     }
 }
 
-fn print_mail(mail: &Mail, peek: bool) -> Result<()> {
+fn print_mail(mail: &Mail, reader: &Reader, peek: bool) -> Result<()> {
     let pending = mail.pending()?;
     for message in &pending {
-        output::println(&message.line());
+        output::println(&reader.line(message));
         if !peek {
             mail.ack(&message.id)?;
         }

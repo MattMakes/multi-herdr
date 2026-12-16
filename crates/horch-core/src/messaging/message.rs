@@ -65,6 +65,63 @@ pub fn spool(dir: &Path, workspace: &str, from: &str, to: &str, message: &str) -
     Ok(path)
 }
 
+pub fn mail_spool_dir(state_root: &Path, workspace: &str) -> PathBuf {
+    crate::messaging::mail::Mail::under(state_root, workspace)
+        .dir()
+        .join("messages")
+}
+
+pub fn spool_long(
+    state_root: &Path,
+    workspace: &str,
+    from: &str,
+    to: &str,
+    message: &str,
+) -> Result<PathBuf> {
+    match spool(&spool_dir(state_root, workspace), workspace, from, to, message) {
+        Err(error) if write_denied(&error) => spool(
+            &mail_spool_dir(state_root, workspace),
+            workspace,
+            from,
+            to,
+            message,
+        ),
+        kept => kept,
+    }
+}
+
+fn write_denied(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    })
+}
+
+#[cfg(unix)]
+pub fn read_spooled_in(state_root: &Path, workspace: &str, role: &str, name: &str) -> Result<String> {
+    read_spooled(&spool_dir(state_root, workspace), workspace, role, name).or_else(|error| {
+        read_spooled(&mail_spool_dir(state_root, workspace), workspace, role, name)
+            .map_err(|_| error)
+    })
+}
+
+#[cfg(unix)]
+pub fn full_text(state_root: &Path, workspace: &str, role: &str, line: &str) -> Option<String> {
+    let (_, rest) = line.rsplit_once(" chars in total. Read the full text in ")?;
+    let path = Path::new(rest.strip_suffix(']')?);
+    if path.parent()? != mail_spool_dir(state_root, workspace) {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?;
+    read_spooled(&mail_spool_dir(state_root, workspace), workspace, role, name).ok()
+}
+
+#[cfg(not(unix))]
+pub fn full_text(_state_root: &Path, _workspace: &str, _role: &str, _line: &str) -> Option<String> {
+    None
+}
+
 #[cfg(unix)]
 pub fn read_spooled(dir: &Path, workspace: &str, role: &str, name: &str) -> Result<String> {
     if !is_spool_name(name) {
@@ -385,6 +442,121 @@ mod tests {
             with_mail_id("[opus-1] hi", "sonnet-1", "0a1b2c3d"),
             "[sonnet-1 #0a1b2c3d] [opus-1] hi"
         );
+    }
+
+    #[cfg(unix)]
+    struct LockedSpool {
+        tmp: tempfile::TempDir,
+        spool: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl LockedSpool {
+        fn new() -> LockedSpool {
+            use std::os::unix::fs::PermissionsExt;
+            let tmp = tempfile::tempdir().unwrap();
+            let spool = tmp.path().join("messages");
+            std::fs::create_dir(&spool).unwrap();
+            std::fs::set_permissions(&spool, std::fs::Permissions::from_mode(0o500)).unwrap();
+            LockedSpool { tmp, spool }
+        }
+
+        fn root(&self) -> &Path {
+            self.tmp.path()
+        }
+
+        fn send(&self, to: &str, text: &str) -> PathBuf {
+            spool_long(self.root(), "w1", "opus-1", to, text).unwrap()
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for LockedSpool {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.spool, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    #[test]
+    fn a_writable_spool_keeps_the_long_message() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = spool_long(tmp.path(), "w1", "opus-1", "orchestrator", "long").unwrap();
+        assert_eq!(path.parent(), Some(spool_dir(tmp.path(), "w1").as_path()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spool_that_denies_the_write_moves_the_long_message_to_the_mail_folder() {
+        let s = LockedSpool::new();
+        let path = s.send("orchestrator", "[opus-1] the whole text");
+        assert_eq!(path.parent(), Some(mail_spool_dir(s.root(), "w1").as_path()));
+        assert!(path.starts_with(s.root().join("mail").join("w1")));
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .ends_with("\n[opus-1] the whole text"));
+    }
+
+    #[test]
+    fn a_spool_error_that_is_not_a_denied_write_is_not_hidden() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("messages"), "a file").unwrap();
+        assert!(spool_long(tmp.path(), "w1", "opus-1", "orchestrator", "long").is_err());
+        assert!(!mail_spool_dir(tmp.path(), "w1").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_role_reads_a_message_from_the_spool_or_the_mail_folder() {
+        let s = LockedSpool::new();
+        let moved = s.send("intake-auditor-1", "from mail");
+        let name = moved.file_name().unwrap().to_str().unwrap();
+        assert_eq!(
+            read_spooled_in(s.root(), "w1", "intake-auditor-1", name).unwrap(),
+            "from mail"
+        );
+        assert!(read_spooled_in(s.root(), "w1", "intake-writer-1", name).is_err());
+        let tmp = tempfile::tempdir().unwrap();
+        let kept = spool_long(tmp.path(), "w1", "opus-1", "intake-auditor-1", "kept").unwrap();
+        let name = kept.file_name().unwrap().to_str().unwrap();
+        assert_eq!(
+            read_spooled_in(tmp.path(), "w1", "intake-auditor-1", name).unwrap(),
+            "kept"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reference_to_a_message_in_the_mail_folder_expands_to_the_whole_text() {
+        let s = LockedSpool::new();
+        let long = format!("[opus-1] DONE: {}", "word ".repeat(200));
+        let path = s.send("orchestrator", &long);
+        let line = reference_line(&long, &path);
+        assert_eq!(
+            full_text(s.root(), "w1", "orchestrator", &line).as_deref(),
+            Some(long.as_str())
+        );
+        assert_eq!(full_text(s.root(), "w1", "sonnet-1", &line), None);
+        assert_eq!(full_text(s.root(), "w2", "orchestrator", &line), None);
+        assert_eq!(full_text(s.root(), "w1", "orchestrator", "[opus-1] hi"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reference_to_the_spool_or_to_another_path_does_not_expand() {
+        let tmp = tempfile::tempdir().unwrap();
+        let long = format!("[opus-1] DONE: {}", "word ".repeat(200));
+        let kept = spool_long(tmp.path(), "w1", "opus-1", "orchestrator", &long).unwrap();
+        let line = reference_line(&long, &kept);
+        assert_eq!(full_text(tmp.path(), "w1", "orchestrator", &line), None);
+        let outside = tmp.path().join("out.md");
+        std::fs::copy(&kept, &outside).unwrap();
+        let line = reference_line(&long, &outside);
+        assert_eq!(full_text(tmp.path(), "w1", "orchestrator", &line), None);
+        let mail = mail_spool_dir(tmp.path(), "w1");
+        let up = mail.join("..").join("..").join("..").join("out.md");
+        let line = reference_line(&long, &up);
+        assert_eq!(full_text(tmp.path(), "w1", "orchestrator", &line), None);
     }
 
     #[test]

@@ -838,11 +838,11 @@ fn start_report_server(
     }
     let path = report::socket_path(&ctx.paths.state_root, &brief.record_id);
     let env = env.to_vec();
-    let spool = message::spool_dir(&ctx.paths.state_root, workspace);
+    let state_root = ctx.paths.state_root.clone();
     let (workspace, role) = (workspace.to_string(), brief.role.clone());
     let exec: Box<report::Executor> = Box::new(move |request: &report::Request| match request {
         report::Request::Message { name } => {
-            message::read_spooled(&spool, &workspace, &role, name).map(Some)
+            message::read_spooled_in(&state_root, &workspace, &role, name).map(Some)
         }
         other => run_horch_quiet(&env, &report_args(other)).map(|()| None),
     });
