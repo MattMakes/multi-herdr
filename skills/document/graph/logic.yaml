@@ -1,6 +1,6 @@
 schema_version: 1
 skill: document
-source_digest: "sha256:9d6f47997cbc337f1a1bab8369dca511f8ea3126f214f51de714805a27fdd14a"
+source_digest: "sha256:4984c084155db8868a02e9f5deacf55b2073a6d88eaaa2c41d9d00883637a0c2"
 kind: procedure
 intent: >-
   Write or update project documentation (README, docs page, architecture note,
@@ -47,6 +47,14 @@ triggers:
     when: "the task writes a fact into a docs page or a spec"
     depth: 1
     source: {file: SKILL.md, section: Document}
+  - phrase: "write a migration guide for a breaking change"
+    when: "a change removes or renames a command, flag, configuration key, default or interface"
+    depth: 1
+    source: {file: SKILL.md, section: Document rules}
+  - phrase: "split a doc into tutorial, how-to, reference and explanation"
+    when: "1 document mixes a lesson, task steps, reference detail and background"
+    depth: 1
+    source: {file: SKILL.md, section: Document rules}
 skill_links:
   - type: composes_with
     target: check
@@ -115,6 +123,12 @@ scenes:
         check: "the file exists at the documentation location and has a heading structure"
         needs: [cite-sources]
         source: {file: SKILL.md, section: Document}
+      - id: apply-document-rules
+        when: "the artifact has its content"
+        do: "Apply the document rules: the 5-second README test, 1 quadrant per document (tutorial, how-to guide, reference or explanation), expected output after every command, a migration guide for each breaking change, and the documentation in the same pull request as the code change."
+        check: "each edited document has 1 named quadrant, each command shows its expected output, each breaking change has a migration guide, and the docs are in the same change as the code"
+        needs: [write-artifact]
+        source: {file: SKILL.md, section: Document rules}
   - id: verify
     type: VERIFY
     goal: "Prove that links, commands and examples match the project."
@@ -125,7 +139,7 @@ scenes:
         when: "the artifact is written"
         do: "Validate file links and commands against the current project; run each safe documented command (changes nothing outside the working tree and build output, needs no secret, no deploy, publish, message or delete); compare examples with real defaults, flag syntax, errors and public behavior."
         check: "every file link resolves, every run command exits as documented, and the conclusion lists each command that did not run as <command>: <reason>"
-        needs: [write-artifact]
+        needs: [apply-document-rules]
         report_skip_reason: true
         source: {file: SKILL.md, section: Document}
   - id: recover

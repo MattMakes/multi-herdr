@@ -20,7 +20,7 @@ This skill judges tests that exist. Its strengthen decision edits 1 existing tes
 
 ## Workflow
 
-1. **Scope.** Take one module, one boundary or the tests of one change. List the production functions in scope and the tests that reach each one. Check: a table of function and tests.
+1. **Scope.** Take one module, one boundary or the tests of one change. List the production functions in scope and the tests that reach each one. Fill the harness-truth matrix (see Harness truth). Check: a table of function and tests, and the matrix.
 
 2. **Read each test against the kinds below.** The full list, with how to spot each kind and the mutation that exposes it, is in [references/taxonomy.md](references/taxonomy.md). The common ones:
    - no assertion, or only "did not crash"
@@ -72,6 +72,19 @@ This skill judges tests that exist. Its strengthen decision edits 1 existing tes
 - **Lint for test smells is not this audit.** Smell detectors have poor precision and do not measure whether a test can fail.
 - **Do not grade the authors.** Report tests and evidence.
 
+## Harness truth
+
+A test can catch a bug only in what its harness makes real. With step 1, list each harness that reaches the scope and mark each boundary: **R** the harness uses the real thing, **F** it uses a fake, stub, mock or in-memory copy, **-** no test of that harness touches it. An example, to be filled from the suite under audit:
+
+| Harness | Clock | Files | Database | External services | Process and env | Concurrency | Wire format |
+|---|---|---|---|---|---|---|---|
+| unit | F | F | F | F | - | - | R |
+| integration | F | R | R | F | R | - | R |
+| end to end | R | R | R | F | R | R | R |
+
+**A bug survives where every harness fakes the same boundary.** A column with no R is a boundary that no test checks: each fake there holds what the authors believe the real thing does, and every test agrees with that belief. In the example, no test meets a real external service. Report each column with no R as a finding. For each such column, check the fake against the real behavior with the boundary checklist, and map the stated behaviors that no harness reaches, both in [references/harness-truth.md](references/harness-truth.md).
+
 ## References
 
 - [references/taxonomy.md](references/taxonomy.md): the 12 kinds of vacuous test, with examples.
+- [references/harness-truth.md](references/harness-truth.md): the intent-derived coverage map and the boundary checklist for fakes.

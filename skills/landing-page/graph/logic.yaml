@@ -1,6 +1,6 @@
 schema_version: 1
 skill: landing-page
-source_digest: "sha256:1e9a52d49eb2b6bee89b26a00d6ee18ce966fd93376d959fe116ad51b87e387c"
+source_digest: "sha256:d534f3cc293feec665751e5dfc654d34fe577e4749f15d835fc6e79c5895973c"
 kind: workflow
 intent: >-
   Build, rebuild or review 1 landing page for 1 audience and 1 primary action:
@@ -31,6 +31,10 @@ triggers:
     when: "the page is not a landing page and only steps 1, 2, 4, 6, 8 and 9 apply"
     depth: 1
     source: {file: SKILL.md, section: When to use}
+  - phrase: "a metric, customer count or testimonial with no source"
+    when: "the page needs a number, a claim or a quote that the brief does not supply"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
   - phrase: "page pattern and section order"
     when: "the page needs a pattern and a job for each section"
     depth: 1
@@ -142,7 +146,7 @@ scenes:
       - id: write-copy
         when: "the page pattern is chosen"
         do: "Load references/copy.md and write every visible string before styling."
-        check: "the copy self-audit in copy.md passes and zero invented numbers, names or logos remain without a TODO marker"
+        check: "the copy self-audit in copy.md passes, zero invented numbers, names or logos remain without a TODO marker, and every factual or numeric claim has a named source or is marked as an unverified goal"
         needs: [page-pattern]
         source: {file: references/copy.md, section: 8. Copy self-audit (do this before styling and again before handoff)}
       - id: direct-hero

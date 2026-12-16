@@ -1,6 +1,6 @@
 schema_version: 1
 skill: security-review
-source_digest: "sha256:8d5717ea1893af3f5a05334b7ee913635e58835c553757e0fd86875d946a893b"
+source_digest: "sha256:e8571fd4b0841fa61f9e482cfb9b9336231efef16e62a3fbe5d9b7a0104dc783"
 kind: procedure
 intent: >-
   Audit an assigned repository or diff for security flaws and validate each
@@ -40,6 +40,18 @@ triggers:
     when: "a worker meets a material question that blocks 1 dependent action"
     depth: 1
     source: {file: SKILL.md, section: Worker coordination}
+  - phrase: "compare the stated security intent with the code"
+    when: "a threat model, ADR, policy or doc states a security control that the audit must check"
+    depth: 2
+    source: {file: references/intent-vs-code.md, section: 1. Collect the stated intent}
+  - phrase: "a leaked secret, an API key in the code or a public client key"
+    when: "the audit finds a credential or key in the repository, its history or its client bundle"
+    depth: 1
+    source: {file: SKILL.md, section: Agents and secrets}
+  - phrase: "untrusted content reaches an agent that calls tools"
+    when: "attacker-controlled text reaches a model that can run tools"
+    depth: 1
+    source: {file: SKILL.md, section: Agents and secrets}
   - phrase: "harden an HTTP server, a parser or another trust boundary"
     when: "the task must make code safe against hostile input"
     depth: 1
@@ -101,6 +113,14 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Security Review}
+      - id: compare-intent
+        when: "the project states its security intent in a threat model, ADR, policy, doc or doc comment"
+        do: "Write each stated control as 1 claim, find the code that enforces it, trace every entry point to the control, check default, fail-closed behavior, subject and copies, and give each claim a verdict: Enforced, Partial, Missing or Undecidable."
+        check: "the artifact has a claim table with the stated-in path, the control location, the entry points traced and 1 verdict for each claim"
+        needs: [map-boundaries]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/intent-vs-code.md, section: 3. Give each claim a verdict}
       - id: run-scanners
         when: "a project-native scanner or lockfile exists"
         do: "Run the project-native scanners on the lockfiles and record the exact commands and the advisory database freshness; never install a scanner or upload repository content, and never write a secret value to a log."
@@ -133,6 +153,14 @@ scenes:
         check: "each finding has 1 status, 1 severity and 1 confidence from the defined scales"
         needs: [trace-reachability]
         source: {file: SKILL.md, section: Security Review}
+      - id: apply-agent-secret-rules
+        when: "a finding involves untrusted input that reaches a tool-calling model, or a secret or key"
+        do: "Rate untrusted input that reaches a tool-calling model as high or more, critical when the tools act without human approval; for a confirmed secret, write revoke or rotate at the provider before removal from the code; confirm a public-by-design key from the provider docs and check its restrictions."
+        check: "each agent finding is high or critical, each secret remediation names rotation at the provider, and each public key is DISMISSED with provider evidence or reported for a missing restriction"
+        needs: [assign-status]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Agents and secrets}
   - id: prove
     type: VERIFY
     goal: "Demonstrate a failure harmlessly when it is useful and authorized."
@@ -147,6 +175,14 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Security Review}
+      - id: rescan-fingerprint-diff
+        when: "a secret or scanner finding is about to be marked fixed, or the audit is about to close"
+        do: "Fingerprint each finding by file, rule and a hash of the matched value, run the same scan again, and diff the fingerprints against the first scan; a fingerprint that only moved lines is not fixed."
+        check: "the artifact records both scan commands and the fingerprint diff result"
+        needs: [assign-status]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Agents and secrets}
   - id: limits
     type: RECOVER
     goal: "Keep coverage honest when a tool or network is missing."

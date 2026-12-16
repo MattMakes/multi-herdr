@@ -1,6 +1,6 @@
 schema_version: 1
 skill: asc-metadata-sync
-source_digest: "sha256:0b999f7013de05d5a37788b23802b9592da1cf09e575009ce00023b915dbede1"
+source_digest: "sha256:ff5d84e01b42295614758ba67e7c93df059e472e035b7fab8885dd0342dda3b6"
 kind: workflow
 intent: >-
   Pull, edit, validate and preview App Store metadata without live writes;
@@ -16,6 +16,14 @@ triggers:
     when: "the task uses existing fastlane metadata or keyword research"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "App Store keywords, subtitle and search optimization"
+    when: "the task chooses which search terms go in the name, subtitle, keywords or description"
+    depth: 2
+    source: {file: references/aso-metadata.md, section: 1. Keyword tiers}
+  - phrase: "App Store screenshot order"
+    when: "the task orders or captions the screenshot set"
+    depth: 2
+    source: {file: references/aso-metadata.md, section: 2. Screenshot order}
   - phrase: "multiple app-info records"
     when: "the app has multiple app-info records"
     depth: 1
@@ -93,6 +101,14 @@ scenes:
         check: "the fields are in their respective files and copyright is not treated as a localization"
         needs: [pull-metadata]
         source: {file: SKILL.md, section: 2. Edit local files}
+      - id: plan-aso
+        when: "name, subtitle, keywords, description, promotional text or the screenshot set change"
+        do: "Read references/aso-metadata.md; put the primary terms in name and subtitle, the other terms in keywords, write body text for people, and order screenshots by install reason with the main promise first."
+        check: "no term repeats across tiers in 1 locale, no term names another product, and screenshot 1 states the main promise"
+        needs: [pull-metadata]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/aso-metadata.md, section: 1. Keyword tiers}
       - id: prepare-keywords
         when: "only keywords change or keyword research is imported"
         do: "Run keywords diff for keyword-only changes, or import research locally; reserve apply and sync for the orchestrator."

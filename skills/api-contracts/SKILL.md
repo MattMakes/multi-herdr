@@ -68,6 +68,7 @@ This skill is language-neutral. Use the framework, error types and validation li
     - Breaking: removing or renaming a field, changing a type or a format, making an optional field required, changing a default, changing the meaning of a status code, tightening validation on existing input.
     - For a breaking change: add the new shape beside the old one, migrate callers, measure that the old one has no traffic, then remove it. Say this order in the PR.
     - Clients must ignore unknown fields; servers must not depend on clients doing anything they did not do before.
+    - Classify each change and fill the consumer and provider version matrix with [references/contract-testing.md](references/contract-testing.md).
     Check: the contract tests for the old shape still pass, or the PR says which callers were migrated.
 
 11. **Test the contract, not the implementation.** Handler tests at the boundary for: each validation rule, each error kind, the idempotent repeat, the concurrency conflict, the page boundary, the timeout path of each dependency (with a fake that stalls). Use `tdd` for the red/green loop.
