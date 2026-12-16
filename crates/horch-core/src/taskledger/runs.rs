@@ -484,6 +484,32 @@ pub fn close_run(
     close_inner(conn, git, run, abandon, None)
 }
 
+fn abandon_open_work(
+    conn: &Connection,
+    run: &Run,
+    reason: &str,
+) -> Result<Vec<(String, Option<String>)>> {
+    let mut cancelled = Vec::new();
+    for t in super::tasks::of_run(conn, &run.run_id)? {
+        if matches!(t.status.as_str(), "queued" | "running" | "landing") {
+            let holder = t.current_worker_id.clone();
+            super::tasks::cancel(conn, &t, &format!("run abandoned: {reason}"))?;
+            cancelled.push((t.short(), holder));
+        }
+    }
+    conn.execute(
+        &format!(
+            "UPDATE worktrees SET status = {abandoned}, reason = ?2
+             WHERE status IN ({open}) AND task_id IN
+                (SELECT task_id FROM tasks WHERE run_id = ?1)",
+            abandoned = word(WorktreeStatus::Abandoned),
+            open = sql_words::list(sql_words::WORKTREES_OPEN)
+        ),
+        params![run.run_id, format!("run abandoned: {reason}")],
+    )?;
+    Ok(cancelled)
+}
+
 fn close_inner(
     conn: &Connection,
     git: &super::git::Git,
@@ -494,26 +520,10 @@ fn close_inner(
     if run.status != RunStatus::Active.as_str() {
         bail!("run {} is already {}", run.slug, run.status);
     }
-    let mut cancelled = Vec::new();
-    if let Some(reason) = abandon {
-        for t in super::tasks::of_run(conn, &run.run_id)? {
-            if matches!(t.status.as_str(), "queued" | "running" | "landing") {
-                let holder = t.current_worker_id.clone();
-                super::tasks::cancel(conn, &t, &format!("run abandoned: {reason}"))?;
-                cancelled.push((t.short(), holder));
-            }
-        }
-        conn.execute(
-            &format!(
-                "UPDATE worktrees SET status = {abandoned}, reason = ?2
-                 WHERE status IN ({open}) AND task_id IN
-                    (SELECT task_id FROM tasks WHERE run_id = ?1)",
-                abandoned = word(WorktreeStatus::Abandoned),
-                open = sql_words::list(sql_words::WORKTREES_OPEN)
-            ),
-            params![run.run_id, format!("run abandoned: {reason}")],
-        )?;
-    }
+    let cancelled = match abandon {
+        Some(reason) => abandon_open_work(conn, run, reason)?,
+        None => Vec::new(),
+    };
     let (parked, open): (Vec<Unsettled>, Vec<Unsettled>) =
         super::status::unsettled(conn, &run.run_id)?
             .into_iter()
