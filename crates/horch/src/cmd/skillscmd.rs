@@ -352,8 +352,9 @@ fn graph_gaps(inputs: &Inputs, skill: Option<&str>, json: bool) -> Result<()> {
             ..Targets::default()
         },
     };
-    let mut report =
-        build_gap_report(&graph, None).with_not_findable(&findability(inputs, &targets));
+    let mut report = build_gap_report(&graph, None)
+        .with_not_findable(&findability(inputs, &targets))
+        .with_author_warnings(&graph, &inputs.catalog);
     if let Some(id) = skill {
         report = report.for_skill(id);
     }

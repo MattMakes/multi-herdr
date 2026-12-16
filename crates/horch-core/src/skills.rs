@@ -347,7 +347,8 @@ mod tests {
                 "orchestrate",
                 "pre-flight",
                 "ship-run",
-                "skill-creator"
+                "skill-creator",
+                "video-produce"
             ]
         );
         assert_eq!(
@@ -362,7 +363,8 @@ mod tests {
                 "make-videos",
                 "orchestrate",
                 "pre-flight",
-                "ship-run"
+                "ship-run",
+                "video-produce"
             ]
         );
         assert_eq!(
@@ -380,7 +382,8 @@ mod tests {
                 "schema-design-graph",
                 "schema-design-nosql",
                 "schema-design-relational",
-                "system-design"
+                "system-design",
+                "tdd"
             ]
         );
     }

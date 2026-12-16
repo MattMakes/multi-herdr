@@ -9,12 +9,15 @@ use super::graph::{
 use super::loader::{Inputs, SkillSource};
 use super::render::one_line;
 use super::schema::{
-    is_kebab_id, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE, SCHEMA_VERSION,
+    is_kebab_id, LinkClass, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE, SCHEMA_VERSION,
 };
 use super::search::check_word_lists;
 use super::search::findability::{Findability, Finder, Verdict};
 use super::search::Searcher;
 use super::SkillGraphValidationError;
+use crate::skills::reading;
+
+const WORKFLOW_FILE: &str = "references/workflow.md";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct ValidationProblem {
@@ -153,7 +156,8 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
     let mut logic_warnings = Vec::new();
     for source in &inputs.skills {
         if let Some(logic) = graph.skills.get(&source.id).and_then(|n| n.logic.as_ref()) {
-            let c = logic_problems(logic, source, &known);
+            let phases = workflow_phase_skills(inputs, &source.id);
+            let c = logic_problems(logic, source, &known, &phases);
             problems.extend(c.problems);
             logic_warnings.extend(c.warnings);
         }
@@ -427,6 +431,7 @@ fn logic_problems<'a>(
     logic: &LogicGraph,
     source: &'a SkillSource,
     known: &BTreeSet<&str>,
+    phases: &BTreeSet<String>,
 ) -> LogicCheck<'a> {
     let text = source.logic_text.as_deref().unwrap_or_default();
     let mut c = LogicCheck {
@@ -437,6 +442,7 @@ fn logic_problems<'a>(
         warnings: Vec::new(),
     };
     header_problems(&mut c, logic, known);
+    phase_gating_problems(&mut c, logic, phases);
     for trigger in &logic.triggers {
         c.source_ref(1, &format!("trigger '{}'", trigger.phrase), &trigger.source);
     }
@@ -444,6 +450,55 @@ fn logic_problems<'a>(
     cycle_problems(&mut c, logic, &lines);
     conditional_need_warnings(&mut c, logic, &lines);
     c
+}
+
+fn workflow_phase_skills(inputs: &Inputs, id: &str) -> BTreeSet<String> {
+    reading::read(&inputs.catalog, id, WORKFLOW_FILE)
+        .map(|bytes| phase_skills(&String::from_utf8_lossy(&bytes)))
+        .unwrap_or_default()
+}
+
+fn phase_rows(text: &str) -> impl Iterator<Item = Vec<&str>> {
+    let mut in_phases = false;
+    text.lines().filter_map(move |line| {
+        if let Some(heading) = line.strip_prefix("## ") {
+            in_phases = heading.trim() == "Phases";
+        }
+        let row = line.trim();
+        (in_phases && row.starts_with('|'))
+            .then(|| row.trim_matches('|').split('|').map(str::trim).collect())
+    })
+}
+
+fn phase_skills(text: &str) -> BTreeSet<String> {
+    let mut rows = phase_rows(text);
+    let Some(column) = rows
+        .next()
+        .and_then(|header| header.iter().position(|c| *c == "Skills"))
+    else {
+        return BTreeSet::new();
+    };
+    rows.filter_map(|row| row.get(column).copied())
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn phase_gating_problems(c: &mut LogicCheck, logic: &LogicGraph, phases: &BTreeSet<String>) {
+    let gating = logic
+        .skill_links
+        .iter()
+        .filter(|e| e.class == Some(LinkClass::Gating) && phases.contains(&e.target));
+    for edge in gating {
+        let line = c.lines.pair(1, "target", &edge.target);
+        c.push(
+            line,
+            format!(
+                "skill_links edge to '{}' is class: gating, but '{}' is a phase skill of {WORKFLOW_FILE}; a workflow stages its phase skills per phase, so use class: informational",
+                edge.target, edge.target
+            ),
+        );
+    }
 }
 
 fn is_conditional(when: &str) -> bool {

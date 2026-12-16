@@ -439,3 +439,94 @@ fn a_subagent_skill_in_a_skills_folder_is_refused_with_the_folder_source_named()
         "{text}"
     );
 }
+
+fn gaps_of(f: &Fixture, kind: GapKind) -> Vec<(String, u64, String)> {
+    let inputs = f.inputs();
+    let graph = assemble(&inputs);
+    build_gap_report(&graph, None)
+        .with_author_warnings(&graph, &inputs.catalog)
+        .entries
+        .into_iter()
+        .filter(|g| g.kind == kind)
+        .map(|g| (g.node, g.impact, g.detail))
+        .collect()
+}
+
+#[test]
+fn fu_a22_a_depends_on_edge_without_a_class_is_a_gap() {
+    let f = Fixture::standard();
+    let got = gaps_of(&f, GapKind::UnclassedEdge);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, "skill:alpha");
+    assert!(got[0].2.contains("'beta'"), "{got:?}");
+}
+
+#[test]
+fn fu_a22_a_classed_depends_on_edge_is_no_gap() {
+    let f = Fixture::standard();
+    f.write_logic(
+        "alpha",
+        &ALPHA_LOGIC.replace(
+            "    reason: alpha needs beta",
+            "    class: gating\n    reason: alpha needs beta",
+        ),
+    );
+    assert!(gaps_of(&f, GapKind::UnclassedEdge).is_empty());
+}
+
+#[test]
+fn fu_a22_an_unlinked_prose_mention_is_a_gap_and_a_url_is_not() {
+    let f = Fixture::standard();
+    f.skill("gamma", None);
+    std::fs::write(
+        f.skills.join("alpha/references/guide.md"),
+        "# Tests\nUse `gamma` and `beta`.\nSee https://x.io/document/7207225/gamma/ too.\n",
+    )
+    .unwrap();
+    let got = gaps_of(&f, GapKind::UnlinkedMention);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0].0.as_str(), got[0].1), ("skill:alpha", 1));
+    assert!(
+        got[0].2.contains("'gamma'") && got[0].2.contains("mentioned, not linked"),
+        "{got:?}"
+    );
+}
+
+const WORKFLOW_MD: &str = "<!-- horch-workflow: 1 -->\n# Flow\n\n## Phases\n\n\
+| Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |\n\
+|---|---|---|---|---|---|---|---|---|---|---|\n\
+| 01 | Do it | general | `qa-engineer`, `opus` | `beta`, `gamma` | `a.md` | artifact | `true` | | | always |\n\n\
+## Phase briefs\n\nUse `delta` here.\n";
+
+fn workflow_alpha(class: &str) -> Fixture {
+    let f = Fixture::standard();
+    std::fs::write(f.skills.join("alpha/references/workflow.md"), WORKFLOW_MD).unwrap();
+    f.write_logic(
+        "alpha",
+        &ALPHA_LOGIC.replace(
+            "    reason: alpha needs beta",
+            &format!("    class: {class}\n    reason: alpha needs beta"),
+        ),
+    );
+    f
+}
+
+#[test]
+fn fu_a23_a_workflow_gating_edge_to_its_phase_skill_is_a_problem() {
+    let f = workflow_alpha("gating");
+    let report = f.check();
+    let line = line_of(&f.logic_path("alpha"), "target: beta", 0);
+    assert_one_problem(
+        &report,
+        &f.logic_path("alpha"),
+        line,
+        &["gating", "'beta'", "phase"],
+    );
+}
+
+#[test]
+fn fu_a23_an_informational_edge_to_a_phase_skill_is_allowed() {
+    let f = workflow_alpha("informational");
+    let report = f.check();
+    assert!(report.problems.is_empty(), "{:#?}", report.problems);
+}

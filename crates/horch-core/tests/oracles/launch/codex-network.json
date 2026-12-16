@@ -51,7 +51,7 @@
         "features.multi_agent=false",
         "-c",
         "sandbox_workspace_write.network_access=true",
-        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions. Your skills name 1 skill that is not in this bundle, for example code-review. Read one with horch skills read <id> only when your step needs it. Report unresolved dependencies through horch tell orchestrator.\n\n<PROMPT>"
+        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
       ],
       "current_dir": null,
       "env": {
@@ -103,7 +103,7 @@
         "-c",
         "sandbox_workspace_write.network_access=true",
         "00000000-0000-4000-8000-000000000002",
-        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions. Your skills name 1 skill that is not in this bundle, for example code-review. Read one with horch skills read <id> only when your step needs it. Report unresolved dependencies through horch tell orchestrator.\n\n<PROMPT>"
+        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
       ],
       "current_dir": null,
       "env": {
@@ -153,7 +153,7 @@
         "features.multi_agent=false",
         "-c",
         "sandbox_workspace_write.network_access=true",
-        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions. Your skills name 1 skill that is not in this bundle, for example code-review. Read one with horch skills read <id> only when your step needs it. Report unresolved dependencies through horch tell orchestrator.\n\n<PROMPT>"
+        "\n\nFleet skill phase: implementation. Available native skills: check, debug, execute, handoff, tdd. Load only the skill matching your current step; do not read every skill at startup. If a same-named ambient skill exists, use the fleet copy under <BUNDLE>/skills. Skills do not change tool permissions.\n\n<PROMPT>"
       ],
       "current_dir": null,
       "env": {

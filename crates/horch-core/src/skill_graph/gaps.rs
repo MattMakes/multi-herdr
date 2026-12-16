@@ -4,9 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Serialize, Serializer};
 
 use super::graph::{GraphState, LinkType, Origin, SkillGraph, SkillNode};
-use super::schema::{part_node, skill_node, teammate_node, FindingCode, LogicGraph, Severity};
+use super::schema::{
+    part_node, skill_node, teammate_node, FindingCode, LogicGraph, Severity, SkillEdgeType,
+};
 use super::search::findability::{ItemKind, Verdict};
 use super::validate::{FindabilityCheck, FindabilityOutcome};
+use crate::skills::{reading, SkillCatalog};
 
 const OVERLOADED_EXPECTS: usize = 3;
 
@@ -18,6 +21,8 @@ pub enum GapKind {
     OverloadedExpected,
     UnknownSkill,
     NotFindable,
+    UnlinkedMention,
+    UnclassedEdge,
     Finding(FindingCode),
 }
 
@@ -30,6 +35,8 @@ impl GapKind {
             GapKind::OverloadedExpected => "overloaded_expected",
             GapKind::UnknownSkill => "unknown_skill",
             GapKind::NotFindable => "not_findable",
+            GapKind::UnlinkedMention => "unlinked_mention",
+            GapKind::UnclassedEdge => "unclassed_edge",
             GapKind::Finding(code) => code.as_str(),
         }
     }
@@ -87,6 +94,26 @@ impl GapReport {
     pub fn with_not_findable(mut self, checks: &[FindabilityCheck]) -> GapReport {
         self.entries
             .extend(checks.iter().filter_map(not_findable_gap));
+        self.entries.sort_by(|a, b| rank(a).cmp(&rank(b)));
+        self
+    }
+
+    pub fn with_author_warnings(mut self, graph: &SkillGraph, catalog: &SkillCatalog) -> GapReport {
+        let ids: BTreeSet<&str> = catalog
+            .entries()
+            .filter(|e| !e.is_plugin())
+            .map(|e| e.id.as_str())
+            .collect();
+        for node in graph.skills.values() {
+            self.entries.extend(unlinked_mentions(
+                node,
+                &markdown_of(catalog, &node.id),
+                &ids,
+            ));
+            if let Some(logic) = &node.logic {
+                self.entries.extend(unclassed_edges(logic, node.origin));
+            }
+        }
         self.entries.sort_by(|a, b| rank(a).cmp(&rank(b)));
         self
     }
@@ -155,7 +182,9 @@ fn kind_weight(kind: GapKind) -> u8 {
         | GapKind::MissingGraph
         | GapKind::OverloadedExpected
         | GapKind::UnknownSkill
-        | GapKind::NotFindable => 1,
+        | GapKind::NotFindable
+        | GapKind::UnlinkedMention
+        | GapKind::UnclassedEdge => 1,
     }
 }
 
@@ -262,6 +291,111 @@ fn overloaded(graph: &SkillGraph) -> Vec<GapEntry> {
         .collect()
 }
 
+fn unclassed_edges(logic: &LogicGraph, origin: Origin) -> Vec<GapEntry> {
+    logic
+        .skill_links
+        .iter()
+        .filter(|e| e.edge_type == SkillEdgeType::DependsOn && e.class.is_none())
+        .map(|e| {
+            gap(
+                Severity::Low,
+                GapKind::UnclassedEdge,
+                (skill_node(&logic.skill), origin),
+                1,
+                format!(
+                    "depends_on edge to '{}' has no class; set class: gating or class: informational",
+                    e.target
+                ),
+            )
+        })
+        .collect()
+}
+
+fn markdown_of(catalog: &SkillCatalog, id: &str) -> Vec<Vec<u8>> {
+    let Ok(files) = reading::files(catalog, id) else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .filter(|p| p.ends_with(".md"))
+        .filter_map(|p| reading::read(catalog, id, p).ok())
+        .collect()
+}
+
+fn unlinked_mentions(node: &SkillNode, texts: &[Vec<u8>], ids: &BTreeSet<&str>) -> Vec<GapEntry> {
+    let id = node.id.as_str();
+    let linked: BTreeSet<&str> = node
+        .logic
+        .iter()
+        .flat_map(|l| l.skill_links.iter().map(|e| e.target.as_str()))
+        .chain([id])
+        .collect();
+    mentions(texts.iter().map(Vec::as_slice), ids)
+        .into_iter()
+        .filter(|(name, _)| !linked.contains(name.as_str()))
+        .map(|(name, count)| {
+            gap(
+                Severity::Low,
+                GapKind::UnlinkedMention,
+                (skill_node(id), node.origin),
+                count as u64,
+                format!("skill '{id}' names '{name}' {count} time(s): mentioned, not linked; add a skill_links edge or drop the mention"),
+            )
+        })
+        .collect()
+}
+
+fn mentions<'a>(
+    texts: impl IntoIterator<Item = &'a [u8]>,
+    ids: &BTreeSet<&str>,
+) -> BTreeMap<String, usize> {
+    let mut out = BTreeMap::new();
+    for text in texts {
+        let named = words(text)
+            .filter_map(|(s, e)| Some((s, e, std::str::from_utf8(&text[s..e]).ok()?)))
+            .filter(|(_, _, name)| ids.contains(name))
+            .filter(|(s, e, name)| is_mention(text, *s, *e, name));
+        for (_, _, name) in named {
+            *out.entry(name.to_owned()).or_insert(0) += 1;
+        }
+    }
+    out
+}
+
+fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')
+}
+
+fn words(text: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let mut at = 0;
+    text.split(|&b| !is_word(b)).filter_map(move |run| {
+        let start = at;
+        at += run.len() + 1;
+        (!run.is_empty()).then_some((start, start + run.len()))
+    })
+}
+
+fn in_url(text: &[u8], start: usize) -> bool {
+    let token_start = text[..start]
+        .iter()
+        .rposition(|b| b.is_ascii_whitespace() || matches!(b, b'(' | b'<' | b'[' | b'"' | b'\''))
+        .map_or(0, |i| i + 1);
+    let token = &text[token_start..start];
+    token.windows(3).any(|w| w == b"://") || token.starts_with(b"www.")
+}
+
+fn is_mention(text: &[u8], start: usize, end: usize, name: &str) -> bool {
+    let before = start.checked_sub(1).map(|j| text[j]);
+    let after = text.get(end).copied();
+    !in_url(text, start)
+        && (name.contains('-')
+            || match (before, after) {
+                (Some(b'`'), Some(b'`')) | (Some(b'/'), Some(b'/')) => true,
+                (Some(b':'), _) => start >= 2 && is_word(text[start - 2]),
+                _ => false,
+            })
+}
+
 fn unknown_skills(graph: &SkillGraph) -> Vec<GapEntry> {
     graph
         .unknown_skills
@@ -280,4 +414,102 @@ fn unknown_skills(graph: &SkillGraph) -> Vec<GapEntry> {
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(text: &str, id: &str) -> usize {
+        let ids = BTreeSet::from([id]);
+        mentions([text.as_bytes()], &ids)
+            .get(id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn a_hyphenated_id_counts_in_plain_prose() {
+        assert_eq!(
+            count("run code-review now, then code-review again", "code-review"),
+            2
+        );
+    }
+
+    #[test]
+    fn a_hyphenated_id_does_not_match_inside_a_longer_id() {
+        assert_eq!(
+            count("godot-code-review and code-review-all", "code-review"),
+            0
+        );
+    }
+
+    #[test]
+    fn a_bare_id_counts_in_backticks() {
+        assert_eq!(count("use `tdd` here", "tdd"), 1);
+    }
+
+    #[test]
+    fn a_bare_id_counts_between_slashes() {
+        assert_eq!(count("see ../tdd/SKILL.md", "tdd"), 1);
+    }
+
+    #[test]
+    fn a_bare_id_counts_after_a_namespace() {
+        assert_eq!(count("load horch:tdd first", "tdd"), 1);
+    }
+
+    #[test]
+    fn a_bare_id_in_prose_does_not_count() {
+        assert_eq!(count("check the build, tdd is fine", "tdd"), 0);
+        assert_eq!(count("`tdd and tdd/ and /tdd and :tdd", "tdd"), 0);
+    }
+
+    #[test]
+    fn a_colon_counts_only_after_a_word_byte() {
+        assert_eq!(count(" :tdd", "tdd"), 0);
+        assert_eq!(count(":tdd", "tdd"), 0);
+        assert_eq!(count("a:tdd", "tdd"), 1);
+    }
+
+    #[test]
+    fn a_hyphenated_id_counts_after_a_lone_colon() {
+        assert_eq!(count(" :code-review", "code-review"), 1);
+    }
+
+    #[test]
+    fn id_at_the_text_edges_is_judged() {
+        assert_eq!(count("code-review", "code-review"), 1);
+        assert_eq!(count("tdd", "tdd"), 0);
+    }
+
+    #[test]
+    fn counts_add_up_across_texts_and_ids() {
+        let ids = BTreeSet::from(["tdd", "check-it"]);
+        let texts = [&b"`tdd` check-it"[..], &b"check-it `tdd` `tdd`"[..]];
+        let got = mentions(texts, &ids);
+        assert_eq!(got.get("tdd"), Some(&3));
+        assert_eq!(got.get("check-it"), Some(&2));
+    }
+
+    #[test]
+    fn an_id_inside_a_url_path_does_not_count() {
+        assert_eq!(
+            count(
+                "see https://docs.example.com/document/7207225/code-review/x",
+                "code-review"
+            ),
+            0
+        );
+        assert_eq!(count("<https://x.io/tdd/a>", "tdd"), 0);
+        assert_eq!(count("[a](www.x.io/code-review)", "code-review"), 0);
+    }
+
+    #[test]
+    fn an_id_after_a_url_still_counts() {
+        assert_eq!(
+            count("https://x.io/code-review then code-review", "code-review"),
+            1
+        );
+    }
 }

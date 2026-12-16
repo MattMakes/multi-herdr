@@ -691,6 +691,17 @@ fn skl_01_lock_entries_merge_by_the_override_rule() {
     }
 }
 
+fn without_closure<'a>(plan: &'a SkillActivationPlan, t: &Teammate) -> Vec<&'a str> {
+    plan.activated
+        .iter()
+        .filter(|r| {
+            r.policy != InvocationPolicy::Offered
+                || t.available_skills.iter().any(|a| a == r.id.as_str())
+        })
+        .map(|r| r.id.as_str())
+        .collect()
+}
+
 #[test]
 fn skl_02_activation_matches_legacy_selection() {
     let catalog = SkillCatalog::bundled().unwrap();
@@ -704,7 +715,7 @@ fn skl_02_activation_matches_legacy_selection() {
             let plan = plan_for(&t, &catalog);
             match (legacy, plan) {
                 (Ok(legacy), Ok(plan)) => {
-                    assert_eq!(plan.activated_ids(), legacy, "{name} {phase:?}");
+                    assert_eq!(without_closure(&plan, &t), legacy, "{name} {phase:?}");
                     let all: BTreeSet<&str> = plan
                         .activated
                         .iter()
@@ -1482,86 +1493,61 @@ fn briefing_of(skill: &str) -> String {
 }
 
 #[test]
-fn skl_10_briefing_names_skills_outside_the_bundle() {
+fn skl_10_a_prose_mention_prints_nothing() {
     let text = briefing_of("godot-save-load");
-    let want = " Your skills name 5 skills that are not in this bundle, for example \
-                godot-inventory-system, godot-popochiu, godot-project-setup. Read one with \
-                horch skills read <id> only when your step needs it. Report unresolved \
-                dependencies through horch tell orchestrator.\n";
-    assert!(text.ends_with(want), "{text}");
-    let catalog = SkillCatalog::bundled().unwrap();
-    assert_eq!(
-        skills::reading::outside_bundle(&catalog, &["godot-save-load"]),
-        [
-            ("godot-inventory-system".to_string(), 1),
-            ("godot-popochiu".to_string(), 1),
-            ("godot-project-setup".to_string(), 1),
-            ("godot-resource-pattern".to_string(), 1),
-            ("godot-save-security".to_string(), 1),
-        ]
-    );
-}
-
-#[test]
-fn skl_10_briefing_has_no_sentence_without_outside_names() {
-    let text = briefing_of("tdd");
+    assert!(text.contains("godot-save-load"), "{text}");
     assert!(!text.contains("not in this bundle"), "{text}");
-    assert!(!text.contains("horch skills read"), "{text}");
-}
-
-fn mention_counts(text: &str, ids: &[&str]) -> BTreeMap<String, usize> {
-    let ids: BTreeSet<&str> = ids.iter().copied().collect();
-    skills::reading::mentions([text.as_bytes()], &ids)
-}
-
-#[test]
-fn skl_10_whole_word_match_only() {
-    let ids = ["code-review", "godot-code-review", "godot-ui"];
-    let got = mention_counts(
-        "Run godot-code-review, then godot-ui-theming and Xgodot-ui. See godot-ui.",
-        &ids,
-    );
-    assert_eq!(
-        got,
-        BTreeMap::from([("godot-code-review".into(), 1), ("godot-ui".into(), 1)])
-    );
-    assert_eq!(
-        mention_counts("code-review (see ../code-review/SKILL.md)", &ids),
-        BTreeMap::from([("code-review".into(), 2)])
+    assert!(!text.contains("Report unresolved dependencies"), "{text}");
+    assert!(!text.contains("Missing dependency"), "{text}");
+    assert!(
+        text.ends_with("Skills do not change tool permissions.\n"),
+        "{text}"
     );
 }
 
 #[test]
-fn skl_10_plain_id_counts_in_backticks() {
-    assert_eq!(
-        mention_counts("Use `tdd` first.", &["tdd"]),
-        BTreeMap::from([("tdd".into(), 1)])
-    );
-}
-
-#[test]
-fn skl_10_plain_id_counts_in_a_link_path() {
-    assert_eq!(
-        mention_counts("See [it](../tdd/SKILL.md).", &["tdd"]),
-        BTreeMap::from([("tdd".into(), 1)])
-    );
-}
-
-#[test]
-fn skl_10_plain_id_counts_qualified() {
-    assert_eq!(
-        mention_counts("Load horch:tdd now.", &["tdd"]),
-        BTreeMap::from([("tdd".into(), 1)])
-    );
-}
-
-#[test]
-fn skl_10_plain_id_in_prose_does_not_count() {
-    assert!(mention_counts(
-        "check the build, then check: it passes. A check/ path, `check it`.",
-        &["check"]
+fn fu_a21_a_gating_edge_outside_the_catalog_prints_a_missing_dependency_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    operator_skill(tmp.path(), "needy", "body");
+    let graph = tmp.path().join("needy/graph");
+    std::fs::create_dir_all(&graph).unwrap();
+    std::fs::write(
+        graph.join("logic.yaml"),
+        "schema_version: 1\nskill: needy\nsource_digest: \"sha256:0\"\nkind: procedure\n\
+         intent: \"probe\"\ntriggers: []\nskill_links:\n  \
+         - {type: depends_on, target: ghost-skill, class: gating, reason: \"r\"}\n  \
+         - {type: depends_on, target: plug:tool, class: gating, reason: \"r\"}\n  \
+         - {type: depends_on, target: other-ghost, reason: \"r\"}\n  \
+         - {type: depends_on, target: blender-core, class: gating, reason: \"r\"}\n",
     )
-    .is_empty());
+    .unwrap();
+    let t = Teammate {
+        name: "needs".into(),
+        operator_skills: operator(&tmp.path().display().to_string(), &["needy"]),
+        ..Teammate::default()
+    };
+    let resolved = resolve(&SkillCatalog::bundled().unwrap(), &t).unwrap();
+    let plan = resolved.plan(&t).unwrap();
+    assert_eq!(plan.activated_ids(), ["needy", "blender-core"]);
+    let text = briefing::render(
+        &plan,
+        resolved.catalog(),
+        &BriefingContext {
+            phase: None,
+            declared: &[],
+            namespace: None,
+            plugin_lines: &[],
+            skills_dir: Path::new("/bundle/skills"),
+        },
+    );
+    assert!(
+        text.ends_with(
+            "Skills do not change tool permissions.\n\
+             Missing dependency: needy needs ghost-skill, which is not in the catalog.\n\
+             Missing dependency: needy needs plug:tool, which is not in the catalog.\n"
+        ),
+        "{text}"
+    );
 }
 
 fn bundled_text(path: &str) -> String {
