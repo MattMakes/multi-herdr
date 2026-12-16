@@ -15,8 +15,8 @@
 Score changes go from the server to 40000 viewers, and no viewer sends anything back. Use SSE:
 
 - data flows one way, so a two-way WebSocket adds work and gives nothing back
-- give each event an `id:`. After a reconnect, the browser sends `Last-Event-ID` and the server resends what the client missed
-- put a pub/sub broker (for example Redis pub/sub or NATS) between the server instances, so that a score update reaches the viewers on every instance
+- give each event an `id:`. After a reconnect, the browser sends `Last-Event-ID`. That is only a cursor: the server must keep a bounded replay log of recent events per match, resend the events after that id, and send a fresh snapshot of the score when the id is older than the log holds
+- put a pub/sub broker (for example Redis pub/sub or NATS) between the server instances, so that a score update reaches the viewers on every instance. Plain pub/sub keeps no history, so it does not replace the replay log
 
 ```
 event: score
@@ -32,18 +32,19 @@ Rules:
 - Do 3 things in a single `open` handler, set up once the constructor has created every field: reset the backoff, flush the outbound buffer, start the heartbeat.
 - Heartbeat: every 30 s, send a ping. If the previous ping got no pong, close the socket so that the reconnect logic runs.
 - Reconnect after an unclean close with a delay of 1 s, doubling each time, with a ceiling of 30 s, and add a random jitter.
-- Cap the outbound buffer (for example 1000 messages) and drop the oldest when it is full.
+- Cap the outbound buffer (for example 1000 messages). Drop the oldest only for replaceable updates, where a newer message makes the old one useless, such as a cursor position. Reliable data, such as chat messages and edits, carries an id and stays in the buffer until the server acknowledges it. When the buffer is full of reliable data, stop accepting input and resync with the server instead of dropping.
+- Bound the browser's own send buffer too: while the socket's `bufferedAmount` is above a limit, keep new messages in the outbound buffer.
 
 Build the client in these steps:
 
 1. Give the client these fields: the server address, an outbound buffer capped at 1000 messages, the current retry delay (starts at 1 s), the delay cap (30 s), a heartbeat timer, a flag that a ping is waiting for its pong, and a flag that the heartbeat closed the socket. Create every field before the first connection attempt.
 2. To connect, open a socket to the server address (for example `wss://live.example.com/socket`) and attach 3 handlers: open, message and close.
-3. Open handler: set the retry delay back to 1 s, send every buffered message in order, clear the pong flag, stop any old heartbeat timer and start a new one that ticks every 30 s.
-4. Message handler: when the message is `pong`, clear the pong flag and stop there. Pass every other message on to the application.
+3. Open handler: set the retry delay back to 1 s, send every buffered message in order (reliable messages that were sent but not acknowledged included), clear the pong flag, stop any old heartbeat timer and start a new one that ticks every 30 s.
+4. Message handler: when the message is `pong`, clear the pong flag and stop there. When it acknowledges an id, remove that message from the buffer and stop there. Pass every other message on to the application.
 5. Close handler: stop the heartbeat timer. When the close was not clean, or the heartbeat closed the socket, schedule a reconnect. Then clear the heartbeat-closed flag.
 6. Heartbeat tick: when the pong flag is still set, the last ping got no answer, so set the heartbeat-closed flag and close the socket. Otherwise set the pong flag and send `ping`.
 7. Reconnect: wait the current delay plus a random jitter of up to 1 s, then connect again. Before the wait, double the stored delay, but never above the 30 s cap.
-8. Send: when the socket is open, send the message at once. Otherwise, when the buffer already holds 1000 messages, drop the oldest one, then append the new message.
+8. Send: a reliable message goes into the buffer and stays there until acknowledged. When the socket is open and `bufferedAmount` is under its limit, send the message at once. When the buffer is full, drop the oldest replaceable update, or, when it holds only reliable data, refuse the message and start a resync.
 
 After 6 consecutive drops with no successful open, the base delays are 1 s, 2 s, 4 s, 8 s, 16 s and then 30 s (the cap), each with up to 1 s of jitter. The next successful open resets the delay to 1 s and sends the buffered messages.
 
@@ -76,6 +77,6 @@ const peer = new RTCPeerConnection({
 ## Scaling over many instances
 
 - A pub/sub broker between instances, so that a message published on one reaches clients on all.
-- Sticky routing at the load balancer for WebSocket and long-polling clients.
+- Sticky routing at the load balancer only when the application keeps state on the instance, such as a long-polling session held in memory. An open WebSocket stays on its backend without it, and stickiness does not bring a reconnecting client back to its old state.
 - Graceful drain before an instance stops: stop new connections, tell clients to reconnect elsewhere, then close.
 - Health checks that take an overloaded instance (connection count, memory, event loop lag) out of rotation.

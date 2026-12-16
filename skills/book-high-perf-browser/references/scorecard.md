@@ -2,7 +2,7 @@
 
 ## The 8 checks
 
-Each check is pass or fail. A check with no data is unknown, and an unknown check blocks a score (see "Missing data").
+Each check is pass or fail. A check with no data is unknown. An unknown check turns the score into the range of scores it allows (see "Missing data").
 
 | # | Check | Passes when |
 |---|---|---|
@@ -12,8 +12,8 @@ Each check is pass or fail. A check with no data is unknown, and an unknown chec
 | C4 | CLS | at most 0.1 |
 | C5 | Hashed static assets | file names of JS, CSS, fonts and images carry a content hash, and they are served with a 1-year `max-age` |
 | C6 | Modern protocol | HTTP/2 or HTTP/3 is on for the page and its main asset hosts |
-| C7 | Small render blockers | the CSS and sync JS in the head are small, and above-the-fold CSS is inlined |
-| C8 | Text compression | HTML, CSS, JS, JSON and SVG go out with Brotli or gzip |
+| C7 | No costly render blockers | the lab trace or audit shows that no CSS or sync JS in the head measurably delays first paint |
+| C8 | Text compression | representative HTML, CSS, JS, JSON and SVG responses go out with Brotli or gzip when the request accepts one of them |
 
 C1 to C4 are the metric checks. C5 to C8 are the delivery checks.
 
@@ -46,14 +46,14 @@ With neither metrics nor an audit report, do not score. Say that a score needs t
 
 1. TTFB (p75 of field data, or a lab value)
 2. LCP
-3. INP (or Total Blocking Time from a lab run, as a stand-in)
+3. INP from field data. A lab Total Blocking Time is not INP: report it on its own line and keep C3 unknown
 4. CLS
 5. Do static file names carry a content hash, and what `Cache-Control` do they get?
 6. Which HTTP version serves the page and its assets?
-7. What CSS and JS load in the head without `defer`, `async` or a media query, and how large are they?
-8. Which `Content-Encoding` do text responses use?
+7. Which CSS and JS in the head block render, and how long does the lab trace show they delay first paint?
+8. Which `Content-Encoding` do representative text responses use when the request sends `Accept-Encoding: br, gzip`?
 
-When only some facts are present, score with the rules above only if the known facts already decide the band (for example, 1 poor metric decides rule 1). Else list what is missing.
+When only some facts are present, try each value an unknown check can take and report the lowest and highest score the rules give, plus the list of unknown checks. Give 1 score only when every unknown leaves it the same. Example: 1 poor metric and 3 unknown metrics give 0 to 3, because each unknown metric could also be poor.
 
 ## Fix for each failed check
 
@@ -65,14 +65,14 @@ When only some facts are present, score with the rules above only if the known f
 | C4 CLS | `width` and `height` on images and video, reserved space for ads, embeds and banners, `font-display` with matched fallback metrics |
 | C5 | content-hash the build output, then `Cache-Control: public, max-age=31536000, immutable` |
 | C6 | enable HTTP/2 at the server or CDN. Add HTTP/3 at the edge when the CDN offers it |
-| C7 | inline critical CSS, load the full sheet without blocking, `defer` scripts |
+| C7 | `defer` the blocking scripts, give conditional stylesheets a `media` attribute, remove unused CSS, and inline critical CSS where the trace shows the stylesheet delays first paint |
 | C8 | Brotli first, with gzip as the fallback for clients that do not send `br` in `Accept-Encoding` |
 
 Details for each fix are in the topic files.
 
 ## Worked score: green metrics, no compression
 
-Input: TTFB 420 ms, LCP 1.9 s, INP 140 ms, CLS 0.04. Hashed assets yes, HTTP/2 yes, small blockers yes, compression no.
+Input: TTFB 420 ms, LCP 1.9 s, INP 140 ms, CLS 0.04. Hashed assets yes, HTTP/2 yes, no costly blockers yes, compression no for a request that accepts `br, gzip`.
 
 All 4 metrics are good and 1 delivery check fails, so rule 3 gives 6.
 

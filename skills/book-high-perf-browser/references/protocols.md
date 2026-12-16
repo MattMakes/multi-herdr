@@ -23,7 +23,7 @@ Keep bundling where it helps compression or avoids very many tiny files.
 
 HTTP/2 runs on TCP, which delivers bytes in order. When 1 packet is lost, every stream on the connection waits for the retransmit. HTTP/3 (RFC 9114) runs on QUIC (RFC 9000) over UDP:
 
-- QUIC recovers loss per stream, so a lost packet stalls only its own stream
+- QUIC delivers each stream in order on its own, so independent streams avoid TCP's connection-wide ordered-delivery stall. A lost packet stalls each stream that had frames in it, and congestion control stays shared by the connection
 - the transport and TLS 1.3 handshakes are combined into 1 round trip, with 0-RTT on resumption (RFC 9001)
 - a connection ID lets the client keep the connection when its network changes, such as Wi-Fi to cellular
 

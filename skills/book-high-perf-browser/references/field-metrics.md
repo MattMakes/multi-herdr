@@ -4,12 +4,14 @@ Thresholds (web.dev, Core Web Vitals): LCP at most 2.5 s, INP at most 200 ms, CL
 
 ## LCP is poor
 
-Split LCP into parts and fix the largest one:
+Split LCP into its 4 measured subparts, in time order, and fix the largest one:
 
 1. TTFB: slow server or no edge cache. See `transport.md` and `caching.md`.
-2. Discovery delay: the LCP element appears only after CSS or JS runs, for example a background image or a client-rendered hero. Put it in the HTML, or `preload` it.
-3. Render blocking: large CSS or sync scripts in the head. See `render-and-assets.md`.
-4. Download time: the image is too heavy or too large for the screen. Use AVIF or WebP, `srcset`, and `fetchpriority="high"`.
+2. Resource load delay: the LCP resource starts late, for example a background image or a client-rendered hero that only CSS or JS reveals. Put it in the HTML, or `preload` it.
+3. Resource load duration: the image is too heavy or too large for the screen. Use AVIF or WebP, `srcset`, and `fetchpriority="high"`.
+4. Element render delay: the resource has arrived but the element is not yet painted, because of render-blocking CSS or scripts, long main-thread tasks, hydration, or code that keeps the element hidden. See `render-and-assets.md`.
+
+A text LCP element has no resource, so its time after TTFB is all element render delay.
 
 ## INP is poor
 

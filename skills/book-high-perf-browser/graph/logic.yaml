@@ -4,9 +4,10 @@ source_digest: "sha256:ecae433a7708754ce0c3577f962a014c15056b3c8867bf8d3d318f4cb
 kind: reference
 category: web
 intent: >-
-  Find why a web page loads or responds slowly and give ordered fixes: round
-  trips first, then render blocking, then bytes. A full review scores 8 checks
-  out of 10 against the web.dev thresholds. Deep branches are HTTP/3 rollout,
+  Find why a web page loads or responds slowly from its critical path and
+  protocol, and give fixes ordered by measured user impact. A full review
+  scores 8 checks out of 10 against the web.dev thresholds, or gives the range
+  that unknown checks allow. Deep branches are HTTP/3 rollout,
   103 Early Hints, cache headers and service workers, live transports, and
   host TCP tuning, which the skill writes as a plan for a human operator.
 triggers:
@@ -56,41 +57,41 @@ scenes:
     type: REASON
     goal: "Find the cause and order the fixes."
     entry_conditions: ["a speed question arrives"]
-    exit_conditions: ["the fixes are ordered: round trips, then blocking, then bytes"]
+    exit_conditions: ["the fixes are ordered by measured user impact on the critical path"]
     steps:
       - id: load-reference
         when: "the question arrives"
         do: "Pick the area and load the matching reference file."
         check: "the answer uses at least 1 reference file"
         source: {file: SKILL.md, section: [Workflow, Reference files]}
-      - id: count-round-trips
+      - id: find-critical-path
         when: "a reference is loaded"
-        do: "Count the round trips of 1 page view before discussing bytes."
-        check: "the answer names DNS, TCP, TLS and request trips"
+        do: "From a waterfall or trace, identify the protocol of each main connection, new or reused, and what delays the metric: setup, sequential trips, render blocking or bytes."
+        check: "the answer names the protocol and counts setup trips only for new connections"
         needs: [load-reference]
         source: {file: SKILL.md, section: Workflow}
       - id: collect-evidence
-        when: "the trips are counted"
+        when: "the critical path is known"
         do: "Ask for field data, a lab audit, headers or config that the user has not given."
         check: "no missing measurement is filled with a guess"
-        needs: [count-round-trips]
+        needs: [find-critical-path]
         source: {file: SKILL.md, section: [Workflow, When information or features are missing]}
       - id: order-fixes
         when: "the evidence is in"
-        do: "Order fixes by round trips saved, then blocking removed, then bytes saved, with a short example on reserved example hosts."
-        check: "the order holds and every example host is reserved"
+        do: "Order fixes by the time each removes from the critical path of the failing metric, with a short example on reserved example hosts."
+        check: "the order follows the measured impact and every example host is reserved"
         needs: [collect-evidence]
         source: {file: SKILL.md, section: [Workflow, Rules that always apply]}
   - id: full-review
     type: VERIFY
     goal: "Score a site with the 8 checks."
     entry_conditions: ["the user wants a full review"]
-    exit_conditions: ["the answer ends with Score, Failed checks and Fixes"]
+    exit_conditions: ["the answer ends with Score or a score range, Failed checks and Fixes"]
     steps:
       - id: score-site
         when: "the user wants a review or pastes audit results"
-        do: "Apply the first matching score rule to the 8 checks."
-        check: "an unknown check blocks a score unless the known facts decide the band"
+        do: "Apply the first matching score rule to the 8 checks; with unknown checks, report the lowest and highest score they allow and list them. Keep INP unknown without field data and report lab TBT apart."
+        check: "1 exact score appears only when every unknown leaves it the same"
         needs: [collect-evidence]
         optional: true
         report_skip_reason: true
@@ -117,7 +118,7 @@ topics:
   - id: transport
     title: "Latency and handshakes"
     triggers: ["round trips", "TLS 1.3", "0-RTT", "initial congestion window", "preconnect"]
-    summary: "Why latency beats bandwidth, connection setup cost, the first window, resource hints and host tuning."
+    summary: "When latency or bytes bound a page, the setup cost of a new connection, the first window, resource hints and host tuning."
     source: {file: references/transport.md}
   - id: protocols
     title: "HTTP versions"

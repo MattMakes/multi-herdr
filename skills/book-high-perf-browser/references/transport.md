@@ -4,7 +4,9 @@
 
 When a user wants to buy more bandwidth to fix slow pages, explain why that rarely helps. A page load is many small, sequential exchanges. Each one waits a full round trip (RTT). Past a few Mbit/s, extra bandwidth barely changes load time, while each cut of the RTT, or of the number of trips, shortens it in direct proportion.
 
-So aim at trips:
+Check this against the page's own waterfall before you advise. When new connections and sequential requests fill the critical path, aim at trips. When large downloads on a reused connection fill it, the page is bound by bytes, and cutting bytes comes first.
+
+To cut trips:
 
 - reuse and open connections early (`preconnect`, connection reuse, fewer origins)
 - avoid trips entirely with caching (`Cache-Control`, service worker)
@@ -21,7 +23,9 @@ So aim at trips:
 | TLS 1.3 resumption with 0-RTT | 0 extra |
 | HTTP request and first response bytes | 1 |
 
-Example at 100 ms RTT, cold DNS with 1 trip: TLS 1.2 needs 5 trips, about 500 ms, before the first byte, and TLS 1.3 needs 4 trips, about 400 ms.
+A reused connection pays none of these setup trips. HTTP/3 over QUIC combines the transport and TLS 1.3 handshakes into 1 trip (see `protocols.md`).
+
+Example of a new TCP connection at 100 ms RTT, cold DNS with 1 trip: TLS 1.2 needs 5 trips, about 500 ms, before the first byte, and TLS 1.3 needs 4 trips, about 400 ms.
 
 0-RTT early data lets a returning visitor send the request with the first flight. RFC 8446 warns that an attacker can replay early data, so allow it only for requests that are safe and idempotent, such as a GET with no side effects. Never accept a payment, a login or any state change as early data.
 

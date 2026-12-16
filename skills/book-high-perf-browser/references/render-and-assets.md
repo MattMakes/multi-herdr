@@ -17,7 +17,7 @@ What blocks:
 ## Fixes for late first paint
 
 - Inline the CSS for above-the-fold content in the `<head>`.
-- Load the full stylesheet so that it does not block, and apply it when it arrives.
+- Load the full stylesheet so that it does not block: link it with `media="print"`, and switch its `media` to `all` from an external script. A Content Security Policy that blocks inline event handlers still allows that script. When the trace shows the stylesheet costs little, keep a regular stylesheet link instead.
 - Add `defer` to scripts by default. `defer` keeps execution order and runs after parsing.
 - Use `async` only for scripts that depend on nothing and that nothing depends on, such as some analytics.
 - Give stylesheets that apply only sometimes a `media` attribute, such as `print` or a width query. Then they do not block the first render.
@@ -25,14 +25,22 @@ What blocks:
 
 ```html
 <head>
-  <style>/* critical rules for header, hero and first text */</style>
-  <link href="/assets/main.d41c07.css" as="style" rel="preload"
-        onload="this.rel = 'stylesheet'; this.removeAttribute('onload')">
+  <style>header { display: flex; } .hero { min-height: 60vh; }</style>
+  <link id="main-css" href="/assets/main.d41c07.css" media="print" rel="stylesheet">
   <noscript><link href="/assets/main.d41c07.css" type="text/css" rel="stylesheet"></noscript>
   <link media="print" href="/assets/print.b44a10.css" type="text/css" rel="stylesheet">
+  <script src="/assets/apply-css.5c2e81.js" defer></script>
   <script src="/assets/app.91d2f3.js" defer></script>
 </head>
 ```
+
+```js
+const sheet = document.getElementById("main-css");
+if (sheet.sheet) sheet.media = "all";
+else sheet.addEventListener("load", () => { sheet.media = "all"; });
+```
+
+Under a strict Content Security Policy, the inline `<style>` block also needs a hash or a nonce in `style-src`.
 
 ## Fonts
 

@@ -12,17 +12,17 @@ This skill gives advice. It reads what the user shares and writes recommendation
 ## Workflow
 
 1. Find the area of the question. Load the matching reference file from the table below. A full site review uses `references/scorecard.md` plus every file that a failed check points to.
-2. Start from round trips. Before you discuss bytes, count what one page view costs: DNS lookup, TCP handshake, TLS handshake, then the request and response. Most slow pages are slow because of latency per trip, not because the pipe is too thin.
+2. Find the critical path. From a waterfall or trace, identify the protocol of each main connection (HTTP/1.1, 2 or 3, new or reused) and what delays the metric: connection setup, sequential trips, render blocking, or bytes. Count setup trips only for connections that are new.
 3. Collect evidence. When field data, a lab audit, response headers or config are missing, name them in the answer as the facts you need. A fleet worker sends that list to the orchestrator. Prefer real-user numbers over lab numbers.
-4. When the user wants a review or pastes audit results, compute a score from the 8 checks and score bands of `references/scorecard.md`. Never fill a missing measurement with a guess.
-5. Order the fixes. First the fixes that remove round trips, then the fixes that remove render blocking, then the fixes that remove bytes.
+4. When the user wants a review or pastes audit results, compute a score, or the range of scores the unknown checks allow, from the 8 checks and score bands of `references/scorecard.md`. Never fill a missing measurement with a guess.
+5. Order the fixes by measured user impact: the fix that removes the most time from the critical path of the failing metric comes first.
 6. Write the answer. Give a short example (HTML, header, CSS, JS or server config) written for this user's case. Use only reserved example hosts such as `example.com`, `cdn.example.net` or `api.example.org`.
 
 ## Output of a full review
 
 Every full review ends with these 3 parts, in this order:
 
-- `Score: N/10`
+- `Score: N/10`, or `Score: N to M/10` with an `Unknown checks:` line when unknown checks leave a range
 - `Failed checks:` one line for each failed check
 - `Fixes:` one specific remedy per failed check, ordered as in step 5
 
@@ -64,10 +64,9 @@ Changes such as a larger initial congestion window, the BBR congestion control a
 
 ## Rules that always apply
 
-- Advice order: round trips saved, then blocking removed, then bytes saved.
-- Service worker examples never cache a non-GET request, a failed reply, or a reply whose `Cache-Control` has `no-store` or `private`.
+- Advice order: measured user impact on the critical path.
+- Service worker examples store only GET replies of routes listed as public, never a failed or partial reply, never a reply marked `no-store` or `private`, and a `no-cache` reply only under an explicit offline-stale contract. See `references/caching.md`.
 - Examples contain no address of a service that someone else runs. A STUN or TURN server in a WebRTC example is a placeholder that the user fills in.
-- When you name the source, write it as plain text: Ilya Grigorik's book *High Performance Browser Networking*, published 2013 by O'Reilly. Give no link.
 - Do not send the user to another skill by name.
 
 ## Scope
