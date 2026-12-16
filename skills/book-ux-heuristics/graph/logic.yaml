@@ -1,0 +1,168 @@
+schema_version: 1
+skill: book-ux-heuristics
+source_digest: "sha256:pending"
+kind: workflow
+intent: >-
+  Review the usability of a page, a journey or an app from evidence: a quick
+  10-question pass, self-evidence and the trunk test, a full 10-heuristic
+  inspection on request, a deceptive-design check on sign-up, payment,
+  consent and cancellation, and optional accessibility and localization
+  passes. Each problem gets 1 severity from 0 to 4, the score starts at 10
+  with caps for open level 3 and 4 problems, and the report ends with the
+  change list that reaches 10. Rule conflicts and test planning have their
+  own reference files.
+triggers:
+  - phrase: "usability review of a page, a journey or an app"
+    when: "the task asks whether an interface is easy to use"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "users get lost or give up"
+    when: "people fail a task, abandon a form or cannot find their way"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "ethics check of sign-up, payment, consent or cancellation"
+    when: "the journey takes money, data or consent, or makes leaving hard"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "product heads into new languages and markets"
+    when: "the interface will ship in more than 1 language or region"
+    depth: 1
+    source: {file: references/localization.md}
+  - phrase: "2 usability rules disagree"
+    when: "a fix for 1 rule breaks another, such as confirm against undo"
+    depth: 1
+    source: {file: references/rule-conflicts.md, section: Steps}
+  - phrase: "plan usability tests"
+    when: "the task asks how to test with users or what to do first"
+    depth: 1
+    source: {file: references/method.md, section: Order of methods}
+skill_links:
+  - type: composes_with
+    target: book-refactoring-ui
+    when: ["the problem is visual hierarchy or styling, not usability"]
+    reason: "visual polish belongs to book-refactoring-ui."
+  - type: composes_with
+    target: ui-taste
+    when: ["the review must also score how the screen looks"]
+    reason: "ui-taste owns the scored visual critique and the accessibility gates."
+  - type: composes_with
+    target: book-web-typography
+    when: ["the problem is that text is hard to read"]
+    reason: "readability of type belongs to book-web-typography."
+  - type: composes_with
+    target: writing-for-interfaces
+    when: ["a fix rewrites labels, errors or button text"]
+    reason: "writing-for-interfaces writes the new interface copy that a fix asks for."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Have evidence of the interface and know its users."
+    entry_conditions: ["a usability review is asked"]
+    exit_conditions: ["a screenshot, description, markup or running product is at hand, and the users and their task are known"]
+    steps:
+      - id: get-evidence
+        when: "the review starts"
+        do: "Collect a screenshot, a written description, markup or access to the running product; when none is at hand, ask the orchestrator for it and give no score until it arrives."
+        check: "the notes name the evidence, or the question to the orchestrator is sent"
+        source: {file: SKILL.md, section: Before you score}
+      - id: know-users
+        when: "evidence is at hand"
+        do: "Infer who uses the product and what they try to do on this screen, and name each screen or step of the flow that the evidence does not show."
+        check: "the notes state the users, their task and each part not assessed"
+        needs: [get-evidence]
+        source: {file: SKILL.md, section: Before you score}
+  - id: reason
+    type: REASON
+    goal: "Find every usability problem the evidence shows."
+    entry_conditions: ["evidence and users are known"]
+    exit_conditions: ["each problem has a location, a broken rule, a level and a fix"]
+    steps:
+      - id: quick-pass
+        when: "the users are known"
+        do: "Answer the 10 yes or no questions of the quick diagnostic; each no becomes at least 1 problem."
+        check: "all 10 answers are recorded"
+        needs: [know-users]
+        source: {file: references/quick-diagnostic.md}
+      - id: self-evidence
+        when: "the quick pass is done"
+        do: "Look for anything a reader must decode, and run the trunk test on an inner page."
+        check: "the notes hold the self-evidence problems and the trunk test answers"
+        needs: [quick-pass]
+        source: {file: references/self-evidence-and-orientation.md, section: [Self-evidence, Trunk test]}
+      - id: full-inspection
+        when: "only if the task asks for depth"
+        do: "Walk the 10 heuristic checklists."
+        check: "each of the 10 heuristics has a result"
+        needs: [self-evidence]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/nielsen-heuristics.md}
+      - id: deceptive-design
+        when: "only if the flow is sign-up, plan, payment, consent, data-sharing or cancellation"
+        do: "Check each tactic of the deceptive design list and name the honest alternative for each one found."
+        check: "each tactic is checked and the final self-check is answered"
+        needs: [self-evidence]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/deceptive-design.md}
+      - id: accessibility-pass
+        when: "only if the task asks for it or the quick pass shows a barrier"
+        do: "Run the WCAG 2.1 AA baseline."
+        check: "each baseline item is pass, fail or not checked"
+        needs: [quick-pass]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/accessibility.md}
+      - id: localization-pass
+        when: "only if the product targets more than 1 language or market"
+        do: "Run the localization checks."
+        check: "each localization item has a result"
+        needs: [quick-pass]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/localization.md}
+      - id: rate-and-score
+        when: "the checks are done"
+        do: "Give each problem 1 level from 0 to 4, deduct per failed quick-pass question, and apply the caps for open level 3 and 4 problems."
+        check: "each problem has exactly 1 level and the score respects the caps"
+        needs: [self-evidence]
+        source: {file: references/severity-and-score.md, section: [Severity levels, Computing the score]}
+  - id: act
+    type: ACT
+    goal: "Deliver the review."
+    entry_conditions: ["the score is computed"]
+    exit_conditions: ["the report has the score, the worst problems and the path to 10"]
+    steps:
+      - id: write-report
+        when: "the score is computed"
+        do: "Write the score with 1 sentence of why, the level 4 and 3 problems with location, rule, level and fix, the path to 10 with quick wins near the top, then the level 1 and 2 problems; give the ethical limit of each fix that shortens or simplifies."
+        check: "all 3 parts are present in that order"
+        needs: [rate-and-score]
+        source: {file: SKILL.md, section: [Report format, Ethical limit of each fix]}
+  - id: verify
+    type: VERIFY
+    goal: "Check that the score claims no more than the evidence."
+    entry_conditions: ["the report is written"]
+    exit_conditions: ["no 9 or 10 with an open level 3 or 4 problem, and every part not assessed is named"]
+    steps:
+      - id: check-caps
+        when: "the report is written"
+        do: "Compare the score with the open problems and the parts not assessed."
+        check: "the score is 5 or lower with an open level 4, 8 or lower with an open level 3, and each part not assessed is named"
+        needs: [write-report]
+        source: {file: SKILL.md, section: Score (summary)}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand over the long record when it is wanted."
+    entry_conditions: ["the report is verified"]
+    exit_conditions: ["the inspection record is written, or the task did not ask for it"]
+    steps:
+      - id: inspection-record
+        when: "only if the task asks for the full record"
+        do: "Fill the inspection record template."
+        check: "every section of the template is filled"
+        needs: [check-caps]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/inspection-record.md}
+findings: []

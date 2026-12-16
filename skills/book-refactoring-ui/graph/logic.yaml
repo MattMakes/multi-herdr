@@ -1,0 +1,98 @@
+schema_version: 1
+skill: book-refactoring-ui
+source_digest: "sha256:pending"
+kind: reference
+intent: >-
+  Add the methods of a visual design book for developers to a ui-taste build
+  or review: grayscale-first hierarchy, 3 hierarchy checks with a fix each,
+  emphasis levers and button tiers, composition, empty states, form layout,
+  truncation, dialogs, menus, breadcrumbs and tabs, chart and table rules,
+  dashboards, and the token layers and switch of a light and dark theme.
+  ui-taste keeps the scales, contrast, shadows, states, motion and the scored
+  review.
+triggers:
+  - phrase: "screen looks amateur, flat or cluttered"
+    when: "the cause is weak hierarchy or emphasis, not a missing token"
+    depth: 0
+    source: {file: SKILL.md, section: Core method}
+  - phrase: "style buttons, empty states, dialogs, menus, tables or charts"
+    when: "the task builds 1 of these components on a web screen"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan a dashboard or a light and dark theme switch"
+    when: "the task lays out metrics or adds a second color theme"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "blur test, grayscale test, quiet labels"
+    when: "a review must find why the main element does not stand out"
+    depth: 1
+    source: {file: SKILL.md, section: Hierarchy checks}
+  - phrase: "button tiers and emphasis levers"
+    when: "several actions or values compete for attention"
+    depth: 1
+    source: {file: references/components.md, section: Emphasis}
+  - phrase: "pick a chart for the data"
+    when: "the task shows numbers as a chart, a table or big figures"
+    depth: 1
+    source: {file: references/data-display.md, section: Pick the form}
+  - phrase: "keyboard focus in a dialog or after a delete"
+    when: "the task moves focus when a dialog opens, an error shows or an item goes away"
+    depth: 1
+    source: {file: references/accessibility.md, section: Focus handling}
+  - phrase: "theme switch with a stored choice"
+    when: "the task adds a light, dark or follow-system switch"
+    depth: 1
+    source: {file: references/dark-theme.md, section: Switching themes}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["a web screen is built or reviewed"]
+    reason: "ui-taste owns tokens, scales, contrast, states, motion and the scored review; this skill adds hierarchy checks and component rules."
+  - type: composes_with
+    target: book-web-typography
+    when: ["the question is about type choice, pairing or font loading"]
+    reason: "type choice and font delivery belong to book-web-typography."
+  - type: composes_with
+    target: book-ux-heuristics
+    when: ["the question is whether people can use the screen, not how it looks"]
+    reason: "usability reviews belong to book-ux-heuristics."
+  - type: composes_with
+    target: design-system
+    when: ["the theme switch needs token layers in a design system"]
+    reason: "design-system builds the token set that the theme layers point at."
+  - type: composes_with
+    target: web-platform-guides
+    when: ["the task builds a dialog, a menu, tabs or a theme switch in the browser"]
+    reason: "the platform guides give the native element and API for each component."
+topics:
+  - id: hierarchy-checks
+    title: "Hierarchy checks"
+    triggers: ["blur test", "grayscale test", "labels as loud as values", "main element does not stand out"]
+    summary: "3 pass or fail checks for hierarchy, each with a fix, run inside a ui-taste review or alone."
+    source: {file: SKILL.md, section: [Core method, Hierarchy checks]}
+  - id: components
+    title: "Components and composition"
+    triggers: ["button tiers", "empty state", "dialog width", "truncate text", "avatar fallback", "form layout", "nested corner radius"]
+    summary: "Emphasis levers, button tiers, images and avatars, alignment, nested radius, empty states, form layout, truncation, dialogs, menus, breadcrumbs and tabs."
+    source: {file: references/components.md}
+  - id: accessibility
+    title: "Accessibility beyond the ui-taste gates"
+    triggers: ["skip link", "focus trap in a dialog", "roving tabindex", "manual accessibility test"]
+    summary: "Markup rules, keyboard keys, focus handling and manual test passes."
+    source: {file: references/accessibility.md}
+  - id: data-display
+    title: "Charts, tables and dashboards"
+    triggers: ["which chart", "bar chart rules", "numeric table alignment", "dashboard layout"]
+    summary: "Chart choice by data shape, chart rules, table rules and a 3-row dashboard layout."
+    source: {file: references/data-display.md}
+  - id: dark-theme
+    title: "Theme switch and dark theme review"
+    triggers: ["light and dark theme", "token layers", "prefers-color-scheme", "dark theme review"]
+    summary: "3 token layers, how the stored choice and the system setting pick the theme, and a dark theme checklist."
+    source: {file: references/dark-theme.md}
+  - id: diagnosis
+    title: "Symptom to fix"
+    triggers: ["looks amateur", "looks flat", "colors clash", "buttons feel weak"]
+    summary: "A table from a reported symptom to its cause and fix, and the book by title and author."
+    source: {file: references/diagnosis-and-reading.md}
+findings: []
