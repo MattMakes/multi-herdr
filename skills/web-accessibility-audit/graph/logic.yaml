@@ -133,8 +133,8 @@ scenes:
         source: {file: SKILL.md, section: "6. Verify"}
       - id: final-pass
         when: "the checks are done"
-        do: "Search the scope for each pattern of the final-pass list and add new hits."
-        check: "each pattern of the list was searched"
+        do: "Search the scope for each pattern of the final-pass list; confirm each new hit, classify it by step 4 and rate it by step 5."
+        check: "each pattern of the list was searched and each new hit is a rated finding, a recommendation or dismissed"
         needs: [verify-checks]
         source: {file: SKILL.md, section: "7. Final pass"}
   - id: report

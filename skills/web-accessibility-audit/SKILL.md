@@ -84,9 +84,10 @@ Always rate these `HIGH`:
 - a control with no accessible name
 - keyboard focus with no visible indicator
 - something that only a mouse can do
-- movement that keeps playing although the visitor set the reduce-motion preference
 - anything cut off or unreachable in a 320 CSS px viewport (1.4.10), or with text enlarged to 200% (1.4.4)
 - meaning carried by color alone
+
+Motion that ignores the reduce-motion preference is a finding only under the criterion it fails, such as 2.2.2 for movement over 5 seconds with no pause control, or when it stops a real task. Rate it by the rules above. Otherwise it is a recommendation.
 
 ### 6. Verify
 
@@ -111,7 +112,7 @@ Anything you could not run stays `Not verified`. Never guess a result.
 
 ### 7. Final pass
 
-Before you finish, search the code once more for each pattern in the final-pass list of `references/review-rules.md`. Add any new hit to the findings.
+Before you finish, search the code once more for each pattern in the final-pass list of `references/review-rules.md`. Confirm each new hit in the code, then test it against step 4 and rate it by step 5. Add it as a finding or a recommendation.
 
 ### 8. Write the report
 
