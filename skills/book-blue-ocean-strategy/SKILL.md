@@ -55,9 +55,13 @@ Answer each check yes or no:
 
 Turn the results into a whole number from 0 to 10:
 
+The score judges the design only. Beside it, report commercial readiness: which
+gates passed, failed or were not run. A high score with a failed or unrun gate
+is not ready to launch.
+
 | Checks passed | Score | Typical picture |
 |---|---|---|
-| 5 | 9 or 10 | A clear new curve that pays for itself |
+| 5 | 9 or 10 | A clear new curve on paper |
 | 4 | 7 or 8 | Strong, with one weak area |
 | 2 or 3 | 5 or 6 | Better on the old factors, but no cost cut or no big value jump |
 | 0 or 1 | 3 or lower | The curve follows the rivals |
@@ -84,12 +88,13 @@ fix each one.
 
 ## Output shape for a full review
 
-1. Score out of 10, with the failed checks.
+1. Design score out of 10, with the failed checks, and commercial readiness.
 2. Canvas table: factors as rows, one column per player plus the proposed
-   offer, ratings 1 to 5, and the pattern name.
+   offer, ratings 0 to 6, and the pattern name.
 3. Four actions grid: each factor in one quadrant, with its cost or value
    effect and a balance note.
-4. Non-buyers: 3 tiers, the barrier of each, the shared barrier, and an offer.
+4. Non-buyers: 3 tiers, the barrier of each, the shared barrier or "none", and
+   an offer.
 5. Gates: result of each gate up to the first failure, with a rework note.
 6. Next moves: a short list.
 

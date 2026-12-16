@@ -7,10 +7,12 @@
    is a rule of thumb with no source.
    Include stated factors (price, range, speed) and unstated ones
    (status, comfort, trust).
-3. Rate every player on every factor from 1 to 5:
+3. Rate every player on every factor from 0 to 6:
+   - 0: the factor is absent
    - 1: the least the market offers
    - 3: typical for the market
-   - 5: the best in the market
+   - 5: the best in the market today
+   - 6: above the best in the market today
    Rate from the buyer's view. Ignore what a firm says about itself.
 4. Add a column for the proposed offer.
 5. Show a plain text table:
@@ -48,12 +50,13 @@ Put each factor in exactly one quadrant and write its effect next to it.
 
 ## Balance check
 
-- Count eliminate plus reduce. Count raise plus create. If the first count
-  is lower, warn the user: the grid only adds cost. Ask for more factors
-  to remove or lower.
-  Example: 1 eliminated, 0 reduced, 3 raised, 2 created. One cut cannot pay
-  for five additions.
-- The money saved in eliminate and reduce must cover raise and create.
+- Estimate the money saved by each eliminate and reduce and the money added
+  by each raise and create, from evidence and on the same cost basis (per
+  unit or per period).
+- The savings must cover the additions. If they do not, warn the user and ask
+  for more savings or fewer additions. Do not judge by the number of factors.
+  Example: one cut that saves 100 dollars per unit funds five additions that
+  cost 5 dollars each.
 - For each cut, ask the user: remove it completely, or keep a lower level?
   The saving is different.
 

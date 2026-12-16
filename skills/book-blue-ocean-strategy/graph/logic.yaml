@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-blue-ocean-strategy
-source_digest: "sha256:48f10839e3248535f2f98ce5238b4fe0f163ef4c1d0fd67f0f31d8c74900e9c8"
+source_digest: "sha256:5ad7af75e552a42f65d55aa177812121cc301f1842988982111057133be62c8a"
 kind: procedure
 category: product
 intent: >-
@@ -85,7 +85,7 @@ scenes:
     steps:
       - id: build-canvas
         when: "the request needs a canvas or a full review"
-        do: "List the buying factors, rate every player and the proposed offer from 1 to 5, and name the pattern."
+        do: "List the buying factors, rate every player and the proposed offer from 0 to 6, and name the pattern."
         check: "every factor has a rating for every player and the pattern is named"
         optional: true
         report_skip_reason: true
@@ -93,14 +93,14 @@ scenes:
       - id: four-actions
         when: "the request needs a grid or a full review"
         do: "Put each factor in eliminate, reduce, raise or create, check the balance, flag cuts tied to safety, accessibility or law, and give each created factor a reason."
-        check: "the cuts fund the additions and no created factor rests only on what rivals do"
+        check: "evidenced savings cover the added cost on the same basis and no created factor rests only on what rivals do"
         optional: true
         report_skip_reason: true
         source: {file: references/canvas-and-grid.md, section: [The four actions grid, Balance check, Cuts that need care, Justify each created factor]}
       - id: search-wider
         when: "the request needs new demand or a full review"
-        do: "Walk the six paths and sort non-buyers into 3 tiers with their shared barrier and an offer that removes it."
-        check: "each path has 1 opportunity and the shared barrier is named"
+        do: "Walk the six paths and sort non-buyers into 3 tiers with their shared barrier, or none, and an offer for it or for 1 tier."
+        check: "each path has 1 opportunity and the answer names the shared barrier or the 1 tier to test"
         optional: true
         report_skip_reason: true
         source: {file: references/discovery.md}
@@ -113,14 +113,14 @@ scenes:
       - id: run-gates
         when: "the request needs validation or a full review"
         do: "Run value, price, cost and adoption in that order and stop at the first gate that fails."
-        check: "no later gate is assessed after a failure and the price is never built from cost"
+        check: "no later gate is assessed after a failure, the price has buyer evidence, a new charging model re-runs the price gate and no material barrier is unknown"
         optional: true
         report_skip_reason: true
         source: {file: references/validation-gates.md}
       - id: score
         when: "the request needs a score or a full review"
         do: "Answer the 5 checks yes or no and turn them into a whole number from 0 to 10."
-        check: "the score is a whole number and every failed check is named"
+        check: "the score is a whole number labelled as design only, with every failed check and the gate status named"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: The 5 checks and the score}

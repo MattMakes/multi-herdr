@@ -37,6 +37,10 @@ The gate passes when the offer closes those gaps with a clear leap.
      expensive assets or high switching costs
    - toward the bottom when rivals can copy it easily
 
+The band only places the price. The gate passes only with evidence that most
+target buyers can and will pay it, for example pre-orders, a paid pilot or a
+willingness-to-pay test. Without that evidence the gate is not passed.
+
 Example: a robot lawn mower with a clear value jump costs 4 times a season
 of lawn service. The value gate passes. The price gate fails: the price is above what most
 buyers accept. Stop. Do not assess cost or adoption. Propose renting the
@@ -56,10 +60,13 @@ more of:
 
 Do not raise the price. Do not accept "costs fall later with scale".
 
+A new way to charge can change what the buyer pays. Recompute revenue and cost
+on the new terms and go back to the price gate.
+
 Example: a 60 dollar monthly price with a 25% margin gives a target of
 45 dollars (60 - 15). An expected cost of 52 dollars leaves 7 dollars to
 remove. Propose
-cuts, a partner or a new charging model. Keep the price at 60.
+cuts, a partner or a new charging model. A new model goes back to gate 2.
 
 ## Gate 4: adoption
 
@@ -72,6 +79,16 @@ worry and a way to ease it:
 | Business partners | Show shared gains, run a hands-on demo |
 | The public | Explain the change, show it working |
 | Regulators | Talk to them early |
+
+A barrier is material when it can stop or delay the rollout. Judge each
+material barrier:
+
+- pass: evidence shows the mitigation works
+- fail: evidence shows it does not work
+- unknown: no evidence yet
+
+The gate passes only when every material barrier passes. A fail or an unknown
+blocks progression; say what evidence or change is needed.
 
 Use a fair process: involve people, explain the reasons, and set clear
 expectations. Reject a plan that pushes the change onto the people who

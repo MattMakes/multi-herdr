@@ -27,8 +27,10 @@ Sort people who do not buy by how far they are from the market:
 Then:
 
 1. Name the barrier for each tier.
-2. Find what the tiers have in common.
-3. Propose an offer that removes the common barrier.
+2. Find what the tiers have in common. They may share no barrier.
+3. Propose an offer that removes the common barrier. If there is none, pick
+   the tier with the best evidence of demand, say the opportunity is narrower,
+   and test it with that tier.
 
 Example: a climbing gym asks why few people join.
 
