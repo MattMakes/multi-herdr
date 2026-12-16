@@ -1,0 +1,136 @@
+schema_version: 1
+skill: wf-create-website
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+intent: >-
+  Guide a user from an empty project to a launch-ready promotional site or
+  landing page in 10 fixed stages: audience, message, memorable copy, visual
+  direction, typography, design system, usability, conversion, an optional
+  lead quiz and a launch review gate that can be postponed but never skipped.
+  Each draft is approved before it lands in docs/, progress lives in
+  docs/CREATE-WEBSITE-PLAN.md, every proof claim must be real, and an
+  orchestrator can plan the same journey as fleet tickets with horch workflow
+  plan.
+triggers:
+  - phrase: "plan a new marketing website or landing page"
+    when: "someone wants a stage-by-stage path from an empty project to a launch-ready promotional site"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continue the website plan"
+    when: "docs/CREATE-WEBSITE-PLAN.md exists in the project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan a new website as fleet tickets"
+    when: "an orchestrator splits the website journey into worker tickets"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "objection table and real proof"
+    when: "the journey reaches the conversion stage"
+    depth: 1
+    source: {file: references/stages.md, section: 8. Conversion}
+  - phrase: "launch review gate"
+    when: "the site is about to launch"
+    depth: 1
+    source: {file: references/stages.md, section: 10. Launch review (gate)}
+  - phrase: "pricing page persuasion audit or form flow review"
+    when: "the site has a pricing or signup page, slow pages or confusing forms"
+    depth: 2
+    source: {file: references/stages.md, section: Optional stages}
+skill_links:
+  - type: composes_with
+    target: brand-identity
+    class: informational
+    when: ["the audience and positioning stage needs a brand direction"]
+    reason: "Phase 01 of references/workflow.md names brand-identity."
+  - type: composes_with
+    target: landing-page
+    class: informational
+    when: ["the message, copy or conversion stage builds page copy"]
+    reason: "Phases 02, 03 and 08 name landing-page for the page build."
+  - type: composes_with
+    target: art-direction
+    class: informational
+    when: ["the visual direction stage needs an aesthetic family"]
+    reason: "Phase 04 names art-direction for the visual direction contract."
+  - type: composes_with
+    target: ui-taste
+    class: informational
+    when: ["the visual direction stage needs a taste check"]
+    reason: "Phase 04 names ui-taste with art-direction."
+  - type: composes_with
+    target: design-system
+    class: informational
+    when: ["the design system stage defines tokens and components"]
+    reason: "Phase 06 names design-system for the UI kit."
+  - type: similar_to
+    target: wf-create-app
+    reason: "both guide a new product from an empty project in 10 gated stages; wf-create-app builds the application, wf-create-website builds its promotional site."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resume the plan or collect the intake."
+    entry_conditions: ["a user asks to start or continue a new website"]
+    exit_conditions: ["a status is given, or the plan file exists with an approved stage plan"]
+    steps:
+      - id: read-state
+        when: "the skill starts"
+        do: "Open docs/CREATE-WEBSITE-PLAN.md and every stage document that exists, and check the stage table against the status rules in references/documents.md."
+        check: "a status of 3 to 5 lines is given when the plan exists, or the journey moves to intake"
+        source: {file: SKILL.md, section: "Step 0: read the current state"}
+      - id: intake
+        when: "no plan file exists"
+        do: "Ask the 7 intake questions, propose a stage plan, create the plan file from its skeleton and get the plan approved."
+        check: "the plan file exists with 10 stages and the user approved the stage plan"
+        needs: [read-state]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "When no plan file exists: intake"}
+  - id: stage-loop
+    type: ACT
+    goal: "Run 1 stage from its method and write its documents after approval."
+    entry_conditions: ["the user opens a stage"]
+    exit_conditions: ["the stage files exist and its plan row says done, or the stage is deferred, skipped or awaiting evidence"]
+    steps:
+      - id: open-stage
+        when: "the user opens a stage"
+        do: "State the aim, the decision, the document and the effort, and offer go ahead, skip or postpone; refuse a skip of stage 10."
+        check: "the plan row status is set from the reply"
+        needs: [read-state]
+        source: {file: SKILL.md, section: Stage loop}
+      - id: stage-work
+        when: "the user says go ahead"
+        do: "Follow the stage method, give concrete options with a recommendation at each decision, and log each decision with its reason and date."
+        check: "every decision of the stage is in the decision log"
+        needs: [open-stage]
+        source: {file: references/stages.md, section: Stage methods}
+      - id: write-documents
+        when: "the user approves the full draft"
+        do: "Write only the sections the stage owns, then mark the stage done with the date, the decisions and the next actions."
+        check: "sections of other stages and hand-written sections are unchanged"
+        needs: [stage-work]
+        source: {file: SKILL.md, section: Write rules}
+  - id: verify
+    type: VERIFY
+    goal: "Hold the guard rails."
+    entry_conditions: ["a stage draft or a written document exists"]
+    exit_conditions: ["no invented proof, no missing consent notice and no out-of-order design work without confirmation"]
+    steps:
+      - id: guard-rails
+        when: "a draft is ready"
+        do: "Check order, truth, consent and naming against the guard rails before the draft is shown."
+        check: "every proof claim is real and every email field has a consent notice and a privacy policy link"
+        needs: [stage-work]
+        source: {file: SKILL.md, section: Guard rails}
+  - id: finalize
+    type: FINALIZE
+    goal: "Close the journey against the exit list."
+    entry_conditions: ["every stage is done or skipped with a reason"]
+    exit_conditions: ["the exit list is checked and next actions sit in their documents"]
+    steps:
+      - id: close-journey
+        when: "every stage is done or skipped with a reason"
+        do: "Walk the exit list item by item, move open next actions into their documents, and describe the follow-up work in prose."
+        check: "each exit item is checked or reported as open"
+        needs: [write-documents, guard-rails]
+        source: {file: SKILL.md, section: Close the journey}
+findings: []
