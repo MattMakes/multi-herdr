@@ -20,7 +20,7 @@ Rules:
 | click-generic | 2.1.1 | a click handler on a generic element (div, span, li and similar) with no role |
 | role-no-keys | 2.1.1 | an interactive role on a non-native element with no key handler |
 | tabindex-positive | 2.4.3 | a tabindex above 0 |
-| submit-disabled | 3.3.1 | a submit control with a bound (conditional) disabled attribute |
+| submit-disabled | 3.3.1 | review cue: a submit control with a bound (conditional) disabled attribute, in a file where no field links an error message through aria-describedby or aria-errormessage |
 | live-region-with-text | 4.1.3 | a live region that is rendered conditionally and holds text when it appears |
 | assertive-success | 4.1.3 | an alert or assertive region whose text reads as a success message |
 | img-no-alt | 1.1.1 | an img element with no alt attribute |
@@ -76,7 +76,7 @@ RULES = {
     "click-generic": ("2.1.1", "<{name}> has a click handler; use a native button for an action or a link for navigation"),
     "role-no-keys": ("2.1.1", "role=\"{role}\" on <{name}> has no key handler for Enter and Space"),
     "tabindex-positive": ("2.4.3", "tabindex=\"{value}\" changes the focus order; use 0 or -1"),
-    "submit-disabled": ("3.3.1", "the submit button is switched off by a condition; leave it active and check the fields when the form is sent"),
+    "submit-disabled": ("3.3.1", "review cue: the submit button is switched off by a condition and no field links an error message; report a finding only if a detected error has no text"),
     "live-region-with-text": ("4.1.3", "the live region appears together with its text; render it empty first, then change its text"),
     "assertive-success": ("4.1.3", "a success message uses an assertive announcement; use a polite status region"),
     "img-no-alt": ("1.1.1", "<img> has no alt attribute; use alt=\"\" for decoration"),
@@ -400,6 +400,8 @@ class FileCheck:
         self.label_for = set()
         self.unlabeled = []
         self.has_move_control = False
+        self.disabled_submits = []
+        self.links_error_text = False
 
     def line(self, pos):
         return bisect.bisect_left(self.newlines, pos) + 1
@@ -413,6 +415,7 @@ class FileCheck:
             for event, payload in tokenize(self.text, self.kind == "markup"):
                 getattr(self, "on_" + event)(payload)
             self.check_references()
+            self.check_submits()
             self.check_drag()
         self.check_outline()
         return sorted(self.hits)
@@ -489,13 +492,15 @@ class FileCheck:
         if name == "meta" and tag.value("name") == "viewport":
             self.check_viewport(tag)
         if self.is_submit(tag) and "disabled" in tag.bound:
-            self.hit(tag.start, "submit-disabled")
+            self.disabled_submits.append(tag)
         if name in CONTROLS and self.is_disabled(tag) and self.has_tooltip(tag):
             self.hit(tag.start, "tooltip-on-disabled", name=name)
         if self.focusable(tag) and self.hidden_from_assistive_tech(tag):
             self.hit(tag.start, "hidden-focusable", name=name)
         if name in FIELDS:
             self.check_label(tag)
+            if "aria-describedby" in tag.attrs or "aria-errormessage" in tag.attrs:
+                self.links_error_text = True
 
     def check_tabindex(self, tag):
         value = (tag.literal("tabindex") or "").strip()
@@ -601,6 +606,12 @@ class FileCheck:
                 continue
             self.hit(tag.start, "input-no-label", name=tag.lname)
 
+    def check_submits(self):
+        if self.links_error_text:
+            return
+        for tag in self.disabled_submits:
+            self.hit(tag.start, "submit-disabled")
+
     def check_drag(self):
         match = DRAG.search(self.text)
         if match and not self.has_move_control:
@@ -685,6 +696,17 @@ class CheckerTest(unittest.TestCase):
             "</form>\n"
         )
         self.assertEqual([("submit-disabled", "3.3.1")], self.rules("signup.jsx", source))
+
+    def test_submit_disabled_with_linked_error_text_passes(self):
+        source = (
+            "<form onSubmit={submit} noValidate>\n"
+            "  <label htmlFor=\"email\">Email</label>\n"
+            "  <input id=\"email\" type=\"email\" aria-invalid={!valid} aria-describedby=\"email-error\" />\n"
+            "  <p id=\"email-error\">{valid ? \"\" : \"Enter an email address like name@example.com\"}</p>\n"
+            "  <button type=\"submit\" disabled={!valid}>Join</button>\n"
+            "</form>\n"
+        )
+        self.assertEqual([], self.rules("signup.jsx", source))
 
     def test_clean_settings_page_exits_zero(self):
         source = (

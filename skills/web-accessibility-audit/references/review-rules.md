@@ -61,7 +61,7 @@ Applies to tabs, menu buttons, menus, comboboxes, listboxes, dialogs and accordi
 
 Validation and submit:
 
-- Keep the submit button enabled. Validate when the user submits. A button that stays disabled until the form is valid is a finding (3.3.1), because the user gets no reason.
+- A submit button that stays disabled until the form is valid is a review cue, not a finding by itself. Check whether each error the form detects is identified and described in text (3.3.1). Report a finding only when a detected error has no text. Otherwise recommend an enabled button that validates on submit, since a disabled button gives no reason and takes no focus.
 - Trim values before validating.
 - Mark each failing field with `aria-invalid="true"` and connect it to an inline message with `aria-describedby` or `aria-errormessage` (3.3.1).
 - When submission fails, send focus to the earliest field with an error.
@@ -148,7 +148,7 @@ Search the scope for each of these before you finish. The local checker covers e
 | click handler on a generic element | 2.1.1 | `click-generic` |
 | custom button or tab role with no key handler | 2.1.1 | `role-no-keys` |
 | `tabindex` above 0 | 2.4.3 | `tabindex-positive` |
-| submit disabled until the form is valid | 3.3.1 | `submit-disabled` |
+| submit disabled until the form is valid (cue: check that detected errors have text) | 3.3.1 | `submit-disabled` |
 | status region created at the same time as its text | 4.1.3 | `live-region-with-text` |
 | success message announced assertively | 4.1.3 | `assertive-success` |
 | `img` with no `alt` attribute | 1.1.1 | `img-no-alt` |

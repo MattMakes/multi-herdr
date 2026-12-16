@@ -55,7 +55,8 @@ Add this sentence: "Source review and a static scan do not establish WCAG confor
 | Case | Expected result |
 |---|---|
 | Notice panel whose X glyph button carries no label | 1 `HIGH` row citing 4.1.2: give the button a label like "Dismiss notification" and set `aria-hidden` on the glyph. Verdict `Block`. |
-| Newsletter Join button disabled until the email is valid, error shown only as a red border | 1 finding: enable the button and validate on submit. 1 `HIGH` row under 1.4.1 and 3.3.1: inline message linked to the field, focus the first invalid field. |
+| Newsletter Join button disabled until the email is valid, error shown only as a red border | 1 `HIGH` row under 1.4.1 and 3.3.1: the detected error has no text. Fix: an inline message linked to the field, focus on the first invalid field. Recommend, without a severity, an enabled button that validates on submit. |
+| Join button disabled until the email is valid, with a visible error message linked to the field | No finding from the disabled button, because the error is described in text. Recommend, without a severity, an enabled button that validates on submit. |
 | Plain settings page: labelled fields, a focus ring, no animation, and no browser tool at hand | "No actionable accessibility findings.", the source checks listed, each rendered check `Not verified`, no conformance claim. |
 | Kanban cards that change column by dragging alone | Finding under 2.5.7: give every card a "Move to" menu, and let keyboard users make that move too. |
 | Toolbar icons 20 px square, with 6 px between them | Passes AA because 2.5.8 lets enough spacing stand in for size. Suggest, without a severity, growing them toward the 44 CSS px of 2.5.5 (AAA) if the layout allows. |
