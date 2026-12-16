@@ -51,6 +51,7 @@ impl Draft {
             range: self.range,
             quote: self.quote.clone(),
             text,
+            step: None,
         })
     }
 

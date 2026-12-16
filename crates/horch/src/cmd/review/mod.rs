@@ -104,6 +104,9 @@ impl Review {
                 blob_sha: blob_sha(&self.content),
                 decision,
                 notes: notes.clone(),
+                verdict: None,
+                directions: Vec::new(),
+                steps_read: Vec::new(),
             });
             match write_notes(&self.root.join(&path), &text) {
                 Ok(true) => return Ok((round, path)),
