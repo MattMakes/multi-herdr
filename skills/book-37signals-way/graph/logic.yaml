@@ -65,7 +65,7 @@ scenes:
     type: PREPARE
     goal: "Confirm the request belongs to the method and get the facts."
     entry_conditions: ["a product planning, scope or copy request"]
-    exit_conditions: ["the request type is known", "the facts needed to answer are known"]
+    exit_conditions: ["the request type is known", "the facts needed to answer are known or marked unknown"]
     steps:
       - id: check-scope
         when: "always"
@@ -75,13 +75,13 @@ scenes:
       - id: pick-reference
         when: "the request belongs to the method"
         do: "Match the request to a row of the workflow table and open that reference."
-        check: "exactly the matching reference is open"
+        check: "the reference or SKILL.md section of the matching row is open"
         needs: [check-scope]
         source: {file: SKILL.md, section: Workflow}
       - id: get-facts
-        when: "headcount, the time limit or how work gets picked is missing"
-        do: "Ask for the missing facts before any grade; in a fleet, ask the orchestrator."
-        check: "no grade is given on a guess"
+        when: "a fact the answer needs, such as a graded trait, is missing"
+        do: "Ask for the missing facts; in a fleet, ask the orchestrator. Mark an unanswered one unknown."
+        check: "no grade is given while an unknown trait could move its band"
         needs: [pick-reference]
         optional: true
         report_skip_reason: false
@@ -95,7 +95,7 @@ scenes:
       - id: answer
         when: "always"
         do: "Produce the answer shape of the reference: a grade with fixes, a pitch, a flow sketch, a cycle plan, an audit table, rewritten copy, or a yes/no check list."
-        check: "the answer follows the reference's shape"
+        check: "the answer follows the reference's shape, and a grade is withheld when missing traits could move it"
         needs: [pick-reference]
         source: {file: SKILL.md, section: Workflow}
   - id: verify
@@ -106,7 +106,7 @@ scenes:
     steps:
       - id: check-limits
         when: "always"
-        do: "Check that only 2 appetites appear, the end date stays fixed, pitches with open rabbit holes are held back, teams stay at 3 or fewer, and no-gos are concrete."
+        do: "Check that only 2 appetites appear, the end date stays fixed apart from a few days for known small tasks or an outside delay, pitches with open rabbit holes are held back, teams stay at 3 or fewer, and no-gos are concrete."
         check: "every hard limit holds"
         needs: [answer]
         source: {file: SKILL.md, section: Hard limits}

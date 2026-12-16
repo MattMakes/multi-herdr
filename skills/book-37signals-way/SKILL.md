@@ -19,7 +19,7 @@ Stay out of a request that only wants speed, fewer meetings or a small team in g
 
 1. Time is fixed first. Scope bends to fit it.
 2. Before any team starts, a senior person shapes the work into a short written pitch.
-3. A few senior people bet on a handful of pitches for 1 cycle. Everything else is declined and not stored.
+3. A few senior people bet on a handful of pitches for 1 cycle. Everything else is declined and not stored. Tracked obligations are not bets and stay tracked.
 4. A team of a designer plus 1 to 2 programmers, with no manager, builds 1 pitch in 1 cycle and cuts scope to land on the date.
 5. Less product is better product: fewer features, firm defaults, plain words.
 
@@ -38,6 +38,7 @@ Stay out of a request that only wants speed, fewer meetings or a small team in g
 | Which features or settings to keep, answer a feature request | `references/cutting-and-defaults.md` |
 | Button, label, empty screen, error or confirmation text, screen layout | `references/interface-text-and-layout.md` |
 | "Show me an example" | `references/cases.md` |
+| Reading request or another method | Books and other methods, below |
 
 ## Grade scale (summary)
 
@@ -53,7 +54,7 @@ Give 1 whole number from 0 to 10, then the list of changes that would make it a 
 
 - Only 2 appetites exist: a small batch (1 to 2 weeks, 1 or 2 people) or a big batch (a 6-week cycle, 2 or 3 people). Work that sits between them needs more shaping. Never invent a third size.
 - Set an appetite at what the problem is worth to the business. Never shrink it on purpose to squeeze a team.
-- The cycle end date does not move. Scope moves.
+- The cycle end date does not move. Scope moves. Unfinished work stops, unless only known small tasks remain or an outside party caused the delay; then a few days.
 - If a team keeps working late to make the date, the fault is in the shaping, not in the team.
 - Hold back any pitch that still carries an open risk of runaway scope. It goes to the betting table only after that risk is handled.
 - A pitch that needs more than 3 people is too big. Split it into independent parts that each fit 1 cycle.

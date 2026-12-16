@@ -16,6 +16,8 @@ Sort each feature on 2 axes:
 | Marginal | expensive | Remove. |
 | Legacy leftover | any | Remove. |
 
+A "Remove" stands only when no user segment needs the feature for an essential task (accessibility included), no law or contract requires it, and its users and data have a migration path. Otherwise keep or simplify it.
+
 Give the result as a table with 1 row for each feature: feature, use, upkeep, decision (keep, simplify or remove), and 1 line of reason.
 
 If a feature exists only to patch a problem that another feature creates, fix the other feature and drop the patch.

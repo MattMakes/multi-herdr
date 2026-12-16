@@ -2,11 +2,7 @@
 
 ## Before you grade
 
-You need 3 facts. If any is missing, ask for it and give no number yet:
-
-1. How many people work on one piece of work.
-2. What time limit the work has, if any.
-3. How the team decides what to work on next.
+The grade rests on these traits: team size, time limit and cooldown, how work is chosen, shaping, backlog, defaults and settings, interface copy. Ask for each one you do not have. If the user cannot answer, mark it unknown. Give no number while an unknown trait could move the grade to another band.
 
 ## Grade bands
 
@@ -24,7 +20,7 @@ Give 1 whole number. Pick the band that fits most of the evidence, then move up 
 
 After the number, list each change that the plan needs, in the order to do them. Pick from this list and make each item specific to the user's facts:
 
-- Delete the shared backlog. Senior people keep private notes if they want.
+- Archive the shared backlog of optional ideas. Keep promised work, security issues and required records tracked.
 - Replace the long roadmap with a bet on 1 cycle at a time.
 - Set an appetite for each piece of work instead of an estimate.
 - Shape each piece into a pitch before any team sees it.
@@ -37,9 +33,9 @@ After the number, list each change that the plan needs, in the order to do them.
 
 ## Worked grade (scenario: heavy process)
 
-Input: a 14-person team, 2-week sprints, daily stand-ups, story points, a 600-item backlog and an 18-month roadmap.
+Input: a 14-person team, 2-week sprints, daily stand-ups, story points, a 600-item backlog, an 18-month roadmap and no written pitches.
 
-Grade: 2 out of 10. Every marker of the lowest band is present, and nothing is shaped.
+Grade: 2 out of 10. The process matches the lowest bands. Defaults and copy are unknown, and neither would lift it out of them.
 
 Path to 10:
 
@@ -58,7 +54,7 @@ Ask these yes/no questions. For each "no", give the matching fix.
 |---|---|
 | Does the work have a fixed time limit? | Set an appetite before anyone designs it. |
 | Is the work shaped into a pitch? | Write the 5-part pitch from `shaping-and-pitches.md` first. |
-| Is the work small enough for a team of 2 to 3? | Split it into parts that each fit 1 cycle and 1 small team. |
+| Does the assigned team fit the appetite: 1 or 2 people for a small batch, 2 or 3 for a big one? | Split the work, or change the team or appetite. |
 | Did the betting group say no to several pitches this cycle? | Fund fewer bets. Saying yes to everything means nothing was chosen. |
 | Does the team pick and name its own tasks? | Hand the team the whole pitch and let it find its scopes. |
 | Does a hill chart track progress? | Replace percent-done with a hill chart of scopes. |

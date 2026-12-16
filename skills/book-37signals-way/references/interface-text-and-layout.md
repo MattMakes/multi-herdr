@@ -21,7 +21,9 @@ A raw error number on its own is not a message. If support staff need the number
 
 Before: "Operation failed. Code 503."
 
-After: "Our system is not answering right now. Give it 5 minutes, then repeat the action."
+After, for a payment: "We could not confirm your payment. Check your order history before you pay again."
+
+If the action may have completed, show it as pending or tell the user how to check, before any retry. State a wait time only from confirmed recovery information or the service's retry guidance.
 
 ## Empty screens
 
@@ -33,7 +35,7 @@ After: "Your projects will show up here. Create your first project."
 
 ## Confirmations
 
-Ask "Are you sure?" only before an action that destroys data and cannot be undone. Name the thing: "Delete the project Spring Launch and its 42 files? This cannot be undone." For every other action, just do it and let the result show.
+Before a consequential action that cannot be undone (destroying data, paying, sending), offer a review step. Name the thing: "Delete the project Spring Launch and its 42 files? This cannot be undone." Where undo is possible, offer undo instead. For every other action, just do it and let the result show.
 
 ## Labels and buttons
 

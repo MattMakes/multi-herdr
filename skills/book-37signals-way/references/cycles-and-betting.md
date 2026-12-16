@@ -4,8 +4,8 @@
 
 Recommend this:
 
-1. Delete the shared backlog. Nobody grooms or ranks a list of old ideas.
-2. During the cooldown, a betting group of 2 to 4 senior people reviews the pitches shaped since the last bet.
+1. Archive the shared backlog. Nobody grooms or ranks a list of optional ideas. Promised work, security issues and required records stay tracked.
+2. During the cooldown, a betting group of 2 to 4 senior people (a default, unsourced) reviews the pitches shaped since the last bet.
 3. They pick a few pitches and fund each for exactly 1 cycle.
 4. They decline the rest and do not store them anywhere.
 
@@ -30,9 +30,9 @@ The date is fixed. Scope is what changes.
 
 Default: the project stops. It goes back to shaping, and the new pitch competes at the next betting table like any other.
 
-Narrow exceptions, worth a few extra days only:
+2 exceptions, each worth a few extra days at most:
 
-- The work is nearly complete, with only known, small tasks left.
+- Only known, small tasks are left: every scope is over the hill.
 - Something outside the team, such as a vendor, held the work up.
 
 Apply this rule honestly. Never use it as a tool to kill projects that are only politically unwelcome.
@@ -41,7 +41,7 @@ Apply this rule honestly. Never use it as a tool to kill projects that are only 
 
 User: a photo-tagging project reached the end of week 6 at roughly 65 percent, and the team wants 2 extra weeks.
 
-Reply shape: Decline. About two thirds finished does not qualify for the near-done exception. End the project now. In cooldown, study the failure: find the scopes that never got over the hill, and the cause. Shape the work again from those lessons and bring a fresh pitch to the following betting table. Only a delay from a vendor or other outside party can earn a short grace of some days, never 2 weeks. For the next project, track progress on a hill chart instead of a completion percentage.
+Reply shape: Decline. About two thirds finished means unknowns remain, and 2 weeks is more than either exception allows. End the project now. In cooldown, study the failure: find the scopes that never got over the hill, and the cause. Shape the work again from those lessons and bring a fresh pitch to the following betting table. For the next project, track progress on a hill chart instead of a completion percentage.
 
 ## Team shape
 
@@ -57,7 +57,7 @@ Each scope is a dot on a hill.
 - Left side, going up: the team does not yet know how to do it. Work here is figuring things out.
 - Right side, going down: the approach is known. Work here is execution.
 
-Rules:
+Rules (the timings are unsourced defaults; fit them to the cycle):
 
 - Move the dots on the hill twice a week or more.
 - A scope that stays on the uphill side for about 2 weeks is a risk. Raise it and discuss it.
