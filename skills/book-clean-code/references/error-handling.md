@@ -32,23 +32,32 @@
 Input: a shipping-profile lookup returns null when no profile exists, and 3
 callers check for null.
 
-Fix: return a default profile with safe behavior (for example standard ground
-shipping and no special handling), or return an optional value. The 3 callers
-then drop their null checks.
+Fix: keep the contract that a profile can be missing. Return an optional value,
+and have each of the 3 callers handle the absent case. Return a default profile
+only when the domain permits it (for example, the business ships every order
+without a profile by standard ground). Then the callers can drop their null
+checks.
 
 ## Worked example: a swallowed payment failure
 
 Input: a catch-all handler with an empty body sits around a payment call.
 
 Fix: flag the lost failure and the catch-all. Catch only the errors that the
-caller can act on (for example a declined card or a timeout that allows a
-retry). Add context to the error. Let every other error propagate.
+caller can act on (for example a declined card or a timeout). Add context to
+the error. Let every other error propagate.
+
+A timeout does not say that the charge failed: the gateway can take the money
+and then lose the response. Send the same idempotency key with every attempt
+for an order, so that the gateway charges at most once. If the gateway has no
+such key, look up the outcome of the first charge before you charge again.
 
 ```python
 try:
-    receipt = gateway.charge(order.total, card_token)
+    receipt = gateway.charge(order.total, card_token, idempotency_key=order.payment_key)
 except CardDeclined as err:
     raise PaymentRejected(f"charge for order {order.id} declined: {err.reason}") from err
 except GatewayTimeout as err:
-    raise PaymentRetryable(f"charge for order {order.id} timed out; safe to retry") from err
+    raise PaymentOutcomeUnknown(
+        f"charge for order {order.id} timed out; retry only with key {order.payment_key}"
+    ) from err
 ```
