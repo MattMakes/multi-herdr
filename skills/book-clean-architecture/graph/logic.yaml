@@ -78,7 +78,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: pick-file
         when: "the material is in hand"
-        do: "Open layered-architecture.md for layers and dependency direction, or component-metrics.md for package grouping and metrics."
+        do: "Open layered-architecture.md for layers and dependency direction, both files for a component review of package grouping or cycles, or only component-metrics.md for a request for the numbers only."
         check: "the file that matches the request is open"
         source: {file: SKILL.md, section: Pick the file}
   - id: reason
@@ -88,14 +88,14 @@ scenes:
     exit_conditions: ["each check is pass, fail or unknown with a location", "the grade or grade range is computed"]
     steps:
       - id: run-checks
-        when: "always"
-        do: "Answer the 7 checks; tie each fail to a file, package, class or import; mark a check without evidence unknown and ask for the fact."
+        when: "the request is a review or a design question, not the numbers only"
+        do: "Answer the 7 checks; tie each fail to a file, package, class or import; mark a check without evidence unknown and ask the requester for the fact, in a fleet the orchestrator."
         check: "every check has a result"
         needs: [pick-file]
         source: {file: references/layered-architecture.md, section: The 7 checks}
       - id: compute-metrics
         when: "the request asks for instability, abstractness or distance"
-        do: "Compute I, A and D from Ca, Ce, Nc and Na; name a missing count and do not divide by zero."
+        do: "Compute I, A and D from Ca, Ce, Nc and Na; name a missing or invalid count; do not divide by zero; give no D when I or A is undefined."
         check: "each number has its inputs, or the undefined value is named"
         needs: [pick-file]
         optional: true

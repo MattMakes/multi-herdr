@@ -21,8 +21,9 @@ Early in a project, "change together" matters most. As the system settles,
 
 - The component graph has no cycles.
 - To cut a cycle, either invert one edge with an extracted interface, or
-  move the shared classes into a new component. Both old components then
-  point at the new one.
+  move the shared classes into a new component, with an interface for any
+  call that goes back. Both old components then point at the new one.
+  Confirm that the old import edge is gone.
 - Point each dependency at a component no less stable than the one that
   holds it.
 - A stable component should be mostly abstract. A volatile component should
@@ -30,8 +31,10 @@ Early in a project, "change together" matters most. As the system settles,
 
 Example: `orders` calls `stock`, and `stock` calls `orders` again to look
 up reserved quantities. Fix 1: one side owns a reservation interface, and
-the other side implements it. Fix 2: move the reservation types into a new
-component, and make `orders` and `stock` both import it.
+the other side implements it. Fix 2: move the reservation types and a
+reservation lookup interface into a new component. `orders` implements the
+interface, and main injects that implementation into `stock`. Then confirm
+that `stock` no longer imports `orders`.
 
 ## Metrics
 
@@ -61,8 +64,11 @@ Missing or undefined input:
 - If any of the four counts is missing, name the missing count and do not
   compute.
 - If `Ca + Ce = 0`, the component is isolated and `I` is undefined. Say so.
-  Do not divide by zero and do not print a number for `I` or `D`.
+  Do not divide by zero and do not print a number for `I`.
 - If `Nc = 0`, `A` is undefined. Say so. Do not divide by zero.
+- Give no number for `D` when `I` or `A` is undefined.
+- A negative count, or `Na` above `Nc`, is invalid. Name it and ask for
+  corrected counts. Do not compute.
 
 This skill does not warn when a component's instability falls outside a
 typical range for its ring. Ring ranges are not part of this skill.

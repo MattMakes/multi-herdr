@@ -7,8 +7,8 @@ description: Use when a review or a design must decide which layer owns some log
 
 Our own skills and the project's rules win when this book says something else.
 
-This skill applies the dependency rule and the component principles of
-*Clean Architecture* by Robert C. Martin. It ends in an integer grade from 0
+This skill applies the dependency rule and the component principles. It
+ends in an integer grade from 0
 to 10, a list of what failed, and 1 fix for each failure. The skill is advice
 first. Edit files only when the requester asks for an edit, and only inside
 the part they named.
@@ -21,14 +21,16 @@ interface design belong to `book-software-design-philosophy`.
 | The request is about | Open |
 |---|---|
 | Which layer owns some logic, isolating rules from a database or web framework, hexagonal or onion layouts, swapping a framework or store, module boundaries, dependency direction | `references/layered-architecture.md` |
-| Grouping classes into packages, package cycles, instability, abstractness, distance | `references/component-metrics.md` |
+| A component review: grouping classes into packages, package cycles | both files |
+| Only the instability, abstractness or distance numbers | `references/component-metrics.md` |
 
 ## Workflow
 
 1. Check the input. If the requester gives neither code nor a sketch of the
    design, do not grade. Ask the requester for the module, interface, diff
    or change to look at. In a fleet, send that question to the orchestrator.
-2. Open the file that the table names.
+2. Open the files that the table names. A request for the numbers only
+   ends here: report each number with its inputs, and give no grade.
 3. Answer the 7 checks of `references/layered-architecture.md` against the
    material. Record pass, fail or unknown for each. Tie every fail to a
    place in the material: a file, a package, a class or an import.
@@ -50,7 +52,8 @@ Map the count of passes to a grade:
 | Band | 9-10 | 9-10 | 6-8 | 6-8 | 3-5 | 3-5 | 0-2 | 0-2 |
 | Grade | 10 | 9 | 8 | 6 | 5 | 3 | 2 | 0 |
 
-A check with too little evidence is unknown. Ask for the missing fact. Do
+A check with too little evidence is unknown. Ask the requester for the
+missing fact, in a fleet through the orchestrator. Do
 not count it as a pass or a fail. Give the grade only when every check is
 settled, or give the range that the unknowns allow and say so.
 

@@ -141,7 +141,8 @@ Answer yes, no or unknown. Grade with the table in `SKILL.md`.
 6. Is the package (component) graph free of cycles?
 7. Does the startup entry point (main) build every concrete part?
 
-A check without enough evidence is unknown. Ask for the missing fact.
+A check without enough evidence is unknown. Ask the requester for the
+missing fact. In a fleet, send the question to the orchestrator.
 
 Every failed check gets one fix:
 
@@ -152,14 +153,15 @@ Every failed check gets one fix:
 | 3 | Put a repository interface in the operation ring and a gateway in the translator ring. |
 | 4 | Make the operation take and return plain structures. Move transport parsing into a handler. |
 | 5 | Remove framework imports from inner rings. Wrap what is needed behind an inner interface. |
-| 6 | Invert one edge with an extracted interface, or move the shared classes into a new package (see `component-metrics.md`). |
+| 6 | Invert one edge with an extracted interface, or move the shared classes and the interfaces of any call back into a new package (see `component-metrics.md`). Confirm that the old import is gone. |
 | 7 | Move the construction into the entry point and inject the object. |
 
 Example: a clinic booking app passes checks 1 to 5. Its scheduling and
-billing packages import each other (check 6 fails). A reschedule operation
-creates its own SQL repository (check 7 fails). Passes: 5, band 6-8, grade
-8. Fixes: break the loop with an extracted interface or a shared package,
-and create the repository in main, then inject it.
+billing packages import each other (check 6 fails). The reschedule web
+handler creates its own SQL repository and passes it to the operation
+through the repository port (check 7 fails). Passes: 5, band 6-8, grade 8.
+Fixes: break the loop with an extracted interface or a shared package, and
+create the repository in main, then inject it into the handler.
 
 ## Anti-patterns and their fixes
 
