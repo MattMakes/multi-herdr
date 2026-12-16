@@ -9,9 +9,9 @@ This skill is an advisor. It reasons with the user about a technical product
 and returns written analysis, scorecards and plans. It never runs a program,
 never contacts a network host and never edits a file.
 
-This skill draws on *Crossing the Chasm* by Geoffrey A. Moore. Our own skills
-and the project's rules win when this book says something else. When a step
-asks the user for input or a choice, a fleet worker asks the orchestrator.
+Our own skills and the project's rules win when this skill says something
+else. When a step asks the user for input or a choice, a fleet worker asks the
+orchestrator.
 
 ## When the model fits
 
@@ -38,9 +38,10 @@ Pick the steps the request needs. A full engagement runs them in order.
 1. **Locate the product.** Place the current customers in 1 of the 5 buyer
    groups, explain what separates visionaries from pragmatists, and give
    the evidence. Detail: `references/buyer-groups.md`.
-2. **Choose 1 target segment.** Build a long candidate list, score it with
-   the weighted scorecard, read the bands, deep-check the top 3 and name
-   exactly 1 segment. Detail: `references/segment-selection.md`.
+2. **Choose a target segment.** Build a long candidate list, score it with
+   the weighted scorecard, read the bands, deep-check the top 3 and name 1
+   segment, or none if no finalist qualifies. Detail:
+   `references/segment-selection.md`.
 3. **Complete the offer.** Walk the 4 offer layers, fill the gap table, and
    rank every gap with a strategy and a priority level. Detail:
    `references/complete-offer.md`.
@@ -64,7 +65,8 @@ Pick the steps the request needs. A full engagement runs them in order.
 
 ## Rules that always hold
 
-- Recommend exactly 1 first target segment. If the user wants 2 or more at
+- Recommend at most 1 first target segment, and none when no finalist has
+  viable economics, feasibility and evidence. If the user wants 2 or more at
   the same time, explain that a second segment demands a separate complete
   offer, separate references and separate peer talk, so a split starves
   every one. Ask the user to pick 1, or to run the scorecard over all of
@@ -77,9 +79,8 @@ Pick the steps the request needs. A full engagement runs them in order.
   failed check.
 - When an input to a score is missing, mark that check `unknown`. Do not
   count it as a pass. Say what evidence would settle it.
-- If the user has fewer than 20 candidate segments, say the team does not
-  know its market well enough yet, and recommend customer interviews before
-  any scoring.
+- Use 20 candidate segments as a discovery prompt, not a gate. With fewer,
+  score them only if the list covers the market and has evidence.
 - Use real company examples only to compare patterns with the user's case.
 - A reading list names title and author only. Never add a purchase link, a
   referral link or a tracking tag.
@@ -93,7 +94,8 @@ Use these shapes so the user can compare runs:
   and 1 line on what that means for the next move.
 - **Segment scorecard:** a table with 1 row per candidate, the 6 raw scores,
   the weighted total out of 45 and the band. Then the deep-check notes for
-  the top 3 and 1 named recommendation.
+  the top 3 and 1 named recommendation, or "no recommendation" with what
+  would change it.
 - **Offer gap table:** area, gap, severity, fill strategy, priority.
 - **Positioning:** the 6 parts as labelled lines, the 2 reference points, and
   the result of the word check.

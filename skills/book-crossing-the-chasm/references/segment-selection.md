@@ -2,8 +2,8 @@
 
 ## Step 1: build the candidate list
 
-Ask the user for 20 or more candidate segments. Help them generate
-candidates along these lenses:
+Ask the user for candidate segments, aiming for 20 or more. Help them
+generate candidates along these lenses:
 
 - vertical (the industry)
 - headcount or revenue band
@@ -14,9 +14,14 @@ candidates along these lenses:
 - rules or regulations they must meet
 - the workaround they rely on today
 
-If the user cannot reach 20, stop the scoring. Say the team does not know
-its market well enough yet, and recommend more customer conversations
-first.
+20 is a prompt for discovery, not a gate. With fewer, judge 2 things apart:
+
+- **Coverage:** do the candidates span the lenses, and is the market tightly
+  bounded enough that there are no more plausible ones?
+- **Evidence:** do interviews or deals stand behind the candidates?
+
+Score the list when both hold. If either fails, say what is missing and
+recommend customer conversations first.
 
 ## Step 2: score each candidate
 
@@ -65,7 +70,14 @@ For each of the 3 highest totals, check:
 6. Deal economics: price, sales cost, sale length.
 7. How the incumbents would likely react.
 
-Then recommend exactly 1 segment, and say why it beat the other 2.
+A finalist qualifies only when all 3 hold:
+
+- it scores 25 or more,
+- the deal economics work and the team can deliver the offer (checks 2 and 6),
+- check 1 has its interviews, so the scores rest on evidence.
+
+Recommend the best qualifying segment and say why it beat the other 2. If none
+qualifies, recommend none and say what would change that.
 
 ## Reviewing the user's own choice
 

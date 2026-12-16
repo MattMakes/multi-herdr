@@ -55,6 +55,8 @@ whatever its cell.
 
 ## When to stop
 
-Do not wait for a perfect offer. Fill what roughly 80% of the segment needs
-(an unsourced rule of thumb), then sell. The remaining gaps get filled from what the
+A gap is mandatory when the first selling cohort cannot buy or use the product
+without it, for example a security or integration requirement. Clear every
+mandatory gap for that cohort before you sell to it. Use the share of the
+segment a gap covers only to order the rest, which get filled from what the
 next deals reveal.

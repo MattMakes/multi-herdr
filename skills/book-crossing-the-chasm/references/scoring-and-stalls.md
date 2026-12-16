@@ -8,7 +8,7 @@ Answer each check `yes`, `no` or `unknown`:
 |---|---|---|
 | C1 | 1 narrow segment with urgent, costly pain | Run the segment scorecard and commit to 1 segment. |
 | C2 | Domination of that segment is plausible | Narrow the segment until it can be led, or pick a smaller one. |
-| C3 | 10 or more references from that segment | Run a reference program: discounts or extra support for case studies and calls. |
+| C3 | 10 or more active references from that segment: current customers who match it and agreed to take reference calls | Run a reference program: discounts or extra support for case studies and calls. |
 | C4 | Complete offer in place, partners signed | Fill the P1 gaps of the gap table, sign partners for the rest. |
 | C5 | Positioning stresses proven value | Rewrite with the 6-part statement and the word check. |
 | C6 | A sales channel that fits how pragmatists buy | Build the segment sales kit, add the channel the segment trusts. |
@@ -78,7 +78,13 @@ Mark each sign true or false:
 11. Sales reps cannot repeat each other's wins.
 12. Prospects say "come back when others in our field use it".
 
-If 3 or more are true, say plainly that the company is stuck in the gap.
+3 or more true signs are a reason to investigate, not a diagnosis. Revenue,
+sales cycles and churn can also move after mainstream adoption. Call it a
+chasm stall only with evidence of a barrier between early and mainstream
+buyers, for example pragmatist prospects who decline for lack of references
+or of a complete offer. Without that evidence, say it is not shown and list
+the other plausible causes (price, competition, product quality, market
+saturation).
 
 ## 5-step recovery
 
@@ -91,5 +97,6 @@ If 3 or more are true, say plainly that the company is stuck in the gap.
 
 Example: sales have not grown for 2 years, clients sit in 7 sectors, each
 contract needs bespoke work, and the website says "game-changing". Signs 1,
-3, 4 and 5 are true: 4 signs. The company is stuck. Give the 5-step
-recovery.
+3, 4 and 5 are true: 4 signs. Ask what mainstream prospects say when they
+decline. If they ask for peers who use it and there are none, the company is
+stuck: give the 5-step recovery.

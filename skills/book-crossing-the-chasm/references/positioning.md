@@ -22,15 +22,16 @@ Name both:
 
 ## Word check
 
-Pragmatists distrust hype. Replace these:
+Pragmatists distrust hype. Remove these words. A proof word goes in only when
+evidence backs it; otherwise state the fact of what the product does.
 
-| Remove | Use instead |
+| Remove | Use only with this evidence |
 |---|---|
-| revolutionary | proven |
-| disruptive | reliable |
-| first, first-of-its-kind | trusted, widely used in <segment> |
-| game-changing, transform | improves, reduces, cuts |
-| platform for the future | works with the tools you already run |
+| revolutionary | "proven": named customer results |
+| disruptive | "reliable": uptime or failure records |
+| first, first-of-its-kind | "widely used in <segment>": a customer count |
+| game-changing, transform | "improves, reduces, cuts": a measured change |
+| platform for the future | "works with the tools you already run": a tested integration |
 
 Frame the product as a better version of something the buyer knows, not as
 a new category they must learn.

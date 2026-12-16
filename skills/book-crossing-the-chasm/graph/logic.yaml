@@ -1,12 +1,12 @@
 schema_version: 1
 skill: book-crossing-the-chasm
-source_digest: "sha256:17f2ead24042ba1a9b2f0c14565da79e3440f298f1e09875e9045305cb09be8a"
+source_digest: "sha256:85d57e2f4aa19d00beed2b36ea126d0eb37079413a44f8103ba2966c0af40ac9"
 kind: workflow
 category: product
 intent: >-
   Advise a technical product on the move from visionary early buyers to
   pragmatist mainstream buyers. It places the product on the adoption curve,
-  picks exactly 1 beachhead segment with a weighted scorecard, fills the
+  picks at most 1 beachhead segment with a weighted scorecard, fills the
   complete offer, positions for pragmatists, plans launch, sales and pricing,
   covers self-serve products, checks domination before expansion, and runs a
   7-check readiness score or a 12-sign stall diagnosis.
@@ -51,7 +51,7 @@ skill_links:
     reason: "product-requirements turns the gaps of the complete offer into scoped requirements."
   - type: similar_to
     target: decision-options
-    reason: "both rank options; decision-options returns a menu for 1 choice, this skill scores segments with fixed weights and names 1."
+    reason: "both rank options; decision-options returns a menu for 1 choice, this skill scores segments with fixed weights and names at most 1."
 scenes:
   - id: intake
     type: PREPARE
@@ -75,7 +75,7 @@ scenes:
     type: REASON
     goal: "Place the product and choose 1 segment."
     entry_conditions: ["the model fits"]
-    exit_conditions: ["a buyer group and exactly 1 named segment exist"]
+    exit_conditions: ["a buyer group and 1 named segment, or a stated no-recommendation, exist"]
     steps:
       - id: place-product
         when: "the requester wants the lifecycle position"
@@ -87,8 +87,8 @@ scenes:
         source: {file: references/buyer-groups.md, section: How to place a product}
       - id: choose-segment
         when: "the requester needs a target segment"
-        do: "Build 20 or more candidates, score them with the weighted scorecard showing the arithmetic, read the bands, deep-check the top 3 and name exactly 1."
-        check: "exactly 1 segment is named and every weighted total shows its arithmetic"
+        do: "Build a candidate list, aiming for 20, with coverage and evidence; score it with the weighted scorecard showing the arithmetic, read the bands, deep-check the top 3 and name 1 qualifying segment or none."
+        check: "the named segment has viable economics, feasibility and evidence, or none is named, and every weighted total shows its arithmetic"
         needs: [check-fit]
         optional: true
         report_skip_reason: true
@@ -102,7 +102,7 @@ scenes:
       - id: complete-offer
         when: "the requester asks about the offer"
         do: "Walk the 4 offer layers, fill the gap table and rank each gap with a fill strategy and a priority."
-        check: "every gap has a strategy and a priority"
+        check: "every gap has a strategy and a priority, and every mandatory gap of the first selling cohort is cleared before sales"
         needs: [choose-segment]
         optional: true
         report_skip_reason: true
@@ -140,7 +140,7 @@ scenes:
       - id: readiness-or-stall
         when: "the requester asks for a readiness score or a stall diagnosis"
         do: "Run the 7-check readiness score, marking missing inputs unknown, or the 12-sign stall diagnosis with its 5-step recovery."
-        check: "the score lists each failed or unknown check with 1 fix"
+        check: "the score lists each failed or unknown check with 1 fix, and a chasm stall is named only with evidence of a mainstream barrier"
         needs: [check-fit]
         optional: true
         report_skip_reason: true

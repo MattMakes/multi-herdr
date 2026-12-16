@@ -41,7 +41,7 @@ From most to least useful:
 
 | Phase | Rough timing | Work |
 |---|---|---|
-| Prepare | months 1 to 3 | Fill P1 gaps, sign partners, build the sales kit, secure the first references. |
+| Prepare | months 1 to 3 | Fill P1 and mandatory gaps, sign partners, build the sales kit, secure the first references. |
 | Soft launch | months 4 to 6 | Sell to a small set of segment accounts, collect case studies, tune the message. |
 | Full launch | months 7 to 12 | Run the repeatable sale, segment events and trade media, publish case studies. |
 
@@ -66,20 +66,24 @@ Inputs from the prospect:
 - team size
 - loaded cost of 1 staff member per hour
 - yearly cost of the current tools
+- one-time costs: implementation, data migration, training
+- ongoing operating costs, and when the price is billed (monthly or yearly)
 
 Outputs:
 
-- yearly ROI
+- ROI over 3 years
 - payback period in months
-- value over 3 years
+- net value over 3 years
 
 Every assumption (for example "saves 30% of the task time") must point to a
 measured result from a real customer. Say which customer and which metric.
 
 Worked shape: yearly saving = hours per week x saved share x team size x
-hourly cost x 52 + tool cost removed. ROI = (yearly saving - yearly price) /
-yearly price. Payback months = yearly price / (yearly saving / 12). 3-year
-value = 3 x yearly saving - 3 x yearly price.
+hourly cost x 52 + tool cost removed. Lay out the incremental cash flow month
+by month: saving in, then subscription (when billed), one-time costs and
+operating costs out. Payback = the first month where the running total is 0 or
+more. Net value = the running total at month 36. ROI = net value / total costs
+over 36 months.
 
 ## Mainstream pricing
 

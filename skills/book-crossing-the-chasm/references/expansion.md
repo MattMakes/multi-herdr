@@ -9,7 +9,7 @@ thumb. Treat them as starting points, not as measured benchmarks.
 
 | Signal | Threshold |
 |---|---|
-| Share of the segment | roughly 30% to 50% |
+| Share of the segment | at least roughly 30%, or a target set for this market; a higher share does not fail |
 | Active reference customers | 10 or more |
 | Win rate in the segment | roughly 40% or more |
 | Sales cycle | stable |
