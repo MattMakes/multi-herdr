@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -108,7 +109,7 @@ fn apply_one(store: &mut Store, env: &Env<'_>, row: &Row, d: &Decided) -> Result
         TriageDecision::Delete => delete(env, row, &wt),
         TriageDecision::Land => land_decision(store, env, row, &wt),
         TriageDecision::Finish => finish_decision(store, env, row, &wt, direction(d)),
-        TriageDecision::Pr => pr(env, row, &wt, direction(d)),
+        TriageDecision::Pr => pr(store.conn(), env, row, &wt, direction(d)),
     };
     let (ok, text, queued) = match result {
         Ok(done) => {
@@ -719,7 +720,29 @@ fn resume_parked(
     })
 }
 
-fn pr(env: &Env<'_>, row: &Row, wt: &WorktreeRow, direction: &str) -> Result<Done> {
+pub fn local_only_runs(conn: &Connection, rows: &[Row]) -> Result<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
+    for id in rows.iter().filter_map(|r| r.run_id.as_deref()) {
+        if runs::get(conn, id)?.remote.is_none() {
+            out.insert(id.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn pr(
+    conn: &Connection,
+    env: &Env<'_>,
+    row: &Row,
+    wt: &WorktreeRow,
+    direction: &str,
+) -> Result<Done> {
+    if let Some(run) = local_only_runs(conn, std::slice::from_ref(row))?.first() {
+        bail!(
+            "PR is not offered for {}: its run {run} is local only (--no-push)",
+            row.name
+        );
+    }
     let (Some(gh), Some(remote)) = (env.gh, env.remote) else {
         bail!("PR is not offered here: gh or a git remote is missing");
     };
