@@ -20,6 +20,10 @@ Use this rubric, one segment at a time:
 | Value reducer | 20% or more of the segment objects to paying for it |
 | Minor extra | Everything else |
 
+A feature can meet both the driver and the reducer rule. If 2 groups
+inside the segment differ in needs, split the segment. Otherwise mark it
+mixed and test packaging before you give it 1 label.
+
 Then place each value reducer:
 
 - as an optional add-on, or
@@ -55,14 +59,16 @@ A free tier is customer acquisition spend. It needs a conversion target.
 - The headline driver is paid only. Free users do not get it.
 - Keep sharing and collaboration free when they bring in new users.
 - Set the free limit a little under the level where engaged users settle.
-- Paid conversion under about 1% means the limit is in the wrong place.
-  About 2% to 5% is healthy for a self-serve product.
+- About 2% to 5% paid conversion is healthy for a self-serve product.
+  Under about 1% can come from weak activation, a weak paid offer or a
+  loose limit. Compare similar cohorts to find the cause before you tighten
+  a limit.
 
 Example: a free tier with unlimited capacity and sharing, a paid tier
 that only adds cosmetic extras, conversion near 0.6%, engaged users at 5
-to 8 units. Flag the limit as misplaced. Keep sharing free. Cap free
-capacity just under the engaged range, for example 4 units, and put
-capacity above it in the paid tier.
+to 8 units. The paid offer is one likely cause and the missing limit is
+another. Keep sharing free. Test paid capacity above a free cap just under
+the engaged range, for example 4 units, on a comparable cohort.
 
 ## Tier names and the pricing page
 

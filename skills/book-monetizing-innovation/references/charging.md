@@ -11,6 +11,9 @@ A good metric passes all 5 tests:
 5. It does not punish behavior the seller wants, such as more use or more
    collaborators.
 
+Endorse only a metric that passes all 5. Otherwise list each failed or
+untested one as open and withhold the endorsement.
+
 ## Step 2: match the model to how value builds up
 
 | Value builds up | Model |

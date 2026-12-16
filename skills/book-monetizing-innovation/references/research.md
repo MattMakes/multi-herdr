@@ -50,14 +50,15 @@ Consumers:
 1. Choose price and 3 or 4 other attributes.
 2. Build 8 to 12 tasks. Each shows 2 or 3 product profiles and a "none of
    these" choice.
-3. Balance the design so each level shows up about equally often.
-4. For each level, compare its pick rate (times chosen) with its show rate
-   (times shown).
-5. Read the result:
-   - a wide gap in favour of the level: a purchase driver
-   - a narrow gap: a minor extra
-   - a level whose profiles get picked less often: a value reducer that
-     lowers WTP
+3. Use a balanced, identifiable design: each level shows up about equally
+   often, and prices and features vary independently of each other.
+4. Estimate each level's effect on choice with a choice model, for example
+   multinomial logit. Raw pick rates mix in the price and features that
+   appeared beside the level.
+5. Read the effects:
+   - clearly positive: a purchase driver
+   - near zero: a minor extra
+   - negative: a value reducer that lowers WTP
 
 ## Reading purchase-likelihood scores
 
@@ -74,15 +75,17 @@ Given, for each price point, the percentage of people who say yes:
 
 1. Trace the curve. Name each steep fall and each plateau with the prices
    at its ends.
-2. A steep fall followed by a plateau signals separate groups of buyers.
-3. Propose 1 offer per group. Never recommend a single averaged price when
-   the market holds more than 1 cluster. An average sits in the gap and
-   suits neither group.
+2. A steep fall followed by a plateau suggests separate groups of buyers,
+   but price spacing or noise can draw the same shape. Treat it as a
+   hypothesis. Confirm that the groups differ in needs and in purchase
+   behavior.
+3. For confirmed groups, propose 1 offer per group. Never average their
+   prices: an average sits in the gap and suits neither.
 
 Example: acceptance stays high to a low price, falls hard at the next
 step, then holds level over a wide band before a final drop. Name the
-fall, name the level band, say there are 2 groups, and recommend 2 offers
-rather than a midpoint price.
+fall and the level band, call 2 groups a hypothesis, and name the check of
+needs and purchases that would justify 2 offers.
 
 ## Data-quality flags
 

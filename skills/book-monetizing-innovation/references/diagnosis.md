@@ -5,13 +5,17 @@ product looks thin.
 
 ## Ask in this order
 
-Stop at the first question that gets a yes.
+Use the order for triage. After a yes, check any later question that the
+evidence also points to.
 
-1. **No market.** Is there no validated demand at any price that would
-   work for the business? Then the product has no market. Stop it or
-   reshape it.
-2. **Underpriced.** Do deals close easily, with almost no resistance to
-   the price? Then the price is too low.
+1. **No market.** Did a behavioral test (paid pilot, pre-orders or live
+   traffic) at prices that work for the business miss its stop criteria?
+   Then the product has no market. Stop it or reshape it. Without such a
+   test, demand is unknown: define the criteria and run one.
+2. **Underpriced.** Do deals close with almost no resistance to the price?
+   That is a signal, since strong fit or a selected lead pool also does
+   this. Test a higher price on new deals. If conversion, retention and
+   contribution support it, the price is too low.
 3. **Feature overload.** Is the offer wide and complex, while value does
    not climb as features are added? Then the product carries too many
    features.
@@ -43,10 +47,11 @@ underpricing. Name both, and tell the team to fix the dominant one first.
 
 ## Signs for each type
 
-- Win rate near 100%, no pushback, reviewers say it is too cheap:
-  underpriced.
+- Win rate near 100%, no pushback, reviewers say it is too cheap: test
+  for underpricing.
 - Many modules added, purchase likelihood unchanged, long demos, a price
   built from cost: feature overload.
-- No score of 5 at any tested price: no market.
+- No score of 5 at any tested price: run the behavioral test for no
+  market.
 - A dataset, service or capability that customers ask about but that has
   no price list: unexploited asset.

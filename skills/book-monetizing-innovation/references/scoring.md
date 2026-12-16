@@ -22,7 +22,7 @@ Answer each with yes or no. For each no, write the action.
 | 1 | Was WTP measured before scope was fixed? | Run the interview plan in `research.md` now, and treat current prices as hypotheses |
 | 2 | Did the research use 3 or more independent methods? | Add a price probe, likelihood scores and a forced trade-off |
 | 3 | Do the segments rest on shared needs and willingness to pay? | Build the segments again from the research data |
-| 4 | For each segment, does every feature carry one label (driver, value reducer or minor extra)? | Apply the labelling rubric in `packaging.md` |
+| 4 | For each segment, does every feature carry one label (driver, value reducer or minor extra), or a mixed mark with a planned packaging test? | Apply the labelling rubric in `packaging.md` |
 | 5 | Are value reducers out of the core tiers? | Move each to an add-on, a fitting tier, or out |
 | 6 | Does the price metric pass all 5 metric tests? | Pick a new metric with `charging.md` |
 | 7 | Was stated WTP checked against behavior? | Run a paid pilot, pre-orders or a live-traffic test |

@@ -10,10 +10,9 @@ what customers will pay. Cost, a competitor's list or a launch-day guess is
 never the basis on its own. Gather willingness to pay (WTP) early, while the
 scope can still change, and let it shape what gets built.
 
-This skill draws on *Monetizing Innovation* by Madhavan Ramanujam and Georg
-Tacke. Our own skills and the project's rules win when this book says
-something else. When a step asks the user for input or a choice, a fleet
-worker asks the orchestrator.
+Our own skills and the project's rules win when this skill says something else.
+When a step asks the user for input or a choice, a fleet worker asks the
+orchestrator.
 
 ## When to load
 
@@ -38,8 +37,8 @@ appears in a task that is about something else.
    and the sample size from `references/research.md`.
 3. **Read the data.** Apply the purchase-likelihood rules, the acceptance
    curve reading and the data-quality flags in `references/research.md`.
-4. **Diagnose.** Ask the 4 diagnostic questions in their fixed order and
-   give the matching remedy from `references/diagnosis.md`.
+4. **Diagnose.** Triage with the 4 diagnostic questions in order and give
+   the matching remedy from `references/diagnosis.md`.
 5. **Package.** Label features per segment, build tiers, review the free
    tier and the pricing page with `references/packaging.md`.
 6. **Choose the charging model.** Test the price metric, match the model to

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-monetizing-innovation
-source_digest: "sha256:a6c1337852ae4abc0f092305f2d1e39af5d2f2e389f12fcd9c6fd1041f9948f3"
+source_digest: "sha256:1b772dd1539e549daf1f844ee13dbbea92a13ab1b1a3e35fb1bb82fa850f4e7f"
 kind: workflow
 category: product
 intent: >-
@@ -81,7 +81,7 @@ scenes:
       - id: read-data
         when: "research data is given"
         do: "Read purchase-likelihood scores and the acceptance curve, and apply the data-quality flags."
-        check: "every flag that applies is named and no averaged price spans 2 clusters"
+        check: "every flag that applies is named, a plateau is a hypothesis until needs and purchases confirm it, and no averaged price spans 2 confirmed groups"
         needs: [find-situation]
         optional: true
         report_skip_reason: true
@@ -94,8 +94,8 @@ scenes:
     steps:
       - id: diagnose
         when: "the product misses its revenue targets"
-        do: "Ask the 4 diagnostic questions in their fixed order and give the remedy of the failure type found."
-        check: "the failure type and its remedy are named"
+        do: "Triage with the 4 diagnostic questions in order, check later ones that the evidence also points to, and give the remedy of each failure type found."
+        check: "each failure type and its remedy are named, and no market rests on a behavioral test"
         needs: [find-situation]
         optional: true
         report_skip_reason: true
@@ -111,7 +111,7 @@ scenes:
       - id: choose-model
         when: "the case is the choice of a charging model"
         do: "Test the price metric, match the model to how value builds up and list failure modes with safeguards."
-        check: "the recommendation names the metric, the model and its safeguards"
+        check: "the recommendation names the model and its safeguards, and endorses the metric only if it passes all 5 tests, else lists the open ones"
         needs: [find-situation]
         optional: true
         report_skip_reason: true
