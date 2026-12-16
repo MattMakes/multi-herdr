@@ -1,6 +1,6 @@
 schema_version: 1
 skill: retro
-source_digest: "sha256:f5f15da308af74e8213e59954d0789431c2f3cfc016018744c38d52ab51b7a57"
+source_digest: "sha256:e372649935bb60d221d5e6b75cfac781cf1c2400c3d7b1769b9f7b0137c79d35"
 kind: procedure
 intent: >-
   Look back over 1 fleet run and propose changes to the environment the agents
@@ -44,7 +44,7 @@ skill_links:
     reason: "the orchestrator shows the retro proposals to the operator, who decides which ones to act on."
   - type: composes_with
     target: handoff
-    reason: "retro reads the files in ai_docs/handoffs/ as evidence reported by agents."
+    reason: "retro reads the files in <state root>/handoffs/<workspace>/ as evidence reported by agents."
 scenes:
   - id: collect
     type: ACQUIRE
@@ -67,7 +67,7 @@ scenes:
         source: {file: SKILL.md, section: 1. Collect the evidence}
       - id: read-reported
         when: "the ledger evidence is read"
-        do: "Read FRICTION notes, DONE: summaries, ai_docs/plans/<slug>/decisions.md and review-*.md, ai_docs/reports/<slug>/ and ai_docs/handoffs/; say which files are not found."
+        do: "Read FRICTION notes, DONE: summaries, ai_docs/plans/<slug>/decisions.md and review-*.md, ai_docs/reports/<slug>/ and <state root>/handoffs/<workspace>/; say which files are not found."
         check: "the notes list each file read and each file not found"
         needs: [read-ledger]
         source: {file: SKILL.md, section: 1. Collect the evidence}

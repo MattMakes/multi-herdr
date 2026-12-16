@@ -862,8 +862,9 @@ fn ctx_12_handoff_skill_names_the_role_path() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/handoff/SKILL.md");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert!(text.contains("ai_docs/handoffs/<role>-whats-next.md"));
-    assert!(!text.contains("ai_docs/handoffs/whats-next.md"));
+    assert!(text.contains("`$HORCH_HANDOFF`"));
+    assert!(text.contains("<state root>/handoffs/<workspace>/<role>-whats-next.md"));
+    assert!(!text.contains("ai_docs/handoffs"));
 }
 
 #[test]
