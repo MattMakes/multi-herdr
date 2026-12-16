@@ -10,16 +10,17 @@ States:
 - Closed: calls go through, and the breaker counts failures.
 - Open: once the failures inside the window reach the threshold, every call
   fails immediately and no remote call is made.
-- Half-open: after the recovery wait, a few trial calls go through. If they
-  succeed, the breaker closes. If one fails, it opens again.
+- Half-open: after the recovery wait, the breaker admits T trial calls, at
+  most T in flight at once, and fails every other call at once. When all T
+  succeed, it closes. When one fails, it opens again and restarts the
+  recovery wait.
 
 | Setting | Starting range |
 |---|---|
 | Failure threshold | 5 to 20 failures |
 | Counting window | 30 to 120 s |
 | Recovery wait before half-open | 15 to 60 s |
-| Trial calls in half-open | 1 to 5 |
-| Successes in a row to close | 3 to 5 |
+| Trial calls T in half-open, which is also the successes needed to close | 1 to 5 |
 
 Count as a failure: a timeout, a refused connection, a 5xx reply, and an
 open breaker reported by a service further downstream.
@@ -54,18 +55,20 @@ Rule: timeout = measured p99 latency x 2 to 3, and always less than the
 deadline the user is willing to wait. When the rule gives a value at or
 above that deadline, report the conflict and pick a value under it.
 
-Deadline propagation: every service takes the time of its own work off
-the deadline it received and sends the remainder on. It skips any
-downstream call that cannot complete in that remainder.
+Deadline propagation: every service sends on an absolute deadline, or a
+remaining budget computed from all time elapsed since the request arrived:
+queue wait, earlier calls and its own work. It skips any downstream call
+that cannot complete in that remainder, and cancels its work when the
+budget runs out.
 
 Worked examples:
 
 - p99 is 400 ms and the user gives up after 1 s. The rule gives 800 to
   1200 ms. Pick a value from 800 ms up to, but not including, 1000 ms, for
   example 900 ms, so the timeout fires before the user gives up.
-- A request arrives with 6 s left. The service spends 1.5 s on its own
-  work. It forwards a 4.5 s deadline and skips any downstream call
-  whose expected time is above 4.5 s.
+- A request arrives with 6 s left. It waits 0.5 s in a queue, and the
+  service spends 1 s on its own work before the call. It forwards a 4.5 s
+  budget and skips any downstream call whose expected time is above 4.5 s.
 
 ## Retries
 
@@ -78,12 +81,18 @@ Required parts of a retry policy. Report each missing part as a defect.
    measured over a rolling window near 1 min. Once that share passes
    10-20 %, clients make no more retries and fail fast.
 
-Retry: 503 and other temporary unavailability, 429 with a retry-after
-delay, connect timeouts, connection resets, and read timeouts on idempotent
-operations.
+A retry is safe only when the operation is idempotent by its semantics, the
+server removes duplicates by an idempotency key, or the first attempt never
+reached the server (a refused connection or a connect timeout). A 503, a
+connection reset or a read timeout can follow a write that the server
+already applied.
 
-Do not retry: 400 bad input, 401 and 403, 404, validation errors, and read
-timeouts on an operation that is not idempotent and has no idempotency key.
+Retry, when the retry is safe: 503 and other temporary unavailability, 429
+with a retry-after delay, connect timeouts, connection resets, and read
+timeouts.
+
+Do not retry: 400 bad input, 401 and 403, 404, validation errors, and any
+failure where the retry is not safe.
 
 Worked example: over the last minute the fleet made 1000 first attempts
 and 250 retries, against a 20 percent budget. 250 / 1000 = 25 percent, which
@@ -130,6 +139,10 @@ requires a fast start-up, a supervisor that restarts it, state stored in an exte
 store, readiness checks that hold traffic back until start-up ends, and
 a restart counter with an alert.
 
-Make readiness report "not ready" when more than 80 percent of the thread
-or connection pool is busy, when p99 latency breaks the objective, or when a
-dependency it cannot work without is failing. The load balancer then routes to other instances.
+A busy instance stays ready. It sheds excess work through bounded queues
+and rejects past the bound with 503 or 429, so the load it cannot take is
+not pushed onto the other instances. Make readiness report "not ready" only
+while start-up runs, when a serving prerequisite fails its bounded check
+(see `observability.md`), or when measurements show that taking the
+instance out raises the serving capacity of the fleet, for example a wedged
+instance that holds requests and answers none.

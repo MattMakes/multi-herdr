@@ -75,19 +75,24 @@ waiting on I/O. Wait / service = 75 / 25 = 3. Threads = 4 x (1 + 3) = 16.
 
 Connections per instance:
 
-- Upper bound: (database connection limit - reserved connections) /
-  instance count.
+- Upper bound: (database connection limit - connections reserved for
+  administrators and every other client) / the maximum number of instances
+  that can run at once, rounded down. That maximum includes the autoscaling
+  ceiling and the extra instances of a rolling deployment.
 - Starting size: the p99 of measured concurrent use, raised by 20-30 %, and kept under
   the upper bound.
 
-Worked example: the database caps connections at 200, it holds back 20 for
-administrators, and 6 instances run. (200 - 20) / 6 = 30 per instance at
-most.
+Worked example: the database caps connections at 200. It holds back 20 for
+administrators and 30 for a batch service. 6 instances run, autoscaling may
+reach 8, and a rolling deployment adds 2 more. (200 - 20 - 30) / (8 + 2) =
+15 per instance at most.
 
 Every pool also needs:
 
 - A work queue with a fixed maximum length.
-- When that queue is full, either reject the work or run it on the calling thread.
+- When that queue is full, reject the work or push back on the caller. Never
+  run it on the calling thread: that puts the dependency's work back on the
+  request thread and defeats the pool's isolation.
 - A limit on how long a checkout may wait.
 - An idle limit, and retirement of each connection after 30-60 min of life.
 - Periodic validation of idle connections.

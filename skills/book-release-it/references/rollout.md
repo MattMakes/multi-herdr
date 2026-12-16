@@ -23,6 +23,12 @@ are separate steps. Zero downtime needs:
 
 ## Canary gates
 
+Advance a step only after the canary has served a minimum number of
+requests with the same mix as the baseline, and has run for a minimum dwell
+time. Set both from the service's own traffic. Hold when that evidence is
+absent. Roll back when the canary breaks an absolute SLO, even if the
+baseline is just as bad.
+
 At each step, compare the canary with the stable version:
 
 | Signal | Limit | Action |
@@ -53,30 +59,46 @@ rollout reaches 100 percent.
 
 ## Live schema changes (expand and contract)
 
-Ship each step as its own deployment that can be rolled back:
+Ship each step as its own deployment:
 
 1. Expand: add the new column or table as nullable or optional.
-2. Dual write: write both the old and the new form.
-3. Backfill: copy existing rows in small batches.
-4. Switch: all reads and writes use the new form alone.
-5. Contract: remove the old structure, or enforce the strict constraint.
+2. Dual write: every writer writes both the old and the new form. Go on
+   only when no instance of an older writer still runs.
+3. Backfill: copy existing rows in small batches. Each batch copies and
+   writes in 1 statement that skips rows a dual writer already set, so a
+   concurrent write cannot slip between the read and the write.
+4. Verify: count the rows where the 2 forms differ. Go on only at 0.
+5. Switch reads: read the new form, and keep writing both forms through the
+   whole rollback window, so a rollback reads current old values.
+6. Stop writing the old form once the rollback window has passed.
+7. Contract: remove the old structure, or enforce the strict constraint.
 
+State the supported versions: each deployment runs against the schema of
+the deployment before it and after it, and rolls back to the one before it.
 Before each step confirm:
 
-- The old code runs against the new schema.
-- The new code runs against the old schema.
+- Every running version, including workers, scheduled jobs and other
+  services, is a supported version for the new schema.
 - Large updates run in batches.
 - The change was rehearsed at production data volume.
 - No step holds a long table lock.
 
+The contract step cannot be rolled back. Before it, confirm that no client
+that reads or writes the old structure still runs, and name the recovery
+method, for example a restore from a tested backup or a kept copy of the
+old column.
+
 Reject any change that breaks the running code in one step, and offer the
-5-step sequence instead.
+expand-and-contract sequence instead.
 
 Worked example: rename `customer_email` to `contact_email` on a 40 million
 row table. Deployment 1 adds `contact_email`. Deployment 2 writes both
-columns. Deployment 3 backfills old rows in batches. Deployment 4 reads and
-writes only `contact_email`. Deployment 5 drops `customer_email`. Each
-deployment can be reverted on its own.
+columns from every writer. Deployment 3 backfills old rows in batches, and
+a check finds 0 rows that differ. Deployment 4 reads `contact_email` and
+still writes both. Deployment 5 stops writing `customer_email` after the
+rollback window. Deployment 6 drops `customer_email` once no old client
+runs, with a tested backup as the recovery method. Deployments 1 to 5 can
+each be reverted to the one before.
 
 ## Infrastructure
 

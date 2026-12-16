@@ -58,7 +58,7 @@ topics:
   - id: scorecard
     title: "Resilience scorecard"
     triggers: ["resilience score", "8 checks", "unknown check"]
-    summary: "Score 8 checks, count unknown as no point with a question, state the band and give 1 fix per failed check."
+    summary: "Score 8 checks, count unknown as no point with a question, give Hardened only with the critical controls C1 and C3, list each missing critical control, and give 1 fix per failed check."
     source: {file: references/scorecard.md}
   - id: failure-patterns
     title: "Failure patterns"
@@ -78,7 +78,7 @@ topics:
   - id: rollout
     title: "Rollout and change safety"
     triggers: ["canary", "feature flag", "expand and contract"]
-    summary: "Separate deploy from release, gate a canary on rollback thresholds, and change a live schema in expand-and-contract steps."
+    summary: "Separate deploy from release, advance a canary only on minimum traffic and dwell time within its rollback thresholds, and change a live schema in expand-and-contract steps with stated supported versions."
     source: {file: references/rollout.md}
   - id: observability
     title: "Observability"
@@ -88,6 +88,6 @@ topics:
   - id: failure-experiments
     title: "Failure experiments and game days"
     triggers: ["chaos experiment", "game day", "blast radius"]
-    summary: "A written plan with a safeguard note beside each fault step, a blast radius that grows in stages, and game days."
+    summary: "A written plan with a safeguard note beside each fault step in any mode, the smallest approved blast radius, and game days."
     source: {file: references/failure-experiments.md}
 findings: []

@@ -33,9 +33,10 @@ Widen in this order, and only after the previous stage passed:
 2. Test or staging environment.
 3. A small production slice (1-5 % of traffic or hosts).
 4. 1 availability zone.
-5. All of production.
+5. All of production, only with its own new scope decision and approval.
 
-Production stages run only after successful test-environment runs, during
+Pick the smallest stage that can test the hypothesis, and stop there.
+Each wider stage is a new plan with its own approval. Production stages run only after successful test-environment runs, during
 working hours, after advance notice to on-call staff, and never at peak
 traffic.
 
@@ -60,7 +61,10 @@ The agent leaves every container running and answers with a written plan:
   99 percent.
 - Method:
   1. Run the same experiment in the test environment first and record the
-     result.
+     result. SAFEGUARD: Only an authorized engineer performs this step,
+     using a dedicated fault-injection tool, after approval. The team caps
+     the blast radius, arms a halt switch and readies a rollback before it
+     starts.
   2. Confirm approval, the halt switch and the rollback plan.
   3. Stop 1 container in production during business hours, with on-call
      informed. SAFEGUARD: Only an authorized engineer performs this step,

@@ -23,7 +23,9 @@ Close the modes in layers, in this order:
 3. A pool reserved for that dependency (keeps its failure from starving
    other work).
 4. A fallback result in degraded form (cached data, a default, a reduced
-   feature).
+   feature), only where the caller's contract accepts it. Mark the reply as
+   degraded. A decision that needs authoritative data, such as a payment,
+   a permission or a stock count, fails closed instead.
 5. Monitoring of latency, errors and breaker state.
 
 Also validate the reply format and size before use (closes truncated and

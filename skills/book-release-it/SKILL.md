@@ -43,7 +43,9 @@ real system.
 | Logs, metrics, traces, health, SLOs, alerts | Telemetry plan | `references/observability.md` |
 | A chaos experiment or game day | Written plan, not execution | `references/failure-experiments.md` |
 
-Read only the reference file that the mode needs.
+Read only the reference file that the mode needs. Whenever a plan in any
+mode injects a fault, also read `references/failure-experiments.md` for the
+safeguard note.
 
 ## Workflow
 
@@ -53,8 +55,9 @@ Read only the reference file that the mode needs.
 2. For a review, answer the 8 checks of the scorecard. When the user did not
    say enough to answer a check, mark it `unknown`. An unknown check earns
    no point. Add the exact question the user must answer.
-3. Report the score as `N/8`, the band, each failed or unknown check, and
-   exactly 1 concrete fix for each failed check.
+3. Report the score as `N/8`, the band, each missing critical control, each
+   failed or unknown check, and exactly 1 concrete fix for each failed
+   check.
 4. For each dependency, list the failure modes it can show and the layers of
    protection that close them, in the order timeout, breaker, own pool,
    fallback, monitoring.
@@ -81,6 +84,7 @@ Read only the reference file that the mode needs.
 
 ```
 Resilience score: N/8 (<band>)
+Missing critical controls: <C1 | C3 | none>
 Failed checks:
   - <check>: <fix>
 Unknown checks:
