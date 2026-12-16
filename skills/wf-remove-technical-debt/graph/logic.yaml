@@ -1,0 +1,162 @@
+schema_version: 1
+skill: wf-remove-technical-debt
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+intent: >-
+  Pay down technical debt in an old production codebase in 8 ordered stages
+  with no rewrite: a test safety net first, then named restructuring,
+  readability, complexity, dependency direction, team habits, production
+  resilience and domain decomposition. Each decision is asked and recorded in
+  markdown files so a later session resumes from the plan. As a fleet
+  workflow, references/workflow.md turns the same work into 8 ledger phases
+  through horch workflow plan.
+triggers:
+  - phrase: "pay down technical debt in a legacy codebase without a rewrite"
+    when: "the task asks to reduce debt in an old production codebase while it keeps shipping"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the team is afraid to change legacy code"
+    when: "edits to old code break things and nobody trusts the tests"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "someone proposes to rebuild the system from scratch"
+    when: "the task proposes a full rewrite of a working system"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan a technical debt run as fleet phases"
+    when: "the fleet runs the debt paydown as a ledger run with 1 ticket per phase"
+    depth: 1
+    source: {file: SKILL.md, section: As a fleet workflow}
+  - phrase: "resume a debt paydown plan"
+    when: "DEBT-PAYDOWN-PLAN.md exists in the docs folder"
+    depth: 1
+    source: {file: SKILL.md, section: The plan exists}
+  - phrase: "pin legacy behavior with capture tests"
+    when: "a module must be changed and has no tests"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 1: Test safety net (gate)"}
+  - phrase: "outbound calls need timeouts, breakers and isolated pools"
+    when: "real users depend on outside services"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 7: Production resilience"}
+  - phrase: "split entangled code into bounded contexts"
+    when: "module boundaries clash with the business domain or team split"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 8: Domain decomposition"}
+skill_links:
+  - type: similar_to
+    target: wf-improve-code-quality
+    reason: "both run staged quality work with shared record files; wf-improve-code-quality fits a young prototype, this skill an old production codebase."
+  - type: composes_with
+    target: characterization-tests
+    when: ["stage 1 pins legacy behavior"]
+    reason: "characterization-tests gives the capture-test method of stage 1 and phase 01."
+  - type: composes_with
+    target: seams-and-dependency-breaking
+    when: ["code cannot run under test"]
+    reason: "seams-and-dependency-breaking opens the seams that stage 1 needs."
+  - type: composes_with
+    target: complexity-sweep
+    when: ["stage 3 or phase 03 lowers complexity"]
+    reason: "complexity-sweep runs the analyzer pass of the legibility phase."
+  - type: composes_with
+    target: improve-codebase-architecture
+    when: ["stage 4 or phase 04 deepens shallow modules"]
+    reason: "improve-codebase-architecture finds the shallow modules that phase 04 merges."
+  - type: composes_with
+    target: patch-around-audit
+    when: ["stage 6 or phase 06 audits hacks"]
+    reason: "patch-around-audit finds the patched-around sites that the habits stage tracks."
+  - type: composes_with
+    target: ddd-strategize
+    when: ["stage 8 or phase 08 splits bounded contexts"]
+    reason: "ddd-strategize writes the strategic artifact of the optional phase 08."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resume the plan or agree a new one."
+    entry_conditions: ["the task is a debt paydown of a working codebase"]
+    exit_conditions: ["an accepted plan with a status for each stage exists"]
+    steps:
+      - id: choose-mode
+        when: "the task starts"
+        do: "Use the workflow of references/workflow.md when the fleet runs the work as a ledger run, else run the stages in this session."
+        check: "the mode is stated before any stage starts"
+        source: {file: SKILL.md, section: As a fleet workflow}
+      - id: resume-plan
+        when: "DEBT-PAYDOWN-PLAN.md exists"
+        do: "Run plan-status, read every record file, sum up the state in 3 to 5 lines and ask which stage to continue."
+        check: "the summary names done stages, the active stage, open decisions and the next action"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The plan exists}
+      - id: run-intake
+        when: "no plan exists"
+        do: "Ask the 7 intake questions, propose a stage plan, and write it with ensure only after the user accepts it."
+        check: "the plan file exists with a status for each stage"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "No plan yet: intake"}
+  - id: run-stage
+    type: ACT
+    goal: "Run 1 stage by its method."
+    entry_conditions: ["the user picked a stage"]
+    exit_conditions: ["the stage row is done, skipped, deferred or awaiting evidence"]
+    steps:
+      - id: enter-stage
+        when: "a stage is picked"
+        do: "Explain the stage, offer go ahead, skip or postpone, set the row in-progress on go ahead, and run the test command."
+        check: "the row reads in-progress and the suite result is known"
+        source: {file: SKILL.md, section: Enter a stage}
+      - id: skip-stage
+        when: "the user asks to skip a stage"
+        do: "State the risk of the skip and set skipped with the user's reason only on an explicit yes."
+        check: "a Decisions row records the skip and its reason"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Skip a stage}
+      - id: check-coverage
+        when: "the stage changes code"
+        do: "Look the code up in the Safety Net table and offer capture tests first when it is not covered."
+        check: "every changed module has a Safety Net row, or the code stayed unchanged"
+        needs: [enter-stage]
+        source: {file: SKILL.md, section: Coverage rule}
+      - id: apply-method
+        when: "the coverage check passes"
+        do: "Follow the stage method of references/stages.md and ask the user each choice it lists."
+        check: "each user choice has a Decisions row"
+        needs: [check-coverage]
+        source: {file: references/stages.md, section: Stage methods}
+      - id: commit-step
+        when: "a step is ready to commit"
+        do: "Propose a commit with 1 purpose and wait for approval; on a red test undo only your own last step."
+        check: "each commit has 1 purpose and was approved"
+        needs: [apply-method]
+        source: {file: SKILL.md, section: Commits and undo}
+  - id: close-stage
+    type: VERIFY
+    goal: "Close the stage against its records."
+    entry_conditions: ["the stage work is done"]
+    exit_conditions: ["the record files exist and the plan row reads done"]
+    steps:
+      - id: write-records
+        when: "the stage work is done"
+        do: "Show a draft of each record change, write the files after approval, and update the stage row, Decisions and Next Actions."
+        check: "the record files exist and the plan row reads done"
+        needs: [commit-step]
+        source: {file: SKILL.md, section: Close a stage}
+  - id: wrap-up
+    type: FINALIZE
+    goal: "Report the exit review."
+    entry_conditions: ["the user asks to wrap up"]
+    exit_conditions: ["each exit item is reported met or not met"]
+    steps:
+      - id: exit-review
+        when: "the user asks to wrap up"
+        do: "Check the 5 exit items against the files, give each stage a final status, and turn open to-do items into debt queue rows."
+        check: "each exit item is reported met or not met"
+        needs: [write-records]
+        source: {file: SKILL.md, section: Exit review}
+findings: []

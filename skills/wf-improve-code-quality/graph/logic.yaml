@@ -1,0 +1,161 @@
+schema_version: 1
+skill: wf-improve-code-quality
+source_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+kind: workflow
+intent: >-
+  Take a young codebase with thin tests, such as a prototype or an AI-built
+  app, to safe edits and sound production use in 9 confirmed stages: a test
+  safety net, readability, refactors, deeper modules, a framework boundary,
+  team habits, resilience, load sizing and data correctness, plus an optional
+  domain-language stage. Each decision is asked and recorded in markdown
+  files so a later session resumes from the tracker. As a fleet workflow,
+  references/workflow.md turns the same work into 9 ledger phases through
+  horch workflow plan.
+triggers:
+  - phrase: "make a prototype or AI-built app production ready"
+    when: "the task asks for a production-readiness pass of a young codebase"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add tests before a refactor"
+    when: "the code runs but has thin or missing tests and must change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "pick up an earlier code quality plan"
+    when: "IMPROVE-CODE-QUALITY-PLAN.md exists in the docs folder"
+    depth: 1
+    source: {file: SKILL.md, section: Start of a session}
+  - phrase: "plan a code quality run as fleet phases"
+    when: "the fleet runs the quality work as a ledger run with 1 ticket per phase"
+    depth: 1
+    source: {file: SKILL.md, section: As a fleet workflow}
+  - phrase: "estimate requests per second and storage before scaling"
+    when: "the app has real users and scaling is on the table"
+    depth: 2
+    source: {file: references/stage-methods.md, section: Load sizing (stage 8)}
+  - phrase: "concurrent requests can corrupt a balance or a stock count"
+    when: "the app reads a value, decides, then writes it"
+    depth: 2
+    source: {file: references/stage-methods.md, section: Data layer (stage 9)}
+  - phrase: "outbound calls need timeouts, breakers and retries"
+    when: "the app calls outside services in production"
+    depth: 2
+    source: {file: references/stage-methods.md, section: Resilience (stage 7)}
+skill_links:
+  - type: similar_to
+    target: wf-remove-technical-debt
+    reason: "both run staged quality work with shared record files; wf-remove-technical-debt fits an old production codebase, this skill a young prototype."
+  - type: composes_with
+    target: characterization-tests
+    when: ["stage 1 or phase 01 pins behavior"]
+    reason: "characterization-tests gives the pinning-test method of the safety net."
+  - type: composes_with
+    target: seams-and-dependency-breaking
+    when: ["code cannot run under test"]
+    reason: "seams-and-dependency-breaking opens the seams that stage 1 needs."
+  - type: composes_with
+    target: complexity-sweep
+    when: ["stage 2 or phase 02 lowers complexity"]
+    reason: "complexity-sweep runs the analyzer pass of the readability phase."
+  - type: composes_with
+    target: codebase-design
+    when: ["stage 4 or phase 04 deepens modules"]
+    reason: "codebase-design gives the deep-module rules that phase 04 applies."
+  - type: composes_with
+    target: system-design
+    when: ["stage 8 or phase 08 sizes the load"]
+    reason: "system-design orders the scaling steps that the load sizing phase plans."
+  - type: composes_with
+    target: data-migrations
+    when: ["stage 9 or phase 09 changes the data layer"]
+    reason: "data-migrations covers the expand-then-contract schema steps of the data phase."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resume the tracker or agree a new plan."
+    entry_conditions: ["the task is a quality pass of a young codebase"]
+    exit_conditions: ["an accepted tracker with a status for each stage exists, and the test command result is known"]
+    steps:
+      - id: choose-mode
+        when: "the task starts"
+        do: "Use the workflow of references/workflow.md when the fleet runs the work as a ledger run, else run the stages in this session."
+        check: "the mode is stated before any stage starts"
+        source: {file: SKILL.md, section: As a fleet workflow}
+      - id: resume-tracker
+        when: "IMPROVE-CODE-QUALITY-PLAN.md exists"
+        do: "Read the tracker and the record files, list the stage rows with the stages command, sum up in 3 to 5 lines and ask which stage to enter."
+        check: "the summary names done, active, next and open risks, and the tracker is unchanged"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Start of a session}
+      - id: run-intake
+        when: "no tracker exists"
+        do: "Ask the intake questions, mark unknown answers, propose a status for each stage and create the tracker only after the requester accepts."
+        check: "the tracker exists with a status for each stage"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/plan.md, section: Intake}
+      - id: run-tests-first
+        when: "before any code change"
+        do: "Run the project test command once and report a failure in TESTING.md before any edit."
+        check: "the test result is known and recorded"
+        needs: [choose-mode]
+        source: {file: SKILL.md, section: Start of a session}
+  - id: run-stage
+    type: ACT
+    goal: "Run 1 stage by its method."
+    entry_conditions: ["the requester picked a stage"]
+    exit_conditions: ["the stage row is done, skipped, deferred or awaiting evidence"]
+    steps:
+      - id: announce-stage
+        when: "a stage is picked"
+        do: "Say what the stage does, the choice it forces, the record it writes and an effort guess; offer go ahead, skip or postpone."
+        check: "the row reads in-progress on go ahead"
+        needs: [run-tests-first]
+        source: {file: SKILL.md, section: The stage loop}
+      - id: skip-stage
+        when: "the requester asks to skip a stage"
+        do: "State the risk, recommend postponing for stages 1 and 7, and set skipped with the requester's reason only on confirmation."
+        check: "a Decisions row records the skip"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/plan.md, section: Skip risks}
+      - id: apply-method
+        when: "the stage is in progress"
+        do: "Follow the stage method, change only pinned code, and ask each requester choice with options and a pick."
+        check: "each choice has a Decisions row and only pinned code changed"
+        needs: [announce-stage]
+        source: {file: SKILL.md, section: Rules for code changes}
+      - id: undo-own-step
+        when: "a test fails after your change"
+        do: "Undo only your own last change by hand, never discard work you did not make, and try a smaller step."
+        check: "the suite passes again and the undo is reported"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/commits-and-undo.md, section: When a test fails after your change}
+  - id: close-stage
+    type: VERIFY
+    goal: "Close the stage against its records."
+    entry_conditions: ["the stage work is done"]
+    exit_conditions: ["the record files exist and the tracker row reads done"]
+    steps:
+      - id: write-records
+        when: "the stage work is done"
+        do: "Show the draft of each record file, write after sign-off, and update the stage row, decisions and next actions."
+        check: "the records exist as files and the tracker row reads done, or the row lists what is missing"
+        needs: [apply-method]
+        source: {file: SKILL.md, section: Rules for record files}
+  - id: close-journey
+    type: FINALIZE
+    goal: "Report the exit list and close the tracker."
+    entry_conditions: ["every stage is done, skipped or deferred and the requester wants to close"]
+    exit_conditions: ["the exit list is reported and the tracker is marked closed"]
+    steps:
+      - id: report-exit
+        when: "the requester wants to close"
+        do: "Check the exit list against the records, move open next actions into the Debt ledger, and mark the tracker closed with the date."
+        check: "each exit item is reported met or not met and the tracker shows the close date"
+        needs: [write-records]
+        source: {file: SKILL.md, section: Close the journey}
+findings: []
