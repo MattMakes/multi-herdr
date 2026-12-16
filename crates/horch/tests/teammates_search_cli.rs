@@ -203,7 +203,7 @@ fn mut_39_limit_sets_the_number_of_teammates_and_not_of_skills() {
 fn mut_39_file_adds_the_ticket_text_to_the_query() {
     let f = Fixture::new();
     let ticket = f.root.join("ticket.md");
-    std::fs::write(&ticket, "# Ticket\nSort the kiwi ripeness.\n").unwrap();
+    std::fs::write(&ticket, "# Ticket\n\n## Goal\n\nSort the kiwi ripeness.\n").unwrap();
     let v = f.json("papaya", &["--file", ticket.to_str().unwrap()]);
     assert_eq!(names(&v, "teammates"), ["strong-dev", "weak-dev"], "{v}");
 }
