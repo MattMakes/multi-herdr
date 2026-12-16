@@ -16,11 +16,11 @@
 
 | Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 01 | Build safety net and debt ledger | general | `qa-engineer`, `opus` | `characterization-tests`, `seams-and-dependency-breaking`, `change-impact-map` | `docs/TESTING.md`, `docs/TECH-DEBT.md` | scope | `{repo_check} && grep -q '## Safety Net Map' docs/TESTING.md` | | | always |
+| 01 | Build safety net and debt ledger | general | `qa-engineer`, `opus` | `characterization-tests`, `seams-and-dependency-breaking`, `change-impact-map` | `docs/TESTING.md`, `docs/TECH-DEBT.md` | scope | `{repo_check} && grep -q '## Safety Net' docs/TESTING.md` | | | always |
 | 02 | Named structural refactorings | general | `refactor-guru`, `opus` | `safe-swap`, `book-refactoring-patterns` | `docs/debt/02-refactorings.md` | scope | `{repo_check}` | 01 | operator: Approve the safety-net map and prioritized debt ledger before refactoring? | always |
 | 03 | Legibility and complexity pass | general | `refactor-guru`, `sonnet` | `complexity-sweep`, `code-review` | `docs/debt/03-legibility.md` | scope | `{repo_check}` | 02 | | always |
 | 04 | Deepen shallow modules | general | `staff-engineer`, `opus` | `codebase-design`, `improve-codebase-architecture`, `book-software-design-philosophy` | `docs/debt/04-deep-modules.md` | scope | `{repo_check}` | 03 | | always |
-| 05 | Repair dependency boundaries | general | `refactor-guru`, `opus` | `architecture-review`, `book-clean-architecture` | `docs/ARCHITECTURE.md` | scope | `{repo_check} && grep -q '## Layer Map' docs/ARCHITECTURE.md` | 04 | | always |
+| 05 | Repair dependency boundaries | general | `refactor-guru`, `opus` | `architecture-review`, `book-clean-architecture` | `docs/ARCHITECTURE.md` | scope | `{repo_check} && grep -q '## Layer Violations' docs/ARCHITECTURE.md` | 04 | | always |
 | 06 | Sustainable debt habits | general | `refactor-guru`, `sonnet` | `patch-around-audit`, `book-pragmatic-programmer` | `docs/debt/06-habits.md` | scope | `grep -q '## Debt Budget' docs/debt/06-habits.md` | 01 | | always |
 | 07 | Harden integration points | backend | `backend-developer`, `opus` | `book-release-it`, `service-observability` | `docs/RELIABILITY.md` | scope | `{repo_check}` | 01 | | always |
 | 08 | Strategic bounded-context split | ddd | `ddd-strategize`, `opus` | `ddd-understand`, `ddd-decompose`, `ddd-strategize` | `ddd/strategize.json` | artifact | `test -s ddd/strategize.json` | 05 | operator: Proceed with DDD strategic decomposition? | domain boundaries are entangled across teams or modules |
@@ -29,8 +29,8 @@
 
 ### 01: Build safety net and debt ledger
 - Purpose: Map change impact, pin existing behavior with characterization tests, and record prioritized debt hotspots.
-- Rule: Pin discovered bugs as failing or documented expectations; do not mix bug fixes into structural commits.
-- Done when: `docs/TESTING.md` contains `## Safety Net Map`, `docs/TECH-DEBT.md` ranks hotspots, and `{repo_check}` is green.
+- Rule: Characterization tests record the observed behavior and stay green, also where that behavior looks wrong. Track each wanted bug fix as its own row in `docs/TECH-DEBT.md`, and do not mix bug fixes into structural commits.
+- Done when: `docs/TESTING.md` contains `## Safety Net`, `docs/TECH-DEBT.md` ranks hotspots, and `{repo_check}` is green.
 
 ### 02: Named structural refactorings
 - Purpose: Apply behavior-preserving refactorings to top hotspots with structure-only commits.
@@ -50,7 +50,7 @@
 ### 05: Repair dependency boundaries
 - Purpose: Invert or isolate leaky dependencies so domain logic does not depend on delivery or infrastructure details.
 - Rule: Every layer rule has an automated check or import boundary.
-- Done when: `docs/ARCHITECTURE.md` contains `## Layer Map` with closed violations and `{repo_check}` passes.
+- Done when: `docs/ARCHITECTURE.md` contains `## Layer Violations` with closed violations and `{repo_check}` passes.
 
 ### 06: Sustainable debt habits
 - Purpose: Audit patch-arounds and establish a lightweight debt budget and regression checks so debt does not re-accumulate.
