@@ -477,7 +477,10 @@ fn doctor_output(h: &Harness) -> String {
         .unwrap();
     let stderr = Arc::new(Mutex::new(String::new()));
     let readers = [
-        read_into(child.stdout.take().unwrap(), Arc::new(Mutex::new(String::new()))),
+        read_into(
+            child.stdout.take().unwrap(),
+            Arc::new(Mutex::new(String::new())),
+        ),
         read_into(child.stderr.take().unwrap(), Arc::clone(&stderr)),
     ];
     let status = horch_e2e::harness::wait_for_or(
