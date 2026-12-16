@@ -1,0 +1,566 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createApi, postHeaders, readToken } from '../review-ui/api.js';
+import { blocks, resolveRef, sectionOf, splitLines } from '../review-ui/doc.js';
+import { esc, inline, prose } from '../review-ui/escape.js';
+import { barHtml, documentHtml, fullHtml, navHtml, qaHtml, sendHtml, stepHtml } from '../review-ui/render.js';
+import {
+  addLineNote,
+  choice,
+  collect,
+  createModel,
+  draftKey,
+  goTo,
+  markRead,
+  noted,
+  pollUpdate,
+  readCount,
+  restoreDraft,
+  submitPayload
+} from '../review-ui/state.js';
+
+const HOSTILE = [
+  '<script>alert(1)</script>',
+  '<img src=x onerror=alert(2)>',
+  '"><img src=x onerror=alert(3)>',
+  "' onmouseover='alert(4)"
+];
+const PAYLOAD = HOSTILE.join(' ');
+
+const RAW_TAG = /<(script|img|iframe|svg)\b/i;
+const ATTRIBUTE_BREAKOUT = /["']\s*on[a-z]+\s*=/i;
+
+function assertSafe(html) {
+  assert.doesNotMatch(html, RAW_TAG);
+  assert.doesNotMatch(html, ATTRIBUTE_BREAKOUT);
+}
+
+const DOCUMENT = [
+  '# Spec',
+  '',
+  '## Problem Statement',
+  '',
+  'The fleet is noisy.',
+  'It repeats reminders.',
+  '',
+  '## Requirements',
+  '',
+  '| ID | Requirement |',
+  '|---|---|',
+  '| FU-A01 | Hold a task. |',
+  '| FU-A02 | Back off reminders. |',
+  '| FU-A03 | Stop a held worker. |',
+  '',
+  '## Out of Scope',
+  '',
+  '- Fleet memory',
+  '```',
+  '## not a heading',
+  '```'
+].join('\n');
+
+const WALK = {
+  schema_version: 1,
+  title: 'Factory upgrade',
+  steps: [
+    { id: 'overview', title: 'What this delivers', lead: 'One **pull request**.', body: 'Each step explains one part.', spec_refs: ['Problem Statement'] },
+    {
+      id: 'park',
+      title: 'Park a task',
+      body: [{ before: 'It nags.', after: 'It stops.' }, { prose: 'A held task is open work.' }],
+      spec_refs: ['FU-A01..FU-A03'],
+      decisions: [
+        {
+          id: 'backoff',
+          title: 'How should reminders behave?',
+          why: 'For lists that have not changed.',
+          options: [
+            { id: 'slow', label: 'Slow down', summary: 'Repeat less often.', recommended: true },
+            { id: 'once', label: 'Say it once', summary: 'Never repeat.' }
+          ]
+        },
+        { id: 'open', title: 'Which name?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }
+      ]
+    },
+    {
+      id: 'books',
+      title: 'The books',
+      lists: [
+        { id: 'eng', title: 'Engineering', kind: 'keep_drop', items: [{ id: 'fowler', label: 'Refactoring', used_by: ['wf-debt'] }, { id: 'nygard', label: 'Release It!' }] },
+        { id: 'out', kind: 'keep_drop', items: [{ id: 'clean', label: 'Clean Code', default: 'drop' }] },
+        { id: 'flows', kind: 'keep_later_drop', items: [{ id: 'wf-debt', label: 'wf-remove-technical-debt', detail: '1. Map\n2. Fix' }] }
+      ]
+    }
+  ]
+};
+
+const STATE = { document: DOCUMENT, blob: 'b1', target: 'spec', slug: 'demo', round: 1, walkthrough: WALK, draft: null, thread: [], sent: null };
+
+const fresh = () => ({ model: createModel(structuredClone(STATE)), draft: restoreDraft(null, null) });
+
+test('esc escapes every HTML special character', () => {
+  assert.equal(esc(`<a href="x" title='y'>&</a>`), '&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;&lt;/a&gt;');
+  assert.equal(esc(null), '');
+});
+
+for (const payload of HOSTILE) {
+  test(`inline Markdown escapes ${payload}`, () => assertSafe(inline(payload)));
+  test(`prose escapes ${payload}`, () => assertSafe(prose(`${payload}\n\n- ${payload}\n\n\`\`\`\n${payload}\n\`\`\``)));
+}
+
+test('inline Markdown keeps bold and code and drops link targets', () => {
+  assert.equal(inline('**Hold** `T-1` [docs](http://x)'), '<strong>Hold</strong> <code>T-1</code> docs');
+});
+
+test('inline Markdown escapes a hostile code span and bold text', () => {
+  assertSafe(inline('`<img src=x onerror=alert(1)>` **<script>x</script>**'));
+});
+
+test('inline Markdown ignores forged placeholder markers', () => {
+  assert.equal(inline('\u00010\u0002 `a`'), '0 <code>a</code>');
+});
+
+test('document lines with hostile text render escaped in every block kind', () => {
+  const doc = [`## ${PAYLOAD}`, '', PAYLOAD, '', `| ${PAYLOAD} | x |`, '|---|---|', `| ${PAYLOAD} | y |`, '', `- ${PAYLOAD}`, '```', PAYLOAD, '```'].join('\n');
+  const { model, draft } = { model: createModel({ ...STATE, document: doc, walkthrough: { steps: [] } }), draft: restoreDraft(null, null) };
+  addLineNote(draft, 3, 3);
+  draft.lines[3].text = PAYLOAD;
+  assertSafe(documentHtml(model, draft, [1, model.lines.length]));
+  assertSafe(fullHtml(model, draft));
+  draft.mode = 'full';
+  assertSafe(navHtml(model, draft).html);
+});
+
+function hostileWalk() {
+  return {
+    title: PAYLOAD,
+    steps: [
+      {
+        id: PAYLOAD,
+        title: PAYLOAD,
+        lead: PAYLOAD,
+        body: [PAYLOAD, { prose: PAYLOAD }, { before: PAYLOAD, after: PAYLOAD }, { code: PAYLOAD }],
+        decisions: [{ id: PAYLOAD, title: PAYLOAD, why: PAYLOAD, options: [{ id: PAYLOAD, label: PAYLOAD, summary: PAYLOAD, recommended: true }] }],
+        lists: [
+          { id: PAYLOAD, title: PAYLOAD, kind: 'keep_drop', items: [{ id: PAYLOAD, label: PAYLOAD, summary: PAYLOAD, used_by: [PAYLOAD] }] },
+          { id: PAYLOAD, kind: 'keep_later_drop', items: [{ id: PAYLOAD, label: PAYLOAD, summary: PAYLOAD, detail: PAYLOAD }] }
+        ]
+      }
+    ]
+  };
+}
+
+test('walkthrough text with hostile values renders escaped in the step, nav and bar', () => {
+  const model = createModel({ ...STATE, walkthrough: hostileWalk() });
+  const draft = restoreDraft(null, null);
+  draft.keep[`${PAYLOAD}:${PAYLOAD}`] = 'drop';
+  assertSafe(stepHtml(model, draft));
+  assertSafe(navHtml(model, draft).html);
+  assertSafe(barHtml(model, draft));
+});
+
+test('a hostile option id stays inside its value attribute', () => {
+  const model = createModel({ ...STATE, walkthrough: hostileWalk() });
+  const html = stepHtml(model, restoreDraft(null, null));
+  assert.ok(html.includes(`value="${esc(PAYLOAD)}"`));
+});
+
+test('comments, line notes and choices with hostile text render escaped on the send screen', () => {
+  const model = createModel({ ...STATE, walkthrough: hostileWalk() });
+  const draft = restoreDraft(null, null);
+  draft.comment[PAYLOAD] = PAYLOAD;
+  draft.ask[PAYLOAD] = PAYLOAD;
+  addLineNote(draft, 5, 6);
+  draft.lines[5].text = PAYLOAD;
+  assertSafe(stepHtml(model, draft));
+  assertSafe(sendHtml(model, draft));
+  assert.match(sendHtml(model, draft), /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+});
+
+test('questions and answers with hostile text render escaped', () => {
+  const thread = [{ id: 'q1', step: 's', text: PAYLOAD, answer: PAYLOAD, answered_at: 1 }, { id: 'q2', step: 's', text: PAYLOAD, answer: null }];
+  const html = qaHtml(thread, 's');
+  assertSafe(html);
+  assert.match(html, /<strong>Orchestrator:<\/strong> &lt;script&gt;/);
+  assert.match(html, /The answer will show up here/);
+});
+
+test('rendered markup carries no style attribute and no inline handler', () => {
+  const { model, draft } = fresh();
+  addLineNote(draft, 5, 6);
+  const pages = [0, 1, 2, 3].map(at => {
+    draft.at = at;
+    return at < 3 ? stepHtml(model, draft) : sendHtml(model, draft);
+  });
+  pages.push(fullHtml(model, draft), navHtml(model, draft).html, barHtml(model, draft));
+  pages.forEach(html => {
+    assert.doesNotMatch(html, /\sstyle\s*=/i);
+    assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
+    assert.doesNotMatch(html, /<script/i);
+  });
+});
+
+test('a heading reference resolves to its whole section', () => {
+  const lines = splitLines(DOCUMENT);
+  assert.deepEqual(sectionOf(lines, 'Problem Statement'), [3, 7]);
+  assert.deepEqual(resolveRef(lines, 'Out of Scope'), [16, 21]);
+});
+
+test('a requirement ID resolves to its row and a range to its rows', () => {
+  const lines = splitLines(DOCUMENT);
+  assert.deepEqual(resolveRef(lines, 'FU-A02'), [13, 13]);
+  assert.deepEqual(resolveRef(lines, 'FU-A03..FU-A01'), [12, 14]);
+  assert.equal(resolveRef(lines, 'FU-Z99'), null);
+  assert.equal(resolveRef(lines, 'FU-A01..FU-Z99'), null);
+});
+
+test('a heading inside a code fence does not end a section or join the jump list', () => {
+  const { model } = fresh();
+  const draft = restoreDraft({ mode: 'full' }, null);
+  assert.doesNotMatch(navHtml(model, draft).html, /not a heading/);
+  assert.equal(navHtml(model, draft).className, 'nav sub');
+});
+
+test('a table keeps its head row and gives each body row a comment button', () => {
+  const lines = splitLines(DOCUMENT);
+  const [table] = blocks(lines, [10, 14]);
+  assert.equal(table.kind, 'table');
+  assert.equal(table.head, true);
+  const html = documentHtml(createModel(STATE), restoreDraft(null, null), [10, 14]);
+  assert.match(html, /<th>ID<\/th>/);
+  assert.equal(html.match(/data-add=/g).length, 3);
+});
+
+test('a paragraph comment covers the line range of the paragraph', () => {
+  const html = documentHtml(createModel(STATE), restoreDraft(null, null), [3, 7]);
+  assert.match(html, /data-add="5" data-end="6" aria-label="Comment on lines 5 to 6"/);
+});
+
+test('a step renders its lead, before and after card and exact document toggle', () => {
+  const { model, draft } = fresh();
+  draft.at = 1;
+  const html = stepHtml(model, draft);
+  assert.match(html, /<h2>Park a task<\/h2>/);
+  assert.match(html, /<div class="ba"><div><b>Today<\/b><p>It nags\.<\/p><\/div><div><b>After<\/b><p>It stops\.<\/p><\/div><\/div>/);
+  assert.match(html, /Exact document text for this step/);
+  assert.equal(html.match(/Recommended/g).length, 1);
+});
+
+test('the exact document text renders only after the step opens it', () => {
+  const { model, draft } = fresh();
+  draft.at = 1;
+  assert.doesNotMatch(stepHtml(model, draft), /Hold a task/);
+  draft.open['doc:park'] = true;
+  assert.match(stepHtml(model, draft), /Hold a task/);
+});
+
+test('a step without document references has no exact text toggle', () => {
+  const { model, draft } = fresh();
+  draft.at = 2;
+  assert.doesNotMatch(stepHtml(model, draft), /Exact document text/);
+});
+
+test('reading a step marks it read, counts it and moves to the next step', () => {
+  const { model, draft } = fresh();
+  markRead(model, draft);
+  assert.equal(draft.at, 1);
+  assert.equal(draft.read.overview, true);
+  assert.equal(readCount(model, draft), 1);
+  assert.equal(navHtml(model, draft).progress, '1 of 3 steps read');
+  assert.match(navHtml(model, draft).html, /<span class="mark ok" aria-hidden="true">✓<\/span><span>What this delivers/);
+  assert.match(navHtml(model, draft).html, /data-go="1" aria-current="step"/);
+});
+
+test('reading the last step moves to the send screen and no further', () => {
+  const { model, draft } = fresh();
+  [0, 1, 2, 3].forEach(() => markRead(model, draft));
+  assert.equal(draft.at, 3);
+  assert.equal(readCount(model, draft), 3);
+  assert.match(sendHtml(model, draft), /You have been through every step/);
+});
+
+test('go to clamps the step index and leaves the full document', () => {
+  const { model, draft } = fresh();
+  draft.mode = 'full';
+  goTo(model, draft, 99);
+  assert.deepEqual([draft.mode, draft.at], ['walk', 3]);
+  goTo(model, draft, -4);
+  assert.equal(draft.at, 0);
+});
+
+test('an untouched decision takes the recommendation and says so', () => {
+  const { model, draft } = fresh();
+  const decision = WALK.steps[1].decisions[0];
+  assert.deepEqual([choice(decision, draft).option.id, choice(decision, draft).picked], ['slow', false]);
+  const direction = collect(model, draft).directions.find(d => d.id === 'backoff');
+  assert.deepEqual([direction.answer, direction.picked, direction.none], ['Slow down', false, false]);
+  draft.at = 3;
+  assert.match(sendHtml(model, draft), /<strong>Slow down<\/strong> <span class="hint">recommendation, you picked nothing<\/span>/);
+});
+
+test('a decision with no recommendation and no pick has no answer', () => {
+  const { model, draft } = fresh();
+  const direction = collect(model, draft).directions.find(d => d.id === 'open');
+  assert.deepEqual([direction.answer, direction.none], ['No answer', true]);
+});
+
+test('overriding the recommendation adds a direction note and marks the step changed', () => {
+  const { model, draft } = fresh();
+  assert.equal(noted(model, 1, draft), false);
+  draft.pick.backoff = 'once';
+  const { notes, directions } = collect(model, draft);
+  assert.deepEqual(directions.find(d => d.id === 'backoff'), { id: 'backoff', title: 'How should reminders behave?', answer: 'Say it once', picked: true, none: false, go: 1 });
+  assert.deepEqual(notes.filter(n => n.dir).map(n => n.text), ['How should reminders behave? Say it once. Never repeat.']);
+  assert.equal(noted(model, 1, draft), true);
+  draft.at = 1;
+  assert.match(barHtml(model, draft), /Save and next/);
+});
+
+test('picking the recommendation adds no note', () => {
+  const { model, draft } = fresh();
+  draft.pick.backoff = 'slow';
+  assert.equal(collect(model, draft).notes.length, 0);
+  assert.equal(collect(model, draft).directions[0].picked, true);
+  draft.at = 1;
+  assert.match(barHtml(model, draft), /Looks good, next/);
+});
+
+test('a pick of an unknown option falls back to the recommendation', () => {
+  const { draft } = fresh();
+  draft.pick.backoff = 'gone';
+  assert.deepEqual([choice(WALK.steps[1].decisions[0], draft).option.id, choice(WALK.steps[1].decisions[0], draft).picked], ['slow', false]);
+});
+
+test('a picked option renders checked', () => {
+  const { model, draft } = fresh();
+  draft.at = 1;
+  draft.pick.backoff = 'once';
+  assert.match(stepHtml(model, draft), /value="once" checked/);
+  assert.doesNotMatch(stepHtml(model, draft), /value="slow" checked/);
+});
+
+test('keep and drop lists start at their defaults and record only changes', () => {
+  const { model, draft } = fresh();
+  draft.at = 2;
+  const html = stepHtml(model, draft);
+  assert.match(html, /data-keep="eng:fowler" checked/);
+  assert.match(html, /data-keep="out:clean">/);
+  assert.equal(collect(model, draft).notes.length, 0);
+  draft.keep['eng:fowler'] = 'drop';
+  draft.keep['out:clean'] = 'keep';
+  const notes = collect(model, draft).notes.map(n => [n.kind, n.text]);
+  assert.deepEqual(notes, [['delete', 'Refactoring: Leave it out'], ['change', 'Clean Code: Bring it in after all']]);
+  assert.equal(noted(model, 2, draft), true);
+});
+
+test('dropping an item that something uses shows a warning', () => {
+  const { model, draft } = fresh();
+  draft.at = 2;
+  assert.doesNotMatch(stepHtml(model, draft), /Used by/);
+  draft.keep['eng:fowler'] = 'drop';
+  assert.match(stepHtml(model, draft), /<li class="off">.*<span class="alert">Used by wf-debt\.<\/span>/);
+});
+
+test('a three-way list defaults to keep and records later and drop', () => {
+  const { model, draft } = fresh();
+  draft.at = 2;
+  assert.match(stepHtml(model, draft), /data-flow="flows:wf-debt" value="keep" checked/);
+  assert.match(stepHtml(model, draft), /role="radiogroup"/);
+  draft.keep['flows:wf-debt'] = 'later';
+  assert.match(stepHtml(model, draft), /<section class="wf off">/);
+  assert.deepEqual(collect(model, draft).notes.map(n => [n.kind, n.text]), [['delete', 'wf-remove-technical-debt: Later, not in this round']]);
+  draft.keep['flows:wf-debt'] = 'drop';
+  assert.deepEqual(collect(model, draft).notes.map(n => n.text), ['wf-remove-technical-debt: Leave it out']);
+});
+
+test('a line range note keeps its range, kind and step tag', () => {
+  const { model, draft } = fresh();
+  addLineNote(draft, 12, 12);
+  addLineNote(draft, 5, 6);
+  draft.lines[5].text = 'Shorter.';
+  draft.lines[12].kind = 'question';
+  draft.lines[12].text = 'Why?';
+  const notes = collect(model, draft).notes;
+  assert.deepEqual(notes.map(({ step, kind, start, end, text, go }) => ({ step, kind, start, end, text, go })), [
+    { step: 'Document text', kind: 'change', start: 5, end: 6, text: 'Shorter.', go: 0 },
+    { step: 'Document text', kind: 'question', start: 12, end: 12, text: 'Why?', go: 1 }
+  ]);
+  assert.equal(noted(model, 0, draft), true);
+  draft.at = 3;
+  assert.match(sendHtml(model, draft), /Document text, lines 5 to 6/);
+});
+
+test('an empty line note is left out unless it removes the line', () => {
+  const { model, draft } = fresh();
+  addLineNote(draft, 5, 6);
+  assert.equal(collect(model, draft).notes.length, 0);
+  draft.lines[5].kind = 'delete';
+  assert.deepEqual(collect(model, draft).notes.map(n => [n.kind, n.text]), [['delete', 'Remove this.']]);
+});
+
+test('adding a note to a line twice keeps the first note', () => {
+  const { draft } = fresh();
+  addLineNote(draft, 5, 6);
+  draft.lines[5].text = 'Keep me.';
+  addLineNote(draft, 5, 9);
+  assert.deepEqual(draft.lines[5], { kind: 'change', text: 'Keep me.', end: 6 });
+});
+
+test('a step comment becomes a change note anchored on the step text', () => {
+  const { model, draft } = fresh();
+  draft.comment.overview = '  Say less.  ';
+  const [note] = collect(model, draft).notes;
+  assert.deepEqual([note.kind, note.start, note.end, note.text, note.step], ['change', 3, 7, 'Say less.', 'What this delivers']);
+});
+
+test('the submit payload has exactly the API shape', () => {
+  const { model, draft } = fresh();
+  draft.verdict = 'revise';
+  draft.read.overview = true;
+  draft.comment.park = 'More.';
+  draft.pick.backoff = 'once';
+  addLineNote(draft, 12, 12);
+  draft.lines[12].text = 'Why?';
+  const payload = submitPayload(model, draft);
+  assert.deepEqual(Object.keys(payload), ['blob', 'verdict', 'notes', 'directions', 'read']);
+  assert.equal(payload.blob, 'b1');
+  assert.equal(payload.verdict, 'revise');
+  assert.deepEqual(payload.read, ['What this delivers']);
+  payload.notes.forEach(note => assert.deepEqual(Object.keys(note), ['step', 'kind', 'start', 'end', 'text']));
+  payload.directions.forEach(direction => assert.deepEqual(Object.keys(direction), ['id', 'title', 'answer', 'picked', 'none']));
+  assert.equal(payload.notes.length, 3);
+  assert.deepEqual(payload.notes.map(n => n.start), [12, 12, 12]);
+});
+
+test('the send screen lists unread steps and enables send only after a verdict', () => {
+  const { model, draft } = fresh();
+  draft.at = 3;
+  draft.read.overview = true;
+  const html = sendHtml(model, draft);
+  assert.match(html, /You have not read 2 of 3 steps: <button type="button" class="btn chip" data-go="1">Park a task<\/button>/);
+  assert.match(html, /id="submit" disabled/);
+  assert.match(html, /Pick one of the three first\./);
+  assert.match(html, /Approve and start.*Change it and show me again.*Stop here/);
+  draft.verdict = 'stop';
+  assert.doesNotMatch(sendHtml(model, draft), /disabled/);
+  assert.match(sendHtml(model, draft), /value="stop" checked/);
+});
+
+test('the send screen jumps from each comment and choice to its step', () => {
+  const { model, draft } = fresh();
+  draft.at = 3;
+  draft.comment.books = 'Fewer.';
+  const html = sendHtml(model, draft);
+  assert.match(html, /<p>Fewer\.<\/p><p class="hint">The books<\/p><\/div><button type="button" class="btn" data-go="2">Edit<\/button>/);
+  assert.match(html, /data-go="1">Change<\/button>/);
+});
+
+test('the send screen says a round was sent', () => {
+  const { model, draft } = fresh();
+  model.sent = { round: 2 };
+  draft.at = 3;
+  assert.match(sendHtml(model, draft), /Round 2 was sent\./);
+});
+
+test('the approve verdict text depends on whether there are notes', () => {
+  const { model, draft } = fresh();
+  draft.at = 3;
+  assert.match(sendHtml(model, draft), /The orchestrator starts the next step\./);
+  draft.comment.overview = 'x';
+  assert.match(sendHtml(model, draft), /applies your changes and choices, then starts the next step/);
+});
+
+test('a changed blob on the thread poll reports a stale document once', () => {
+  const { model } = fresh();
+  assert.equal(pollUpdate(model, { thread: [], blob: 'b1' }, 100, false).stale, false);
+  assert.equal(pollUpdate(model, { thread: [], blob: 'b2' }, 100, false).stale, true);
+  assert.equal(pollUpdate(model, { thread: [], blob: 'b2' }, 100, true).stale, false);
+});
+
+test('a fresh answer on the thread poll names its step', () => {
+  const { model } = fresh();
+  model.thread = [{ id: 'q1', step: 'park', text: 'Why?', answer: null }];
+  const update = pollUpdate(model, { thread: [{ id: 'q1', step: 'park', text: 'Why?', answer: 'Because.', answered_at: 99 }], blob: 'b1' }, 100, false);
+  assert.deepEqual([update.changed, update.answeredStep], [true, 'Park a task']);
+  const old = pollUpdate(model, { thread: [{ id: 'q1', step: 'park', text: 'Why?', answer: 'Because.', answered_at: 10 }], blob: 'b1' }, 100, false);
+  assert.equal(old.answeredStep, null);
+  assert.equal(pollUpdate(model, { thread: model.thread, blob: 'b1' }, 100, false).changed, false);
+});
+
+test('the token comes from the horch-token meta tag', () => {
+  const doc = { querySelector: selector => (selector === 'meta[name="horch-token"]' ? { getAttribute: name => (name === 'content' ? 'abc' : null) } : null) };
+  assert.equal(readToken(doc), 'abc');
+  assert.equal(readToken({ querySelector: () => null }), '');
+});
+
+function recorder(reply = { ok: true }) {
+  const calls = [];
+  const fetcher = async (path, init) => {
+    calls.push({ path, init });
+    return { ok: true, status: 200, json: async () => reply };
+  };
+  return { calls, fetcher };
+}
+
+test('every POST sends the review header and the token', async () => {
+  const { calls, fetcher } = recorder();
+  const api = createApi(fetcher, 'tok');
+  await api.draft({ at: 1 });
+  await api.ask('park', 'Why?');
+  await api.submit({ verdict: 'stop' });
+  assert.deepEqual(calls.map(c => c.path), ['/api/draft', '/api/ask', '/api/submit']);
+  calls.forEach(call => {
+    assert.equal(call.init.method, 'POST');
+    assert.deepEqual(call.init.headers, { 'Content-Type': 'application/json', 'X-Horch-Review': '1', 'X-Horch-Token': 'tok' });
+  });
+  assert.deepEqual(JSON.parse(calls[1].init.body), { step: 'park', text: 'Why?' });
+});
+
+test('GET requests carry no token', async () => {
+  const { calls, fetcher } = recorder();
+  const api = createApi(fetcher, 'tok');
+  await api.state();
+  await api.thread();
+  assert.deepEqual(calls.map(c => [c.path, c.init.method, c.init.headers['X-Horch-Token']]), [['/api/state', undefined, undefined], ['/api/thread', undefined, undefined]]);
+});
+
+test('a refused request rejects with its status', async () => {
+  const api = createApi(async () => ({ ok: false, status: 403, json: async () => ({}) }), 'tok');
+  await assert.rejects(api.submit({}), /HTTP 403/);
+});
+
+test('post headers name the review header and the token', () => {
+  assert.deepEqual(postHeaders('x'), { 'Content-Type': 'application/json', 'X-Horch-Review': '1', 'X-Horch-Token': 'x' });
+});
+
+test('the server draft wins over the browser copy, which is the fallback', () => {
+  assert.equal(restoreDraft({ at: 2 }, { at: 1 }).at, 2);
+  assert.equal(restoreDraft(null, { at: 1 }).at, 1);
+  assert.equal(restoreDraft(null, null).at, 0);
+});
+
+test('a broken draft is repaired to a usable shape', () => {
+  const draft = restoreDraft({ at: -3, mode: 'x', read: [], pick: null, lines: 'no' }, null);
+  assert.deepEqual([draft.at, draft.mode, draft.read, draft.pick, draft.lines, draft.open], [0, 'walk', {}, {}, {}, {}]);
+});
+
+test('the browser draft key names the slug, target and blob', () => {
+  assert.equal(draftKey({ slug: 'demo', target: 'spec', blob: 'b1' }), 'horch-review:demo:spec:b1');
+});
+
+test('a state without a walkthrough still opens with the send screen', () => {
+  const model = createModel({ document: '', blob: 'b', target: 'map' });
+  const draft = restoreDraft(null, null);
+  assert.equal(model.title, 'map');
+  assert.equal(model.steps.length, 0);
+  assert.match(sendHtml(model, draft), /You have been through every step/);
+  assert.equal(navHtml(model, draft).progress, '0 of 0 steps read');
+});
+
+test('the full document bar counts line comments', () => {
+  const { model, draft } = fresh();
+  draft.mode = 'full';
+  assert.match(barHtml(model, draft), /0 line comments/);
+  addLineNote(draft, 5, 6);
+  assert.match(barHtml(model, draft), /1 line comment</);
+});

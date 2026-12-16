@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+<div class="app">
+<nav class="rail" aria-label="Review steps">
+<h1 id="title">Review</h1>
+<p id="prog"></p>
+<div class="tabs" role="group" aria-label="View"><button type="button" id="t-walk" aria-pressed="true">Walkthrough</button><button type="button" id="t-full" aria-pressed="false">Full document</button></div>
+<ul class="nav walk" id="nav"></ul>
+</nav>
+<main id="main" tabindex="-1"><p>Loading the document…</p></main>
+</div>
+<div class="bar" id="bar"></div>
+<div id="live" aria-live="polite"></div>
+</body>
+</html>

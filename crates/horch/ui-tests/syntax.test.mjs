@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const UI = fileURLToPath(new URL('../ui/', import.meta.url));
+const REVIEW_UI = fileURLToPath(new URL('../review-ui/', import.meta.url));
 const PATTERNS = {
   space: /\s+/y,
   comment: /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y,
@@ -92,20 +93,70 @@ function findViolations(source) {
 
 const parse = source => spawnSync(process.execPath, ['--input-type=module', '--check'], { input: source, encoding: 'utf8' });
 
-const files = readdirSync(UI, { recursive: true }).filter(name => name.endsWith('.js')).sort();
+const scripts = root => readdirSync(root, { recursive: true }).filter(name => name.endsWith('.js')).sort();
+const files = scripts(UI);
+const reviewFiles = scripts(REVIEW_UI);
 
 for (const name of ['charts.js', 'format.js', 'tables.js']) test(`the UI holds ${name}`, () => assert.ok(files.includes(name)));
 
-for (const name of files) {
-  const source = readFileSync(join(UI, name), 'utf8');
+for (const name of ['app.js', 'api.js', 'doc.js', 'escape.js', 'render.js', 'state.js']) {
+  test(`the review UI holds ${name}`, () => assert.ok(reviewFiles.includes(name)));
+}
 
-  test(`${name} parses as an ES module`, () => {
+function checkModule(label, path) {
+  const source = readFileSync(path, 'utf8');
+
+  test(`${label} parses as an ES module`, () => {
     const result = parse(source);
     assert.equal(result.status, 0, result.stderr);
   });
 
-  test(`${name} obeys the CSP and has no comment`, () => assert.deepEqual(findViolations(source), []));
+  test(`${label} obeys the CSP and has no comment`, () => assert.deepEqual(findViolations(source), []));
 }
+
+files.forEach(name => checkModule(name, join(UI, name)));
+reviewFiles.forEach(name => checkModule(`review-ui/${name}`, join(REVIEW_UI, name)));
+
+const PAGE_RULES = [
+  ['inline script', /<script\b(?![^>]*\bsrc=)[^>]*>/i],
+  ['style element', /<style\b/i],
+  ['style attribute', /\sstyle\s*=/i],
+  ['inline handler', /\son[a-z]+\s*=/i],
+  ['HTML comment', /<!--/],
+  ['javascript URL', /javascript:/i]
+];
+
+const pageViolations = html => PAGE_RULES.filter(([, pattern]) => pattern.test(html)).map(([name]) => name);
+
+test('review-ui/index.html has no inline script, style, handler or comment', () => {
+  assert.deepEqual(pageViolations(readFileSync(join(REVIEW_UI, 'index.html'), 'utf8')), []);
+});
+
+test('review-ui/index.html loads only its own stylesheet and module', () => {
+  const html = readFileSync(join(REVIEW_UI, 'index.html'), 'utf8');
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/styles\.css">/);
+  assert.match(html, /<script type="module" src="\/assets\/app\.js"><\/script>/);
+});
+
+test('review-ui/styles.css has no comment and no import', () => {
+  const css = readFileSync(join(REVIEW_UI, 'styles.css'), 'utf8');
+  assert.doesNotMatch(css, /\/\*|@import|url\(/);
+});
+
+const PAGE_FORBIDDEN = [
+  ['<script>go()</script>', 'inline script'],
+  ['<style>a{}</style>', 'style element'],
+  ['<p style="color:red">', 'style attribute'],
+  ['<b onclick="go()">', 'inline handler'],
+  ['<!-- note -->', 'HTML comment'],
+  ['<a href="javascript:go()">', 'javascript URL']
+];
+
+for (const [html, rule] of PAGE_FORBIDDEN) test(`${rule} is found in the page ${html}`, () => assert.ok(pageViolations(html).includes(rule)));
+
+test('a module script with a src is allowed in the page', () => {
+  assert.deepEqual(pageViolations('<script type="module" src="/assets/app.js"></script>'), []);
+});
 
 test('the parser check rejects a broken module', () => assert.notEqual(parse('export const a = ;').status, 0));
 
