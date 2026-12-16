@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-brand-story-messaging
-source_digest: "sha256:12ab7a28787cf9c8f7fd7151e4b4c6a88031d42345a58b12bae20520762d83d0"
+source_digest: "sha256:14e9c37274b7f474409050a0decf0c10b2c38c133fd7764dad0a3687d48136dd"
 kind: workflow
 category: product
 intent: >-
@@ -83,16 +83,20 @@ scenes:
     exit_conditions: ["the story parts and a tested pitch exist"]
     steps:
       - id: draft-story-parts
-        when: "the customer and the offer are known"
+        when: "the task asks for a worksheet, a pitch or an asset, not only a score"
         do: "Draft the 7 story parts with 1 desire per message and a plan of 3 or 4 steps."
         check: "every proof is real or a marked placeholder"
         needs: [get-customer-and-offer]
+        optional: true
+        report_skip_reason: true
         source: {file: references/story-parts.md}
       - id: write-pitch
         when: "the story parts exist"
         do: "Write the one-line pitch and test it."
         check: "the pitch passes the tests in pitch.md"
         needs: [draft-story-parts]
+        optional: true
+        report_skip_reason: true
         source: {file: references/pitch.md, section: [Main pattern, Test the draft]}
   - id: build-asset
     type: ACT
@@ -102,32 +106,36 @@ scenes:
     steps:
       - id: build-requested-asset
         when: "the task asks for a page, emails, a script or a channel version"
-        do: "Load only the reference file for the job and build the asset from the story parts."
+        do: "Load the reference file for the job and build the asset from the story parts."
         check: "the asset has 1 main call to action and button text that matches the real action"
         needs: [draft-story-parts]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Pick the job}
   - id: verify
     type: VERIFY
-    goal: "Check the asset before it goes out."
+    goal: "Check the asset before it is handed back."
     entry_conditions: ["an asset is drafted"]
-    exit_conditions: ["the rules and the pre-publish checklist pass"]
+    exit_conditions: ["the rules and the draft handoff check pass"]
     steps:
       - id: run-checklist
         when: "an asset is drafted"
-        do: "Check the asset against the rules and the pre-publish checklist."
-        check: "no false urgency, no invented proof and no guilt subject lines remain"
+        do: "Check the asset against the rules and the draft handoff check; run the publication check only before the piece goes out."
+        check: "no false urgency, no invented proof and no guilt subject lines remain, and each unconfirmed proof or urgency is a listed placeholder"
         needs: [build-requested-asset]
+        optional: true
+        report_skip_reason: true
         source: {file: references/channels.md, section: Pre-publish checklist}
   - id: finalize
     type: FINALIZE
-    goal: "Hand back the asset."
-    entry_conditions: ["the checklist passes"]
-    exit_conditions: ["the asset and the placeholder list are returned"]
+    goal: "Hand back the deliverable."
+    entry_conditions: ["a score report, a worksheet, a tested pitch or a checked asset is ready"]
+    exit_conditions: ["the deliverable and the placeholder list are returned"]
     steps:
       - id: hand-back
-        when: "the checklist passes"
-        do: "Return the asset and a list of every placeholder that needs a real fact or real proof."
-        check: "the placeholder list is complete"
-        needs: [run-checklist]
+        when: "a score report, a worksheet, a tested pitch or an asset that passed the draft handoff check is ready"
+        do: "Return the deliverable the task asked for and a list of every placeholder that needs a real fact or real proof."
+        check: "the deliverable matches the request and the placeholder list is complete"
+        needs: [get-customer-and-offer]
         source: {file: SKILL.md, section: Core workflow}
 findings: []

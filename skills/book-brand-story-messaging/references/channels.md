@@ -37,7 +37,10 @@ The viewer is the hero. The kit is the guide.
 
 ## Pre-publish checklist
 
-Run this on any piece before it goes out. Every line must be yes.
+There are 2 checks on this list:
+
+- Draft handoff check: run it on every draft before you hand it back. Every line must be yes, except that the last line may be no for an item that is a marked placeholder in the placeholder list.
+- Publication check: run it before the piece goes out. Every line must be yes, with no placeholder left.
 
 - [ ] The customer is the hero.
 - [ ] The brand is the guide.

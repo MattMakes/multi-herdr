@@ -39,17 +39,17 @@ The method is described here in neutral words. Do not label output with any trad
 | A sales call, discovery questions, objections or price talk | Write the script | `references/sales.md` |
 | The message on social, video, podcast, press or newsletter, or a check before publishing | Adapt it, then run the checklist | `references/channels.md` |
 
-Load only the reference file the job needs.
+Load the reference file for the job, plus the files the workflow steps use: `scoring.md` when the user brings copy, `pitch.md` when step 4 runs, and the checklist in `channels.md` before you hand back an asset.
 
 ## Core workflow
 
 1. Find out who the customer is and what is sold. Ask the orchestrator if either is missing.
-2. If the user brings copy, score it first with the scorecard. Report the score out of 10, its band, and the edits that would bring it to 10.
+2. If the user brings copy, score it first with the scorecard. Report the score out of 10, its band, and the edits that would bring it to 10. For a review only, go to step 7.
 3. Draft or fix the 7 story parts. Keep 1 desire per message.
-4. Write the one-line pitch and test it.
+4. Write the one-line pitch and test it. For a worksheet or a pitch only, go to step 7.
 5. Build the requested asset (page, emails, script, channel version) from the story parts.
-6. Check the asset against the rules below and the pre-publish checklist in `references/channels.md`.
-7. Hand back the asset, plus a list of every placeholder that needs real proof or a real fact from the user.
+6. Run the draft handoff check of the pre-publish checklist in `references/channels.md`, and check the rules below. Run the publication check only before the piece goes out.
+7. Hand back the score report, the worksheet, the pitch or the asset, plus a list of every placeholder that needs real proof or a real fact from the user.
 
 ## Rules that always hold
 
@@ -62,7 +62,7 @@ Load only the reference file the job needs.
 - In sales scripts, when a prospect hesitates, ask what is really in the way or offer something useful. Ask a "what does waiting cost you" question only when delay has a real cost.
 - Every review closes with the score today, out of 10, and the exact edits needed for a 10.
 - Do not add biographies of, or claims about, named people.
-- This skill stands alone. Do not send the agent to other skills.
+- This skill needs no other skill. The 4 skill links in its graph are optional pointers for work beyond this skill, such as settling the positioning first.
 
 ## What this skill touches
 

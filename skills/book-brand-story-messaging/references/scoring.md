@@ -33,7 +33,8 @@ Total = Part A + Part B, out of 10.
 
 | Total | Band | What it usually means |
 |---|---|---|
-| 9 to 10 | Clear story | Every part of the story is present and easy to follow. Polish only. |
+| 10 | Clear story | Every part of the story is present and easy to follow. Polish only. |
+| 9 | Clear story, 1 gap | 1 check failed or the pitch lost 1 point. Fix that part. |
 | 7 to 8 | Nearly there | The story is mostly present. 1 or 2 parts are weak. |
 | 5 to 6 | Partial story | The method is partly used, but the feeling, the stakes or the main call to action is missing. |
 | 4 | Weak story | Several parts are missing. The copy still says what is sold. |
@@ -46,6 +47,8 @@ Always give, in this order:
 1. The score, as a number out of 10, and the band.
 2. The table of 7 checks with yes or no and 1 short reason each, plus the pitch points.
 3. A list of edits, 1 per missing point, each concrete enough to apply now. Say which edit wins which point, so the user can see the path to 10.
+
+A failed check 4 (proof) or check 6 (main action) is a material gap at any score. List its edit first, and do not call the copy ready until it passes.
 
 If the copy makes the brand the hero or opens with the company's history, say so in the edits and give a rewrite from the customer's side.
 

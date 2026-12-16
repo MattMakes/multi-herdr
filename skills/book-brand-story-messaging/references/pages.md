@@ -46,7 +46,7 @@ Each keeps the customer as hero, includes the plan and proof, and has at least 2
 2. Their problem on its 3 levels.
 3. How the brand guided them: the plan they followed.
 4. The result, in the client's own words and in real numbers from the user.
-5. Call to action: "Get the same result", plus the lighter option.
+5. Call to action that names the real next action, such as "Book a call about your project", plus the lighter option.
 
 ### Pricing page
 

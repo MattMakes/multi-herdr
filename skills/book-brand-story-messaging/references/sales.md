@@ -38,7 +38,7 @@ When the prospect hesitates, ask what is really in the way ("What would you need
 
 - Acknowledge: "I hear you. Nobody wants to overpay for plant care."
 - Ask: "Compared to what? Replacing plants, or doing it yourself?"
-- Reframe: "Many people spend more each year replacing plants that died than the subscription costs. The service keeps the ones you have alive."
+- Reframe: "What did you spend last year replacing plants that died? The service keeps the ones you have alive." Compare that cost with the price only with the prospect's own figure or verified figures from the user.
 - Alternative: "If the full plan is too much, the basic tier covers watering advice for fewer plants at a lower monthly price."
 
 ## Talking about price
