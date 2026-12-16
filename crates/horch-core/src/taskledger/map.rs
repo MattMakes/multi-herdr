@@ -22,7 +22,7 @@ pub struct Map {
     pub items: Vec<MapItem>,
 }
 
-fn cells(line: &str) -> Option<Vec<String>> {
+pub(crate) fn cells(line: &str) -> Option<Vec<String>> {
     let t = line.trim();
     if !t.starts_with('|') {
         return None;
@@ -31,7 +31,7 @@ fn cells(line: &str) -> Option<Vec<String>> {
     Some(inner.split('|').map(|c| c.trim().to_string()).collect())
 }
 
-fn is_rule(cells: &[String]) -> bool {
+pub(crate) fn is_rule(cells: &[String]) -> bool {
     cells
         .iter()
         .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
@@ -52,7 +52,7 @@ pub fn links(s: &str) -> Vec<(String, String)> {
     out
 }
 
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     let mut out = s.to_string();
     for (text, target) in links(s) {
         out = out.replace(&format!("[{text}]({target})"), &text);

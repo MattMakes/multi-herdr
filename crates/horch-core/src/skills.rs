@@ -17,6 +17,7 @@ pub mod reading;
 pub mod resolution;
 pub(crate) mod selection;
 mod stable;
+pub mod workflow;
 
 pub use activation::{InvocationPolicy, ResolvedSkillRef, SkillActivationPlan};
 pub use briefing::BriefingContext;
