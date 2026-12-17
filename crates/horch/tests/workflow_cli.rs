@@ -407,3 +407,91 @@ fn plan_next_prints_the_state_of_each_phase_in_the_active_run() {
     assert_eq!(json[1]["task"], "T-2");
     assert_eq!(json[1]["state"], "gate-waiting");
 }
+
+#[test]
+fn plan_skip_moves_the_gate_to_the_next_phase_and_warns_about_missing_output() {
+    let w = World::with_workflow(WORKFLOW);
+    w.ok(&plan_args(&[
+        "--out",
+        "plan",
+        "--include",
+        "03",
+        "--skip",
+        "02",
+    ]));
+    let map = w.read("plan/MAP.md");
+    assert!(
+        map.contains("| 03 | [Write the design notes](03-write-the-design-notes.md) | 01 | 2 | operator: Approve the hotspot map? |"),
+        "{map}"
+    );
+    let gated = WORKFLOW.replacen(
+        "operator: Approve the hotspot map?",
+        "operator: Approve docs/HOTSPOTS.md?",
+        1,
+    );
+    let w = World::with_workflow(&gated);
+    let out = w.workflow(&plan_args(&["--skip", "01"]));
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "warning: the gate 'Approve docs/HOTSPOTS.md?' names docs/HOTSPOTS.md, which phase 01 writes, and phase 01 is not in the plan\n"
+    );
+}
+
+#[test]
+fn plan_force_removes_only_the_files_of_the_earlier_plan() {
+    let w = World::with_workflow(WORKFLOW);
+    w.ok(&plan_args(&["--out", "plan", "--include", "03"]));
+    std::fs::write(w.proj().join("plan/notes.md"), "mine").unwrap();
+    w.ok(&plan_args(&["--out", "plan", "--force"]));
+    let mut names: Vec<String> = std::fs::read_dir(w.proj().join("plan"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            "01-map-the-hotspots.md",
+            "02-fix-the-hotspots.md",
+            "MAP.md",
+            "notes.md"
+        ]
+    );
+    assert_eq!(w.read("plan/notes.md"), "mine");
+}
+
+fn entries(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn plan_that_fails_the_map_check_leaves_no_file_behind() {
+    let broken = WORKFLOW.replacen(
+        "| 01 | Map the hotspots |",
+        "| 01 | Map the hotspots](x) |",
+        1,
+    );
+    let w = World::with_workflow(&broken);
+    let err = w.fails(&plan_args(&["--out", "plan"]), 1);
+    assert!(err.contains("the written map fails the map check"), "{err}");
+    assert_eq!(entries(&w.proj()), vec![".git"]);
+    let w = World::with_workflow(WORKFLOW);
+    w.ok(&plan_args(&["--out", "plan"]));
+    let before = w.read("plan/MAP.md");
+    let spec = w.skills().join("wf-fixture/references/workflow.md");
+    std::fs::write(&spec, &broken).unwrap();
+    w.fails(&plan_args(&["--out", "plan", "--force"]), 1);
+    assert_eq!(entries(&w.proj()), vec![".git", "plan"]);
+    assert_eq!(
+        entries(&w.proj().join("plan")),
+        vec!["01-map-the-hotspots.md", "02-fix-the-hotspots.md", "MAP.md"]
+    );
+    assert_eq!(w.read("plan/MAP.md"), before);
+}

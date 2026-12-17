@@ -167,6 +167,9 @@ fn plan(ctx: &RuntimeContext, a: &PlanArgs) -> Result<()> {
     if a.next {
         return next(ctx, &repo, &planned, a.json);
     }
+    for w in workflow::gate_warnings(&wf, &planned) {
+        eprintln!("warning: {w}");
+    }
     match a.out.as_deref().filter(|_| !a.dry_run) {
         Some(out) => write(ctx, &catalog, &repo, out, a, &planned),
         None => dry_run(&wf, &planned, a.json),
@@ -301,22 +304,53 @@ fn write(
     planned: &[PlannedPhase],
 ) -> Result<()> {
     let dir = absolute(ctx, out)?;
-    let map_path = dir.join("MAP.md");
-    if map_path.exists() && !a.force {
+    if dir.join("MAP.md").exists() && !a.force {
         bail!(
             "{} exists: pass --force to replace it",
             out.join("MAP.md").display()
         );
     }
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let staged = staging_dir(&dir)?;
+    let checked = write_and_check(ctx, catalog, repo, &staged, &a.id, planned);
+    let placed = checked.and_then(|()| place(&staged, &dir));
+    if staged.exists() {
+        std::fs::remove_dir_all(&staged)
+            .with_context(|| format!("removing {}", staged.display()))?;
+    }
+    placed?;
+    report_written(&out.join("MAP.md"), planned, a.json)
+}
+
+fn staging_dir(dir: &Path) -> Result<PathBuf> {
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        bail!("--out {} names no directory", dir.display());
+    };
+    let staged = parent.join(format!(
+        ".{}.plan-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&staged).with_context(|| format!("creating {}", staged.display()))?;
+    Ok(staged)
+}
+
+fn write_and_check(
+    ctx: &RuntimeContext,
+    catalog: &SkillCatalog,
+    repo: &Path,
+    staged: &Path,
+    id: &str,
+    planned: &[PlannedPhase],
+) -> Result<()> {
+    let map_path = staged.join("MAP.md");
     fsx::write_atomic(
         &map_path,
-        workflow::render_map(&a.id, planned).as_bytes(),
+        workflow::render_map(id, planned).as_bytes(),
         0o644,
     )?;
     for p in planned {
-        let ticket = workflow::render_ticket(&a.id, p);
-        fsx::write_atomic(&dir.join(p.ticket_name()), ticket.as_bytes(), 0o644)?;
+        let ticket = workflow::render_ticket(id, p);
+        fsx::write_atomic(&staged.join(p.ticket_name()), ticket.as_bytes(), 0o644)?;
     }
     let selector = map::Selector::new(
         catalog.clone(),
@@ -328,7 +362,36 @@ fn write(
         let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
         bail!("the written map fails the map check:\n{}", lines.join("\n"));
     }
-    report_written(&out.join("MAP.md"), planned, a.json)
+    Ok(())
+}
+
+fn place(staged: &Path, dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    for old in earlier_plan_files(dir)? {
+        std::fs::remove_file(&old).with_context(|| format!("removing {}", old.display()))?;
+    }
+    for entry in std::fs::read_dir(staged)? {
+        let from = entry?.path();
+        let to = dir.join(from.file_name().unwrap_or_default());
+        std::fs::rename(&from, &to)
+            .with_context(|| format!("moving {} to {}", from.display(), to.display()))?;
+    }
+    Ok(())
+}
+
+fn earlier_plan_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let is_md = path.extension().is_some_and(|e| e == "md");
+        if is_md
+            && path.is_file()
+            && workflow::written_by_plan(&String::from_utf8_lossy(&std::fs::read(&path)?))
+        {
+            out.push(path);
+        }
+    }
+    Ok(out)
 }
 
 fn report_written(map_path: &Path, planned: &[PlannedPhase], json: bool) -> Result<()> {

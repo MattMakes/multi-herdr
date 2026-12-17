@@ -502,16 +502,30 @@ pub fn validate_workflow(
 ) -> Vec<String> {
     let mut out = Vec::new();
     let mut earlier: BTreeSet<&str> = BTreeSet::new();
+    let mut waits: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for p in &wf.phases {
         out.extend(category_problem(p));
         out.extend(persona_problems(p, roster));
         out.extend(skill_problems(p, catalog));
         out.extend(blocker_problems(p, &earlier));
         out.extend(gating_problems(p, links));
+        let waits_for = waits_for(p, &waits);
+        out.extend(gate_problems(p, &waits_for, &wf.phases));
+        waits.insert(&p.id, waits_for);
         earlier.insert(p.id.as_str());
     }
     out.extend(intake_problems(wf));
     out
+}
+
+fn waits_for(p: &Phase, waits: &BTreeMap<&str, BTreeSet<String>>) -> BTreeSet<String> {
+    p.blocked_by
+        .iter()
+        .flat_map(|b| {
+            let above = waits.get(b.as_str()).cloned().unwrap_or_default();
+            std::iter::once(b.clone()).chain(above)
+        })
+        .collect()
 }
 
 fn category_problem(p: &Phase) -> Option<String> {
@@ -695,25 +709,156 @@ pub fn plan(wf: &Workflow, opts: &PlanOptions) -> Result<Vec<PlannedPhase>, Plan
     known_ids(wf, "--include", &opts.include)?;
     known_ids(wf, "--skip", &opts.skip)?;
     let scope = Scope::of(&opts.scope);
-    let mut through: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    let mut waves: BTreeMap<String, usize> = BTreeMap::new();
+    let mut walk = Walk::default();
     let mut out = Vec::new();
     for p in &wf.phases {
-        let blockers = effective_blockers(p, &through);
+        let blockers = effective_blockers(p, &walk.through);
         if !is_active(p, opts) {
-            through.insert(&p.id, blockers);
+            walk.pass(p, blockers);
             continue;
         }
-        through.insert(&p.id, vec![p.id.clone()]);
-        let wave = 1 + blockers
-            .iter()
-            .filter_map(|b| waves.get(b))
-            .max()
-            .unwrap_or(&0);
-        waves.insert(p.id.clone(), wave);
-        out.push(planned(p, blockers, wave, &scope, opts)?);
+        let (wave, gate) = walk.enter(p, &blockers);
+        let mut next = planned(p, blockers, wave, &scope, opts)?;
+        next.phase.gate = gate;
+        out.push(next);
     }
     Ok(out)
+}
+
+#[derive(Default)]
+struct Walk<'a> {
+    through: BTreeMap<&'a str, Vec<String>>,
+    waves: BTreeMap<&'a str, usize>,
+    carried: BTreeMap<&'a str, Vec<String>>,
+    held: BTreeMap<&'a str, BTreeSet<String>>,
+}
+
+impl<'a> Walk<'a> {
+    fn incoming(&self, p: &Phase) -> Vec<String> {
+        p.blocked_by
+            .iter()
+            .filter_map(|b| self.carried.get(b.as_str()))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    fn pass(&mut self, p: &'a Phase, blockers: Vec<String>) {
+        let carried = dedup(self.incoming(p).into_iter().chain(p.gate.clone()).collect());
+        self.carried.insert(&p.id, carried);
+        self.through.insert(&p.id, blockers);
+    }
+
+    fn enter(&mut self, p: &'a Phase, blockers: &[String]) -> (usize, Option<String>) {
+        let wave = 1 + blockers
+            .iter()
+            .filter_map(|b| self.waves.get(b.as_str()))
+            .max()
+            .unwrap_or(&0);
+        let before: BTreeSet<String> = blockers
+            .iter()
+            .filter_map(|b| self.held.get(b.as_str()))
+            .flatten()
+            .cloned()
+            .collect();
+        let questions = dedup(
+            self.incoming(p)
+                .into_iter()
+                .filter(|q| !before.contains(q))
+                .chain(p.gate.clone())
+                .collect(),
+        );
+        let gate = (!questions.is_empty()).then(|| questions.join(" "));
+        self.held
+            .insert(&p.id, before.into_iter().chain(questions).collect());
+        self.through.insert(&p.id, vec![p.id.clone()]);
+        self.waves.insert(&p.id, wave);
+        (wave, gate)
+    }
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split_whitespace()
+        .map(|w| w.trim_matches(|c: char| "`'\"?,.;:()".contains(c)))
+}
+
+fn names_path(question: &str, path: &str) -> bool {
+    words(question).any(|w| w == path)
+}
+
+fn named_phases(question: &str) -> Vec<String> {
+    let lower = question.to_lowercase();
+    let all: Vec<&str> = words(&lower).collect();
+    all.windows(2)
+        .filter(|w| w[0] == "phase" && w[1].len() == 2 && w[1].chars().all(|c| c.is_ascii_digit()))
+        .map(|w| w[1].to_string())
+        .collect()
+}
+
+fn gate_problems(p: &Phase, waits_for: &BTreeSet<String>, phases: &[Phase]) -> Vec<String> {
+    let Some(q) = p.gate.as_deref() else {
+        return Vec::new();
+    };
+    let written_before = |path: &str| {
+        phases
+            .iter()
+            .any(|w| waits_for.contains(&w.id) && w.artifacts.iter().any(|a| a == path))
+    };
+    let paths = dedup(phases.iter().flat_map(|w| w.artifacts.clone()).collect());
+    let late_paths = paths
+        .into_iter()
+        .filter(|a| names_path(q, a) && !written_before(a))
+        .map(|a| format!("phase {}: the gate names {a}, which no phase that it waits for writes; a gate holds a phase before it starts", p.id));
+    let late_phases = named_phases(q)
+        .into_iter()
+        .filter(|id| !waits_for.contains(id))
+        .map(|id| format!("phase {}: the gate names phase {id}, which it does not wait for; a gate holds a phase before it starts", p.id));
+    late_paths.chain(late_phases).collect()
+}
+
+pub fn gate_warnings(wf: &Workflow, planned: &[PlannedPhase]) -> Vec<String> {
+    let active: BTreeSet<&str> = planned.iter().map(|p| p.phase.id.as_str()).collect();
+    let written: BTreeSet<&str> = planned
+        .iter()
+        .flat_map(|p| p.phase.artifacts.iter().map(String::as_str))
+        .collect();
+    let held = |q: &str| {
+        planned
+            .iter()
+            .any(|p| p.phase.gate.as_deref().is_some_and(|g| g.contains(q)))
+    };
+    let inactive: Vec<&Phase> = wf
+        .phases
+        .iter()
+        .filter(|p| !active.contains(p.id.as_str()))
+        .collect();
+    let questions = wf.phases.iter().filter_map(|p| p.gate.as_deref());
+    let warnings = questions
+        .filter(|q| held(q))
+        .flat_map(|q| inactive.iter().map(move |x| (q, *x)))
+        .flat_map(|(q, x)| inactive_refs(q, x, &written))
+        .collect();
+    dedup(warnings)
+}
+
+fn inactive_refs(q: &str, x: &Phase, written: &BTreeSet<&str>) -> Vec<String> {
+    let paths = x
+        .artifacts
+        .iter()
+        .filter(|a| !written.contains(a.as_str()) && names_path(q, a))
+        .map(|a| {
+            format!(
+                "the gate '{q}' names {a}, which phase {} writes, and phase {} is not in the plan",
+                x.id, x.id
+            )
+        });
+    let phase = named_phases(q).contains(&x.id).then(|| {
+        format!(
+            "the gate '{q}' names phase {}, and phase {} is not in the plan",
+            x.id, x.id
+        )
+    });
+    paths.chain(phase).collect()
 }
 
 fn known_ids(wf: &Workflow, flag: &'static str, ids: &[String]) -> Result<(), PlanError> {
@@ -887,6 +1032,18 @@ pub fn render_ticket(id: &str, p: &PlannedPhase) -> String {
         ticked(&ph.artifacts),
         ph.brief.done_when,
     )
+}
+
+pub fn written_by_plan(text: &str) -> bool {
+    let tail = format!("/{WORKFLOW_FILE}`");
+    text.lines()
+        .filter_map(|l| l.strip_prefix("Spec: `skills/"))
+        .filter_map(|rest| rest.split_once(&tail).map(|(_, after)| after))
+        .any(|after| {
+            let map = after.is_empty() && text.starts_with("# Map: ");
+            let ticket = after.starts_with(" (phase ") && text.contains("<!-- horch-ticket: 1 -->");
+            map || ticket
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1568,6 +1725,203 @@ mod tests {
         assert_eq!(states, want.map(|(a, b)| (a.to_string(), b.to_string())));
         let queued = states_after(&[]);
         assert_eq!(queued[0].1, "queued");
+    }
+
+    fn gates_of(planned: &[PlannedPhase]) -> Vec<(&str, Option<&str>)> {
+        planned
+            .iter()
+            .map(|p| (p.phase.id.as_str(), p.phase.gate.as_deref()))
+            .collect()
+    }
+
+    fn skipping(skip: &[&str], include: &[&str]) -> PlanOptions {
+        PlanOptions {
+            skip: skip.iter().map(|s| s.to_string()).collect(),
+            include: include.iter().map(|s| s.to_string()).collect(),
+            ..opts()
+        }
+    }
+
+    #[test]
+    fn plan_moves_the_gate_of_a_skipped_phase_to_each_phase_it_reaches_and_joins_2_gates() {
+        let planned = plan(&workflow(), &skipping(&["02"], &["04"])).unwrap();
+        assert_eq!(
+            gates_of(&planned),
+            vec![
+                ("01", None),
+                ("03", None),
+                ("04", Some("Approve the safety net? Proceed with DDD?"))
+            ]
+        );
+    }
+
+    const CHAIN: [&str; 5] = [
+        "| 01 | Start | general | `opus` | `code-review` | `docs/one.md` | artifact | `true` | | | |",
+        "| 02 | Gated middle | general | `opus` | `code-review` | `docs/two.md` | artifact | `true` | 01 | operator: Approve docs/one.md? | |",
+        "| 03 | Reached directly | general | `opus` | `code-review` | `docs/three.md` | artifact | `true` | 02 | | |",
+        "| 04 | Reached twice | general | `opus` | `code-review` | `docs/four.md` | artifact | `true` | 02, 03 | | |",
+        "| 05 | Optional end | general | `opus` | `code-review` | `docs/five.md` | artifact | `true` | 01 | operator: Ship it? | a release ships |",
+    ];
+
+    #[test]
+    fn plan_moves_no_gate_past_an_active_phase_that_already_holds_it() {
+        let wf = parse(&text_with(HEADER, &CHAIN)).unwrap();
+        let planned = plan(&wf, &skipping(&["02"], &[])).unwrap();
+        assert_eq!(
+            gates_of(&planned),
+            vec![
+                ("01", None),
+                ("03", Some("Approve docs/one.md?")),
+                ("04", None)
+            ]
+        );
+        assert_eq!(planned[2].phase.blocked_by, vec!["01", "03"]);
+    }
+
+    #[test]
+    fn gate_warnings_name_each_gate_that_speaks_of_the_output_of_an_inactive_phase() {
+        let wf = parse(&text_with(HEADER, &CHAIN)).unwrap();
+        let o = skipping(&["01"], &[]);
+        let planned = plan(&wf, &o).unwrap();
+        assert_eq!(
+            gate_warnings(&wf, &planned),
+            vec!["the gate 'Approve docs/one.md?' names docs/one.md, which phase 01 writes, and phase 01 is not in the plan"]
+        );
+        let full = plan(&wf, &opts()).unwrap();
+        assert_eq!(gate_warnings(&wf, &full), Vec::<String>::new());
+        let phase_ref = text_with(HEADER, &CHAIN).replace(
+            "operator: Approve docs/one.md?",
+            "operator: Does phase 01 hold a verdict?",
+        );
+        let wf = parse(&phase_ref).unwrap();
+        let planned = plan(&wf, &o).unwrap();
+        assert_eq!(
+            gate_warnings(&wf, &planned),
+            vec!["the gate 'Does phase 01 hold a verdict?' names phase 01, and phase 01 is not in the plan"]
+        );
+    }
+
+    #[test]
+    fn validate_workflow_refuses_a_gate_that_asks_about_its_own_or_later_output() {
+        assert_one(
+            &problems_after(
+                "operator: Approve the safety net?",
+                "operator: Approve docs/debt/02.md?",
+            ),
+            "phase 02: the gate names docs/debt/02.md, which no phase that it waits for writes; a gate holds a phase before it starts",
+        );
+        assert_one(
+            &problems_after(
+                "operator: Approve the safety net?",
+                "operator: Does phase 04 pass?",
+            ),
+            "phase 02: the gate names phase 04, which it does not wait for; a gate holds a phase before it starts",
+        );
+        assert_eq!(
+            problems_after(
+                "operator: Approve the safety net?",
+                "operator: Approve docs/TESTING.md and phase 01?"
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    fn ancestors(wf: &Workflow, id: &str) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut todo = vec![id.to_string()];
+        while let Some(next) = todo.pop() {
+            let p = wf.phases.iter().find(|p| p.id == next).unwrap();
+            for b in &p.blocked_by {
+                if out.insert(b.clone()) {
+                    todo.push(b.clone());
+                }
+            }
+        }
+        out
+    }
+
+    fn held_before(planned: &[PlannedPhase], id: &str) -> String {
+        let by_id: BTreeMap<&str, &PlannedPhase> =
+            planned.iter().map(|p| (p.phase.id.as_str(), p)).collect();
+        let mut held = String::new();
+        let mut todo = vec![id];
+        let mut seen = BTreeSet::new();
+        while let Some(next) = todo.pop() {
+            let p = by_id[next];
+            held.push_str(p.phase.gate.as_deref().unwrap_or_default());
+            held.push('\n');
+            todo.extend(
+                p.phase
+                    .blocked_by
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|b| seen.insert(*b)),
+            );
+        }
+        held
+    }
+
+    fn lost_gates(wf: &Workflow, planned: &[PlannedPhase]) -> Vec<String> {
+        let mut lost = Vec::new();
+        for p in planned {
+            let held = held_before(planned, &p.phase.id);
+            let mut needed = ancestors(wf, &p.phase.id);
+            needed.insert(p.phase.id.clone());
+            for a in wf.phases.iter().filter(|a| needed.contains(&a.id)) {
+                if let Some(q) = a.gate.as_deref().filter(|q| !held.contains(q)) {
+                    lost.push(format!("phase {} lost '{q}' of phase {}", p.phase.id, a.id));
+                }
+            }
+        }
+        lost
+    }
+
+    fn option_sets(wf: &Workflow) -> Vec<PlanOptions> {
+        let optional: Vec<&str> = wf
+            .phases
+            .iter()
+            .filter(|p| p.add_when.is_some())
+            .map(|p| p.id.as_str())
+            .collect();
+        let mut sets = vec![skipping(&[], &[]), skipping(&[], &optional)];
+        sets.extend(optional.iter().map(|id| skipping(&[], &[id])));
+        for p in &wf.phases {
+            sets.push(skipping(&[&p.id], &[]));
+            sets.push(skipping(&[&p.id], &optional));
+        }
+        sets
+    }
+
+    #[test]
+    fn no_bundled_workflow_plan_loses_a_gate_question() {
+        let catalog = SkillCatalog::bundled().unwrap();
+        let ids = workflow_ids(&catalog);
+        assert!(ids.len() >= 10, "{ids:?}");
+        let mut lost = Vec::new();
+        for id in &ids {
+            let wf = load(&catalog, id).unwrap();
+            for o in option_sets(&wf) {
+                let planned = plan(&wf, &o).unwrap();
+                lost.extend(
+                    lost_gates(&wf, &planned)
+                        .into_iter()
+                        .map(|l| format!("{id} skip {:?} include {:?}: {l}", o.skip, o.include)),
+                );
+            }
+        }
+        assert_eq!(lost, Vec::<String>::new());
+    }
+
+    #[test]
+    fn written_by_plan_knows_the_rendered_map_and_tickets_and_no_other_file() {
+        let planned = plan(&workflow(), &opts()).unwrap();
+        assert!(written_by_plan(&render_map("wf-test", &planned)));
+        assert!(written_by_plan(&render_ticket("wf-test", &planned[0])));
+        let hand =
+            "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n**Kind:** feature\n\nSpec: `docs/spec.md`.\n";
+        assert!(!written_by_plan(hand));
+        let quoted = "# Notes\n\nSpec: `skills/wf-test/references/workflow.md` (phase 01).\n";
+        assert!(!written_by_plan(quoted));
     }
 
     #[test]

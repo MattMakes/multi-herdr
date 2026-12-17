@@ -36,9 +36,9 @@ with characterization tests first, then run this workflow on it.
 | 03 | Pin surviving behavior with characterization and property tests | `docs/testing/03-hardening.md` and new tests |
 | 04 | Verify final suite and mutation floor | `docs/TESTING.md` |
 
-The phases run in order. Phase 04 has an operator gate: after the rerun, the
-operator accepts the mutants that stay unkilled and the measured floor
-before the workflow closes.
+The phases run in order. Inside phase 04, after the rerun, the operator
+accepts the mutants that stay unkilled and the measured floor before the
+workflow closes, as step 4 below says.
 
 ## How the orchestrator runs it
 
@@ -53,9 +53,9 @@ before the workflow closes.
    and replace `{repo_check}` with that command.
 3. Give each ticket the brief of its phase from `## Phase briefs`: the
    purpose, the rule and the done-when line.
-4. After phase 04 writes `docs/TESTING.md`, send the gate question to the
-   operator with the survivors that stay unkilled, the measured result and
-   the agreed floor. Record the answer in `docs/TESTING.md`.
+4. After phase 04 writes `docs/TESTING.md`, ask the operator to accept the
+   survivors that stay unkilled and the measured result against the agreed
+   floor. Record the answer in `docs/TESTING.md` as `Operator answer: <answer>`.
 
 ## Rules for every phase
 

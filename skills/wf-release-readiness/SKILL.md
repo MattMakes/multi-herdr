@@ -37,8 +37,9 @@ for go into new tickets.
 | 05 | Pre-flight and release go/no-go verdict | `docs/release/05-verdict.md` |
 
 Phases 01, 02 and 03 run in parallel. Phase 04 waits for all 3. Phase 05
-waits for phase 04 and has an operator gate: the operator approves the
-verdict and the rollout plan.
+waits for phase 04. The operator approves the verdict and the rollout plan
+inside phase 05, as step 4 below says, because a gate cannot approve a file
+that its own phase has not written yet.
 
 ## How the orchestrator runs it
 
@@ -53,8 +54,8 @@ verdict and the rollout plan.
    and replace `{repo_check}` with that command.
 3. Give each ticket the brief of its phase from `## Phase briefs`: the
    purpose, the rule and the done-when line, with `{repo_check}` replaced.
-4. Before phase 05 reports, send the gate question to the operator with the
-   verdict file, the candidate SHA and the open blockers of phases 01 to 04.
+4. Before phase 05 reports, ask the operator to approve the go/no-go verdict
+   and the rollout plan. Send the verdict file, the candidate SHA and the open blockers of phases 01 to 04.
    Record the answer in the verdict file as `Operator answer: approve <SHA>`
    or `Operator answer: reject <SHA>`. Without an approval for that SHA,
    the release does not ship.

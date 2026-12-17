@@ -18,7 +18,7 @@
 | 01 | Audit test oracles and harness truth | general | `qa-engineer`, `opus` | `test-oracle-audit` | `docs/testing/01-oracle-audit.md` | artifact | `{repo_check} && test -s docs/testing/01-oracle-audit.md` | | | always |
 | 02 | Run mutation tests and triage survivors | general | `mutation-test-engineer`, `opus` | `mutation-testing` | `docs/testing/02-mutants.md` | artifact | `test -s docs/testing/02-mutants.md` | 01 | | always |
 | 03 | Pin surviving behavior with characterization and property tests | general | `qa-engineer`, `opus` | `characterization-tests`, `property-testing` | `docs/testing/03-hardening.md` | scope | `{repo_check} && test -s docs/testing/03-hardening.md` | 02 | | always |
-| 04 | Verify final suite and mutation floor | general | `qa-engineer`, `sonnet` | `check`, `test-oracle-audit` | `docs/TESTING.md` | artifact | `{repo_check} && grep -q '^Agreed floor: ' docs/TESTING.md && grep -q '^Measured result: ' docs/TESTING.md && grep -q '^Floor status: ' docs/TESTING.md` | 03 | operator: Accept remaining unkilled mutants and new regression floor? | always |
+| 04 | Verify final suite and mutation floor | general | `qa-engineer`, `sonnet` | `check`, `test-oracle-audit` | `docs/TESTING.md` | artifact | `{repo_check} && grep -q '^Agreed floor: ' docs/TESTING.md && grep -q '^Measured result: ' docs/TESTING.md && grep -q '^Floor status: ' docs/TESTING.md && grep -q '^Operator answer: ' docs/TESTING.md` | 03 | | always |
 
 ## Phase briefs
 
@@ -39,5 +39,5 @@
 
 ### 04: Verify final suite and mutation floor
 - Purpose: Run the suite and the mutation run again, and record the regression floor that the suite now holds.
-- Rule: Rerun the mutation tool with the scope, tool, settings and time budget of phase 02. Compare the result with the floor agreed at intake. A result below it is `Floor status: unmet`; only the operator changes the agreed floor. Report the survivors that stay unkilled with their reason.
-- Done when: `docs/TESTING.md` holds the test command, the mutation inputs, the score before and after, the lines `Agreed floor: <value>`, `Measured result: <value>` and `Floor status: met` or `unmet`, and the survivors that stay unkilled; `{repo_check}` passes. The operator answer is recorded in the file against that measured result.
+- Rule: Rerun the mutation tool with the scope, tool, settings and time budget of phase 02. Compare the result with the floor agreed at intake. A result below it is `Floor status: unmet`; only the operator changes the agreed floor. Report the survivors that stay unkilled with their reason. Send the measured result, the agreed floor and those survivors to the orchestrator for the operator answer before the phase reports.
+- Done when: `docs/TESTING.md` holds the test command, the mutation inputs, the score before and after, the lines `Agreed floor: <value>`, `Measured result: <value>` and `Floor status: met` or `unmet`, and the survivors that stay unkilled; `{repo_check}` passes. The line `Operator answer: <answer>` records the operator answer against that measured result.

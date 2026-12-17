@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-create-app
-source_digest: "sha256:86cc632b261b63026099f1d9694a3cbfc12cdd948de5c49be05408e50b4ff770"
+source_digest: "sha256:7f832a643397686a235d5637754d51fa3ec8198a5784435836388c02300f6fac"
 kind: workflow
 category: product
 intent: >-
