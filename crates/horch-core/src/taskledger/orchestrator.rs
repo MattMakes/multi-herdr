@@ -5,13 +5,16 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 
+use super::catch_up::{self, Missed};
 use super::model::{Actor, EventKind, OutboxEvent, RunStatus, WorkerKind, WorkerStatus};
 use super::outbox::{self, Wake};
+use super::presence::{self, Evidence, Lock, Presence};
 use super::runs;
 use super::sql_words::word;
 use super::util::{self, About};
 use super::workers::{self, NewWorker, Worker};
 use crate::compaction::policy::{self, LegacyWitness};
+use crate::procid::Identity;
 
 pub const RESPAWN_EVERY_S: i64 = 600;
 
@@ -159,29 +162,98 @@ pub fn record_stop(conn: &Connection, run_id: &str) -> Result<bool> {
     Ok(n == 1)
 }
 
-pub fn launch_run(
+pub fn launch_runs(
     conn: &Connection,
     root: &Path,
     workspace: &str,
+    resumed_from: &[String],
     respawn: Option<&str>,
-) -> Result<Option<runs::Run>> {
+) -> Result<Vec<runs::Run>> {
     let active: Vec<runs::Run> = runs::of_project(conn, root)?
         .into_iter()
         .filter(|r| r.status == RunStatus::Active.as_str())
         .collect();
     if let Some(slug) = respawn {
-        return Ok(active.into_iter().find(|r| r.slug == slug));
+        return Ok(active.into_iter().filter(|r| r.slug == slug).collect());
     }
-    let planned: Vec<runs::Run> = active.into_iter().filter(|r| !runs::is_solo(r)).collect();
-    let own: Vec<&runs::Run> = planned
+    let of = |ws: &str| {
+        active
+            .iter()
+            .filter(|r| r.workspace_id.as_deref() == Some(ws))
+            .collect::<Vec<_>>()
+    };
+    let planned = |runs: Vec<&runs::Run>| -> Vec<runs::Run> {
+        let planned = runs.into_iter().filter(|r| !runs::is_solo(r));
+        planned.cloned().collect()
+    };
+    let own = planned(of(workspace));
+    let resumed = resumed_from
         .iter()
-        .filter(|r| r.workspace_id.as_deref() == Some(workspace))
-        .collect();
-    Ok(match (own.as_slice(), planned.as_slice()) {
-        ([one], _) => Some((*one).clone()),
-        ([], [one]) => Some(one.clone()),
-        _ => None,
-    })
+        .map(|ws| runs::planned_first(of(ws)))
+        .find(|runs| !runs.is_empty())
+        .map(|runs| runs.into_iter().cloned().collect())
+        .unwrap_or_default();
+    let choices = [own, resumed, planned(active.iter().collect())];
+    Ok(choices
+        .into_iter()
+        .find(|runs| !runs.is_empty())
+        .unwrap_or_default())
+}
+
+pub fn no_run_line(
+    conn: &Connection,
+    left: &[runs::Run],
+    evidence: &dyn Evidence,
+) -> Result<String> {
+    let (mut gone, mut kept) = (Vec::new(), Vec::new());
+    for run in left {
+        match presence::of(conn, run, evidence)? {
+            Presence::Gone(_) => gone.push(run.slug.as_str()),
+            Presence::Live(h) => kept.push(format!("{} runs (PID {})", run.slug, h.pid)),
+            Presence::Unknown(_) => kept.push(format!("{} cannot be judged", run.slug)),
+        }
+    }
+    let mut line = format!(
+        "This orchestrator takes no run, because {} runs are active.",
+        left.len()
+    );
+    if !gone.is_empty() {
+        line.push_str(&format!(
+            " The orchestrator of each of these is gone: {}. Take 1 with: horch ledger run claim <slug>.",
+            gone.join(", ")
+        ));
+    }
+    if !kept.is_empty() {
+        line.push_str(&format!(
+            " The orchestrator of the others: {}.",
+            kept.join(", ")
+        ));
+    }
+    Ok(line)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Launch,
+    Command,
+}
+
+impl By {
+    fn words(self) -> &'static str {
+        match self {
+            By::Launch => "An orchestrator launch",
+            By::Command => "An orchestrator command",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Seat<'a> {
+    pub workspace: &'a str,
+    pub pane: Option<&'a str>,
+    pub backend: crate::runtime::Backend,
+    pub state_root: &'a Path,
+    pub by: By,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -193,72 +265,77 @@ pub enum Claimed {
         workspace: String,
         pid: u32,
     },
+    Unjudged(String),
 }
 
-pub fn claim(
-    tx: &Transaction,
-    run_id: &str,
-    workspace: &str,
-    pane: Option<&str>,
-    probe: &dyn Probe,
-) -> Result<Claimed> {
-    claim_on(
-        tx,
-        run_id,
-        workspace,
-        pane,
-        crate::runtime::Backend::Herdr,
-        probe,
-    )
+#[derive(Debug, Clone, PartialEq)]
+pub struct Claim {
+    pub claimed: Claimed,
+    pub missed: Option<Missed>,
+}
+
+impl Claim {
+    fn refused(claimed: Claimed) -> Result<Claim> {
+        Ok(Claim {
+            claimed,
+            missed: None,
+        })
+    }
 }
 
 pub fn claim_on(
     tx: &Transaction,
     run_id: &str,
-    workspace: &str,
-    pane: Option<&str>,
-    backend: crate::runtime::Backend,
-    probe: &dyn Probe,
-) -> Result<Claimed> {
+    seat: &Seat,
+    evidence: &dyn Evidence,
+) -> Result<Claim> {
     let run = runs::get(tx, run_id)?;
     if run.status != RunStatus::Active.as_str() {
-        return Ok(Claimed::Unchanged);
+        return Claim::refused(Claimed::Unchanged);
     }
-    let old_ws = run.workspace_id.as_deref().filter(|w| *w != workspace);
-    if let Some(old) = old_ws {
-        if let Some(h) = probe.holder(old) {
-            return Ok(Claimed::Skipped {
-                text: format!(
-                    "Run {} stays in workspace {old}: its orchestrator runs there (PID {}).",
-                    run.slug, h.pid
-                ),
-                workspace: old.to_string(),
-                pid: h.pid,
-            });
-        }
-        refuse_a_taken_workspace(tx, &run, workspace)?;
-    }
-    let stopped_at = guard(tx, run_id)?.stopped_at;
-    tx.execute(
-        "UPDATE runs SET workspace_id = ?2, orchestrator_stopped_at = NULL WHERE run_id = ?1",
-        params![run_id, workspace],
-    )?;
-    let orch = live_orchestrator(tx, &run, workspace, pane, backend)?;
+    let workspace = seat.workspace;
+    let moves = run.workspace_id.as_deref() != Some(workspace);
     let mut changes = Vec::new();
-    if run.workspace_id.as_deref() != Some(workspace) {
+    if moves || seat.by == By::Command {
+        match presence::of(tx, &run, evidence)? {
+            Presence::Gone(why) if !moves => {
+                changes.push(format!("the recorded orchestrator is gone ({why})"));
+            }
+            Presence::Gone(_) => {}
+            _ if !moves => return Claim::refused(Claimed::Unchanged),
+            held => return Claim::refused(not_free(&run, held)),
+        }
+    }
+    if moves {
+        refuse_a_taken_workspace(tx, &run, workspace)?;
         changes.push(format!(
             "workspace {} -> {workspace}",
             run.workspace_id.as_deref().unwrap_or("(none)")
         ));
     }
-    if let Some(at) = &stopped_at {
+    if let Some(at) = guard(tx, run_id)?.stopped_at {
         changes.push(format!("orchestrator stop {at} -> cleared"));
     }
+    tx.execute(
+        "UPDATE runs SET workspace_id = ?2, orchestrator_stopped_at = NULL WHERE run_id = ?1",
+        params![run_id, workspace],
+    )?;
+    let holder = match evidence.lock(workspace) {
+        Lock::Held(h) => Some(h),
+        _ => None,
+    };
+    let orch = live_orchestrator(tx, &run, seat, holder)?;
+    let moved_from = run.workspace_id.as_deref().filter(|_| moves);
+    let missed = catch_up::collect(tx, &run, moved_from, seat.state_root)?;
     if changes.is_empty() {
-        return Ok(Claimed::Unchanged);
+        return Ok(Claim {
+            claimed: Claimed::Unchanged,
+            missed,
+        });
     }
     let text = format!(
-        "An orchestrator launch claims run {}: {}.",
+        "{} claims run {}: {}.",
+        seat.by.words(),
         run.slug,
         changes.join("; ")
     );
@@ -273,10 +350,36 @@ pub fn claim_on(
         EventKind::Note,
         &text,
     )?;
-    Ok(Claimed::Changed(text))
+    Ok(Claim {
+        claimed: Claimed::Changed(text),
+        missed,
+    })
+}
+
+fn not_free(run: &runs::Run, held: Presence) -> Claimed {
+    let workspace = run.workspace_id.clone().unwrap_or_default();
+    match held {
+        Presence::Live(h) => Claimed::Skipped {
+            text: format!(
+                "Run {} stays in workspace {workspace}: its orchestrator runs there (PID {}).",
+                run.slug, h.pid
+            ),
+            workspace,
+            pid: h.pid,
+        },
+        Presence::Unknown(why) | Presence::Gone(why) => Claimed::Unjudged(format!(
+            "Run {slug} stays in workspace {workspace}: horch cannot tell whether its \
+             orchestrator runs ({why}). If it ended, close workspace {workspace} and run \
+             horch ledger run claim {slug}.",
+            slug = run.slug
+        )),
+    }
 }
 
 fn refuse_a_taken_workspace(tx: &Transaction, run: &runs::Run, workspace: &str) -> Result<()> {
+    if runs::is_solo(run) {
+        return Ok(());
+    }
     let other = runs::of_project(tx, Path::new(&run.project_root))?
         .into_iter()
         .find(|r| {
@@ -289,7 +392,7 @@ fn refuse_a_taken_workspace(tx: &Transaction, run: &runs::Run, workspace: &str) 
         Some(o) => anyhow::bail!(
             "run {} cannot move to workspace {workspace}: run {} is active there",
             run.slug,
-            o.slug
+            o.slug,
         ),
         None => Ok(()),
     }
@@ -298,9 +401,8 @@ fn refuse_a_taken_workspace(tx: &Transaction, run: &runs::Run, workspace: &str) 
 fn live_orchestrator(
     tx: &Transaction,
     run: &runs::Run,
-    workspace: &str,
-    pane: Option<&str>,
-    backend: crate::runtime::Backend,
+    seat: &Seat,
+    holder: Option<Holder>,
 ) -> Result<String> {
     let current = run
         .orchestrator_worker_id
@@ -308,37 +410,40 @@ fn live_orchestrator(
         .map(|id| workers::find(tx, id))
         .transpose()?
         .flatten();
-    if let Some(orch) = current
+    let live = current
         .as_ref()
         .filter(|o| o.status().is_ok_and(|s| s.is_live()))
-    {
-        tx.execute(
-            "UPDATE workers SET workspace_id = ?2, pane_id = coalesce(?3, pane_id), backend = ?4
-             WHERE worker_id = ?1",
-            params![orch.worker_id, workspace, pane, backend.as_str()],
-        )?;
-        return Ok(orch.worker_id.clone());
-    }
-    let id = workers::insert(
-        tx,
-        &NewWorker {
-            run_id: run.run_id.clone(),
-            kind: Some(WorkerKind::Orchestrator),
-            persona: "orchestrator".into(),
-            role: Some("orchestrator".into()),
-            workspace_id: Some(workspace.to_string()),
-            pane_id: pane.map(str::to_string),
-            previous_worker_id: current.map(|o| o.worker_id),
-            backend,
-            ..Default::default()
-        },
-    )?;
+        .map(|o| o.worker_id.clone());
+    let id = match live {
+        Some(id) => id,
+        None => workers::insert(
+            tx,
+            &NewWorker {
+                run_id: run.run_id.clone(),
+                kind: Some(WorkerKind::Orchestrator),
+                persona: "orchestrator".into(),
+                role: Some("orchestrator".into()),
+                previous_worker_id: current.map(|o| o.worker_id),
+                ..Default::default()
+            },
+        )?,
+    };
     tx.execute(
         &format!(
-            "UPDATE workers SET status = {working}, started_at = spawned_at WHERE worker_id = ?1",
+            "UPDATE workers SET workspace_id = ?2, pane_id = coalesce(?3, pane_id), backend = ?4,
+                agent_pid = ?5, agent_started = ?6, status = {working},
+                started_at = coalesce(started_at, spawned_at)
+             WHERE worker_id = ?1",
             working = word(WorkerStatus::Working)
         ),
-        [&id],
+        params![
+            id,
+            seat.workspace,
+            seat.pane,
+            seat.backend.as_str(),
+            holder.map(|h| h.pid as i64),
+            holder.and_then(|h| h.started).map(|s| s as i64)
+        ],
     )?;
     runs::set_orchestrator(tx, &run.run_id, &id)?;
     Ok(id)
@@ -384,14 +489,40 @@ pub struct Holder {
     pub started: Option<u64>,
 }
 
+fn owner_file(dir: &Path, workspace: &str) -> PathBuf {
+    dir.join(format!("{}.lock", lock_name(workspace)))
+        .join("owner")
+}
+
+fn owner_of(bytes: &[u8]) -> Option<Holder> {
+    let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    Some(Holder {
+        pid: u32::try_from(v["pid"].as_u64()?).ok()?,
+        started: v["started"].as_u64(),
+    })
+}
+
 pub fn holder(dir: &Path, workspace: &str) -> Option<Holder> {
-    let owner = dir
-        .join(format!("{}.lock", lock_name(workspace)))
-        .join("owner");
-    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(owner).ok()?).ok()?;
-    let pid = u32::try_from(v["pid"].as_u64()?).ok()?;
-    let started = v["started"].as_u64();
-    crate::procid::alive(pid, started).then_some(Holder { pid, started })
+    let h = owner_of(&std::fs::read(owner_file(dir, workspace)).ok()?)?;
+    crate::procid::alive(h.pid, h.started).then_some(h)
+}
+
+pub fn lock_owner(dir: &Path, workspace: &str) -> Lock {
+    let path = owner_file(dir, workspace);
+    let unclear = |why: &str| Lock::Unclear(format!("{why} {}", path.display()));
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Lock::Free,
+        Err(_) => return unclear("horch cannot read"),
+    };
+    let Some(h) = owner_of(&bytes) else {
+        return unclear("no process is named in");
+    };
+    match crate::procid::identity(h.pid, h.started) {
+        Identity::Same => Lock::Held(h),
+        Identity::Gone => Lock::Ended(h.pid),
+        Identity::Unknown => unclear("horch cannot check the start time of the PID in"),
+    }
 }
 
 pub trait Probe {
@@ -831,6 +962,7 @@ pub fn status_line(conn: &Connection, run_id: &str) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::presence::tests::Facts;
     use super::*;
     use crate::taskledger::runs::NewRun;
     use crate::taskledger::Store;
@@ -860,6 +992,22 @@ mod tests {
             self.alive.get()
         }
         fn workspace_open(&self, _: &str) -> Option<bool> {
+            self.open.get()
+        }
+    }
+
+    impl Evidence for Fake {
+        fn lock(&self, _: &str) -> Lock {
+            self.holder.get().map_or(Lock::Free, Lock::Held)
+        }
+        fn process(&self, _: u32, _: Option<u64>) -> Identity {
+            if self.alive.get() {
+                Identity::Same
+            } else {
+                Identity::Gone
+            }
+        }
+        fn pane_open(&self, _: &Worker) -> Option<bool> {
             self.open.get()
         }
     }
@@ -1300,8 +1448,259 @@ mod tests {
         );
     }
 
-    fn claim_in(store: &mut Store, run_id: &str, ws: &str, probe: &Fake) -> Result<Claimed> {
-        store.immediate(|tx| claim(tx, run_id, ws, Some("p9"), probe))
+    fn seat(workspace: &str, by: By) -> Seat<'_> {
+        Seat {
+            workspace,
+            pane: Some("p9"),
+            backend: crate::runtime::Backend::Herdr,
+            state_root: Path::new("/no-state"),
+            by,
+        }
+    }
+
+    fn claim_in(
+        store: &mut Store,
+        run_id: &str,
+        ws: &str,
+        evidence: &dyn Evidence,
+    ) -> Result<Claimed> {
+        let seat = seat(ws, By::Launch);
+        store
+            .immediate(|tx| claim_on(tx, run_id, &seat, evidence))
+            .map(|c| c.claimed)
+    }
+
+    fn command_in(store: &mut Store, run_id: &str, ws: &str, evidence: &dyn Evidence) -> Claimed {
+        let seat = seat(ws, By::Command);
+        store
+            .immediate(|tx| claim_on(tx, run_id, &seat, evidence))
+            .unwrap()
+            .claimed
+    }
+
+    fn chosen(
+        store: &Store,
+        root: &Path,
+        ws: &str,
+        resumed: &[&str],
+        respawn: Option<&str>,
+    ) -> Vec<String> {
+        let resumed: Vec<String> = resumed.iter().map(|w| w.to_string()).collect();
+        launch_runs(store.conn(), root, ws, &resumed, respawn)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.slug)
+            .collect()
+    }
+
+    fn new_run(store: &mut Store, root: &Path, slug: &str, ws: &str) -> String {
+        store
+            .immediate(|tx| {
+                runs::create(
+                    tx,
+                    root,
+                    &NewRun {
+                        slug: slug.into(),
+                        workspace_id: Some(ws.into()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap()
+            .run_id
+    }
+
+    #[test]
+    fn rb_01_a_launch_takes_its_own_then_the_resumed_then_the_only_run() {
+        let (dir, mut store, _) = world();
+        let root = dir.path();
+        assert_eq!(
+            chosen(&store, root, "w9", &[], None),
+            ["r1"],
+            "the only run"
+        );
+        new_run(&mut store, root, "r2", "w2");
+        new_run(&mut store, root, "r3", "w3");
+        assert_eq!(chosen(&store, root, "w2", &["w1"], None), ["r2"], "its own");
+        assert_eq!(chosen(&store, root, "w9", &["w1"], None), ["r1"]);
+        assert_eq!(
+            chosen(&store, root, "w9", &["w8", "w3", "w1"], None),
+            ["r3"],
+            "the newest workspace of the session that has a run"
+        );
+        assert_eq!(chosen(&store, root, "w9", &[], None), ["r3", "r2", "r1"]);
+        assert_eq!(chosen(&store, root, "w9", &["w1"], Some("r2")), ["r2"]);
+    }
+
+    #[test]
+    fn rb_01_a_solo_run_is_taken_only_by_the_session_that_had_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        new_run(&mut store, dir.path(), "solo-a", "w1");
+        assert!(chosen(&store, dir.path(), "w9", &[], None).is_empty());
+        assert_eq!(chosen(&store, dir.path(), "w9", &["w1"], None), ["solo-a"]);
+        new_run(&mut store, dir.path(), "r1", "w1");
+        assert_eq!(chosen(&store, dir.path(), "w9", &["w1"], None), ["r1"]);
+    }
+
+    #[test]
+    fn rb_01_a_run_of_another_project_is_not_a_candidate() {
+        let (dir, mut store, _) = world();
+        let other = tempfile::tempdir().unwrap();
+        new_run(&mut store, other.path(), "far", "w7");
+        assert_eq!(chosen(&store, dir.path(), "w9", &["w7"], None), ["r1"]);
+        assert_eq!(chosen(&store, other.path(), "w9", &["w1"], None), ["far"]);
+    }
+
+    #[test]
+    fn rb_01_the_line_names_each_run_whose_orchestrator_is_gone() {
+        let (dir, mut store, _) = world();
+        new_run(&mut store, dir.path(), "r2", "w2");
+        new_run(&mut store, dir.path(), "r3", "w3");
+        let left = launch_runs(store.conn(), dir.path(), "w9", &[], None).unwrap();
+        let facts = Facts::new().holding("w2", 22);
+        assert_eq!(
+            no_run_line(store.conn(), &left, &facts).unwrap(),
+            "This orchestrator takes no run, because 3 runs are active. The orchestrator of each \
+             of these is gone: r1. Take 1 with: horch ledger run claim <slug>. The orchestrator \
+             of the others: r3 cannot be judged, r2 runs (PID 22)."
+        );
+    }
+
+    #[test]
+    fn rb_04_a_claim_refuses_a_live_and_an_unjudged_orchestrator_and_writes_nothing() {
+        let (_dir, mut store, run_id) = world();
+        let before = runs::get(store.conn(), &run_id).unwrap();
+        let held = Facts::new().holding("w1", 7).holding("w2", 8);
+        let mut by_pid = Facts::new().holding("w2", 8);
+        by_pid.process = Identity::Same;
+        for live in [held, by_pid] {
+            for by in [By::Launch, By::Command] {
+                let out = store
+                    .immediate(|tx| claim_on(tx, &run_id, &seat("w2", by), &live))
+                    .unwrap();
+                assert!(matches!(out.claimed, Claimed::Skipped { .. }), "{out:?}");
+                assert_eq!(out.missed, None);
+            }
+        }
+        let torn = Facts::new().with("w1", Lock::Unclear("torn".into()));
+        let Claimed::Unjudged(text) = command_in(&mut store, &run_id, "w2", &torn) else {
+            panic!("a torn lock proves nothing")
+        };
+        assert!(
+            text.contains("cannot tell") && text.contains("torn"),
+            "{text}"
+        );
+        assert_eq!(runs::get(store.conn(), &run_id).unwrap(), before);
+        assert!(claim_events(&store, &run_id).is_empty());
+    }
+
+    #[test]
+    fn rb_03_a_command_in_the_runs_workspace_takes_it_back_once() {
+        let (_dir, mut store, run_id) = world();
+        let Claimed::Changed(text) = command_in(&mut store, &run_id, "w1", &Facts::new()) else {
+            panic!("the recorded agent is gone")
+        };
+        assert!(
+            text.starts_with(
+                "An orchestrator command claims run r1: the recorded orchestrator is gone"
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            command_in(&mut store, &run_id, "w1", &Facts::new()),
+            Claimed::Unchanged,
+            "no process is recorded now, so nothing proves that it is gone"
+        );
+        let live = Facts::new().holding("w1", 9);
+        assert_eq!(
+            command_in(&mut store, &run_id, "w1", &live),
+            Claimed::Unchanged
+        );
+    }
+
+    #[test]
+    fn rb_04_a_claim_records_the_process_that_holds_the_new_workspace() {
+        let (_dir, mut store, run_id) = world();
+        let facts = Facts::new().holding("w2", 88);
+        claim_in(&mut store, &run_id, "w2", &facts).unwrap();
+        let orch = |store: &Store| {
+            let run = runs::get(store.conn(), &run_id).unwrap();
+            workers::get(store.conn(), &run.orchestrator_worker_id.unwrap()).unwrap()
+        };
+        let w = orch(&store);
+        assert_eq!((w.agent_pid, w.agent_started), (Some(88), Some(1)));
+        claim_in(&mut store, &run_id, "w3", &Facts::new()).unwrap();
+        let w = orch(&store);
+        assert_eq!((w.agent_pid, w.agent_started), (None, None));
+    }
+
+    #[test]
+    fn rb_04_of_2_claims_at_once_1_wins() {
+        for _ in 0..20 {
+            let (dir, store, run_id) = world();
+            drop(store);
+            let db = dir.path().join("ledger.sqlite3");
+            let locks = lock_dir(&db);
+            let start = std::sync::Barrier::new(2);
+            let outcomes: Vec<Claimed> = std::thread::scope(|s| {
+                let racers = ["w2", "w3"].map(|ws| {
+                    let (db, locks, start, run_id) = (&db, &locks, &start, &run_id);
+                    s.spawn(move || {
+                        let held = lock(locks, ws).unwrap().unwrap();
+                        let mut store = Store::open(db).unwrap();
+                        let os = presence::Os {
+                            lock_dir: locks,
+                            pane_open: &|_| None,
+                        };
+                        start.wait();
+                        let out = command_in(&mut store, run_id, ws, &os);
+                        start.wait();
+                        drop(held);
+                        out
+                    })
+                });
+                racers.map(|r| r.join().unwrap()).into()
+            });
+            let won = |c: &&Claimed| matches!(c, Claimed::Changed(_));
+            let lost = |c: &&Claimed| matches!(c, Claimed::Skipped { .. });
+            assert_eq!(outcomes.iter().filter(won).count(), 1, "{outcomes:?}");
+            assert_eq!(outcomes.iter().filter(lost).count(), 1, "{outcomes:?}");
+        }
+    }
+
+    #[test]
+    fn rb_04_the_lock_file_tells_a_reused_pid_from_its_holder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(lock_owner(dir.path(), "w1"), Lock::Free);
+        let held = lock(dir.path(), "w1").unwrap().unwrap();
+        let me = holder(dir.path(), "w1").unwrap();
+        assert_eq!(lock_owner(dir.path(), "w1"), Lock::Held(me));
+        let owner = owner_file(dir.path(), "w1");
+        let write = |text: String| std::fs::write(&owner, text).unwrap();
+        write(format!("{{\"pid\":{},\"started\":1}}", me.pid));
+        assert_eq!(lock_owner(dir.path(), "w1"), Lock::Ended(me.pid));
+        write(format!("{{\"pid\":{}}}", me.pid));
+        assert!(matches!(lock_owner(dir.path(), "w1"), Lock::Unclear(_)));
+        for torn in ["", "{", "[]", "{\"pid\":-1}", "{\"pid\":99999999999}"] {
+            write(torn.into());
+            assert!(
+                matches!(lock_owner(dir.path(), "w1"), Lock::Unclear(_)),
+                "{torn:?}"
+            );
+        }
+        drop(held);
+    }
+
+    #[test]
+    fn rb_04_a_solo_run_moves_beside_a_planned_run() {
+        let (dir, mut store, _) = world();
+        let solo = new_run(&mut store, dir.path(), "solo-a", "w5");
+        record_stop(store.conn(), &solo).unwrap();
+        assert!(matches!(
+            command_in(&mut store, &solo, "w1", &Facts::new()),
+            Claimed::Changed(_)
+        ));
     }
 
     fn claim_events(store: &Store, run_id: &str) -> Vec<String> {
@@ -1309,7 +1708,7 @@ mod tests {
             .conn()
             .prepare(
                 "SELECT text FROM events WHERE run_id = ?1
-                 AND text LIKE 'An orchestrator launch claims%' ORDER BY rowid",
+                 AND text LIKE 'An orchestrator % claims%' ORDER BY rowid",
             )
             .unwrap();
         stmt.query_map([run_id], |r| r.get(0))
@@ -1325,14 +1724,17 @@ mod tests {
         let at = guard(store.conn(), &run_id).unwrap().stopped_at.unwrap();
         let run = runs::get(store.conn(), &run_id).unwrap();
         assert_eq!(
-            launch_run(store.conn(), dir.path(), "w1", None)
-                .unwrap()
-                .map(|r| r.run_id),
-            Some(run_id.clone()),
+            chosen(&store, dir.path(), "w1", &[], None),
+            ["r1"],
             "the workspace's 1 active run"
         );
 
-        let out = claim_in(&mut store, &run_id, "w1", &Fake::dead()).unwrap();
+        let here = Fake::dead();
+        here.holder.set(Some(Holder {
+            pid: 31,
+            started: Some(3),
+        }));
+        let out = claim_in(&mut store, &run_id, "w1", &here).unwrap();
         let Claimed::Changed(text) = out else {
             panic!("{out:?}")
         };
@@ -1353,7 +1755,7 @@ mod tests {
         assert_eq!(w.pane_id.as_deref(), Some("p9"));
 
         assert_eq!(
-            claim_in(&mut store, &run_id, "w1", &Fake::dead()).unwrap(),
+            claim_in(&mut store, &run_id, "w1", &here).unwrap(),
             Claimed::Unchanged
         );
         assert_eq!(claim_events(&store, &run_id).len(), 1);
@@ -1378,10 +1780,8 @@ mod tests {
             .unwrap()
             .orchestrator_worker_id;
         assert_eq!(
-            launch_run(store.conn(), dir.path(), "w2", None)
-                .unwrap()
-                .map(|r| r.run_id),
-            Some(run_id.clone()),
+            chosen(&store, dir.path(), "w2", &[], None),
+            ["r1"],
             "the project's 1 active run"
         );
 
@@ -1456,15 +1856,8 @@ mod tests {
         assert!(guard(store.conn(), &run_id).unwrap().stopped_at.is_some());
         assert!(claim_events(&store, &run_id).is_empty());
 
-        assert!(launch_run(store.conn(), dir.path(), "w4", None)
-            .unwrap()
-            .is_none());
-        assert_eq!(
-            launch_run(store.conn(), dir.path(), "w4", Some("r1"))
-                .unwrap()
-                .map(|r| r.slug),
-            Some("r1".into())
-        );
+        assert_eq!(chosen(&store, dir.path(), "w4", &[], None), ["r2", "r1"]);
+        assert_eq!(chosen(&store, dir.path(), "w4", &[], Some("r1")), ["r1"]);
         assert!(matches!(
             claim_in(&mut store, &run_id, "w3", &Fake::dead()).unwrap(),
             Claimed::Changed(_)

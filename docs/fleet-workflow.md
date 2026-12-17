@@ -105,7 +105,9 @@ orchestrator first reads its handoff file
 `ai_docs/handoffs/orchestrator-whats-next.md` when only it exists), then
 `ai_docs/plans/<run>/decisions.md`, then `horch ledger status`. An
 orchestrator launch claims its run: it records the workspace and clears a
-recorded stop. The `Orchestrator` line of `horch ledger status` shows the
+recorded stop. When several runs could be its own, it names them and takes
+none, and `horch ledger run claim <slug>` takes 1. A run never leaves a live
+orchestrator. The `Orchestrator` line of `horch ledger status` shows the
 respawns and the stop.
 
 `horch worker` records the supervisor's and the agent's PIDs and checks in

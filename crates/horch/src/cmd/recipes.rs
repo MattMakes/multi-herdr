@@ -26,6 +26,7 @@ use horch_core::workspace::paneshell::PaneShell;
 use horch_core::workspace::PaneHost;
 
 use super::doctor;
+use super::taskledger_claim::{self, Launch};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneKind {
@@ -1084,9 +1085,24 @@ fn register_fleet_pane(
     root: &Path,
     respawn: Option<&str>,
 ) -> Result<(Mailbox, String, Option<horch_core::fsx::DirLockGuard>)> {
-    register_pane_then(ctx, role, identity, true, |ctx, workspace, pane| {
-        claim_launch_run(ctx, root, workspace, pane, respawn)
-    })
+    let mut missed = None;
+    let seat = register_pane_then(ctx, role, identity, true, |ctx, workspace, pane| {
+        missed = taskledger_claim::at_launch(
+            ctx,
+            &Launch {
+                root,
+                workspace,
+                pane,
+                respawn,
+                identity,
+            },
+        )?;
+        Ok(())
+    })?;
+    if let Some(run) = missed {
+        taskledger_claim::deliver_missed(ctx, &run);
+    }
+    Ok(seat)
 }
 
 fn register_pane_then(
@@ -1107,58 +1123,6 @@ fn register_pane_then(
     before_route(ctx, mailbox.workspace_id(), &pane)?;
     mailbox.register_role(role, &pane)?;
     Ok((mailbox, pane, lock))
-}
-
-fn claim_launch_run(
-    ctx: &RuntimeContext,
-    root: &Path,
-    workspace: &str,
-    pane: &str,
-    respawn: Option<&str>,
-) -> Result<()> {
-    let Some(mut store) = horch_core::taskledger::open_existing(ctx)? else {
-        return Ok(());
-    };
-    let Some(run) = orchestrator::launch_run(store.conn(), root, workspace, respawn)? else {
-        return Ok(());
-    };
-    let dir = orchestrator::lock_dir(&ctx.paths.ledger_db);
-    let probe = orchestrator::Os {
-        lock_dir: &dir,
-        herdr_open: &|_| None,
-    };
-    let claimed = store.immediate(|tx| {
-        orchestrator::claim_on(
-            tx,
-            &run.run_id,
-            workspace,
-            Some(pane),
-            ctx.herdr.backend,
-            &probe,
-        )
-    })?;
-    match claimed {
-        orchestrator::Claimed::Changed(text) => println!("{text}"),
-        orchestrator::Claimed::Skipped {
-            text,
-            workspace: held,
-            pid,
-        } => {
-            println!("{text}");
-            if respawn.is_some() {
-                anyhow::bail!(
-                    "the launch starts no orchestrator: run {} is held in workspace {held} by PID {pid}",
-                    run.slug
-                );
-            }
-            println!(
-                "This orchestrator does not take run {}; it starts on its own run.",
-                run.slug
-            );
-        }
-        orchestrator::Claimed::Unchanged => {}
-    }
-    Ok(())
 }
 
 fn record_orchestrator_harness(
@@ -2192,13 +2156,24 @@ mod tests {
         assert_eq!(flavor_of_model("some-model"), FleetFlavor::Opus);
     }
 
+    fn launch_in_w2(ctx: &RuntimeContext, root: &Path) {
+        let launch = Launch {
+            root,
+            workspace: "w2",
+            pane: "p2",
+            respawn: None,
+            identity: &PaneIdentity::default(),
+        };
+        taskledger_claim::at_launch(ctx, &launch).unwrap();
+    }
+
     #[test]
     fn trf_38_a_fleet_launch_claims_the_run_after_fleet_stop() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ledger_ctx(dir.path());
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap();
-        claim_launch_run(&ctx, &root, "w2", "p2", None).unwrap();
+        launch_in_w2(&ctx, &root);
         assert!(!ctx.paths.ledger_db.exists());
 
         let mut store = horch_core::taskledger::open(&ctx).unwrap();
@@ -2216,7 +2191,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(fleet_stop(&ctx, root.to_str()).unwrap(), ExitCode::SUCCESS);
-        claim_launch_run(&ctx, &root, "w2", "p2", None).unwrap();
+        launch_in_w2(&ctx, &root);
         let after = horch_core::taskledger::runs::get(store.conn(), &run.run_id).unwrap();
         assert_eq!(after.workspace_id.as_deref(), Some("w2"));
         assert_eq!(

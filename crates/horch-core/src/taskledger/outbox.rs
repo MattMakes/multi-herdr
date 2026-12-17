@@ -88,7 +88,7 @@ pub fn write_now(
     Ok(written)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Row {
     pub id: String,
     pub run_id: String,
@@ -110,10 +110,18 @@ pub fn undelivered(conn: &Connection, scope: Scope) -> Result<Vec<Row>> {
         Scope::Run(run) => ("o.run_id = ?1", run),
         Scope::Workspace(ws) => ("r.workspace_id = ?1", ws),
     };
+    rows(conn, &format!("o.delivered_at IS NULL AND {filter}"), value)
+}
+
+pub fn of_run(conn: &Connection, run_id: &str) -> Result<Vec<Row>> {
+    rows(conn, "o.run_id = ?1", run_id)
+}
+
+fn rows(conn: &Connection, filter: &str, value: &str) -> Result<Vec<Row>> {
     let sql = format!(
         "SELECT o.id, o.run_id, o.event, o.key, o.text, o.created_at, o.delivered_at
            FROM outbox o JOIN runs r ON r.run_id = o.run_id
-          WHERE o.delivered_at IS NULL AND {filter}
+          WHERE {filter}
           ORDER BY o.created_at, o.rowid"
     );
     let mut stmt = conn.prepare(&sql)?;

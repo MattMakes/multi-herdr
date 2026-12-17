@@ -114,6 +114,7 @@ in `harness/capabilities.rs`.
 | `spawn.rs` | `horch spawn` |
 | `taskledger.rs` | `horch ledger` (the SQLite task ledger): every subcommand except `legacy` |
 | `taskledger_broker.rs` | `horch ledger commit`, `rebase-continue`, `rebase-abort`, and `worktree new` and `drop` in a pane with a git broker |
+| `taskledger_claim.rs` | which orchestrator owns a run: the claim at a launch, `horch ledger run claim`, the claim by a command that changes a run, `horch ledger run notices` and the status line |
 | `taskledger_complexity.rs` | `horch ledger complexity`: every complexity-sweep finding of the change before finish, or of this worktree against main without a claimed task |
 | `taskledger_finish.rs` | `horch ledger finish`: the finish steps in the foreground or detached, and the mail with the result of a detached finish |
 | `taskledger_spawn.rs` | the task-ledger side of `horch spawn`: the worker row and its id in the brief |

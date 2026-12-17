@@ -27,6 +27,7 @@ use horch_core::taskledger::{self, Store};
 
 use super::sessionscmd::LegacyCommand;
 use super::taskledger_broker::{CommitArgs, ResolvedArgs};
+use super::taskledger_claim::{self, run_to_change};
 use crate::output;
 use horch::project::project_facts;
 use horch_core::skill_graph::render::render_trigger_list;
@@ -418,6 +419,23 @@ pub enum RunCommand {
         /// The check command; default the run's check (`run new --check`).
         #[arg(long)]
         check: Option<String>,
+    },
+    /// Take a run whose orchestrator is gone, for the orchestrator of this
+    /// pane. Refuses while that orchestrator runs. Sends 1 digest of the
+    /// notices that nobody read.
+    Claim {
+        /// The run: an id or a slug.
+        run: String,
+    },
+    /// Every notice that the run wrote for its orchestrator, oldest first.
+    Notices {
+        /// The run: an id or a slug. Default: the 1 active run of this project.
+        run: Option<String>,
+        /// Only the notices from this time on (RFC 3339, UTC).
+        #[arg(long, value_name = "TIME")]
+        since: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Every run of this project.
     List {
@@ -831,7 +849,7 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
         run,
     } = command
     {
-        return waive_cmd(ctx, &store, &task, &finding, &reason, &run);
+        return waive_cmd(ctx, &mut store, &task, &finding, &reason, &run);
     }
     if let LedgerCommand::Stop {
         targets,
@@ -1135,7 +1153,7 @@ fn fallback_cmd(
     reason: &str,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         tasks::fallback(tx, &t, reason)
@@ -1155,7 +1173,7 @@ fn cancel_cmd(
     reason: &str,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let herdr = HerdrPanes::new(ctx);
     let t = cancel_and_stop(store, &r, task, reason, &Stopper::real(&herdr))?;
     wake_dependents(ctx, store, &r, &t)
@@ -1248,7 +1266,7 @@ fn unblock_cmd(
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "unblock")?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         let b = tasks::resolve(tx, &r.run_id, from)?;
@@ -1268,7 +1286,7 @@ fn requeue_cmd(
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "requeue")?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         tasks::requeue_by_operator(tx, &t, reason)
@@ -1292,7 +1310,7 @@ fn set_check_cmd(
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "set-check")?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let command = Some(change.command.trim()).filter(|c| !c.eq_ignore_ascii_case("none"));
     let evidence_root = tools(ctx).evidence_root;
     let t = store.immediate(|tx| {
@@ -1327,7 +1345,7 @@ fn refresh_cmd(
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "refresh")?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
@@ -1345,13 +1363,13 @@ fn refresh_cmd(
 
 fn waive_cmd(
     ctx: &RuntimeContext,
-    store: &Store,
+    store: &mut Store,
     task: &str,
     finding: &str,
     reason: &str,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let pane = ctx.herdr.pane.as_ref().map(|p| p.as_str().to_string());
     let caller = worker_id_opt(ctx)
         .or_else(|| finish::codesweep::worker_in_pane(store.conn(), &r.run_id, pane.as_deref()));
@@ -1600,7 +1618,7 @@ struct ReopenTicket {
 
 fn reopen_plan(
     ctx: &RuntimeContext,
-    store: &Store,
+    store: &mut Store,
     finding: i64,
     ticket: ReopenTicket,
     run: &RunArg,
@@ -1608,7 +1626,7 @@ fn reopen_plan(
     let root = project_root(ctx)?;
     let cwd = ctx.paths.current_dir().unwrap_or_else(|_| root.clone());
     let path = ticket_path(&root, &ticket.file, &cwd)?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let f = import::get_finding(store.conn(), finding)?;
     let mut t = NewTask::work(&ticket_title(&root.join(&path)), &path, &ticket.primary);
     t.fallback = ticket.fallback;
@@ -1719,7 +1737,7 @@ fn stop_cmd(
     run: &RunArg,
     as_json: bool,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let ids = targets
         .iter()
         .map(|t| workers::resolve(store.conn(), &r.run_id, t).map(|w| w.worker_id))
@@ -1767,7 +1785,7 @@ fn hold_cmd(
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "hold")?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let task_id = tasks::resolve(store.conn(), &r.run_id, task)?.task_id;
     let herdr = HerdrPanes::new(ctx);
     let s = Stopper::real(&herdr);
@@ -1788,7 +1806,7 @@ fn reap_cmd(
     run: &RunArg,
     as_json: bool,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let w = workers::resolve(store.conn(), &r.run_id, worker)?;
     let herdr = HerdrPanes::new(ctx);
     let report = stop::reap(
@@ -1871,7 +1889,8 @@ fn status_cmd(
     }
     let run = resolve_run(ctx, store, arg)?;
     adopt_workspace(ctx, store, &run)?;
-    let report = status::report(store.conn(), &run)?;
+    let mut report = status::report(store.conn(), &run)?;
+    report.seat = taskledger_claim::status_line(ctx, store, &run)?;
     print_status(&report, as_json)
 }
 
@@ -2091,15 +2110,21 @@ fn run_cmd(ctx: &RuntimeContext, store: &mut Store, command: RunCommand) -> Resu
             abandon,
             pr_declined,
         } => {
-            let r = resolve_run(ctx, store, &run)?;
+            let r = run_to_change(ctx, store, &run)?;
             let herdr = HerdrPanes::new(ctx);
             let s = Stopper::real(&herdr);
             close_run_cmd(&tools(ctx), store, &r, abandon.as_deref(), pr_declined, &s)
         }
         RunCommand::Gate { run, check } => {
-            let r = resolve_run(ctx, store, &run)?;
+            let r = run_to_change(ctx, store, &run)?;
             gate_cmd(&tools(ctx), store, &r, check.as_deref())
         }
+        RunCommand::Claim { run } => taskledger_claim::claim_cmd(ctx, store, run),
+        RunCommand::Notices {
+            run,
+            since,
+            json: as_json,
+        } => taskledger_claim::notices_cmd(ctx, store, run, since.as_deref(), as_json),
         RunCommand::List { json: as_json } => list_runs(store, &root, as_json),
         RunCommand::New(args) => new_run_cmd(ctx, store, &root, args),
     }
@@ -2407,6 +2432,11 @@ fn insert_run(
 ) -> Result<Run> {
     let pane = ctx.herdr.pane.as_ref().map(|p| p.as_str().to_string());
     let own = own_orchestrator_harness(ctx);
+    let workspace = new.workspace_id.as_deref();
+    let holder = workspace
+        .map(|ws| taskledger_claim::own_holder(ctx, ws))
+        .transpose()?
+        .flatten();
     store.immediate(|tx| {
         runs::refuse_a_2nd_workspace_run(tx, root, new)?;
         let r = runs::create(tx, root, new)?;
@@ -2434,10 +2464,16 @@ fn insert_run(
         )?;
         tx.execute(
             &format!(
-                "UPDATE workers SET status = {working}, started_at = spawned_at WHERE worker_id = ?1",
+                "UPDATE workers SET status = {working}, started_at = spawned_at,
+                    agent_pid = ?2, agent_started = ?3
+                 WHERE worker_id = ?1",
                 working = word(WorkerStatus::Working)
             ),
-            [&id],
+            rusqlite::params![
+                id,
+                holder.map(|h| h.pid as i64),
+                holder.and_then(|h| h.started).map(|s| s as i64)
+            ],
         )?;
         runs::set_orchestrator(tx, &r.run_id, &id)?;
         runs::get(tx, &r.run_id)
@@ -2583,7 +2619,7 @@ fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result<ExitCode> 
     let root = project_root(ctx)?;
     let file = ticket_path(&root, &a.file, &cwd_or_root(ctx, &root))?;
     let facts = facts_of(&root, &file);
-    let run = resolve_run(ctx, store, &a.run)?;
+    let run = run_to_change(ctx, store, &a.run)?;
     let _ = a.parallel;
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, facts, a);
@@ -2839,7 +2875,7 @@ fn add_map(
     let path = cwd_or_root(ctx, &root).join(path);
     let selector = selector(ctx, &root)?;
     let parsed = map::read(&path, &root, &selector)?;
-    let run = resolve_run(ctx, store, arg)?;
+    let run = run_to_change(ctx, store, arg)?;
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();

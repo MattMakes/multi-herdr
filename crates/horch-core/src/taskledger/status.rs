@@ -60,6 +60,7 @@ pub struct Report {
     pub watchdog: Option<WatchdogLine>,
     pub parked: Parked,
     pub orchestrator: Option<String>,
+    pub seat: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -434,6 +435,7 @@ pub fn report_for(conn: &Connection, run: &Run, current: Option<&ExeIdentity>) -
         watchdog: WatchdogLine::of(run, current),
         parked: Parked::of(conn, &run.run_id, &now)?,
         orchestrator: super::orchestrator::status_line(conn, &run.run_id)?,
+        seat: None,
     })
 }
 
@@ -464,7 +466,7 @@ pub fn render(r: &Report) -> String {
         run.remote.as_deref().unwrap_or("none (local only)")
     );
     render_watchdog(&mut out, r.watchdog.as_ref());
-    if let Some(line) = &r.orchestrator {
+    for line in r.orchestrator.iter().chain(&r.seat) {
         let _ = writeln!(out, "{line}");
     }
     for w in r.workers.iter().filter(|w| w.launch_pending) {

@@ -50,6 +50,8 @@ mod marketplace;
 mod messaging;
 #[path = "model_family.rs"]
 mod model_family;
+#[path = "orchestrator_restart.rs"]
+mod orchestrator_restart;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
 #[path = "relay_first_delivery.rs"]

@@ -1,9 +1,12 @@
+use std::collections::HashMap;
+
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mail;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::model::{Actor, EventKind, OutboxEvent, TaskStatus};
 use horch_core::taskledger::outbox::{self, Row, Scope, Wake, Written};
+use horch_core::taskledger::presence::{self, Presence};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::status;
 use horch_core::taskledger::stop::Panes;
@@ -56,12 +59,13 @@ pub fn wake_as(
 }
 
 pub fn drain_run(ctx: &RuntimeContext, store: &Store, run: &Run, new: Option<&str>) {
-    let drained = outbox::drain(store, Scope::Run(&run.run_id), |row| {
-        send_row(ctx, store, run, row, new == Some(row.id.as_str()))
-    });
-    if let Err(e) = drained {
-        eprintln!("horch ledger: the outbox drain failed: {e:#}");
-    }
+    let mut sender = Sender::new(ctx, store, Push::Now);
+    sender.drain(Scope::Run(&run.run_id), new);
+}
+
+pub fn queue_run(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    let mut sender = Sender::new(ctx, store, Push::ByCourier);
+    sender.drain(Scope::Run(&run.run_id), None);
 }
 
 pub fn drain_workspace(ctx: &RuntimeContext, workspace: &str) {
@@ -73,22 +77,107 @@ pub fn drain_workspace(ctx: &RuntimeContext, workspace: &str) {
             return;
         }
     };
-    let drained = outbox::drain(&store, Scope::Workspace(workspace), |row| {
-        let run = runs::get(store.conn(), &row.run_id)?;
-        send_row(ctx, &store, &run, row, false)
-    });
-    if let Err(e) = drained {
-        eprintln!("horch courier: the outbox drain failed: {e:#}");
+    let mut sender = Sender::new(ctx, &store, Push::Now);
+    sender.drain(Scope::Workspace(workspace), None);
+}
+
+#[derive(Clone, Copy)]
+enum Push {
+    Now,
+    ByCourier,
+}
+
+struct Target {
+    run: Run,
+    gone: Option<String>,
+}
+
+struct Sender<'a> {
+    ctx: &'a RuntimeContext,
+    store: &'a Store,
+    push: Push,
+    targets: HashMap<String, Target>,
+}
+
+impl<'a> Sender<'a> {
+    fn new(ctx: &'a RuntimeContext, store: &'a Store, push: Push) -> Self {
+        Sender {
+            ctx,
+            store,
+            push,
+            targets: HashMap::new(),
+        }
+    }
+
+    fn drain(&mut self, scope: Scope, new: Option<&str>) {
+        let store = self.store;
+        let drained = outbox::drain(store, scope, |row| {
+            self.send(row, new == Some(row.id.as_str()))
+        });
+        if let Err(e) = drained {
+            eprintln!("horch ledger: the outbox drain failed: {e:#}");
+        }
+    }
+
+    fn target(&mut self, run_id: &str) -> anyhow::Result<&Target> {
+        if !self.targets.contains_key(run_id) {
+            let run = runs::get(self.store.conn(), run_id)?;
+            let gone = self.gone(&run)?;
+            self.targets
+                .insert(run_id.to_string(), Target { run, gone });
+        }
+        Ok(&self.targets[run_id])
+    }
+
+    fn gone(&self, run: &Run) -> anyhow::Result<Option<String>> {
+        if run.workspace_id.is_none() {
+            return Ok(None);
+        }
+        let presence = super::taskledger_claim::with_evidence(self.ctx, |e| {
+            presence::of(self.store.conn(), run, e)
+        })?;
+        Ok(match presence {
+            Presence::Gone(why) => Some(why),
+            Presence::Live(_) | Presence::Unknown(_) => None,
+        })
+    }
+
+    fn send(&mut self, row: &Row, first: bool) -> anyhow::Result<()> {
+        let (ctx, push) = (self.ctx, self.push);
+        let Target { run, gone } = self.target(&row.run_id)?;
+        let (sent, note) = match gone {
+            Some(why) => {
+                let why = format!("the orchestrator of run {} is gone: {why}", run.slug);
+                let note = format!(
+                    "Wake not delivered ({why}), for the run's workspace {}; it stays in the outbox until an orchestrator runs horch ledger run claim {}: {}",
+                    run.workspace_id.as_deref().unwrap_or("(none)"),
+                    run.slug,
+                    row.text
+                );
+                (Err(anyhow::anyhow!(why)), note)
+            }
+            None => send_to(ctx, run, row, push),
+        };
+        if sent.is_ok() || first {
+            if let Err(e) = &sent {
+                eprintln!("horch ledger: the orchestrator was not woken: {e:#}");
+            }
+            let _ = util::event(
+                self.store.conn(),
+                &About {
+                    run: Some(&row.run_id),
+                    ..Default::default()
+                },
+                Actor::Horch,
+                EventKind::Woke,
+                &note,
+            );
+        }
+        sent
     }
 }
 
-fn send_row(
-    ctx: &RuntimeContext,
-    store: &Store,
-    run: &Run,
-    row: &Row,
-    first: bool,
-) -> anyhow::Result<()> {
+fn send_to(ctx: &RuntimeContext, run: &Run, row: &Row, push: Push) -> (anyhow::Result<()>, String) {
     let line = &row.text;
     let mut ctx = ctx.clone();
     if let Some(id) = run
@@ -106,8 +195,13 @@ fn send_row(
     let sent = if disabled() {
         Err(anyhow::anyhow!("wakes are off (HORCH_NO_WAKE=1)"))
     } else {
-        mail::keyed(&row.id, || {
-            super::messaging::tell_as(&ctx, Some("horch".into()), "orchestrator", line)
+        mail::keyed(&row.id, || match push {
+            Push::Now => {
+                super::messaging::tell_as(&ctx, Some("horch".into()), "orchestrator", line)
+            }
+            Push::ByCourier => super::messaging::queue_for_orchestrator(&ctx, line).map(|()| {
+                ReportStatus::Queued("the courier types it when the pane is idle".into())
+            }),
         })
     };
     let note = match &sent {
@@ -119,22 +213,7 @@ fn send_row(
             format!("Wake not delivered ({e:#}), for {target}; it stays in the outbox: {line}")
         }
     };
-    if sent.is_ok() || first {
-        if let Err(e) = &sent {
-            eprintln!("horch ledger: the orchestrator was not woken: {e:#}");
-        }
-        let _ = util::event(
-            store.conn(),
-            &About {
-                run: Some(&run.run_id),
-                ..Default::default()
-            },
-            Actor::Horch,
-            EventKind::Woke,
-            &note,
-        );
-    }
-    sent.map(|_| ())
+    (sent.map(|_| ()), note)
 }
 
 fn tagged(text: &str) -> String {
@@ -253,15 +332,16 @@ pub fn reviews_in(ctx: &RuntimeContext, store: &Store, run: &Run, parent: &str, 
         }
     };
     let line = format!("[horch] NOTE: The reviews of {parent} are in. Run horch ledger finish.");
+    let mut sender = Sender::new(ctx, store, Push::Now);
     let drained = outbox::drain(store, Scope::Run(&run.run_id), |row| {
         if row.id != id {
-            return send_row(ctx, store, run, row, false);
+            return sender.send(row, false);
         }
         match tell_author(ctx, role, &line) {
             Ok(()) => Ok(()),
             Err(e) => {
                 eprintln!("horch ledger: could not tell {role}: {e:#}");
-                send_row(ctx, store, run, row, true)
+                sender.send(row, true)
             }
         }
     });
@@ -686,6 +766,7 @@ mod trf_21_tests {
 
     use horch_core::messaging::mail::Mail;
     use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::orchestrator;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::tasks::NewTask;
 
@@ -931,6 +1012,49 @@ mod trf_21_tests {
         assert!(rows(&store, &run)
             .iter()
             .all(|(t, _)| !t.contains("All tasks are done")));
+    }
+
+    #[test]
+    fn rb_08_a_long_gate_question_stays_a_question_in_the_mail() {
+        let (_dir, ctx, mut store, run) = world();
+        let run = give_workspace(&store, &run);
+        let mut gated = NewTask::work("a", "tickets/a.md", "dev");
+        gated.gate = Some(format!("Ship it? {}", "Weigh the cost. ".repeat(50)));
+        store
+            .immediate(|tx| tasks::add(tx, &run, &gated, Actor::Orchestrator))
+            .unwrap();
+        gate_ready_wake(&ctx, &store, &run);
+        let mail = orchestrator_mail(&ctx);
+        assert_eq!(mail.len(), 1, "{mail:?}");
+        assert!(
+            mail[0].starts_with("[horch] QUESTION: T-1 waits at an operator gate"),
+            "{mail:?}"
+        );
+        assert!(!horch_core::messaging::mail::is_note(&mail[0]), "{mail:?}");
+    }
+
+    #[test]
+    fn rb_05_a_notice_for_a_gone_orchestrator_waits_with_1_event_and_no_push() {
+        let (_dir, ctx, store, run) = world();
+        let run = give_workspace(&store, &run);
+        orchestrator::record_stop(store.conn(), &run.run_id).unwrap();
+        wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
+        drain_run(&ctx, &store, &run, None);
+        drain_workspace(&ctx, "w1");
+        let w = woke(&store, &run);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("Wake not delivered (the orchestrator of run r1 is gone"),
+            "{w:?}"
+        );
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
+        assert!(orchestrator_mail(&ctx).is_empty());
+
+        let dir = orchestrator::lock_dir(&ctx.paths.ledger_db);
+        let _live = orchestrator::lock(&dir, "w1").unwrap().unwrap();
+        drain_run(&ctx, &store, &run, None);
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        assert_eq!(orchestrator_mail(&ctx).len(), 1);
     }
 
     #[test]

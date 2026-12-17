@@ -433,8 +433,12 @@ horch respawns you when your agent process exits while the run is active.
 It respawns at most 1 time in 10 min and 3 times in a run. A full context
 or an idle pane never causes a respawn. horch fleet stop and horch ledger
 run close record a deliberate stop: after it, horch does not respawn you.
-A new orchestrator launch in the workspace clears that stop and claims the
-run for its workspace. 1 orchestrator runs in each workspace.
+A new orchestrator launch claims the run of its workspace, else the run of
+the session it resumes, else the only active run, and clears that stop. When
+several runs are left it names them and takes none. Then take yours with
+horch ledger run claim <slug>. It refuses while another orchestrator has the
+run. After a claim you get 1 digest of the notices that nobody read.
+1 orchestrator runs in each workspace.
 After a respawn, your first instruction names 3 steps. Do them in order:
 1. Read the handoff file that the first instruction names.
 2. Read ai_docs/plans/<run-slug>/decisions.md.

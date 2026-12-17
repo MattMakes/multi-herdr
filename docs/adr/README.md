@@ -174,6 +174,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0095](0095-queued-tasks-are-planned-greedily-in-claim-order.md) Queued tasks are planned greedily in claim order
 - [0096](0096-the-watchdog-reads-the-agents-on-screen-timer.md) The watchdog reads the agent's on-screen timer to see a long turn
 - [0097](0097-worktree-triage-never-loses-work.md) Worktree triage never loses work
+- [0230](0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md) A run changes hands only when its orchestrator is provably gone
 
 ## Telemetry and version control
 

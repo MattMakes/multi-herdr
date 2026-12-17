@@ -4,6 +4,21 @@
 
 ## Unreleased
 
+- A restarted orchestrator gets its run and its notices back. A launch in a
+  new workspace takes the run of the session that it resumes, else the only
+  active run. When several are left it names them and takes none. The new
+  command `horch ledger run claim <slug>` takes a run whose orchestrator is
+  gone, and so does any ledger command or `horch spawn` that changes the run
+  from an orchestrator pane. A run never leaves a live orchestrator, and a
+  reused PID after a reboot does not count as alive. Before, such a run stayed
+  with the old workspace and its notices went to a mailbox that nobody read.
+- A notice for a run whose orchestrator is gone stays in the outbox. The next
+  orchestrator gets 1 digest with the open questions and blocks in full.
+  `horch ledger run notices` lists every notice, and `horch ledger status`
+  says when the orchestrator is gone or in another workspace.
+- A long question from the task ledger stays a QUESTION in the orchestrator's
+  mail. One over 600 characters became a NOTE, which the unread digest leaves
+  out.
 - A task ledger migration no longer deletes the backup it just wrote. Old
   backups are ordered by their time stamp, not by file name, so a v12 backup
   beside v7, v8 and v9 backups stays and the oldest goes. A backup is

@@ -164,7 +164,7 @@ impl Mail {
         text: &str,
         original: &str,
     ) -> Result<Enqueued> {
-        let (text, original) = if from == HORCH {
+        let (text, original) = if from == HORCH && !names_horch_command(original) {
             (horch_line(text), horch_line(original))
         } else {
             (text.to_string(), original.to_string())
@@ -261,6 +261,23 @@ impl Mail {
         std::fs::rename(&temp, &path)
             .with_context(|| format!("moving {} to {}", temp.display(), path.display()))?;
         Ok(Claim::Publish(id))
+    }
+
+    pub fn unread_of_key(&self, key: &str) -> Result<Option<Id>> {
+        let path = self.dir.join("keys").join(key_file(key));
+        let named = if_exists(std::fs::read_to_string(&path))
+            .with_context(|| format!("reading {}", path.display()))?;
+        let Some(id) = named.map(|n| Id(n.trim().to_string())) else {
+            return Ok(None);
+        };
+        let unread = !id.0.is_empty()
+            && valid_id(&id.0)
+            && self
+                .dir
+                .join("pending")
+                .join(format!("{}.json", id.0))
+                .exists();
+        Ok(unread.then_some(id))
     }
 
     fn published(&self, id: &Id) -> bool {
@@ -1371,6 +1388,27 @@ mod tests {
             .id;
         assert_eq!(acked, first, "an acknowledged mail is reused");
         assert_eq!(pending_files(&mail), 1, "and not queued again");
+    }
+
+    #[test]
+    fn rb_06_unread_of_key_finds_only_the_pending_mail_of_its_key() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        assert_eq!(mail.unread_of_key("row-1").unwrap(), None, "no mailbox");
+        let sent = mail
+            .enqueue_with_key("row-1", "horch", "[horch] NOTE: x", "NOTE: x")
+            .unwrap();
+        mail.enqueue("horch", "[horch] NOTE: no key").unwrap();
+        assert_eq!(mail.unread_of_key("row-1").unwrap(), Some(sent.id.clone()));
+        assert_eq!(mail.unread_of_key("row-2").unwrap(), None);
+        mail.ack(&sent.id).unwrap();
+        assert_eq!(mail.unread_of_key("row-1").unwrap(), None, "it was read");
+        std::fs::write(mail.dir.join("keys").join(key_file("row-3")), "../../x").unwrap();
+        assert_eq!(
+            mail.unread_of_key("row-3").unwrap(),
+            None,
+            "a path is no id"
+        );
     }
 
     #[test]

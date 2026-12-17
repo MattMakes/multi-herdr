@@ -140,8 +140,30 @@ answer.
 
 A workspace holds at most 1 active run that is not a solo run
 (`solo-<title>`): `run new` refuses a 2nd. `run new` in a herdr pane
-sets `workspace_id`. An orchestrator launch claims its run: it sets
-`workspace_id` to its own workspace and clears `orchestrator_stopped_at`.
+sets `workspace_id`.
+
+An orchestrator claims a run: it sets `workspace_id` to its own workspace,
+clears `orchestrator_stopped_at` and records its own process in the
+orchestrator row. A run moves to another workspace only when its orchestrator
+is gone ([ADR 0230](../adr/0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md)).
+There are 3 ways to claim:
+
+1. A launch takes the active run of its own workspace, else the run of the
+   session that it resumes, else the only active run that is not a solo run.
+   When more than 1 is left it takes none, and prints each run whose
+   orchestrator is gone with the claim command.
+2. `horch ledger run claim <slug>` in an orchestrator pane. It refuses with the
+   reason when the orchestrator of the run is live or cannot be judged.
+3. A ledger command or `horch spawn` that changes a run, in an orchestrator
+   pane, claims the run when its orchestrator is gone, and prints 1 line. A
+   read never claims. A worker pane never claims.
+
+After a claim the new orchestrator gets 1 digest of what nobody read: the
+undelivered outbox rows of the run, and the unread ledger notices of the run in
+the old mailbox. The digest has the counts, each question and block that still
+holds in full, the 5 newest other notices that still hold, and the command
+`horch ledger run notices <slug> --since <time>` that lists all of them. Mail
+of workers and of other runs stays where it is.
 
 The thresholds sit on the run, not in code, so every verdict in `checks`
 can be explained from the row it was made with.
@@ -1007,7 +1029,7 @@ All under `horch ledger`. `--json` on every read command.
 | `fallback <task> "<reason>"` | orchestrator | let the fallback persona claim it |
 | `task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` | orchestrator | queue 1 one-off task in the workspace's solo run `solo-<title>` (added by trace-fixes) |
 | `cancel <task> "<reason>"` | orchestrator | drop a queued or running task, and stop its worker by its recorded PIDs |
-| `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` line shows the respawns and a recorded stop. |
+| `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` lines show the respawns, a recorded stop, and an orchestrator that is gone or in another workspace, with the claim command. |
 | `show <task\|worker>` | anyone | 1 row with its events, checks, stops |
 | `claim` | worker | take the next matching task, or record `no_task` |
 | `progress "<text>"` | worker | a milestone; moves `last_progress_at` |
@@ -1022,6 +1044,8 @@ All under `horch ledger`. `--json` on every read command.
 | `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6) |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
+| `run claim <slug>` | orchestrator | take a run whose orchestrator is gone (4.2) |
+| `run notices [<slug>] [--since <time>]` | anyone | every notice that the run wrote for its orchestrator, oldest first |
 | `unblock <task> --from <task>` | orchestrator | drop 1 dependency (added after v0.3.0) |
 | `requeue <task> "<reason>"` | orchestrator | queue a held or cancelled task again; releases every kind of hold (5.7) |
 | `hold <task> "<reason>"` | orchestrator | hold a queued or running task for the operator (5.7) |
@@ -1098,6 +1122,8 @@ assignment. `horch fleet stop` records a deliberate orchestrator stop.
   - the run turning settled, so it runs the gate, and closes the run after
     the operator merges the PR.
 - Every wake is an `outbox` row (4.13). The watchdog drains it every 30 s.
+  A row of a run whose orchestrator is gone is not sent. It stays in the
+  outbox with 1 event that says so, until an orchestrator claims the run.
 - When the orchestrator's agent PID is gone in an active run, the
   watchdog respawns it through `horch fleet`: at most 1 respawn in 10 min
   and 3 in a run, 1 orchestrator per workspace (a lock), never after a

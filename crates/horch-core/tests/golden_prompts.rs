@@ -549,9 +549,24 @@ fn state_root_handoff_orchestrator_block(was: String) -> String {
     out
 }
 
+const LAUNCH_CLAIM_OLD: &str =
+    "A new orchestrator launch in the workspace clears that stop and claims the
+run for its workspace. 1 orchestrator runs in each workspace.
+";
+
+const LAUNCH_CLAIM_NEW: &str =
+    "A new orchestrator launch claims the run of its workspace, else the run of
+the session it resumes, else the only active run, and clears that stop. When
+several runs are left it names them and takes none. Then take yours with
+horch ledger run claim <slug>. It refuses while another orchestrator has the
+run. After a claim you get 1 digest of the notices that nobody read.
+1 orchestrator runs in each workspace.
+";
+
 fn review_page_run_controls_orchestrator_block(was: String) -> String {
     let mut out = was;
     for (old, new) in [
+        (LAUNCH_CLAIM_OLD, LAUNCH_CLAIM_NEW),
         (REVIEW_GATE_OLD, REVIEW_GATE_NEW),
         ("== Spawning workers ==\n", RUN_CONTROLS),
     ] {

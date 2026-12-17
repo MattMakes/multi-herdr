@@ -83,6 +83,16 @@ pub fn tell_as(
     }
 }
 
+pub fn queue_for_orchestrator(ctx: &RuntimeContext, text: &str) -> Result<()> {
+    let sender = Some(HORCH.to_string());
+    if let Some(line) = queue_as(ctx, sender, "orchestrator", text, false, None)? {
+        if line.courier_after {
+            super::mail::start_courier(ctx, line.mailbox.workspace_id())?;
+        }
+    }
+    Ok(())
+}
+
 const HORCH: &str = "horch";
 
 fn is_durable(sender: Option<&str>, role: &str) -> bool {
@@ -1214,6 +1224,9 @@ pub fn register(ctx: &mut RuntimeContext, role: &str) -> Result<()> {
         "registered {role} as {pane_id} in {}",
         mailbox.dir().display()
     );
+    if role == "orchestrator" {
+        super::taskledger_claim::at_register(ctx);
+    }
     if role == "orchestrator"
         && !Mail::under(&ctx.paths.state_root, mailbox.workspace_id())
             .pending()?

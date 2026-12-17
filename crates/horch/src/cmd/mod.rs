@@ -25,6 +25,7 @@ pub mod smoke;
 pub mod spawn;
 pub mod taskledger;
 pub mod taskledger_broker;
+pub mod taskledger_claim;
 pub mod taskledger_complexity;
 pub mod taskledger_finish;
 pub mod taskledger_spawn;
