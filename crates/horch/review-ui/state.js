@@ -3,20 +3,63 @@ import { inRanges, splitLines, stepRanges } from './doc.js';
 const MAPS = ['read', 'pick', 'comment', 'keep', 'lines', 'ask', 'open'];
 
 export function emptyDraft() {
-  return { at: 0, mode: 'walk', read: {}, pick: {}, comment: {}, keep: {}, lines: {}, ask: {}, open: {}, verdict: null };
+  return { at: 0, mode: 'walk', read: {}, pick: {}, comment: {}, keep: {}, lines: {}, ask: {}, open: {}, verdict: null, blob: '', basis: null, older: '' };
 }
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const objectField = draft => name => [name, isObject(draft[name]) ? draft[name] : {}];
 
-export function restoreDraft(server, local) {
-  const source = isObject(server) ? server : isObject(local) ? local : {};
+function shaped(source) {
   const draft = { ...emptyDraft(), ...source, ...Object.fromEntries(MAPS.map(objectField(source))) };
   draft.mode = draft.mode === 'full' ? 'full' : 'walk';
   draft.at = Number.isInteger(draft.at) && draft.at >= 0 ? draft.at : 0;
+  draft.older = typeof draft.older === 'string' ? draft.older : '';
   return draft;
 }
+
+const blobOf = value => value.blob ?? '';
+
+const basisOf = value => value.basis ?? null;
+
+const fits = doc => value => isObject(value) && blobOf(value) === blobOf(doc) && basisOf(value) === basisOf(doc);
+
+const fromOlderBlob = (server, doc) => isObject(server) && blobOf(server) !== blobOf(doc) && basisOf(server) === basisOf(doc);
+
+const lineSpan = (line, note) => (Number.isInteger(note.end) && note.end > +line ? `Lines ${line}-${note.end}` : `Line ${line}`);
+
+const olderLine = ([line, note]) => `${lineSpan(line, note)} (${note.kind}): ${hasText(note.text) ? note.text.trim() : 'Remove this.'}`;
+
+const olderComment = ([step, text]) => `Step ${step}: ${text.trim()}`;
+
+const olderPick = ([decision, option]) => `Pick ${decision}: ${option}`;
+
+const hasTextEntry = ([, text]) => hasText(text);
+
+export function olderNotes(source) {
+  const draft = shaped(source);
+  return [
+    draft.older,
+    draft.verdict ? `Verdict: ${draft.verdict}` : '',
+    ...Object.entries(draft.comment).filter(hasTextEntry).map(olderComment),
+    ...Object.entries(draft.lines).filter(keptLine).map(olderLine),
+    ...Object.entries(draft.pick).map(olderPick)
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function restoreDraft(server, local, doc = {}) {
+  const fitsDoc = fits(doc);
+  const source = [server, local].find(fitsDoc) ?? {};
+  const draft = shaped(source);
+  draft.blob = blobOf(doc);
+  draft.basis = basisOf(doc);
+  draft.older = fromOlderBlob(server, doc) ? olderNotes(server) : draft.older;
+  return draft;
+}
+
+export const draftBasis = model => (Number.isInteger(model.sent?.round) ? model.sent.round : null);
 
 export const draftKey = ({ slug, target, blob }) => `horch-review:${slug}:${target}:${blob}`;
 
@@ -166,11 +209,46 @@ export function submitPayload(model, draft) {
   const { notes, directions } = collect(model, draft);
   return {
     blob: model.blob,
+    basis: draft.basis,
     verdict: draft.verdict,
     notes: notes.map(noteOut),
     directions: directions.map(directionOut),
     read: model.steps.filter(isRead(draft)).map(titleOf)
   };
+}
+
+const contentOf = (model, draft) => JSON.stringify({ ...submitPayload(model, draft), basis: null });
+
+export function recordSend(model, draft, reply) {
+  model.sent = { round: reply.round, result: reply.result, path: reply.path };
+  model.sentContent = contentOf(model, draft);
+  draft.basis = reply.round;
+}
+
+export const sendNotice = reply =>
+  reply.repeat
+    ? `Round ${reply.round} was already sent. Nothing new went out.`
+    : reply.ok
+      ? 'Sent. You can go back to the terminal.'
+      : 'Saved, but the message did not go out. Type "review sent" in the terminal.';
+
+const SEND_FIRST = { ready: true, label: 'Send review', hint: () => 'Goes to the orchestrator in your terminal.' };
+const SEND_NO_VERDICT = { ready: false, label: 'Send review', hint: () => 'Pick one of the three first.' };
+const SEND_DONE = { ready: false, label: 'Sent', hint: round => `Round ${round} is sent. Change a note or the verdict to send a new round.` };
+const SEND_AGAIN = { ready: true, label: round => `Send as round ${round + 1}`, hint: round => `Round ${round} was sent. This sends a new round ${round + 1}.` };
+
+function sendCase(model, draft) {
+  if (!draft.verdict) return SEND_NO_VERDICT;
+  if (!model.sent) return SEND_FIRST;
+  return model.sentContent === contentOf(model, draft) ? SEND_DONE : SEND_AGAIN;
+}
+
+const textFor = (value, round) => (typeof value === 'function' ? value(round) : value);
+
+export function sendState(model, draft) {
+  const found = sendCase(model, draft);
+  const round = Number(model.sent?.round) || 0;
+  return { ready: found.ready, label: textFor(found.label, round), hint: textFor(found.hint, round) };
 }
 
 export function markRead(model, draft) {

@@ -11,7 +11,8 @@ import {
   listsOf,
   noted,
   optionsOf,
-  readCount
+  readCount,
+  sendState
 } from './state.js';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -183,7 +184,7 @@ export function stepHtml(model, draft) {
 }
 
 const sentHtml = sent =>
-  sent ? `<div class="qa"><p><strong>Round ${esc(sent.round)} was sent.</strong> The orchestrator has it and carries on in the terminal. Sending again makes a new round.</p></div>` : '';
+  sent ? `<div class="qa"><p><strong>Round ${esc(sent.round)} was sent.</strong> The orchestrator has it and carries on in the terminal.</p></div>` : '';
 
 const chip = (step, index) => `<button type="button" class="btn chip" data-go="${index}">${esc(step.title)}</button>`;
 
@@ -219,9 +220,14 @@ export function sendHtml(model, draft) {
   const own = notes.filter(note => !note.dir);
   const comments = own.length ? own.map(noteRow).join('') : '<p>None.</p>';
   const choices = directions.length ? directions.map(directionRow).join('') : '<p>None.</p>';
-  const ready = !!draft.verdict;
-  return `<h2>${SEND_TITLE}</h2>${sentHtml(model.sent)}${unreadHtml(model, draft)}<h3>Your comments and changes</h3>${comments}<h3>Your choices</h3>${choices}<fieldset><legend>What should happen next?</legend>${verdicts(notes.length > 0).map(verdictHtml(draft.verdict)).join('')}</fieldset><div class="row"><button type="button" class="btn main" id="submit"${ready ? '' : ' disabled'}>Send review</button><span class="hint" id="sendmsg">${ready ? 'Goes to the orchestrator in your terminal.' : 'Pick one of the three first.'}</span></div>`;
+  const send = sendState(model, draft);
+  return `<h2>${SEND_TITLE}</h2>${sentHtml(model.sent)}${unreadHtml(model, draft)}<h3>Your comments and changes</h3>${comments}<h3>Your choices</h3>${choices}<fieldset><legend>What should happen next?</legend>${verdicts(notes.length > 0).map(verdictHtml(draft.verdict)).join('')}</fieldset><div class="row"><button type="button" class="btn main" id="submit"${send.ready ? '' : ' disabled'}>${esc(send.label)}</button><span class="hint" id="sendmsg">${esc(send.hint)}</span></div>`;
 }
+
+const olderHtml = draft =>
+  draft.older
+    ? `<div class="qa older"><p><strong>You have notes from an older version of this document.</strong> The document changed, so they are not attached to lines. Copy what you still need.</p><textarea readonly aria-label="Notes from the older version">${esc(draft.older)}</textarea><div class="row"><button type="button" class="btn" data-older="dismiss">Dismiss</button></div></div>`
+    : '';
 
 export const fullHtml = (model, draft) =>
   `<h2>Full document</h2><input class="find" id="find" type="search" placeholder="Find in the document" aria-label="Find in the document"><div id="full">${documentHtml(model, draft, [1, model.lines.length])}</div>`;
@@ -229,7 +235,7 @@ export const fullHtml = (model, draft) =>
 export function mainHtml(model, draft) {
   const walkScreen = draft.at >= model.steps.length ? sendHtml : stepHtml;
   const screen = draft.mode === 'full' ? fullHtml : walkScreen;
-  return screen(model, draft);
+  return `${olderHtml(draft)}${screen(model, draft)}`;
 }
 
 const MARKS = { note: '!', ok: '✓', none: '' };

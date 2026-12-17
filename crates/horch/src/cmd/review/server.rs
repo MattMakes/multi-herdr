@@ -249,7 +249,9 @@ fn draft(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
 }
 
 fn gate(ctx: &Ctx) -> MutexGuard<'_, ()> {
-    ctx.gate.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    ctx.gate
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn basis(value: &Value) -> Option<u64> {
@@ -449,7 +451,8 @@ fn send(ctx: &Ctx, doc: ReviewDocument, key: &str) -> Result<Value, Reply> {
     let (round, path) = write(ctx, doc)?;
     let delivered = (ctx.notify)(&super::notice(ctx.doc.target, round, decision, &path));
     let result = decision.to_string();
-    let sent = json!({ "round": round, "result": result, "path": path, "key": key, "ok": delivered });
+    let sent =
+        json!({ "round": round, "result": result, "path": path, "key": key, "ok": delivered });
     ctx.store.save_sent(&sent).map_err(internal)?;
     ctx.store.save_draft(&Value::Null).map_err(internal)?;
     Ok(json!({ "ok": delivered, "round": round, "result": result, "path": path, "repeat": false }))

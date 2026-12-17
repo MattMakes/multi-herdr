@@ -4,11 +4,14 @@ import { barHtml, mainHtml, navHtml, qaHtml, sectionsHtml } from './render.js';
 import {
   addLineNote,
   createModel,
+  draftBasis,
   draftKey,
   goTo,
   markRead,
   pollUpdate,
+  recordSend,
   restoreDraft,
+  sendNotice,
   submitPayload
 } from './state.js';
 
@@ -17,10 +20,13 @@ const SAVE_MS = 500;
 const TOAST_MS = 4200;
 const FOCUS_KEYS = ['pick', 'flow', 'keep', 'verdict', 'lt', 'lk', 'comment', 'ask', 'go', 'add', 'jump', 'open', 'mode'];
 const STALE_TEXT = 'The document changed. Reload the page to see the new text.';
+const SENT_ELSEWHERE_TEXT = 'This review was sent from another tab or window. Reload the page before you change it.';
+const CONFLICT_TEXT = 'Not sent. The review was sent from another tab, or the document changed. Reload the page, then try again.';
+const SEND_FAILED_TEXT = 'Could not send. Your review is saved in this browser. Check that the review server is running, then try again.';
 
 const $ = selector => document.querySelector(selector);
 const api = createApi((path, init) => fetch(path, init), readToken(document));
-const app = { model: null, draft: null, stale: false, saveTimer: 0, toastTimer: 0 };
+const app = { model: null, draft: null, stale: false, sentElsewhere: false, saveTimer: 0, toastTimer: 0 };
 
 const clearToast = () => $('#live').replaceChildren();
 
@@ -53,7 +59,13 @@ const writeLocal = (key, value) => attempt(store.bind(undefined, key, value), un
 
 const failedDraft = () => toast('Could not save to disk. Your review is still kept in this browser.');
 
-const saveToDisk = () => api.draft(app.draft).catch(failedDraft);
+function savedToDisk(reply) {
+  const first = !!reply?.stale && !app.sentElsewhere;
+  app.sentElsewhere = app.sentElsewhere || first;
+  if (first) toast(SENT_ELSEWHERE_TEXT);
+}
+
+const saveToDisk = () => api.draft(app.draft).then(savedToDisk, failedDraft);
 
 function save() {
   writeLocal(draftKey(app.model), app.draft);
@@ -172,21 +184,26 @@ function sendQuestion(button) {
   if (step && text) askAbout(button, step, text).catch(failed);
 }
 
-function sendFailed(button) {
+const failText = error => (String(error?.message).includes('409') ? CONFLICT_TEXT : SEND_FAILED_TEXT);
+
+function sendFailed(button, error) {
   button.disabled = false;
   const message = $('#sendmsg');
   message.className = 'hint err';
-  message.textContent = 'Could not send. Your review is saved in this browser. Check that the review server is running, then try again.';
+  message.textContent = failText(error);
 }
 
 function submitted(reply) {
-  app.model.sent = { round: reply.round, result: reply.result, path: reply.path };
+  clearTimeout(app.saveTimer);
+  writeLocal(draftKey(app.model), null);
+  recordSend(app.model, app.draft, reply);
   drawTop();
-  toast(reply.ok ? 'Sent. You can go back to the terminal.' : 'Saved, but the message did not go out. Type "review sent" in the terminal.');
+  toast(sendNotice(reply));
 }
 
 function submit(button) {
   button.disabled = true;
+  clearTimeout(app.saveTimer);
   api
     .submit(submitPayload(app.model, app.draft))
     .then(submitted)
@@ -228,6 +245,12 @@ function addNote(target, data) {
 
 const jump = (target, data) => $(`#L${CSS.escape(data.jump)}`)?.scrollIntoView();
 
+function dismissOlder() {
+  app.draft.older = '';
+  save();
+  draw();
+}
+
 const CLICKS = [
   [(t, d) => d.go !== undefined, go],
   [t => t.id === 'next', next],
@@ -236,6 +259,7 @@ const CLICKS = [
   [(t, d) => d.jump !== undefined, jump],
   [(t, d) => d.add !== undefined, addNote],
   [(t, d) => d.ldel !== undefined, discardNote],
+  [(t, d) => d.older === 'dismiss', dismissOlder],
   [t => t.id === 'ask', sendQuestion],
   [t => t.id === 'submit', submit]
 ];
@@ -365,7 +389,7 @@ function onToggle(event) {
 async function start() {
   const state = await api.state();
   app.model = createModel(state);
-  app.draft = restoreDraft(state.draft, readLocal(draftKey(app.model)));
+  app.draft = restoreDraft(state.draft, readLocal(draftKey(app.model)), { blob: app.model.blob, basis: draftBasis(app.model) });
   document.title = `${app.model.title}: review`;
   $('#title').textContent = app.model.title;
   draw();

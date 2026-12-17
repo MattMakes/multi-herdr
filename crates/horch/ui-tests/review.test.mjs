@@ -3,19 +3,22 @@ import { test } from 'node:test';
 import { createApi, postHeaders, readToken } from '../review-ui/api.js';
 import { blocks, resolveRef, sectionOf, splitLines } from '../review-ui/doc.js';
 import { esc, inline, prose } from '../review-ui/escape.js';
-import { barHtml, documentHtml, fullHtml, navHtml, qaHtml, sendHtml, stepHtml } from '../review-ui/render.js';
+import { barHtml, documentHtml, fullHtml, mainHtml, navHtml, qaHtml, sendHtml, stepHtml } from '../review-ui/render.js';
 import {
   addLineNote,
   choice,
   collect,
   createModel,
+  draftBasis,
   draftKey,
   goTo,
   markRead,
   noted,
   pollUpdate,
   readCount,
+  recordSend,
   restoreDraft,
+  sendNotice,
   submitPayload
 } from '../review-ui/state.js';
 
@@ -441,7 +444,7 @@ const startOf = note => note.start;
 
 test('the submit payload has exactly the API keys and values', () => {
   const payload = submittedPayload();
-  assert.deepEqual(keysOf(payload), ['blob', 'verdict', 'notes', 'directions', 'read']);
+  assert.deepEqual(keysOf(payload), ['blob', 'basis', 'verdict', 'notes', 'directions', 'read']);
   assert.deepEqual([payload.blob, payload.verdict, payload.read], ['b1', 'revise', ['What this delivers']]);
 });
 
@@ -581,6 +584,80 @@ test('the server draft wins over the browser copy, which is the fallback', () =>
 test('a broken draft is repaired to a usable shape', () => {
   const draft = restoreDraft({ at: -3, mode: 'x', read: [], pick: null, lines: 'no' }, null);
   assert.deepEqual([draft.at, draft.mode, draft.read, draft.pick, draft.lines, draft.open], [0, 'walk', {}, {}, {}, {}]);
+});
+
+const OLD_DRAFT = { blob: 'b0', basis: null, verdict: 'revise', comment: { park: 'Too slow.' }, lines: { 5: { kind: 'delete', text: '', end: 6 } }, pick: { backoff: 'once' } };
+
+test('a draft of another blob fills no line notes, picks or verdict', () => {
+  const draft = restoreDraft(OLD_DRAFT, { ...OLD_DRAFT, blob: 'b0' }, { blob: 'b1', basis: null });
+  assert.deepEqual([draft.verdict, draft.lines, draft.pick, draft.comment], [null, {}, {}, {}]);
+  assert.equal(draft.blob, 'b1');
+});
+
+test('an unsent draft of an older blob is offered as text to copy', () => {
+  const draft = restoreDraft(OLD_DRAFT, null, { blob: 'b1', basis: null });
+  assert.equal(draft.older, 'Verdict: revise\nStep park: Too slow.\nLines 5-6 (delete): Remove this.\nPick backoff: once');
+  const html = mainHtml(createModel(STATE), draft);
+  assert.match(html, /older version of this document/);
+  assert.match(html, /<textarea[^>]*readonly[^>]*>Verdict: revise\nStep park: Too slow\./);
+  assert.match(html, /data-older="dismiss"/);
+});
+
+test('older notes stay in the draft until the operator dismisses them', () => {
+  const kept = restoreDraft({ blob: 'b1', basis: null, older: 'Park: Too slow.' }, null, { blob: 'b1', basis: null });
+  assert.equal(kept.older, 'Park: Too slow.');
+  assert.doesNotMatch(mainHtml(createModel(STATE), restoreDraft(null, null, { blob: 'b1', basis: null })), /older version/);
+});
+
+test('a draft from before the last send is not restored', () => {
+  const before = { blob: 'b1', basis: null, verdict: 'approve' };
+  const draft = restoreDraft(before, before, { blob: 'b1', basis: 1 });
+  assert.deepEqual([draft.verdict, draft.basis, draft.older], [null, 1, '']);
+  assert.equal(restoreDraft({ ...before, basis: 1 }, null, { blob: 'b1', basis: 1 }).verdict, 'approve');
+});
+
+test('the draft basis is the round the server last sent', () => {
+  assert.equal(draftBasis(createModel(STATE)), null);
+  assert.equal(draftBasis(createModel({ ...STATE, sent: { round: 2 } })), 2);
+  assert.equal(draftBasis(createModel({ ...STATE, sent: {} })), null);
+});
+
+test('the submit payload carries the draft basis', () => {
+  const { model, draft } = sendScreen();
+  draft.basis = 2;
+  assert.equal(submitPayload(model, draft).basis, 2);
+});
+
+function sentScreen() {
+  const { model, draft } = sendScreen();
+  draft.verdict = 'revise';
+  draft.comment.park = 'Slower.';
+  recordSend(model, draft, { round: 1, result: 'annotated', path: 'p', ok: true, repeat: false });
+  return { model, draft };
+}
+
+test('a send records the round as the draft basis and disables an identical repeat', () => {
+  const { model, draft } = sentScreen();
+  assert.equal(draft.basis, 1);
+  assert.deepEqual(model.sent, { round: 1, result: 'annotated', path: 'p' });
+  const html = sendHtml(model, draft);
+  assert.match(html, /id="submit" disabled/);
+  assert.match(html, /Round 1 is sent\. Change a note or the verdict to send a new round\./);
+});
+
+test('a change after a send offers a new round and says so', () => {
+  const { model, draft } = sentScreen();
+  draft.verdict = 'approve';
+  const html = sendHtml(model, draft);
+  assert.doesNotMatch(html, /id="submit" disabled/);
+  assert.match(html, />Send as round 2</);
+  assert.match(html, /Round 1 was sent\. This sends a new round 2\./);
+});
+
+test('the send notice tells a repeat from a new round', () => {
+  assert.equal(sendNotice({ ok: true, repeat: false }), 'Sent. You can go back to the terminal.');
+  assert.equal(sendNotice({ ok: true, repeat: true, round: 1 }), 'Round 1 was already sent. Nothing new went out.');
+  assert.match(sendNotice({ ok: false, repeat: false }), /did not go out/);
 });
 
 test('the browser draft key names the slug, target and blob', () => {
