@@ -419,7 +419,7 @@ fn submit(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
     let _gate = gate(ctx);
     let sent = ctx.store.sent().map_err(internal)?;
     if let Some(first) = sent.filter(|sent| sent.get("key") == Some(&json!(key))) {
-        return Ok(repeat(first));
+        return repeat(ctx, first);
     }
     let round = sent_round(ctx)?;
     if submitted.basis != round {
@@ -428,14 +428,23 @@ fn submit(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
     send(ctx, doc, &key)
 }
 
-fn repeat(first: Value) -> Value {
-    json!({
+fn repeat(ctx: &Ctx, mut first: Value) -> Result<Value, Reply> {
+    let failed = first.get("ok") == Some(&json!(false));
+    if let Some(line) = first
+        .get("notice")
+        .and_then(Value::as_str)
+        .filter(|_| failed)
+    {
+        first["ok"] = json!((ctx.notify)(line));
+        ctx.store.save_sent(&first).map_err(internal)?;
+    }
+    Ok(json!({
         "ok": first.get("ok").cloned().unwrap_or(json!(true)),
         "round": first["round"],
         "result": first["result"],
         "path": first["path"],
         "repeat": true,
-    })
+    }))
 }
 
 fn not_basis(round: Option<u64>) -> Reply {
@@ -449,10 +458,10 @@ fn not_basis(round: Option<u64>) -> Reply {
 fn send(ctx: &Ctx, doc: ReviewDocument, key: &str) -> Result<Value, Reply> {
     let decision = doc.decision;
     let (round, path) = write(ctx, doc)?;
-    let delivered = (ctx.notify)(&super::notice(ctx.doc.target, round, decision, &path));
+    let notice = super::notice(ctx.doc.target, round, decision, &path);
+    let delivered = (ctx.notify)(&notice);
     let result = decision.to_string();
-    let sent =
-        json!({ "round": round, "result": result, "path": path, "key": key, "ok": delivered });
+    let sent = json!({ "round": round, "result": result, "path": path, "key": key, "ok": delivered, "notice": notice });
     ctx.store.save_sent(&sent).map_err(internal)?;
     ctx.store.save_draft(&Value::Null).map_err(internal)?;
     Ok(json!({ "ok": delivered, "round": round, "result": result, "path": path, "repeat": false }))
@@ -471,6 +480,7 @@ mod tests {
         repo: tempfile::TempDir,
         state: tempfile::TempDir,
         mail: Arc<Mutex<Vec<String>>>,
+        deliver: Arc<AtomicBool>,
         server: ReviewServer,
         token: String,
     }
@@ -482,9 +492,14 @@ mod tests {
         std::fs::write(repo.path().join("docs/specs/retry.md"), DOC).unwrap();
         let mail = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&mail);
+        let deliver = Arc::new(AtomicBool::new(true));
+        let up = Arc::clone(&deliver);
         let notify: Notify = Box::new(move |line: &str| {
-            sink.lock().unwrap().push(line.to_string());
-            true
+            let delivered = up.load(Ordering::SeqCst);
+            if delivered {
+                sink.lock().unwrap().push(line.to_string());
+            }
+            delivered
         });
         let doc = Doc {
             file: repo.path().join("docs/specs/retry.md"),
@@ -498,6 +513,7 @@ mod tests {
             repo,
             state,
             mail,
+            deliver,
             server,
             token: String::new(),
         };
@@ -861,6 +877,33 @@ mod tests {
         assert_eq!(again["repeat"], true);
         assert_eq!(first["repeat"], false);
         assert!(!round_exists(&f, 2));
+        assert_eq!(f.mail().len(), 1);
+    }
+
+    #[test]
+    fn rev_api_a_repeat_after_a_failed_notice_sends_the_notice_again() {
+        let f = fixture();
+        f.deliver.store(false, Ordering::SeqCst);
+        let first = f.post("/api/submit", &review(&blob())).json();
+        assert_eq!(first["ok"], false);
+        f.deliver.store(true, Ordering::SeqCst);
+        let mut again = review(&blob());
+        again["basis"] = json!(1);
+        let again = f.post("/api/submit", &again).json();
+        let path = "ai_docs/plans/retry/review-spec-1.md";
+        assert_eq!(
+            again,
+            json!({ "ok": true, "round": 1, "result": "annotated", "path": path, "repeat": true })
+        );
+        assert!(!round_exists(&f, 2));
+        assert_eq!(
+            f.mail(),
+            [format!(
+                "[operator] NOTE: Review spec round 1 is annotated: {path}"
+            )]
+        );
+        assert_eq!(f.get("/api/state").json()["sent"]["ok"], true);
+        f.post("/api/submit", &review(&blob()));
         assert_eq!(f.mail().len(), 1);
     }
 
