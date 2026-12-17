@@ -112,7 +112,7 @@ fn create_new_file(path: &Path, mode: u32) -> std::io::Result<std::fs::File> {
     o.open(path)
 }
 
-fn sync_dir(dir: &Path) -> Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         let f = io(dir, std::fs::File::open(dir))?;

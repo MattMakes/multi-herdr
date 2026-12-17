@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- A task ledger migration no longer deletes the backup it just wrote. Old
+  backups are ordered by their time stamp, not by file name, so a v12 backup
+  beside v7, v8 and v9 backups stays and the oldest goes. A backup is
+  written to a temporary file, checked and then renamed. The restore hint of
+  a newer ledger names the newest backup that opens and passes the check,
+  and says which newer backup it skipped.
 - skill-intake builds several skills in 1 task. `intake brief` and
   `intake spawn` take `--spec <spec id>` (repeatable) for the writer and the
   reviewer. Each writer writes `K/reports/<skill>.json` and each reviewer

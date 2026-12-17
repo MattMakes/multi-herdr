@@ -512,49 +512,196 @@ fn file_of(conn: &Connection) -> Option<PathBuf> {
 
 pub const BACKUPS_KEPT: usize = 3;
 
-pub fn backups_in(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut found: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok())
-        .filter(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            name.strip_prefix("ledger.v")
-                .and_then(|rest| rest.split_once("-backup-"))
-                .is_some_and(|(v, rest)| {
-                    !v.is_empty()
-                        && v.bytes().all(|b| b.is_ascii_digit())
-                        && rest.ends_with(".sqlite3")
-                })
+const STAMP_FORMAT: &str = "%Y%m%dT%H%M%SZ";
+const TEMP_PREFIX: &str = ".ledger-backup.tmp-";
+
+#[derive(Debug)]
+pub struct Backup {
+    pub path: PathBuf,
+    pub version: i64,
+    stamp: String,
+    counter: u32,
+}
+
+impl Backup {
+    fn parse(path: PathBuf) -> Option<Backup> {
+        let name = path.file_name()?.to_str()?;
+        let rest = name.strip_prefix("ledger.v")?.strip_suffix(".sqlite3")?;
+        let (version, rest) = rest.split_once("-backup-")?;
+        let (stamp, counter) = match rest.split_once('-') {
+            Some((stamp, n)) => (stamp, canonical::<u32>(n).filter(|n| *n >= 2)?),
+            None => (rest, 1),
+        };
+        chrono::NaiveDateTime::parse_from_str(stamp, STAMP_FORMAT).ok()?;
+        Some(Backup {
+            version: canonical(version)?,
+            stamp: stamp.to_string(),
+            counter,
+            path,
         })
-        .map(|e| e.path())
+    }
+
+    fn order(&self) -> (&str, i64, u32) {
+        (&self.stamp, self.version, self.counter)
+    }
+}
+
+fn canonical<N: std::str::FromStr + ToString>(text: &str) -> Option<N> {
+    text.parse::<N>().ok().filter(|n| n.to_string() == text)
+}
+
+fn folder_of(file: &Path) -> &Path {
+    file.parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+fn names_in(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .map(|entries| entries.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+        .unwrap_or_default()
+}
+
+pub fn backups_in(dir: &Path) -> Vec<Backup> {
+    let mut found: Vec<Backup> = names_in(dir)
+        .into_iter()
+        .filter_map(Backup::parse)
         .collect();
-    found.sort();
+    found.sort_by(|a, b| a.order().cmp(&b.order()));
     found
 }
 
-fn backup(file: &Path, from: i64) -> Result<PathBuf> {
-    let dir = file.parent().unwrap_or(Path::new("."));
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+fn temp_name(pid: u32, start: Option<u64>, nonce: &str) -> String {
+    let start = start.map_or("x".to_string(), |s| s.to_string());
+    format!("{TEMP_PREFIX}{pid}-{start}-{nonce}")
+}
+
+fn temp_owner_gone(path: &Path) -> bool {
+    let Some(rest) = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix(TEMP_PREFIX))
+    else {
+        return false;
+    };
+    let mut parts = rest.splitn(3, '-');
+    let pid = parts.next().and_then(canonical::<u32>);
+    let start = parts.next().map(|s| canonical::<u64>(s).ok_or(s));
+    match (pid, start, parts.next()) {
+        (Some(pid), Some(Ok(start)), Some(_)) => !crate::procid::alive(pid, Some(start)),
+        (Some(pid), Some(Err("x")), Some(_)) => !crate::procid::alive(pid, None),
+        _ => false,
+    }
+}
+
+fn remove_dead_temps(dir: &Path) {
+    for path in names_in(dir).into_iter().filter(|p| temp_owner_gone(p)) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn free_name(dir: &Path, from: i64, stamp: &str) -> PathBuf {
     let mut copy = dir.join(format!("ledger.v{from}-backup-{stamp}.sqlite3"));
     let mut n = 2;
-    while copy.exists() {
+    while copy.symlink_metadata().is_ok() {
         copy = dir.join(format!("ledger.v{from}-backup-{stamp}-{n}.sqlite3"));
         n += 1;
     }
+    copy
+}
+
+fn check_backup(path: &Path, version: i64) -> Result<()> {
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    anyhow::ensure!(check == "ok", "quick_check says {check}");
+    let seen: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    anyhow::ensure!(
+        seen == version,
+        "it is schema version {seen}, not {version}"
+    );
+    Ok(())
+}
+
+fn write_checked(file: &Path, tmp: &Path, from: i64) -> Result<()> {
     let source = Connection::open(file)
         .with_context(|| format!("opening {} for a backup", file.display()))?;
     source.busy_timeout(super::store::BUSY_TIMEOUT)?;
-    source
-        .execute("VACUUM INTO ?1", [copy.to_string_lossy()])
-        .with_context(|| format!("writing the ledger backup {}", copy.display()))?;
-    let all = backups_in(dir);
-    for old in &all[..all.len().saturating_sub(BACKUPS_KEPT)] {
-        let _ = std::fs::remove_file(old);
+    source.execute("VACUUM INTO ?1", [tmp.to_string_lossy()])?;
+    drop(source);
+    check_backup(tmp, from)?;
+    std::fs::File::open(tmp)?.sync_all()?;
+    Ok(())
+}
+
+fn publish(tmp: &Path, copy: &Path) -> Result<()> {
+    std::fs::rename(tmp, copy)?;
+    crate::fsx::sync_dir(folder_of(copy))?;
+    Ok(())
+}
+
+fn prune(dir: &Path, keep: &Path) {
+    let older: Vec<Backup> = backups_in(dir)
+        .into_iter()
+        .filter(|b| b.path != keep)
+        .collect();
+    let extra = older.len().saturating_sub(BACKUPS_KEPT.saturating_sub(1));
+    for old in &older[..extra] {
+        let _ = std::fs::remove_file(&old.path);
     }
+}
+
+fn backup(file: &Path, from: i64) -> Result<PathBuf> {
+    let dir = folder_of(file);
+    remove_dead_temps(dir);
+    let stamp = chrono::Utc::now().format(STAMP_FORMAT).to_string();
+    let copy = free_name(dir, from, &stamp);
+    let pid = std::process::id();
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let tmp = dir.join(temp_name(pid, crate::procid::start_time(pid), &nonce[..12]));
+    let written = write_checked(file, &tmp, from).and_then(|()| publish(&tmp, &copy));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written.with_context(|| format!("writing the ledger backup {}", copy.display()))?;
+    prune(dir, &copy);
     Ok(copy)
+}
+
+fn restore_hint(dir: &Path) -> String {
+    let fallback = "Run horch self-update, or use the horch that migrated the file.";
+    let mut skipped: Option<String> = None;
+    let candidates: Vec<Backup> = backups_in(dir)
+        .into_iter()
+        .rev()
+        .filter(|b| b.version <= VERSION)
+        .collect();
+    for b in &candidates {
+        match check_backup(&b.path, b.version) {
+            Ok(()) => return offer(&b.path, skipped.as_deref()),
+            Err(e) => {
+                skipped.get_or_insert(format!(
+                    " The newer backup {} is not offered: {e:#}.",
+                    b.path.display()
+                ));
+            }
+        }
+    }
+    match candidates.is_empty() {
+        true => fallback.to_string(),
+        false => format!(
+            "{fallback} No backup in {} opens and passes the check.",
+            dir.display()
+        ),
+    }
+}
+
+fn offer(path: &Path, skipped: Option<&str>) -> String {
+    format!(
+        "Run horch self-update, or stop every fleet and copy the backup {} over the ledger \
+         (rows written after the backup are lost).{}",
+        path.display(),
+        skipped.unwrap_or("")
+    )
 }
 
 fn newer_schema(file: Option<&Path>, current: i64) -> anyhow::Error {
@@ -562,15 +709,8 @@ fn newer_schema(file: Option<&Path>, current: i64) -> anyhow::Error {
         Some(f) => format!("the task ledger {}", f.display()),
         None => "the task ledger".to_string(),
     };
-    let newest = file
-        .and_then(|f| f.parent())
-        .and_then(|dir| backups_in(dir).pop());
-    let todo = match newest {
-        Some(b) => format!(
-            "Run horch self-update, or stop every fleet and copy the backup {} over the ledger \
-             (rows written after the backup are lost).",
-            b.display()
-        ),
+    let todo = match file {
+        Some(f) => restore_hint(folder_of(f)),
         None => "Run horch self-update, or use the horch that migrated the file.".to_string(),
     };
     anyhow::anyhow!(
@@ -1193,6 +1333,7 @@ mod v7_tests {
             let copies = backups_in(dir.path());
             assert_eq!(copies.len(), 1, "version {version}: {copies:?}");
             let name = copies[0]
+                .path
                 .file_name()
                 .unwrap()
                 .to_string_lossy()
@@ -1265,5 +1406,307 @@ mod category_tests {
             sql.contains(&crate::skill_graph::Category::check("category")),
             "{sql}"
         );
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::v7_tests::file_at;
+    use super::*;
+
+    fn listed(dir: &Path) -> Vec<String> {
+        backups_in(dir)
+            .iter()
+            .map(|b| b.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn backup_at(dir: &Path, name: &str, version: i64) {
+        file_at(&dir.join(name), version);
+    }
+
+    fn user_version(path: &Path) -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn ledger_at(dir: &Path, version: i64) -> PathBuf {
+        let path = dir.join("ledger.sqlite3");
+        file_at(&path, version);
+        path
+    }
+
+    fn newer_ledger(dir: &Path) -> PathBuf {
+        let path = ledger_at(dir, VERSION);
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", VERSION + 1)
+            .unwrap();
+        path
+    }
+
+    fn hint(path: &Path) -> String {
+        let mut conn = Connection::open(path).unwrap();
+        format!("{:#}", migrate(&mut conn).unwrap_err())
+    }
+
+    fn temp_of(dir: &Path, start: u64) -> PathBuf {
+        let pid = std::process::id();
+        let path = dir.join(format!(".ledger-backup.tmp-{pid}-{start}-0123456789ab"));
+        std::fs::write(&path, b"SQLite format 3\0partial").unwrap();
+        path
+    }
+
+    fn own_start() -> u64 {
+        crate::procid::start_time(std::process::id()).unwrap()
+    }
+
+    #[test]
+    fn a_migration_from_12_keeps_its_own_backup_beside_v7_v8_v9() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v7-backup-20261001T000000Z.sqlite3", 7);
+        backup_at(dir.path(), "ledger.v8-backup-20261101T000000Z.sqlite3", 8);
+        backup_at(dir.path(), "ledger.v9-backup-20261120T000000Z.sqlite3", 9);
+        let path = ledger_at(dir.path(), 12);
+
+        crate::taskledger::Store::open(&path).unwrap();
+
+        let names = listed(dir.path());
+        assert_eq!(names.len(), 3, "{names:?}");
+        assert_eq!(
+            &names[..2],
+            [
+                "ledger.v8-backup-20261101T000000Z.sqlite3",
+                "ledger.v9-backup-20261120T000000Z.sqlite3"
+            ]
+        );
+        assert!(names[2].starts_with("ledger.v12-backup-"), "{names:?}");
+        assert_eq!(user_version(&dir.path().join(&names[2])), 12);
+    }
+
+    #[test]
+    fn a_newer_stamp_wins_over_a_higher_version() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v12-backup-20261120T000000Z.sqlite3", 12);
+        backup_at(dir.path(), "ledger.v9-backup-20261001T000000Z.sqlite3", 9);
+        backup_at(dir.path(), "ledger.v11-backup-20261201T000000Z.sqlite3", 11);
+        assert_eq!(
+            listed(dir.path()),
+            [
+                "ledger.v9-backup-20261001T000000Z.sqlite3",
+                "ledger.v12-backup-20261120T000000Z.sqlite3",
+                "ledger.v11-backup-20261201T000000Z.sqlite3",
+            ]
+        );
+        let text = hint(&newer_ledger(dir.path()));
+        assert!(
+            text.contains("ledger.v11-backup-20261201T000000Z.sqlite3"),
+            "{text}"
+        );
+        assert_eq!(text.lines().count(), 2, "{text}");
+    }
+
+    #[test]
+    fn in_the_same_second_the_counter_orders_after_the_plain_stamp() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(
+            dir.path(),
+            "ledger.v12-backup-20261201T000000Z-3.sqlite3",
+            12,
+        );
+        backup_at(
+            dir.path(),
+            "ledger.v12-backup-20261201T000000Z-2.sqlite3",
+            12,
+        );
+        backup_at(dir.path(), "ledger.v12-backup-20261201T000000Z.sqlite3", 12);
+        assert_eq!(
+            listed(dir.path()),
+            [
+                "ledger.v12-backup-20261201T000000Z.sqlite3",
+                "ledger.v12-backup-20261201T000000Z-2.sqlite3",
+                "ledger.v12-backup-20261201T000000Z-3.sqlite3",
+            ]
+        );
+        let text = hint(&newer_ledger(dir.path()));
+        assert!(text.contains("20261201T000000Z-3.sqlite3"), "{text}");
+    }
+
+    #[test]
+    fn a_second_backup_in_the_same_second_takes_the_next_counter() {
+        let dir = tempfile::tempdir().unwrap();
+        let stamp = "20261201T000000Z";
+        let first = free_name(dir.path(), 12, stamp);
+        std::fs::write(&first, b"").unwrap();
+        let second = free_name(dir.path(), 12, stamp);
+        std::fs::write(&second, b"").unwrap();
+        let third = free_name(dir.path(), 12, stamp);
+        assert_eq!(
+            [&first, &second, &third].map(|p| p.file_name().unwrap().to_owned()),
+            [
+                "ledger.v12-backup-20261201T000000Z.sqlite3",
+                "ledger.v12-backup-20261201T000000Z-2.sqlite3",
+                "ledger.v12-backup-20261201T000000Z-3.sqlite3",
+            ]
+            .map(std::ffi::OsString::from)
+        );
+    }
+
+    #[test]
+    fn a_name_that_does_not_parse_is_never_deleted_and_never_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let odd = [
+            "ledger.v12-backup-latest.sqlite3",
+            "ledger.v12-backup-20261399T000000Z.sqlite3",
+            "ledger.v012-backup-20261201T000000Z.sqlite3",
+            "ledger.v12-backup-20261201T000000Z-1.sqlite3",
+            "ledger.v12-backup-20261201T000000Z-02.sqlite3",
+        ];
+        for name in odd {
+            backup_at(dir.path(), name, 12);
+        }
+        assert_eq!(listed(dir.path()), Vec::<String>::new());
+        let text = hint(&newer_ledger(dir.path()));
+        assert!(!text.contains("backup"), "{text}");
+        std::fs::remove_file(dir.path().join("ledger.sqlite3")).unwrap();
+        for stamp in ["20260101", "20260201", "20260301"] {
+            backup_at(
+                dir.path(),
+                &format!("ledger.v11-backup-{stamp}T000000Z.sqlite3"),
+                11,
+            );
+        }
+        crate::taskledger::Store::open(&ledger_at(dir.path(), 12)).unwrap();
+        for name in odd {
+            assert!(dir.path().join(name).exists(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_hint_skips_a_broken_newest_backup_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v11-backup-20261101T000000Z.sqlite3", 11);
+        let broken = "ledger.v12-backup-20261201T000000Z.sqlite3";
+        std::fs::write(dir.path().join(broken), b"SQLite format 3\0cut").unwrap();
+        let text = hint(&newer_ledger(dir.path()));
+        assert!(
+            text.contains("copy the backup")
+                && text.contains("ledger.v11-backup-20261101T000000Z.sqlite3"),
+            "{text}"
+        );
+        assert!(
+            text.contains(broken) && text.contains("not offered"),
+            "{text}"
+        );
+
+        std::fs::remove_file(
+            dir.path()
+                .join("ledger.v11-backup-20261101T000000Z.sqlite3"),
+        )
+        .unwrap();
+        let text = hint(&dir.path().join("ledger.sqlite3"));
+        assert!(!text.contains("copy the backup"), "{text}");
+        assert!(text.contains("No backup in"), "{text}");
+    }
+
+    #[test]
+    fn the_hint_skips_a_backup_whose_version_is_not_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v11-backup-20261101T000000Z.sqlite3", 11);
+        backup_at(dir.path(), "ledger.v12-backup-20261201T000000Z.sqlite3", 10);
+        let text = hint(&newer_ledger(dir.path()));
+        assert!(text.contains("copy the backup"), "{text}");
+        assert!(
+            text.contains("ledger.v11-backup-20261101T000000Z.sqlite3"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_kill_between_write_and_rename_leaves_no_offered_backup_and_is_cleaned() {
+        let dir = tempfile::tempdir().unwrap();
+        let dead = temp_of(dir.path(), own_start() + 1);
+        let live = temp_of(dir.path(), own_start());
+        assert_eq!(listed(dir.path()), Vec::<String>::new());
+        let text = hint(&newer_ledger(dir.path()));
+        assert!(!text.contains("copy the backup"), "{text}");
+
+        std::fs::remove_file(dir.path().join("ledger.sqlite3")).unwrap();
+        crate::taskledger::Store::open(&ledger_at(dir.path(), 12)).unwrap();
+        assert!(!dead.exists(), "the temporary file of a dead process stays");
+        assert!(
+            live.exists(),
+            "the temporary file of a live process is gone"
+        );
+        let names = listed(dir.path());
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert_eq!(user_version(&dir.path().join(&names[0])), 12);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_backup_stops_the_migration_and_leaves_the_ledger() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = ledger_at(dir.path(), 12);
+        let before = std::fs::read(&path).unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let mut conn = Connection::open(&path).unwrap();
+        let failed = migrate(&mut conn);
+        drop(conn);
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = format!("{:#}", failed.unwrap_err());
+        assert!(text.contains("backup"), "{text}");
+        assert_eq!(user_version(&path), 12);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["ledger.sqlite3"]);
+    }
+
+    #[test]
+    fn two_migrations_at_once_write_1_whole_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = ledger_at(dir.path(), 12);
+        Connection::open(&path)
+            .unwrap()
+            .query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))
+            .unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|s| {
+            let runs: Vec<_> = (0..2)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut conn = Connection::open(&path).unwrap();
+                        conn.busy_timeout(crate::taskledger::store::BUSY_TIMEOUT)
+                            .unwrap();
+                        start.wait();
+                        migrate(&mut conn)
+                    })
+                })
+                .collect();
+            for run in runs {
+                run.join().unwrap().unwrap();
+            }
+        });
+        assert_eq!(user_version(&path), VERSION);
+        let names = listed(dir.path());
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert_eq!(user_version(&dir.path().join(&names[0])), 12);
+        let temps = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with('.')
+            })
+            .count();
+        assert_eq!(temps, 0);
     }
 }
