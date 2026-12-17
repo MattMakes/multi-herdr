@@ -59,11 +59,12 @@ const writeLocal = (key, value) => attempt(store.bind(undefined, key, value), un
 
 const failedDraft = () => toast('Could not save to disk. Your review is still kept in this browser.');
 
-function savedToDisk(reply) {
-  const first = !!reply?.stale && !app.sentElsewhere;
-  app.sentElsewhere = app.sentElsewhere || first;
-  if (first) toast(SENT_ELSEWHERE_TEXT);
+function warnSentElsewhere() {
+  app.sentElsewhere = true;
+  toast(SENT_ELSEWHERE_TEXT);
 }
+
+const savedToDisk = reply => (reply?.stale && !app.sentElsewhere ? warnSentElsewhere() : undefined);
 
 const saveToDisk = () => api.draft(app.draft).then(savedToDisk, failedDraft);
 

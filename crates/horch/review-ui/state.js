@@ -232,21 +232,23 @@ export const sendNotice = reply =>
       ? 'Sent. You can go back to the terminal.'
       : 'Saved, but the message did not go out. Type "review sent" in the terminal.';
 
-const SEND_FIRST = { ready: true, label: 'Send review', hint: () => 'Goes to the orchestrator in your terminal.' };
-const SEND_NO_VERDICT = { ready: false, label: 'Send review', hint: () => 'Pick one of the three first.' };
-const SEND_DONE = { ready: false, label: 'Sent', hint: round => `Round ${round} is sent. Change a note or the verdict to send a new round.` };
-const SEND_AGAIN = { ready: true, label: round => `Send as round ${round + 1}`, hint: round => `Round ${round} was sent. This sends a new round ${round + 1}.` };
+const SEND_CASES = {
+  first: { ready: true, label: 'Send review', hint: 'Goes to the orchestrator in your terminal.' },
+  none: { ready: false, label: 'Send review', hint: 'Pick one of the three first.' },
+  done: { ready: false, label: 'Sent', hint: round => `Round ${round} is sent. Change a note or the verdict to send a new round.` },
+  again: { ready: true, label: round => `Send as round ${round + 1}`, hint: round => `Round ${round} was sent. This sends a new round ${round + 1}.` }
+};
 
-function sendCase(model, draft) {
-  if (!draft.verdict) return SEND_NO_VERDICT;
-  if (!model.sent) return SEND_FIRST;
-  return model.sentContent === contentOf(model, draft) ? SEND_DONE : SEND_AGAIN;
-}
+const sentCase = (model, draft) => (model.sentContent === contentOf(model, draft) ? 'done' : 'again');
+
+const verdictCase = (model, draft) => (model.sent ? sentCase(model, draft) : 'first');
+
+const sendCase = (model, draft) => (draft.verdict ? verdictCase(model, draft) : 'none');
 
 const textFor = (value, round) => (typeof value === 'function' ? value(round) : value);
 
 export function sendState(model, draft) {
-  const found = sendCase(model, draft);
+  const found = SEND_CASES[sendCase(model, draft)];
   const round = Number(model.sent?.round) || 0;
   return { ready: found.ready, label: textFor(found.label, round), hint: textFor(found.hint, round) };
 }
