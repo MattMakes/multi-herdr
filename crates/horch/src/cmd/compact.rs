@@ -9,7 +9,8 @@ use chrono::{DateTime, Utc};
 use horch_core::compaction::job::{self, JobPlan, JobPorts, Step};
 use horch_core::compaction::jobfile::{self, JobRecord, Started, JOB_FILE, LOG_FILE};
 use horch_core::compaction::policy::{
-    self, HandoffProblem, JobLiveness, RowState, EVENT_FAILED, EVENT_REQUESTED, EVENT_WARNED,
+    self, HandoffProblem, JobLiveness, LegacyWitness, RowState, EVENT_FAILED, EVENT_REQUESTED,
+    EVENT_WARNED,
 };
 use horch_core::execution::legacy::Record;
 use horch_core::execution::records::SessionLedger;
@@ -337,7 +338,7 @@ fn handoff_route(env: &Env, t: &Target) -> Option<String> {
 }
 
 fn check_handoff(env: &Env, t: &Target) -> Result<(), String> {
-    let (path, mtime) = handoff_file(env.src.ctx, &t.row.record);
+    let (path, mtime) = handoff_file(&env.src, &t.row.record).map_err(why)?;
     let asked = policy::asked_at(&t.row.record.history);
     policy::handoff_fresh(mtime, asked, SystemTime::now())
         .map_err(|p| handoff_problem_text(&path, p))
@@ -356,16 +357,40 @@ fn handoff_problem_text(path: &Path, p: HandoffProblem) -> String {
     }
 }
 
-fn handoff_file(ctx: &RuntimeContext, record: &Record) -> (PathBuf, Option<SystemTime>) {
+fn handoff_file(src: &Sources, record: &Record) -> Result<(PathBuf, Option<SystemTime>)> {
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    let current = context::record_handoff(ctx, record);
-    let legacy = context::record_legacy_handoff(ctx, record);
+    let current = context::record_handoff(src.ctx, record);
+    let legacy = context::record_legacy_handoff(src.ctx, record);
     let (at, legacy_at) = (mtime(&current), mtime(&legacy));
-    if policy::legacy_is_newer(at, legacy_at) {
+    let witness = legacy_witness(src, record)?;
+    Ok(if policy::legacy_counts(at, legacy_at, witness) {
         (legacy, legacy_at)
     } else {
         (current, at)
-    }
+    })
+}
+
+fn legacy_witness(src: &Sources, record: &Record) -> Result<LegacyWitness> {
+    let Some(started) = policy::session_start(Some(&record.created_at)) else {
+        return Ok(LegacyWitness::default());
+    };
+    let workdir = context::record_workdir(src.ctx, record);
+    let others = src
+        .ledger
+        .read()
+        .context("reading the session ledger for other sessions of the role")?;
+    let rival = others
+        .iter()
+        .filter(|o| o.record_id != record.record_id && o.role == record.role)
+        .filter(|o| context::record_workdir(src.ctx, o) == workdir)
+        .any(|o| {
+            let other_started = policy::session_start(Some(&o.created_at));
+            policy::is_rival(started, other_started, o.execution_status().is_live())
+        });
+    Ok(LegacyWitness {
+        started: Some(started),
+        rival,
+    })
 }
 
 fn request(env: &Env, role: &str) -> Outcome {
@@ -1529,6 +1554,76 @@ mod tests {
                 current.display()
             ))
         );
+    }
+
+    fn other_session(f: &Fleet, workdir: &Path, workspace: &str) {
+        f.w.ledger
+            .insert(Record {
+                record_id: "r-2".into(),
+                agent: "claude".into(),
+                tier: "sonnet".into(),
+                model: "sonnet".into(),
+                role: "sonnet-1".into(),
+                task: "work".into(),
+                workspace_id: Some(workspace.into()),
+                workdir: Some(workdir.to_string_lossy().into_owned()),
+                ..Record::default()
+            })
+            .unwrap();
+    }
+
+    fn workdir_a(f: &Fleet) -> PathBuf {
+        let a = f.w.tmp.path().join("a");
+        std::fs::create_dir_all(&a).unwrap();
+        a
+    }
+
+    #[test]
+    fn a_legacy_handoff_from_before_the_session_does_not_count() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let t = worker_in(&f, &a);
+        let legacy = f.legacy_handoff(&a, "sonnet-1");
+        set_mtime(&legacy, Duration::from_secs(10 * 60));
+        assert_eq!(route_and_handoff(&f.env(), &t, false), missing(&f));
+    }
+
+    #[test]
+    fn a_legacy_handoff_older_than_the_session_loses_to_an_older_state_root_file() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let t = worker_in(&f, &a);
+        let current = f.handoff("sonnet-1");
+        let legacy = f.legacy_handoff(&a, "sonnet-1");
+        set_mtime(&current, Duration::from_secs(90 * 60));
+        set_mtime(&legacy, Duration::from_secs(80 * 60));
+        assert_eq!(
+            route_and_handoff(&f.env(), &t, false),
+            Err(format!(
+                "refused: handoff {} is 90 minutes old (limit 60)",
+                current.display()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_live_session_of_the_role_in_another_workspace_blocks_the_legacy_handoff() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let t = worker_in(&f, &a);
+        other_session(&f, &a, "w2");
+        f.legacy_handoff(&a, "sonnet-1");
+        assert_eq!(route_and_handoff(&f.env(), &t, false), missing(&f));
+    }
+
+    #[test]
+    fn a_session_without_a_start_time_never_uses_the_legacy_handoff() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let mut t = worker_in(&f, &a);
+        t.row.record.created_at = String::new();
+        f.legacy_handoff(&a, "sonnet-1");
+        assert_eq!(route_and_handoff(&f.env(), &t, false), missing(&f));
     }
 
     #[cfg(unix)]

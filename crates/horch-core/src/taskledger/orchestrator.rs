@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::Result;
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 
 use super::model::{Actor, EventKind, OutboxEvent, RunStatus, WorkerKind, WorkerStatus};
@@ -10,6 +11,7 @@ use super::runs;
 use super::sql_words::word;
 use super::util::{self, About};
 use super::workers::{self, NewWorker, Worker};
+use crate::compaction::policy::{self, LegacyWitness};
 
 pub const RESPAWN_EVERY_S: i64 = 600;
 
@@ -17,14 +19,84 @@ pub const RESPAWNS_PER_RUN: i64 = 3;
 
 pub const ROLE: &str = "orchestrator";
 
-pub fn handoff_file(state_root: &Path, workspace: &str, project_root: &Path) -> PathBuf {
-    let current = crate::compaction::policy::handoff_path(state_root, workspace, ROLE);
-    let legacy = crate::compaction::policy::legacy_handoff_path(project_root, ROLE);
-    if !current.exists() && legacy.exists() {
-        legacy
-    } else {
-        current
-    }
+pub fn handoff_file(
+    conn: &Connection,
+    state_root: &Path,
+    workspace: &str,
+    project_root: &Path,
+    session: &Worker,
+) -> Result<PathBuf> {
+    let current = policy::handoff_path(state_root, workspace, ROLE);
+    let legacy = policy::legacy_handoff_path(project_root, ROLE);
+    let witness = legacy_witness(conn, session)?;
+    Ok(
+        if policy::legacy_counts(modified(&current), modified(&legacy), witness) {
+            legacy
+        } else {
+            current
+        },
+    )
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+fn legacy_witness(conn: &Connection, session: &Worker) -> Result<LegacyWitness> {
+    let Some(started) = policy::session_start(session.started_at.as_deref()) else {
+        return Ok(LegacyWitness::default());
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT w.status IN ({live}), coalesce(w.started_at, w.spawned_at)
+         FROM workers w JOIN runs r ON r.run_id = w.run_id
+         WHERE r.project_id = (SELECT project_id FROM runs WHERE run_id = ?1)
+           AND w.role = ?2 AND w.worker_id <> ?3
+           AND coalesce(w.previous_worker_id, '') <> ?3",
+        live = super::sql_words::list(super::sql_words::WORKERS_LIVE)
+    ))?;
+    let others = stmt
+        .query_map(params![session.run_id, ROLE, session.worker_id], |r| {
+            Ok((r.get::<_, bool>(0)?, r.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let rival = others
+        .iter()
+        .any(|(live, at)| policy::is_rival(started, policy::session_start(at.as_deref()), *live));
+    Ok(LegacyWitness {
+        started: Some(started),
+        rival,
+    })
+}
+
+pub fn respawn_handoff(conn: &Connection, state_root: &Path, workspace: &str) -> Result<PathBuf> {
+    let previous: Option<String> = conn
+        .query_row(
+            &format!(
+                "SELECT previous_worker_id FROM workers
+                 WHERE workspace_id = ?1 AND role = ?2 AND previous_worker_id IS NOT NULL
+                   AND status IN ({live})
+                 ORDER BY rowid DESC LIMIT 1",
+                live = super::sql_words::list(super::sql_words::WORKERS_LIVE)
+            ),
+            params![workspace, ROLE],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let session = previous
+        .map(|id| workers::find(conn, &id))
+        .transpose()?
+        .flatten();
+    let Some((session, run_id)) = session.and_then(|s| s.run_id.clone().map(|r| (s, r))) else {
+        return Ok(policy::handoff_path(state_root, workspace, ROLE));
+    };
+    let run = runs::get(conn, &run_id)?;
+    handoff_file(
+        conn,
+        state_root,
+        workspace,
+        Path::new(&run.project_root),
+        &session,
+    )
 }
 
 pub const RESPAWN_ENV: &str = "HORCH_ORCHESTRATOR_RESPAWN";
@@ -439,7 +511,13 @@ pub fn check(
             &format!("its workspace {workspace} is gone"),
         ),
         Some(true) => {
-            let handoff = handoff_file(state_root, &workspace, Path::new(&run.project_root));
+            let handoff = handoff_file(
+                tx,
+                state_root,
+                &workspace,
+                Path::new(&run.project_root),
+                &orch,
+            )?;
             dead(tx, &run, &orch, &workspace, &handoff, pid, now)
         }
     }
@@ -896,36 +974,160 @@ mod tests {
         );
     }
 
-    #[test]
-    fn fu_a17_a_respawn_names_the_legacy_handoff_when_only_it_exists() {
-        let (dir, mut store, run_id) = world();
-        let legacy = dir
-            .path()
+    fn legacy_of(dir: &tempfile::TempDir) -> PathBuf {
+        dir.path()
             .canonicalize()
             .unwrap()
-            .join("ai_docs/handoffs/orchestrator-whats-next.md");
-        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-        std::fs::write(&legacy, "old").unwrap();
+            .join("ai_docs/handoffs/orchestrator-whats-next.md")
+    }
+
+    fn write_at(path: &Path, secs_from_now: i64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+        let t = SystemTime::from(crate::clock::now() + chrono::Duration::seconds(secs_from_now));
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    }
+
+    fn orchestrator_of(store: &Store, run_id: &str) -> Worker {
+        let run = runs::get(store.conn(), run_id).unwrap();
+        workers::get(store.conn(), run.orchestrator_worker_id.as_deref().unwrap()).unwrap()
+    }
+
+    fn set_started(store: &Store, run_id: &str, secs_from_now: i64) {
+        let id = orchestrator_of(store, run_id).worker_id;
         let t0 = crate::clock::now();
-        let Outcome::Respawned(r) = pass(&mut store, &run_id, &at(&t0, 0), &Fake::dead()) else {
+        store
+            .conn()
+            .execute(
+                "UPDATE workers SET started_at = ?2 WHERE worker_id = ?1",
+                params![id, at(&t0, secs_from_now)],
+            )
+            .unwrap();
+    }
+
+    fn respawn_names(store: &mut Store, run_id: &str) -> Option<String> {
+        let t0 = crate::clock::now();
+        let Outcome::Respawned(r) = pass(store, run_id, &at(&t0, 0), &Fake::dead()) else {
             panic!("a confirmed death respawns");
         };
-        let old = workers::get(store.conn(), &r.old_worker_id).unwrap();
-        assert_eq!(old.handoff_path.as_deref(), legacy.to_str());
+        workers::get(store.conn(), &r.old_worker_id)
+            .unwrap()
+            .handoff_path
+    }
+
+    fn state_root_handoff() -> String {
+        format!("{STATE}/handoffs/w1/orchestrator-whats-next.md")
     }
 
     #[test]
-    fn fu_a17_the_state_root_handoff_wins_when_both_exist() {
-        let dir = tempfile::tempdir().unwrap();
-        let (state, project) = (dir.path().join("state"), dir.path().join("p"));
+    fn fu_a17_a_respawn_names_the_legacy_handoff_when_only_it_exists() {
+        let (dir, mut store, run_id) = world();
+        set_started(&store, &run_id, -3_600);
+        let legacy = legacy_of(&dir);
+        write_at(&legacy, -60);
+        assert_eq!(
+            respawn_names(&mut store, &run_id).as_deref(),
+            legacy.to_str()
+        );
+    }
+
+    #[test]
+    fn a_legacy_handoff_from_before_the_session_is_not_named() {
+        let (dir, mut store, run_id) = world();
+        set_started(&store, &run_id, -60);
+        write_at(&legacy_of(&dir), -3_600);
+        assert_eq!(
+            respawn_names(&mut store, &run_id),
+            Some(state_root_handoff())
+        );
+    }
+
+    #[test]
+    fn a_legacy_handoff_without_a_session_start_is_not_named() {
+        let (dir, mut store, run_id) = world();
+        write_at(&legacy_of(&dir), -60);
+        assert_eq!(
+            respawn_names(&mut store, &run_id),
+            Some(state_root_handoff())
+        );
+    }
+
+    #[test]
+    fn a_live_orchestrator_in_another_workspace_of_the_project_blocks_the_legacy_handoff() {
+        let (dir, mut store, run_id) = world();
+        set_started(&store, &run_id, -3_600);
+        write_at(&legacy_of(&dir), -60);
+        add_live_orchestrator(&mut store, &dir, "w2");
+        assert_eq!(
+            respawn_names(&mut store, &run_id),
+            Some(state_root_handoff())
+        );
+    }
+
+    fn add_live_orchestrator(store: &mut Store, dir: &tempfile::TempDir, workspace: &str) {
+        store
+            .immediate(|tx| {
+                let r = runs::create(
+                    tx,
+                    dir.path(),
+                    &NewRun {
+                        slug: "r2".into(),
+                        workspace_id: Some(workspace.into()),
+                        ..Default::default()
+                    },
+                )?;
+                let id = workers::insert(
+                    tx,
+                    &NewWorker {
+                        run_id: r.run_id,
+                        kind: Some(WorkerKind::Orchestrator),
+                        persona: "orchestrator".into(),
+                        role: Some("orchestrator".into()),
+                        workspace_id: Some(workspace.into()),
+                        ..Default::default()
+                    },
+                )?;
+                tx.execute(
+                    "UPDATE workers SET status = 'working' WHERE worker_id = ?1",
+                    [&id],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn fu_a17_with_both_files_the_newer_qualified_one_wins() {
+        let (dir, store, run_id) = world();
+        set_started(&store, &run_id, -3_600);
+        let state = dir.path().join("state");
+        let project = dir.path().canonicalize().unwrap();
+        let orch = orchestrator_of(&store, &run_id);
         let current = crate::compaction::policy::handoff_path(&state, "w1", ROLE);
-        let legacy = crate::compaction::policy::legacy_handoff_path(&project, ROLE);
-        assert_eq!(handoff_file(&state, "w1", &project), current);
-        for f in [&current, &legacy] {
-            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-            std::fs::write(f, "x").unwrap();
-        }
-        assert_eq!(handoff_file(&state, "w1", &project), current);
+        let legacy = legacy_of(&dir);
+        let named = || handoff_file(store.conn(), &state, "w1", &project, &orch).unwrap();
+        assert_eq!(named(), current);
+        write_at(&legacy, -120);
+        write_at(&current, -60);
+        assert_eq!(named(), current);
+        write_at(&legacy, -30);
+        assert_eq!(named(), legacy);
+    }
+
+    #[test]
+    fn a_respawn_launch_names_the_handoff_of_the_predecessor() {
+        let (dir, mut store, run_id) = world();
+        set_started(&store, &run_id, -3_600);
+        let legacy = legacy_of(&dir);
+        write_at(&legacy, -60);
+        respawn_names(&mut store, &run_id);
+        let named = respawn_handoff(store.conn(), Path::new(STATE), "w1").unwrap();
+        assert_eq!(named, legacy);
     }
 
     #[test]

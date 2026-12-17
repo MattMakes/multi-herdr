@@ -1037,11 +1037,7 @@ pub fn pane_launch(
             eprintln!("horch: the task ledger did not record the orchestrator harness: {e:#}");
         }
     }
-    let handoff = orchestrator::handoff_file(
-        &ctx.paths.state_root,
-        mailbox.workspace_id(),
-        &ctx.paths.current_dir()?,
-    );
+    let handoff = respawn_handoff(ctx, mailbox.workspace_id())?;
     let prompt = briefing_for(kind, &roster, &teammate, role, &handoff)?;
     let exec_rules = exec_rules_for(kind, &roster);
     let (session, workdir) = session_for(&identity, ctx)?;
@@ -1208,6 +1204,19 @@ fn briefing_for(
         ),
         None => briefing,
     })
+}
+
+fn respawn_handoff(ctx: &RuntimeContext, workspace: &str) -> Result<PathBuf> {
+    let state_root = &ctx.paths.state_root;
+    match horch_core::taskledger::open_existing(ctx)? {
+        Some(store) => orchestrator::respawn_handoff(store.conn(), state_root, workspace)
+            .context("reading the handoff of the earlier orchestrator from the task ledger"),
+        None => Ok(horch_core::compaction::policy::handoff_path(
+            state_root,
+            workspace,
+            orchestrator::ROLE,
+        )),
+    }
 }
 
 fn respawn_from_env() -> Option<(String, i64)> {

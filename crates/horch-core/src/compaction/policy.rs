@@ -350,6 +350,33 @@ pub fn legacy_is_newer(current: Option<SystemTime>, legacy: Option<SystemTime>) 
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LegacyWitness {
+    pub started: Option<SystemTime>,
+    pub rival: bool,
+}
+
+pub fn legacy_counts(
+    current: Option<SystemTime>,
+    legacy: Option<SystemTime>,
+    witness: LegacyWitness,
+) -> bool {
+    match (witness.started, legacy) {
+        (Some(started), Some(at)) => {
+            !witness.rival && at > started && legacy_is_newer(current, legacy)
+        }
+        _ => false,
+    }
+}
+
+pub fn is_rival(started: SystemTime, other_started: Option<SystemTime>, other_live: bool) -> bool {
+    other_live || other_started.is_none_or(|other| other > started)
+}
+
+pub fn session_start(stamp: Option<&str>) -> Option<SystemTime> {
+    stamp.and_then(crate::clock::parse).map(SystemTime::from)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandoffProblem {
     Missing,
@@ -935,5 +962,59 @@ mod tests {
             handoff_fresh(ago(3_660), None, now),
             Err(HandoffProblem::Stale { minutes: 61 })
         );
+    }
+
+    fn secs(s: u64) -> Option<SystemTime> {
+        Some(SystemTime::UNIX_EPOCH + Duration::from_secs(s))
+    }
+
+    fn witness(started: Option<SystemTime>, rival: bool) -> LegacyWitness {
+        LegacyWitness { started, rival }
+    }
+
+    #[test]
+    fn a_legacy_file_from_before_the_session_does_not_count() {
+        let w = witness(secs(100), false);
+        assert!(!legacy_counts(None, secs(50), w));
+        assert!(!legacy_counts(None, secs(100), w));
+    }
+
+    #[test]
+    fn a_legacy_file_from_after_the_session_start_counts() {
+        assert!(legacy_counts(None, secs(150), witness(secs(100), false)));
+    }
+
+    #[test]
+    fn with_both_files_the_legacy_file_counts_only_when_newer() {
+        let w = witness(secs(100), false);
+        assert!(!legacy_counts(secs(200), secs(150), w));
+        assert!(legacy_counts(secs(150), secs(200), w));
+        assert!(!legacy_counts(secs(150), None, w));
+    }
+
+    #[test]
+    fn a_rival_session_of_the_role_blocks_the_legacy_file() {
+        assert!(!legacy_counts(None, secs(150), witness(secs(100), true)));
+    }
+
+    #[test]
+    fn no_start_time_never_uses_the_legacy_file() {
+        assert!(!legacy_counts(None, secs(150), witness(None, false)));
+    }
+
+    #[test]
+    fn a_rival_is_live_later_or_of_unknown_start() {
+        let started = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        assert!(is_rival(started, secs(50), true));
+        assert!(is_rival(started, secs(150), false));
+        assert!(is_rival(started, None, false));
+        assert!(!is_rival(started, secs(50), false));
+    }
+
+    #[test]
+    fn session_start_reads_a_ledger_stamp() {
+        assert_eq!(session_start(None), None);
+        assert_eq!(session_start(Some("not a time")), None);
+        assert_eq!(session_start(Some("1970-01-01T00:01:40Z")), secs(100),);
     }
 }
