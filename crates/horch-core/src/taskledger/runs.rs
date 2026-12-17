@@ -333,6 +333,16 @@ pub fn of_project(conn: &Connection, root: &Path) -> Result<Vec<Run>> {
     Ok(rows)
 }
 
+pub fn active_in(conn: &Connection, workspace: &str) -> Result<Vec<Run>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} WHERE r.workspace_id = ?1 AND r.status = ?2 ORDER BY r.started_at DESC, r.rowid DESC"
+    ))?;
+    let rows = stmt
+        .query_map([workspace, RunStatus::Active.as_str()], Run::from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
 pub fn resolve(
     conn: &Connection,
     root: &Path,

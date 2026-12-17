@@ -189,6 +189,20 @@ pub fn mark_delivered(conn: &Connection, id: &str) -> Result<bool> {
     Ok(n == 1)
 }
 
+pub fn cover(tx: &Transaction, id: &str, mark: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE outbox SET delivered_at = ?2 WHERE id = ?1",
+        params![id, mark],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    Delivered,
+    Waits,
+}
+
 #[derive(Debug, Default)]
 pub struct Drained {
     pub delivered: Vec<String>,
@@ -199,7 +213,7 @@ pub struct Drained {
 pub fn drain(
     store: &Store,
     scope: Scope,
-    mut send: impl FnMut(&Row) -> Result<()>,
+    mut send: impl FnMut(&Row) -> Result<Sent>,
 ) -> Result<Drained> {
     let lock_path = {
         let mut p = store.path().as_os_str().to_owned();
@@ -228,10 +242,11 @@ pub fn drain(
     let mut out = Drained::default();
     for row in undelivered(store.conn(), scope)? {
         match send(&row) {
-            Ok(()) => {
+            Ok(Sent::Delivered) => {
                 mark_delivered(store.conn(), &row.id)?;
                 out.delivered.push(row.id);
             }
+            Ok(Sent::Waits) => {}
             Err(e) => out.failed.push((row.id, format!("{e:#}"))),
         }
     }
@@ -373,10 +388,13 @@ mod tests {
         assert_eq!(left.len(), 1, "the failed send left the row");
         assert_eq!(left[0].id, id);
 
+        let waits = drain(&store, Scope::Run(&run.run_id), |_| Ok(Sent::Waits)).unwrap();
+        assert!(waits.delivered.is_empty() && waits.failed.is_empty());
+
         let mut sent = Vec::new();
         let second = drain(&store, Scope::Run(&run.run_id), |row| {
             sent.push(row.text.clone());
-            Ok(())
+            Ok(Sent::Delivered)
         })
         .unwrap();
         assert_eq!(second.delivered, vec![id.clone()]);
@@ -417,7 +435,7 @@ mod tests {
         let nested = drain(&store, Scope::Workspace("w1"), |_| {
             let inner = drain(&store, Scope::Workspace("w1"), |_| panic!("busy")).unwrap();
             assert!(inner.busy);
-            Ok(())
+            Ok(Sent::Delivered)
         })
         .unwrap();
         assert_eq!(nested.delivered.len(), 1);
@@ -477,7 +495,7 @@ mod tests {
         .unwrap();
         assert_eq!(first.failed.len(), 1);
 
-        let second = drain(&store, Scope::Run(&run.run_id), |_| Ok(()));
+        let second = drain(&store, Scope::Run(&run.run_id), |_| Ok(Sent::Delivered));
         child.expect("the send forked").release();
         let second = second.unwrap();
         assert!(!second.busy, "the first drain released its lock");

@@ -8,7 +8,7 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::model::{RunStatus, WorkerKind};
 use horch_core::taskledger::orchestrator::{self, By, Claim, Claimed, Holder, Seat};
-use horch_core::taskledger::presence::{self, Evidence, Lock, Presence};
+use horch_core::taskledger::presence::{self, Evidence, Lock, Presence, Rival};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::workers::{self, Worker};
 use horch_core::taskledger::{catch_up, outbox, Store};
@@ -50,6 +50,9 @@ pub fn at_launch(ctx: &RuntimeContext, launch: &Launch) -> Result<Option<Run>> {
     let Some(mut store) = horch_core::taskledger::open_existing(ctx)? else {
         return Ok(None);
     };
+    if let Some(rival) = rivals(ctx, &store, launch.workspace, launch.pane)?.first() {
+        bail!("{}", rival.text(launch.workspace));
+    }
     let resumed_from = workspaces_of_session(ctx, launch.identity);
     let runs = orchestrator::launch_runs(
         store.conn(),
@@ -76,7 +79,27 @@ pub fn at_launch(ctx: &RuntimeContext, launch: &Launch) -> Result<Option<Run>> {
     };
     let claim = take(ctx, &mut store, run, &seat)?;
     report_launch(run, &claim.claimed, launch.respawn.is_some())?;
-    Ok(claim.missed.is_some().then(|| run.clone()))
+    Ok(claim.digest.is_some().then(|| run.clone()))
+}
+
+fn rivals(ctx: &RuntimeContext, store: &Store, workspace: &str, pane: &str) -> Result<Vec<Rival>> {
+    with_evidence(ctx, |e| {
+        presence::rivals_in(store.conn(), workspace, pane, e)
+    })
+}
+
+pub fn refuse_beside_a_live_one(ctx: &RuntimeContext, workspace: &str, pane: &str) -> Result<()> {
+    let Some(store) = horch_core::taskledger::open_existing(ctx)? else {
+        return Ok(());
+    };
+    for rival in rivals(ctx, &store, workspace, pane)? {
+        match rival.held {
+            Presence::Live(_) if rival.same_pane => {}
+            Presence::Live(_) => bail!("{}", rival.text(workspace)),
+            _ => eprintln!("horch: {}", rival.text(workspace)),
+        }
+    }
+    Ok(())
 }
 
 fn report_launch(run: &Run, claimed: &Claimed, respawn: bool) -> Result<()> {
@@ -137,18 +160,15 @@ pub fn deliver_missed(ctx: &RuntimeContext, run: &Run) {
 }
 
 fn take(ctx: &RuntimeContext, store: &mut Store, run: &Run, seat: &Seat) -> Result<Claim> {
-    let claim = with_evidence(ctx, |evidence| {
-        store.immediate(|tx| orchestrator::claim_on(tx, &run.run_id, seat, evidence))
-    })?;
-    if let Some(missed) = &claim.missed {
-        if let Err(e) = missed.settle_old_mail(&ctx.paths.state_root) {
-            eprintln!(
-                "horch: the old mail of run {} stays unread: {e:#}",
-                run.slug
-            );
-        }
-    }
-    Ok(claim)
+    with_evidence(ctx, |evidence| {
+        store.immediate(|tx| {
+            let claim = orchestrator::claim_on(tx, &run.run_id, seat, evidence)?;
+            if matches!(claim.claimed, Claimed::Changed(_)) {
+                own_holder(ctx, seat.workspace)?;
+            }
+            Ok(claim)
+        })
+    })
 }
 
 fn take_by_command(
@@ -156,20 +176,18 @@ fn take_by_command(
     store: &mut Store,
     run: &Run,
     caller: &Caller,
+    by: By,
 ) -> Result<Claimed> {
     let seat = Seat {
         workspace: &caller.workspace,
         pane: Some(&caller.pane),
         backend: ctx.herdr.backend,
         state_root: &ctx.paths.state_root,
-        by: By::Command,
+        by,
     };
     let claim = take(ctx, store, run, &seat)?;
-    if matches!(claim.claimed, Claimed::Changed(_)) {
-        own_holder(ctx, &caller.workspace)?;
-    }
-    if let Some(missed) = &claim.missed {
-        taskledger_wake::drain_run(ctx, store, run, Some(&missed.wake_id));
+    if let Some(digest) = &claim.digest {
+        taskledger_wake::drain_run(ctx, store, run, Some(digest));
     }
     Ok(claim.claimed)
 }
@@ -182,7 +200,7 @@ pub fn own_holder(ctx: &RuntimeContext, workspace: &str) -> Result<Option<Holder
             drop(orchestrator::lock(&dir, workspace)?);
             None
         }
-        Lock::Free | Lock::Unclear(_) => None,
+        Lock::Free | Lock::Unclear(_) | Lock::Foreign(_) => None,
     })
 }
 
@@ -222,7 +240,7 @@ fn orchestrator_pane(ctx: &RuntimeContext, store: &Store) -> Result<Option<Calle
     }))
 }
 
-pub fn claim_cmd(ctx: &RuntimeContext, store: &mut Store, key: String) -> Result<ExitCode> {
+pub fn claim_cmd(ctx: &RuntimeContext, store: &mut Store, key: String, by: By) -> Result<ExitCode> {
     let run = resolve_run(ctx, store, &RunArg { run: Some(key) })?;
     let caller = orchestrator_pane(ctx, store)?.context(
         "horch ledger run claim works only in the pane of an orchestrator. Start one with \
@@ -235,7 +253,7 @@ pub fn claim_cmd(ctx: &RuntimeContext, store: &mut Store, key: String) -> Result
             run.status
         );
     }
-    match take_by_command(ctx, store, &run, &caller)? {
+    match take_by_command(ctx, store, &run, &caller, by)? {
         Claimed::Changed(text) => output::println(&text),
         Claimed::Unchanged => output::println(&format!(
             "Run {} is already bound to this workspace, {}.",
@@ -274,10 +292,12 @@ fn claim_if_gone(ctx: &RuntimeContext, store: &mut Store, run: &Run) -> Result<O
     let Some(caller) = orchestrator_pane(ctx, store)? else {
         return Ok(None);
     };
-    Ok(match take_by_command(ctx, store, run, &caller)? {
-        Claimed::Changed(text) | Claimed::Unjudged(text) => Some(text),
-        Claimed::Unchanged | Claimed::Skipped { .. } => None,
-    })
+    Ok(
+        match take_by_command(ctx, store, run, &caller, By::Command)? {
+            Claimed::Changed(text) | Claimed::Unjudged(text) => Some(text),
+            Claimed::Unchanged | Claimed::Skipped { .. } => None,
+        },
+    )
 }
 
 pub fn at_register(ctx: &RuntimeContext) {
@@ -302,16 +322,7 @@ fn keep_workspace_runs(ctx: &RuntimeContext) -> Result<()> {
 
 pub fn status_line(ctx: &RuntimeContext, store: &Store, run: &Run) -> Result<Option<String>> {
     let caller = ctx.herdr.workspace.as_ref().map(|w| w.as_str());
-    let here = caller.is_some() && caller == run.workspace_id.as_deref();
-    presence::status_line(
-        store.conn(),
-        run,
-        caller,
-        &presence::Os {
-            lock_dir: &orchestrator::lock_dir(&ctx.paths.ledger_db),
-            pane_open: &|w| (!here).then(|| pane_open(ctx, w)).flatten(),
-        },
-    )
+    with_evidence(ctx, |e| presence::status_line(store.conn(), run, caller, e))
 }
 
 pub fn notices_cmd(
@@ -324,8 +335,7 @@ pub fn notices_cmd(
     let run = resolve_run(ctx, store, &RunArg { run: key })?;
     let mut rows = outbox::of_run(store.conn(), &run.run_id)?;
     rows.retain(|r| {
-        catch_up::digest_since(&run, r).is_none()
-            && since.is_none_or(|s| r.created_at.as_str() >= s)
+        !catch_up::is_digest(&run, r) && since.is_none_or(|s| r.created_at.as_str() >= s)
     });
     if as_json {
         super::taskledger::json(&rows)?;

@@ -1242,6 +1242,7 @@ mod orchestrator_tests {
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::WorkerKind;
     use horch_core::taskledger::orchestrator::{Holder, Probe, Respawn};
+    use horch_core::taskledger::presence::Lock;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::workers::{self, NewWorker};
 
@@ -1250,8 +1251,8 @@ mod orchestrator_tests {
     struct Dead;
 
     impl Probe for Dead {
-        fn holder(&self, _: &str) -> Option<Holder> {
-            None
+        fn lock(&self, _: &str) -> Lock {
+            Lock::Free
         }
         fn alive(&self, _: u32, _: Option<u64>) -> bool {
             false
@@ -1264,8 +1265,8 @@ mod orchestrator_tests {
     struct Held;
 
     impl Probe for Held {
-        fn holder(&self, _: &str) -> Option<Holder> {
-            Some(Holder {
+        fn lock(&self, _: &str) -> Lock {
+            Lock::Held(Holder {
                 pid: 31,
                 started: Some(3),
             })

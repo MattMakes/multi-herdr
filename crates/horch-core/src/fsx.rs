@@ -308,6 +308,11 @@ fn host_name() -> String {
     }
 }
 
+pub(crate) fn is_another_host(host: &str) -> bool {
+    let here = host_name();
+    !host.is_empty() && !here.is_empty() && host != here
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LockOwner {
     pub pid: u32,

@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::ids::WorkspaceId;
-use horch_core::messaging::mail;
+use horch_core::messaging::mail::{self, Kept, Mail};
 use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::catch_up;
 use horch_core::taskledger::model::{Actor, EventKind, OutboxEvent, TaskStatus};
-use horch_core::taskledger::outbox::{self, Row, Scope, Wake, Written};
+use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::outbox::{self, Row, Scope, Sent, Wake, Written};
 use horch_core::taskledger::presence::{self, Presence};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::status;
@@ -68,17 +70,17 @@ pub fn queue_run(ctx: &RuntimeContext, store: &Store, run: &Run) {
     sender.drain(Scope::Run(&run.run_id), None);
 }
 
-pub fn drain_workspace(ctx: &RuntimeContext, workspace: &str) {
+pub fn drain_workspace(ctx: &RuntimeContext, workspace: &str) -> bool {
     let store = match horch_core::taskledger::open_existing(ctx) {
         Ok(Some(store)) => store,
-        Ok(None) => return,
+        Ok(None) => return false,
         Err(e) => {
             eprintln!("horch courier: the ledger did not open: {e:#}");
-            return;
+            return false;
         }
     };
     let mut sender = Sender::new(ctx, &store, Push::Now);
-    sender.drain(Scope::Workspace(workspace), None);
+    sender.drain(Scope::Workspace(workspace), None)
 }
 
 #[derive(Clone, Copy)]
@@ -89,7 +91,13 @@ enum Push {
 
 struct Target {
     run: Run,
-    gone: Option<String>,
+    presence: Presence,
+}
+
+struct Attempt {
+    sent: anyhow::Result<Sent>,
+    note: String,
+    news: bool,
 }
 
 struct Sender<'a> {
@@ -109,61 +117,59 @@ impl<'a> Sender<'a> {
         }
     }
 
-    fn drain(&mut self, scope: Scope, new: Option<&str>) {
+    fn drain(&mut self, scope: Scope, new: Option<&str>) -> bool {
         let store = self.store;
         let drained = outbox::drain(store, scope, |row| {
             self.send(row, new == Some(row.id.as_str()))
         });
-        if let Err(e) = drained {
-            eprintln!("horch ledger: the outbox drain failed: {e:#}");
+        match drained {
+            Ok(d) if d.busy => {
+                self.drain_later(scope);
+                true
+            }
+            Ok(_) => false,
+            Err(e) => {
+                eprintln!("horch ledger: the outbox drain failed: {e:#}");
+                false
+            }
+        }
+    }
+
+    fn drain_later(&self, scope: Scope) {
+        let Scope::Run(run_id) = scope else {
+            return;
+        };
+        let started = runs::get(self.store.conn(), run_id).and_then(|run| {
+            let workspace = run.workspace_id.filter(|_| !disabled());
+            workspace.map_or(Ok(()), |ws| super::mail::start_courier(self.ctx, &ws))
+        });
+        if let Err(e) = started {
+            eprintln!("horch ledger: another drain runs, and the courier did not start: {e:#}");
         }
     }
 
     fn target(&mut self, run_id: &str) -> anyhow::Result<&Target> {
         if !self.targets.contains_key(run_id) {
             let run = runs::get(self.store.conn(), run_id)?;
-            let gone = self.gone(&run)?;
+            let presence = super::taskledger_claim::with_evidence(self.ctx, |e| {
+                presence::of(self.store.conn(), &run, e)
+            })?;
             self.targets
-                .insert(run_id.to_string(), Target { run, gone });
+                .insert(run_id.to_string(), Target { run, presence });
         }
         Ok(&self.targets[run_id])
     }
 
-    fn gone(&self, run: &Run) -> anyhow::Result<Option<String>> {
-        if run.workspace_id.is_none() {
-            return Ok(None);
-        }
-        let presence = super::taskledger_claim::with_evidence(self.ctx, |e| {
-            presence::of(self.store.conn(), run, e)
-        })?;
-        Ok(match presence {
-            Presence::Gone(why) => Some(why),
-            Presence::Live(_) | Presence::Unknown(_) => None,
-        })
-    }
-
-    fn send(&mut self, row: &Row, first: bool) -> anyhow::Result<()> {
-        let (ctx, push) = (self.ctx, self.push);
-        let Target { run, gone } = self.target(&row.run_id)?;
-        let (sent, note) = match gone {
-            Some(why) => {
-                let why = format!("the orchestrator of run {} is gone: {why}", run.slug);
-                let note = format!(
-                    "Wake not delivered ({why}), for the run's workspace {}; it stays in the outbox until an orchestrator runs horch ledger run claim {}: {}",
-                    run.workspace_id.as_deref().unwrap_or("(none)"),
-                    run.slug,
-                    row.text
-                );
-                (Err(anyhow::anyhow!(why)), note)
-            }
-            None => send_to(ctx, run, row, push),
-        };
-        if sent.is_ok() || first {
+    fn send(&mut self, row: &Row, first: bool) -> anyhow::Result<Sent> {
+        let (ctx, store, push) = (self.ctx, self.store, self.push);
+        let target = self.target(&row.run_id)?;
+        let Attempt { sent, note, news } = attempt(ctx, store.conn(), target, row, push)?;
+        if news || first {
             if let Err(e) = &sent {
                 eprintln!("horch ledger: the orchestrator was not woken: {e:#}");
             }
             let _ = util::event(
-                self.store.conn(),
+                store.conn(),
                 &About {
                     run: Some(&row.run_id),
                     ..Default::default()
@@ -177,43 +183,88 @@ impl<'a> Sender<'a> {
     }
 }
 
-fn send_to(ctx: &RuntimeContext, run: &Run, row: &Row, push: Push) -> (anyhow::Result<()>, String) {
-    let line = &row.text;
-    let mut ctx = ctx.clone();
-    if let Some(id) = run
-        .workspace_id
-        .as_deref()
-        .and_then(|ws| WorkspaceId::new(ws).ok())
-    {
-        ctx.herdr.workspace = Some(id);
-    }
-    let target = match &ctx.herdr.workspace {
-        Some(ws) if run.workspace_id.is_some() => format!("the run's workspace {}", ws.as_str()),
-        Some(ws) => format!("the caller's workspace {}; the run has none", ws.as_str()),
-        None => "no workspace".to_string(),
-    };
-    let sent = if disabled() {
-        Err(anyhow::anyhow!("wakes are off (HORCH_NO_WAKE=1)"))
-    } else {
-        mail::keyed(&row.id, || match push {
-            Push::Now => {
-                super::messaging::tell_as(&ctx, Some("horch".into()), "orchestrator", line)
-            }
-            Push::ByCourier => super::messaging::queue_for_orchestrator(&ctx, line).map(|()| {
-                ReportStatus::Queued("the courier types it when the pane is idle".into())
-            }),
+fn attempt(
+    ctx: &RuntimeContext,
+    conn: &Connection,
+    target: &Target,
+    row: &Row,
+    push: Push,
+) -> anyhow::Result<Attempt> {
+    let Target { run, presence } = target;
+    let workspace = run.workspace_id.as_deref().unwrap_or("(none)");
+    let not_sent = |why: String, until: &str| {
+        let note = format!(
+            "Wake not delivered ({why}), for the run's workspace {workspace}; it stays in the outbox{until}: {}",
+            row.text
+        );
+        Ok(Attempt {
+            sent: Err(anyhow::anyhow!(why)),
+            note,
+            news: false,
         })
     };
-    let note = match &sent {
-        Ok(ReportStatus::Delivered) => format!("Wake delivered to {target}: {line}"),
-        Ok(ReportStatus::Queued(reason)) => {
-            format!("Wake queued, not yet acknowledged ({reason}), for {target}: {line}")
-        }
-        Err(e) => {
-            format!("Wake not delivered ({e:#}), for {target}; it stays in the outbox: {line}")
+    if let Presence::Gone(why) = presence {
+        let until = format!(
+            " until an orchestrator runs horch ledger run claim {}",
+            run.slug
+        );
+        return not_sent(
+            format!("the orchestrator of run {} is gone: {why}", run.slug),
+            &until,
+        );
+    }
+    if disabled() {
+        return not_sent("wakes are off (HORCH_NO_WAKE=1)".into(), "");
+    }
+    let root = &ctx.paths.state_root;
+    let kept = Mail::for_role(root, workspace, orchestrator::ROLE).of_key(&row.id)?;
+    let news = !matches!(kept, Some(Kept::Unread(_)));
+    let status = match kept {
+        Some(Kept::Read(_)) => ReportStatus::Delivered,
+        Some(Kept::Unread(_)) => ReportStatus::Queued("the orchestrator did not read it".into()),
+        None => {
+            catch_up::ask_again(conn, run, row, root)?;
+            match mail::keyed(&row.id, || publish(ctx, workspace, &row.text, push)) {
+                Ok(status) => status,
+                Err(e) => return not_sent(format!("{e:#}"), ""),
+            }
         }
     };
-    (sent.map(|_| ()), note)
+    catch_up::settle(conn, run, row, root)?;
+    let live = matches!(presence, Presence::Live(_));
+    Ok(match status {
+        ReportStatus::Delivered => Attempt {
+            sent: Ok(Sent::Delivered),
+            note: format!(
+                "Wake delivered to the run's workspace {workspace}: {}",
+                row.text
+            ),
+            news: true,
+        },
+        ReportStatus::Queued(reason) => Attempt {
+            sent: Ok(if live { Sent::Delivered } else { Sent::Waits }),
+            note: format!(
+                "Wake queued, not yet acknowledged ({reason}), for the run's workspace {workspace}: {}",
+                row.text
+            ),
+            news: news || live,
+        },
+    })
+}
+
+fn publish(
+    ctx: &RuntimeContext,
+    workspace: &str,
+    line: &str,
+    push: Push,
+) -> anyhow::Result<ReportStatus> {
+    let ctx = ctx.in_workspace(Some(WorkspaceId::new(workspace)?));
+    match push {
+        Push::Now => {
+            super::messaging::tell_as(&ctx, Some("horch".into()), orchestrator::ROLE, line)
+        }
+        Push::ByCourier => super::messaging::queue_for_orchestrator(&ctx, line),
+    }
 }
 
 fn tagged(text: &str) -> String {
@@ -338,7 +389,7 @@ pub fn reviews_in(ctx: &RuntimeContext, store: &Store, run: &Run, parent: &str, 
             return sender.send(row, false);
         }
         match tell_author(ctx, role, &line) {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(Sent::Delivered),
             Err(e) => {
                 eprintln!("horch ledger: could not tell {role}: {e:#}");
                 sender.send(row, true)
@@ -847,6 +898,156 @@ mod trf_21_tests {
             .collect()
     }
 
+    fn running_in(ctx: &RuntimeContext, workspace: &str) -> horch_core::fsx::DirLockGuard {
+        let dir = orchestrator::lock_dir(&ctx.paths.ledger_db);
+        orchestrator::lock(&dir, workspace).unwrap().unwrap()
+    }
+
+    fn take_over(ctx: &RuntimeContext, store: &mut Store, run: &Run, workspace: &str) -> Row {
+        let run = runs::get(store.conn(), &run.run_id).unwrap();
+        match &run.orchestrator_worker_id {
+            Some(id) => {
+                workers::agent_started(store.conn(), id, std::process::id(), Some(1)).unwrap();
+            }
+            None => {
+                orchestrator::record_stop(store.conn(), &run.run_id).unwrap();
+            }
+        }
+        let seat = orchestrator::Seat {
+            workspace,
+            pane: Some("p9"),
+            backend: ctx.herdr.backend,
+            state_root: &ctx.paths.state_root,
+            by: orchestrator::By::Command,
+        };
+        let claim = super::super::taskledger_claim::with_evidence(ctx, |e| {
+            store.immediate(|tx| orchestrator::claim_on(tx, &run.run_id, &seat, e))
+        });
+        let digest = claim.unwrap().digest.expect("something was missed");
+        let left = outbox::undelivered(store.conn(), Scope::Run(&run.run_id)).unwrap();
+        assert_eq!(left.len(), 1, "only the digest waits: {left:?}");
+        let row = left.into_iter().find(|r| r.id == digest);
+        row.expect("the digest waits")
+    }
+
+    fn stop_after(steps: usize, ctx: &RuntimeContext, store: &Store, row: &Row, workspace: &str) {
+        let (conn, root) = (store.conn(), &ctx.paths.state_root);
+        let run = runs::get(conn, &row.run_id).unwrap();
+        if steps > 0 {
+            catch_up::ask_again(conn, &run, row, root).unwrap();
+        }
+        if steps > 1 {
+            let new = Mail::for_role(root, workspace, orchestrator::ROLE);
+            mail::keyed(&row.id, || new.enqueue("horch", &row.text)).unwrap();
+        }
+        if steps > 2 {
+            catch_up::settle(conn, &run, row, root).unwrap();
+        }
+    }
+
+    fn assert_only_in(ctx: &RuntimeContext, owner: &str, case: &str) {
+        for workspace in ["w1", "w2", "w3"] {
+            let mail = Mail::for_role(&ctx.paths.state_root, workspace, orchestrator::ROLE);
+            let asked = mail.open_questions().unwrap();
+            let unread = match mail.dir().is_dir() {
+                true => mail.pending().unwrap(),
+                false => Vec::new(),
+            };
+            let want = usize::from(workspace == owner);
+            let case = format!("{case}, in {workspace}: {unread:#?} {asked:#?}");
+            assert_eq!((unread.len(), asked.len()), (want, want), "{case}");
+            assert!(unread.iter().all(|m| m.text.contains("Ship it?")), "{case}");
+            assert!(unread.iter().all(|m| m.text.contains("the note")), "{case}");
+            assert!(
+                asked.iter().all(|q| q.closes_on == ["requeue T-1"]),
+                "{case}"
+            );
+        }
+    }
+
+    fn a_run_with_a_question_and_a_note() -> (tempfile::TempDir, RuntimeContext, Store, Run) {
+        let (dir, ctx, mut store, run) = world();
+        let run = give_workspace(&store, &run);
+        let mut gated = NewTask::work("a", "tickets/a.md", "dev");
+        gated.gate = Some("Ship it?".into());
+        store
+            .immediate(|tx| tasks::add(tx, &run, &gated, Actor::Orchestrator))
+            .unwrap();
+        let _live = running_in(&ctx, "w1");
+        gate_ready_wake(&ctx, &store, &run);
+        wake(&ctx, &store, &run, "NOTE: T-1 gets the note.");
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        (dir, ctx, store, run)
+    }
+
+    #[test]
+    fn rb_f06_a_takeover_that_stops_after_any_step_is_finished_by_the_next_drain() {
+        for steps in 0..=3 {
+            let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+            let _live = running_in(&ctx, "w2");
+            let row = take_over(&ctx, &mut store, &run, "w2");
+            stop_after(steps, &ctx, &store, &row, "w2");
+            drain_run(&ctx, &store, &run, None);
+            drain_run(&ctx, &store, &run, None);
+            assert_only_in(&ctx, "w2", &format!("stopped after step {steps}"));
+            assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        }
+    }
+
+    #[test]
+    fn rb_f06_a_second_takeover_takes_over_a_first_one_that_stopped_after_any_step() {
+        for steps in 0..=4 {
+            let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+            {
+                let _live = running_in(&ctx, "w2");
+                let row = take_over(&ctx, &mut store, &run, "w2");
+                stop_after(steps, &ctx, &store, &row, "w2");
+                if steps > 3 {
+                    drain_run(&ctx, &store, &run, None);
+                }
+            }
+            let _live = running_in(&ctx, "w3");
+            take_over(&ctx, &mut store, &run, "w3");
+            drain_run(&ctx, &store, &run, None);
+            assert_only_in(&ctx, "w3", &format!("stopped after step {steps}"));
+        }
+    }
+
+    #[test]
+    fn rb_f06_a_run_that_comes_back_to_its_first_workspace_shows_1_digest() {
+        let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+        take_over(&ctx, &mut store, &run, "w2");
+        let _live = running_in(&ctx, "w1");
+        take_over(&ctx, &mut store, &run, "w1");
+        drain_run(&ctx, &store, &run, None);
+        assert_only_in(&ctx, "w1", "back in w1");
+    }
+
+    #[test]
+    fn rb_f08_a_question_that_was_read_moves_and_its_note_does_not() {
+        let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+        let old = Mail::for_role(&ctx.paths.state_root, "w1", orchestrator::ROLE);
+        old.ack_all().unwrap();
+        let _live = running_in(&ctx, "w2");
+        let row = take_over(&ctx, &mut store, &run, "w2");
+        assert!(row.text.contains("Ship it?"), "{}", row.text);
+        assert!(!row.text.contains("the note"), "{}", row.text);
+        drain_run(&ctx, &store, &run, None);
+        assert!(old.open_questions().unwrap().is_empty());
+        let new = Mail::for_role(&ctx.paths.state_root, "w2", orchestrator::ROLE);
+        assert_eq!(new.open_questions().unwrap().len(), 1);
+        new.ack_all().unwrap();
+
+        store
+            .immediate(|tx| {
+                let gate = tasks::resolve(tx, &run.run_id, "T-1")?;
+                tasks::requeue_by_operator(tx, &gate, "yes")
+            })
+            .unwrap();
+        workers::sync_questions(store.conn(), &ctx.paths.state_root, "w2").unwrap();
+        assert!(new.open_questions().unwrap().is_empty());
+    }
+
     #[test]
     fn trf_21_a_failed_first_send_leaves_the_row_and_the_next_drain_delivers_it() {
         let (_dir, ctx, store, run) = world();
@@ -866,6 +1067,7 @@ mod trf_21_tests {
         assert_eq!(woke(&store, &run).len(), 1);
 
         let run = give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         drain_run(&ctx, &store, &run, None);
         let r = rows(&store, &run);
         assert!(r[0].1.is_some(), "the drain set delivered_at: {r:?}");
@@ -884,6 +1086,7 @@ mod trf_21_tests {
     fn trf_21_replayed_row_reuses_its_mail() {
         let (_dir, ctx, store, run) = world();
         let run = give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
         let mail = Mail::for_role(&ctx.paths.state_root, "w1", "orchestrator");
         let first = mail.pending().unwrap();
@@ -929,6 +1132,7 @@ mod trf_21_tests {
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
 
         give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         drain_workspace(&ctx, "w2");
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
 
@@ -1031,6 +1235,10 @@ mod trf_21_tests {
             "{mail:?}"
         );
         assert!(!horch_core::messaging::mail::is_note(&mail[0]), "{mail:?}");
+        let mailbox = Mail::for_role(&ctx.paths.state_root, "w1", "orchestrator");
+        let open = mailbox.open_questions().unwrap();
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0].closes_on, ["requeue T-1"]);
     }
 
     #[test]
@@ -1050,17 +1258,41 @@ mod trf_21_tests {
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
         assert!(orchestrator_mail(&ctx).is_empty());
 
-        let dir = orchestrator::lock_dir(&ctx.paths.ledger_db);
-        let _live = orchestrator::lock(&dir, "w1").unwrap().unwrap();
+        let _live = running_in(&ctx, "w1");
         drain_run(&ctx, &store, &run, None);
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
         assert_eq!(orchestrator_mail(&ctx).len(), 1);
     }
 
     #[test]
+    fn rb_f07_mail_that_nobody_proved_to_read_keeps_its_row_waiting_with_1_push() {
+        let (_dir, ctx, store, run) = world();
+        let run = give_workspace(&store, &run);
+        wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
+        for _ in 0..3 {
+            drain_run(&ctx, &store, &run, None);
+            drain_workspace(&ctx, "w1");
+        }
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
+        assert_eq!(orchestrator_mail(&ctx).len(), 1, "1 mail");
+        let w = woke(&store, &run);
+        assert_eq!(w.len(), 1, "1 push: {w:?}");
+        assert!(w[0].starts_with("Wake queued"), "{w:?}");
+
+        let mail = Mail::for_role(&ctx.paths.state_root, "w1", "orchestrator");
+        mail.ack_all().unwrap();
+        drain_run(&ctx, &store, &run, None);
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        let w = woke(&store, &run);
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[1].starts_with("Wake delivered"), "{w:?}");
+    }
+
+    #[test]
     fn trf_51_replayed_published_row_pushes_nothing() {
         let (_dir, ctx, store, run) = world();
         let run = give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
         let w = woke(&store, &run);
         assert_eq!(w.len(), 1, "{w:?}");
@@ -1080,7 +1312,9 @@ mod trf_21_tests {
         let w = woke(&store, &run);
         assert_eq!(w.len(), 2, "{w:?}");
         assert!(
-            w[1].starts_with("Wake delivered"),
+            w[1].starts_with(
+                "Wake queued, not yet acknowledged (the orchestrator did not read it)"
+            ),
             "the replay tries no push: {w:?}"
         );
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));

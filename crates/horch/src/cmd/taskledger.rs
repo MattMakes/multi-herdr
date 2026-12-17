@@ -17,6 +17,7 @@ use horch_core::taskledger::model::{
     WorkerKind, WorkerStatus, WorktreeMode, WorktreeStatus,
 };
 use horch_core::taskledger::model::{FindingStatus, StopRequester, VerifyProfile, VERIFY_ENV};
+use horch_core::taskledger::orchestrator::By;
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
@@ -426,6 +427,11 @@ pub enum RunCommand {
     Claim {
         /// The run: an id or a slug.
         run: String,
+        /// The operator knows that the old orchestrator is gone, and horch
+        /// cannot tell. Use it only after the operator says so. It never
+        /// takes a run from an orchestrator that runs.
+        #[arg(long)]
+        operator_says_gone: bool,
     },
     /// Every notice that the run wrote for its orchestrator, oldest first.
     Notices {
@@ -1121,7 +1127,6 @@ fn plan_workers_cmd(
     as_json: bool,
 ) -> Result<ExitCode> {
     let r = resolve_run(ctx, store, run)?;
-    adopt_workspace(ctx, store, &r)?;
     let plan = tasks::plan_workers(store.conn(), &r.run_id)?;
     if as_json {
         json(&plan)?;
@@ -1823,29 +1828,6 @@ fn reap_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
-fn adopt_workspace(ctx: &RuntimeContext, store: &Store, run: &Run) -> Result<()> {
-    let (None, Some(ws), Some(_pane)) = (&run.workspace_id, &ctx.herdr.workspace, &ctx.herdr.pane)
-    else {
-        return Ok(());
-    };
-    let role = ctx.worker.as_ref().and_then(|w| w.role.as_deref());
-    if role.is_some_and(|r| r != "orchestrator") {
-        return Ok(());
-    }
-    let changed = store.conn().execute(
-        "UPDATE runs SET workspace_id = ?2 WHERE run_id = ?1 AND workspace_id IS NULL",
-        [&run.run_id, ws.as_str()],
-    )?;
-    if changed == 1 {
-        eprintln!(
-            "NOTE: run {} had no workspace. It now has workspace {}, so wakes go to the orchestrator of this workspace.",
-            run.slug,
-            ws.as_str()
-        );
-    }
-    Ok(())
-}
-
 fn no_runs_to_show(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<bool> {
     let explicit = arg.run.is_some() || std::env::var("HORCH_RUN_ID").is_ok_and(|v| !v.is_empty());
     let all = runs::of_project(store.conn(), &project_root(ctx)?)?;
@@ -1888,7 +1870,6 @@ fn status_cmd(
         return print_no_runs(as_json);
     }
     let run = resolve_run(ctx, store, arg)?;
-    adopt_workspace(ctx, store, &run)?;
     let mut report = status::report(store.conn(), &run)?;
     report.seat = taskledger_claim::status_line(ctx, store, &run)?;
     print_status(&report, as_json)
@@ -2119,7 +2100,17 @@ fn run_cmd(ctx: &RuntimeContext, store: &mut Store, command: RunCommand) -> Resu
             let r = run_to_change(ctx, store, &run)?;
             gate_cmd(&tools(ctx), store, &r, check.as_deref())
         }
-        RunCommand::Claim { run } => taskledger_claim::claim_cmd(ctx, store, run),
+        RunCommand::Claim {
+            run,
+            operator_says_gone,
+        } => {
+            let by = if operator_says_gone {
+                By::Operator
+            } else {
+                By::Command
+            };
+            taskledger_claim::claim_cmd(ctx, store, run, by)
+        }
         RunCommand::Notices {
             run,
             since,
@@ -2386,8 +2377,8 @@ fn report_created(r: &Run) {
     ));
     if r.workspace_id.is_none() {
         eprintln!(
-            "horch ledger: warning: run {} has no workspace, because this command ran outside a herdr pane. Wakes go only to an orchestrator that runs a ledger command from its pane. Run horch ledger plan-workers in the orchestrator pane to record its workspace.",
-            r.slug
+            "horch ledger: warning: run {slug} has no workspace, because this command ran outside a herdr pane. Its wakes wait until an orchestrator takes it. Run horch ledger run claim {slug} in the orchestrator pane.",
+            slug = r.slug
         );
     }
 }
@@ -2771,7 +2762,8 @@ fn solo_run(
     title: &str,
 ) -> Result<Run> {
     if let Some(run) = runs::active_solo(store.conn(), root, workspace)? {
-        return Ok(run);
+        taskledger_claim::keep_owned(ctx, store, &run);
+        return runs::get(store.conn(), &run.run_id);
     }
     let git = Git::new(&ctx.bins.harness.git);
     let is_repo = git.main_root(root).is_some();
@@ -3652,7 +3644,7 @@ fn new_worker(
     pane: Option<String>,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let id = store.immediate(|tx| {
         workers::insert(
             tx,
@@ -4020,6 +4012,100 @@ mod tests {
         assert!(
             hint.contains("--check 'cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'"),
             "{hint}"
+        );
+    }
+
+    const CLAIMS: &[&str] = &[
+        "add",
+        "add-map",
+        "cancel",
+        "fallback",
+        "hold",
+        "reap",
+        "refresh",
+        "reopen",
+        "requeue",
+        "run claim",
+        "run close",
+        "run gate",
+        "set-check",
+        "stop",
+        "task",
+        "unblock",
+        "waive",
+        "worker new",
+    ];
+
+    const WRITES_WITHOUT_A_CLAIM: &[&str] = &[
+        "claim",
+        "commit",
+        "dismiss",
+        "done",
+        "finish",
+        "gc",
+        "handoff",
+        "import",
+        "legacy add",
+        "legacy assign",
+        "legacy done",
+        "legacy note",
+        "legacy resume",
+        "legacy set-session",
+        "note",
+        "pr-note",
+        "progress",
+        "rebase-abort",
+        "rebase-continue",
+        "run new",
+        "step",
+        "unfinished",
+        "watch",
+        "worker pid",
+        "worktree drop",
+        "worktree new",
+        "worktree scratch",
+    ];
+
+    const READS: &[&str] = &[
+        "complexity",
+        "events",
+        "legacy get",
+        "legacy has-session",
+        "legacy list",
+        "legacy path",
+        "path",
+        "plan-workers",
+        "run list",
+        "run notices",
+        "show",
+        "status",
+        "steps",
+    ];
+
+    fn leaves(command: &clap::Command, above: &str) -> Vec<String> {
+        let below = command.get_subcommands().flat_map(|c| {
+            let name = format!("{above} {}", c.get_name());
+            let name = name.trim().to_string();
+            if c.has_subcommands() {
+                leaves(c, &name)
+            } else {
+                vec![name]
+            }
+        });
+        below.collect()
+    }
+
+    #[test]
+    fn rb_f03_every_ledger_command_says_whether_it_writes_and_claims() {
+        let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));
+        let mut commands = leaves(&ledger, "");
+        commands.sort();
+        let mut listed = [CLAIMS, WRITES_WITHOUT_A_CLAIM, READS].concat();
+        listed.sort();
+        assert_eq!(
+            commands, listed,
+            "put a new ledger command in 1 of the 3 lists. A command that changes a run \
+             resolves it with run_to_change and goes in CLAIMS"
         );
     }
 

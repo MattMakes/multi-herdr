@@ -81,6 +81,17 @@ impl fmt::Display for HerdrFailed {
 
 impl std::error::Error for HerdrFailed {}
 
+impl HerdrFailed {
+    fn is_gone(&self) -> bool {
+        serde_json::from_str::<serde_json::Value>(&self.stderr).is_ok_and(|v| {
+            matches!(
+                v["error"]["code"].as_str(),
+                Some("pane_not_found" | "not_found")
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Herdr {
     bin: PathBuf,
@@ -162,6 +173,13 @@ impl Herdr {
     pub fn pane_get(&self, id: &str) -> Result<Pane> {
         let r: PaneResult = self.json(&["pane", "get", id])?;
         Ok(r.pane)
+    }
+
+    pub fn pane_ended(&self, id: &str) -> bool {
+        self.pane_get(id).is_err_and(|e| {
+            e.downcast_ref::<HerdrFailed>()
+                .is_some_and(HerdrFailed::is_gone)
+        })
     }
 
     pub fn pane_list(&self, workspace_id: &str) -> Result<Vec<Pane>> {
@@ -528,6 +546,27 @@ mod tests {
         let unknown = "unknown command: wait\nrun 'herdr --help' for usage";
         let err = wait_outcome(false, unknown).unwrap_err().to_string();
         assert!(err.contains("unknown command: wait"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rb_f04_only_a_missing_pane_counts_as_ended() {
+        let cases = [
+            (
+                r#"{"error":{"code":"pane_not_found","message":"no"}}"#,
+                true,
+            ),
+            (r#"{"error":{"code":"not_found","message":"no"}}"#, true),
+            (r#"{"error":{"code":"internal","message":"no"}}"#, false),
+            ("pane not found", false),
+        ];
+        for (stderr, ended) in cases {
+            let (_dir, bin) = script_in(&format!("echo '{stderr}' >&2; exit 1"));
+            assert_eq!(Herdr::with_bin(bin).pane_ended("p1"), ended, "{stderr}");
+        }
+        let (_dir, bin) = script_in(r#"echo '{"result":{"pane":{"pane_id":"p1"}}}'"#);
+        assert!(!Herdr::with_bin(bin).pane_ended("p1"));
+        assert!(!Herdr::with_bin("/no/herdr").pane_ended("p1"));
     }
 
     #[test]

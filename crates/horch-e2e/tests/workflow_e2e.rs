@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use horch_core::messaging::mail::Mail;
+use horch_core::taskledger::orchestrator;
 use horch_e2e::harness::Harness;
 use serde_json::Value;
 
@@ -182,6 +184,12 @@ fn gate_questions(h: &Harness) -> Vec<String> {
         .collect()
 }
 
+fn open_questions(h: &Harness) -> Vec<String> {
+    let mail = Mail::for_role(&h.state, "w1", "orchestrator");
+    let open = mail.open_questions().unwrap();
+    open.into_iter().map(|q| q.text).collect()
+}
+
 fn land_phase(h: &Harness, persona: &str, task: &str, name: &str) {
     let w = ok(h, &["ledger", "worker", "new", "--persona", persona])
         .trim()
@@ -265,17 +273,27 @@ fn assert_closed_without_a_push(h: &Harness, bare: &Path) {
 
 #[test]
 fn fu_c15_a_gated_2_phase_workflow_runs_in_a_no_push_run() {
-    let h = world("wf-gated");
+    let mut h = world("wf-gated");
+    h.unset("HORCH_NO_WAKE");
+    h.set("HORCH_WORKSPACE_ID", "w1");
+    let locks = orchestrator::lock_dir(&h.root.join("ledger.sqlite3"));
+    let _orchestrator_lives = orchestrator::lock(&locks, "w1").unwrap().unwrap();
     let bare = bare_origin(&h);
     queue_gated_run(&h);
     assert_phase_2_waits_at_the_gate(&h);
     assert_eq!(gate_questions(&h), Vec::<String>::new());
+    assert_eq!(open_questions(&h), Vec::<String>::new());
 
     land_phase(&h, "opus", "T-1", "phase-1");
     assert_one_gate_wake(&h);
+    let asked = open_questions(&h);
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].contains(GATE_QUESTION), "{asked:#?}");
     assert!(startable_personas(&h).is_empty());
 
     ok(&h, &["ledger", "requeue", "T-2", "approved"]);
+    ok(&h, &["inbox", "--roles"]);
+    assert_eq!(open_questions(&h), Vec::<String>::new());
     assert_eq!(held_reason(&h, "T-2"), Value::Null);
     assert_eq!(startable_personas(&h), ["backend-developer"]);
     land_phase(&h, "backend-developer", "T-2", "phase-2");

@@ -845,14 +845,7 @@ pub fn startable_nudge(conn: &Connection, run: &Run, now: &str) -> Result<Option
     let Some(set) = ReadySet::read(conn, run)? else {
         return Ok(None);
     };
-    let wake = set.wake(
-        now,
-        format!(
-            "[horch] NOTE: Tasks can start: {}. Spawn: {}.",
-            set.ready.join(", "),
-            set.spawn.join(", ")
-        ),
-    );
+    let wake = set.wake(now, format!("[horch] {}", set.line()));
     let due =
         orchestrator_heartbeat::repeat_due(conn, run, &can_start_prefix(run), &wake, now, false)?;
     Ok(due.then_some(wake))
@@ -876,19 +869,29 @@ pub struct ReadySet {
 
 impl ReadySet {
     pub fn read(conn: &Connection, run: &Run) -> Result<Option<ReadySet>> {
-        let spawn: Vec<String> = tasks::plan_workers(conn, &run.run_id)?
-            .iter()
-            .filter(|p| p.spawn > 0)
-            .map(spawn_line)
-            .collect();
-        if spawn.is_empty() {
-            return Ok(None);
+        Ok(Some(ReadySet::now(conn, run)?).filter(|set| !set.spawn.is_empty()))
+    }
+
+    pub fn now(conn: &Connection, run: &Run) -> Result<ReadySet> {
+        Ok(ReadySet {
+            ready: tasks::startable(conn, &run.run_id)?
+                .iter()
+                .map(tasks::Task::short)
+                .collect(),
+            spawn: tasks::plan_workers(conn, &run.run_id)?
+                .iter()
+                .filter(|p| p.spawn > 0)
+                .map(spawn_line)
+                .collect(),
+        })
+    }
+
+    pub fn line(&self) -> String {
+        let mut line = format!("NOTE: Tasks can start: {}.", self.ready.join(", "));
+        if !self.spawn.is_empty() {
+            line.push_str(&format!(" Spawn: {}.", self.spawn.join(", ")));
         }
-        let ready = tasks::startable(conn, &run.run_id)?
-            .iter()
-            .map(tasks::Task::short)
-            .collect();
-        Ok(Some(ReadySet { ready, spawn }))
+        line
     }
 
     fn fingerprint(&self) -> String {
@@ -2135,7 +2138,10 @@ mod reconcile_tests {
         let wake = heartbeat(s.conn(), run, at, None, &pane_status, seen).unwrap()?;
         let text = wake.text.clone();
         outbox::write_now(s, &run.run_id, |_| Ok(Some(wake))).unwrap();
-        let sent = outbox::drain(s, outbox::Scope::Run(&run.run_id), |_| Ok(())).unwrap();
+        let sent = outbox::drain(s, outbox::Scope::Run(&run.run_id), |_| {
+            Ok(outbox::Sent::Delivered)
+        })
+        .unwrap();
         assert_eq!(sent.delivered.len(), 1);
         Some(text)
     }

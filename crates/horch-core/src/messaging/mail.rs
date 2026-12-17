@@ -204,24 +204,8 @@ impl Mail {
             &temp_path,
             &serde_json::to_vec(&message).context("serializing mail")?,
         )?;
-        let mut questions = question_lines(original, from);
-        if from == HORCH && closing_actions(&questions).is_empty() {
-            questions.clear();
-        }
-        let question_path = (!questions.is_empty())
-            .then(|| {
-                let closes_on = if from == HORCH {
-                    closing_actions(&questions)
-                } else {
-                    Vec::new()
-                };
-                let question = Message {
-                    text: questions,
-                    closes_on,
-                    ..message
-                };
-                self.publish_question(&id, &question)
-            })
+        let question_path = question_in(original, message)
+            .map(|question| self.publish_question(&id, &question))
             .transpose()?;
         publish_pending(&temp_path, &final_path, question_path.as_deref())?;
         Ok(Enqueued {
@@ -263,27 +247,60 @@ impl Mail {
         Ok(Claim::Publish(id))
     }
 
-    pub fn unread_of_key(&self, key: &str) -> Result<Option<Id>> {
+    pub fn of_key(&self, key: &str) -> Result<Option<Kept>> {
         let path = self.dir.join("keys").join(key_file(key));
         let named = if_exists(std::fs::read_to_string(&path))
             .with_context(|| format!("reading {}", path.display()))?;
-        let Some(id) = named.map(|n| Id(n.trim().to_string())) else {
-            return Ok(None);
-        };
-        let unread = !id.0.is_empty()
-            && valid_id(&id.0)
-            && self
-                .dir
-                .join("pending")
-                .join(format!("{}.json", id.0))
-                .exists();
-        Ok(unread.then_some(id))
+        let id = named.map(|n| Id(n.trim().to_string()));
+        Ok(id
+            .filter(|id| !id.0.is_empty() && valid_id(&id.0) && self.published(id))
+            .map(|id| match self.is_unread(&id) {
+                true => Kept::Unread(id),
+                false => Kept::Read(id),
+            }))
+    }
+
+    pub fn is_unread(&self, id: &Id) -> bool {
+        self.holds("pending", id)
+    }
+
+    fn holds(&self, dir: &str, id: &Id) -> bool {
+        self.dir.join(dir).join(format!("{}.json", id.0)).exists()
     }
 
     fn published(&self, id: &Id) -> bool {
-        ["pending", "acked"]
-            .iter()
-            .any(|dir| self.dir.join(dir).join(format!("{}.json", id.0)).exists())
+        self.is_unread(id) || self.holds("acked", id)
+    }
+
+    pub fn put_question(&self, key: &str, text: &str, created_at: SystemTime) -> Result<bool> {
+        if !valid_id(key) {
+            bail!("'{key}' is no question id");
+        }
+        let id = Id(key.to_string());
+        let message = Message {
+            id: id.clone(),
+            from: HORCH.to_string(),
+            text: String::new(),
+            created_at,
+            closes_on: Vec::new(),
+            first_push: false,
+        };
+        let Some(question) = question_in(text, message) else {
+            return Ok(false);
+        };
+        self.ensure_dir()?;
+        self.publish_question(&id, &question)?;
+        Ok(true)
+    }
+
+    pub fn drop_question(&self, id: &str) -> Result<()> {
+        if !valid_id(id) {
+            bail!("'{id}' is no question id");
+        }
+        let path = self.dir.join("questions").join(format!("{id}.json"));
+        if_exists(std::fs::remove_file(&path))
+            .with_context(|| format!("removing {}", path.display()))?;
+        Ok(())
     }
 
     fn publish_question(&self, id: &Id, question: &Message) -> Result<PathBuf> {
@@ -354,15 +371,7 @@ impl Mail {
         let Some(question) = self.find_question(key)? else {
             return Ok(None);
         };
-        let path = self
-            .dir
-            .join("questions")
-            .join(format!("{}.json", question.id.0));
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e).with_context(|| format!("removing {}", path.display())),
-        }
+        self.drop_question(&question.id.0)?;
         Ok(Some(question))
     }
 
@@ -490,6 +499,39 @@ impl Mail {
 enum Claim {
     Published(Id),
     Publish(Id),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Kept {
+    Unread(Id),
+    Read(Id),
+}
+
+impl Kept {
+    pub fn id(&self) -> &Id {
+        match self {
+            Kept::Unread(id) | Kept::Read(id) => id,
+        }
+    }
+}
+
+fn question_in(original: &str, message: Message) -> Option<Message> {
+    let text = question_lines(original, &message.from);
+    if text.is_empty() {
+        return None;
+    }
+    let mut closes_on = Vec::new();
+    if message.from == HORCH {
+        closes_on = closing_actions(&text);
+        if closes_on.is_empty() {
+            return None;
+        }
+    }
+    Some(Message {
+        text,
+        closes_on,
+        ..message
+    })
 }
 
 fn key_file(key: &str) -> String {
@@ -1391,24 +1433,49 @@ mod tests {
     }
 
     #[test]
-    fn rb_06_unread_of_key_finds_only_the_pending_mail_of_its_key() {
+    fn rb_f07_the_mail_of_a_key_is_unread_then_read() {
         let root = tempfile::tempdir().unwrap();
         let mail = Mail::under(root.path(), "w1");
-        assert_eq!(mail.unread_of_key("row-1").unwrap(), None, "no mailbox");
+        assert_eq!(mail.of_key("row-1").unwrap(), None, "no mailbox");
         let sent = mail
             .enqueue_with_key("row-1", "horch", "[horch] NOTE: x", "NOTE: x")
             .unwrap();
         mail.enqueue("horch", "[horch] NOTE: no key").unwrap();
-        assert_eq!(mail.unread_of_key("row-1").unwrap(), Some(sent.id.clone()));
-        assert_eq!(mail.unread_of_key("row-2").unwrap(), None);
-        mail.ack(&sent.id).unwrap();
-        assert_eq!(mail.unread_of_key("row-1").unwrap(), None, "it was read");
-        std::fs::write(mail.dir.join("keys").join(key_file("row-3")), "../../x").unwrap();
+        let id = sent.id.clone();
         assert_eq!(
-            mail.unread_of_key("row-3").unwrap(),
-            None,
-            "a path is no id"
+            mail.of_key("row-1").unwrap(),
+            Some(Kept::Unread(id.clone()))
         );
+        assert_eq!(mail.of_key("row-2").unwrap(), None);
+        mail.ack(&id).unwrap();
+        assert_eq!(mail.of_key("row-1").unwrap(), Some(Kept::Read(id.clone())));
+        let acked = mail.dir.join("acked").join(format!("{}.json", id.0));
+        std::fs::remove_file(acked).unwrap();
+        assert_eq!(mail.of_key("row-1").unwrap(), None, "named, not published");
+        std::fs::write(mail.dir.join("keys").join(key_file("row-3")), "../../x").unwrap();
+        assert_eq!(mail.of_key("row-3").unwrap(), None, "a path is no id");
+    }
+
+    #[test]
+    fn rb_f08_a_question_is_put_once_per_key_with_its_own_closing_action() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        let at = SystemTime::now();
+        let ask = "[horch] QUESTION: T-4 waits: Ship it? Run horch ledger requeue T-4 yes.";
+        assert!(mail.put_question("row-1", ask, at).unwrap());
+        assert!(mail.put_question("row-1", ask, at).unwrap());
+        let open = mail.open_questions().unwrap();
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!((open[0].text.as_str(), open[0].from.as_str()), (ask, HORCH));
+        assert_eq!(open[0].closes_on, ["requeue T-4"]);
+        for text in ["[horch] NOTE: T-1 is done.", "[horch] QUESTION: why?"] {
+            assert!(!mail.put_question("row-2", text, at).unwrap(), "{text}");
+        }
+        assert!(mail.put_question("../x", ask, at).is_err());
+        assert!(mail.drop_question("../x").is_err());
+        mail.drop_question("row-2").unwrap();
+        mail.drop_question("row-1").unwrap();
+        assert!(mail.open_questions().unwrap().is_empty());
     }
 
     #[test]

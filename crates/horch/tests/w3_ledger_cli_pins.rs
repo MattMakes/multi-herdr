@@ -165,7 +165,7 @@ fn assert_fresh_run(w: &World) {
     w.ok(&["ledger", "run", "new", "r1", "--steps", "check,land"]);
     assert_eq!(
         w.ok(&["ledger", "status"]),
-        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nRemote: none (local only).\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
+        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nRemote: none (local only).\nOrchestrator: none, because the run has no workspace. Its notices wait. Take the run: horch ledger run claim r1\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
     );
     assert_eq!(
         w.ok(&["ledger", "plan-workers"]),
@@ -325,7 +325,7 @@ fn assert_board_events(w: &World) {
     );
     assert!(
         events[5].ends_with(
-            "; it stays in the outbox: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
+            "; it stays in the outbox until an orchestrator runs horch ledger run claim r1: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
         ),
         "{events:?}"
     );

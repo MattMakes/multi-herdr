@@ -12,26 +12,67 @@ use super::sql_words::TASKS_ENDED;
 use super::status;
 use super::tasks::{self, Task};
 use super::util;
+use super::watchdog::ReadySet;
 use super::workers::{self, Worker};
-use crate::messaging::mail::{Id, Mail};
+use crate::messaging::mail::{Kept, Mail};
 
 pub const NOTES_IN_FULL: usize = 5;
 
 const SUBJECT: &str = "missed:";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Missed {
-    pub wake_id: String,
-    pub old_mail: Option<(String, Vec<Id>)>,
+const SPLIT: char = '|';
+
+struct Digest<'a> {
+    mark: &'a str,
+    workspaces: Vec<&'a str>,
 }
 
-impl Missed {
-    pub fn settle_old_mail(&self, state_root: &Path) -> Result<()> {
-        let Some((workspace, ids)) = &self.old_mail else {
-            return Ok(());
-        };
-        let mail = Mail::for_role(state_root, workspace, ROLE);
-        ids.iter().try_for_each(|id| mail.ack(id))
+impl<'a> Digest<'a> {
+    fn of(run: &Run, row: &'a Row) -> Option<Digest<'a>> {
+        let (head, _) = subject(run, row).strip_prefix(SUBJECT)?.rsplit_once(':')?;
+        let mut parts = head.split(SPLIT).skip(1);
+        Some(Digest {
+            mark: parts.next()?,
+            workspaces: parts.collect(),
+        })
+    }
+
+    fn covers(&self, row: &Row) -> bool {
+        row.delivered_at.as_deref() == Some(self.mark)
+    }
+}
+
+pub fn is_digest(run: &Run, row: &Row) -> bool {
+    Digest::of(run, row).is_some()
+}
+
+#[derive(Default)]
+struct Taken<'a> {
+    rows: HashSet<&'a str>,
+    marks: HashSet<&'a str>,
+    workspaces: Vec<&'a str>,
+}
+
+impl<'a> Taken<'a> {
+    fn add(&mut self, run: &Run, row: &'a Row) {
+        self.rows.insert(&row.id);
+        if let Some(digest) = Digest::of(run, row) {
+            self.marks.insert(digest.mark);
+            for workspace in digest.workspaces {
+                self.leave(workspace);
+            }
+        }
+    }
+
+    fn leave(&mut self, workspace: &'a str) {
+        if !self.workspaces.contains(&workspace) {
+            self.workspaces.push(workspace);
+        }
+    }
+
+    fn has(&self, row: &Row) -> bool {
+        let marked = row.delivered_at.as_deref();
+        self.rows.contains(row.id.as_str()) || marked.is_some_and(|m| self.marks.contains(m))
     }
 }
 
@@ -40,52 +81,148 @@ pub fn collect(
     run: &Run,
     moved_from: Option<&str>,
     state_root: &Path,
-) -> Result<Option<Missed>> {
-    let old = moved_from.map(|ws| Mail::for_role(state_root, ws, ROLE));
+) -> Result<Option<String>> {
     let all = outbox::of_run(tx, &run.run_id)?;
-    let mut mails = Vec::new();
-    let mut unread = HashSet::new();
-    for row in &all {
-        let mail = old.as_ref().and_then(|m| unread_mail(m, row));
-        if mail.is_some() || waits(row, moved_from.is_some()) {
-            unread.insert(row.id.clone());
-        }
-        mails.extend(mail);
+    let last = run.workspace_id.as_deref();
+    let last = last.map(|ws| Mail::for_role(state_root, ws, ROLE));
+    let now = Now::read(tx, run)?;
+    let mut taken = Taken::default();
+    if let Some(workspace) = moved_from {
+        taken.leave(workspace);
     }
-    if unread.is_empty() {
+    for row in &all {
+        match left(last.as_ref(), row, moved_from.is_some()) {
+            Left::Nothing => {}
+            Left::Unread => taken.add(run, row),
+            Left::Read => {
+                settle(tx, run, row, state_root)?;
+                outbox::mark_delivered(tx, &row.id)?;
+            }
+        }
+    }
+    if let Some(mail) = last.as_ref().filter(|_| moved_from.is_some()) {
+        for row in still_asked(tx, &now, run, mail, &all)? {
+            taken.add(run, row);
+        }
+    }
+    let covered: Vec<&Row> = all.iter().filter(|r| taken.has(r)).collect();
+    if covered.is_empty() {
         return Ok(None);
     }
-    let missed = without_digests(run, &all, &unread);
-    let holding = still_holding(tx, run, &missed)?;
+    let missed = notices(run, &covered);
     let since = missed
         .first()
         .map_or_else(util::now, |r| r.created_at.clone());
-    let wake = Wake::new(
-        OutboxEvent::Held,
-        format!("{SUBJECT}{since}"),
-        digest(run, &missed, &holding, &since),
-    )
-    .on_board(util::new_id());
-    for id in &unread {
-        outbox::mark_delivered(tx, id)?;
+    let mark = crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+    let mut subject = format!("{SUBJECT}{since}{SPLIT}{mark}");
+    for workspace in &taken.workspaces {
+        subject.push(SPLIT);
+        subject.push_str(workspace);
     }
-    let wake_id = outbox::write(tx, &run.run_id, &wake)?;
-    Ok(wake_id.map(|wake_id| Missed {
-        wake_id,
-        old_mail: moved_from.map(|ws| (ws.to_string(), mails)),
-    }))
+    let holding = still_holding(tx, &now, run, &missed)?;
+    let text = digest(&now, run, &missed, &holding, &since);
+    for row in &covered {
+        outbox::cover(tx, &row.id, &mark)?;
+    }
+    let wake = Wake::new(OutboxEvent::Held, subject, text).on_board(util::new_id());
+    outbox::write(tx, &run.run_id, &wake)
 }
 
-fn unread_mail(mail: &Mail, row: &Row) -> Option<Id> {
-    mail.unread_of_key(&row.id).unwrap_or_else(|e| {
+enum Left {
+    Nothing,
+    Unread,
+    Read,
+}
+
+fn left(mail: Option<&Mail>, row: &Row, moved: bool) -> Left {
+    let waits = row.delivered_at.is_none();
+    let respawned = row.event == OutboxEvent::OrchestratorRespawned.as_str();
+    match mail.and_then(|m| kept(m, row)) {
+        Some(Kept::Read(_)) if waits => Left::Read,
+        Some(Kept::Unread(_)) if moved => Left::Unread,
+        None if waits && (moved || !respawned) => Left::Unread,
+        _ => Left::Nothing,
+    }
+}
+
+fn kept(mail: &Mail, row: &Row) -> Option<Kept> {
+    mail.of_key(&row.id).unwrap_or_else(|e| {
         eprintln!("horch ledger: the old mail of a notice is not read: {e:#}");
         None
     })
 }
 
-fn waits(row: &Row, moved: bool) -> bool {
-    row.delivered_at.is_none()
-        && (moved || row.event != OutboxEvent::OrchestratorRespawned.as_str())
+fn still_asked<'a>(
+    conn: &Connection,
+    now: &Now,
+    run: &Run,
+    mail: &Mail,
+    all: &'a [Row],
+) -> Result<Vec<&'a Row>> {
+    let open = mail.open_questions()?;
+    let is_open = |id: &str| open.iter().any(|q| q.id.as_str() == id);
+    let mut asked = Vec::new();
+    for row in all.iter().filter(|r| is_ask(r) && !is_digest(run, r)) {
+        let mailed = kept(mail, row).map(|k| k.id().as_str().to_string());
+        for id in mailed.iter().chain([&row.id]).filter(|id| is_open(id)) {
+            if holds(conn, now, run, row)? {
+                asked.push(row);
+            } else {
+                mail.drop_question(id)?;
+            }
+        }
+    }
+    Ok(asked)
+}
+
+fn notices<'a>(run: &Run, rows: &[&'a Row]) -> Vec<&'a Row> {
+    let rows = rows.iter().copied();
+    rows.filter(|r| !is_digest(run, r)).collect()
+}
+
+fn covered_by(conn: &Connection, digest: &Digest, run: &Run) -> Result<Vec<Row>> {
+    let mut rows = outbox::of_run(conn, &run.run_id)?;
+    rows.retain(|r| digest.covers(r));
+    Ok(rows)
+}
+
+pub fn ask_again(conn: &Connection, run: &Run, row: &Row, state_root: &Path) -> Result<()> {
+    let (Some(digest), Some(workspace)) = (Digest::of(run, row), run.workspace_id.as_deref())
+    else {
+        return Ok(());
+    };
+    let covered = covered_by(conn, &digest, run)?;
+    let rows: Vec<&Row> = covered.iter().collect();
+    let asked_at = crate::clock::parse(&row.created_at).unwrap_or_else(crate::clock::now);
+    let mail = Mail::for_role(state_root, workspace, ROLE);
+    let now = Now::read(conn, run)?;
+    for ask in still_holding(conn, &now, run, &notices(run, &rows))? {
+        if is_ask(ask) {
+            mail.put_question(&ask.id, &ask.text, asked_at.into())?;
+        }
+    }
+    Ok(())
+}
+
+pub fn settle(conn: &Connection, run: &Run, row: &Row, state_root: &Path) -> Result<()> {
+    let Some(digest) = Digest::of(run, row) else {
+        return Ok(());
+    };
+    let covered = covered_by(conn, &digest, run)?;
+    for workspace in &digest.workspaces {
+        let mail = Mail::for_role(state_root, workspace, ROLE);
+        let asked_here = run.workspace_id.as_deref() == Some(*workspace);
+        for old in &covered {
+            if let Some(kept) = kept(&mail, old) {
+                mail.ack(kept.id())?;
+                mail.drop_question(kept.id().as_str())?;
+            }
+            if !asked_here {
+                mail.drop_question(&old.id)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn subject<'a>(run: &Run, row: &'a Row) -> &'a str {
@@ -94,30 +231,10 @@ fn subject<'a>(run: &Run, row: &'a Row) -> &'a str {
         .unwrap_or(&row.key)
 }
 
-pub fn digest_since<'a>(run: &Run, row: &'a Row) -> Option<&'a str> {
-    let (since, _) = subject(run, row).strip_prefix(SUBJECT)?.rsplit_once(':')?;
-    Some(since)
-}
-
-fn without_digests<'a>(run: &Run, all: &'a [Row], unread: &HashSet<String>) -> Vec<&'a Row> {
-    let spans: Vec<(&str, &str)> = all
-        .iter()
-        .filter(|r| unread.contains(&r.id))
-        .filter_map(|r| Some((digest_since(run, r)?, r.created_at.as_str())))
-        .collect();
-    all.iter()
-        .filter(|r| digest_since(run, r).is_none())
-        .filter(|r| {
-            let at = r.created_at.as_str();
-            unread.contains(&r.id) || spans.iter().any(|(from, to)| *from <= at && at <= *to)
-        })
-        .collect()
-}
-
 struct Now {
     tasks: Vec<Task>,
     workers: Vec<Worker>,
-    startable: HashSet<String>,
+    ready: ReadySet,
     settled: bool,
 }
 
@@ -129,10 +246,7 @@ impl Now {
                 .into_iter()
                 .filter(|w| w.kind == super::model::WorkerKind::Worker.as_str())
                 .collect(),
-            startable: tasks::startable(conn, &run.run_id)?
-                .iter()
-                .map(Task::short)
-                .collect(),
+            ready: ReadySet::now(conn, run)?,
             settled: status::unsettled(conn, &run.run_id)?.is_empty(),
         })
     }
@@ -162,8 +276,20 @@ impl Now {
     }
 
     fn is_stuck(&self) -> bool {
-        !self.settled && self.startable.is_empty() && !self.workers.iter().any(is_live)
+        !self.settled && self.ready.ready.is_empty() && !self.workers.iter().any(is_live)
     }
+
+    fn line(&self, run: &Run, row: &Row) -> String {
+        if is_start_list(run, row) {
+            self.ready.line()
+        } else {
+            body(row).to_string()
+        }
+    }
+}
+
+fn is_start_list(run: &Run, row: &Row) -> bool {
+    row.event == OutboxEvent::Startable.as_str() && topic(run, row) == "can-start"
 }
 
 fn is_open(task: &Task) -> bool {
@@ -174,12 +300,16 @@ fn is_live(worker: &Worker) -> bool {
     worker.status().is_ok_and(|s| s.is_live())
 }
 
-fn still_holding<'a>(conn: &Connection, run: &Run, missed: &[&'a Row]) -> Result<Vec<&'a Row>> {
-    let now = Now::read(conn, run)?;
+fn still_holding<'a>(
+    conn: &Connection,
+    now: &Now,
+    run: &Run,
+    missed: &[&'a Row],
+) -> Result<Vec<&'a Row>> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for row in missed.iter().rev() {
-        if seen.insert(topic(run, row)) && holds(conn, &now, run, row)? {
+        if seen.insert(topic(run, row)) && holds(conn, now, run, row)? {
             out.push(*row);
         }
     }
@@ -212,7 +342,7 @@ fn holds(conn: &Connection, now: &Now, run: &Run, row: &Row) -> Result<bool> {
             _ => false,
         },
         OutboxEvent::Startable if head == "can-start" => {
-            now.startable.iter().any(|t| names(&row.text, t))
+            now.ready.ready.iter().any(|t| names(&row.text, t))
         }
         OutboxEvent::Held => held(now, head, rest, &row.text),
         OutboxEvent::Startable | OutboxEvent::ReviewsIn | OutboxEvent::Question => {
@@ -249,22 +379,22 @@ fn is_ask(row: &Row) -> bool {
     starts(row, "QUESTION") || starts(row, "BLOCKED")
 }
 
-fn digest(run: &Run, missed: &[&Row], holding: &[&Row], since: &str) -> String {
+fn digest(now: &Now, run: &Run, missed: &[&Row], holding: &[&Row], since: &str) -> String {
     let count = |keyword: &str| missed.iter().filter(|r| starts(r, keyword)).count();
     let (questions, blocks) = (count("QUESTION"), count("BLOCKED"));
     let (asks, notes): (Vec<&Row>, Vec<&Row>) = holding.iter().partition(|r| is_ask(r));
     let hidden = notes.len().saturating_sub(NOTES_IN_FULL);
     let keyword = if asks.is_empty() { "NOTE" } else { "QUESTION" };
     let mut out = format!(
-        "[horch] {keyword}: No orchestrator read {total} notices of run {slug} from {since} on: \
-         {questions} QUESTION, {blocks} BLOCKED, {others} NOTE. {holds} still hold.",
+        "[horch] {keyword}: {total} notices of run {slug} from {since} on are unread or still \
+         open: {questions} QUESTION, {blocks} BLOCKED, {others} NOTE. {holds} still hold.",
         total = missed.len(),
         slug = run.slug,
         others = missed.len() - questions - blocks,
         holds = holding.len(),
     );
     for row in asks.iter().chain(&notes[hidden..]) {
-        out.push_str(&format!("\n- {}", body(row)));
+        out.push_str(&format!("\n- {}", now.line(run, row)));
     }
     if hidden > 0 {
         out.push_str(&format!("\n{hidden} older NOTE lines also hold."));
@@ -356,7 +486,7 @@ mod tests {
             id
         }
 
-        fn collect(&mut self, moved_from: Option<&str>) -> Option<Missed> {
+        fn collect(&mut self, moved_from: Option<&str>) -> Option<String> {
             let (run, root) = (self.run.clone(), self.dir.path().to_path_buf());
             self.store
                 .immediate(|tx| collect(tx, &run, moved_from, &root))
@@ -364,12 +494,16 @@ mod tests {
         }
 
         fn digest(&mut self, moved_from: Option<&str>) -> String {
-            let missed = self.collect(moved_from).expect("something was missed");
-            missed.settle_old_mail(self.dir.path()).unwrap();
+            let id = self.collect(moved_from).expect("something was missed");
             let left = outbox::undelivered(self.store.conn(), outbox::Scope::Run(&self.run.run_id))
                 .unwrap();
             assert_eq!(left.len(), 1, "only the digest waits: {left:?}");
-            assert_eq!(left[0].id, missed.wake_id);
+            assert_eq!(left[0].id, id);
+            let moved = Run {
+                workspace_id: Some("w2".into()),
+                ..self.run.clone()
+            };
+            settle(self.store.conn(), &moved, &left[0], self.dir.path()).unwrap();
             left[0].text.clone()
         }
     }
@@ -409,7 +543,7 @@ mod tests {
             &format!("[horch] {question}"),
         );
         let text = w.digest(Some("w1"));
-        assert!(text.contains("No orchestrator read 249 notices"), "{text}");
+        assert!(text.contains(": 249 notices of run r1"), "{text}");
         assert!(text.contains("1 QUESTION, 0 BLOCKED, 248 NOTE"), "{text}");
         assert!(text.contains(&question), "{text}");
         assert!(
@@ -423,10 +557,30 @@ mod tests {
         );
         assert_eq!(text.lines().count(), 1 + 1 + NOTES_IN_FULL + 2, "{text}");
         assert!(w.mailbox().pending().unwrap().is_empty());
-        assert_eq!(
-            w.collect(Some("w1")).map(|m| m.old_mail),
-            Some(Some(("w1".into(), vec![])))
-        );
+    }
+
+    #[test]
+    fn rb_f06_a_notice_that_was_read_is_marked_and_one_in_this_mailbox_stays() {
+        let mut w = World::new();
+        let read = w.wake(OutboxEvent::Held, "u1", "[horch] NOTE: read.");
+        let unread = w.wake(OutboxEvent::Held, "u2", "[horch] NOTE: unread.");
+        for (id, text) in [(&read, "read."), (&unread, "unread.")] {
+            keyed(id, || w.mailbox().enqueue("horch", text)).unwrap();
+        }
+        let Some(Kept::Unread(mail)) = w.mailbox().of_key(&read).unwrap() else {
+            panic!("the mail waits")
+        };
+        w.mailbox().ack(&mail).unwrap();
+        assert_eq!(w.collect(None), None, "no mail is missed");
+        let left = |w: &World| {
+            let scope = outbox::Scope::Run(&w.run.run_id);
+            outbox::undelivered(w.store.conn(), scope).unwrap()
+        };
+        let waiting = left(&w);
+        assert_eq!(waiting.len(), 1, "{waiting:?}");
+        assert_eq!(waiting[0].id, unread);
+        let digest = w.digest(Some("w1"));
+        assert!(digest.contains(": 1 notices of run r1"), "{digest}");
     }
 
     #[test]
@@ -481,7 +635,7 @@ mod tests {
             w.wake(*event, subject, &format!("[horch] {text}."));
         }
         let digest = w.digest(None);
-        assert!(digest.contains("read 14 notices"), "{digest}");
+        assert!(digest.contains(": 14 notices of run r1"), "{digest}");
         assert!(digest.contains("3 still hold."), "{digest}");
         for (_, _, text) in &gone {
             assert!(!digest.contains(text), "{text} is stale: {digest}");
@@ -513,6 +667,24 @@ mod tests {
     }
 
     #[test]
+    fn rb_f10_the_list_names_only_the_tasks_that_can_start_now() {
+        let mut w = World::new();
+        w.task("a", "done");
+        w.task("b", "queued");
+        w.wake(
+            OutboxEvent::Startable,
+            "can-start:1",
+            "[horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x2.",
+        );
+        let digest = w.digest(None);
+        assert!(
+            digest.contains("\n- NOTE: Tasks can start: T-2. Spawn: dev x1.\n"),
+            "{digest}"
+        );
+        assert!(!digest.contains("T-1"), "{digest}");
+    }
+
+    #[test]
     fn rb_06_the_mail_of_other_runs_and_of_workers_stays() {
         let mut w = World::new();
         w.sent_unread(OutboxEvent::Held, "u1", "[horch] NOTE: mine.");
@@ -529,7 +701,7 @@ mod tests {
             .unwrap();
         let digest = w.digest(Some("w1"));
         assert!(
-            digest.contains("read 1 notices") && digest.contains("mine."),
+            digest.contains(": 1 notices of run r1") && digest.contains("mine."),
             "{digest}"
         );
         let left: Vec<String> = w
@@ -560,10 +732,10 @@ mod tests {
         w.digest(None);
         w.wake(OutboxEvent::Held, "u2", "[horch] NOTE: T-1 second.");
         let again = w.digest(None);
-        assert!(again.contains("read 2 notices"), "{again}");
+        assert!(again.contains(": 2 notices of run r1"), "{again}");
         assert!(again.contains("- NOTE: T-1 first."), "{again}");
         assert!(again.contains("- NOTE: T-1 second."), "{again}");
-        assert!(!again.contains("- NOTE: No orchestrator"), "{again}");
+        assert_eq!(again.matches("notices of run r1").count(), 1, "{again}");
     }
 
     #[test]

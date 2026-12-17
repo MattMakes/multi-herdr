@@ -655,14 +655,14 @@ fn a_detached_watchdog_does_not_inherit_the_starting_panes_workspace() {
     });
     stop_watchdog(&h, &run.run_id);
     assert!(
-        w[0].contains("for no workspace") && w[0].contains("worker-1"),
+        w[0].contains("the run has no workspace") && w[0].contains("worker-1"),
         "{w:?}"
     );
     assert!(mail_in(&h, "w2").is_empty(), "{:?}", mail_in(&h, "w2"));
 }
 
 #[test]
-fn a_run_made_outside_herdr_warns_and_the_first_pane_plan_records_its_workspace() {
+fn a_run_made_outside_herdr_names_the_claim_and_a_plan_records_no_workspace() {
     let mut h = Harness::new("wd218-run-new").with_git();
     let db = h.root.join("ledger.sqlite3");
     h.set("HORCH_LEDGER_DB", db.to_string_lossy());
@@ -675,9 +675,7 @@ fn a_run_made_outside_herdr_warns_and_the_first_pane_plan_records_its_workspace(
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(
         err.contains("warning: run auth has no workspace")
-            && err.contains(
-                "Wakes go only to an orchestrator that runs a ledger command from its pane"
-            ),
+            && err.contains("Run horch ledger run claim auth in the orchestrator pane"),
         "{err}"
     );
     let workspace = || -> Option<String> {
@@ -692,33 +690,13 @@ fn a_run_made_outside_herdr_warns_and_the_first_pane_plan_records_its_workspace(
             .unwrap()
     };
     assert_eq!(workspace(), None);
-    let o = h
-        .horch(&["ledger", "plan-workers"])
-        .env("HORCH_WORKSPACE_ID", "w2")
-        .env("HERDR_PANE_ID", "p_7")
-        .env("HORCH_ROLE", "sonnet-2")
-        .output()
-        .unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(workspace(), None);
-    let plan = |ws: &str| {
-        h.horch(&["ledger", "plan-workers"])
-            .env("HORCH_WORKSPACE_ID", ws)
+    for role in [None, Some("sonnet-2")] {
+        let mut plan = h.horch(&["ledger", "plan-workers"]);
+        plan.env("HORCH_WORKSPACE_ID", "w1")
             .env("HERDR_PANE_ID", "p_1")
-            .output()
-            .unwrap()
-    };
-    let o = plan("w1");
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let err = String::from_utf8_lossy(&o.stderr);
-    assert_eq!(
-        err.matches("NOTE: run auth had no workspace. It now has workspace w1")
-            .count(),
-        1,
-        "{err}"
-    );
-    assert_eq!(workspace().as_deref(), Some("w1"));
-    let o = plan("w3");
-    assert!(!String::from_utf8_lossy(&o.stderr).contains("NOTE: run auth"));
-    assert_eq!(workspace().as_deref(), Some("w1"));
+            .envs(role.map(|r| ("HORCH_ROLE", r)));
+        let o = plan.output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(workspace(), None, "a read by {role:?} wrote the workspace");
+    }
 }

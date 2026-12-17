@@ -58,8 +58,8 @@ pub fn tell_answer(ctx: &RuntimeContext, role: &str, question: &str, text: &str)
         bail!("only the orchestrator answers a question with --answers; send a QUESTION: or NOTE: line instead");
     }
     match queue_as(ctx, sender, role, text, false, Some(question))? {
-        Some(outgoing) => outgoing.push().map(|_| ()),
-        None => Ok(()),
+        Queueing::New(outgoing) => outgoing.push().map(|_| ()),
+        Queueing::Earlier(_) => Ok(()),
     }
 }
 
@@ -78,19 +78,23 @@ pub fn tell_as(
         .then(|| delivery::start_push_budget(delivery::done_push_budget(&ctx.settings.faults)))
         .flatten();
     match queue_as(ctx, sender, role, text, false, None)? {
-        Some(outgoing) => outgoing.push(),
-        None => Ok(ReportStatus::Delivered),
+        Queueing::New(outgoing) => outgoing.push(),
+        Queueing::Earlier(status) => Ok(status),
     }
 }
 
-pub fn queue_for_orchestrator(ctx: &RuntimeContext, text: &str) -> Result<()> {
+pub fn queue_for_orchestrator(ctx: &RuntimeContext, text: &str) -> Result<ReportStatus> {
     let sender = Some(HORCH.to_string());
-    if let Some(line) = queue_as(ctx, sender, "orchestrator", text, false, None)? {
-        if line.courier_after {
-            super::mail::start_courier(ctx, line.mailbox.workspace_id())?;
-        }
+    let line = match queue_as(ctx, sender, "orchestrator", text, false, None)? {
+        Queueing::New(line) => line,
+        Queueing::Earlier(status) => return Ok(status),
+    };
+    if line.courier_after {
+        super::mail::start_courier(ctx, line.mailbox.workspace_id())?;
     }
-    Ok(())
+    Ok(ReportStatus::Queued(
+        "the courier types it when the pane is idle".into(),
+    ))
 }
 
 const HORCH: &str = "horch";
@@ -117,6 +121,19 @@ struct Outgoing<'a> {
     answers: Option<String>,
 }
 
+enum Queueing<'a> {
+    New(Box<Outgoing<'a>>),
+    Earlier(ReportStatus),
+}
+
+fn earlier(ctx: &RuntimeContext, workspace: &str, role: &str, id: &Id) -> ReportStatus {
+    if Mail::for_role(&ctx.paths.state_root, workspace, role).is_unread(id) {
+        ReportStatus::Queued("it is in the mailbox already, and not acknowledged".into())
+    } else {
+        ReportStatus::Delivered
+    }
+}
+
 fn queue_as<'a>(
     ctx: &'a RuntimeContext,
     sender: Option<String>,
@@ -124,7 +141,7 @@ fn queue_as<'a>(
     text: &str,
     take_back: bool,
     answers: Option<&str>,
-) -> Result<Option<Outgoing<'a>>> {
+) -> Result<Queueing<'a>> {
     let mailbox = Mailbox::resolve_in(&PaneHost::of(ctx).until(delivery::push_deadline()), ctx)
         .context("horch tell must run inside a herdr pane, or with HORCH_WORKSPACE_ID set")?;
     let herdr =
@@ -167,7 +184,8 @@ fn queue_as<'a>(
             Courier::pick(courier_now, take_back),
         )?;
         if enqueued.already_published {
-            return Ok(None);
+            let status = earlier(ctx, mailbox.workspace_id(), role, &enqueued.id);
+            return Ok(Queueing::Earlier(status));
         }
         let id = enqueued.id;
         line = message::with_mail_id(&line, from, &id.short());
@@ -179,7 +197,7 @@ fn queue_as<'a>(
             );
         }
     }
-    Ok(Some(Outgoing {
+    Ok(Queueing::New(Box::new(Outgoing {
         ctx,
         herdr,
         mailbox,
@@ -191,7 +209,7 @@ fn queue_as<'a>(
         queued,
         courier_after: durable && !courier_now,
         answers: question.map(|q| q.id.as_str().to_string()),
-    }))
+    })))
 }
 
 fn open_question(
@@ -1125,7 +1143,11 @@ impl DoneSteps for CliDone<'_> {
 
     fn queue_report(&self, line: &str) -> Result<()> {
         let sender = self.ctx.worker.as_ref().and_then(|w| w.role.clone());
-        *self.outgoing.borrow_mut() = queue_as(self.ctx, sender, "orchestrator", line, true, None)?;
+        *self.outgoing.borrow_mut() =
+            match queue_as(self.ctx, sender, "orchestrator", line, true, None)? {
+                Queueing::New(outgoing) => Some(*outgoing),
+                Queueing::Earlier(_) => None,
+            };
         Ok(())
     }
 
@@ -1214,12 +1236,13 @@ fn claim_line(
 }
 
 pub fn register(ctx: &mut RuntimeContext, role: &str) -> Result<()> {
-    let (mailbox, pane_id, _lock) = super::recipes::register_pane(
+    let (mailbox, pane_id, lock) = super::recipes::register_pane(
         ctx,
         role,
         &super::recipes::PaneIdentity::default(),
         role == "orchestrator",
     )?;
+    drop(lock);
     println!(
         "registered {role} as {pane_id} in {}",
         mailbox.dir().display()

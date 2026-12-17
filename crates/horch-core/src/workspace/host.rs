@@ -246,7 +246,7 @@ impl PaneHost {
 
     pub fn pane_ended(&self, pane: &str) -> bool {
         match &self.inner {
-            Inner::Herdr(_) => false,
+            Inner::Herdr(h) => h.pane_ended(pane),
             Inner::Hc(h) => h.pane_ended(pane),
         }
     }

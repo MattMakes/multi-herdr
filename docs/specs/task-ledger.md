@@ -148,22 +148,33 @@ orchestrator row. A run moves to another workspace only when its orchestrator
 is gone ([ADR 0230](../adr/0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md)).
 There are 3 ways to claim:
 
-1. A launch takes the active run of its own workspace, else the run of the
-   session that it resumes, else the only active run that is not a solo run.
-   When more than 1 is left it takes none, and prints each run whose
-   orchestrator is gone with the claim command.
+1. A launch takes the active run of its own workspace that is not a solo run,
+   else the run of the session that it resumes, else the only active run that
+   is not a solo run. When more than 1 is left it takes none, and prints each
+   run whose orchestrator is gone with the claim command. It refuses when a run
+   of its workspace, solo or not, has an orchestrator in another pane that is
+   live or cannot be judged.
 2. `horch ledger run claim <slug>` in an orchestrator pane. It refuses with the
-   reason when the orchestrator of the run is live or cannot be judged.
+   evidence when the orchestrator of the run is live or cannot be judged. When
+   it cannot be judged, the operator can say that it is gone with
+   `--operator-says-gone`. The flag never takes a run from a live orchestrator.
 3. A ledger command or `horch spawn` that changes a run, in an orchestrator
-   pane, claims the run when its orchestrator is gone, and prints 1 line. A
-   read never claims. A worker pane never claims.
+   pane, claims the run when its orchestrator is gone, and prints 1 line. These
+   claim: `add`, `add-map`, `task`, `fallback`, `cancel`, `unblock`, `hold`,
+   `requeue`, `set-check`, `refresh`, `waive`, `stop`, `reap`, `reopen`,
+   `run close`, `run gate` and `worker new`. A read never claims and never
+   writes a workspace. A worker pane never claims.
 
-After a claim the new orchestrator gets 1 digest of what nobody read: the
-undelivered outbox rows of the run, and the unread ledger notices of the run in
-the old mailbox. The digest has the counts, each question and block that still
-holds in full, the 5 newest other notices that still hold, and the command
-`horch ledger run notices <slug> --since <time>` that lists all of them. Mail
-of workers and of other runs stays where it is.
+After a claim the new orchestrator gets 1 digest: the undelivered outbox rows
+of the run, the unread ledger notices of the run in the old mailbox, and the
+ledger questions that were read there and are still open. The digest has the
+counts, each question and block that still holds in full, the 5 newest other
+notices that still hold, and the command
+`horch ledger run notices <slug> --since <time>` that lists all of them. Each
+question with a closing command is also an open question in the new mailbox, and
+its record in the old one is removed. The list of tasks that can start is the
+list at the time of the claim. Mail of workers and of other runs stays where it
+is.
 
 The thresholds sit on the run, not in code, so every verdict in `checks`
 can be explained from the row it was made with.
@@ -450,8 +461,10 @@ CREATE INDEX session_records_by_slug ON session_records(slug);
   `delivered_at`. `event` is `startable`, `settled`, `reaped`, `held`,
   `cancelled`, `reviews-in`, `no-task`, `unclaimed-spawn`,
   `orchestrator-respawned` or `question`. The key dedups a wake. Every
-  watchdog pass (30 s) moves undelivered rows into durable mail and sets
-  `delivered_at`; a failed send leaves the row undelivered.
+  watchdog pass (30 s) moves undelivered rows into durable mail. A row gets
+  `delivered_at` when its mail is in the mailbox of a live orchestrator or was
+  acknowledged. A row that a digest replaced gets the mark of that digest, a
+  time with nanoseconds. A failed send leaves the row undelivered.
 
 ## 5. How the fields are used: the flows
 
@@ -1044,7 +1057,7 @@ All under `horch ledger`. `--json` on every read command.
 | `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6) |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
-| `run claim <slug>` | orchestrator | take a run whose orchestrator is gone (4.2) |
+| `run claim <slug> [--operator-says-gone]` | orchestrator | take a run whose orchestrator is gone (4.2); the flag is for a run that horch cannot judge, after the operator says that its orchestrator is gone |
 | `run notices [<slug>] [--since <time>]` | anyone | every notice that the run wrote for its orchestrator, oldest first |
 | `unblock <task> --from <task>` | orchestrator | drop 1 dependency (added after v0.3.0) |
 | `requeue <task> "<reason>"` | orchestrator | queue a held or cancelled task again; releases every kind of hold (5.7) |
@@ -1122,8 +1135,10 @@ assignment. `horch fleet stop` records a deliberate orchestrator stop.
   - the run turning settled, so it runs the gate, and closes the run after
     the operator merges the PR.
 - Every wake is an `outbox` row (4.13). The watchdog drains it every 30 s.
-  A row of a run whose orchestrator is gone is not sent. It stays in the
-  outbox with 1 event that says so, until an orchestrator claims the run.
+  A row of a run whose orchestrator is gone, or that has no workspace, is not
+  sent. It stays in the outbox with 1 event that says so, until an
+  orchestrator claims the run. When horch cannot judge the orchestrator, the
+  row is mailed and pushed 1 time and waits until the mail is acknowledged.
 - When the orchestrator's agent PID is gone in an active run, the
   watchdog respawns it through `horch fleet`: at most 1 respawn in 10 min
   and 3 in a run, 1 orchestrator per workspace (a lock), never after a

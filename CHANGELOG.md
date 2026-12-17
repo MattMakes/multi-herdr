@@ -12,8 +12,17 @@
   from an orchestrator pane. A run never leaves a live orchestrator, and a
   reused PID after a reboot does not count as alive. Before, such a run stayed
   with the old workspace and its notices went to a mailbox that nobody read.
+- A run whose orchestrator horch cannot judge, for example after a change of
+  the host name, stays where it is. The operator takes it with
+  `horch ledger run claim <slug> --operator-says-gone`.
+- A launch refuses when a run of its workspace has an orchestrator in another
+  pane that still runs.
+- `horch ledger status` and `horch ledger plan-workers` no longer give a run
+  a workspace. A run made outside a pane gets one with
+  `horch ledger run claim <slug>`, and its notices wait until then.
 - A notice for a run whose orchestrator is gone stays in the outbox. The next
-  orchestrator gets 1 digest with the open questions and blocks in full.
+  orchestrator gets 1 digest with the open questions and blocks in full, and
+  each question stays open in its inbox until it is answered.
   `horch ledger run notices` lists every notice, and `horch ledger status`
   says when the orchestrator is gone or in another workspace.
 - The watchdog respawns an orchestrator on the backend that it ran on. Before,

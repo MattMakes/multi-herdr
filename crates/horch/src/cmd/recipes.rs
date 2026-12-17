@@ -18,6 +18,7 @@ use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::skills::{harness_support, SkillResolution};
 use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator::{self, Respawn};
+use horch_core::taskledger::presence::Lock;
 use horch_core::taskledger::workers;
 use horch_core::telemetry::invocations::{
     Invocation, InvocationMode, InvocationOutcome, InvokedBy,
@@ -1088,7 +1089,12 @@ pub(super) fn register_pane(
     identity: &PaneIdentity,
     fleet: bool,
 ) -> Result<(Mailbox, String, Option<horch_core::fsx::DirLockGuard>)> {
-    register_pane_then(ctx, role, identity, fleet, |_, _, _| Ok(()))
+    register_pane_then(ctx, role, identity, fleet, |ctx, workspace, pane| {
+        if fleet {
+            taskledger_claim::refuse_beside_a_live_one(ctx, workspace, pane)?;
+        }
+        Ok(())
+    })
 }
 
 fn register_fleet_pane(
@@ -1212,9 +1218,14 @@ fn hold_orchestrator_lock(
     match orchestrator::lock(&dir, workspace)? {
         Some(guard) => Ok(guard),
         None => {
-            let pid = orchestrator::holder(&dir, workspace)
-                .map(|h| format!(" (PID {})", h.pid))
-                .unwrap_or_default();
+            let pid = match orchestrator::lock_owner(&dir, workspace) {
+                Lock::Held(h) => format!(" (PID {})", h.pid),
+                Lock::Unclear(why) | Lock::Foreign(why) => anyhow::bail!(
+                    "horch cannot tell whether an orchestrator runs in workspace {workspace} \
+                     ({why}); 1 workspace has 1 orchestrator. Start this one in another workspace"
+                ),
+                Lock::Free | Lock::Ended(_) => String::new(),
+            };
             anyhow::bail!(
                 "an orchestrator already runs in workspace {workspace}{pid}; \
                  1 workspace has 1 orchestrator"
@@ -2291,10 +2302,10 @@ mod tests {
         assert!(lock.is_some());
         let w2 = Mailbox::under(&ctx.paths.state_root, "w2");
         assert_eq!(w2.pane_for("orchestrator").as_deref(), Some("p2"));
-        assert_eq!(
-            orchestrator::holder(&lock_dir, "w2").map(|h| h.pid),
-            Some(std::process::id())
-        );
+        let Lock::Held(holder) = orchestrator::lock_owner(&lock_dir, "w2") else {
+            panic!("the launch holds the lock of its workspace")
+        };
+        assert_eq!(holder.pid, std::process::id());
         assert_eq!(w1.pane_for("orchestrator").as_deref(), Some("p1"));
         assert_eq!(
             horch_core::taskledger::runs::get(store.conn(), &run.run_id).unwrap(),
@@ -2327,7 +2338,7 @@ mod tests {
         let w2 = Mailbox::under(&ctx.paths.state_root, "w2");
         assert_eq!(w2.pane_for("orchestrator"), None);
         assert!(!w2.dir().join("orchestrator.id").exists());
-        assert_eq!(orchestrator::holder(&lock_dir, "w2"), None);
+        assert_eq!(orchestrator::lock_owner(&lock_dir, "w2"), Lock::Free);
         assert_eq!(w1.pane_for("orchestrator").as_deref(), Some("p1"));
         assert_eq!(
             horch_core::taskledger::runs::get(store.conn(), &run.run_id).unwrap(),

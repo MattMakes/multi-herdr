@@ -5,7 +5,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 
-use super::catch_up::{self, Missed};
+use super::catch_up;
 use super::model::{Actor, EventKind, OutboxEvent, RunStatus, WorkerKind, WorkerStatus};
 use super::outbox::{self, Wake};
 use super::presence::{self, Evidence, Lock, Presence};
@@ -236,13 +236,14 @@ pub fn no_run_line(
 pub enum By {
     Launch,
     Command,
+    Operator,
 }
 
 impl By {
     fn words(self) -> &'static str {
         match self {
             By::Launch => "An orchestrator launch",
-            By::Command => "An orchestrator command",
+            By::Command | By::Operator => "An orchestrator command",
         }
     }
 }
@@ -271,14 +272,14 @@ pub enum Claimed {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Claim {
     pub claimed: Claimed,
-    pub missed: Option<Missed>,
+    pub digest: Option<String>,
 }
 
 impl Claim {
     fn refused(claimed: Claimed) -> Result<Claim> {
         Ok(Claim {
             claimed,
-            missed: None,
+            digest: None,
         })
     }
 }
@@ -296,15 +297,21 @@ pub fn claim_on(
     let workspace = seat.workspace;
     let moves = run.workspace_id.as_deref() != Some(workspace);
     let mut changes = Vec::new();
-    if moves || seat.by == By::Command {
-        match presence::of(tx, &run, evidence)? {
-            Presence::Gone(why) if !moves => {
-                changes.push(format!("the recorded orchestrator is gone ({why})"));
-            }
-            Presence::Gone(_) => {}
-            _ if !moves => return Claim::refused(Claimed::Unchanged),
-            held => return Claim::refused(not_free(&run, held)),
+    match owner(tx, &run, seat, moves, evidence)? {
+        None => {}
+        Some(Presence::Gone(why)) if !moves => {
+            changes.push(format!("the recorded orchestrator is gone ({why})"));
         }
+        Some(Presence::Gone(_)) => {}
+        Some(Presence::Unknown(why)) if seat.by == By::Operator => {
+            changes.push(format!(
+                "the operator says that the recorded orchestrator is gone (horch cannot tell: {why})"
+            ));
+        }
+        Some(_) if !moves && seat.by != By::Launch => {
+            return Claim::refused(Claimed::Unchanged);
+        }
+        Some(held) => return Claim::refused(not_free(&run, held)),
     }
     if moves {
         refuse_a_taken_workspace(tx, &run, workspace)?;
@@ -326,11 +333,11 @@ pub fn claim_on(
     };
     let orch = live_orchestrator(tx, &run, seat, holder)?;
     let moved_from = run.workspace_id.as_deref().filter(|_| moves);
-    let missed = catch_up::collect(tx, &run, moved_from, seat.state_root)?;
+    let digest = catch_up::collect(tx, &run, moved_from, seat.state_root)?;
     if changes.is_empty() {
         return Ok(Claim {
             claimed: Claimed::Unchanged,
-            missed,
+            digest,
         });
     }
     let text = format!(
@@ -352,8 +359,21 @@ pub fn claim_on(
     )?;
     Ok(Claim {
         claimed: Claimed::Changed(text),
-        missed,
+        digest,
     })
+}
+
+fn owner(
+    conn: &Connection,
+    run: &runs::Run,
+    seat: &Seat,
+    moves: bool,
+    evidence: &dyn Evidence,
+) -> Result<Option<Presence>> {
+    if !moves && seat.by == By::Launch {
+        return Ok(presence::rival(conn, run, seat.pane, evidence)?.map(|r| r.held));
+    }
+    presence::of(conn, run, evidence).map(Some)
 }
 
 fn not_free(run: &runs::Run, held: Presence) -> Claimed {
@@ -369,8 +389,8 @@ fn not_free(run: &runs::Run, held: Presence) -> Claimed {
         },
         Presence::Unknown(why) | Presence::Gone(why) => Claimed::Unjudged(format!(
             "Run {slug} stays in workspace {workspace}: horch cannot tell whether its \
-             orchestrator runs ({why}). If it ended, close workspace {workspace} and run \
-             horch ledger run claim {slug}.",
+             orchestrator runs ({why}). Ask the operator whether it is gone. Only after the \
+             operator says so, run horch ledger run claim {slug} --operator-says-gone.",
             slug = run.slug
         )),
     }
@@ -494,17 +514,13 @@ fn owner_file(dir: &Path, workspace: &str) -> PathBuf {
         .join("owner")
 }
 
-fn owner_of(bytes: &[u8]) -> Option<Holder> {
+fn owner_of(bytes: &[u8]) -> Option<(Holder, String)> {
     let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    Some(Holder {
+    let holder = Holder {
         pid: u32::try_from(v["pid"].as_u64()?).ok()?,
         started: v["started"].as_u64(),
-    })
-}
-
-pub fn holder(dir: &Path, workspace: &str) -> Option<Holder> {
-    let h = owner_of(&std::fs::read(owner_file(dir, workspace)).ok()?)?;
-    crate::procid::alive(h.pid, h.started).then_some(h)
+    };
+    Some((holder, v["host"].as_str().unwrap_or_default().to_string()))
 }
 
 pub fn lock_owner(dir: &Path, workspace: &str) -> Lock {
@@ -515,9 +531,15 @@ pub fn lock_owner(dir: &Path, workspace: &str) -> Lock {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Lock::Free,
         Err(_) => return unclear("horch cannot read"),
     };
-    let Some(h) = owner_of(&bytes) else {
+    let Some((h, host)) = owner_of(&bytes) else {
         return unclear("no process is named in");
     };
+    if crate::fsx::is_another_host(&host) {
+        return Lock::Foreign(format!(
+            "PID {} on the host {host} holds its lock, and horch cannot check that host",
+            h.pid
+        ));
+    }
     match crate::procid::identity(h.pid, h.started) {
         Identity::Same => Lock::Held(h),
         Identity::Gone => Lock::Ended(h.pid),
@@ -526,7 +548,7 @@ pub fn lock_owner(dir: &Path, workspace: &str) -> Lock {
 }
 
 pub trait Probe {
-    fn holder(&self, workspace: &str) -> Option<Holder>;
+    fn lock(&self, workspace: &str) -> Lock;
     fn alive(&self, pid: u32, started: Option<u64>) -> bool;
     fn workspace_open(&self, workspace: &str) -> Option<bool>;
 }
@@ -537,8 +559,8 @@ pub struct Os<'a> {
 }
 
 impl Probe for Os<'_> {
-    fn holder(&self, workspace: &str) -> Option<Holder> {
-        holder(self.lock_dir, workspace)
+    fn lock(&self, workspace: &str) -> Lock {
+        lock_owner(self.lock_dir, workspace)
     }
 
     fn alive(&self, pid: u32, started: Option<u64>) -> bool {
@@ -620,18 +642,23 @@ pub fn check(
     if !status.is_live() {
         return nothing();
     }
-    if let Some(h) = probe.holder(&workspace) {
-        return register(tx, &orch, h, now);
+    let recorded_lives = orch
+        .agent_pid
+        .is_some_and(|pid| probe.alive(pid as u32, orch.agent_started.map(|s| s as u64)));
+    match probe.lock(&workspace) {
+        Lock::Held(h) if recorded_lives && orch.agent_pid != Some(h.pid.into()) => {
+            return nothing()
+        }
+        Lock::Held(h) => return register(tx, &orch, h, now),
+        Lock::Unclear(_) | Lock::Foreign(_) => return nothing(),
+        Lock::Free | Lock::Ended(_) => {}
     }
     if status == WorkerStatus::Spawning {
         return pending(tx, &run, &orch, &workspace, now, probe);
     }
-    let Some(pid) = orch.agent_pid else {
+    let Some(pid) = orch.agent_pid.filter(|_| !recorded_lives) else {
         return nothing();
     };
-    if probe.alive(pid as u32, orch.agent_started.map(|s| s as u64)) {
-        return nothing();
-    }
     match probe.workspace_open(&workspace) {
         None => nothing(),
         Some(false) => end_without_respawn(
@@ -985,8 +1012,8 @@ mod tests {
     }
 
     impl Probe for Fake {
-        fn holder(&self, _: &str) -> Option<Holder> {
-            self.holder.get()
+        fn lock(&self, workspace: &str) -> Lock {
+            Evidence::lock(self, workspace)
         }
         fn alive(&self, _: u32, _: Option<u64>) -> bool {
             self.alive.get()
@@ -1580,7 +1607,7 @@ mod tests {
                     .immediate(|tx| claim_on(tx, &run_id, &seat("w2", by), &live))
                     .unwrap();
                 assert!(matches!(out.claimed, Claimed::Skipped { .. }), "{out:?}");
-                assert_eq!(out.missed, None);
+                assert_eq!(out.digest, None);
             }
         }
         let torn = Facts::new().with("w1", Lock::Unclear("torn".into()));
@@ -1637,35 +1664,73 @@ mod tests {
 
     #[test]
     fn rb_04_of_2_claims_at_once_1_wins() {
-        for _ in 0..20 {
-            let (dir, store, run_id) = world();
-            drop(store);
-            let db = dir.path().join("ledger.sqlite3");
-            let locks = lock_dir(&db);
-            let start = std::sync::Barrier::new(2);
-            let outcomes: Vec<Claimed> = std::thread::scope(|s| {
-                let racers = ["w2", "w3"].map(|ws| {
-                    let (db, locks, start, run_id) = (&db, &locks, &start, &run_id);
-                    s.spawn(move || {
-                        let held = lock(locks, ws).unwrap().unwrap();
-                        let mut store = Store::open(db).unwrap();
-                        let os = presence::Os {
-                            lock_dir: locks,
-                            pane_open: &|_| None,
-                        };
-                        start.wait();
-                        let out = command_in(&mut store, run_id, ws, &os);
-                        start.wait();
-                        drop(held);
-                        out
-                    })
-                });
-                racers.map(|r| r.join().unwrap()).into()
+        let (dir, store, run_id) = world();
+        drop(store);
+        let db = dir.path().join("ledger.sqlite3");
+        let locks = lock_dir(&db);
+        let meeting = Meeting::default();
+        let outcomes: Vec<Result<Claimed>> = std::thread::scope(|s| {
+            let racers = ["w2", "w3"].map(|ws| {
+                let (db, locks, meeting, run_id) = (&db, &locks, &meeting, &run_id);
+                s.spawn(move || {
+                    let _held = lock(locks, ws).unwrap().unwrap();
+                    let mut store = Store::open(db).unwrap();
+                    meeting.all_ready.wait();
+                    let judge = JudgesTogether { locks, meeting };
+                    let out = claim_in(&mut store, run_id, ws, &judge);
+                    meeting.all_ready.wait();
+                    out
+                })
             });
-            let won = |c: &&Claimed| matches!(c, Claimed::Changed(_));
-            let lost = |c: &&Claimed| matches!(c, Claimed::Skipped { .. });
-            assert_eq!(outcomes.iter().filter(won).count(), 1, "{outcomes:?}");
-            assert_eq!(outcomes.iter().filter(lost).count(), 1, "{outcomes:?}");
+            racers.map(|r| r.join().unwrap()).into()
+        });
+        let won = |c: &&Result<Claimed>| matches!(c, Ok(Claimed::Changed(_)));
+        let lost = |c: &&Result<Claimed>| matches!(c, Ok(Claimed::Skipped { .. }));
+        assert_eq!(outcomes.iter().filter(won).count(), 1, "{outcomes:?}");
+        assert_eq!(outcomes.iter().filter(lost).count(), 1, "{outcomes:?}");
+    }
+
+    struct Meeting {
+        all_ready: std::sync::Barrier,
+        judges: std::sync::Mutex<usize>,
+        second_came: std::sync::Condvar,
+    }
+
+    impl Default for Meeting {
+        fn default() -> Meeting {
+            Meeting {
+                all_ready: std::sync::Barrier::new(2),
+                judges: std::sync::Mutex::new(0),
+                second_came: std::sync::Condvar::new(),
+            }
+        }
+    }
+
+    struct JudgesTogether<'a> {
+        locks: &'a Path,
+        meeting: &'a Meeting,
+    }
+
+    impl Evidence for JudgesTogether<'_> {
+        fn lock(&self, workspace: &str) -> Lock {
+            if workspace == "w1" {
+                let mut judges = self.meeting.judges.lock().unwrap();
+                *judges += 1;
+                self.meeting.second_came.notify_all();
+                let a_second = std::time::Duration::from_secs(1);
+                let both =
+                    self.meeting
+                        .second_came
+                        .wait_timeout_while(judges, a_second, |judges| *judges < 2);
+                drop(both);
+            }
+            lock_owner(self.locks, workspace)
+        }
+        fn process(&self, pid: u32, started: Option<u64>) -> Identity {
+            crate::procid::identity(pid, started)
+        }
+        fn pane_open(&self, _: &Worker) -> Option<bool> {
+            None
         }
     }
 
@@ -1674,14 +1739,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(lock_owner(dir.path(), "w1"), Lock::Free);
         let held = lock(dir.path(), "w1").unwrap().unwrap();
-        let me = holder(dir.path(), "w1").unwrap();
-        assert_eq!(lock_owner(dir.path(), "w1"), Lock::Held(me));
+        let Lock::Held(me) = lock_owner(dir.path(), "w1") else {
+            panic!("this process holds it")
+        };
         let owner = owner_file(dir.path(), "w1");
         let write = |text: String| std::fs::write(&owner, text).unwrap();
         write(format!("{{\"pid\":{},\"started\":1}}", me.pid));
         assert_eq!(lock_owner(dir.path(), "w1"), Lock::Ended(me.pid));
         write(format!("{{\"pid\":{}}}", me.pid));
         assert!(matches!(lock_owner(dir.path(), "w1"), Lock::Unclear(_)));
+        write(format!(
+            "{{\"pid\":{},\"started\":1,\"host\":\"other-mac\"}}",
+            me.pid
+        ));
+        let Lock::Foreign(why) = lock_owner(dir.path(), "w1") else {
+            panic!("a PID of another host says nothing here")
+        };
+        assert!(why.contains("other-mac"), "{why}");
         for torn in ["", "{", "[]", "{\"pid\":-1}", "{\"pid\":99999999999}"] {
             write(torn.into());
             assert!(
@@ -1870,7 +1944,9 @@ mod tests {
         let held = lock(dir.path(), "w1")
             .unwrap()
             .expect("the first launcher locks");
-        let me = holder(dir.path(), "w1").expect("this process holds it");
+        let Lock::Held(me) = lock_owner(dir.path(), "w1") else {
+            panic!("this process holds it")
+        };
         assert_eq!(me.pid, std::process::id());
         assert!(
             lock(dir.path(), "w1").unwrap().is_none(),
@@ -1881,7 +1957,7 @@ mod tests {
             "another workspace has its own"
         );
         drop(held);
-        assert!(holder(dir.path(), "w1").is_none());
+        assert_eq!(lock_owner(dir.path(), "w1"), Lock::Free);
         assert!(
             lock(dir.path(), "w1").unwrap().is_some(),
             "free after the holder ends"
