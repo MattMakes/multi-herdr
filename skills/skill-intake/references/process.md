@@ -41,7 +41,8 @@ Several skills in 1 task: each writer and reviewer brief takes `--skill S`
 and `--spec <spec id>` for each spec of S. The brief names each spec id, and
 its read list holds only those files of `K/handoff/`. The writer writes
 `K/reports/S.json` and the reviewer `K/reviews/S.json`. The domain snapshot
-and the plain guard allow that 1 file of the run, not the folder. With 2 or
+and the plain guard allow that 1 file of the run, not the folder, and only
+`K/out/S/` of `K/out/`. `K/persona.md` stays open to every writer. With 2 or
 more skills handed off, a writer brief without `--spec` exits 2 and lists
 the spec ids. `intake verify` reads every per-skill file; when there is
 none, it reads `K/report.json` and `K/review.json`. Each `K/reports/S.json`
@@ -50,6 +51,17 @@ folder, when no report claims a spec or a folder, and when a report has no
 review of the same name or the reverse. A review verdict counts only for the
 specs that the report of the same skill claims, so a declared capability is
 accepted only in the folder of its own spec.
+
+GATE 2 judges only what a reviewer run judged (check `review-binding`). The
+`end` line of a done reviewer run in `C/roles.jsonl` holds a `review`
+record: its review file, a sha256 per skill it judged (over the sorted
+files of `K/out/S/` and the review file, after its own edits) and the
+sha256 of `K/persona.md` (null without one). A run with `--spec` judges S, a
+run without it every folder of `K/out/`. GATE 2 recomputes each hash and
+fails on `S: changed after its review`, `S: no reviewer run recorded a hash`
+or `S: no review covers it`. Only an `end` line that closes a reviewer
+`start` line counts. `K/persona.md` is bound to the last done reviewer run
+and fails with `K/persona.md: changed after the last review`.
 
 GATE 2 also checks `K/persona.md` when it exists. A task has 1 persona with
 1 teammate body: each writer merges its skill into it. GATE 2 fails on an

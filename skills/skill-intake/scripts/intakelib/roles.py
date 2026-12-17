@@ -13,7 +13,9 @@ task's paths, the controller's role name (HORCH_ROLE), and an optional unit
 id or skill name that must be a plain name, and the handed-off spec ids of
 a writer or reviewer (`--spec`). A run with spec ids reads only those spec
 files and writes K/reports/<skill>.json or K/reviews/<skill>.json; the
-domain snapshot and the guard allow that 1 file, not the folder. With 2 or
+domain snapshot and the guard allow that 1 file, not the folder, and only
+K/out/<skill>/ of K/out/. The end line of a done reviewer run holds its
+review binding (binding.py). With 2 or
 more skills handed off, a writer brief needs `--spec`. A writer fix brief (`fix`) adds a
 fixed section that names K/fixes.json, the fix list that `intake verify` wrote.
 """
@@ -28,7 +30,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import domain, evidence, guard, scan, schema, verify
+from . import binding, domain, evidence, guard, scan, schema, verify
 from . import task as tasklib
 from .task import Task, TaskError, is_within, now, read_json, resolve, write_json
 from .verify import REPORTS
@@ -371,6 +373,17 @@ def _brief_scope(brief_path: Path) -> dict:
             "specs": [ln[len("- Spec: "):] for ln in header if ln.startswith("- Spec: ")]}
 
 
+def scoped_skill(w: dict) -> str | None:
+    """The output skill of a writer or reviewer run with --spec, the only K/out folder it may write."""
+    return w.get("skill") if w["role"] in REPORTS and w.get("specs") else None
+
+
+def run_out(t: Task, w: dict) -> list[Path] | None:
+    """The K/out folders that run `w` may write; None means all of K/out."""
+    skill = scoped_skill(w)
+    return [t.k / "out" / skill] if skill else None
+
+
 def run_writes(t: Task, w: dict) -> list[Path]:
     """The per-skill report file that 1 writer or reviewer run may write, if any."""
     if w["role"] not in REPORTS or not w.get("specs"):
@@ -476,7 +489,7 @@ def subagent_prompt(role: str, brief_path: str) -> str:
     _require_idle(t)
     start = _start(t, b, {"role": role, "worker": "subagent", "mode": "plain", "attempt": 1,
                           "snapshot": _snapshot(t, b)})
-    guard.set_role(t, role, run_writes(t, start))
+    guard.set_role(t, role, run_writes(t, start), run_out(t, start))
     text = role_file.read_text(encoding="utf-8").rstrip("\n")
     return f"{text}\n\nYour brief is `{b}`. Read it and do only what it says.\n{_listing(b)}"
 
@@ -612,12 +625,13 @@ def role_result(status_path: str) -> dict:
 
 def _checked(t: Task, w: dict, path: Path) -> tuple[dict | None, list[str]]:
     """Compare the domain snapshot, release the plain guard, check the status file, record the end."""
-    incident = _compare(t, w)
+    after = domain.take(t)
+    incident = _compare(t, w, after)
     if w["mode"] == "plain":
         guard.clear_role()
     doc, problems = _result_problems(t, w, path)
     problems += _incident_problems(incident)
-    _end(t, w, problems, doc, incident)
+    _end(t, w, problems, doc, incident, after)
     return doc, problems
 
 
@@ -625,11 +639,22 @@ def _incident_problems(incident: dict | None) -> list[str]:
     return [f"domain incident {incident['incident_id']}: {incident['notes']}"] if incident else []
 
 
-def _end(t: Task, w: dict, problems: list[str], doc, incident: dict | None) -> None:
-    """Record the end of run `w`: done for a problem-free ok status file, else error."""
+def _end(t: Task, w: dict, problems: list[str], doc, incident: dict | None, after: dict) -> None:
+    """Record the end of run `w`: done for a problem-free ok status file, else error.
+    A done reviewer run also records the review binding of what it judged."""
     state = "error" if problems or doc.get("status") != "ok" else "done"
-    _append(t, {"kind": "end", "id": w["id"], "state": state, "at": now(),
-                "incident": incident["incident_id"] if incident else None})
+    line = {"kind": "end", "id": w["id"], "state": state, "at": now(),
+            "incident": incident["incident_id"] if incident else None}
+    _append(t, {**line, **_review_binding(t, w, after)} if state == "done" else line)
+
+
+def _review_binding(t: Task, w: dict, after: dict) -> dict:
+    """The binding record of a reviewer run (binding.py); {} for any other role."""
+    if w["role"] != "reviewer":
+        return {}
+    skill = scoped_skill(w)
+    skills = [skill] if skill else verify.out_skills(t.k / "out")
+    return binding.record(t, after, skills, report_path(t, "reviewer", w.get("skill"), tuple(w.get("specs") or ())))
 
 
 def _outcome(w: dict, doc: dict) -> dict:
@@ -649,10 +674,12 @@ def _running(t: Task, path: Path) -> dict:
     return match[-1]
 
 
-def _compare(t: Task, w: dict) -> dict | None:
-    """The domain snapshot check of 1 run: its role's write set plus its own report file."""
+def _compare(t: Task, w: dict, after: dict) -> dict | None:
+    """The domain snapshot check of 1 run: its role's write set, narrowed to K/out/<skill>
+    for a run with --spec, plus its own report file."""
     run = tuple("K/" + str(p.relative_to(t.k)) for p in run_writes(t, w))
-    return domain.compare(t, w["role"], read_json(Path(w["snapshot"])), domain.take(t), run)
+    skill = scoped_skill(w)
+    return domain.compare(t, w["role"], read_json(Path(w["snapshot"])), after, run, (skill,) if skill else None)
 
 
 def _result_problems(t: Task, w: dict, path: Path) -> tuple[dict | None, list[str]]:
@@ -661,7 +688,7 @@ def _result_problems(t: Task, w: dict, path: Path) -> tuple[dict | None, list[st
         doc = read_json(path)
     except (OSError, ValueError) as e:
         return None, [f"unreadable status file: {evidence.escape(str(e))}"]
-    problems = _schema_problems(doc, w, _io(t, w["role"], None)[1] + run_writes(t, w), path)
+    problems = _schema_problems(doc, w, _io(t, w["role"], scoped_skill(w))[1] + run_writes(t, w), path)
     return doc, problems + _review_argv(t, w, doc)
 
 

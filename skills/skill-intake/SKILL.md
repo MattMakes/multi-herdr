@@ -72,8 +72,10 @@ run (acquire, discover, scan, triage) -> auditor -> triage = GATE 1
    give each writer and reviewer `--spec <spec id>` for each spec of its
    skill. A writer brief without `--spec` then exits 2 and lists the spec
    ids. Each writer writes `K/reports/S.json` and each reviewer
-   `K/reviews/S.json`. A task with 1 skill can leave out `--spec` and use
-   `K/report.json` and `K/review.json`.
+   `K/reviews/S.json`. A run with `--spec` writes only `K/out/S/` of
+   `K/out/`: a write to the folder of another skill is a domain incident.
+   Every writer may change `K/persona.md`. A task with 1 skill can leave
+   out `--spec` and use `K/report.json` and `K/review.json`.
 10. Run each `verification` argv of each review file (`K/review.json` or
     `K/reviews/S.json`) through `intake cr verify --task T -- <argv>`. Run
     only argv entries from a review file, and never run one in your own
@@ -107,8 +109,18 @@ missing licence passes with a flag.
 `unresolved`, a new high+ hit outside a declared capability, a leakage
 failure, a missing reviewer `pass` verdict, a spec or an output folder that
 no writer report claims or that 2 claim, a failed or missing script test,
-a target-rule failure, or a domain incident. A medium unresolved finding
-does not abort. The report lists it.
+a target-rule failure, a domain incident, or an output that differs from
+what a reviewer run judged. A medium unresolved finding does not abort.
+The report lists it.
+
+`intake role-result` of a done reviewer run records, in `C/roles.jsonl`, a
+sha256 of each skill it judged (`K/out/S/` and its review file) and of
+`K/persona.md`. GATE 2 fails, with the skill name, when a skill changed
+after its last review, when a review file has no recorded hash, or when no
+review covers a skill. `K/persona.md` is bound to the last reviewer run of
+the task: run every writer before the last reviewer, and after a writer run
+that changes the persona, run a reviewer again. Never edit a review file or
+`C/roles.jsonl` by hand.
 
 One abort stops the whole run, even when only 1 skill is affected.
 

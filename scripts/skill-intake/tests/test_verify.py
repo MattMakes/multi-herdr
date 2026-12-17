@@ -19,7 +19,7 @@ from base import IntakeTestCase
 
 import fixtures
 from fixtures import ZWSP, host, secret
-from intakelib import domain, handoff, index, roles, schema, verify
+from intakelib import binding, domain, handoff, index, roles, schema, verify
 from intakelib import task as tasklib
 from intakelib.cmd_cr import preflight
 from intakelib.task import read_json, write_json
@@ -97,7 +97,26 @@ class VerifyCase(IntakeTestCase):
             "changed_files": [], "verification": [],
             "verdicts": [{"spec_id": s, "item": i, "result": result} for s, i in verdicts]})
 
+    def bind(self, t: tasklib.Task, skills: list[str], review: Path) -> None:
+        """Record a done reviewer run that judged `skills` now, as role-result does."""
+        n = len((t.c / "roles.jsonl").read_text().splitlines()) if (t.c / "roles.jsonl").is_file() else 0
+        rid = f"reviewer-{n}#1"
+        end = {"kind": "end", "id": rid, "state": "done", **binding.record(t, domain.take(t), skills, review)}
+        start = {"kind": "start", "id": rid, "role": "reviewer", "worker": "subagent", "mode": "plain", "attempt": 1}
+        with open(t.c / "roles.jsonl", "a") as f:
+            f.write(json.dumps(start) + "\n" + json.dumps(end) + "\n")
+
+    def bind_reviews(self, t: tasklib.Task) -> None:
+        """1 reviewer run per K/reviews/<skill>.json, or 1 run over every output skill for K/review.json."""
+        per_skill = sorted((t.k / "reviews").glob("*.json")) if (t.k / "reviews").is_dir() else []
+        for p in per_skill:
+            self.bind(t, [p.stem], p)
+        if not per_skill:
+            self.bind(t, verify.out_skills(t.k / "out"), t.k / "review.json")
+
     def verify(self, t: tasklib.Task, target: str = "standalone", expect: int = 0, *extra) -> dict:
+        if not (t.c / "roles.jsonl").is_file():
+            self.bind_reviews(t)
         r = self.run_intake("verify", "--task", str(t.c), "--target", target, *extra)
         self.assertEqual(r.returncode, expect, r.stdout + r.stderr)
         out = json.loads(r.stdout)
@@ -764,13 +783,13 @@ THREE = {"spec-tally": ("clean-fixture", "tally-words"), "spec-lines": ("line-so
 class MultiSkillCase(VerifyCase):
     """FU-A36: 3 skills in 1 task, with 1 writer report and 1 review per skill."""
 
-    def multi_task(self, cap_folder: str | None = None) -> tasklib.Task:
+    def multi_task(self, cap_folder: str | None = None, skills: dict = THREE) -> tasklib.Task:
         """3 handed-off specs and 3 output folders; spec-lines declares `reads`.
         `cap_folder` gets a script that reads an environment variable."""
         t = self.front(fixtures.f_clean(), "clean-fixture")
         extra = {"spec-lines": {"capabilities": {"reads": ["1 environment variable the user names"]}}}
-        self.clean_side(t, [spec(name, sid, **extra.get(sid, {})) for sid, (name, _) in THREE.items()])
-        for sid, (_, folder) in THREE.items():
+        self.clean_side(t, [spec(name, sid, **extra.get(sid, {})) for sid, (name, _) in skills.items()])
+        for sid, (_, folder) in skills.items():
             self.out(t, {f"{folder}/SKILL.md": CLEAN_SKILL.replace("clean-fixture", folder) + TOUCHES})
             self.writer_report(t, folder, [sid])
             self.skill_review(t, folder, [(sid, "b1")] + ([(sid, "capability:reads")] if sid == "spec-lines" else []))
@@ -788,6 +807,65 @@ class MultiSkillCase(VerifyCase):
             "role": "reviewer", "status": "complete", "spec_ids": sorted({s for s, _ in verdicts}),
             "changed_files": [], "verification": [],
             "verdicts": [{"spec_id": s, "item": i, "result": result} for s, i in verdicts]})
+
+
+TWO = {sid: THREE[sid] for sid in ("spec-tally", "spec-lines")}
+
+
+class ReviewBindingTest(MultiSkillCase):
+    """GATE 2 judges only the K/out/<skill> and K/persona.md that a reviewer run judged."""
+
+    def binding_detail(self, t: tasklib.Task) -> str:
+        self.verify(t, "standalone", ABORT)
+        return self.checks(t)["review-binding"]["detail"]
+
+    def test_2_skills_each_bound_by_its_reviewer_pass_gate_2(self):
+        t = self.multi_task(skills=TWO)
+        self.bind(t, ["tally-words"], t.k / "reviews" / "tally-words.json")
+        self.bind(t, ["tally-lines"], t.k / "reviews" / "tally-lines.json")
+        out = self.verify(t)
+        self.assertEqual(out["gate2"], "pass", out["reasons"])
+        self.assertEqual(out["checks"]["review-binding"], "pass")
+
+    def test_an_output_edit_after_the_review_fails_gate_2(self):
+        t = self.multi_task(skills=TWO)
+        self.bind_reviews(t)
+        with open(t.k / "out" / "tally-lines" / "SKILL.md", "a") as f:
+            f.write("One more line.\n")
+        self.assertEqual(self.binding_detail(t), "tally-lines: changed after its review")
+
+    def test_a_review_edit_after_the_review_fails_gate_2(self):
+        t = self.multi_task(skills=TWO)
+        self.bind_reviews(t)
+        self.skill_review(t, "tally-words", [("spec-tally", "b1"), ("spec-tally", "b1")])
+        self.assertEqual(self.binding_detail(t), "tally-words: changed after its review")
+
+    def test_a_skill_with_a_review_and_no_recorded_hash_fails_gate_2(self):
+        t = self.multi_task(skills=TWO)
+        self.bind(t, ["tally-words"], t.k / "reviews" / "tally-words.json")
+        self.assertEqual(self.binding_detail(t), "tally-lines: no reviewer run recorded a hash")
+
+    def test_a_skill_that_no_review_covers_fails_gate_2(self):
+        t = self.multi_task(skills=TWO)
+        self.out(t, {"tally-extra/SKILL.md": CLEAN_SKILL.replace("clean-fixture", "tally-extra")})
+        self.bind_reviews(t)
+        self.assertEqual(self.binding_detail(t), "tally-extra: no review covers it")
+
+    def test_an_end_line_without_a_reviewer_start_does_not_count(self):
+        t = self.multi_task(skills=TWO)
+        self.bind(t, ["tally-words"], t.k / "reviews" / "tally-words.json")
+        end = {"kind": "end", "id": "forged#1", "state": "done",
+               **binding.record(t, domain.take(t), ["tally-lines"], t.k / "reviews" / "tally-lines.json")}
+        with open(t.c / "roles.jsonl", "a") as f:
+            f.write(json.dumps(end) + "\n")
+        self.assertEqual(self.binding_detail(t), "tally-lines: no reviewer run recorded a hash")
+
+    def test_a_persona_edit_after_the_last_review_fails_gate_2(self):
+        t = self.multi_task(skills=TWO)
+        (t.k / "persona.md").write_text("You are the fleet's word counter.\n")
+        self.bind_reviews(t)
+        (t.k / "persona.md").write_text("You are the fleet's line counter.\n")
+        self.assertIn("K/persona.md: changed after the last review", self.binding_detail(t))
 
 
 class MultiSkillGateTest(MultiSkillCase):

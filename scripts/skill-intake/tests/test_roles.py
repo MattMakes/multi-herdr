@@ -20,7 +20,7 @@ from unittest import mock
 from base import INTAKE, REPO, TESTS, IntakeTestCase
 
 import fixtures
-from intakelib import index, roles
+from intakelib import guard, index, roles
 from intakelib import task as tasklib
 from intakelib.task import read_json, write_json
 
@@ -798,6 +798,76 @@ class SpecRoleResultTest(RolesCase):
         self.assertEqual(r.returncode, roles.BAD_RESULT, r.stdout + r.stderr)
         self.assertIn("reports/word-total.json", r.stderr)
         self.assertIn("domain incident", r.stderr)
+
+
+def written_run(case: RolesCase, role: str, files: dict[str, str]) -> tuple[tasklib.Task, subprocess.CompletedProcess]:
+    """A fleet run of `role` for skill line-total with --spec spec-lines that writes `files` (K-relative)."""
+    t = case.task()
+    hand_off(t, MULTI)
+    w = case.spawn(t, role, "--skill", "line-total", "--spec", "spec-lines")
+    fixtures.build(t.k, files)
+    case.status(w["status_file"], role=role, status="ok", outputs=[], error=None)
+    return t, case.run_intake("role-result", w["status_file"])
+
+
+class SpecWriteScopeTest(RolesCase):
+    """A run with --spec writes only K/out/<its skill>/; K/persona.md stays shared."""
+
+    def test_a_writer_of_one_skill_that_writes_another_skill_fails_with_an_incident(self):
+        t, r = written_run(self, "writer", {"out/word-total/SKILL.md": "x\n"})
+        self.assertEqual(r.returncode, roles.BAD_RESULT, r.stdout + r.stderr)
+        self.assertIn("added K/out/word-total/SKILL.md", r.stderr)
+
+    def test_a_reviewer_of_one_skill_that_writes_another_skill_fails_with_an_incident(self):
+        t, r = written_run(self, "reviewer", {"out/word-total/SKILL.md": "x\n"})
+        self.assertEqual(r.returncode, roles.BAD_RESULT, r.stdout + r.stderr)
+        self.assertIn("added K/out/word-total/SKILL.md", r.stderr)
+
+    def test_a_writer_writes_its_own_skill_and_the_shared_persona(self):
+        t, r = written_run(self, "writer", {"out/line-total/SKILL.md": "x\n", "persona.md": "You are.\n"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_writer_without_spec_in_a_1_skill_task_writes_any_output_folder(self):
+        t = self.task()
+        w = self.spawn(t, "writer")
+        fixtures.build(t.k, {"out/a/SKILL.md": "x\n", "out/b/SKILL.md": "x\n"})
+        self.result(self.status(w["status_file"], role="writer", status="ok", outputs=[], error=None))
+
+    def test_the_plain_guard_refuses_a_writer_of_one_skill_that_writes_another_skill(self):
+        os.environ["SKILL_INTAKE_MODE"] = "plain"
+        t = self.task()
+        hand_off(t, MULTI)
+        r = self.run_intake("brief", "writer", "--task", str(t.c), "--skill", "line-total", "--spec", "spec-lines")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(__import__("intake").main(
+                ["subagent-prompt", "writer", "--brief", json.loads(r.stdout)["brief"]]), 0)
+        state = read_json(guard.state_path())
+        write = {"tool_name": "Write", "agent_id": "a1", "cwd": str(t.k)}
+        self.assertIsNotNone(guard.decide({**write, "tool_input": {
+            "file_path": str(t.k / "out" / "word-total" / "SKILL.md")}}, state))
+        self.assertIsNone(guard.decide({**write, "tool_input": {
+            "file_path": str(t.k / "out" / "line-total" / "SKILL.md")}}, state))
+        self.assertIsNone(guard.decide({**write, "tool_input": {"file_path": str(t.k / "persona.md")}}, state))
+
+
+class ReviewHashTest(RolesCase):
+    """role-result of a reviewer records a sha256 of each skill it judged."""
+
+    def test_a_reviewer_with_spec_records_the_hash_of_its_skill_only(self):
+        t, r = written_run(self, "reviewer", {"out/line-total/SKILL.md": "x\n", "reviews/line-total.json": "{}\n"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        end = [json.loads(ln) for ln in (t.c / "roles.jsonl").read_text().splitlines()][-1]
+        self.assertEqual(end["review"]["file"], "reviews/line-total.json")
+        self.assertEqual(sorted(end["review"]["skills"]), ["line-total"])
+        self.assertRegex(end["review"]["skills"]["line-total"], r"^[0-9a-f]{64}$")
+        self.assertIsNone(end["review"]["persona"])
+
+    def test_a_writer_records_no_hash(self):
+        t, r = written_run(self, "writer", {"out/line-total/SKILL.md": "x\n"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        end = [json.loads(ln) for ln in (t.c / "roles.jsonl").read_text().splitlines()][-1]
+        self.assertNotIn("review", end)
 
 
 class ReviewArgvTest(RolesCase):

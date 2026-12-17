@@ -17,6 +17,10 @@
   a persona with 2 teammate bodies, and it accepts a sandboxed script pass
   from the verify log on a host with no sandbox. `cr verify` replaces a
   literal `$TMPDIR` in argv. `role-result` fails a review argv that cannot run.
+- skill-intake GATE 2 fails an output skill or `K/persona.md` that changed
+  after its review. `role-result` of a reviewer records a sha256 of what it
+  judged, and a writer or reviewer run with `--spec` may write only its own
+  `K/out/<skill>/`.
 - `horch teammates --check` accepts a flag with 1 value in the `args:` of a
   harness default for every harness except codex, for example
   `args: ["--mcp-config", "<json>"]` for claude. A 2nd value or a word at the

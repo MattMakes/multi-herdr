@@ -13,6 +13,8 @@ Steps, each one check row in C/verify.json:
    in the K/reviews/<skill>.json of the skill whose K/reports/<skill>.json
    claims the spec, and every SUP and OPQ item of mitigation.json has a
    `replace_or_remove` item.
+   review-binding: each output skill and K/persona.md has the sha256 that a
+   done reviewer run recorded (binding.py).
 5. scripts: every rewritten script has a test run through `intake cr verify`.
    The log decides, not the sandbox of the host that runs verify.
 6. target-rules (7.3), read from K/context.json.
@@ -23,7 +25,7 @@ Steps, each one check row in C/verify.json:
 
 GATE 2 aborts when any check fails. Failing conditions: a critical or high
 finding unresolved; a new high+ hit outside a declared capability; a leakage
-check failure; a missing reviewer verdict; a failed or missing script test (with
+check failure; a missing reviewer verdict; an output a reviewer run did not judge; a failed or missing script test (with
 a usable sandbox); a target rule failure; a domain incident. A medium (or
 lower) unresolved finding or new hit does not abort: it is listed for the report.
 Nothing here prints source text: details name output files, rule ids and
@@ -37,7 +39,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import domain, evidence, handoff, opaque, overlap, sandbox, scan, schema, sweep, targets, task, triage
+from . import binding, domain, evidence, handoff, opaque, overlap, sandbox, scan, schema, sweep, targets, task, triage
 
 PASS, ABORT = "pass", "abort"
 SEVERE = ("critical", "high")
@@ -792,6 +794,14 @@ def check_coverage(g: Gate) -> None:
     g.add("review-coverage", not missing, _join(missing))
 
 
+def check_review_binding(g: Gate) -> None:
+    """Each output skill, and K/persona.md, is what a done reviewer run judged (binding.py)."""
+    skills = out_skills(g.out)
+    covered = set(skills) if "" in g.roles.reviews else set(g.roles.reviews)
+    found = binding.problems(g.t, domain.take(g.t), skills, covered)
+    g.add("review-binding", not found, _join(found))
+
+
 def check_scripts(g: Gate) -> None:
     g.scripts = script_status(g.t, scripts_of(g.out, g.target), sandbox.kind())
     failed = [f"{s['path']}: fail" for s in g.scripts if s["status"] == "fail"]
@@ -836,7 +846,7 @@ def check_persona(g: Gate) -> None:
 
 
 CHECKS = (check_spec_map, check_resweep, check_findings, check_handoff, check_overlap, check_coverage,
-          check_scripts, check_target_rules, check_incidents, check_persona)
+          check_review_binding, check_scripts, check_target_rules, check_incidents, check_persona)
 
 
 def listed(g: Gate) -> dict:

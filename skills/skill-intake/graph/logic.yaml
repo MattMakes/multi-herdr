@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-intake
-source_digest: "sha256:721a52ae7257f9473b5070cc63307d156f10351a3d08725573e86a33c971d20e"
+source_digest: "sha256:a6961a98045df135b4b537e2410429b960c8914a194f0cab1fbf2ff4c7694cbd"
 kind: workflow
 category: fleet
 intent: >-
@@ -174,7 +174,7 @@ scenes:
         source: {file: SKILL.md, section: Pipeline}
       - id: review-skills
         when: "a writer is done"
-        do: "Start 1 fresh reviewer per skill with the same S and the same --spec ids as its writer."
+        do: "After every writer, start 1 fresh reviewer per skill with the same S and the same --spec ids as its writer. GATE 2 fails a skill or K/persona.md that changed after its last review."
         check: "K/reviews/<skill>.json (1 skill: K/review.json) holds a verdict for each requirement"
         needs: [write-skills]
         source: {file: SKILL.md, section: Pipeline}
@@ -205,7 +205,7 @@ scenes:
     steps:
       - id: route-fix
         when: "verify exit 5"
-        do: "Send K/fixes.json lines to a writer --fix run, a requirement without pass to a new reviewer, or a spec defect to a revised spec; then run cr verify and verify again."
+        do: "Send K/fixes.json lines to a writer --fix run and then a fresh reviewer run, a requirement without pass to a new reviewer, or a spec defect to a revised spec; then run cr verify and verify again."
         check: "intake verify exits 0, or 3 iterations passed and the abort is reported with no install"
         needs: [verify-gate-2]
         optional: true
