@@ -796,9 +796,9 @@ def check_coverage(g: Gate) -> None:
 
 def check_review_binding(g: Gate) -> None:
     """Each output skill, and K/persona.md, is what a done reviewer run judged (binding.py)."""
-    skills = out_skills(g.out)
-    covered = set(skills) if "" in g.roles.reviews else set(g.roles.reviews)
-    found = binding.problems(g.t, domain.take(g.t), skills, covered)
+    single = "" in g.roles.reviews
+    covered = {s: single or s in g.roles.reviews for s in out_skills(g.out)}
+    found = binding.problems(g.t, domain.take(g.t)["files"], covered)
     g.add("review-binding", not found, _join(found))
 
 

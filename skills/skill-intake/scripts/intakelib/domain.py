@@ -79,14 +79,13 @@ def compare(task: Task, role: str, before: dict, after: dict, run: tuple[str, ..
     K/reviews/<skill>.json). `skills`, for a run with --spec, narrows K/out/ to
     K/out/<skill>/ of each skill. Return None when every change is in the write set
     (or the controller's set). Else write an incident and return it."""
-    if role not in WRITE_SETS:
-        raise ValueError(f"unknown role {role!r}; known: {', '.join(WRITE_SETS)}")
-    outside = _outside(before, after, write_set(role, skills), run)
-    return _record(task, role, outside) if outside else None
+    return _record(task, role, _outside(before, after, write_set(role, skills), run))
 
 
 def write_set(role: str, skills: tuple[str, ...] | None) -> tuple[str, ...]:
     """The write set of `role`, with K/out/* narrowed to the folders of `skills` when it is not None."""
+    if role not in WRITE_SETS:
+        raise ValueError(f"unknown role {role!r}; known: {', '.join(WRITE_SETS)}")
     if skills is None:
         return WRITE_SETS[role]
     return tuple(p for p in WRITE_SETS[role] if p != "K/out/*") + tuple(f"K/out/{s}/*" for s in skills)
@@ -104,8 +103,10 @@ def _notes(role: str, outside: list[tuple[str, str]]) -> str:
     return f"{len(outside)} write(s) outside the {role} write set: {shown}{more}"
 
 
-def _record(task: Task, role: str, outside: list[tuple[str, str]]) -> dict:
-    """Write and return the incident for the changes of `role` outside its write set."""
+def _record(task: Task, role: str, outside: list[tuple[str, str]]) -> dict | None:
+    """Write and return the incident for the changes of `role` outside its write set; None for no change."""
+    if not outside:
+        return None
     inc_id = "inc-" + secrets.token_hex(4)
     incident = {"incident_id": inc_id, "detected": now(), "artifact": f"role {role}",
                 "checks": [CHECK], "action": "escalated-to-user", "notes": _notes(role, outside)}

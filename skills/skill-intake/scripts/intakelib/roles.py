@@ -625,13 +625,12 @@ def role_result(status_path: str) -> dict:
 
 def _checked(t: Task, w: dict, path: Path) -> tuple[dict | None, list[str]]:
     """Compare the domain snapshot, release the plain guard, check the status file, record the end."""
-    after = domain.take(t)
-    incident = _compare(t, w, after)
+    incident = _compare(t, w)
     if w["mode"] == "plain":
         guard.clear_role()
     doc, problems = _result_problems(t, w, path)
     problems += _incident_problems(incident)
-    _end(t, w, problems, doc, incident, after)
+    _end(t, w, problems, doc, incident)
     return doc, problems
 
 
@@ -639,22 +638,23 @@ def _incident_problems(incident: dict | None) -> list[str]:
     return [f"domain incident {incident['incident_id']}: {incident['notes']}"] if incident else []
 
 
-def _end(t: Task, w: dict, problems: list[str], doc, incident: dict | None, after: dict) -> None:
+def _end(t: Task, w: dict, problems: list[str], doc, incident: dict | None) -> None:
     """Record the end of run `w`: done for a problem-free ok status file, else error.
     A done reviewer run also records the review binding of what it judged."""
     state = "error" if problems or doc.get("status") != "ok" else "done"
     line = {"kind": "end", "id": w["id"], "state": state, "at": now(),
             "incident": incident["incident_id"] if incident else None}
-    _append(t, {**line, **_review_binding(t, w, after)} if state == "done" else line)
+    _append(t, {**line, **_review_binding(t, w)} if state == "done" else line)
 
 
-def _review_binding(t: Task, w: dict, after: dict) -> dict:
-    """The binding record of a reviewer run (binding.py); {} for any other role."""
+def _review_binding(t: Task, w: dict) -> dict:
+    """The binding record of a reviewer run over a snapshot taken now (binding.py); {} for any other role."""
     if w["role"] != "reviewer":
         return {}
     skill = scoped_skill(w)
     skills = [skill] if skill else verify.out_skills(t.k / "out")
-    return binding.record(t, after, skills, report_path(t, "reviewer", w.get("skill"), tuple(w.get("specs") or ())))
+    review = report_path(t, "reviewer", w.get("skill"), tuple(w.get("specs") or ()))
+    return binding.record(t, domain.take(t), skills, review)
 
 
 def _outcome(w: dict, doc: dict) -> dict:
@@ -674,12 +674,13 @@ def _running(t: Task, path: Path) -> dict:
     return match[-1]
 
 
-def _compare(t: Task, w: dict, after: dict) -> dict | None:
+def _compare(t: Task, w: dict) -> dict | None:
     """The domain snapshot check of 1 run: its role's write set, narrowed to K/out/<skill>
     for a run with --spec, plus its own report file."""
     run = tuple("K/" + str(p.relative_to(t.k)) for p in run_writes(t, w))
     skill = scoped_skill(w)
-    return domain.compare(t, w["role"], read_json(Path(w["snapshot"])), after, run, (skill,) if skill else None)
+    return domain.compare(t, w["role"], read_json(Path(w["snapshot"])), domain.take(t), run,
+                          (skill,) if skill else None)
 
 
 def _result_problems(t: Task, w: dict, path: Path) -> tuple[dict | None, list[str]]:

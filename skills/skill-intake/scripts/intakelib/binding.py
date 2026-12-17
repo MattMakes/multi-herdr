@@ -45,28 +45,47 @@ def record(t: Task, snapshot: dict, skills: list[str], review: Path) -> dict:
                        "persona": files.get(PERSONA)}}
 
 
+def _log_lines(t: Task) -> list[dict]:
+    path = t.c / LOG
+    if not path.is_file():
+        return []
+    return [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+def _reviewer_start(line: dict) -> bool:
+    return line.get("kind") == "start" and line.get("role") == "reviewer"
+
+
+def _bound_end(line: dict, starts: set[str]) -> bool:
+    """A done end line that closes a reviewer start line and holds a review record."""
+    return line.get("kind") == "end" and line.get("state") == "done" and line.get("id") in starts and "review" in line
+
+
 def bound(t: Task) -> list[dict]:
     """The review records of the done reviewer runs, in log order."""
-    path = t.c / LOG
-    lines = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()] \
-        if path.is_file() else []
-    starts = {ln["id"] for ln in lines if ln.get("kind") == "start" and ln.get("role") == "reviewer"}
-    return [ln["review"] for ln in lines
-            if ln.get("kind") == "end" and ln.get("state") == "done" and ln.get("id") in starts and "review" in ln]
+    lines = _log_lines(t)
+    starts = {ln["id"] for ln in lines if _reviewer_start(ln)}
+    return [ln["review"] for ln in lines if _bound_end(ln, starts)]
 
 
-def problems(t: Task, snapshot: dict, skills: list[str], covered: set[str]) -> list[str]:
-    """Each output skill, and K/persona.md, whose content differs from what a reviewer run judged.
-    `covered` names the skills that a review file covers."""
+def problems(t: Task, files: dict[str, str], covered: dict[str, bool]) -> list[str]:
+    """Each output skill, and K/persona.md, whose content in the snapshot `files` differs from
+    what a reviewer run judged. `covered` maps each output skill to whether a review file covers it."""
     records = bound(t)
-    files = snapshot["files"]
-    found = [p for s in skills if (p := _skill_problem(files, s, records, s in covered))]
-    return found + _persona_problem(files, records)
+    return _skill_problems(files, covered, records) + _persona_problem(files, records)
+
+
+def _skill_problems(files: dict[str, str], covered: dict[str, bool], records: list[dict]) -> list[str]:
+    return list(filter(None, (_skill_problem(files, s, records, c) for s, c in covered.items())))
+
+
+def _last_record(records: list[dict], skill: str) -> dict | None:
+    return next((r for r in reversed(records) if skill in r["skills"]), None)
 
 
 def _skill_problem(files: dict[str, str], skill: str, records: list[dict], covered: bool) -> str | None:
     shown = evidence.escape(skill)
-    last = next((r for r in reversed(records) if skill in r["skills"]), None)
+    last = _last_record(records, skill)
     if last is None:
         return f"{shown}: no reviewer run recorded a hash" if covered else f"{shown}: no review covers it"
     return None if last["skills"][skill] == digest(files, skill, last["file"]) else f"{shown}: changed after its review"
