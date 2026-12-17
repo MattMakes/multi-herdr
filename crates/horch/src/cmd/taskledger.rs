@@ -2246,10 +2246,14 @@ fn new_run_cmd(
         ..Default::default()
     };
     runs::refuse_a_2nd_workspace_run(store.conn(), root, &probe)?;
-    if is_repo {
+    let base_commit = if is_repo {
         run_branches(&git, root, &run_branch, base.as_deref(), remote.as_deref())?;
-    }
+        Some(git.rev(root, &run_branch)?)
+    } else {
+        None
+    };
     let new = NewRun {
+        base_commit,
         slug: a.slug.clone(),
         title: a.title.clone(),
         workspace_id,
@@ -4992,6 +4996,46 @@ mod tests {
         );
         for readable in ["fix-0123456789a", "abcdefabcdef", "r-123456-789abc"] {
             super::new_run_cmd(&ctx, &mut store, &root, new_run_args(readable)).unwrap();
+        }
+    }
+
+    fn created_text(store: &Store, run: &Run) -> String {
+        store
+            .conn()
+            .query_row(
+                "SELECT text FROM events WHERE run_id = ?1 AND kind = ?2",
+                [
+                    &run.run_id,
+                    horch_core::taskledger::model::EventKind::RunCreated.as_str(),
+                ],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn run_new_records_the_commit_of_a_new_or_an_existing_run_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, None);
+        git_in(&root, &["branch", "fleet/had"]);
+        git_in(&root, &["checkout", "-q", "fleet/had"]);
+        std::fs::write(root.join("had.txt"), "had").unwrap();
+        git_in(&root, &["add", "had.txt"]);
+        git_in(&root, &["commit", "-qm", "had"]);
+        let had = git_in(&root, &["rev-parse", "fleet/had"]);
+        git_in(&root, &["checkout", "-q", "main"]);
+        let main = git_in(&root, &["rev-parse", "main"]);
+        let mut existing = new_run_args("had");
+        existing.branch = Some("fleet/had".into());
+        for (args, commit) in [(new_run_args("fresh"), main), (existing, had)] {
+            let slug = args.slug.clone();
+            super::new_run_cmd(&ctx, &mut store, &root, args).unwrap();
+            let run = runs::resolve(store.conn(), &root, Some(&slug), None)
+                .unwrap()
+                .0;
+            let text = created_text(&store, &run);
+            assert!(text.ends_with(&format!("Base commit: {commit}.")), "{text}");
         }
     }
 

@@ -299,9 +299,17 @@ fn assert_show_output(w: &World) {
 
 fn assert_board_events(w: &World) {
     let events = untimed(&w.ok(&["ledger", "events"]));
+    let base = Command::new("git")
+        .args(["rev-parse", "main"])
+        .current_dir(w.proj())
+        .output()
+        .unwrap();
     assert_eq!(
         events[0],
-        "orchestrator run_created   Run r1 created. Run branch: fleet/r1."
+        format!(
+            "orchestrator run_created   Run r1 created. Run branch: fleet/r1. Base commit: {}.",
+            String::from_utf8_lossy(&base.stdout).trim()
+        )
     );
     assert_eq!(
         events[1],

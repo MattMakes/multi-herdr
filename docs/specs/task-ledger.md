@@ -951,8 +951,10 @@ N1 change L8-L8 "| 02 | [Apply the retry limit to every request](02-retry-limit-
   `NOTE: run <slug> is local only and pushed nothing. Its result is the
   local branch <run branch> at <tip>.` `horch ledger status` prints
   `Remote: none (local only).` for it. `horch worktree triage` withholds
-  and refuses its PR action. A run where no commit landed beyond the base
-  closes with no gate.
+  and refuses its PR action. `run new` records the commit that the run
+  branch points at in the run's `run_created` event. A run whose run branch
+  still points at that commit closes with no gate. A run with no recorded
+  commit needs the gate.
 
 ### 5.7 Holds, gates and repairs
 
