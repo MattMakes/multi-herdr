@@ -1,7 +1,7 @@
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
 use anyhow::Result;
@@ -36,6 +36,7 @@ struct Ctx {
     token: String,
     port: u16,
     notify: Notify,
+    gate: Mutex<()>,
 }
 
 pub struct ReviewServer {
@@ -75,6 +76,7 @@ pub fn start(doc: Doc, state_root: &Path, port: u16, notify: Notify) -> Result<R
         token: horch_core::mint_uuid().replace('-', ""),
         port,
         notify,
+        gate: Mutex::new(()),
     });
     let stop = Arc::new(AtomicBool::new(false));
     let accept = {
@@ -237,8 +239,26 @@ fn draft(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
     if !draft.is_object() {
         return Err(bad("the draft is not a JSON object"));
     }
+    let _gate = gate(ctx);
+    let sent = sent_round(ctx)?;
+    if basis(&draft) != sent {
+        return Ok(json!({ "ok": false, "stale": true, "round": sent }));
+    }
     ctx.store.save_draft(&draft).map_err(internal)?;
     Ok(json!({ "ok": true }))
+}
+
+fn gate(ctx: &Ctx) -> MutexGuard<'_, ()> {
+    ctx.gate.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn basis(value: &Value) -> Option<u64> {
+    value.get("basis").and_then(Value::as_u64)
+}
+
+fn sent_round(ctx: &Ctx) -> Result<Option<u64>, Reply> {
+    let sent = ctx.store.sent().map_err(internal)?;
+    Ok(sent.as_ref().and_then(|sent| sent.get("round")?.as_u64()))
 }
 
 #[derive(Deserialize)]
@@ -287,6 +307,8 @@ struct Submit {
     directions: Vec<DirectionIn>,
     #[serde(default)]
     read: Vec<String>,
+    #[serde(default)]
+    basis: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -391,12 +413,46 @@ fn submit(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
         ));
     }
     let doc = document(ctx, &bytes, &submitted)?;
+    let key = blob_sha(format_notes_file(&doc).as_bytes());
+    let _gate = gate(ctx);
+    let sent = ctx.store.sent().map_err(internal)?;
+    if let Some(first) = sent.filter(|sent| sent.get("key") == Some(&json!(key))) {
+        return Ok(repeat(first));
+    }
+    let round = sent_round(ctx)?;
+    if submitted.basis != round {
+        return Err(not_basis(round));
+    }
+    send(ctx, doc, &key)
+}
+
+fn repeat(first: Value) -> Value {
+    json!({
+        "ok": first.get("ok").cloned().unwrap_or(json!(true)),
+        "round": first["round"],
+        "result": first["result"],
+        "path": first["path"],
+        "repeat": true,
+    })
+}
+
+fn not_basis(round: Option<u64>) -> Reply {
+    let message = round.map_or_else(
+        || "this review was not sent before; reload the page".to_string(),
+        |round| format!("this review already sent round {round}; reload the page"),
+    );
+    Reply::error(409, &message)
+}
+
+fn send(ctx: &Ctx, doc: ReviewDocument, key: &str) -> Result<Value, Reply> {
     let decision = doc.decision;
     let (round, path) = write(ctx, doc)?;
-    let sent = json!({ "round": round, "result": decision.to_string(), "path": path });
-    ctx.store.save_sent(&sent).map_err(internal)?;
     let delivered = (ctx.notify)(&super::notice(ctx.doc.target, round, decision, &path));
-    Ok(json!({ "ok": delivered, "round": round, "result": decision.to_string(), "path": path }))
+    let result = decision.to_string();
+    let sent = json!({ "round": round, "result": result, "path": path, "key": key, "ok": delivered });
+    ctx.store.save_sent(&sent).map_err(internal)?;
+    ctx.store.save_draft(&Value::Null).map_err(internal)?;
+    Ok(json!({ "ok": delivered, "round": round, "result": result, "path": path, "repeat": false }))
 }
 
 #[cfg(test)]
@@ -754,7 +810,7 @@ mod tests {
         let path = "ai_docs/plans/retry/review-spec-1.md";
         assert_eq!(
             got,
-            json!({ "ok": true, "round": 1, "result": "annotated", "path": path })
+            json!({ "ok": true, "round": 1, "result": "annotated", "path": path, "repeat": false })
         );
         let notes = f.notes(1);
         for line in [
@@ -774,15 +830,102 @@ mod tests {
                 "[operator] NOTE: Review spec round 1 is annotated: {path}"
             )]
         );
+        let sent = f.get("/api/state").json()["sent"].clone();
+        assert_eq!(sent["round"], 1);
+        assert_eq!(sent["result"], "annotated");
+        assert_eq!(sent["path"], path);
+        assert_eq!(sent["ok"], true);
+    }
+
+    fn blob() -> String {
+        blob_sha(DOC.as_bytes())
+    }
+
+    fn round_exists(f: &Fixture, round: u32) -> bool {
+        let path = format!("ai_docs/plans/retry/review-spec-{round}.md");
+        f.repo.path().join(path).exists()
+    }
+
+    #[test]
+    fn rev_api_an_identical_repeat_returns_the_first_round_and_mails_nothing() {
+        let f = fixture();
+        let first = f.post("/api/submit", &review(&blob())).json();
+        let again = f.post("/api/submit", &review(&blob()));
+        assert_eq!(again.status, 200, "{}", again.body);
+        let again = again.json();
+        assert_eq!(again["round"], 1);
+        assert_eq!(again["path"], first["path"]);
+        assert_eq!(again["repeat"], true);
+        assert_eq!(first["repeat"], false);
+        assert!(!round_exists(&f, 2));
+        assert_eq!(f.mail().len(), 1);
+    }
+
+    #[test]
+    fn rev_api_two_identical_submits_at_once_write_one_round() {
+        let f = fixture();
+        let rounds: Vec<Value> = std::thread::scope(|scope| {
+            let calls: Vec<_> = (0..4)
+                .map(|_| scope.spawn(|| f.post("/api/submit", &review(&blob())).json()))
+                .collect();
+            calls.into_iter().map(|call| call.join().unwrap()).collect()
+        });
+        for got in &rounds {
+            assert_eq!(got["round"], 1, "{got}");
+        }
+        assert!(!round_exists(&f, 2));
+        assert_eq!(f.mail().len(), 1);
+    }
+
+    #[test]
+    fn rev_api_a_changed_review_after_a_send_is_a_new_round() {
+        let f = fixture();
+        f.post("/api/submit", &review(&blob()));
+        let mut changed = review(&blob());
+        changed["verdict"] = json!("approve");
+        changed["basis"] = json!(1);
+        let got = f.post("/api/submit", &changed).json();
+        assert_eq!(got["round"], 2);
+        assert_eq!(got["repeat"], false);
+        assert_eq!(f.mail().len(), 2);
+    }
+
+    #[test]
+    fn rev_api_a_changed_review_from_before_the_send_is_refused() {
+        let f = fixture();
+        f.post("/api/submit", &review(&blob()));
+        let mut changed = review(&blob());
+        changed["verdict"] = json!("approve");
+        let got = f.post("/api/submit", &changed);
+        assert_eq!(got.status, 409, "{}", got.body);
+        assert!(got.body.contains("sent round 1"), "{}", got.body);
+        assert!(!round_exists(&f, 2));
+        assert_eq!(f.mail().len(), 1);
+    }
+
+    #[test]
+    fn rev_api_a_send_clears_the_draft() {
+        let f = fixture();
+        let draft = json!({ "blob": blob(), "basis": null, "verdict": "revise" });
+        f.post("/api/draft", &draft);
+        assert_eq!(f.get("/api/state").json()["draft"], draft);
+        f.post("/api/submit", &review(&blob()));
+        assert_eq!(f.get("/api/state").json()["draft"], Value::Null);
+    }
+
+    #[test]
+    fn rev_api_a_draft_save_from_before_the_send_does_not_come_back() {
+        let f = fixture();
+        f.post("/api/submit", &review(&blob()));
+        let late = json!({ "blob": blob(), "basis": null, "verdict": "revise" });
         assert_eq!(
-            f.get("/api/state").json()["sent"],
-            json!({ "round": 1, "result": "annotated", "path": path })
+            f.post("/api/draft", &late).json(),
+            json!({ "ok": false, "stale": true, "round": 1 })
         );
-        let again = f
-            .post("/api/submit", &review(&blob_sha(DOC.as_bytes())))
-            .json();
-        assert_eq!(again["round"], 2);
-        assert_eq!(f.notes(1), notes);
+        assert_eq!(f.get("/api/state").json()["draft"], Value::Null);
+        let after = json!({ "blob": blob(), "basis": 1, "verdict": "approve" });
+        assert_eq!(f.post("/api/draft", &after).json()["ok"], true);
+        assert_eq!(f.get("/api/state").json()["draft"], after);
     }
 
     #[test]
