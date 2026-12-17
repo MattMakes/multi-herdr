@@ -194,11 +194,12 @@ function sendFailed(button, error) {
   message.textContent = failText(error);
 }
 
+const keepDraftAfter = reply => (reply.ok ? writeLocal(draftKey(app.model), null) : save());
+
 function submitted(reply) {
   clearTimeout(app.saveTimer);
   recordSend(app.model, app.draft, reply);
-  if (reply.ok) writeLocal(draftKey(app.model), null);
-  else save();
+  keepDraftAfter(reply);
   drawTop();
   toast(sendNotice(reply));
 }
