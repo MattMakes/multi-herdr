@@ -255,9 +255,10 @@ fn ask_and_answer(harness: &Harness, served: &Served) {
     assert_eq!(thread["thread"][0]["answer"], "It is the config default.");
 }
 
-fn review_body() -> Value {
+fn review_of(document: &str, basis: Value) -> Value {
     json!({
-        "blob": blob_sha(SPEC.as_bytes()),
+        "blob": blob_sha(document.as_bytes()),
+        "basis": basis,
         "verdict": "revise",
         "notes": [{ "step": "notes", "kind": "change", "start": 3, "end": 3, "text": "Read the limit from the config." }],
         "directions": [{ "title": "Limit", "answer": "3 tries", "picked": true }],
@@ -265,11 +266,29 @@ fn review_body() -> Value {
     })
 }
 
+fn review_body() -> Value {
+    review_of(SPEC, Value::Null)
+}
+
+fn sent_basis(served: &Served) -> Value {
+    served.get("/api/state").json()["sent"]["round"].clone()
+}
+
+fn notices(harness: &Harness, round: u32, path: &str) -> usize {
+    let notice = format!("[operator] NOTE: Review spec round {round} is annotated: {path}");
+    pending(harness)
+        .iter()
+        .filter(|line| **line == notice)
+        .count()
+}
+
 fn submit_and_check_the_notes(harness: &Harness, served: &Served) {
-    let got = served.post("/api/submit", &review_body()).json();
+    let got = served
+        .post("/api/submit", &review_of(SPEC, sent_basis(served)))
+        .json();
     assert_eq!(
         got,
-        json!({ "ok": true, "round": 1, "result": "annotated", "path": NOTES })
+        json!({ "ok": true, "round": 1, "result": "annotated", "path": NOTES, "repeat": false })
     );
     let notes = std::fs::read_to_string(harness.project.join(NOTES)).unwrap();
     for line in [
@@ -284,8 +303,39 @@ fn submit_and_check_the_notes(harness: &Harness, served: &Served) {
     ] {
         assert!(notes.contains(&line), "{line}\n{notes}");
     }
-    let notice = format!("[operator] NOTE: Review spec round 1 is annotated: {NOTES}");
-    assert!(pending(harness).contains(&notice), "{:?}", pending(harness));
+    assert_eq!(notices(harness, 1, NOTES), 1, "{:?}", pending(harness));
+}
+
+fn send_the_same_review_again(harness: &Harness, served: &Served) {
+    assert_eq!(sent_basis(served), 1);
+    let got = served
+        .post("/api/submit", &review_of(SPEC, sent_basis(served)))
+        .json();
+    assert_eq!(
+        got,
+        json!({ "ok": true, "round": 1, "result": "annotated", "path": NOTES, "repeat": true })
+    );
+    assert_eq!(notices(harness, 1, NOTES), 1, "{:?}", pending(harness));
+}
+
+fn edit_and_send_round_2(harness: &Harness, served: &Served) {
+    let edited = SPEC.replace("Old.", "New.");
+    std::fs::write(harness.project.join(FILE), &edited).unwrap();
+    let state = served.get("/api/state").json();
+    assert_eq!(state["blob"], blob_sha(edited.as_bytes()));
+    assert_eq!(state["round"], 2);
+    let got = served
+        .post("/api/submit", &review_of(&edited, sent_basis(served)))
+        .json();
+    let path = "ai_docs/plans/retry-limit/review-spec-2.md";
+    assert_eq!(
+        got,
+        json!({ "ok": true, "round": 2, "result": "annotated", "path": path, "repeat": false })
+    );
+    let notes = std::fs::read_to_string(harness.project.join(path)).unwrap();
+    assert!(notes.contains("# Review: spec, round 2"), "{notes}");
+    assert_eq!(notices(harness, 2, path), 1, "{:?}", pending(harness));
+    assert_eq!(notices(harness, 1, NOTES), 1, "{:?}", pending(harness));
 }
 
 #[test]
@@ -298,6 +348,8 @@ fn rev_e2e_the_full_review_lifecycle_runs_over_http() {
     save_a_draft(&served);
     ask_and_answer(&harness, &served);
     submit_and_check_the_notes(&harness, &served);
+    send_the_same_review_again(&harness, &served);
+    edit_and_send_round_2(&harness, &served);
 }
 
 #[test]
