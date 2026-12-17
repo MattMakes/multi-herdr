@@ -313,7 +313,7 @@ fn send_the_same_review_again(harness: &Harness, served: &Served) {
         .json();
     assert_eq!(
         got,
-        json!({ "ok": true, "round": 1, "result": "annotated", "path": NOTES, "repeat": true })
+        json!({ "ok": true, "round": 1, "result": "annotated", "path": NOTES, "repeat": true, "retried": false })
     );
     assert_eq!(notices(harness, 1, NOTES), 1, "{:?}", pending(harness));
 }

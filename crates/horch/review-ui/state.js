@@ -220,26 +220,38 @@ export function submitPayload(model, draft) {
 const contentOf = (model, draft) => JSON.stringify({ ...submitPayload(model, draft), basis: null });
 
 export function recordSend(model, draft, reply) {
-  model.sent = { round: reply.round, result: reply.result, path: reply.path };
-  model.sentContent = contentOf(model, draft);
+  model.sent = { round: reply.round, result: reply.result, path: reply.path, ok: reply.ok };
+  draft.sentContent = contentOf(model, draft);
   draft.basis = reply.round;
 }
 
-export const sendNotice = reply =>
-  reply.repeat
-    ? `Round ${reply.round} was already sent. Nothing new went out.`
-    : reply.ok
-      ? 'Sent. You can go back to the terminal.'
-      : 'Saved, but the message did not go out. Type "review sent" in the terminal.';
+const repeatNotice = reply =>
+  reply.retried
+    ? `The notice for round ${reply.round} went out this time.`
+    : `Round ${reply.round} was already sent. Nothing new went out.`;
+
+const failedRepeatNotice = reply => `Your notes are saved in ${reply.path}, but the notice did not go out again. Send tries again.`;
+
+const newNotice = reply =>
+  reply.ok ? 'Sent. You can go back to the terminal.' : 'Saved, but the message did not go out. Type "review sent" in the terminal.';
+
+const NOTICES = { arrived: repeatNotice, failed: failedRepeatNotice, new: newNotice };
+
+const noticeCase = reply => (reply.repeat ? (reply.ok ? 'arrived' : 'failed') : 'new');
+
+export const sendNotice = reply => NOTICES[noticeCase(reply)](reply);
 
 const SEND_CASES = {
   first: { ready: true, label: 'Send review', hint: 'Goes to the orchestrator in your terminal.' },
   none: { ready: false, label: 'Send review', hint: 'Pick one of the three first.' },
   done: { ready: false, label: 'Sent', hint: round => `Round ${round} is sent. Change a note or the verdict to send a new round.` },
+  retry: { ready: true, label: 'Send the notice again', hint: round => `Round ${round} is saved, but its notice did not go out. Send tries the notice again.` },
   again: { ready: true, label: round => `Send as round ${round + 1}`, hint: round => `Round ${round} was sent. This sends a new round ${round + 1}.` }
 };
 
-const sentCase = (model, draft) => (model.sentContent === contentOf(model, draft) ? 'done' : 'again');
+const deliveredCase = model => (model.sent.ok === false ? 'retry' : 'done');
+
+const sentCase = (model, draft) => (draft.sentContent === contentOf(model, draft) ? deliveredCase(model) : 'again');
 
 const verdictCase = (model, draft) => (model.sent ? sentCase(model, draft) : 'first');
 

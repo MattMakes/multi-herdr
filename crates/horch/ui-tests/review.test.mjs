@@ -639,7 +639,7 @@ function sentScreen() {
 test('a send records the round as the draft basis and disables an identical repeat', () => {
   const { model, draft } = sentScreen();
   assert.equal(draft.basis, 1);
-  assert.deepEqual(model.sent, { round: 1, result: 'annotated', path: 'p' });
+  assert.deepEqual(model.sent, { round: 1, result: 'annotated', path: 'p', ok: true });
   const html = sendHtml(model, draft);
   assert.match(html, /id="submit" disabled/);
   assert.match(html, /Round 1 is sent\. Change a note or the verdict to send a new round\./);
@@ -658,6 +658,60 @@ test('the send notice tells a repeat from a new round', () => {
   assert.equal(sendNotice({ ok: true, repeat: false }), 'Sent. You can go back to the terminal.');
   assert.equal(sendNotice({ ok: true, repeat: true, round: 1 }), 'Round 1 was already sent. Nothing new went out.');
   assert.match(sendNotice({ ok: false, repeat: false }), /did not go out/);
+});
+
+test('the send notice tells the 3 kinds of repeat apart', () => {
+  const path = 'ai_docs/plans/demo/review-spec-1.md';
+  assert.equal(sendNotice({ ok: true, repeat: true, retried: false, round: 1, path }), 'Round 1 was already sent. Nothing new went out.');
+  assert.equal(sendNotice({ ok: true, repeat: true, retried: true, round: 1, path }), 'The notice for round 1 went out this time.');
+  assert.equal(
+    sendNotice({ ok: false, repeat: true, retried: true, round: 1, path }),
+    `Your notes are saved in ${path}, but the notice did not go out again. Send tries again.`
+  );
+});
+
+function failedScreen() {
+  const { model, draft } = sendScreen();
+  draft.verdict = 'revise';
+  draft.comment.park = 'Slower.';
+  recordSend(model, draft, { round: 1, result: 'annotated', path: 'p', ok: false, repeat: false });
+  return { model, draft };
+}
+
+const reloaded = (model, draft) => {
+  const after = createModel({ ...STATE, sent: { ...model.sent, key: 'k' } });
+  const stored = JSON.parse(JSON.stringify({ ...draft, blob: model.blob }));
+  const kept = restoreDraft(null, stored, { blob: after.blob, basis: draftBasis(after) });
+  return { model: after, draft: kept };
+};
+
+const assertRetry = html => {
+  assert.doesNotMatch(html, /id="submit" disabled/);
+  assert.match(html, />Send the notice again</);
+  assert.match(html, /Round 1 is saved, but its notice did not go out\. Send tries the notice again\./);
+};
+
+test('a failed notice keeps Send ready to send the notice again', () => {
+  const { model, draft } = failedScreen();
+  assertRetry(sendHtml(model, draft));
+});
+
+test('a failed notice keeps Send ready after a reload of the page', () => {
+  const { model, draft } = reloaded(...Object.values(failedScreen()));
+  assertRetry(sendHtml(model, draft));
+});
+
+test('an arrived notice keeps Send disabled after a reload of the page', () => {
+  const { model, draft } = reloaded(...Object.values(sentScreen()));
+  const html = sendHtml(model, draft);
+  assert.match(html, /id="submit" disabled/);
+  assert.match(html, /Round 1 is sent\. Change a note or the verdict to send a new round\./);
+});
+
+test('a retry that arrives disables Send', () => {
+  const { model, draft } = failedScreen();
+  recordSend(model, draft, { round: 1, result: 'annotated', path: 'p', ok: true, repeat: true, retried: true });
+  assert.match(sendHtml(model, draft), /id="submit" disabled/);
 });
 
 test('the browser draft key names the slug, target and blob', () => {

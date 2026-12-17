@@ -430,11 +430,12 @@ fn submit(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
 
 fn repeat(ctx: &Ctx, mut first: Value) -> Result<Value, Reply> {
     let failed = first.get("ok") == Some(&json!(false));
-    if let Some(line) = first
+    let notice = first
         .get("notice")
         .and_then(Value::as_str)
         .filter(|_| failed)
-    {
+        .map(str::to_string);
+    if let Some(line) = &notice {
         first["ok"] = json!((ctx.notify)(line));
         ctx.store.save_sent(&first).map_err(internal)?;
     }
@@ -444,6 +445,7 @@ fn repeat(ctx: &Ctx, mut first: Value) -> Result<Value, Reply> {
         "result": first["result"],
         "path": first["path"],
         "repeat": true,
+        "retried": notice.is_some(),
     }))
 }
 
@@ -875,6 +877,7 @@ mod tests {
         assert_eq!(again["round"], 1);
         assert_eq!(again["path"], first["path"]);
         assert_eq!(again["repeat"], true);
+        assert_eq!(again["retried"], false);
         assert_eq!(first["repeat"], false);
         assert!(!round_exists(&f, 2));
         assert_eq!(f.mail().len(), 1);
@@ -893,7 +896,7 @@ mod tests {
         let path = "ai_docs/plans/retry/review-spec-1.md";
         assert_eq!(
             again,
-            json!({ "ok": true, "round": 1, "result": "annotated", "path": path, "repeat": true })
+            json!({ "ok": true, "round": 1, "result": "annotated", "path": path, "repeat": true, "retried": true })
         );
         assert!(!round_exists(&f, 2));
         assert_eq!(
@@ -903,8 +906,24 @@ mod tests {
             )]
         );
         assert_eq!(f.get("/api/state").json()["sent"]["ok"], true);
-        f.post("/api/submit", &review(&blob()));
+        let last = f.post("/api/submit", &review(&blob())).json();
+        assert_eq!(last["retried"], false);
         assert_eq!(f.mail().len(), 1);
+    }
+
+    #[test]
+    fn rev_api_a_repeat_whose_notice_fails_again_says_it_tried() {
+        let f = fixture();
+        f.deliver.store(false, Ordering::SeqCst);
+        f.post("/api/submit", &review(&blob()));
+        let again = f.post("/api/submit", &review(&blob())).json();
+        let path = "ai_docs/plans/retry/review-spec-1.md";
+        assert_eq!(
+            again,
+            json!({ "ok": false, "round": 1, "result": "annotated", "path": path, "repeat": true, "retried": true })
+        );
+        assert!(f.mail().is_empty());
+        assert_eq!(f.get("/api/state").json()["sent"]["ok"], false);
     }
 
     #[test]

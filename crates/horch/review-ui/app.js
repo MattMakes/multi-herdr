@@ -196,8 +196,9 @@ function sendFailed(button, error) {
 
 function submitted(reply) {
   clearTimeout(app.saveTimer);
-  writeLocal(draftKey(app.model), null);
   recordSend(app.model, app.draft, reply);
+  if (reply.ok) writeLocal(draftKey(app.model), null);
+  else save();
   drawTop();
   toast(sendNotice(reply));
 }
