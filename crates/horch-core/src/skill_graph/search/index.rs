@@ -373,7 +373,7 @@ impl UnnamedDomains<'_> {
             .skills
             .get(id)
             .and_then(|node| node.logic.as_ref())
-            .map(|logic| logic.category);
+            .map(|logic| logic.category());
         match category {
             Some(category) => {
                 !UNDAMPED_CATEGORIES.contains(&category) && !query.holds_all(category.as_str())

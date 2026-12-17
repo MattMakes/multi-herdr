@@ -29,8 +29,10 @@ In the steps, `<id>` is the skill id and `<name>` is the teammate name.
      and `kind:` (`procedure`, `workflow` or `reference`).
    - `category:` (required): 1 of `godot`, `unreal`, `blender`, `apple`,
      `video`, `ddd`, `rust`, `backend`, `web`, `design`, `art`,
-     `game-design`, `audio`, `product`, `fleet`, `general`. A missing or
-     unknown value fails `horch skills graph check`.
+     `game-design`, `audio`, `product`, `fleet`, `general`. An unknown value
+     fails `horch skills graph check`. A missing value fails it for a
+     bundled skill. A skill that is not bundled reads as `general` and gets
+     1 warning.
    - `intent`: 1 or 2 sentences, including the branches that the 1,024-byte
      description leaves out.
    - `triggers`: at least 1. Each has `phrase`, `when`, `depth` (0 for the

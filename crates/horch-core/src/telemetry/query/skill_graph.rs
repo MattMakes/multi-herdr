@@ -386,7 +386,7 @@ impl SkillSummary {
             id: node.id.clone(),
             kind: node.logic.as_ref().map(|l| l.kind),
             intent: node.logic.as_ref().map(|l| l.intent.clone()),
-            category: node.logic.as_ref().map(|l| l.category),
+            category: node.logic.as_ref().map(|l| l.category()),
             digest: DigestStatus::of(node.state),
         }
     }
@@ -729,7 +729,7 @@ pub fn skill(
         id: node.id.clone(),
         intent: logic.map(|l| l.intent.clone()),
         kind: logic.map(|l| l.kind),
-        category: logic.map(|l| l.category),
+        category: logic.map(|l| l.category()),
         digest: DigestStatus::of(node.state),
         load_sources: tel.sources(),
         loads: m.counts.get(&node.id).copied().unwrap_or(0),

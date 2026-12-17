@@ -789,7 +789,7 @@ topics:
     fn fu_b13_the_views_carry_the_skill_category_and_the_teammate_categories() {
         let mut g = graph();
         let tdd = g.skills.get_mut("tdd").unwrap().logic.as_mut().unwrap();
-        tdd.category = horch_core::skill_graph::Category::Rust;
+        tdd.category = Some(horch_core::skill_graph::Category::Rust);
         g.teammates.get_mut("sonnet").unwrap().categories =
             vec![horch_core::skill_graph::Category::Rust];
         let view = teammate(&g, &telemetry(), "sonnet", &day()).unwrap();

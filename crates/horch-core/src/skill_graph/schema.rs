@@ -14,7 +14,8 @@ pub struct LogicGraph {
     pub source_digest: String,
     pub kind: SkillKind,
     pub intent: String,
-    pub category: Category,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<Category>,
     pub triggers: Vec<Trigger>,
     #[serde(default)]
     pub skill_links: Vec<SkillEdge>,
@@ -29,6 +30,10 @@ pub struct LogicGraph {
 impl LogicGraph {
     pub fn steps(&self) -> impl Iterator<Item = &Step> {
         self.scenes.iter().flat_map(|s| s.steps.iter())
+    }
+
+    pub fn category(&self) -> Category {
+        self.category.unwrap_or(Category::General)
     }
 }
 
@@ -392,21 +397,22 @@ mod tests {
             let parsed = Category::parse(word).unwrap();
             assert_eq!(parsed.as_str(), word);
             let logic: LogicGraph = serde_yaml::from_str(&graph_with(Some(word))).unwrap();
-            assert_eq!(logic.category, parsed, "{word}");
+            assert_eq!(logic.category, Some(parsed), "{word}");
             let yaml: Category = serde_yaml::from_str(word).unwrap();
             assert_eq!(yaml, parsed);
         }
     }
 
     #[test]
-    fn fu_b02_an_unknown_or_omitted_category_fails() {
+    fn fu_b02_an_unknown_category_fails_and_an_omitted_one_reads_as_general() {
         assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("cooking"))).is_err());
         assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("Rust"))).is_err());
-        let missing = serde_yaml::from_str::<LogicGraph>(&graph_with(None)).unwrap_err();
-        assert!(
-            missing.to_string().contains("missing field `category`"),
-            "{missing}"
-        );
+        let missing = serde_yaml::from_str::<LogicGraph>(&graph_with(None)).unwrap();
+        assert_eq!(missing.category, None);
+        assert_eq!(missing.category(), Category::General);
+        assert!(!serde_yaml::to_string(&missing)
+            .unwrap()
+            .contains("category"));
         let err = Category::parse("cooking").unwrap_err();
         assert_eq!(err, UnknownCategory("cooking".into()));
         assert!(err.to_string().contains("game-design"), "{err}");

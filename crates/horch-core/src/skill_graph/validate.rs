@@ -9,7 +9,8 @@ use super::graph::{
 use super::loader::{Inputs, SkillSource};
 use super::render::one_line;
 use super::schema::{
-    is_kebab_id, LinkClass, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE, SCHEMA_VERSION,
+    is_kebab_id, Category, LinkClass, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE,
+    SCHEMA_VERSION,
 };
 use super::search::check_word_lists;
 use super::search::findability::{Findability, Finder, Verdict};
@@ -51,6 +52,7 @@ pub enum LogicWarningKind {
     UnknownSection,
     NeedsConditionalStep,
     UnheldTerm,
+    MissingCategory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -616,6 +618,32 @@ fn header_problems(c: &mut LogicCheck, logic: &LogicGraph, known: &BTreeSet<&str
         }
     }
     kind_problems(c, logic);
+    category_problem(c, logic);
+}
+
+fn category_problem(c: &mut LogicCheck, logic: &LogicGraph) {
+    if logic.category.is_some() {
+        return;
+    }
+    let words: Vec<&str> = Category::ALL.iter().map(|k| k.as_str()).collect();
+    let id = &c.source.id;
+    match c.source.origin {
+        Origin::Builtin => c.push(
+            1,
+            format!(
+                "skill '{id}' has no category; a bundled skill needs 1 of: {}",
+                words.join(", ")
+            ),
+        ),
+        Origin::User => c.warn(
+            1,
+            LogicWarningKind::MissingCategory,
+            format!(
+                "skill '{id}' has no category, so it reads as general; add category: with 1 of: {}",
+                words.join(", ")
+            ),
+        ),
+    }
 }
 
 fn kind_problems(c: &mut LogicCheck, logic: &LogicGraph) {
