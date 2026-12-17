@@ -14,10 +14,11 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::prompts;
 use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::routing::quota::{self, QuotaView, State};
-use horch_core::runtime::RuntimeContext;
+use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::skills::{harness_support, SkillResolution};
 use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator::{self, Respawn};
+use horch_core::taskledger::workers;
 use horch_core::telemetry::invocations::{
     Invocation, InvocationMode, InvocationOutcome, InvokedBy,
 };
@@ -775,8 +776,20 @@ fn respawn_pane(herdr: &PaneHost, respawn: &Respawn) -> Result<NewWorkspace> {
     })
 }
 
+fn backend_of_old_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<Option<Backend>> {
+    let Some(store) = horch_core::taskledger::open_existing(ctx)? else {
+        return Ok(None);
+    };
+    let old = workers::find(store.conn(), &respawn.old_worker_id)
+        .context("reading the backend of the earlier orchestrator from the task ledger")?;
+    Ok(old.map(|o| o.backend))
+}
+
 pub fn respawn_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<()> {
     let mut project = ctx.clone();
+    if let Some(backend) = backend_of_old_orchestrator(ctx, respawn)? {
+        project.herdr.backend = backend;
+    }
     project.paths.project_dir = Some(PathBuf::from(&respawn.project_root));
     let flavor = SessionLedger::open_in(&project)
         .ok()
@@ -798,7 +811,7 @@ pub fn respawn_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<(
         verify: VerifyProfile::of_steps(&steps),
         respawn: Some(respawn.clone()),
     };
-    fleet_with(ctx, Some(&respawn.project_root), flavor, &options)
+    fleet_with(&project, Some(&respawn.project_root), flavor, &options)
 }
 
 fn flavor_of_model(model: &str) -> FleetFlavor {

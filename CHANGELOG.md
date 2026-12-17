@@ -16,6 +16,9 @@
   orchestrator gets 1 digest with the open questions and blocks in full.
   `horch ledger run notices` lists every notice, and `horch ledger status`
   says when the orchestrator is gone or in another workspace.
+- The watchdog respawns an orchestrator on the backend that it ran on. Before,
+  a watchdog on the other backend checked its own host, and all 3 respawns of
+  the run failed with "herdr server is not reachable".
 - A long question from the task ledger stays a QUESTION in the orchestrator's
   mail. One over 600 characters became a NOTE, which the unread digest leaves
   out.
