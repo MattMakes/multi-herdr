@@ -147,8 +147,9 @@ on your machine; layers 5 and 6 run on GitHub.
 |   auto-release.yml  bump from the PR labels, scripts/release-prepare.sh, |
 |                     commit "Release vX.Y.Z", tag, push                   |
 |   release.yml       tag = Cargo.toml version; cargo build --release      |
-|                     --locked for 5 targets; SHA256SUMS; notes from       |
-|                     CHANGELOG.md; gh release create                      |
+|                     --locked for 5 targets; the complexity analyser in   |
+|                     each archive; SHA256SUMS; notes from CHANGELOG.md;   |
+|                     gh release create                                    |
 +--------------------------------------------------------------------------+
 ```
 

@@ -17,6 +17,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `skill-intake/.static-analysisrc.json`: an exact copy of `tests/skills/app-recreate/.static-analysisrc.json`. It relaxes only `scopeDepthRatio` for the runner. Change both copies together
 - `live/`: 1 live check per family (`<family>.sh`)
 - `install.sh`, `install.ps1`, `release-prepare.sh`: install and release
+- `build-analyser.sh <out-dir>`: builds the complexity analyser of a release from the pinned commit of `MattMakes/skill-marketplace` and writes `complexity-sweep.tar.gz` and `complexity-sweep.zip`. `release.yml` runs it once and packs the result into every archive. It needs `git`, `node`, `npm` and `zip`
 - `herdr-fleet`, `herdr-run`, `remove-zsh-fleet-function`: the launchers that `horch install` places, and the cleanup of the old zsh function
 - `dev/overlap_check.py`: a developer tool
 
@@ -28,6 +29,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - Never add an entry to `deadcode/keep.json` to pass the check. Delete the item or give it a caller. An entry is for an item that must stay unused, and it states the reason. Remove an entry that `dead_lint.py` reports as matching nothing ([ADR 0198](../docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md))
 - A test file that is not Rust (`test_*.py`, `*_test.py`, `*.test.mjs`) belongs to a suite that `script-tests.sh` lists. `dead_lint.py` fails on one that no suite runs
 - A step of `script-tests.sh` writes no file under `skills/`: the build bundles every file there. A suite that starts child processes runs from a temporary copy, as the hark step does
+- A release archive stays flat: the analyser goes in as the 1 file `complexity-sweep.tar.gz` (`.zip` on Windows), never as a folder ([ADR 0219](../docs/adr/0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md)). To ship a newer analyser, change `COMMIT` in `build-analyser.sh`
 - The gate never runs a live check. A live check prints `PASS`, `FAIL` or `SKIP` per step, and a missing tool is `SKIP`
 - A live check writes only under `.worktrees/_scratch/live-<family>/`, never `/tmp`
 - A harness live check sends only dummy prompts on the operator's logins ([ADR 0177](../docs/adr/0177-harness-live-checks-send-only-dummy-prompts-on-the-operators-logins.md)). It never uses `ANTHROPIC_API_KEY`

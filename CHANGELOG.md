@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- Fix: a release now ships the complexity analyser for TypeScript, JavaScript
+  and Python. `horch install` and `horch self-update` place it next to `horch`
+  as `complexity-sweep/`, and `horch ledger complexity` and the
+  complexity-sweep finish step use it first. Before, no release archive held
+  it, and the step failed with "analyser was not found" on a machine without
+  the skill-marketplace plugin. It still needs `node` on `PATH`.
+
 ## v0.7.9 - 2026-12-15
 
 - `horch skills search`, `horch teammates search` and `LOAD FIRST` find the

@@ -874,7 +874,7 @@ fn analyser_reports(s: &Scope<'_>, files: &[String]) -> Result<Reports> {
         return Ok(Err(Outcome::fail(
             "no analyser",
             None,
-            "the complexity-sweep skill's analyser was not found. Install the code plugin's complexity-sweep skill (and run npm install in its code/core and code/cli), or set HORCH_COMPLEXITY_CLI to its code/cli/dist/index.js",
+            "the complexity analyser was not found. A release installs it next to horch: run horch self-update. For a source build, install the software plugin's complexity-sweep skill (and run npm install in its code/core and code/cli), or set HORCH_COMPLEXITY_CLI to its code/cli/dist/index.js",
         )));
     };
     let analyser = Analyser {
