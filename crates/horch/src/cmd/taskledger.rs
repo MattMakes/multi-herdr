@@ -2723,7 +2723,7 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
         git: Git::new(&ctx.bins.harness.git),
         gh: tool_bin("HORCH_GH_BIN", "gh"),
         node: tool_bin("HORCH_NODE_BIN", "node"),
-        complexity_cli: complexity_cli(&roots),
+        complexity_cli: complexity_cli(ctx.bins.current_exe.as_deref(), &roots),
         gdcomplexity_cli: gdcomplexity_cli(&evidence_root),
         code_sweep_dir: code_sweep_dir(&roots),
         evidence_root,
@@ -2763,13 +2763,15 @@ fn code_sweep_dir(roots: &[PathBuf]) -> Option<PathBuf> {
     })
 }
 
-fn complexity_cli(roots: &[PathBuf]) -> Option<PathBuf> {
-    env_path("HORCH_COMPLEXITY_CLI").or_else(|| {
-        find_dir(roots, |p| {
-            is_skill_dir(p, "complexity-sweep") && p.join("code/cli/dist/index.js").is_file()
+fn complexity_cli(horch: Option<&Path>, roots: &[PathBuf]) -> Option<PathBuf> {
+    env_path("HORCH_COMPLEXITY_CLI")
+        .or_else(|| super::analyser::shipped_cli(horch))
+        .or_else(|| {
+            find_dir(roots, |p| {
+                is_skill_dir(p, "complexity-sweep") && p.join("code/cli/dist/index.js").is_file()
+            })
+            .map(|d| d.join("code/cli/dist/index.js"))
         })
-        .map(|d| d.join("code/cli/dist/index.js"))
-    })
 }
 
 fn gdcomplexity_cli(evidence_root: &Path) -> Option<PathBuf> {
