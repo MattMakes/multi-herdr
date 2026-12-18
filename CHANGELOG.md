@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.10 - 2026-12-18
+
 - Fix: a release now ships the complexity analyser for TypeScript, JavaScript
   and Python. `horch install` and `horch self-update` place it next to `horch`
   as `complexity-sweep/`, and `horch ledger complexity` and the
