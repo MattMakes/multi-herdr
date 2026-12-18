@@ -27,7 +27,6 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0216](0216-validation-skills-for-this-repository-are-project-skills-not-bundled-skills.md) Validation skills for this repository are project skills, not bundled skills
 - [0217](0217-units-of-the-skill-graph-are-shaped-by-mutation-testing.md) Units of the skill graph are shaped by mutation testing
 - [0218](0218-teammate-search-names-the-teammates-to-start-together-by-a-share-of-the-first-score.md) Teammate search names the teammates to start together by a share of the first score
-- [0219](0219-teammate-search-ranks-a-ticket-on-its-title-and-goal-and-damps-by-category.md) Teammate search ranks a ticket on its title and Goal, and damps by category
 - [0220](0220-category-damping-applies-only-to-categories-outside-general-software-work.md) Category damping applies only to categories outside general software work
 - [0221](0221-operator-holds-and-workflow-gates-use-held-reason-prefixes.md) Operator holds and workflow gates use held_reason prefixes, not new task statuses
 - [0222](0222-a-run-with-no-remote-never-pushes.md) A run with no remote never pushes
@@ -38,6 +37,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0227](0227-workflows-are-marked-by-references-workflow-md.md) Workflows are marked by references/workflow.md
 - [0228](0228-code-standard-is-the-single-code-authority.md) code-standard is the single fleet authority for code rules
 - [0229](0229-horch-review-serves-a-local-review-page.md) horch review serves a local review page
+- [0231](0231-teammate-search-ranks-a-ticket-on-its-title-and-goal-and-damps-by-category.md) Teammate search ranks a ticket on its title and Goal, and damps by category
 
 ## Across subsystems
 
@@ -245,6 +245,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0148](0148-horch-doctor-reports-host-problems-that-would-stall-a-pane.md) horch doctor reports host problems that would stall a pane
 - [0149](0149-horch-fleet-starts-1-orchestrator-pane-alone.md) horch fleet starts 1 orchestrator pane alone
 - [0150](0150-horch-install-places-a-real-binary-by-rename.md) horch install places a real binary by rename
+- [0219](0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md) A release archive carries the complexity analyser as 1 nested archive
 - [0151](0151-horch-mode-switches-a-codex-sandbox-through-its-tui.md) horch mode switches a Codex sandbox through its TUI
 - [0152](0152-horch-spawn-validates-before-it-touches-herdr.md) horch spawn validates before it touches herdr
 - [0153](0153-horch-worker-runs-the-agent-cli-as-a-child-process.md) horch worker runs the agent CLI as a child process

@@ -124,6 +124,19 @@ fn self_update_verifies_and_runs_the_new_horch_install() {
 }
 
 #[test]
+fn self_update_runs_the_install_of_a_release_that_carries_the_analyser_archive() {
+    let (_tmp, root, archive) = setup(&["horch", "herdr-install", "complexity-sweep.tar.gz"]);
+    let sums = hex(&archive);
+    let api = serve(archive, sums);
+
+    let out = self_update(&root, &api);
+
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(root.join("marker").is_file(), "the new horch install ran");
+}
+
+#[test]
 fn self_update_refuses_a_wrong_digest_and_installs_nothing() {
     let (_tmp, root, archive) = setup(&ALL_BINARIES);
     let api = serve(archive, "0".repeat(64));

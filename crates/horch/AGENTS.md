@@ -31,6 +31,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `horch spawn` from a worker pane never runs without the worker's `spawn_only` and `sandbox` limits (`caller` in `src/cmd/spawn.rs`). A brief with no resolved teammate takes them from the roster entry it names. A worker pane whose brief or roster entry cannot be read is refused. A worker pane is a role other than `orchestrator` with a brief file or a live execution record. The orchestrator pane and a pane that `horch register` named without a spawn are not limited
 - `horch done` records the work before it closes its own pane, and finishes inside the agent's 120 s command timeout ([ADR 0043](../../docs/adr/0043-horch-done-records-the-work-before-it-closes-its-own-pane.md), [ADR 0132](../../docs/adr/0132-horch-done-finishes-inside-the-agents-120-s-command-timeout.md))
 - `horch install` places a real binary by rename ([ADR 0150](../../docs/adr/0150-horch-install-places-a-real-binary-by-rename.md))
+- `horch install` unpacks the `complexity-sweep.tar.gz` (`.zip` on Windows) that sits next to the running `horch` into `<install dir>/complexity-sweep/`, and the complexity-sweep step reads the analyser there before any plugin folder (`src/cmd/analyser.rs`, [ADR 0219](../../docs/adr/0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md))
 - `scripts/check-deps.sh` (`allowed_horch`) lists the only direct dependencies this crate may have
 
 "The horch commands" section of `docs/adr/README.md` lists the other decisions (0136 to 0161).

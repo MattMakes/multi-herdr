@@ -86,6 +86,7 @@ in `harness/capabilities.rs`.
 | file | command |
 |---|---|
 | `agentlist.rs` | `horch agent-list` |
+| `analyser.rs` | the complexity analyser of a release: `horch install` unpacks `complexity-sweep.tar.gz` (`.zip` on Windows) next to `horch`, and the complexity-sweep step looks there first |
 | `balancecmd.rs` | `horch balance` |
 | `browser.rs` | `horch browser binary`, `endpoint`, `status`, `stop` (the shared headless Chrome of each fleet) |
 | `channel.rs` | `horch channel serve` (hidden; the worker-report channel relay, an MCP stdio server) |

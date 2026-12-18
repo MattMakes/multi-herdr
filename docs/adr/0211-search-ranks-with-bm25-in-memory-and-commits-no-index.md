@@ -53,7 +53,7 @@ The values are starting points. The golden query set
   skill matches the project and the persona of the request has no link to the
   skill, the text score of the skill is halved. These
   skills hold many generic words ("build", "scene", "export") and won titles
-  that have nothing to do with the domain. ADR 0219 makes the `category` of a
+  that have nothing to do with the domain. ADR 0231 makes the `category` of a
   skill its domain, and keeps this id rule for a skill with no category.
 - **`PERSONA_SCALE` = 0.5 and `PROJECT_BOOST` = 5.0.** These were 0.5 and
   0.5 for the old score range. The project boost was set again on the golden

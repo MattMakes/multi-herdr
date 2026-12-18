@@ -74,6 +74,8 @@ Read `gh run view <id> --log-failed` and report.
 2. Download the archive for this machine and `SHA256SUMS` into a temp dir,
    check the digest, extract, and run `./horch --version`. It must print
    `X.Y.Z`. This is the check that a friend's `horch self-update` will work.
+   The archive must also hold `complexity-sweep.tar.gz` (`.zip` in the
+   Windows archive): `horch install` unpacks the complexity analyser from it.
 3. `git pull --ff-only origin main` so the local checkout has the release
    commit.
 

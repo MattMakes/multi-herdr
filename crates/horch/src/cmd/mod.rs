@@ -1,4 +1,5 @@
 pub mod agentlist;
+pub mod analyser;
 pub mod balancecmd;
 pub mod browser;
 pub mod channel;
