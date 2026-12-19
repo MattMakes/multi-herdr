@@ -300,7 +300,11 @@ fn antigravity_child_never_receives_a_forbidden_key() {
     }
     assert_eq!(agy["violations"], serde_json::json!([]), "{agy}");
     let argv: Vec<String> = serde_json::from_value(agy["argv"].clone()).unwrap();
-    assert_eq!(&argv[..2], ["--model", "gemini-4-hydrogen-medium"], "{argv:?}");
+    assert_eq!(
+        &argv[..2],
+        ["--model", "gemini-4-hydrogen-medium"],
+        "{argv:?}"
+    );
     assert!(
         argv.windows(2).any(|w| w == ["--effort", "medium"]),
         "{argv:?}"

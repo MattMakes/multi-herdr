@@ -14,6 +14,8 @@
   Neon.
 - Fix: `antigravity` runs on Gemini Hydrogen (`gemini-4-hydrogen-medium`).
   agy no longer lists `gemini-3.8-flash`, so horch refused the teammate.
+  `horch cost` prices Hydrogen at $1.50 input, $7.50 output and $0.075
+  cached per 1M tokens (aistudio.google.com/docs/pricing, read 2026-12-19).
 
 ## v0.7.11 - 2026-12-19
 

@@ -173,6 +173,16 @@ pub fn builtin_prices() -> BTreeMap<String, Price> {
     ] {
         m.insert(id.into(), gemini_neon.clone());
     }
+    let gemini_hydrogen = Price::new(1.50, 7.50, 0.075).write_as_input();
+    for id in [
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen-low",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-hydrogen-high",
+        "gemini-4-hydrogen-xhigh",
+    ] {
+        m.insert(id.into(), gemini_hydrogen.clone());
+    }
     m
 }
 
@@ -1101,6 +1111,21 @@ mod tests {
         ] {
             let got = cost_of(&prices, model, "2026-12-19T00:00:00Z", &MILLION_EACH).unwrap();
             assert_close(got, 3.0 + 15.0 + 0.15, model);
+        }
+    }
+
+    #[test]
+    fn every_hydrogen_id_that_agy_lists_has_the_hydrogen_price() {
+        let prices = builtin_prices();
+        for model in [
+            "gemini-4-hydrogen",
+            "gemini-4-hydrogen-low",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-hydrogen-high",
+            "gemini-4-hydrogen-xhigh",
+        ] {
+            let got = cost_of(&prices, model, "2026-12-19T00:00:00Z", &MILLION_EACH).unwrap();
+            assert_close(got, 1.50 + 7.50 + 0.075, model);
         }
     }
 
