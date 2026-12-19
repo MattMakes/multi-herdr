@@ -163,6 +163,16 @@ pub fn builtin_prices() -> BTreeMap<String, Price> {
     ] {
         m.insert(id.into(), gemini_argon.clone());
     }
+    let gemini_neon = Price::new(3.0, 15.0, 0.15).write_as_input();
+    for id in [
+        "gemini-4-neon",
+        "gemini-4-neon-low",
+        "gemini-4-neon-medium",
+        "gemini-4-neon-high",
+        "gemini-4-neon-xhigh",
+    ] {
+        m.insert(id.into(), gemini_neon.clone());
+    }
     m
 }
 
@@ -1077,6 +1087,21 @@ mod tests {
 
     fn assert_close(got: f64, want: f64, what: &str) {
         assert!((got - want).abs() < 1e-9, "{what}: {got} vs {want}");
+    }
+
+    #[test]
+    fn every_neon_id_that_agy_lists_has_the_neon_price() {
+        let prices = builtin_prices();
+        for model in [
+            "gemini-4-neon",
+            "gemini-4-neon-low",
+            "gemini-4-neon-medium",
+            "gemini-4-neon-high",
+            "gemini-4-neon-xhigh",
+        ] {
+            let got = cost_of(&prices, model, "2026-12-19T00:00:00Z", &MILLION_EACH).unwrap();
+            assert_close(got, 3.0 + 15.0 + 0.15, model);
+        }
     }
 
     #[test]
