@@ -1,17 +1,18 @@
 ---
 name: audio-reviewer
-brief_description: Blind review by ear of an SFX, music track, ambience or mix; scores candidates with hark to choose 1. Argon/high on agy.
+brief_description: Blind review by ear of an SFX, music track, ambience or mix; scores candidates with hark to choose 1.
 base: fleet-worker
 agent: antigravity
-# Gemini 4 Argon hears audio through agy's file-reading tool. The probe
-# (docs/specs/hark/agy-audio-probe.md) found gemini-4-argon-high the best
-# model. agy takes the bare id plus --effort.
-model: gemini-4-argon
+# Gemini Neon hears audio through agy's file-reading tool. The probe
+# (docs/specs/hark/agy-audio-probe.md) ran on Argon at high, a model that agy
+# no longer lists. The id must be 1 that `agy models` lists: agy runs its own
+# default model for an id it does not know.
+model: gemini-4-neon-high
 # high: the probe ran at high, and a missed defect costs a fix round.
 effort: high
 # No fallback: no Claude or Codex model hears audio, so a fallback could not
-# do this work. When the Argon pool is out, `horch route` refuses and the
-# orchestrator waits.
+# do this work. When the Gemini buckets are out, or agy does not list the
+# model, `horch route` refuses and the orchestrator waits.
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
 # nobody watches, and terminal commands stay in agy's OS sandbox. agy has no
 # tool lists, so the read-only rule is in the prompt: the review needs hark

@@ -1,10 +1,10 @@
 ---
 name: ticket-writer
-brief_description: Argon/medium on agy. Breaks a resolved spec into ticket files plus MAP.md. Step 2 of idea-to-tickets.
+brief_description: Breaks a resolved spec into ticket files plus MAP.md. Step 2 of idea-to-tickets.
 base: fleet-worker
 agent: antigravity
-# Gemini 4 Argon, the same pool and fallback as spec-writer.
-model: gemini-4-argon
+# Gemini Neon, the same model, pool and fallback as spec-writer.
+model: gemini-4-neon-medium
 effort: medium
 fallbacks: [opus]
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane

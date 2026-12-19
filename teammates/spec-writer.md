@@ -1,16 +1,19 @@
 ---
 name: spec-writer
-brief_description: Argon/medium on agy. Turns a rough idea into a spec file with test seams. Step 1 of idea-to-tickets.
+brief_description: Turns a rough idea into a spec file with test seams. Step 1 of idea-to-tickets.
 base: fleet-worker
 agent: antigravity
-# Gemini 4 Argon. Pro plans give it its own weekly bucket in `agy /usage`,
-# which the google pool probe reads (routing/quota.rs:parse_agy_usage).
-model: gemini-4-argon
-# medium: the operator's choice for spec and ticket writing. agy takes
-# low|medium|high for Argon; every agy teammate states its effort.
+# Gemini Neon. The id must be 1 that `agy models` lists: agy runs its own
+# default model for an id it does not know. horch checks the id before each
+# launch. Neon draws on the Gemini buckets of `agy /usage`, which the google
+# pool probe reads (routing/quota.rs:parse_agy_usage).
+model: gemini-4-neon-medium
+# medium: the operator's choice for spec and ticket writing. The id carries
+# the effort too; --effort medium keeps the status line at medium.
 effort: medium
-# When Argon has no quota left, or agy is missing, the same persona runs on
-# Opus in Claude Code (horch route spec-writer).
+# When the Gemini buckets have no quota left, agy is missing or agy does not
+# list the model, the same persona runs on Opus in Claude Code
+# (horch route spec-writer).
 fallbacks: [opus]
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
 # nobody watches, and terminal commands stay in agy's OS sandbox.
