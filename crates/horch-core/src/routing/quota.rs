@@ -1625,6 +1625,21 @@ mod tests {
     }
 
     #[test]
+    fn a_neon_teammate_is_gated_on_the_gemini_buckets_only() {
+        let pro = google_view(parse_agy_usage(&agy_usage("pro")).unwrap().windows);
+        let ultra = google_view(parse_agy_usage(&agy_usage("ultra")).unwrap().windows);
+        for model in ["gemini-4-neon-medium", "gemini-4-neon-high"] {
+            assert_eq!(model_family(model), Some("gemini"), "{model}");
+            assert_eq!(pro.assess("antigravity", model).state, State::Ok, "{model}");
+            assert_eq!(
+                ultra.assess("antigravity", model).state,
+                State::Exhausted,
+                "{model}"
+            );
+        }
+    }
+
+    #[test]
     fn agy_usage_errors_are_errors() {
         let e = parse_agy_usage(&agy_usage("error")).unwrap_err();
         assert!(e.contains("You are not signed in"), "{e}");
